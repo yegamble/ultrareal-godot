@@ -1,0 +1,504 @@
+class_name SimWorld
+extends Node3D
+## The world runtime on the real core: consumes SimClient pushes and drives
+## the presentation systems.
+##   ChunkData TERRAIN    -> TerrainRenderer (budgeted worker builds, HeightMapShape3D)
+##             MESH       -> RoadMeshes
+##             BUILDINGS/DEBRIS -> BuildingSystem (+ DebrisSystem)
+##             VEGETATION -> VegetationSystem (species from WorldInfo)
+##             PROPS      -> PropSystem
+##             POINTS     -> StreetFurniture
+##   ChunkDrop -> every system drops the chunk
+##   EnvState  -> EnvSystem; StructuralUpdate -> BuildingSystem
+## Non-terrain sections are applied from a queue within [member apply_budget_ms]
+## per frame, nearest chunk first; a newer frame for a queued chunk merges into
+## it (newer sections win, absent sections keep the older ones).
+##
+## Floating origin: world positions are float64 on the wire; Godot space is
+## world minus [member origin], a chunk corner (multiples of 64 m, exact in
+## float32 up to 1e9 m). When the viewer gets farther than
+## [member rebase_distance] from the local origin, the origin moves by whole
+## chunks and every system / body shifts back (signal origin_shifted).
+
+signal origin_shifted(shift: Vector3)
+signal chunk_applied(key: Vector2i)
+
+var client: SimClient
+## Node whose position drives SetViewer and rebasing (player or a camera).
+var viewer: Node3D
+var load_radius: float = 384.0
+var detail_radius: float = 96.0
+var rebase_distance: float = 1024.0
+var apply_budget_ms: float = 2.0
+var stats_interval_ms: int = 1000
+
+var origin: Vector3 = Vector3.ZERO
+var info: Dictionary = {}
+var config: Dictionary = {}
+var materials: Dictionary = {}     # id -> material properties
+var spawn_world := PackedFloat64Array([0.0, 0.0, 0.0])
+
+var env: EnvSystem
+var terrain: TerrainRenderer
+var vegetation: VegetationSystem
+var grass: GrassField
+var roads: RoadMeshes
+var buildings: BuildingSystem
+var debris: DebrisSystem
+var props: PropSystem
+var furniture: StreetFurniture
+
+var last_env: EnvState
+var core_stats_json: String = ""
+var core_stats: Dictionary = {}
+var stat_apply_ms: float = 0.0
+var stat_apply_ms_max: float = 0.0
+var stat_chunks_applied: int = 0
+var stat_drops: int = 0
+var stat_rebases: int = 0
+
+var _queue: Dictionary = {}        # Vector2i -> SimChunkData (pending non-terrain sections)
+var _known: Dictionary = {}        # Vector2i -> latest {lod, detail, version}
+var _phys: Dictionary = {}         # material id -> PhysicsMaterial
+var _t_stats: int = 0
+var _settings: Node
+var _species_ready: bool = false
+var _horizon: MeshInstance3D
+var _min_height: float = INF
+var _interior_light: OmniLight3D
+var _grass_seen: Dictionary = {}
+var stat_terrain_skipped: int = 0
+var _t_interior: int = 0
+
+
+func _ready() -> void:
+	_settings = get_node_or_null("/root/Settings")
+	env = EnvSystem.new()
+	env.name = "EnvSystem"
+	add_child(env)
+	terrain = TerrainRenderer.new()
+	terrain.name = "TerrainRenderer"
+	terrain.material = MaterialLibrary.terrain_material()
+	terrain.water_material = MaterialLibrary.water_material()
+	add_child(terrain)
+	terrain.set_origin(origin)
+	terrain.chunk_built.connect(_on_terrain_built)
+	vegetation = VegetationSystem.new()
+	vegetation.name = "VegetationSystem"
+	add_child(vegetation)
+	grass = GrassField.new()
+	grass.name = "GrassField"
+	grass.terrain = terrain
+	add_child(grass)
+	roads = RoadMeshes.new()
+	roads.name = "RoadMeshes"
+	add_child(roads)
+	debris = DebrisSystem.new()
+	debris.name = "Debris"
+	debris.world = self
+	add_child(debris)
+	buildings = BuildingSystem.new()
+	buildings.name = "Buildings"
+	buildings.world = self
+	buildings.debris = debris
+	add_child(buildings)
+	debris.settled.connect(buildings.on_debris_settled)
+	debris.released_to_static.connect(buildings.on_debris_released)
+	props = PropSystem.new()
+	props.name = "Props"
+	props.world = self
+	add_child(props)
+	furniture = StreetFurniture.new()
+	furniture.name = "StreetFurniture"
+	furniture.env = env
+	add_child(furniture)
+	_interior_light = OmniLight3D.new()
+	_interior_light.name = "InteriorBounce"
+	_interior_light.omni_range = 7.0
+	_interior_light.light_energy = 0.6
+	_interior_light.light_color = Color(1.0, 0.93, 0.82)
+	_interior_light.shadow_enabled = false
+	_interior_light.visible = false
+	add_child(_interior_light)
+	if _settings != null:
+		_settings.changed.connect(_apply_settings)
+	_apply_settings()
+
+
+## Bounded worlds end at size_m: a far ground plane (canopy-coloured) keeps
+## the horizon from showing the empty sky below it. Its height follows the
+## lowest terrain seen so it never covers the world's own ground.
+func _build_horizon() -> void:
+	var size_m: float = float(config.get("size_m", info.get("size_m", 0.0)))
+	if size_m <= 0.0 or _horizon != null:
+		return
+	_horizon = MeshInstance3D.new()
+	_horizon.name = "HorizonGround"
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(60000.0, 60000.0)
+	_horizon.mesh = pm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.13, 0.17, 0.09)
+	m.roughness = 1.0
+	_horizon.material_override = m
+	_horizon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_horizon)
+	_place_horizon()
+
+
+func _place_horizon() -> void:
+	if _horizon == null:
+		return
+	var h: float = (_min_height - 3.0) if _min_height < INF else float(spawn_world[1]) - 30.0
+	_horizon.position = Vector3(-origin.x, h, -origin.z)
+
+
+func _apply_settings() -> void:
+	if _settings == null:
+		return
+	terrain.budget_ms = _settings.get_f("mesh_budget_ms")
+	buildings.budget_ms = _settings.get_f("mesh_budget_ms")
+	apply_budget_ms = maxf(1.0, _settings.get_f("mesh_budget_ms"))
+	load_radius = _settings.get_f("terrain_radius")
+	var vd: float = _settings.get_f("view_distance")
+	buildings.exterior_range = vd
+	roads.view_distance = minf(vd, 900.0)
+	var cap: int = int(_settings.get_value("debris_cap", 64))
+	debris.max_active = cap
+	debris.max_bodies = cap * 4
+	if client != null:
+		client.drain_budget_ms = maxf(1.0, _settings.get_f("mesh_budget_ms"))
+
+
+## Called once WorldInfo arrived (ok). Connects the client signals.
+func setup(p_client: SimClient, world_info_json: Dictionary, config_json: Dictionary) -> void:
+	client = p_client
+	info = world_info_json
+	config = config_json
+	for m: Dictionary in info.get("materials", []):
+		materials[int(m.get("id", 0))] = m
+	props.kinds = info.get("prop_kinds", [])
+	var sp: Array = info.get("spawn", [0.0, 0.0, 0.0])
+	spawn_world = PackedFloat64Array([float(sp[0]), float(sp[1]), float(sp[2])])
+	_register_species(info.get("species", []))
+	_build_horizon()
+	# Start near the spawn (or the saved viewer) so float32 stays small.
+	var start: PackedFloat64Array = start_position()
+	set_origin_world(start[0], start[2])
+	client.chunk_data.connect(_on_chunk)
+	client.chunk_drop.connect(_on_drop)
+	client.env_state.connect(_on_env)
+	client.structural_update.connect(buildings.apply_structural)
+	client.stats_received.connect(_on_stats)
+	_apply_settings()
+
+
+## Where the player starts: the saved viewer of a loaded world, else the spawn.
+func start_position() -> PackedFloat64Array:
+	var v: Variant = info.get("viewer")
+	if v is Dictionary and (v as Dictionary).has("pos"):
+		var p: Array = v["pos"]
+		if p.size() == 3 and (float(p[0]) != 0.0 or float(p[2]) != 0.0 or float(p[1]) != 0.0):
+			return PackedFloat64Array([float(p[0]), float(p[1]), float(p[2])])
+	return spawn_world
+
+
+func _register_species(core_species: Array) -> void:
+	var lib: Array[VegetationSpecies] = VegetationLibrary.create_default()
+	var mapped: Array[VegetationSpecies] = VegetationLibrary.from_core_species(core_species, lib) if not core_species.is_empty() else lib
+	for s: VegetationSpecies in mapped:
+		vegetation.register_species(s)
+	for s: VegetationSpecies in mapped:
+		if s.kind == VegetationMeshGen.KIND_GRASS:
+			grass.tuft = s
+			break
+	if grass.tuft == null and vegetation.species.has(VegetationLibrary.GRASS_TUFT):
+		grass.tuft = vegetation.species[VegetationLibrary.GRASS_TUFT]
+	_bake_impostors.call_deferred()
+
+
+func _bake_impostors() -> void:
+	for id: int in vegetation.species.keys():
+		if not is_inside_tree():
+			return
+		await (vegetation.species[id] as VegetationSpecies).bake_impostor(get_tree())
+	_species_ready = true
+	if is_inside_tree():
+		vegetation.rebuild_all()
+
+
+# --- coordinates ---------------------------------------------------------------------
+
+func world_to_local(x: float, y: float, z: float) -> Vector3:
+	return Vector3(float(x - origin.x), float(y - origin.y), float(z - origin.z))
+
+
+func local_to_world(p: Vector3) -> PackedFloat64Array:
+	return PackedFloat64Array([float(p.x) + origin.x, float(p.y) + origin.y, float(p.z) + origin.z])
+
+
+func chunk_of_local(p: Vector3) -> Vector2i:
+	return Vector2i(floori((float(p.x) + origin.x) / 64.0), floori((float(p.z) + origin.z) / 64.0))
+
+
+## Moves the floating origin to the chunk corner nearest (x, z) (world).
+func set_origin_world(x: float, z: float) -> void:
+	var o := Vector3(roundf(x / 64.0) * 64.0, 0.0, roundf(z / 64.0) * 64.0)
+	_shift_origin(o - origin)
+
+
+func _shift_origin(shift: Vector3) -> void:
+	if shift == Vector3.ZERO:
+		return
+	origin += shift
+	terrain.set_origin(origin)
+	vegetation.set_origin(origin)
+	grass.clear()
+	roads.set_origin(origin)
+	buildings.set_origin(origin)
+	furniture.set_origin(origin)
+	debris.rebase(shift)
+	props.rebase(shift)
+	_place_horizon()
+	if viewer != null:
+		if viewer.has_method("rebase"):
+			viewer.call("rebase", shift)
+		else:
+			viewer.global_position -= shift
+			viewer.reset_physics_interpolation()
+	stat_rebases += 1
+	origin_shifted.emit(shift)
+
+
+func _check_rebase() -> void:
+	if viewer == null:
+		return
+	var p: Vector3 = viewer.global_position
+	if absf(p.x) > rebase_distance or absf(p.z) > rebase_distance:
+		var shift := Vector3(roundf(p.x / 64.0) * 64.0, 0.0, roundf(p.z / 64.0) * 64.0)
+		_shift_origin(shift)
+
+
+func has_ground_collision(local_p: Vector3) -> bool:
+	var k: Vector2i = chunk_of_local(local_p)
+	return terrain.get_body(k.x, k.y).is_valid()
+
+
+func material_props(id: int) -> Dictionary:
+	return materials.get(id, {})
+
+
+func phys_material(id: int) -> PhysicsMaterial:
+	var pm: PhysicsMaterial = _phys.get(id)
+	if pm == null:
+		pm = PhysicsMaterial.new()
+		var m: Dictionary = material_props(id)
+		pm.friction = float(m.get("friction", 0.6))
+		pm.bounce = float(m.get("restitution", 0.1))
+		_phys[id] = pm
+	return pm
+
+
+# --- frame loop ----------------------------------------------------------------------
+
+func _process(_delta: float) -> void:
+	if client == null:
+		return
+	_check_rebase()
+	if viewer != null:
+		var w: PackedFloat64Array = local_to_world(viewer.global_position)
+		client.set_viewer(w[0], w[1], w[2], load_radius, detail_radius)
+		terrain.focus = viewer.global_position
+	_apply_pending(apply_budget_ms)
+	var now: int = Time.get_ticks_msec()
+	if viewer != null and now - _t_interior > 200:
+		_t_interior = now
+		_update_interior_light()
+	if now - _t_stats >= stats_interval_ms and client.is_ready():
+		_t_stats = now
+		client.get_stats()
+
+
+func _on_chunk(ch: SimChunkData) -> void:
+	var key: Vector2i = ch.key()
+	_known[key] = {"lod": ch.lod, "detail": ch.detail, "version": ch.version}
+	if ch.has_terrain and not _terrain_unchanged(ch.terrain):
+		terrain.submit_chunk(ch.terrain)
+		var lo: float = INF
+		var hs: PackedFloat32Array = ch.terrain.heights
+		for hi: int in range(0, hs.size(), 13):
+			lo = minf(lo, hs[hi])
+		if lo < _min_height:
+			_min_height = lo
+			_place_horizon()
+	var old: SimChunkData = _queue.get(key)
+	if old != null:
+		_merge_older(ch, old)
+	_queue[key] = ch
+
+
+## A re-issued chunk (version bump for a building / prop change) often carries
+## identical terrain: keep the built mesh and collision instead of rebuilding.
+func _terrain_unchanged(t: TerrainChunkData) -> bool:
+	var cur: TerrainChunkData = terrain.get_chunk_data(t.cx, t.cz)
+	if cur == null or cur.lod != t.lod or cur.n != t.n:
+		return false
+	if cur.heights == t.heights and cur.splat == t.splat and cur.aux == t.aux and cur.normals == t.normals and (cur.water_level == t.water_level or (is_nan(cur.water_level) and is_nan(t.water_level))):
+		cur.version = t.version
+		stat_terrain_skipped += 1
+		return true
+	return false
+
+
+static func _merge_older(ch: SimChunkData, old: SimChunkData) -> void:
+	if not ch.has_meshes and old.has_meshes:
+		ch.has_meshes = true
+		ch.meshes = old.meshes
+	if not ch.has_buildings and old.has_buildings:
+		ch.has_buildings = true
+		ch.buildings = old.buildings
+		if not ch.has_debris and old.has_debris:
+			ch.has_debris = true
+			ch.debris_building = old.debris_building
+			ch.debris_component = old.debris_component
+			ch.debris_pos = old.debris_pos
+			ch.debris_rot = old.debris_rot
+	if not ch.has_vegetation and old.has_vegetation:
+		ch.has_vegetation = true
+		ch.vegetation = old.vegetation
+	if not ch.has_props and old.has_props:
+		ch.has_props = true
+		ch.prop_ids = old.prop_ids
+		ch.prop_kinds = old.prop_kinds
+		ch.prop_flags = old.prop_flags
+		ch.prop_pos = old.prop_pos
+		ch.prop_rot = old.prop_rot
+	if not ch.has_points and old.has_points:
+		ch.has_points = true
+		ch.point_kinds = old.point_kinds
+		ch.point_pos = old.point_pos
+		ch.point_yaw = old.point_yaw
+
+
+func _apply_pending(budget: float) -> void:
+	if _queue.is_empty():
+		stat_apply_ms = 0.0
+		return
+	var t0: int = Time.get_ticks_usec()
+	var keys: Array = _queue.keys()
+	if keys.size() > 1:
+		var vc: Vector2i = chunk_of_local(viewer.global_position) if viewer != null else Vector2i.ZERO
+		keys.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return (a - vc).length_squared() < (b - vc).length_squared())
+	for key: Vector2i in keys:
+		var ch: SimChunkData = _queue[key]
+		_queue.erase(key)
+		_apply(ch)
+		if float(Time.get_ticks_usec() - t0) * 0.001 >= budget:
+			break
+	stat_apply_ms = float(Time.get_ticks_usec() - t0) * 0.001
+	stat_apply_ms_max = maxf(stat_apply_ms_max, stat_apply_ms)
+
+
+func _apply(ch: SimChunkData) -> void:
+	var key: Vector2i = ch.key()
+	if ch.has_vegetation:
+		vegetation.set_chunk(key.x, key.y, ch.vegetation)
+	if ch.has_meshes:
+		roads.set_chunk(key, ch.meshes)
+	if ch.has_buildings or ch.has_debris:
+		buildings.set_chunk(ch)
+	if ch.has_points:
+		furniture.set_chunk(key, ch.point_kinds, ch.point_pos, ch.point_yaw)
+	if ch.has_props:
+		props.set_chunk(key, ch)
+	stat_chunks_applied += 1
+	chunk_applied.emit(key)
+
+
+## Applies everything queued now (tests, loading screen).
+func flush() -> void:
+	_apply_pending(1e9)
+	terrain.flush()
+	buildings.flush()
+
+
+## Inside a building (a building component above the viewer) a soft light
+## follows the viewer: interiors have no lamps and would otherwise only get
+## blue sky ambient through the windows.
+func _update_interior_light() -> void:
+	var p: Vector3 = viewer.global_position
+	var q := PhysicsRayQueryParameters3D.create(p, p + Vector3(0, 6.0, 0), 1)
+	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(q)
+	var inside: bool = not hit.is_empty() and hit.get("collider") == buildings
+	_interior_light.visible = inside
+	if inside:
+		_interior_light.global_position = (p + (hit["position"] as Vector3)) * 0.5
+
+
+func _on_drop(cx: int, cz: int) -> void:
+	var key := Vector2i(cx, cz)
+	_queue.erase(key)
+	_known.erase(key)
+	_grass_seen.erase(key)
+	terrain.drop_chunk(cx, cz)
+	vegetation.drop_chunk(cx, cz)
+	roads.drop_chunk(key)
+	buildings.drop_chunk(key)
+	furniture.drop_chunk(key)
+	props.drop_chunk(key)
+	stat_drops += 1
+
+
+## Forgets every chunk (snapshot restore, load in place): the core re-streams.
+func drop_all() -> void:
+	for key: Vector2i in terrain.loaded_keys():
+		_on_drop(key.x, key.y)
+	for key: Vector2i in _known.keys():
+		_on_drop(key.x, key.y)
+	_queue.clear()
+	buildings.clear()
+	props.clear()
+	debris.release_all()
+
+
+func _on_env(s: EnvState) -> void:
+	var first: bool = last_env == null
+	last_env = s
+	if first:
+		env.snap_state(s)
+	else:
+		env.apply_state(s)
+
+
+func _on_stats(json_text: String) -> void:
+	core_stats_json = json_text
+	var d: Variant = JSON.parse_string(json_text)
+	if d is Dictionary:
+		core_stats = d
+
+
+func _on_terrain_built(key: Vector2i) -> void:
+	# An edited chunk replaced its collision: keep the player and props on top.
+	if viewer is CharacterBody3D:
+		var p: Vector3 = viewer.global_position
+		if chunk_of_local(p) == key:
+			var h: float = terrain.height_at(p.x, p.z)
+			if not is_nan(h) and p.y < h - 0.05:
+				viewer.global_position.y = h + 0.05
+				(viewer as CharacterBody3D).velocity.y = maxf((viewer as CharacterBody3D).velocity.y, 0.0)
+	props.lift_above_terrain(key)
+	# First build: grass fills in by itself; later builds changed the surface
+	# (identical re-issues are not rebuilt, see _terrain_unchanged).
+	var first: bool = not _grass_seen.has(key)
+	_grass_seen[key] = true
+	if not first and is_instance_valid(grass):
+		var c := Vector3((key.x + 0.5) * 64.0, 0.0, (key.y + 0.5) * 64.0) - origin
+		grass.invalidate_around(c, 48.0)
+
+
+## Loaded state summary (diagnostics overlay, tests).
+func summary() -> String:
+	return "chunks %d (build %d, queue %d)  buildings %d (%d inst, %d shapes, build %d)  props %d  debris %d/%d act  roads %d  points %d  veg %d  origin %.0f,%.0f" % [
+		terrain.loaded_keys().size(), terrain.pending_count(), _queue.size(), buildings.building_count(), buildings.stat_instances,
+		buildings.stat_shapes, buildings.pending_count(), props.count(), debris.debris_count(), debris.active_count(),
+		roads.chunk_count(), furniture.item_count(), vegetation.instance_count(), origin.x, origin.z]

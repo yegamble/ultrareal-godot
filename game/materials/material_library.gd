@@ -77,6 +77,38 @@ static func building_material(mat_id: int) -> Material:
 	return m
 
 
+## Pseudo material id for clay roof tiles: the core uses Ceramic (12) for both
+## bathroom fixtures and roof tiles; on roof components it renders as clay.
+const ROOF_TILE: int = 64
+const ROOF_TILE_PARAMS: Dictionary = {"pattern": PATTERN_SHINGLES, "base_color": Color(0.42, 0.17, 0.1), "alt_color": Color(0.5, 0.24, 0.14), "module": Vector2(0.28, 0.2), "roughness": 0.75, "porosity": 0.5, "moss_affinity": 0.8, "crack_amount": 0.0, "dirt_amount": 0.6}
+
+
+## Render material id of a building component (kind-aware: clay roof tiles).
+static func component_material_id(kind: int, mat_id: int) -> int:
+	if mat_id == Mat.CERAMIC and (kind == 5 or kind == 15 or kind == 22):
+		return ROOF_TILE
+	return mat_id
+
+
+## Material for a render material id (protocol id or [constant ROOF_TILE]).
+static func render_material(id: int) -> Material:
+	if id != ROOF_TILE:
+		return building_material(id)
+	if _building.has(id):
+		return _building[id]
+	var m := ShaderMaterial.new()
+	m.shader = BUILDING_SHADER
+	m.set_shader_parameter("detail_tex", NoiseLib.detail())
+	for k: String in ROOF_TILE_PARAMS:
+		var v: Variant = ROOF_TILE_PARAMS[k]
+		if v is Color:
+			m.set_shader_parameter(k, Vector3((v as Color).r, (v as Color).g, (v as Color).b))
+		else:
+			m.set_shader_parameter(k, v)
+	_building[id] = m
+	return m
+
+
 static func terrain_material() -> ShaderMaterial:
 	if _terrain == null:
 		_terrain = ShaderMaterial.new()

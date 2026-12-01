@@ -332,3 +332,12 @@ func teleport(pos: Vector3, new_yaw: float = NAN) -> void:
 	_spec_pos = eye_position()
 	_spec_target = _spec_pos
 	_update_camera(0.0)
+
+
+## Floating-origin rebase: shifts the rig by -[param shift] keeping its motion.
+func rebase(shift: Vector3) -> void:
+	global_position -= shift
+	_spec_pos -= shift
+	_spec_target -= shift
+	reset_physics_interpolation()
+	_update_camera(0.0)

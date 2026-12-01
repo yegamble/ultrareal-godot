@@ -1,12 +1,12 @@
 class_name SaveStore
 extends RefCounted
-## SANDBOX-ONLY local saves (user://saves/<name>/): config.json (the core
+## SANDBOX-ONLY local saves (user://sandbox_saves/<name>/): config.json (the core
 ## Config JSON) + state.json (presentation state: player, env, prop poses,
 ## terrain edits). Written to a temp file and renamed (atomic replace).
 ## Real worlds are persisted by the core store (core/store); this exists so the
 ## presentation test scene's save/load/reset UI is functional and testable.
 
-const ROOT: String = "user://saves"
+const ROOT: String = "user://sandbox_saves"   # user://saves belongs to core worlds (WorldSaves)
 static var root_override: String = ""
 
 

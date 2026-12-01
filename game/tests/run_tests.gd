@@ -20,6 +20,7 @@ func _run() -> void:
 	files.sort()
 	var passed: int = 0
 	var failed: int = 0
+	var skipped: int = 0
 	var failed_names: PackedStringArray = []
 	var t_start: int = Time.get_ticks_msec()
 	for f: String in files:
@@ -45,7 +46,10 @@ func _run() -> void:
 			tc.cleanup()
 			await process_frame
 			var ms: int = Time.get_ticks_msec() - t0
-			if tc.failures.is_empty():
+			if tc.failures.is_empty() and tc.skipped != "":
+				skipped += 1
+				print("SKIP  %s (%s)" % [full, tc.skipped])
+			elif tc.failures.is_empty():
 				passed += 1
 				print("PASS  %s (%d ms)" % [full, ms])
 			else:
@@ -54,7 +58,7 @@ func _run() -> void:
 				print("FAIL  %s (%d ms)" % [full, ms])
 				for msg: String in tc.failures:
 					print("        - " + msg)
-	print("\n%d passed, %d failed in %.1f s" % [passed, failed, (Time.get_ticks_msec() - t_start) / 1000.0])
+	print("\n%d passed, %d failed, %d skipped in %.1f s" % [passed, failed, skipped, (Time.get_ticks_msec() - t_start) / 1000.0])
 	if failed > 0:
 		print("failed: " + ", ".join(failed_names))
 	quit(1 if failed > 0 else 0)

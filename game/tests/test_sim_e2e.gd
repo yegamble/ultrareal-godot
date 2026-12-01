@@ -1,0 +1,293 @@
+extends TestCase
+## Milestone flows end to end against the real core, on both transports:
+## physics on streamed collision, prop displacement, building destruction ->
+## debris, terrain edits, chunk unload/reload, each persisted through
+## save -> quit (Shutdown/Bye) -> relaunch (new core) -> load.
+
+const SUBURB_SEED: String = "7"
+
+
+func _cfg(persistence: int = 2) -> String:
+	return SimHarness.config_json("suburb", SUBURB_SEED, persistence)
+
+
+func _open(transport: String, mode: int, dir: String, persistence: int = 2) -> SimWorldHarness:
+	var why: String = SimHarness.unavailable(transport)
+	if why != "" and skip(why):
+		return null
+	var h := SimWorldHarness.new(self)
+	if not await h.start(transport, mode, dir, _cfg(persistence)):
+		return null
+	if not check(await h.settle(90000), "streamed: " + h.world.summary()):
+		await h.stop()
+		return null
+	return h
+
+
+func _save_and_quit(h: SimWorldHarness) -> bool:
+	await h.world.get_tree().physics_frame   # flush pending events first
+	h.client.flush_events()
+	var m: Dictionary = await h.client.wait_reply(h.client.save(SimProto.SAVE_MANUAL), 20000)
+	var ok: bool = check(bool(m.get("ok", false)), "Save ok: %s" % str(m.get("error", "no reply")))
+	var bye: bool = await h.client.shutdown_and_close()
+	check(bye, "quit: Shutdown answered with Bye")
+	h.world.queue_free()
+	await tree.process_frame
+	return ok and bye
+
+
+func _frames(n: int) -> void:
+	for i: int in n:
+		await tree.process_frame
+
+
+# --- player on streamed collision ------------------------------------------------------
+
+func _player_stands(transport: String) -> void:
+	var h: SimWorldHarness = await _open(transport, SimProto.MODE_CREATE, "", 0)
+	if h == null:
+		return
+	var p := PlayerController.new()
+	p.world = SimInteraction.new(h.world)
+	h.world.add_child(p)
+	var sp: Vector3 = h.local_spawn()
+	p.teleport(sp + Vector3(0, 0.5, 0), 0.0)
+	await physics_frames(150)
+	check(p.is_on_floor(), "player is on the floor after 2.5 s")
+	check_near(p.global_position.y, sp.y, 0.3, "player stands at the ground height of the spawn")
+	await h.stop()
+
+
+func test_ipc_player_stands_on_streamed_collision() -> void:
+	await _player_stands("ipc")
+
+
+func test_native_player_stands_on_streamed_collision() -> void:
+	await _player_stands("native")
+
+
+# --- moved prop persists ---------------------------------------------------------------
+
+func _nearest_prop(h: SimWorldHarness) -> SimBody:
+	var sp: Vector3 = h.local_spawn()
+	var best: SimBody = null
+	for id: int in h.world.props.ids():
+		var b: SimBody = h.world.props.get_prop(id)
+		if b.waiting_for_ground or b.mass > 40.0 or b.mass < 4.0 or not (b.col.shape is BoxShape3D):
+			continue
+		if best == null or b.global_position.distance_to(sp) < best.global_position.distance_to(sp):
+			best = b
+	return best
+
+
+func _prop_persists(transport: String) -> void:
+	var dir: String = SimHarness.temp_dir("prop_" + transport)
+	var h: SimWorldHarness = await _open(transport, SimProto.MODE_CREATE, dir)
+	if h == null:
+		SimHarness.remove_dir(dir)
+		return
+	var b: SimBody = _nearest_prop(h)
+	if not check(b != null, "a prop near the spawn"):
+		await h.stop()
+		SimHarness.remove_dir(dir)
+		return
+	var id: int = b.entity_id
+	var start: Vector3 = b.global_position
+	b.sleeping = false
+	b.apply_central_impulse(Vector3(1.0, 0.6, 0.4).normalized() * b.mass * 3.5)
+	var settled: bool = await SimHarness.wait_until(self, func() -> bool: return b.sleeping and h.world.props.stat_moved_reports > 0, 30000)
+	check(settled, "prop (kind %d, %.1f kg) came to rest and ObjectMoved was reported: at %s from %s, v=%s" % [b.prop_kind, b.mass, str(b.global_position), str(start), str(b.linear_velocity)])
+	await _frames(30)   # the core re-issues the chunks; the body must survive reconciliation
+	b = h.world.props.get_prop(id)
+	if not check(b != null, "prop still simulated after the core re-issued its chunks"):
+		await h.stop()
+		SimHarness.remove_dir(dir)
+		return
+	var moved: float = b.global_position.distance_to(start)
+	check(moved > 0.3, "prop was pushed (moved %.2f m)" % moved)
+	var w: PackedFloat64Array = h.world.local_to_world(b.global_position)
+	var q: Quaternion = b.global_basis.get_rotation_quaternion()
+	await _save_and_quit(h)
+	# Relaunch: a new core loads the save.
+	var h2: SimWorldHarness = await _open(transport, SimProto.MODE_LOAD, dir)
+	if h2 == null:
+		SimHarness.remove_dir(dir)
+		return
+	var b2: SimBody = h2.world.props.get_prop(id)
+	if check(b2 != null, "prop %d present after reload" % id):
+		var w2: PackedFloat64Array = h2.world.local_to_world(b2.global_position)
+		var d: float = Vector3(w2[0] - w[0], w2[1] - w[1], w2[2] - w[2]).length()
+		check(d < 0.02, "prop at its new pose after save/quit/load (off by %.4f m)" % d)
+		check(b2.global_basis.get_rotation_quaternion().angle_to(q) < 0.01, "prop rotation restored")
+	await h2.stop()
+	SimHarness.remove_dir(dir)
+
+
+func test_ipc_prop_push_persists_through_reload() -> void:
+	await _prop_persists("ipc")
+
+
+func test_native_prop_push_persists_through_reload() -> void:
+	await _prop_persists("native")
+
+
+# --- destruction persists --------------------------------------------------------------
+
+func _destruction_persists(transport: String) -> void:
+	var dir: String = SimHarness.temp_dir("destroy_" + transport)
+	var h: SimWorldHarness = await _open(transport, SimProto.MODE_CREATE, dir)
+	if h == null:
+		SimHarness.remove_dir(dir)
+		return
+	var w: SimWorld = h.world
+	var b: SimBuilding = w.buildings.nearest_building(h.local_spawn())
+	if not check(b != null, "a building near the spawn"):
+		await h.stop()
+		SimHarness.remove_dir(dir)
+		return
+	var bid: int = b.id
+	var updates: Array = []
+	h.client.structural_update.connect(func(bb: int, comps: PackedInt32Array, states: PackedByteArray) -> void:
+		if bb == bid:
+			updates.append([comps, states]))
+	# Knock out the ground-floor exterior walls: what they carried must fall.
+	var destroyed: PackedInt32Array = []
+	for i: int in b.count():
+		if b.kind(i) == SimBuilding.KIND_WALL and b.pos(i).y < 2.8 and not b.is_interior(i):
+			if w.buildings.destroy_component(bid, i, Vector3(0, 0, -200)):
+				destroyed.append(i)
+	check(destroyed.size() >= 4, "destroyed %d ground-floor wall pieces" % destroyed.size())
+	for i: int in destroyed:
+		check_eq(w.buildings.visible_instances(bid, i), 0, "destroyed piece %d hidden at once" % i)
+	var got: bool = await SimHarness.wait_until(self, func() -> bool: return not updates.is_empty() and w.debris.debris_count() > 0, 15000)
+	check(got, "StructuralUpdate applied and detached components became rigid bodies (%d updates, %d bodies)" % [updates.size(), w.debris.debris_count()])
+	var detached: Array = []   # components the core reported as state 2
+	for u: Array in updates:
+		for k: int in (u[0] as PackedInt32Array).size():
+			if (u[1] as PackedByteArray)[k] == 2:
+				detached.append((u[0] as PackedInt32Array)[k])
+	check(detached.size() > 0, "core detached dependent components: %d" % detached.size())
+	# Debris falls and settles; every settled body reports DebrisSettled.
+	var all_settled: bool = await SimHarness.wait_until(self, func() -> bool:
+		for c: int in detached:
+			var body: SimBody = w.debris.get_debris(bid, c)
+			if body != null and not body.reported_settled:
+				return false
+		return true, 40000)
+	check(all_settled, "all debris settled and reported (%d reports, %d forced)" % [w.debris.stat_settled_reports, w.debris.stat_forced])
+	await _frames(60)   # core applies DebrisSettled and re-issues the chunk
+	var poses: Dictionary = {}
+	for c: int in detached:
+		var body: SimBody = w.debris.get_debris(bid, c)
+		if body != null:
+			var xf: Transform3D = body.global_transform.orthonormalized()
+			poses[c] = [w.local_to_world(xf.origin), xf.basis.get_rotation_quaternion()]
+	# Quiet period: no more events (late impacts, re-settles) before recording.
+	var quiet: int = 0
+	var last_ev: int = h.client.stat_events_sent
+	var qdeadline: int = Time.get_ticks_msec() + 20000
+	while quiet < 90 and Time.get_ticks_msec() < qdeadline:
+		await tree.process_frame
+		quiet = quiet + 1 if h.client.stat_events_sent == last_ev and w.buildings.pending_count() == 0 else 0
+		last_ev = h.client.stat_events_sent
+	var before: PackedByteArray = w.buildings.get_building(bid).states.duplicate()
+	check(before.count(3) >= destroyed.size(), "authoritative data has the removed pieces (%d)" % before.count(3))
+	check(before.count(2) > 0, "authoritative data has detached pieces (%d)" % before.count(2))
+	await _save_and_quit(h)
+	var h2: SimWorldHarness = await _open(transport, SimProto.MODE_LOAD, dir)
+	if h2 == null:
+		SimHarness.remove_dir(dir)
+		return
+	var w2: SimWorld = h2.world
+	var b2: SimBuilding = w2.buildings.get_building(bid)
+	if check(b2 != null, "building present after reload"):
+		var diff: Array = []
+		for i: int in mini(b2.states.size(), before.size()):
+			if b2.states[i] != before[i]:
+				diff.append("%d:%d->%d" % [i, before[i], b2.states[i]])
+		check(b2.states == before, "same component states after reload (removed %d, detached %d; diff %s)" % [b2.states.count(3), b2.states.count(2), str(diff)])
+		var checked: int = 0
+		for c: int in poses:
+			var pw: Array = w2.buildings.debris_world_pose(bid, c)
+			if not check(not pw.is_empty(), "debris pose of %d restored" % c):
+				continue
+			var a: PackedFloat64Array = poses[c][0]
+			var p2: PackedFloat64Array = pw[0]
+			var d: float = Vector3(p2[0] - a[0], p2[1] - a[1], p2[2] - a[2]).length()
+			check(d < 0.02, "debris %d at its settled position (off by %.4f m)" % [c, d])
+			check((pw[1] as Quaternion).angle_to(poses[c][1]) < 0.02, "debris %d rotation" % c)
+			check(w2.buildings.visible_instances(bid, c) > 0, "debris %d rendered (static) after reload" % c)
+			checked += 1
+		check(checked > 0, "debris poses compared: %d" % checked)
+		for i: int in destroyed:
+			check_eq(w2.buildings.visible_instances(bid, i), 0, "removed piece %d stays gone" % i)
+			check(not w2.buildings.has_collision(bid, i), "removed piece %d has no collision" % i)
+	await h2.stop()
+	SimHarness.remove_dir(dir)
+
+
+func test_ipc_destruction_debris_persists_through_reload() -> void:
+	await _destruction_persists("ipc")
+
+
+func test_native_destruction_debris_persists_through_reload() -> void:
+	await _destruction_persists("native")
+
+
+# --- terrain edit persists; unload/reload keeps modifications -------------------------
+
+func _edit_spot(h: SimWorldHarness) -> Vector3:
+	# A point on open ground ~30 m from the spawn, away from buildings.
+	var sp: Vector3 = h.local_spawn()
+	for k: int in 16:
+		var a: float = k * TAU / 16.0
+		var p: Vector3 = sp + Vector3(cos(a), 0, sin(a)) * 30.0
+		var hit: Dictionary = h.ray(p + Vector3(0, 40, 0), p - Vector3(0, 40, 0))
+		if not hit.is_empty() and hit["collider"] == h.world.terrain:
+			return hit["position"]
+	return sp
+
+
+func _terrain_edit(transport: String) -> void:
+	var dir: String = SimHarness.temp_dir("edit_" + transport)
+	var h: SimWorldHarness = await _open(transport, SimProto.MODE_CREATE, dir)
+	if h == null:
+		SimHarness.remove_dir(dir)
+		return
+	var p: Vector3 = _edit_spot(h)
+	var h0: float = h.world.terrain.height_at(p.x, p.z)
+	SimInteraction.new(h.world).terrain_edit(p, 4.0, -1.5)
+	var dug: bool = await SimHarness.wait_until(self, func() -> bool: return h.world.terrain.height_at(p.x, p.z) < h0 - 1.0, 15000)
+	var h1: float = h.world.terrain.height_at(p.x, p.z)
+	check(dug, "re-issued chunk lowers the ground (%.2f -> %.2f)" % [h0, h1])
+	var hit: Dictionary = h.ray(p + Vector3(0, 10, 0), p - Vector3(0, 10, 0))
+	check(not hit.is_empty() and absf((hit["position"] as Vector3).y - h1) < 0.05, "collision replaced with the mesh")
+	# Unload: fly far enough that the chunk drops, come back: still dug.
+	var k: Vector2i = h.world.chunk_of_local(p)
+	var home: Vector3 = h.viewer.global_position
+	h.viewer.global_position = home + Vector3(700, 0, 700)
+	var dropped: bool = await SimHarness.wait_until(self, func() -> bool: return not h.world.terrain.has_chunk(k.x, k.y), 20000)
+	check(dropped, "chunk %s dropped after moving away" % str(k))
+	h.viewer.global_position = home
+	var back: bool = await SimHarness.wait_until(self, func() -> bool: return h.world.terrain.has_chunk(k.x, k.y), 20000)
+	check(back, "chunk streamed back")
+	check_near(h.world.terrain.height_at(p.x, p.z), h1, 0.01, "edit kept through unload/reload")
+	var w: PackedFloat64Array = h.world.local_to_world(p)
+	await _save_and_quit(h)
+	var h2: SimWorldHarness = await _open(transport, SimProto.MODE_LOAD, dir)
+	if h2 == null:
+		SimHarness.remove_dir(dir)
+		return
+	var p2: Vector3 = h2.world.world_to_local(w[0], w[1], w[2])
+	await SimHarness.wait_until(self, func() -> bool: return not is_nan(h2.world.terrain.height_at(p2.x, p2.z)), 10000)
+	check_near(h2.world.terrain.height_at(p2.x, p2.z), h1, 0.01, "terrain edit restored after save/quit/load")
+	await h2.stop()
+	SimHarness.remove_dir(dir)
+
+
+func test_ipc_terrain_edit_persists_and_survives_unload() -> void:
+	await _terrain_edit("ipc")
+
+
+func test_native_terrain_edit_persists_and_survives_unload() -> void:
+	await _terrain_edit("native")

@@ -1,9 +1,10 @@
 extends Control
-## Main menu (main scene). Routes to world creation, loading, the presentation
-## test scene and settings. Until the sim client lands, created/loaded worlds
-## open in the presentation test scene seeded from their config.
+## Main menu (main scene). Routes to world creation and loading (both open
+## the game scene on the real core), the presentation test scene (no core)
+## and settings.
 
 const SANDBOX_SCENE: String = "res://scenes/sandbox_local.tscn"
+const GAME_SCENE: String = "res://scenes/game_world.tscn"
 
 var _menu: Control
 var _overlay: Control
@@ -34,7 +35,8 @@ func _ready() -> void:
 	UIKit.button(_menu, "Presentation test scene (no core)", _open_sandbox, 300)
 	UIKit.button(_menu, "Settings", _show_settings, 300)
 	UIKit.button(_menu, "Quit", func() -> void: get_tree().quit(), 300)
-	var note := UIKit.label(self, "Go core not connected in this build: worlds open in the local presentation test scene.", 13, UIKit.TEXT_DIM)
+	var core: String = "native library" if SimNativeTransport.available() else ("ultrareal-sim (IPC)" if SimIpcTransport.available() else "NOT BUILT - run tools/build_core.sh")
+	var note := UIKit.label(self, "Simulation core: %s" % core, 13, UIKit.TEXT_DIM)
 	note.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	note.offset_left = 96
 	note.offset_top = -40
@@ -67,7 +69,7 @@ func _show_create() -> void:
 		GameSession.pending_config = cfg
 		GameSession.pending_name = n
 		GameSession.pending_save = ""
-		get_tree().change_scene_to_file(SANDBOX_SCENE))
+		get_tree().change_scene_to_file(GAME_SCENE))
 	_set_overlay(s)
 
 
@@ -77,7 +79,7 @@ func _show_load() -> void:
 	s.load_requested.connect(func(n: String) -> void:
 		GameSession.pending_save = n
 		GameSession.pending_config = null
-		get_tree().change_scene_to_file(SANDBOX_SCENE))
+		get_tree().change_scene_to_file(GAME_SCENE))
 	_set_overlay(s)
 
 

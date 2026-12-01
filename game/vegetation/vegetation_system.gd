@@ -172,9 +172,18 @@ func instance_count() -> int:
 	return n
 
 
+## Floating-origin rebase: moves the chunk instances and trunk bodies
+## (instance buffers are chunk-local, nothing is rebuilt).
 func set_origin(o: Vector3) -> void:
 	origin = o
-	rebuild_all()
+	for key: Vector2i in _chunks:
+		var c: ChunkVeg = _chunks[key]
+		var xf := Transform3D(Basis.IDENTITY, _chunk_origin(c))
+		for i: int in range(0, c.rids.size(), 2):
+			RenderingServer.instance_set_transform(c.rids[i], xf)
+		if c.body.is_valid():
+			PhysicsServer3D.body_set_state(c.body, PhysicsServer3D.BODY_STATE_TRANSFORM, xf)
+	_last_viewer_chunk = Vector2i(1 << 30, 0)
 
 
 func rebuild_all() -> void:

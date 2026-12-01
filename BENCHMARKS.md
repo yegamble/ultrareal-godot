@@ -62,3 +62,14 @@ Numbers are added only from executed runs, with the command that produced them.
 | env weather evaluation | 0.95 µs |
 | env new world (60-day surface spin-up, once per open) | 104 ms |
 
+
+## Godot game on the real core: frame times while streaming (2026-12-01; details in docs/reports/game-sim-client.md)
+
+`tools/test_godot.sh frametime` (headless) or `Godot --path game -s res://tests/run_tests.gd -- frametime` (windowed): Low preset, IPC, suburb seed 7, 40 s flight at 30 m/s; per-frame main-thread stage times.
+
+| run | load avg | avg ms | p95 | p99 | max | drain p99/max | apply p99/max | terrain commit p99/max | building commit p99/max | chunks / MB |
+|---|---|---|---|---|---|---|---|---|---|---|
+| windowed 1600x900 (Metal) | 4.0-6.0 | 8.55 | 10.05 | 12.84 | 27.8 | 0.34 / 2.37 | 2.58 / 4.56 | 0.80 / 2.05 | 0.06 / 3.15 | 286 / 10.7 |
+| headless | 2.4-2.9 | 6.91 | 8.80 | 9.85 | 32.1 | 0.40 / 2.46 | 2.34 / 7.06 | 0.80 / 2.22 | 0.09 / 3.28 | 288 / 10.8 |
+
+ChunkData decode on worker threads: ~0.25 ms per chunk (68-78 ms total per run).

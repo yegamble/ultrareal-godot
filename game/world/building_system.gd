@@ -1,0 +1,839 @@
+class_name BuildingSystem
+extends Node3D
+## BUILDINGS (+ DEBRIS) sections: renders components in batches and gives
+## intact ones static collision; turns components into rigid bodies when they
+## detach; turns tool hits and hard contacts into ComponentDamaged /
+## ComponentDestroyed events.
+##
+## Rendering: per chunk, one MultiMesh per (material, shape variant, interior)
+## group with unit meshes scaled per instance (BuildingShapes; the building
+## shader keeps patterns metric through the instance scale). Window frames
+## render as four bars; glass uses the glass material without shadows;
+## interiors (detail 1 only) get a short visibility range. Instance buffers are
+## computed on WorkerThreadPool from immutable snapshots; the main thread only
+## creates RIDs, within [member budget_ms].
+## Collision (chunks with lod <= [member collision_max_lod]): one static
+## PhysicsServer body per chunk holding a shape per intact component (boxes and
+## convex hulls, shared by size), so a raycast hit (body RID + shape index)
+## maps back to (building, component).
+## Single components react immediately (MultiMesh instance hidden, shape
+## disabled) and the chunk is rebuilt in the background.
+
+const STATE_INTACT: int = 0
+const STATE_DAMAGED: int = 1
+const STATE_DETACHED: int = 2
+const STATE_REMOVED: int = 3
+const GLASS: int = 5
+const DOOR_OPEN_ANGLE: float = PI * 0.5
+const INTERIOR_BIT: int = 1 << 20
+
+var world: SimWorld
+var debris: DebrisSystem
+var origin: Vector3 = Vector3.ZERO
+var collision_max_lod: int = 1
+var collision_layer: int = 1
+var interior_range: float = 70.0
+var exterior_range: float = 2500.0
+var budget_ms: float = 2.0
+var max_jobs: int = 2
+## Smallest damage worth reporting from a contact.
+var min_report_damage: float = 0.02
+
+class BChunk:
+	var key: Vector2i
+	var lod: int = 0
+	var detail: int = 0
+	var buildings: Array[SimBuilding] = []
+	var debris_pose: Dictionary = {}     # "bid:comp" -> Transform3D relative to the chunk corner
+	var rids: Array[RID] = []            # instances and multimeshes to free
+	var instances: Array[RID] = []
+	var groups: Array[RID] = []          # multimesh per group index
+	var slots: Dictionary = {}           # ckey -> PackedInt32Array (group << 20 | instance)
+	var body: RID
+	var shape_owner: PackedInt32Array = PackedInt32Array()   # shape index -> ckey
+	var shape_of: Dictionary = {}        # ckey -> shape index
+	var disabled: Dictionary = {}        # ckey -> true (shape disabled)
+	var hidden: Dictionary = {}          # ckey -> true (instances zeroed)
+	var task: int = -1
+	var job: BuildJob
+	var dirty: bool = true
+	var built: bool = false
+
+class BuildJob:
+	# input (immutable snapshots)
+	var cx: int
+	var cz: int
+	var buildings: Array[SimBuilding] = []
+	var states: Array[PackedByteArray] = []
+	var exclude: Dictionary = {}
+	var debris_pose: Dictionary = {}
+	var open_doors: Dictionary = {}
+	var want_collision: bool = false
+	# output
+	var group_keys: PackedInt32Array = PackedInt32Array()
+	var group_bufs: Array[PackedFloat32Array] = []
+	var group_slotkeys: Array[PackedInt32Array] = []
+	var col_shape: PackedInt32Array = PackedInt32Array()
+	var col_size: PackedVector3Array = PackedVector3Array()
+	var col_xform: Array[Transform3D] = []
+	var col_owner: PackedInt32Array = PackedInt32Array()
+	var instance_count: int = 0
+
+var _chunks: Dictionary = {}          # Vector2i -> BChunk
+var _bld_chunk: Dictionary = {}       # building id -> Vector2i
+var _body_chunk: Dictionary = {}      # body RID -> Vector2i
+var _open_doors: Dictionary = {}      # "bid:comp" -> true
+var _locally_destroyed: Dictionary = {}  # "bid:comp" -> true (fragments already spawned)
+var _box_shapes: Dictionary = {}      # Vector3i (mm) -> RID
+var _hull_shapes: Dictionary = {}     # "shape:sx:sy:sz" (cm) -> RID
+var stat_instances: int = 0
+var stat_shapes: int = 0
+var stat_builds: int = 0
+var stat_last_commit_ms: float = 0.0
+var stat_events_damaged: int = 0
+var stat_events_destroyed: int = 0
+
+
+static func ckey(bidx: int, comp: int) -> int:
+	return (bidx << 16) | comp
+
+
+static func dkey(building: int, comp: int) -> String:
+	return "%d:%d" % [building, comp]
+
+
+func _exit_tree() -> void:
+	for k: Vector2i in _chunks.keys():
+		var c: BChunk = _chunks[k]
+		if c.task >= 0:
+			WorkerThreadPool.wait_for_task_completion(c.task)
+			c.task = -1
+		_free_render(c)
+		_free_body(c)
+	_chunks.clear()
+	for k: Vector3i in _box_shapes:
+		PhysicsServer3D.free_rid(_box_shapes[k])
+	for k: String in _hull_shapes:
+		PhysicsServer3D.free_rid(_hull_shapes[k])
+	_box_shapes.clear()
+	_hull_shapes.clear()
+
+
+# --- data in ---------------------------------------------------------------------------
+
+func set_chunk(ch: SimChunkData) -> void:
+	var key: Vector2i = ch.key()
+	var c: BChunk = _chunks.get(key)
+	if c == null:
+		c = BChunk.new()
+		c.key = key
+		_chunks[key] = c
+	c.lod = ch.lod
+	c.detail = ch.detail
+	if ch.has_buildings:
+		for b: SimBuilding in c.buildings:
+			if _bld_chunk.get(b.id) == key:
+				_bld_chunk.erase(b.id)
+		c.buildings = ch.buildings
+		for b: SimBuilding in c.buildings:
+			_bld_chunk[b.id] = key
+		c.debris_pose.clear()
+	if ch.has_debris:
+		c.debris_pose.clear()
+		var corner := Vector3(key.x * 64.0, 0.0, key.y * 64.0)
+		for i: int in ch.debris_building.size():
+			var q := Quaternion(ch.debris_rot[i * 4], ch.debris_rot[i * 4 + 1], ch.debris_rot[i * 4 + 2], ch.debris_rot[i * 4 + 3]).normalized()
+			var p := Vector3(float(ch.debris_pos[i * 3] - corner.x), float(ch.debris_pos[i * 3 + 1]), float(ch.debris_pos[i * 3 + 2] - corner.z))
+			c.debris_pose[dkey(ch.debris_building[i], ch.debris_component[i])] = Transform3D(Basis(q), p)
+	_reconcile_debris(c)
+	c.dirty = true
+
+
+## Bodies the authoritative data no longer calls detached go away (reset,
+## snapshot restore, reload).
+func _reconcile_debris(c: BChunk) -> void:
+	if debris == null:
+		return
+	for b: SimBuilding in c.buildings:
+		for i: int in b.count():
+			if b.states[i] != STATE_DETACHED and debris.has_debris(b.id, i):
+				debris.release_component(b.id, i)
+			if b.states[i] < STATE_DETACHED:
+				_locally_destroyed.erase(dkey(b.id, i))
+
+
+func drop_chunk(key: Vector2i) -> void:
+	var c: BChunk = _chunks.get(key)
+	if c == null:
+		return
+	if c.task >= 0:
+		WorkerThreadPool.wait_for_task_completion(c.task)
+		c.task = -1
+	for b: SimBuilding in c.buildings:
+		if debris != null:
+			debris.release_building(b.id)
+		if _bld_chunk.get(b.id) == key:
+			_bld_chunk.erase(b.id)
+	_free_render(c)
+	_free_body(c)
+	_chunks.erase(key)
+
+
+func clear() -> void:
+	for k: Vector2i in _chunks.keys():
+		drop_chunk(k)
+
+
+func has_chunk(key: Vector2i) -> bool:
+	return _chunks.has(key)
+
+
+func chunk_count() -> int:
+	return _chunks.size()
+
+
+func building_count() -> int:
+	return _bld_chunk.size()
+
+
+func pending_count() -> int:
+	var n: int = 0
+	for k: Vector2i in _chunks:
+		var c: BChunk = _chunks[k]
+		if c.dirty or c.task >= 0:
+			n += 1
+	return n
+
+
+func get_building(id: int) -> SimBuilding:
+	var key: Variant = _bld_chunk.get(id)
+	if key == null:
+		return null
+	for b: SimBuilding in (_chunks[key] as BChunk).buildings:
+		if b.id == id:
+			return b
+	return null
+
+
+func buildings() -> Array[SimBuilding]:
+	var out: Array[SimBuilding] = []
+	for k: Vector2i in _chunks:
+		out.append_array((_chunks[k] as BChunk).buildings)
+	return out
+
+
+func set_origin(o: Vector3) -> void:
+	origin = o
+	for k: Vector2i in _chunks:
+		_place(_chunks[k])
+
+
+# --- frame work ----------------------------------------------------------------------
+
+func _process(_delta: float) -> void:
+	pump(budget_ms)
+
+
+func pump(ms: float) -> void:
+	var t0: int = Time.get_ticks_usec()
+	var running: int = 0
+	for k: Vector2i in _chunks:
+		var c: BChunk = _chunks[k]
+		if c.task >= 0:
+			if WorkerThreadPool.is_task_completed(c.task):
+				WorkerThreadPool.wait_for_task_completion(c.task)
+				c.task = -1
+				_commit(c)
+				if float(Time.get_ticks_usec() - t0) * 0.001 > ms:
+					break
+			else:
+				running += 1
+	if float(Time.get_ticks_usec() - t0) * 0.001 > ms:
+		stat_last_commit_ms = float(Time.get_ticks_usec() - t0) * 0.001
+		return
+	var todo: Array = []
+	for k: Vector2i in _chunks:
+		var c: BChunk = _chunks[k]
+		if c.dirty and c.task < 0:
+			todo.append(c)
+	if not todo.is_empty() and running < max_jobs:
+		var vp: Vector3 = _viewer_world_chunk()
+		todo.sort_custom(func(a: BChunk, b: BChunk) -> bool:
+			return Vector2(a.key.x - vp.x, a.key.y - vp.z).length_squared() < Vector2(b.key.x - vp.x, b.key.y - vp.z).length_squared())
+		for c: BChunk in todo:
+			if running >= max_jobs:
+				break
+			_start(c)
+			running += 1
+	stat_last_commit_ms = float(Time.get_ticks_usec() - t0) * 0.001
+
+
+## Synchronously builds everything pending (tests, loading screen).
+func flush() -> void:
+	for i: int in 100:
+		var any: bool = false
+		for k: Vector2i in _chunks:
+			var c: BChunk = _chunks[k]
+			if c.task >= 0:
+				WorkerThreadPool.wait_for_task_completion(c.task)
+				c.task = -1
+				_commit(c)
+				any = true
+			if c.dirty:
+				_start(c)
+				WorkerThreadPool.wait_for_task_completion(c.task)
+				c.task = -1
+				_commit(c)
+				any = true
+		if not any:
+			return
+
+
+func _viewer_world_chunk() -> Vector3:
+	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	var p: Vector3 = (cam.global_position if cam != null else Vector3.ZERO) + origin
+	return Vector3(p.x / 64.0, 0.0, p.z / 64.0)
+
+
+func _start(c: BChunk) -> void:
+	var j := BuildJob.new()
+	j.cx = c.key.x
+	j.cz = c.key.y
+	j.buildings = c.buildings
+	for b: SimBuilding in c.buildings:
+		j.states.append(b.states.duplicate())
+		if debris != null:
+			for i: int in b.count():
+				if b.states[i] == STATE_DETACHED and debris.has_debris(b.id, i):
+					j.exclude[dkey(b.id, i)] = true
+	j.debris_pose = c.debris_pose.duplicate()
+	j.open_doors = _open_doors.duplicate()
+	j.want_collision = c.lod <= collision_max_lod
+	c.job = j
+	c.dirty = false
+	c.task = WorkerThreadPool.add_task(_build_job.bind(j), false, "building chunk")
+
+
+## Worker: instance buffers and collision lists from immutable snapshots.
+static func _build_job(j: BuildJob) -> void:
+	var groups: Dictionary = {}   # group key -> index
+	var corner_x: float = j.cx * 64.0
+	var corner_z: float = j.cz * 64.0
+	for bi: int in j.buildings.size():
+		var b: SimBuilding = j.buildings[bi]
+		var st: PackedByteArray = j.states[bi]
+		var bx := Transform3D(Basis(Vector3.UP, b.yaw), Vector3(float(b.ox - corner_x), float(b.oy), float(b.oz - corner_z)))
+		for i: int in b.count():
+			var s: int = st[i]
+			if s == STATE_REMOVED:
+				continue
+			var dk: String = dkey(b.id, i)
+			var frame: Transform3D
+			if s == STATE_DETACHED:
+				if j.exclude.has(dk):
+					continue
+				if j.debris_pose.has(dk):
+					frame = j.debris_pose[dk]
+				elif b.material(i) == GLASS:
+					continue   # shattered
+				else:
+					frame = bx * b.local_frame(i)   # not settled yet: original pose (falls when simulated)
+			else:
+				frame = bx * b.local_frame(i)
+			var kind: int = b.kind(i)
+			var mat: int = MaterialLibrary.component_material_id(kind, b.material(i))
+			var size: Vector3 = b.size(i)
+			if kind == SimBuilding.KIND_DOOR and j.open_doors.has(dk):
+				frame = door_open_frame(frame, size)
+			var interior: bool = b.is_interior(i)
+			var key: int = ckey(bi, i)
+			if kind == SimBuilding.KIND_WINDOW_FRAME:
+				for bar: Array in BuildingShapes.frame_bars(size):
+					var xf: Transform3D = frame * Transform3D(Basis.from_scale(bar[1]), bar[0])
+					_append(j, groups, mat * 1024 + BuildingShapes.SHAPE_BOX + (INTERIOR_BIT if interior else 0), xf, key)
+			else:
+				var shape: int = BuildingShapes.shape_for(kind, size)
+				_append(j, groups, mat * 1024 + shape + (INTERIOR_BIT if interior else 0), frame * Transform3D(Basis.from_scale(size), Vector3.ZERO), key)
+			var collide: bool = j.want_collision and kind != SimBuilding.KIND_WINDOW_FRAME and (s != STATE_DETACHED or j.debris_pose.has(dk))
+			if collide:
+				j.col_shape.append(BuildingShapes.shape_for(kind, size))
+				j.col_size.append(size)
+				j.col_xform.append(frame)
+				j.col_owner.append(key)
+
+
+static func _append(j: BuildJob, groups: Dictionary, gkey: int, xf: Transform3D, key: int) -> void:
+	var gi: int = groups.get(gkey, -1)
+	if gi < 0:
+		gi = j.group_keys.size()
+		groups[gkey] = gi
+		j.group_keys.append(gkey)
+		j.group_bufs.append(PackedFloat32Array())
+		j.group_slotkeys.append(PackedInt32Array())
+	var buf: PackedFloat32Array = j.group_bufs[gi]
+	var b: Basis = xf.basis
+	var o: Vector3 = xf.origin
+	buf.append_array(PackedFloat32Array([b.x.x, b.y.x, b.z.x, o.x, b.x.y, b.y.y, b.z.y, o.y, b.x.z, b.y.z, b.z.z, o.z]))
+	j.group_bufs[gi] = buf
+	var sk: PackedInt32Array = j.group_slotkeys[gi]
+	sk.append(key)
+	j.group_slotkeys[gi] = sk
+	j.instance_count += 1
+
+
+## Door leaf swung open about its hinge edge (local -X side).
+static func door_open_frame(frame: Transform3D, size: Vector3) -> Transform3D:
+	var hinge := Vector3(-size.x * 0.5, 0.0, 0.0)
+	return frame * Transform3D(Basis.IDENTITY, hinge) * Transform3D(Basis(Vector3.UP, DOOR_OPEN_ANGLE), Vector3.ZERO) * Transform3D(Basis.IDENTITY, -hinge)
+
+
+func _commit(c: BChunk) -> void:
+	var j: BuildJob = c.job
+	c.job = null
+	if j == null:
+		return
+	var old_rids: Array[RID] = c.rids
+	var old_body: RID = c.body
+	if old_body.is_valid():
+		_body_chunk.erase(old_body)
+	c.rids = []
+	c.instances = []
+	c.groups = []
+	c.slots = {}
+	var scenario: RID = get_world_3d().scenario
+	for gi: int in j.group_keys.size():
+		var gkey: int = j.group_keys[gi]
+		var interior: bool = (gkey & INTERIOR_BIT) != 0
+		var shape: int = (gkey & (INTERIOR_BIT - 1)) % 1024
+		var mat: int = (gkey & (INTERIOR_BIT - 1)) / 1024
+		var buf: PackedFloat32Array = j.group_bufs[gi]
+		var n: int = buf.size() / 12
+		var mm: RID = RenderingServer.multimesh_create()
+		RenderingServer.multimesh_set_mesh(mm, BuildingShapes.mesh(shape).get_rid())
+		RenderingServer.multimesh_allocate_data(mm, n, RenderingServer.MULTIMESH_TRANSFORM_3D)
+		RenderingServer.multimesh_set_buffer(mm, buf)
+		var inst: RID = RenderingServer.instance_create2(mm, scenario)
+		RenderingServer.instance_geometry_set_material_override(inst, MaterialLibrary.render_material(mat).get_rid())
+		var vis: float = interior_range if interior else exterior_range
+		RenderingServer.instance_geometry_set_visibility_range(inst, 0.0, vis, 0.0, vis * 0.08, RenderingServer.VISIBILITY_RANGE_FADE_DISABLED)
+		RenderingServer.instance_geometry_set_cast_shadows_setting(inst, RenderingServer.SHADOW_CASTING_SETTING_OFF if mat == GLASS else RenderingServer.SHADOW_CASTING_SETTING_ON)
+		c.rids.append(inst)
+		c.rids.append(mm)
+		c.instances.append(inst)
+		c.groups.append(mm)
+		var sk: PackedInt32Array = j.group_slotkeys[gi]
+		for ii: int in sk.size():
+			var k: int = sk[ii]
+			var cur: PackedInt32Array = c.slots.get(k, PackedInt32Array())
+			cur.append((gi << 20) | ii)
+			c.slots[k] = cur
+	c.body = RID()
+	c.shape_owner = PackedInt32Array()
+	c.shape_of = {}
+	c.disabled = {}
+	c.hidden = {}
+	if j.want_collision and not j.col_owner.is_empty():
+		c.body = PhysicsServer3D.body_create()
+		PhysicsServer3D.body_set_mode(c.body, PhysicsServer3D.BODY_MODE_STATIC)
+		for si: int in j.col_owner.size():
+			PhysicsServer3D.body_add_shape(c.body, _shape(j.col_shape[si], j.col_size[si]), j.col_xform[si])
+			c.shape_of[j.col_owner[si]] = si
+		c.shape_owner = j.col_owner
+		PhysicsServer3D.body_set_collision_layer(c.body, collision_layer)
+		PhysicsServer3D.body_set_collision_mask(c.body, 0)
+		PhysicsServer3D.body_attach_object_instance_id(c.body, get_instance_id())
+		PhysicsServer3D.body_set_space(c.body, get_world_3d().space)
+		_body_chunk[c.body] = c.key
+	_place(c)
+	for r: RID in old_rids:
+		RenderingServer.free_rid(r)
+	if old_body.is_valid():
+		PhysicsServer3D.free_rid(old_body)
+	c.built = true
+	stat_builds += 1
+	_recount()
+	# State changed while the job ran: hide what must not be static any more,
+	# and let not-yet-settled detached components fall when simulated here.
+	for bi: int in c.buildings.size():
+		var b: SimBuilding = c.buildings[bi]
+		var snap: PackedByteArray = j.states[bi] if bi < j.states.size() else PackedByteArray()
+		for i: int in b.count():
+			var s: int = b.states[i]
+			if s < STATE_DETACHED:
+				continue
+			var dk: String = dkey(b.id, i)
+			var has_body: bool = debris != null and debris.has_debris(b.id, i)
+			if s == STATE_REMOVED or has_body or (i < snap.size() and snap[i] < STATE_DETACHED and not c.debris_pose.has(dk)):
+				_hide(c, ckey(bi, i))
+			if s == STATE_DETACHED and not has_body and not c.debris_pose.has(dk) and j.want_collision:
+				_detach(c, bi, i, Vector3.ZERO, false)
+
+
+func _place(c: BChunk) -> void:
+	var xf := Transform3D(Basis.IDENTITY, Vector3(c.key.x * 64.0, 0.0, c.key.y * 64.0) - origin)
+	for inst: RID in c.instances:
+		RenderingServer.instance_set_transform(inst, xf)
+	if c.body.is_valid():
+		PhysicsServer3D.body_set_state(c.body, PhysicsServer3D.BODY_STATE_TRANSFORM, xf)
+
+
+func _free_render(c: BChunk) -> void:
+	for r: RID in c.rids:
+		RenderingServer.free_rid(r)
+	c.rids.clear()
+	c.instances.clear()
+	c.groups.clear()
+	c.slots.clear()
+
+
+func _free_body(c: BChunk) -> void:
+	if c.body.is_valid():
+		_body_chunk.erase(c.body)
+		PhysicsServer3D.free_rid(c.body)
+		c.body = RID()
+	c.shape_owner = PackedInt32Array()
+	c.shape_of.clear()
+
+
+func _recount() -> void:
+	var n: int = 0
+	var s: int = 0
+	for k: Vector2i in _chunks:
+		var c: BChunk = _chunks[k]
+		n += c.slots.size()
+		s += c.shape_owner.size()
+	stat_instances = n
+	stat_shapes = s
+
+
+func _shape(shape_id: int, size: Vector3) -> RID:
+	if shape_id == BuildingShapes.SHAPE_BOX:
+		var k := Vector3i(roundi(size.x * 1000.0), roundi(size.y * 1000.0), roundi(size.z * 1000.0))
+		var r: RID = _box_shapes.get(k, RID())
+		if not r.is_valid():
+			r = PhysicsServer3D.box_shape_create()
+			PhysicsServer3D.shape_set_data(r, Vector3(k) * 0.0005)
+			_box_shapes[k] = r
+		return r
+	var hk: String = "%d:%d:%d:%d" % [shape_id, roundi(size.x * 100.0), roundi(size.y * 100.0), roundi(size.z * 100.0)]
+	var h: RID = _hull_shapes.get(hk, RID())
+	if not h.is_valid():
+		var pts: PackedVector3Array = BuildingShapes.hull(shape_id).duplicate()
+		for i: int in pts.size():
+			pts[i] *= size
+		h = PhysicsServer3D.convex_polygon_shape_create()
+		PhysicsServer3D.shape_set_data(h, pts)
+		_hull_shapes[hk] = h
+	return h
+
+
+# --- single components -------------------------------------------------------------------
+
+func _hide(c: BChunk, k: int) -> void:
+	c.hidden[k] = true
+	var sl: PackedInt32Array = c.slots.get(k, PackedInt32Array())
+	for p: int in sl:
+		var gi: int = p >> 20
+		if gi < c.groups.size():
+			RenderingServer.multimesh_instance_set_transform(c.groups[gi], p & 0xFFFFF, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
+	if c.body.is_valid() and c.shape_of.has(k):
+		PhysicsServer3D.body_set_shape_disabled(c.body, int(c.shape_of[k]), true)
+		c.disabled[k] = true
+
+
+## Component transform in Godot local space (no scale).
+func component_transform(c: BChunk, b: SimBuilding, i: int) -> Transform3D:
+	var dk: String = dkey(b.id, i)
+	var corner: Vector3 = Vector3(c.key.x * 64.0, 0.0, c.key.y * 64.0) - origin
+	if b.states[i] == STATE_DETACHED and c.debris_pose.has(dk):
+		return Transform3D(Basis.IDENTITY, corner) * (c.debris_pose[dk] as Transform3D)
+	var bx := Transform3D(Basis(Vector3.UP, b.yaw), Vector3(float(b.ox - c.key.x * 64.0), float(b.oy), float(b.oz - c.key.y * 64.0)))
+	var f: Transform3D = Transform3D(Basis.IDENTITY, corner) * bx * b.local_frame(i)
+	if b.kind(i) == SimBuilding.KIND_DOOR and _open_doors.has(dk):
+		f = door_open_frame(f, b.size(i))
+	return f
+
+
+## Detached (state 2): leaves the static batch and becomes a rigid body.
+## Glass shatters instead (and is reported destroyed: shards are not debris).
+func _detach(c: BChunk, bi: int, i: int, impulse: Vector3, shatter: bool = true) -> void:
+	var b: SimBuilding = c.buildings[bi]
+	var k: int = ckey(bi, i)
+	var xf: Transform3D = component_transform(c, b, i)
+	_hide(c, k)
+	if debris == null or c.lod > collision_max_lod:
+		return
+	if b.material(i) == GLASS:
+		# Detached glass shatters: shards near the viewer, nothing persisted
+		# beyond the core's state 2 (no DebrisSettled). The core cannot remove a
+		# detached component, so no event is sent (it would only re-issue the
+		# chunk). Without a debris pose a detached pane is never rendered.
+		var dk: String = dkey(b.id, i)
+		if shatter and not _locally_destroyed.has(dk) and debris != null:
+			debris.spawn_fragments(xf, b.size(i), b.material(i), impulse, true, b.mass(i))
+		_locally_destroyed[dk] = true
+		return
+	debris.spawn_component(b.id, i, b.kind(i), b.material(i), b.size(i), xf, b.mass(i), impulse, self)
+
+
+## Removed (state 3): hidden; near the viewer it breaks into temporary
+## fragments (glass: shards).
+func _destroy_local(c: BChunk, bi: int, i: int, impulse: Vector3, report: bool) -> void:
+	var b: SimBuilding = c.buildings[bi]
+	var dk: String = dkey(b.id, i)
+	var xf: Transform3D = component_transform(c, b, i)
+	_hide(c, ckey(bi, i))
+	if report and b.states[i] != STATE_REMOVED and world != null and world.client != null:
+		world.client.events.component_destroyed(b.id, i, impulse.length())
+		stat_events_destroyed += 1
+	b.states[i] = STATE_REMOVED
+	if debris != null and debris.has_debris(b.id, i):
+		debris.release_component(b.id, i)
+	if _locally_destroyed.has(dk) or debris == null or c.lod > collision_max_lod:
+		return
+	_locally_destroyed[dk] = true
+	debris.spawn_fragments(xf, b.size(i), b.material(i), impulse, b.material(i) == GLASS, b.mass(i))
+
+
+## StructuralUpdate (0x85): apply immediately, rebuild in the background.
+func apply_structural(building: int, comps: PackedInt32Array, states: PackedByteArray) -> void:
+	var key: Variant = _bld_chunk.get(building)
+	if key == null:
+		return
+	var c: BChunk = _chunks[key]
+	var bi: int = -1
+	for x: int in c.buildings.size():
+		if c.buildings[x].id == building:
+			bi = x
+			break
+	if bi < 0:
+		return
+	var b: SimBuilding = c.buildings[bi]
+	for n: int in comps.size():
+		var i: int = comps[n]
+		if i < 0 or i >= b.count():
+			continue
+		var s: int = states[n]
+		var prev: int = b.states[i]
+		if s == prev:
+			continue
+		match s:
+			STATE_DETACHED:
+				b.states[i] = s
+				if not (debris != null and debris.has_debris(b.id, i)):
+					_detach(c, bi, i, Vector3.ZERO)
+			STATE_REMOVED:
+				_destroy_local(c, bi, i, Vector3.ZERO, false)
+			_:
+				b.states[i] = s
+	c.dirty = true
+
+
+## Resolves a physics hit (body RID + shape index) to {building, component, chunk}.
+func lookup(body_rid: RID, shape_idx: int) -> Dictionary:
+	var key: Variant = _body_chunk.get(body_rid)
+	if key == null:
+		return {}
+	var c: BChunk = _chunks[key]
+	if shape_idx < 0 or shape_idx >= c.shape_owner.size():
+		return {}
+	var k: int = c.shape_owner[shape_idx]
+	var bi: int = k >> 16
+	if bi >= c.buildings.size():
+		return {}
+	return {"chunk": c, "bi": bi, "component": k & 0xFFFF, "building": c.buildings[bi]}
+
+
+## Critical impulse (N*s) of a hard hit that breaks the component in one go;
+## mirrors core/structure.CriticalImpulse with section factor 1.
+func critical_impulse(b: SimBuilding, i: int) -> float:
+	var m: Dictionary = world.material_props(b.material(i)) if world != null else {}
+	var flex: float = float(m.get("flexural_strength", 5e6))
+	var kic: float = float(m.get("fracture_toughness", 1e6))
+	var ys: float = float(m.get("yield_strain", 0.0))
+	var us: float = float(m.get("ultimate_strain", 0.0))
+	var ductility: float = us / ys if ys > 0.0 else 1.0
+	var s: Vector3 = b.size(i)
+	var t: float = minf(s.x, minf(s.y, s.z))
+	var sigma: float = minf(flex, kic / sqrt(PI * 0.001))
+	return (PI / 2.0) * sigma * t * t * 0.002 * sqrt(maxf(ductility, 1.0))
+
+
+## A tool strike: damage = |impulse| / critical impulse. Reaching full damage
+## (or any decisive hit on glass) destroys the component (ComponentDestroyed);
+## otherwise ComponentDamaged. Returns what happened.
+func strike(hit: Dictionary, impulse: Vector3) -> String:
+	var h: Dictionary = lookup(hit.get("rid", RID()), int(hit.get("shape", -1)))
+	if h.is_empty():
+		return ""
+	return _hit(h, impulse.length(), impulse, true)
+
+
+## Hard contact of a body with a component (SimBody._integrate_forces).
+func report_impact(body_rid: RID, shape_idx: int, impulse_ns: float, by: Node3D) -> void:
+	var h: Dictionary = lookup(body_rid, shape_idx)
+	if h.is_empty():
+		return
+	var dir: Vector3 = (by as RigidBody3D).linear_velocity.normalized() if by is RigidBody3D else Vector3.ZERO
+	_hit(h, impulse_ns, dir * impulse_ns, false)
+
+
+func _hit(h: Dictionary, j: float, impulse: Vector3, from_tool: bool) -> String:
+	var c: BChunk = h["chunk"]
+	var bi: int = h["bi"]
+	var i: int = h["component"]
+	var b: SimBuilding = h["building"]
+	if b.states[i] >= STATE_DETACHED:
+		return ""
+	var d: float = j / maxf(critical_impulse(b, i), 1e-6)
+	var glass: bool = b.material(i) == GLASS
+	if (glass and d >= 1.0) or (from_tool and d + (1.0 - b.health(i)) >= 1.0):
+		_destroy_local(c, bi, i, impulse, true)
+		return "destroyed"
+	if d < min_report_damage:
+		return ""
+	# Contacts only ever damage (the core's solver decides failure).
+	d = minf(d, 1.0 if from_tool else 0.5)
+	if world != null and world.client != null:
+		world.client.events.component_damaged(b.id, i, d)
+		stat_events_damaged += 1
+	var k: int = i * SimProto.COMPONENT_FLOATS + 8
+	b.comp_f[k] = maxf(b.comp_f[k] - d, 0.0)
+	return "damaged"
+
+
+## Opens / closes a door hit by a ray (client-side only; not persisted).
+func toggle_door(hit: Dictionary) -> bool:
+	var h: Dictionary = lookup(hit.get("rid", RID()), int(hit.get("shape", -1)))
+	if h.is_empty():
+		return false
+	var b: SimBuilding = h["building"]
+	var i: int = h["component"]
+	if b.kind(i) != SimBuilding.KIND_DOOR or b.states[i] >= STATE_DETACHED:
+		return false
+	var c: BChunk = h["chunk"]
+	var dk: String = dkey(b.id, i)
+	if _open_doors.has(dk):
+		_open_doors.erase(dk)
+	else:
+		_open_doors[dk] = true
+	var corner: Vector3 = Vector3(c.key.x * 64.0, 0.0, c.key.y * 64.0) - origin
+	var local: Transform3D = Transform3D(Basis.IDENTITY, -corner) * component_transform(c, b, i)
+	var k: int = ckey(int(h["bi"]), i)
+	for p: int in (c.slots.get(k, PackedInt32Array()) as PackedInt32Array):
+		RenderingServer.multimesh_instance_set_transform(c.groups[p >> 20], p & 0xFFFFF, local * Transform3D(Basis.from_scale(b.size(i)), Vector3.ZERO))
+	if c.body.is_valid() and c.shape_of.has(k):
+		PhysicsServer3D.body_set_shape_transform(c.body, int(c.shape_of[k]), local)
+	return true
+
+
+func is_door_open(building: int, comp: int) -> bool:
+	return _open_doors.has(dkey(building, comp))
+
+
+## Debris handed back by the pool (cap): render it static at its pose.
+func on_debris_released(building: int, comp: int, xf: Transform3D) -> void:
+	var key: Variant = _bld_chunk.get(building)
+	if key == null:
+		return
+	var c: BChunk = _chunks[key]
+	var corner: Vector3 = Vector3(c.key.x * 64.0, 0.0, c.key.y * 64.0) - origin
+	c.debris_pose[dkey(building, comp)] = Transform3D(Basis.IDENTITY, -corner) * xf
+	c.dirty = true
+
+
+## Debris settled: remember the pose locally so a rebuild before the core's
+## re-issue renders it correctly.
+func on_debris_settled(building: int, comp: int, xf: Transform3D) -> void:
+	var key: Variant = _bld_chunk.get(building)
+	if key == null:
+		return
+	var c: BChunk = _chunks[key]
+	var corner: Vector3 = Vector3(c.key.x * 64.0, 0.0, c.key.y * 64.0) - origin
+	c.debris_pose[dkey(building, comp)] = Transform3D(Basis.IDENTITY, -corner) * xf
+
+
+## Visible static instance count of a component (tests): 0 when hidden.
+func visible_instances(building: int, comp: int) -> int:
+	var key: Variant = _bld_chunk.get(building)
+	if key == null:
+		return 0
+	var c: BChunk = _chunks[key]
+	for bi: int in c.buildings.size():
+		if c.buildings[bi].id != building:
+			continue
+		var k: int = ckey(bi, comp)
+		if c.hidden.has(k):
+			return 0
+		return (c.slots.get(k, PackedInt32Array()) as PackedInt32Array).size()
+	return 0
+
+
+## Has an enabled collision shape (tests).
+func has_collision(building: int, comp: int) -> bool:
+	var key: Variant = _bld_chunk.get(building)
+	if key == null:
+		return false
+	var c: BChunk = _chunks[key]
+	for bi: int in c.buildings.size():
+		if c.buildings[bi].id == building:
+			var k: int = ckey(bi, comp)
+			return c.body.is_valid() and c.shape_of.has(k) and not c.disabled.has(k)
+	return false
+
+
+## Destroys one component as a decisive tool hit would (tests, tools without a ray).
+func destroy_component(building: int, comp: int, impulse: Vector3 = Vector3.ZERO) -> bool:
+	var key: Variant = _bld_chunk.get(building)
+	if key == null:
+		return false
+	var c: BChunk = _chunks[key]
+	for bi: int in c.buildings.size():
+		if c.buildings[bi].id == building:
+			if comp < 0 or comp >= c.buildings[bi].count() or c.buildings[bi].states[comp] >= STATE_DETACHED:
+				return false
+			_destroy_local(c, bi, comp, impulse, true)
+			return true
+	return false
+
+
+## Nearest loaded building to a local position (by origin), or null.
+func nearest_building(local_pos: Vector3) -> SimBuilding:
+	var best: SimBuilding = null
+	var bd: float = INF
+	for b: SimBuilding in buildings():
+		var p: Vector3 = b.to_relative(Vector3.ZERO, origin.x, origin.y, origin.z)
+		var d: float = Vector2(p.x - local_pos.x, p.z - local_pos.z).length()
+		if d < bd:
+			bd = d
+			best = b
+	return best
+
+
+## Settled pose of a detached component as known to this client (DEBRIS
+## section or a local settle report): [world position (f64 x,y,z), Quaternion],
+## or [] when unknown.
+func debris_world_pose(building: int, comp: int) -> Array:
+	var key: Variant = _bld_chunk.get(building)
+	if key == null:
+		return []
+	var c: BChunk = _chunks[key]
+	var dk: String = dkey(building, comp)
+	if not c.debris_pose.has(dk):
+		return []
+	var xf: Transform3D = c.debris_pose[dk]
+	return [PackedFloat64Array([c.key.x * 64.0 + xf.origin.x, xf.origin.y, c.key.y * 64.0 + xf.origin.z]), xf.basis.get_rotation_quaternion()]
+
+
+## A raycast-like hit on a component's collision shape (tests, scripted tools).
+func hit_for(building: int, comp: int) -> Dictionary:
+	var key: Variant = _bld_chunk.get(building)
+	if key == null:
+		return {}
+	var c: BChunk = _chunks[key]
+	for bi: int in c.buildings.size():
+		if c.buildings[bi].id == building:
+			var k: int = ckey(bi, comp)
+			if c.body.is_valid() and c.shape_of.has(k):
+				return {"collider": self, "rid": c.body, "shape": int(c.shape_of[k]), "position": component_transform(c, c.buildings[bi], comp).origin}
+	return {}

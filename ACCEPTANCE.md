@@ -9,7 +9,7 @@ BLOCKED = cannot run (reason given). UNVERIFIED = not executed yet.
 | Seed reproducibility | PASS | `terrain.TestSameConfigByteIdentical`, `TestFullErosionDeterministic`, `sim.TestSameSeedByteIdenticalChunks`; with buildings/props/meshes/vegetation: `wiring.TestGenerationOrderIndependence` (seed 42 twice identical, seed 43 differs), `settle.TestDeterminismAcrossGoroutines` |
 | Generation-order independence | PASS | `terrain.TestGenerationOrderIndependence`, `seed.TestDeriveIsPureAndOrderIndependent`; full chunks incl. BUILDINGS (interiors), PROPS, MESH, POINTS: `wiring.TestGenerationOrderIndependence` (1 worker straight approach vs 5 workers winding approach, 39 chunks byte-identical); graded terrain batch vs point: `settle.TestModifyGridMatchesPointQueries` |
 | Chunk boundary consistency | PASS | `terrain.TestChunkEdgesBitExact` (heights, normals, splat, aux bit-equal, LOD 0-3, with edits), `TestRegionBorderContinuity`, `cmd TestEndToEndFlyOver` |
-| Chunk unloading and reloading | PASS | `sim.TestUnloadReloadIdentical`; with settlement and deltas: `wiring.TestChunkUnloadReloadIdentical` (with and without deltas, byte-identical) |
+| Chunk unloading and reloading | PASS | game: `test_sim_e2e:test_*_terrain_edit_persists_and_survives_unload` (edited chunk dropped and streamed back, edit kept); core: `sim.TestUnloadReloadIdentical`; with settlement and deltas: `wiring.TestChunkUnloadReloadIdentical` (with and without deltas, byte-identical) |
 | Stable generated identifiers | PASS | `seed.TestIDTopBitClearNonZero`, `TestDeriveGolden`; building/prop ids and component indices stable across engines, orders and save/reload (`wiring.TestGenerationOrderIndependence`, `TestSaveReloadIdenticalChunks`) |
 | Persistent damage restoration | PASS | `wiring.TestSaveReloadIdenticalChunks` (damage, collapse via foundations, debris poses, moved/spawned/removed props, terrain edit, destroyed plant -> Save -> new engine on the same dir -> every chunk byte-identical, states and DEBRIS poses checked); `cmd/ultrareal-sim.TestExecBinaryPersistenceEndToEnd` (built binary, full pipeline, SIGKILL after save, restart); `go test ./wiring` (in-process engine, real disk store, settlement, vegetation, environment; also `-race`), darwin/arm64 and CI linux/amd64 |
 | Destroyed structure + debris restoration | PASS | same tests; `settlement.TestStructuralUpdateIsFixedPoint` (StructuralUpdate == core/structure fixed point) |
@@ -20,7 +20,7 @@ BLOCKED = cannot run (reason given). UNVERIFIED = not executed yet.
 | Interrupted save recovery | PASS | `wiring.TestInterruptedSaveRecovery`: helper process saving ~250 dirty chunks per iteration SIGKILLed while a save is in progress, 12 rounds (6 before the commit point, 6 after), every reopen holds exactly one committed iteration across layers; store-level: `store.TestCrashAtEveryStep` |
 | Persistence modes | PASS | `wiring.TestPersistenceDisabledWritesNothing` (save_dir never created), `TestSeedOnlyPersistence`, `TestHistoricalEventLog`, `TestSnapshotRestoreAndCloneThroughProtocol`, `TestAutosave`, `TestWorldResetKeepsSeedAndConfig`, `TestGenVersionMismatchRejected` |
 | Save migration | PASS (format, store level) | `store.TestMigrateV1FixtureToV2`, `TestMigrationCrash`; generation-version migration not implemented (load of another gen_version fails with a clear error) |
-| Physics stability | UNVERIFIED | |
+| Physics stability | PASS (game) | `test_sim_e2e:test_*_player_stands_on_streamed_collision`, `test_sim_far` (crate rests on streamed terrain 54 km out), `test_sim_e2e:test_*_destruction_*` (debris bodies fall and sleep), `test_physics` (presentation); long sessions not measured |
 | Memory leaks | PASS (3 min soak) | `ULTRAREAL_SOAK=3m go test ./wiring -run Soak` (2026-12-01, load ~3): 11,250 frames at 60 Hz, 7,162 events, 11 saves; goroutines 6 throughout, heap after GC 14-17 MiB (no growth), outbox bulk max 31 (bound 64), control lane drained |
 | Resource cleanup | PASS | `stream.TestNoGoroutineLeak`, `sim.TestShutdownAndNoLeaks`, `cabi.TestNativeHostServesRealEngine` (no goroutine after ur_shutdown with a blocked producer), `cmd TestDisconnectEndsServer`, `TestExecBrokenStderrPipe`, soak test |
 | Long-running simulation | PASS (3 min) | soak test above; longer runs not done |
@@ -32,34 +32,34 @@ BLOCKED = cannot run (reason given). UNVERIFIED = not executed yet.
 | Environment determinism / tick-size independence | PASS | `env.TestTickSizeIndependence`, `TestDeterministicPerSeed`, `TestYearFastForward` (a year at 10^4x), `TestSmoothnessBounds` |
 | Solar position | PASS | `env.TestSunPositionKnownCases`, `TestDeclinationKnownValues`, `TestPolarDayAndNight` |
 | Environment save and resume | PASS | `wiring.TestEnvironmentAndVegetationResumeAfterRestart` (disk store: sim time and snow override resume, destroyed plant stays destroyed); `env.TestPersistenceRoundTrip`, `wiring.TestComponentsWiredEndToEnd` |
-| Coordinate precision | PASS | `coords.TestFloatingOriginPrecisionFarAway` (< 0.5 mm round trip at 10,000 km and 1.3e11 m from the origin) |
-| World streaming | PASS (core) | `cmd TestEndToEndFlyOver`, `TestExecBinary`, `stream.*` (incl. regression `TestInvalidateWhilePending`); both transports serve the real engine to headless Godot: `bridge/proof/run_tests.sh` (open world, stream chunks over native and IPC) |
+| Coordinate precision | PASS | game: `test_sim_far:test_*_floating_origin_far_away` (54 km: collision == mesh < 1 cm, rebase by whole chunks); core: `coords.TestFloatingOriginPrecisionFarAway` (< 0.5 mm round trip at 10,000 km and 1.3e11 m from the origin) |
+| World streaming | PASS (core + game) | game: `test_sim_world:test_*_suburb_streams_into_all_systems`, `test_sim_client:test_*_stream_determinism_and_seams` (both transports); core: `cmd TestEndToEndFlyOver`, `TestExecBinary`, `stream.*` (incl. regression `TestInvalidateWhilePending`); both transports serve the real engine to headless Godot: `bridge/proof/run_tests.sh` (open world, stream chunks over native and IPC) |
 | Cross-platform compatibility | UNVERIFIED | only cross-compilation of the Go core is checked in CI so far |
 
 ## Benchmark scenes
 | Scene | Status |
 |---|---|
 | Forest | UNVERIFIED |
-| Residential neighbourhood | UNVERIFIED |
+| Residential neighbourhood | PASS (Low preset) | `test_sim_frametime` (1 km² suburb flight); docs/reports/game-sim-client.md §3 |
 | Dense urban | UNVERIFIED |
-| Destructible building | UNVERIFIED |
+| Destructible building | PASS (functional) | `test_sim_e2e:test_*_destruction_*`, milestone run; no frame-time benchmark of a collapse yet |
 | Large NPC population | UNVERIFIED (core only: `pop.BenchmarkTick` 1000 active people 159 us/tick, 0 allocs; no rendered scene yet) |
 | Extensive terrain | UNVERIFIED |
 | Planetary streaming | UNVERIFIED |
 
 ## First milestone (Go-first integration)
-| Item | Status |
-|---|---|
-| Deterministic generation from a seed | PASS (terrain) |
-| Parallel chunk generation | PASS |
-| Background streaming | PASS (core side) |
-| Stable frame times | UNVERIFIED |
-| Real-time Godot physics | UNVERIFIED |
-| Persistent object displacement | PASS (core, protocol) | wiring + binary e2e tests above; Godot client side not verified here |
-| Persistent environmental damage | PASS (core, protocol) | idem (building damage/collapse, terrain edits, vegetation) |
-| Save and reload | PASS (core, protocol) | idem |
-| Independent Go unit tests | PASS |
-| End-to-end Godot integration tests | UNVERIFIED |
+| Item | Status | Evidence |
+|---|---|---|
+| Deterministic generation from a seed | PASS | core tests above; game: `test_sim_client:test_*_stream_determinism_and_seams` (same seed twice -> identical decoded terrain) |
+| Parallel chunk generation | PASS | core tests above |
+| Background streaming | PASS | `test_sim_world`, `test_sim_frametime` (288 chunks streamed during a 40 s flight, drain p99 0.4 ms); worker-thread decode, budgeted apply |
+| Stable frame times | PASS (Low preset, M2) | `test_sim_frametime`: windowed avg 8.6 ms, p99 12.8 ms, max 27.8 ms while streaming (load 4-6); details in docs/reports/game-sim-client.md. Other presets not measured with streaming |
+| Real-time Godot physics | PASS | Jolt bodies for props, debris and fragments; tests under Physics stability |
+| Persistent object displacement | PASS | `test_sim_e2e:test_*_prop_push_persists_through_reload`, `test_game_scene:test_game_scene_flow_*`, `tools/run_milestone.sh` (two processes); core tests above |
+| Persistent environmental damage | PASS | `test_sim_e2e:test_*_destruction_debris_persists_through_reload`, `test_*_terrain_edit_persists_and_survives_unload`, milestone run |
+| Save and reload | PASS | `test_game_scene:test_game_scene_flow_ipc` / `_native` (create -> play -> save -> quit via Bye -> relaunch -> load), `test_sim_session` (autosave, snapshots, reset, save-as), `tools/run_milestone.sh` windowed in two processes |
+| Independent Go unit tests | PASS | `go test ./...` |
+| End-to-end Godot integration tests | PASS | `tools/test_godot.sh` in CI (`godot` job builds the core, runs every core test on IPC and native with `ULTRAREAL_NO_SKIP=1`) |
 
 ## Known gaps against the specification
 - Photorealistic human characters need high-quality skeletal assets; none are available on this machine (no Blender, little disk). First version will be procedural and is not expected to meet the realism bar.
