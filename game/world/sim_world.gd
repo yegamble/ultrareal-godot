@@ -59,6 +59,7 @@ var buildings: BuildingSystem
 var debris: DebrisSystem
 var props: PropSystem
 var furniture: StreetFurniture
+var water: WaterSystem
 var audio: AudioSystem
 ## The viewer is under a building component (interior check, every 200 ms).
 var viewer_inside: bool = false
@@ -96,7 +97,13 @@ func _ready() -> void:
 	terrain = TerrainRenderer.new()
 	terrain.name = "TerrainRenderer"
 	terrain.material = MaterialLibrary.terrain_material()
-	terrain.water_material = MaterialLibrary.water_material()
+	# Water surfaces come from the WATER section (sea, lakes, rivers); the
+	# terrain's flat per-chunk quad is not used on the core.
+	terrain.water_material = null
+	water = WaterSystem.new()
+	water.name = "Water"
+	water.material = MaterialLibrary.water_material()
+	add_child(water)
 	add_child(terrain)
 	terrain.set_origin(origin)
 	terrain.chunk_built.connect(_on_terrain_built)
@@ -328,6 +335,7 @@ func _shift_origin(shift: Vector3) -> void:
 	roads.set_origin(origin)
 	buildings.set_origin(origin)
 	furniture.set_origin(origin)
+	water.set_origin(origin)
 	shelter.rebase()
 	debris.rebase(shift)
 	props.rebase(shift)
@@ -447,6 +455,11 @@ static func _merge_older(ch: SimChunkData, old: SimChunkData) -> void:
 		ch.prop_flags = old.prop_flags
 		ch.prop_pos = old.prop_pos
 		ch.prop_rot = old.prop_rot
+	if not ch.has_water and old.has_water:
+		ch.has_water = true
+		ch.water_n = old.water_n
+		ch.water_levels = old.water_levels
+		ch.water_kinds = old.water_kinds
 	if not ch.has_points and old.has_points:
 		ch.has_points = true
 		ch.point_kinds = old.point_kinds
@@ -483,6 +496,8 @@ func _apply(ch: SimChunkData) -> void:
 		buildings.set_chunk(ch)
 	if ch.has_points:
 		furniture.set_chunk(key, ch.point_kinds, ch.point_pos, ch.point_yaw)
+	if ch.has_water:
+		water.set_chunk(key, ch.water_n, ch.water_levels)
 	if ch.has_props:
 		props.set_chunk(key, ch)
 	stat_chunks_applied += 1
@@ -520,6 +535,7 @@ func _on_drop(cx: int, cz: int) -> void:
 	roads.drop_chunk(key)
 	buildings.drop_chunk(key)
 	furniture.drop_chunk(key)
+	water.drop_chunk(key)
 	props.drop_chunk(key)
 	stat_drops += 1
 

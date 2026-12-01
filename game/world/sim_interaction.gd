@@ -75,7 +75,14 @@ func interact(hit: Dictionary) -> bool:
 	return false
 
 
+## Water surface above / below [param pos] (Godot local Y): the WATER
+## section's bilinear level (sea, lakes, rivers), else the chunk's TERRAIN
+## water level; NaN when dry.
 func water_height_at(pos: Vector3) -> float:
+	if world.water != null and world.water.chunk_count() > 0:
+		var l: float = world.water.level_at(pos)
+		if not is_nan(l):
+			return l
 	var k: Vector2i = world.chunk_of_local(pos)
 	var d: TerrainChunkData = world.terrain.get_chunk_data(k.x, k.y)
 	if d == null or is_nan(d.water_level):

@@ -819,14 +819,17 @@ func _detach(c: BChunk, bi: int, i: int, impulse: Vector3, shatter: bool = true)
 	if debris == null:
 		return
 	if b.material(i) == GLASS:
-		# Detached glass shatters: shards near the viewer, nothing persisted
-		# beyond the core's state 2 (no DebrisSettled). The core cannot remove a
-		# detached component, so no event is sent (it would only re-issue the
-		# chunk). Without a debris pose a detached pane is never rendered.
+		# Detached glass shatters: shards near the viewer, and the pane is
+		# reported destroyed (the core moves a detached component to state 3;
+		# a duplicate report is a no-op there).
 		var dk: String = dkey(b.id, i)
 		if shatter and not _locally_destroyed.has(dk) and debris != null:
 			debris.spawn_fragments(xf, b.size(i), b.material(i), impulse, true, b.mass(i))
+		if not _locally_destroyed.has(dk) and world != null and world.client != null:
+			world.client.events.component_destroyed(b.id, i, impulse.length())
+			stat_events_destroyed += 1
 		_locally_destroyed[dk] = true
+		b.states[i] = STATE_REMOVED
 		return
 	debris.spawn_component(b.id, i, b.kind(i), b.material(i), b.size(i), xf, b.mass(i), impulse, self)
 
