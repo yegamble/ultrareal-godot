@@ -105,6 +105,7 @@ var _hello_req: int = 0
 var _viewer_sent: bool = false
 var _viewer_last := PackedFloat64Array([0.0, 0.0, 0.0, 0.0, 0.0])
 var _viewer_t: int = 0
+var _t_tick_us: int = 0
 
 
 func _ready() -> void:
@@ -327,8 +328,13 @@ func _process(delta: float) -> void:
 		_set_failed(transport.error, state == State.READY)
 		return
 	_pump(drain_budget_ms)
+	# Tick carries real elapsed time (the core applies time_scale itself);
+	# `delta` would be scaled by Engine.time_scale during slow motion.
+	var now_us: int = Time.get_ticks_usec()
+	var real_dt: float = float(now_us - _t_tick_us) / 1e6 if _t_tick_us > 0 else delta
+	_t_tick_us = now_us
 	if state == State.READY and tick_enabled:
-		send_frame(SimProto.encode_tick(0, delta))
+		send_frame(SimProto.encode_tick(0, clampf(real_dt, 0.0, 1.0)))
 
 
 func _physics_process(_delta: float) -> void:

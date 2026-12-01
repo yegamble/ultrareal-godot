@@ -70,12 +70,8 @@ func _flow_body(transport: String) -> void:
 			wall = i
 			break
 	check(wall >= 0 and w.buildings.destroy_component(b.id, wall, Vector3(0, 0, -100)), "wall piece destroyed")
-	var prop: SimBody = null
-	for id: int in w.props.ids():
-		var pb: SimBody = w.props.get_prop(id)
-		if not pb.waiting_for_ground and pb.mass >= 4.0 and pb.mass <= 40.0 and pb.col.shape is BoxShape3D:
-			prop = pb
-			break
+	var bo_avoid: Vector3 = b.to_relative(Vector3.ZERO, w.origin.x, w.origin.y, w.origin.z)
+	var prop: SimBody = w.props.find_pushable(sp, bo_avoid, 25.0)
 	var prop_id: int = prop.entity_id if prop != null else 0
 	if check(prop != null, "a prop to push"):
 		prop.sleeping = false
@@ -87,7 +83,15 @@ func _flow_body(transport: String) -> void:
 	await SimHarness.wait_until(self, func() -> bool: return w.terrain.height_at(dig.x + 12.0, dig.z + 12.0) < dig_h0 - 0.5, 15000)
 	var dig_w: PackedFloat64Array = w.local_to_world(Vector3(dig.x + 12.0, 0, dig.z + 12.0))
 	var dig_h1: float = w.terrain.height_at(dig.x + 12.0, dig.z + 12.0)
+	# The dig may undercut the prop: let it come to rest again (and report)
+	# before recording what the save must contain.
+	await frames(60)
+	if prop_id != 0 and w.props.get_prop(prop_id) != null:
+		await SimHarness.wait_until(self, func() -> bool: return w.props.get_prop(prop_id).sleeping, 20000)
+		await physics_frames(3)
 	var prop_w: PackedFloat64Array = w.local_to_world(w.props.get_prop(prop_id).global_position) if prop_id != 0 and w.props.get_prop(prop_id) != null else PackedFloat64Array()
+	var sent_hist: String = str(w.props._sent.get(prop_id, []))
+	var rec_local: Vector3 = w.props.get_prop(prop_id).global_position if prop_id != 0 and w.props.get_prop(prop_id) != null else Vector3.ZERO
 	var bid: int = b.id
 	await SimHarness.wait_until(self, func() -> bool: return w.buildings.get_building(bid) != null and w.buildings.get_building(bid).states[wall] == 3, 5000)
 	# Save from the pause menu's session, then quit (Shutdown -> Bye).
@@ -124,7 +128,8 @@ func _flow_body(transport: String) -> void:
 		var p2: SimBody = w2.props.get_prop(prop_id)
 		if check(p2 != null, "moved prop present"):
 			var pw2: PackedFloat64Array = w2.local_to_world(p2.global_position)
-			check(Vector3(pw2[0] - prop_w[0], pw2[1] - prop_w[1], pw2[2] - prop_w[2]).length() < 0.03, "moved prop at its new pose")
+			var off: float = Vector3(pw2[0] - prop_w[0], pw2[1] - prop_w[1], pw2[2] - prop_w[2]).length()
+			check(off < 0.03, "moved prop at its new pose (off %.3f m; saved %s now %s; sleeping %s; reports(local) %s; recorded local %s)" % [off, str(prop_w), str(pw2), str(p2.sleeping), sent_hist, str(rec_local)])
 	check(s2.player.global_position.distance_to(w2.world_to_local(w2.start_position()[0], w2.start_position()[1], w2.start_position()[2])) < 3.0, "player back at the saved viewer position")
 	await s2._shutdown()
 	WorldSaves.delete(wname)

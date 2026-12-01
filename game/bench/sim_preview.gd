@@ -50,7 +50,10 @@ func _run(filter: String) -> void:
 		var ip: Array = _interior_view(b)
 		await _shot("interior", filter, b.to_relative(ip[0], w.origin.x, w.origin.y, w.origin.z), b.to_relative(ip[1], w.origin.x, w.origin.y, w.origin.z))
 	var fc: Vector3 = _forest_spot(w)
-	await _shot("forest", filter, fc + Vector3(-30, 22, -30), fc + Vector3(10, 4, 10))
+	var fp: Vector3 = fc + Vector3(-14, 0, -14)
+	var fh: float = w.terrain.height_at(fp.x, fp.z)
+	fp.y = (fc.y if is_nan(fh) else fh) + 1.8
+	await _shot("forest", filter, fp, fc + Vector3(10, 5, 10))
 	if b != null and (filter == "all" or filter.begins_with("collapse")):
 		var n: int = 0
 		for i: int in b.count():

@@ -38,6 +38,7 @@ var stat_spawned: int = 0
 var stat_settled_reports: int = 0
 var stat_forced: int = 0
 var stat_released_static: int = 0
+var stat_rescued: int = 0
 
 
 static func key_of(building: int, component: int) -> String:
@@ -256,6 +257,8 @@ func _physics_process(_delta: float) -> void:
 				b.spawned_ms = now
 			elif now - b.spawned_ms > max_awake_ms:
 				_force_settle(b)
+			else:
+				_keep_above_ground(b)
 	for i: int in range(_fragments.size() - 1, -1, -1):
 		var f: SimBody = _fragments[i]
 		if f.sleeping:
@@ -268,6 +271,21 @@ func _physics_process(_delta: float) -> void:
 			f.sleep_since_ms = -1
 		if now - f.spawned_ms > fragment_max_ms or f.global_position.y < -2000.0:
 			_release_fragment(f)
+
+
+## A body pushed under the terrain (spawned overlapping it, or tunnelling)
+## is put back on the surface instead of falling forever.
+func _keep_above_ground(b: SimBody) -> void:
+	if world == null or Engine.get_physics_frames() % 10 != (b.get_instance_id() % 10):
+		return
+	var p: Vector3 = b.global_position
+	var h: float = world.terrain.height_at(p.x, p.z)
+	if not is_nan(h) and p.y < h - maxf(b.size.y, 1.0):
+		b.global_position = Vector3(p.x, h + b.size.length() * 0.5, p.z)
+		b.linear_velocity = Vector3.ZERO
+		b.angular_velocity = Vector3.ZERO
+		b.reset_physics_interpolation()
+		stat_rescued += 1
 
 
 func _release_fragment(f: SimBody) -> void:

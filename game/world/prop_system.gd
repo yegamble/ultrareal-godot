@@ -307,3 +307,19 @@ func _mesh(shape_name: String) -> Mesh:
 			m = BuildingShapes.mesh(BuildingShapes.SHAPE_BOX)
 	_meshes[shape_name] = m
 	return m
+
+
+## A resting box prop of 4-40 kg nearest to [param near], at least
+## [param min_avoid] m from [param avoid] (tests and scripted runs pick one
+## that falling debris will not hit). Null when none.
+func find_pushable(near: Vector3, avoid: Vector3, min_avoid: float) -> SimBody:
+	var best: SimBody = null
+	for id: int in _props:
+		var b: SimBody = _props[id]
+		if b.waiting_for_ground or b.mass < 4.0 or b.mass > 40.0 or not (b.col.shape is BoxShape3D):
+			continue
+		if b.global_position.distance_to(avoid) < min_avoid:
+			continue
+		if best == null or b.global_position.distance_to(near) < best.global_position.distance_to(near):
+			best = b
+	return best

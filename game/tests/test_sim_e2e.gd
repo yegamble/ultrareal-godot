@@ -182,6 +182,14 @@ func _destruction_persists(transport: String) -> void:
 		if body != null:
 			var xf: Transform3D = body.global_transform.orthonormalized()
 			poses[c] = [w.local_to_world(xf.origin), xf.basis.get_rotation_quaternion()]
+	# Quiet period: no more events (late impacts, re-settles) before recording.
+	var quiet: int = 0
+	var last_ev: int = h.client.stat_events_sent
+	var qdeadline: int = Time.get_ticks_msec() + 20000
+	while quiet < 90 and Time.get_ticks_msec() < qdeadline:
+		await tree.process_frame
+		quiet = quiet + 1 if h.client.stat_events_sent == last_ev and w.buildings.pending_count() == 0 else 0
+		last_ev = h.client.stat_events_sent
 	var before: PackedByteArray = w.buildings.get_building(bid).states.duplicate()
 	check(before.count(3) >= destroyed.size(), "authoritative data has the removed pieces (%d)" % before.count(3))
 	check(before.count(2) > 0, "authoritative data has detached pieces (%d)" % before.count(2))
@@ -193,7 +201,11 @@ func _destruction_persists(transport: String) -> void:
 	var w2: SimWorld = h2.world
 	var b2: SimBuilding = w2.buildings.get_building(bid)
 	if check(b2 != null, "building present after reload"):
-		check(b2.states == before, "same component states after reload (removed %d, detached %d)" % [b2.states.count(3), b2.states.count(2)])
+		var diff: Array = []
+		for i: int in mini(b2.states.size(), before.size()):
+			if b2.states[i] != before[i]:
+				diff.append("%d:%d->%d" % [i, before[i], b2.states[i]])
+		check(b2.states == before, "same component states after reload (removed %d, detached %d; diff %s)" % [b2.states.count(3), b2.states.count(2), str(diff)])
 		var checked: int = 0
 		for c: int in poses:
 			var pw: Array = w2.buildings.debris_world_pose(bid, c)

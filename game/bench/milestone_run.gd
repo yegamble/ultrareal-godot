@@ -97,12 +97,8 @@ func _play(w: SimWorld) -> void:
 				return false
 		return true, 40000)
 	_check(w.debris.stat_settled_reports > 0, "debris settled and reported (%d bodies, %d reports)" % [w.debris.debris_count(), w.debris.stat_settled_reports])
-	var prop: SimBody = null
-	for id: int in w.props.ids():
-		var pb: SimBody = w.props.get_prop(id)
-		if not pb.waiting_for_ground and pb.mass >= 4.0 and pb.mass <= 40.0 and pb.col.shape is BoxShape3D:
-			prop = pb
-			break
+	var bo_avoid: Vector3 = b.to_relative(Vector3.ZERO, w.origin.x, w.origin.y, w.origin.z)
+	var prop: SimBody = w.props.find_pushable(p.global_position, bo_avoid, 25.0)
 	var prop_rec: Dictionary = {}
 	if prop != null:
 		var id0: int = prop.entity_id
@@ -120,6 +116,15 @@ func _play(w: SimWorld) -> void:
 	await _wait(func() -> bool: return w.terrain.height_at(dig.x, dig.z) < h0 - 0.6, 15000)
 	var h1: float = w.terrain.height_at(dig.x, dig.z)
 	_check(h1 < h0 - 0.6, "terrain dug %.2f -> %.2f" % [h0, h1])
+	if prop != null:
+		# The dig may undercut the prop: record its final resting pose.
+		for i: int in 60:
+			await process_frame
+		await _wait(func() -> bool: return prop.sleeping, 20000)
+		for i: int in 3:
+			await physics_frame
+		var pw2: PackedFloat64Array = w.local_to_world(prop.global_position)
+		prop_rec["pos"] = [pw2[0], pw2[1], pw2[2]]
 	await _wait(func() -> bool: return w.buildings.pending_count() == 0, 10000)
 	var states: PackedByteArray = w.buildings.get_building(b.id).states
 	var debris: Dictionary = {}
