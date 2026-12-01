@@ -79,7 +79,7 @@ static func _table(runs: Array[Dictionary]) -> String:
 			groups[key] = []
 		(groups[key] as Array).append(r)
 	var s: String = ""
-	s += "| scenario | preset | transport | n | avg FPS | avg ms | 1% low | 0.1% low | p99 ms | p99.9 ms | chunks/s | drain avg / p99 ms (budget %) | apply avg / p99 ms (budget %) | core heap MB | core RSS MB | Godot RSS MB | GC pauses (n / ms) | VRAM MB | draw calls | awake bodies max | load |\n"
+	s += "| scenario | preset | transport | n | avg FPS median (min-max) | avg ms | 1% low | 0.1% low | p99 ms | p99.9 ms | chunks/s | drain avg / p99 ms (budget %) | apply avg / p99 ms (budget %) | core heap MB | core RSS MB | Godot RSS MB | GC pauses (n / ms) | VRAM MB | draw calls | awake bodies max | load |\n"
 	s += "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n"
 	var tlist: Array = transports.keys()
 	tlist.sort()
@@ -92,7 +92,7 @@ static func _table(runs: Array[Dictionary]) -> String:
 				var ok: Array = groups[key]
 				s += "| %s | %s | %s | %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n" % [
 					sc, pr, tr, ok.size(),
-					_f(_med(ok, ["frame", "avg_fps"]), 1), _f(_med(ok, ["frame", "avg_ms"]), 2),
+					"%s (%s)" % [_f(_med(ok, ["frame", "avg_fps"]), 1), _spread(ok, ["frame", "avg_fps"])], _f(_med(ok, ["frame", "avg_ms"]), 2),
 					_f(_med(ok, ["frame", "fps_1pct_low"]), 1), _f(_med(ok, ["frame", "fps_01pct_low"]), 1),
 					_f(_med(ok, ["frame", "p99_ms"]), 1), _f(_med(ok, ["frame", "p999_ms"]), 1),
 					_f(_med(ok, ["chunks_per_s"]), 1),
@@ -184,6 +184,18 @@ static func _med_delta(runs: Array, key: String) -> float:
 	for r: Dictionary in runs:
 		vals.append(_dig(r, ["core", "end", key]) - _dig(r, ["core", "start", key]))
 	return _median(vals)
+
+
+## "min-max" over the runs.
+static func _spread(runs: Array, path: Array) -> String:
+	var lo: float = INF
+	var hi: float = -INF
+	for r: Dictionary in runs:
+		var v: float = _dig(r, path)
+		if not is_nan(v):
+			lo = minf(lo, v)
+			hi = maxf(hi, v)
+	return "-" if lo == INF else "%s-%s" % [_f(lo, 0), _f(hi, 0)]
 
 
 static func _rss_med(runs: Array, who: String) -> String:
