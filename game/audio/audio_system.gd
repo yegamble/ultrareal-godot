@@ -187,12 +187,12 @@ func update_ambience(delta: float) -> void:
 	_walk = clampf(_walk + _rng.randf_range(-1.0, 1.0) * sqrt(maxf(delta, 0.0)) * 0.7, -1.0, 1.0)
 	var gust: float = clampf(0.65 + 0.2 * sin(_gust_t * 0.37) + 0.12 * sin(_gust_t * 1.13 + 1.7) + 0.25 * _walk, 0.2, 1.25)
 	var wn: float = clampf(_ws / 22.0, 0.0, 1.0)
-	wind_level = 1.1 * pow(wn, 1.1) * lerpf(1.0, 0.35, indoor_amount)
+	wind_level = 0.95 * pow(wn, 1.1) * lerpf(1.0, 0.35, indoor_amount)
 	var wg: float = wind_level * gust
 	var gale: float = smoothstep(5.0, 18.0, _ws)
 	bed_gain[SoundBank.BED_BREEZE] = wg * (1.0 - gale)
 	bed_gain[SoundBank.BED_GALE] = wg * gale
-	var rg: float = 1.2 * pow(_rn, 0.6) * lerpf(1.0, 0.6, indoor_amount)
+	var rg: float = 0.8 * pow(_rn, 0.6) * lerpf(1.0, 0.6, indoor_amount)
 	var heavy: float = smoothstep(0.2, 0.75, _rn)
 	bed_gain[SoundBank.BED_RAIN_LIGHT] = rg * (1.0 - heavy)
 	bed_gain[SoundBank.BED_RAIN_HEAVY] = rg * heavy
