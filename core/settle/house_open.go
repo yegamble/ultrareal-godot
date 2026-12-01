@@ -281,6 +281,9 @@ func (h *house) touchesX(x float64, hi hallInfo, k int, low bool) bool {
 // placeOnExterior puts a door of width w on an outside part of side s of room ri.
 func (h *house) placeOnExterior(ri int, s side, w float64, kind DoorKind, head float64) bool {
 	r := h.b.Rooms[ri]
+	if r.Storey > 0 {
+		return false // no doors into thin air
+	}
 	for _, iv := range h.exteriorIntervals(r, s) {
 		lo, hi := iv[0]+0.35, iv[1]-0.35
 		if hi-lo < w {
@@ -301,7 +304,10 @@ func (h *house) connectToMain(ri int) bool {
 	r := b.Rooms[ri]
 	prio := map[RoomType]int{RoomHall: 0, RoomUtility: 1, RoomKitchen: 2, RoomFamily: 3, RoomDining: 3, RoomLiving: 4, RoomStudy: 5}
 	if r.Type != RoomGarage {
-		prio = map[RoomType]int{RoomHall: 0, RoomLiving: 1, RoomKitchen: 2, RoomDining: 2, RoomFamily: 3, RoomBedroom: 6, RoomMaster: 6}
+		prio = map[RoomType]int{RoomHall: 0, RoomLiving: 1, RoomKitchen: 2, RoomDining: 2, RoomFamily: 3}
+		if r.Storey > 0 {
+			prio[RoomBedroom], prio[RoomMaster] = 6, 6
+		}
 	}
 	type cand struct {
 		room   int
@@ -316,6 +322,11 @@ func (h *house) connectToMain(ri int) bool {
 		}
 		p, ok := prio[o.Type]
 		if !ok {
+			// never through a garage into a bedroom or bathroom; ground-floor
+			// wings use an outside door instead
+			if r.Type == RoomGarage || r.Storey == 0 {
+				continue
+			}
 			p = 9
 		}
 		for _, s := range []side{sideBack, sideRight, sideFront, sideLeft} {
@@ -324,7 +335,7 @@ func (h *house) connectToMain(ri int) bool {
 			if axis != oAxis || math.Abs(math.Abs(f-of)-h.st.tExt) > 1e-6 {
 				continue
 			}
-			lo, hi := math.Max(a, oa)+0.3, math.Min(bb, ob)-0.3
+			lo, hi := math.Max(a, oa)+0.15, math.Min(bb, ob)-0.15
 			if hi-lo < 0.9 {
 				continue
 			}

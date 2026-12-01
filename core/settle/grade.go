@@ -143,19 +143,28 @@ func (p *Plan) roadHits(c *gradeCell, q Vec2, fn func(roadHit)) {
 		r := segs[i].Road
 		best := roadHit{road: int(r), d: math.Inf(1)}
 		rd := p.roads[r]
+		var dist [64]struct{ d, t float64 }
 		j := i
 		for ; j < len(segs) && segs[j].Road == r; j++ {
 			k := segs[j].Seg
 			d, t := segDist(q, rd.Pts[k], rd.Pts[k+1])
+			if j-i < len(dist) {
+				dist[j-i].d, dist[j-i].t = d, t
+			}
 			if d < best.d {
 				best.d, best.s = d, lerp(rd.S[k], rd.S[k+1], t)
 			}
 		}
-		if rd.H != nil {
+		if rd.H != nil && best.d < rd.HalfCorridor()+roadBlend {
 			var wsum, hsum float64
-			for _, sr := range segs[i:j] {
+			for n, sr := range segs[i:j] {
 				k := sr.Seg
-				d, t := segDist(q, rd.Pts[k], rd.Pts[k+1])
+				var d, t float64
+				if n < len(dist) {
+					d, t = dist[n].d, dist[n].t
+				} else {
+					d, t = segDist(q, rd.Pts[k], rd.Pts[k+1])
+				}
 				if x := 1 - (d-best.d)/segBlend; x > 0 {
 					w := x * x
 					wsum += w

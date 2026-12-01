@@ -112,6 +112,17 @@ type placer struct {
 	windows [4][]Window
 }
 
+// noFurniture reports whether q (a use/circulation strip) is clear of
+// placed furniture; it may overlap door swings and other clear strips.
+func (p *placer) noFurniture(q rect) bool {
+	for _, o := range p.placed {
+		if q.hits(o) {
+			return false
+		}
+	}
+	return true
+}
+
 func (p *placer) free(q rect, withClear bool) bool {
 	if q.x0 < p.r.X0-1e-6 || q.z0 < p.r.Z0-1e-6 || q.x1 > p.r.X1+1e-6 || q.z1 > p.r.Z1+1e-6 {
 		return false
@@ -170,7 +181,7 @@ func (p *placer) wallSpot(it item, sides []side) (rect, side, float64, bool) {
 			if !p.free(q, true) {
 				continue
 			}
-			if it.clear > 0 && !p.free(clip(front, r), false) {
+			if it.clear > 0 && !p.noFurniture(clip(front, r)) {
 				continue
 			}
 			if p.coversWindow(s, q, it.h) {
@@ -471,24 +482,38 @@ func depthPart(q rect, s side, d0, d1 float64) rect {
 	}
 }
 
-// placeBed puts a bed with its head against a wall and a nightstand on each side.
+// placeBed puts a bed with its head against a wall and a nightstand on each
+// side; in tight rooms it settles for one or no nightstand, then for the
+// next smaller bed.
 func (b *Building) placeBed(p *placer, bed furn, put func(furn, rect, float64)) {
 	ns := fNightstand
-	w := bed.w + 2*(ns.w+0.05)
-	q, s, yaw, ok := p.wallSpot(item{w, bed.d, bed.h, 0.6}, nil)
-	if !ok {
-		w = bed.w + ns.w + 0.05
-		if q, s, yaw, ok = p.wallSpot(item{w, bed.d, bed.h, 0.6}, nil); !ok {
+	beds := []furn{bed}
+	if bed == fKingBed {
+		beds = append(beds, fDoubleBed)
+	}
+	if bed != fSingleBed {
+		beds = append(beds, fSingleBed)
+	}
+	for _, bd := range beds {
+		for stands := 2; stands >= 0; stands-- {
+			w := bd.w + float64(stands)*(ns.w+0.05)
+			q, s, yaw, ok := p.wallSpot(item{w, bd.d, bd.h, 0.6}, nil)
+			if !ok {
+				continue
+			}
+			o := 0.0
+			if stands == 2 {
+				put(ns, depthPart(along(q, s, 0, ns.w), s, 0, ns.d), yaw)
+				o = ns.w + 0.05
+			}
+			put(bd, along(q, s, o, bd.w), yaw)
+			if stands >= 1 {
+				put(ns, depthPart(along(q, s, o+bd.w+0.05, ns.w), s, 0, ns.d), yaw)
+			}
+			p.clear = append(p.clear, frontOf(q, s, 0.6, p.r))
 			return
 		}
-		put(bed, along(q, s, 0, bed.w), yaw)
-		put(ns, depthPart(along(q, s, bed.w+0.05, ns.w), s, 0, ns.d), yaw)
-	} else {
-		put(ns, depthPart(along(q, s, 0, ns.w), s, 0, ns.d), yaw)
-		put(bed, along(q, s, ns.w+0.05, bed.w), yaw)
-		put(ns, depthPart(along(q, s, ns.w+0.05+bed.w+0.05, ns.w), s, 0, ns.d), yaw)
 	}
-	p.clear = append(p.clear, frontOf(q, s, 0.6, p.r))
 }
 
 // placeSofaSet puts a sofa against a wall with a coffee table in front.
@@ -551,7 +576,7 @@ func (b *Building) placeTable(p *placer, t furn, put func(furn, rect, float64)) 
 	})
 	for _, c := range cands {
 		ring := rect{c.q.x0 - 0.3, c.q.z0 - 0.3, c.q.x1 + 0.3, c.q.z1 + 0.3}
-		if !p.free(c.q, true) || !p.free(clip(ring, r), false) {
+		if !p.free(c.q, true) || !p.noFurniture(clip(ring, r)) {
 			continue
 		}
 		q := c.q
