@@ -187,6 +187,29 @@ func test_ipc_core_accepts_every_field() -> void:
 		if pop is Dictionary:
 			check_eq(int((pop as Dictionary).get("max_active", -1)), 77, "population max_active follows max_active_npcs")
 	await cl.shutdown_and_close()
+	# The core's own list of accepted-but-unimplemented values matches what
+	# the create screen disables (WorldConfig.CORE_UNUSED / PRESET_NOTES).
+	var cl3: SimClient = await SimHarness.connect_client(self, "ipc")
+	if cl3 == null:
+		return
+	var planet := WorldConfig.from_preset("planet", "11")
+	planet.data["gen_version"] = int(cl3.hello.get("gen_version", WorldConfig.GEN_VERSION))
+	planet.data["persistence"] = 0
+	var m3: Dictionary = await cl3.wait_reply(cl3.open_world(SimProto.MODE_CREATE, "", planet.to_json()), 120000)
+	if check(bool(m3.get("ok", false)), "planet world opens: %s" % str(m3.get("error", "no reply"))):
+		var i3: Dictionary = JSON.parse_string(str(m3["info_json"]))
+		var fields := PackedStringArray()
+		for u: Dictionary in i3.get("unsupported", []):
+			fields.append(str(u.get("field", "")))
+			if str(u.get("field", "")) == "preset":
+				check(WorldConfig.PRESET_NOTES.has(str(u.get("value", ""))), "preset %s marked in the preset list" % str(u.get("value", "")))
+			else:
+				check(WorldConfig.CORE_UNUSED.has(str(u.get("field", ""))), "%s (reported unsupported by the core) is disabled in the create screen" % str(u.get("field", "")))
+		check(fields.has("planet_radius_m"), "core reports planet_radius_m unsupported: %s" % str(fields))
+		for k: String in WorldConfig.CORE_UNUSED:
+			check(fields.has(k), "%s disabled in the UI is really unsupported by the core" % k)
+		check(i3.get("fidelity") is Dictionary, "WorldInfo carries fidelity budgets")
+	await cl3.shutdown_and_close()
 	# A value outside the core's range is refused by the core too.
 	var cl2: SimClient = await SimHarness.connect_client(self, "ipc")
 	if cl2 == null:

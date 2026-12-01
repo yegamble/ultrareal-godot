@@ -201,35 +201,53 @@ func fail_readonly(c: Control) -> void:
 	check(false, "the local driver can set every quantity, but %s is read-only" % c.name)
 
 
-func test_env_panel_core_every_control_sends_or_is_readout() -> void:
+func test_env_panel_core_every_control_sends_the_right_bytes() -> void:
 	var rec := RecordingEnv.new(null)
 	var panel := EnvPanel.new()
 	panel.controller = rec
 	add(panel)
 	await frames(1)
 	var labels := PackedStringArray()
-	var readouts: int = 0
+	var by_slider: Dictionary = {}
+	for key: String in panel._weather_sliders:
+		by_slider[panel._weather_sliders[key]] = key
+	var quantities_sent: int = 0
 	for c: Control in _env_controls(panel):
-		if c is HSlider and not (c as HSlider).editable:
-			readouts += 1
-			check(c.tooltip_text.begins_with("Read-only"), "read-only quantity explains itself")
-			continue
+		check(not (c is HSlider) or (c as HSlider).editable, "no read-only control on this core (%s)" % c.name)
 		var n0: int = rec.sent.size()
+		var expected: Dictionary = {}
 		if c is Button and not (c is CheckBox):
-			labels.append((c as Button).text)
+			var t: String = (c as Button).text
+			labels.append(t)
 			(c as Button).pressed.emit()
+			if t.ends_with("x"):
+				expected = {"time_scale": float(t.trim_suffix("x"))}
+			else:
+				expected = {"weather": t.to_lower()}
 		else:
 			check(_operate(c), "control operable")
-		check(rec.sent.size() > n0 and not rec.sent.back().is_empty(), "EnvControl sent for %s %s" % [c.get_class(), (c as Button).text if c is Button else c.name])
-	check_eq(readouts, EnvPanel.QUANTITIES.size(), "per-quantity values are readouts on this core")
-	check(labels.has("Auto"), "Auto releases the weather override")
-	check(not labels.has("Cloudy"), "no preset the core does not have (cloudy == overcast)")
+			if by_slider.has(c):
+				var key: String = by_slider[c]
+				var r: Array = SimEnvController.QUANTITY_RANGES[key]
+				expected = {"weather": {key: clampf((c as HSlider).value, r[0], r[1])}}
+		if not check(rec.sent.size() == n0 + 1 and not rec.sent.back().is_empty(), "one EnvControl sent for %s %s" % [c.get_class(), (c as Button).text if c is Button else c.name]):
+			continue
+		if not expected.is_empty():
+			var got: PackedByteArray = SimProto.encode_env_control(0, JSON.stringify(rec.sent.back()))
+			var want: PackedByteArray = SimProto.encode_env_control(0, JSON.stringify(expected))
+			check(got == want, "EnvControl bytes: sent %s, want %s" % [JSON.stringify(rec.sent.back()), JSON.stringify(expected)])
+			if expected.get("weather") is Dictionary:
+				quantities_sent += 1
+	check_eq(quantities_sent, EnvPanel.QUANTITIES.size(), "every quantity slider sends its override")
+	check(labels.has("Auto"), "Auto button")
+	check(labels.has("Cloudy") and labels.has("Overcast"), "cloudy and overcast are distinct presets")
 	var weathers := PackedStringArray()
 	for d: Dictionary in rec.sent:
-		if d.has("weather"):
+		if d.get("weather") is String:
 			weathers.append(str(d["weather"]))
-	check(weathers.has("auto"), "auto sent as the documented release: %s" % str(weathers))
-	for w: String in weathers:
-		check(SimEnvController.CORE_WEATHER.has(w), "only core presets are sent (%s)" % w)
-	check(panel._readonly_note != null and panel._readonly_note.visible, "panel says why values are read-only")
+	check(weathers.has("auto") and weathers.has("cloudy"), "auto (release) and cloudy sent as such: %s" % str(weathers))
+	check(panel._readonly_note == null, "no read-only note: every quantity is settable")
+	# Releasing one quantity and out-of-range values follow the protocol.
+	check_eq(JSON.stringify(SimEnvController.to_core({"weather": {"rain": null, "fog": "auto", "wind_speed": 99.0, "bogus": 1.0}})),
+		JSON.stringify({"weather": {"rain": null, "fog": "auto", "wind_speed": 60.0}}), "per-quantity release and clamping")
 	Engine.time_scale = 1.0

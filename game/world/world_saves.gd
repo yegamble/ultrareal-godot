@@ -32,6 +32,25 @@ static func write_meta(world_name: String, config_json: String) -> void:
 		f.store_string(JSON.stringify(d, "  "))
 
 
+## Records that the core refused this save (WorldInfo `legacy_generation`).
+static func mark_legacy(world_name: String, legacy: Dictionary) -> void:
+	var path: String = ProjectSettings.globalize_path(root().path_join(world_name.validate_filename() + ".world.json"))
+	var d: Dictionary = read_meta(world_name)
+	d["legacy_generation"] = legacy
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(d, "  "))
+
+
+## Player-facing text for a refused older-generator save ("" if not refused).
+static func legacy_text(legacy: Variant) -> String:
+	if not legacy is Dictionary:
+		return ""
+	var l: Dictionary = legacy
+	return "Made by world generator v%d; this game generates v%d. Its building, prop or plant changes cannot be rebuilt, so the core refuses to load it (%s)." % [
+		int(l.get("gen_version", 0)), int(l.get("core_gen_version", WorldConfig.GEN_VERSION)), str(l.get("reason", l.get("status", "")))]
+
+
 static func read_meta(world_name: String) -> Dictionary:
 	var path: String = ProjectSettings.globalize_path(root().path_join(world_name.validate_filename() + ".world.json"))
 	var v: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
@@ -50,7 +69,7 @@ static func list() -> Array[Dictionary]:
 			continue
 		var meta: Dictionary = read_meta(n)
 		var t: int = int(meta.get("last_played", FileAccess.get_modified_time(base.path_join(n).path_join("save"))))
-		out.append({"name": n, "time": t, "modified": Time.get_datetime_string_from_unix_time(t, true), "config": meta.get("config")})
+		out.append({"name": n, "time": t, "modified": Time.get_datetime_string_from_unix_time(t, true), "config": meta.get("config"), "legacy_generation": meta.get("legacy_generation")})
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["time"]) > int(b["time"]))
 	return out
 

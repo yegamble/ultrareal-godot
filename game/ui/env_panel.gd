@@ -91,7 +91,7 @@ func _ready() -> void:
 			l.tooltip_text = sl.tooltip_text
 			readonly += 1
 	if readonly > 0:
-		_readonly_note = UIKit.label(v, "Dimmed values are live readouts: this core takes weather presets only.", 12, UIKit.TEXT_DIM)
+		_readonly_note = UIKit.label(v, "Dimmed values are live readouts: this backend cannot override them.", 12, UIKit.TEXT_DIM)
 		_readonly_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_readonly_note.custom_minimum_size.x = 340
 
@@ -120,7 +120,7 @@ func _process(delta: float) -> void:
 		var vals: Dictionary = {"cloud_cover": s.cloud_cover, "rain": s.rain, "snow": s.snow, "fog": s.fog,
 			"humidity": s.humidity, "lightning": s.lightning, "wetness": s.wetness, "snow_depth_m": s.snow_depth_m,
 			"temperature_c": s.temperature_c, "wind_speed": Vector2(s.wind.x, s.wind.z).length(),
-			"wind_dir_deg": fposmod(rad_to_deg(atan2(-s.wind.x, s.wind.z)), 360.0)}
+			"wind_dir_deg": fposmod(rad_to_deg(atan2(s.wind.x, -s.wind.z)), 360.0)}
 		for k: String in vals:
 			var sl: HSlider = _weather_sliders[k]
 			if not sl.has_focus():

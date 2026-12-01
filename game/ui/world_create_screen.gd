@@ -111,7 +111,8 @@ func _ready() -> void:
 		var key: String = k
 		var names := PackedStringArray()
 		for lvl: int in WorldConfig.FIDELITY_NAMES.size():
-			names.append(WorldConfig.FIDELITY_NAMES[lvl] + (("  (" + WorldConfig.env_complexity_effect(lvl) + ")") if k == "env_complexity" else ""))
+			var eff: String = WorldConfig.env_complexity_effect(lvl) if k == "env_complexity" else (WorldConfig.physics_effect(lvl) if k == "physics_complexity" else WorldConfig.destruction_effect(lvl))
+			names.append("%s  (%s)" % [WorldConfig.FIDELITY_NAMES[lvl], eff])
 		fidelity_opts[k] = UIKit.option(grid, names, 2, func(i: int) -> void: _set_field(key, i))
 	_row(grid, "Persistence", "persistence")
 	persist_opt = UIKit.option(grid, WorldConfig.PERSISTENCE_NAMES, 2, func(i: int) -> void: _set_field("persistence", i))

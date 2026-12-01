@@ -44,9 +44,19 @@ func _ready() -> void:
 func refresh() -> void:
 	_list.clear()
 	for s: Dictionary in WorldSaves.list():
-		_list.add_item("%s\n%s" % [s["name"], s["modified"]])
+		_list.add_item("%s%s\n%s" % [s["name"], list_tag(s), s["modified"]])
 		_list.set_item_metadata(_list.item_count - 1, s["name"])
+		if list_tag(s) != "":
+			_list.set_item_custom_fg_color(_list.item_count - 1, Color(1.0, 0.7, 0.45))
 	_info.text = "No saved worlds yet." if _list.item_count == 0 else "Select a world."
+
+
+## Marker for saves of an older generator ("" for current ones).
+static func list_tag(s: Dictionary) -> String:
+	if s.get("legacy_generation") is Dictionary:
+		return "   [cannot load: older generator]"
+	var gen: int = int((s["config"] as Dictionary).get("gen_version", WorldConfig.GEN_VERSION)) if s.get("config") is Dictionary else WorldConfig.GEN_VERSION
+	return ("   [older generator v%d]" % gen) if gen < WorldConfig.GEN_VERSION else ""
 
 
 func _selected() -> String:
@@ -60,7 +70,12 @@ func _on_select(_i: int) -> void:
 	if c == null:
 		_info.text = "No description stored for this world (it can still be loaded)."
 		return
-	_info.text = "preset %s\nseed %s\nsize %.0f m\narch %s, era %s\npersistence %s" % [c.data["preset"], c.data["seed"], float(c.data["size_m"]), c.data["arch_style"], c.data["tech_era"], WorldConfig.PERSISTENCE_NAMES[int(c.data["persistence"])]]
+	_info.text = "preset %s\nseed %s\nsize %.0f m\narch %s, era %s\npersistence %s\ngenerator v%d" % [c.data["preset"], c.data["seed"], float(c.data["size_m"]), c.data["arch_style"], c.data["tech_era"], WorldConfig.PERSISTENCE_NAMES[int(c.data["persistence"])], int(c.data["gen_version"])]
+	var legacy: String = WorldSaves.legacy_text(meta.get("legacy_generation"))
+	if legacy != "":
+		_info.text += "\n\n" + legacy
+	elif int(c.data["gen_version"]) < WorldConfig.GEN_VERSION:
+		_info.text += "\n\nMade by an older world generator (v%d; this game generates v%d). It loads if it only holds terrain edits; saves with building, prop or plant changes are refused by the core." % [int(c.data["gen_version"]), WorldConfig.GEN_VERSION]
 
 
 func _on_load() -> void:

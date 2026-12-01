@@ -15,17 +15,22 @@ func _init(w: SimWorld) -> void:
 
 
 ## Weather presets the core understands (docs/PROTOCOL.md EnvControl);
-## "auto" releases the override.
-const CORE_WEATHER: PackedStringArray = ["auto", "clear", "overcast", "rain", "storm", "snow", "fog"]
+## "auto" releases the preset and every quantity override.
+const CORE_WEATHER: PackedStringArray = ["auto", "clear", "cloudy", "overcast", "rain", "storm", "snow", "fog"]
+## Per-quantity overrides (EnvControl `weather` object) and their core ranges.
+const QUANTITY_RANGES: Dictionary = {
+	"cloud_cover": [0.0, 1.0], "rain": [0.0, 1.0], "snow": [0.0, 1.0], "fog": [0.0, 1.0], "humidity": [0.0, 1.0],
+	"lightning": [0.0, 1.0], "wind_speed": [0.0, 60.0], "wind_dir_deg": [0.0, 360.0], "temperature_c": [-60.0, 60.0],
+	"wetness": [0.0, 1.0], "snow_depth_m": [0.0, 5.0],
+}
 
 
 func weather_presets() -> PackedStringArray:
 	return CORE_WEATHER
 
 
-## Per-quantity overrides the core accepts: none in protocol version 1.
 func weather_overrides() -> PackedStringArray:
-	return PackedStringArray()
+	return PackedStringArray(QUANTITY_RANGES.keys())
 
 
 func env_control(ctl: Dictionary) -> void:
@@ -58,11 +63,24 @@ static func to_core(ctl: Dictionary) -> Dictionary:
 				out[k] = float(ctl[k])
 			"weather":
 				var w: Variant = ctl[k]
-				# The core takes preset names; "auto" / null release the override.
-				# Per-quantity dictionaries have no core equivalent (see
-				# weather_overrides()): the panel shows those as readouts.
+				# A preset name, "auto" / null (release everything), or an
+				# object of quantity overrides (null / "auto" releases one).
 				if w == null or (w is String and CORE_WEATHER.has(w)):
 					out[k] = w
+				elif w is Dictionary:
+					var q: Dictionary = {}
+					for name: Variant in w:
+						var v: Variant = w[name]
+						if name == "preset" and v is String and CORE_WEATHER.has(v):
+							q[name] = v
+						elif QUANTITY_RANGES.has(name):
+							if v == null or (v is String and v == "auto"):
+								q[name] = v
+							elif v is float or v is int:
+								var r: Array = QUANTITY_RANGES[name]
+								q[name] = clampf(float(v), r[0], r[1])
+					if not q.is_empty():
+						out[k] = q
 	return out
 
 
