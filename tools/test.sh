@@ -6,6 +6,7 @@
 # Every intentional skip is listed and counted at the end.
 # Env: ULTRAREAL_NO_SKIP=0 allows Godot tests to skip (they are still counted),
 #      STATICCHECK=0 skips staticcheck (needs network the first time), GODOT=...
+#      GO_TEST_TIMEOUT (default 30m: a shared, loaded machine needs more than go's 10m)
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 short=""
@@ -32,7 +33,7 @@ gotest() { # <label> <args...>: verbose run to a file; prints package results, f
 	local label="$1"; shift
 	echo "== go test $label"
 	set +e
-	go test "$@" -v ./... >"$log/$label.txt" 2>&1
+	go test "$@" -timeout "${GO_TEST_TIMEOUT:-30m}" -v ./... >"$log/$label.txt" 2>&1
 	local rc=$?
 	set -e
 	grep -E '^(ok|FAIL|panic:)|^[[:space:]]*--- FAIL' "$log/$label.txt" || true
