@@ -162,9 +162,11 @@ Stats `events_invalid` (`settlement.TestEventValidation`).
   `TestNativeHostServesRealEngine` checks that no goroutine survives, with a
   producer blocked on backpressure at shutdown.
 - **rc=139 at exit**: reproduced on ubuntu-latest with main as it was (no
-  fix): 1 of 60 runs of the headless native proof (run 1 of the loop; PR #12,
-  run 46619142055); a second 200-run loop and a 200-run loop with the fix both
-  had 0 crashes, so the rate is too low to prove the fix statistically.
+  fix, experiment PR #12, closed): 1 crash in 410 runs of the headless native
+  proof (1/60 in run 46619142055 - the first run of that loop -, 0/200, 0/150
+  with the page cache dropped before every run). With only the pin added
+  (PR #13, closed): 0 crashes in 350 runs (one rc=1 timing-check failure, not a
+  crash). At ~0.25 % the rate is too low to prove the fix statistically.
   Diagnosis: the Go runtime cannot be unloaded, its threads (sysmon, GC,
   idle Ms) outlive `ur_shutdown`, and Godot closes extension libraries at
   shutdown; unmapping the code while such a thread runs ends in SIGSEGV after
