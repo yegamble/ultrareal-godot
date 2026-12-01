@@ -98,3 +98,10 @@ func (v layerView) Put(c world.ChunkCoord, data []byte) error {
 	defer v.mu.Unlock()
 	return v.s.Put(c, v.l, data)
 }
+
+// Chunks lists the chunks holding a blob in this layer.
+func (v layerView) Chunks() ([]world.ChunkCoord, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.s.Chunks(v.l)
+}
