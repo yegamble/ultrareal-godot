@@ -25,7 +25,7 @@ const T_STRESS_ACK := 0xF5
 ## The real engine reports "ultrareal-core <revision>" (IPC) or
 ## "ultrareal-core native"; GEN_VERSION is core/world.GenVersion.
 const CORE_VERSION_PREFIX := "ultrareal-core"
-const GEN_VERSION := 3
+const GEN_VERSION := 4
 
 
 static func str_bytes(s: String) -> PackedByteArray:
