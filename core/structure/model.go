@@ -63,6 +63,9 @@ const (
 	// Attached: fixed connection (nailed, bolted, set in a frame) that also
 	// transmits moment, so a beam may cantilever from it.
 	Attached
+	// Brace: Supported holds Supporter upright (the ceiling over a stud
+	// partition); it transmits no load and gives no support.
+	Brace
 )
 
 // Element is one structural component in building-local coordinates (metres,
@@ -84,6 +87,11 @@ type Element struct {
 	Depth float64
 	// Span restricts the bending direction of Beams (element-local axes).
 	Span SpanDir
+	// Braced marks an element without lateral stability of its own: a stud
+	// partition held upright by the ceiling or floor over it (Brace link or
+	// support), a door leaf or window frame hung on its jambs (Attached
+	// supporters). It fails once none of those structural holders remains.
+	Braced bool
 }
 
 // Link says Supporter carries Supported.
@@ -108,6 +116,13 @@ type Model struct {
 
 	contact []box // per link: contact patch (x0,z0,x1,z1 used), area in .y0 slot via helpers
 	weight  []float64
+	// carries[li]: the link transmits support. A Payload supporter (window
+	// frame, door leaf, furniture) holds other payload but never a
+	// structural element that happens to touch it.
+	carries []bool
+	// braces[i]: element i is Braced and has at least one structural
+	// holder (see Element.Braced).
+	braces []bool
 	// spanX/spanZ: for Beams, the building-axis directions they may span in.
 	spanX, spanZ []bool
 }
@@ -166,6 +181,9 @@ func NewModel(elems []Element, links []Link, gravity float64) (*Model, error) {
 		if l.Supporter == l.Supported {
 			return nil, fmt.Errorf("%w: link %d is a self-link", ErrInvalid, li)
 		}
+		if l.Kind > Brace {
+			return nil, fmt.Errorf("%w: link %d has unknown kind %d", ErrInvalid, li, l.Kind)
+		}
 		m.downStart[l.Supported+1]++
 		m.upStart[l.Supporter+1]++
 	}
@@ -179,7 +197,16 @@ func NewModel(elems []Element, links []Link, gravity float64) (*Model, error) {
 	ufill := append([]int32(nil), m.upStart[:n]...)
 	m.contact = make([]box, len(m.links))
 	m.weight = make([]float64, len(m.links))
+	m.carries = make([]bool, len(m.links))
+	m.braces = make([]bool, n)
 	for li, l := range m.links {
+		m.carries[li] = l.Kind != Brace && (m.elems[l.Supporter].Class != Payload || m.elems[l.Supported].Class == Payload)
+		if (m.carries[li] || l.Kind == Brace) && m.elems[l.Supporter].Braced && m.elems[l.Supported].Class != Payload {
+			m.braces[l.Supporter] = true
+		}
+		if l.Kind == Attached && m.elems[l.Supported].Braced && m.elems[l.Supporter].Class != Payload {
+			m.braces[l.Supported] = true
+		}
 		m.downIdx[dfill[l.Supported]] = int32(li)
 		dfill[l.Supported]++
 		m.upIdx[ufill[l.Supporter]] = int32(li)
