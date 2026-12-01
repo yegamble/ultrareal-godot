@@ -62,6 +62,8 @@ var hello: Dictionary = {}
 var last_error: String = ""
 ## Fallback note when the preferred transport could not be used.
 var transport_note: String = ""
+## Set when Shutdown ended with a clean core exit but its Bye was not read.
+var shutdown_clean_exit: bool = false
 
 ## Main-thread budget per frame for draining and dispatching frames (ms).
 var drain_budget_ms: float = 2.0
@@ -279,6 +281,12 @@ func shutdown_and_close(timeout_ms: int = 15000) -> bool:
 			if transport.status == SimTransport.Status.FAILED:
 				_pump(1e9)   # the Bye may already be buffered
 				got_bye = _replies.has(req)
+				if not got_bye and transport is SimIpcTransport and (transport as SimIpcTransport).clean_exit:
+					# The core answers Shutdown only after committing and then exits
+					# with 0; a Bye lost with the closing socket is not a failure.
+					push_warning("SimClient: core exited cleanly after Shutdown; Bye not read")
+					shutdown_clean_exit = true
+					got_bye = true
 				break
 			await get_tree().process_frame
 	close()

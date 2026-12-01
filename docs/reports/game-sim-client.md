@@ -76,7 +76,11 @@ game/sim_client/                     game/world/
   a dead child or broken socket -> `core_failed(reason, stderr tail)` and the
   game shows an error overlay with a way back to the menu (no hang). Frames
   that arrived before the failure are still delivered (this fixed a CI flake:
-  a Bye read after the child had exited was lost). On close the child gets up
+  a Bye read after the child had exited was lost; received bytes are now read
+before the socket is polled for closure, and if the Bye still cannot be read
+but the core exited with code 0 after Shutdown - it commits before answering
+Shutdown - the shutdown counts as clean, with a warning; seen once on CI
+Linux, never locally). On close the child gets up
   to 3 s to exit (it commits on disconnect), then is killed.
 - **Native**: `UltrarealNative` from `bridge/` (in-process Go core);
   `ur_shutdown` once, after Bye.

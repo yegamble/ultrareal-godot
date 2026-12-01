@@ -17,6 +17,8 @@ var check_interval_ms: int = 250
 var extra_args: PackedStringArray = PackedStringArray()
 var child_pid: int = -1
 var exit_code: int = -1
+## The child exited by itself with code 0 (e.g. after Shutdown).
+var clean_exit: bool = false
 var server_path: String = ""
 
 var _tcp := StreamPeerTCP.new()
@@ -91,6 +93,7 @@ func update() -> void:
 			exit_code = OS.get_process_exit_code(child_pid)
 			_drain_stderr()
 			_read_rest()   # frames the core sent before exiting (e.g. Bye) stay deliverable
+			clean_exit = exit_code == 0
 			_fail("core process exited (code %d)" % exit_code)
 			return
 	match _phase:
@@ -127,6 +130,7 @@ func update() -> void:
 			elif now - _t_start > connect_timeout_ms:
 				_fail("connection to the core timed out")
 		2:
+			_read_available()   # before poll(): a peer close must not strand received bytes
 			_tcp.poll()
 			var st2: int = _tcp.get_status()
 			if st2 != StreamPeerTCP.STATUS_CONNECTED:
@@ -166,6 +170,15 @@ func poll(out: Array[PackedByteArray], max_bytes: int) -> int:
 		_fail("protocol error: " + _asm.error)
 	frames_received += n
 	return n
+
+
+func _read_available() -> void:
+	var avail: int = _tcp.get_available_bytes()
+	if avail > 0:
+		var r: Array = _tcp.get_partial_data(avail)
+		if int(r[0]) == OK:
+			bytes_received += (r[1] as PackedByteArray).size()
+			_asm.feed(r[1])
 
 
 ## Reads whatever is left in the socket into the assembler (no blocking).
