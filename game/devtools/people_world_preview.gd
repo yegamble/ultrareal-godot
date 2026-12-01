@@ -113,7 +113,7 @@ func _run(filter: String) -> void:
 	if sitter != 0:
 		await _track(sitter, Vector3(0.4, 1.0, 1.9), 0.7, 120)
 		await _save("interior_seated", filter)
-	await _env({"set_time_of_day_h": 20.6})
+	await _env({"set_time_of_day_h": 20.15})
 	for i: int in 120:
 		await process_frame
 	cam.global_position = sp + Vector3(6, 2.0, 14)

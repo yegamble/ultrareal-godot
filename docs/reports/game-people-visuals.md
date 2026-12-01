@@ -179,7 +179,10 @@ end), `people-lineup.jpg` (ages, sexes, builds, hair styles, glasses, beard),
 contact sheets of one gait cycle), `people-crowd-vs-near.jpg` (crowd tier in
 front of the near rigs of the same people),
 `people-player-third-person.jpg` / `people-player-running.jpg` (the player's
-body in the game, third person).
+body in the game, third person), `people-seated-sofa.jpg` (two residents on
+their sofa in the evening, on the world-quality branch's sofa mesh),
+`people-dusk-lit-window.jpg` (a lit window of an occupied, awake household,
+driven by NpcPlace occupancy through `BuildingSystem.set_occupancy`).
 
 What works: silhouettes, proportions by age/sex/build, clothing colours and
 lengths, hair styles, glasses and beards read correctly from street distance;
