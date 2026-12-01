@@ -91,10 +91,14 @@ type Solver struct {
 	failures []Failure
 	sup      []support
 	clus     []support
+	rails    []support
+	iv       []support
 }
 
 type support struct {
 	c, lo, hi, cov float64
+	wlo, whi       float64 // extent across the span (width direction)
+	first, n       int     // clusters: the run of sorted supports they merge
 }
 
 // Utilization returns element i's demand/capacity ratio from the last Solve
@@ -166,7 +170,7 @@ func (sv *Solver) connect(m *Model, s *State) bool {
 		i := q[h]
 		for _, li := range m.upIdx[m.upStart[i]:m.upStart[i+1]] {
 			j := m.links[li].Supported
-			if !sv.reached[j] && s.Status[j].Alive() {
+			if m.carries[li] && !sv.reached[j] && s.Status[j].Alive() {
 				sv.reached[j] = true
 				q = append(q, j)
 			}
@@ -197,7 +201,7 @@ func (sv *Solver) accumulate(m *Model, s *State) {
 		}
 		sv.load[i] = m.elems[i].Mass * m.gravity
 		for _, li := range m.upIdx[m.upStart[i]:m.upStart[i+1]] {
-			if s.Status[m.links[li].Supported].Alive() {
+			if m.carries[li] && s.Status[m.links[li].Supported].Alive() {
 				sv.pending[i]++
 			}
 		}
@@ -209,13 +213,13 @@ func (sv *Solver) accumulate(m *Model, s *State) {
 		var wsum float64
 		down := m.downIdx[m.downStart[i]:m.downStart[i+1]]
 		for _, li := range down {
-			if s.Status[m.links[li].Supporter].Alive() {
+			if m.carries[li] && s.Status[m.links[li].Supporter].Alive() {
 				wsum += m.weight[li]
 			}
 		}
 		for _, li := range down {
 			k := m.links[li].Supporter
-			if !s.Status[k].Alive() {
+			if !m.carries[li] || !s.Status[k].Alive() {
 				continue
 			}
 			sv.load[k] += sv.load[i] * m.weight[li] / wsum
@@ -251,6 +255,11 @@ func (sv *Solver) check(m *Model, s *State) bool {
 			continue
 		}
 		e := &m.elems[i]
+		if m.braces[i] && !sv.braced(m, s, i) {
+			sv.fail(s, i, Tipped, 0)
+			failed = true
+			continue
+		}
 		var u float64
 		r := Reason(0)
 		switch e.Class {
@@ -270,6 +279,24 @@ func (sv *Solver) check(m *Model, s *State) bool {
 		}
 	}
 	return failed
+}
+
+// braced reports whether a Braced element still has a structural holder:
+// an element it supports or is braced by, or a jamb it hangs on.
+func (sv *Solver) braced(m *Model, s *State, i int) bool {
+	for _, li := range m.upIdx[m.upStart[i]:m.upStart[i+1]] {
+		j := m.links[li].Supported
+		if (m.carries[li] || m.links[li].Kind == Brace) && m.elems[j].Class != Payload && s.Status[j].Alive() {
+			return true
+		}
+	}
+	for _, li := range m.downIdx[m.downStart[i]:m.downStart[i+1]] {
+		k := m.links[li].Supporter
+		if m.links[li].Kind == Attached && m.elems[k].Class != Payload && s.Status[k].Alive() {
+			return true
+		}
+	}
+	return false
 }
 
 func props(e *Element) (material.Properties, float64) {
@@ -305,7 +332,7 @@ func (sv *Solver) beamUtil(m *Model, s *State, i int) (float64, Reason) {
 	nsup := 0
 	hull := box{x0: math.Inf(1), z0: math.Inf(1), x1: math.Inf(-1), z1: math.Inf(-1)}
 	for _, li := range m.downIdx[m.downStart[i]:m.downStart[i+1]] {
-		if s.Status[m.links[li].Supporter].Alive() {
+		if m.carries[li] && s.Status[m.links[li].Supporter].Alive() {
 			nsup++
 			if m.links[li].Kind == Attached {
 				attached = true
@@ -341,6 +368,37 @@ func (sv *Solver) beamUtil(m *Model, s *State, i int) (float64, Reason) {
 	return best, bestR
 }
 
+// MaxBearingGap (m) is the longest stretch of a support line under a
+// one-way member (joists, rafters) that may lack bearing: the members over
+// a longer hole have nothing to rest on and the deck cannot carry them
+// sideways.
+const MaxBearingGap = 3.6
+
+// bearingGap returns the longest stretch of [w0, w1] that one support line
+// (supports sup, spanning [lo, hi] along the span) leaves without bearing,
+// counting rails (supports running along the span) that cross the line.
+func (sv *Solver) bearingGap(sup, rails []support, lo, hi, w0, w1 float64) float64 {
+	iv := append(sv.iv[:0], sup...)
+	for _, r := range rails {
+		if r.lo <= hi && r.hi >= lo {
+			iv = append(iv, r)
+		}
+	}
+	for k := 1; k < len(iv); k++ { // insertion sort: lines have few supports
+		for j := k; j > 0 && iv[j-1].wlo > iv[j].wlo; j-- {
+			iv[j-1], iv[j] = iv[j], iv[j-1]
+		}
+	}
+	sv.iv = iv
+	at := w0
+	gap := 0.0
+	for _, sp := range iv {
+		gap = math.Max(gap, sp.wlo-at)
+		at = math.Max(at, sp.whi)
+	}
+	return math.Max(gap, w1-at)
+}
+
 // compactSupport (m): contacts no longer than this along the span count as
 // point supports in both directions.
 const compactSupport = 0.3
@@ -362,8 +420,9 @@ func (sv *Solver) spanUtil(m *Model, s *State, i int, e *Element, b box, alongX,
 	}
 	L, W := a1-a0, w1-w0
 	sup := sv.sup[:0]
+	rails := sv.rails[:0]
 	for _, li := range m.downIdx[m.downStart[i]:m.downStart[i+1]] {
-		if !s.Status[m.links[li].Supporter].Alive() {
+		if !m.carries[li] || !s.Status[m.links[li].Supporter].Alive() {
 			continue
 		}
 		c := m.contact[li]
@@ -376,9 +435,12 @@ func (sv *Solver) spanUtil(m *Model, s *State, i int, e *Element, b box, alongX,
 		// column); a wall running along the span under one edge only
 		// carries that edge.
 		if hi-lo > math.Max(compactSupport, chi-clo) {
+			// It still bears the members lying over it (an edge joist on
+			// a side wall): it closes bearing gaps of the lines it crosses.
+			rails = append(rails, support{lo: lo, hi: hi, wlo: clo, whi: chi})
 			continue
 		}
-		sp := support{c: (lo + hi) / 2, lo: lo, hi: hi, cov: chi - clo}
+		sp := support{c: (lo + hi) / 2, lo: lo, hi: hi, cov: chi - clo, wlo: clo, whi: chi}
 		// insertion sort by centre: supports per element are few
 		k := len(sup)
 		sup = append(sup, sp)
@@ -388,26 +450,29 @@ func (sv *Solver) spanUtil(m *Model, s *State, i int, e *Element, b box, alongX,
 		}
 		sup[k] = sp
 	}
-	sv.sup = sup
+	sv.sup, sv.rails = sup, rails
 	clus := sv.clus[:0]
 	const merge = 0.35
-	for _, sp := range sup {
+	for k, sp := range sup {
 		if n := len(clus); n > 0 && sp.lo <= clus[n-1].hi+merge {
 			c := &clus[n-1]
 			c.hi = math.Max(c.hi, sp.hi)
 			c.cov += sp.cov
+			c.n++
 			continue
 		}
+		sp.first, sp.n = k, 1
 		clus = append(clus, sp)
 	}
 	lines := clus
 	if e.Span != TwoWay {
 		// One-way systems (joists, rafters) only bear on lines that catch a
-		// real share of their members: a corner pier under one joist end
-		// cannot hold the floor.
+		// real share of their members (a corner pier under one joist end
+		// cannot hold the floor) and leave no long stretch of members
+		// without bearing.
 		lines = clus[:0]
 		for _, c := range clus {
-			if c.cov >= oneWayCoverage*W {
+			if c.cov >= oneWayCoverage*W && sv.bearingGap(sup[c.first:c.first+c.n], rails, c.lo, c.hi, w0, w1) <= MaxBearingGap {
 				lines = append(lines, c)
 			}
 		}

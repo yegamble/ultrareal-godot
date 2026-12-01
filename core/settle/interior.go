@@ -75,13 +75,35 @@ func (b *Building) StructureModel(detail bool, gravity float64) (*structure.Mode
 	el := make([]structure.Element, len(comps))
 	for i, c := range comps {
 		el[i] = structure.Element{Class: c.Class, Material: c.Material, Center: c.Pos, Yaw: c.Yaw, Size: c.Size,
-			Mass: c.Mass, SectionFactor: c.Section, Depth: c.Depth, Span: c.Span}
+			Mass: c.Mass, SectionFactor: c.Section, Depth: c.Depth, Span: c.Span,
+			// Stud partitions are held upright by the ceiling / floor
+			// they touch, door leaves and window frames by their jambs;
+			// none of them stands on its own.
+			Braced: c.Kind == KindPartition || c.Kind == KindDoor || c.Kind == KindWindowFrame}
 	}
-	sl := make([]structure.Link, len(links))
+	sl := make([]structure.Link, len(links), len(links)+8)
 	for i, l := range links {
 		sl[i] = structure.Link{Supporter: int32(l.A), Supported: int32(l.B), Kind: l.Kind}
 	}
-	return structure.NewModel(el, sl, gravity)
+	return structure.NewModel(el, braceLinks(comps, sl), gravity)
+}
+
+// braceLinks adds a Brace link from every stud partition to each floor or
+// ceiling slab resting on its top: the slab holds the partition upright
+// (structure only; the wire links are unchanged).
+func braceLinks(comps []Component, sl []structure.Link) []structure.Link {
+	for p := range comps {
+		if comps[p].Kind != KindPartition {
+			continue
+		}
+		top := comps[p].Max()[1]
+		for s := range comps {
+			if comps[s].Kind == KindFloorSlab && math.Abs(comps[s].Min()[1]-top) < 1e-3 && overlapXZ(&comps[p], &comps[s]) > 1e-4 {
+				sl = append(sl, structure.Link{Supporter: int32(p), Supported: int32(s), Kind: structure.Brace})
+			}
+		}
+	}
+	return sl
 }
 
 func (b *Building) roomAt(k int, x, z float64) int {
