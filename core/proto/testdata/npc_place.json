@@ -1,0 +1,26 @@
+{
+ "name": "npc_place",
+ "type": 143,
+ "type_name": "NpcPlace",
+ "flags": 0,
+ "req": 0,
+ "size": 54,
+ "message": {
+  "places": [
+   {
+    "id": "1001",
+    "building": "0",
+    "purpose": 2,
+    "storey": 0,
+    "room": 255
+   },
+   {
+    "id": "1002",
+    "building": "77",
+    "purpose": 0,
+    "storey": 1,
+    "room": 4
+   }
+  ]
+ }
+}

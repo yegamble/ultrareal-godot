@@ -73,6 +73,8 @@ func TestValidateRejects(t *testing.T) {
 		{"fidelity", func(c *Config) { c.PhysicsComplexity = 9 }},
 		{"gen version", func(c *Config) { c.GenVersion = GenVersion + 1 }},
 		{"persistence", func(c *Config) { c.Persistence = 7 }},
+		{"max_active_npcs", func(c *Config) { c.MaxActiveNPCs = -1 }},
+		{"max_active_npcs big", func(c *Config) { c.MaxActiveNPCs = MaxActiveNPCsLimit + 1 }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -84,4 +84,8 @@ type Config struct {
 	DestructionFidelity int `json:"destruction_fidelity"`
 
 	Persistence PersistenceMode `json:"persistence"`
+
+	// MaxActiveNPCs bounds the people simulated individually near the
+	// viewer (NpcBatch size); 0 selects the core's default for the preset.
+	MaxActiveNPCs int `json:"max_active_npcs,omitempty"`
 }

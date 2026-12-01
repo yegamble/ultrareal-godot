@@ -56,6 +56,8 @@ const (
 	TypeBye              Type = 0x8A
 	TypeSnapshotResult   Type = 0x8C
 	TypeNpcBatch         Type = 0x8D
+	TypeNpcIdentity      Type = 0x8E
+	TypeNpcPlace         Type = 0x8F
 	TypeChunkData        Type = 0x90
 	TypeChunkDrop        Type = 0x91
 )
@@ -77,7 +79,7 @@ var typeNames = map[Type]string{
 	TypeHelloAck: "HelloAck", TypeWorldInfo: "WorldInfo", TypeStructuralUpdate: "StructuralUpdate",
 	TypeSaveResult: "SaveResult", TypeStats: "Stats", TypeEnvState: "EnvState",
 	TypeResetResult: "ResetResult", TypeBye: "Bye", TypeSnapshotResult: "SnapshotResult",
-	TypeNpcBatch: "NpcBatch", TypeChunkData: "ChunkData", TypeChunkDrop: "ChunkDrop",
+	TypeNpcBatch: "NpcBatch", TypeNpcIdentity: "NpcIdentity", TypeNpcPlace: "NpcPlace", TypeChunkData: "ChunkData", TypeChunkDrop: "ChunkDrop",
 }
 
 // String returns the message name, or a hex number for unknown types.
@@ -265,6 +267,10 @@ func NewMessage(t Type) Message {
 		return &SnapshotResult{}
 	case TypeNpcBatch:
 		return &NpcBatch{}
+	case TypeNpcIdentity:
+		return &NpcIdentity{}
+	case TypeNpcPlace:
+		return &NpcPlace{}
 	case TypeChunkData:
 		return &ChunkData{}
 	case TypeChunkDrop:
