@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"ultrareal/core/env"
+	"ultrareal/core/pop"
 	"ultrareal/core/sim"
 	"ultrareal/core/veg"
 	"ultrareal/core/world"
@@ -12,7 +13,8 @@ import (
 // Components fills in the world components this build provides when
 // the caller (tests) did not supply its own: vegetation (core/veg; the
 // settlement's vegetation factor is passed by the engine when a settlement
-// is configured) and the environment model (core/env).
+// is configured), the environment model (core/env) and the population
+// (core/pop, on the settlement plan).
 func Components(o sim.Options) sim.Options {
 	if o.Vegetation == nil {
 		o.Vegetation = veg.Factory(veg.Options{})
@@ -25,6 +27,9 @@ func Components(o sim.Options) sim.Options {
 			}
 			return m, nil
 		}
+	}
+	if o.Population == nil {
+		o.Population = pop.Factory
 	}
 	return o
 }

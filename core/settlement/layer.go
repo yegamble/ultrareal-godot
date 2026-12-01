@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"ultrareal/core/material"
 	"ultrareal/core/proto"
@@ -47,6 +48,7 @@ type Layer struct {
 	cache  []bcache                 // per building, wire components (lazy)
 	meshes sync.Map                 // world.ChunkCoord -> []proto.Mesh (road furniture, immutable)
 
+	ver   atomic.Uint64 // bumped on every change of building state (StructureVersion)
 	mu    sync.RWMutex
 	blds  map[world.EntityID]*bstate          // buildings with structural state
 	gone  map[world.EntityID]struct{}         // generated props no longer at their origin
@@ -170,6 +172,39 @@ func (l *Layer) Info(info map[string]any) {
 	s := l.plan.Summary()
 	info["settlement"] = s
 	info["spawn"] = s.Spawn
+}
+
+// StructureVersion changes whenever the state of any building changes
+// (events, resets); population uses it to re-check homes.
+func (l *Layer) StructureVersion() uint64 { return l.ver.Load() }
+
+// BuildingIntegrity returns the share, by mass, of a building's
+// above-ground exterior and structural components (protocol head without
+// foundations) that are still in place (intact or damaged): 1 for an
+// untouched or unknown building, 0 when everything above the foundations
+// has collapsed or been destroyed.
+func (l *Layer) BuildingIntegrity(id world.EntityID) float64 {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	bs := l.blds[id]
+	if bs == nil {
+		return 1
+	}
+	var standing, total float64
+	for i := range bs.b.Components {
+		c := &bs.b.Components[i]
+		if c.Kind == settle.KindFoundation {
+			continue
+		}
+		total += c.Mass
+		if bs.st.Status[i].Alive() {
+			standing += c.Mass
+		}
+	}
+	if total <= 0 {
+		return 1
+	}
+	return standing / total
 }
 
 // building returns the plan's building with id, or nil.
