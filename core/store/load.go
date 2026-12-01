@@ -236,10 +236,12 @@ func (s *Store) refSnap(m *manifest, d int) {
 // set, the append file is opened read-write and its bookkeeping is built.
 func (s *Store) loadView(m *manifest, writer bool) (*view, error) {
 	v := &view{
-		m: m, index: map[world.ChunkCoord][]loc{}, files: map[uint32]file{},
-		appendIdx: map[recKey]indexEntry{}, appendDel: map[world.ChunkCoord]indexEntry{},
+		m: m, index: newIndex(0), files: map[uint32]file{},
 	}
-	for _, fr := range m.files {
+	// Read every file's entries first so the index can be sized once.
+	perFile := make([][]indexEntry, len(m.files))
+	total := 0
+	for i, fr := range m.files {
 		flag := os.O_RDONLY
 		if writer && fr.id == m.appendFile {
 			flag = os.O_RDWR
@@ -255,16 +257,18 @@ func (s *Store) loadView(m *manifest, writer bool) (*view, error) {
 			v.close()
 			return nil, fmt.Errorf("data file %d: %w", fr.id, err)
 		}
-		isAppend := writer && fr.id == m.appendFile
-		for _, e := range entries {
-			applyEntry(v.index, fr.id, e)
-			if isAppend {
-				v.trackAppend(e)
-			}
-		}
-		if isAppend {
+		perFile[i] = entries
+		total += len(entries)
+		if writer && fr.id == m.appendFile {
 			v.lastTrailer = last
 		}
+	}
+	v.index = newIndex(total)
+	for i, fr := range m.files {
+		for _, e := range perFile[i] {
+			v.index.apply(fr.id, e)
+		}
+		perFile[i] = nil
 	}
 	return v, nil
 }
@@ -276,74 +280,31 @@ func (v *view) close() {
 	v.files = map[uint32]file{}
 }
 
-// trackAppend maintains the newest entry per key of the append file, used to
-// write a full index when the file is sealed.
-func (v *view) trackAppend(e indexEntry) {
-	if e.op == opDelChunk {
-		for k := range v.appendIdx {
-			if k.c == e.c {
-				delete(v.appendIdx, k)
-			}
-		}
-		v.appendDel[e.c] = e
-		return
-	}
-	v.appendIdx[recKey{e.c, Kind(e.kind)}] = e
-}
-
-// fullIndex returns the deduplicated index of the append file: chunk
-// tombstones first (they are older than any surviving entry of their chunk),
-// then per-key entries, each group sorted.
-func (v *view) fullIndex() []indexEntry {
-	out := make([]indexEntry, 0, len(v.appendDel)+len(v.appendIdx))
-	for _, e := range v.appendDel {
-		out = append(out, e)
-	}
-	slices.SortFunc(out, func(a, b indexEntry) int { return cmpChunk(a.c, b.c) })
-	n := len(out)
-	for _, e := range v.appendIdx {
-		out = append(out, e)
-	}
-	slices.SortFunc(out[n:], cmpEntry)
-	return out
-}
-
-func cmpEntry(a, b indexEntry) int {
-	if c := cmpChunk(a.c, b.c); c != 0 {
-		return c
-	}
-	return int(a.kind) - int(b.kind)
-}
-
-// applyEntry applies one index entry of file id to an index.
-func applyEntry(index map[world.ChunkCoord][]loc, id uint32, e indexEntry) {
-	switch e.op {
-	case opDelChunk:
-		delete(index, e.c)
-	case opDelete:
-		ls := index[e.c]
-		for i, l := range ls {
-			if l.kind == Kind(e.kind) {
-				ls = slices.Delete(ls, i, i+1)
-				break
-			}
-		}
-		if len(ls) == 0 {
-			delete(index, e.c)
+// dedupe reduces the entries of one file (in file order) to those needed to
+// replay it: the newest entry per key unless a later chunk tombstone covers
+// it, and the newest chunk tombstone per chunk. The result stays in file
+// order, so replaying it gives the same state as replaying all entries.
+func dedupe(entries []indexEntry) []indexEntry {
+	latest := make(map[recKey]int, len(entries))
+	chunkDel := map[world.ChunkCoord]int{}
+	for i, e := range entries {
+		if e.op == opDelChunk {
+			chunkDel[e.c] = i
 		} else {
-			index[e.c] = ls
+			latest[recKey{e.c, Kind(e.kind)}] = i
 		}
-	case opPut:
-		nl := loc{off: e.off, file: id, stored: e.stored, raw: e.rawLen, kind: Kind(e.kind), codec: e.codec, bad: e.bad}
-		ls := index[e.c]
-		for i, l := range ls {
-			if l.kind == nl.kind {
-				ls[i] = nl
-				return
-			}
-		}
-		index[e.c] = append(ls, nl)
 	}
+	out := make([]indexEntry, 0, len(latest)+len(chunkDel))
+	for i, e := range entries {
+		d, hasDel := chunkDel[e.c]
+		switch {
+		case e.op == opDelChunk && d == i:
+			out = append(out, e)
+		case e.op != opDelChunk && latest[recKey{e.c, Kind(e.kind)}] == i && (!hasDel || d < i):
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // fileEntries returns the index entries of the committed prefix of a data
@@ -413,13 +374,7 @@ func (s *Store) fileEntries(f file, fr fileRef) ([]indexEntry, uint64, error) {
 // entryInBounds checks that an index entry describes a plausible record
 // located before the trailer that lists it.
 func entryInBounds(e indexEntry, trailerStart uint64) bool {
-	if e.op != opPut && (e.stored != 0 || e.rawLen != 0) {
-		return false
-	}
-	if e.rawLen > maxRawLen || (e.codec == codecRaw && e.rawLen != e.stored) {
-		return false
-	}
-	return e.off >= fileHeaderSize && e.off+recordHeaderSize+uint64(e.stored) <= trailerStart
+	return e.off >= fileHeaderSize && e.end() <= trailerStart
 }
 
 // scanRecords walks a data file image record by record, skipping trailers.
@@ -436,16 +391,14 @@ func scanRecords(b []byte) (entries []indexEntry, badRegions int, lastTrailer ui
 			inBad = false
 			continue
 		}
-		h, err := parseRecordHeader(b[pos:])
-		if err == nil && pos+recordHeaderSize+int(h.stored) <= len(b) {
-			n := recordHeaderSize + int(h.stored)
+		h, _, err := parseRecordHeader(b[pos:])
+		if n := h.size(); err == nil && pos+n <= len(b) {
 			good := checkRecord(b[pos : pos+n])
 			if good || h.op == opPut {
 				// A bad put is kept (as corrupt) only if the header is
 				// plausible; a bad tombstone is dropped.
 				if good || !inBad {
-					entries = append(entries, indexEntry{c: h.c, op: h.op, kind: h.kind, codec: h.codec,
-						rawLen: h.rawLen, stored: h.stored, off: uint64(pos), bad: !good})
+					entries = append(entries, indexEntry{recordHeader: h, off: uint64(pos), bad: !good})
 				}
 				pos += n
 				inBad = false
@@ -462,8 +415,7 @@ func scanRecords(b []byte) (entries []indexEntry, badRegions int, lastTrailer ui
 			if _, ok := trailerAt(b, pos); ok {
 				break
 			}
-			if h, err := parseRecordHeader(b[pos:]); err == nil && pos+recordHeaderSize+int(h.stored) <= len(b) &&
-				checkRecord(b[pos:pos+recordHeaderSize+int(h.stored)]) {
+			if h, _, err := parseRecordHeader(b[pos:]); err == nil && pos+h.size() <= len(b) && checkRecord(b[pos:pos+h.size()]) {
 				break
 			}
 			pos++

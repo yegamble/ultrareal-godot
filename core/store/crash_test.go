@@ -267,14 +267,14 @@ func TestCorruptRecordIsIsolated(t *testing.T) {
 	var victim recKey
 	var l loc
 	for k := range states[2].recs {
-		if ll, ok := s.cur.lookup(k.c, k.kind); ok && ll.stored > 0 {
+		if ll, ok := s.cur.index.lookup(k.c, k.kind); ok && ll.size > 20 {
 			victim, l = k, ll
 			break
 		}
 	}
 	path := filepath.Join(dir, filepath.FromSlash(s.dataPath(l.file)))
 	must(t, s.Close())
-	corruptAt(t, path, int64(l.off)+recordHeaderSize+int64(l.stored)/2)
+	corruptAt(t, path, int64(l.off)+int64(l.size)-3) // inside the payload
 
 	s = mustOpen(t, dir, Options{})
 	defer s.Close()
@@ -333,25 +333,23 @@ func TestCorruptRecordHeaderInScan(t *testing.T) {
 	// Pick a record in the last commit that is still live.
 	var victim indexEntry
 	for _, e := range last.entries {
-		if l, ok := s.cur.lookup(e.c, Kind(e.kind)); ok && e.op == opPut && l.off == e.off {
+		if l, ok := s.cur.index.lookup(e.c, Kind(e.kind)); ok && e.op == opPut && l.off == e.off {
 			victim = e
 			break
 		}
 	}
 	want := map[recKey][]byte{}
-	for c, ls := range s.cur.index {
-		for _, l := range ls {
-			if c == victim.c && l.kind == Kind(victim.kind) {
-				continue
-			}
-			d, _, err := s.Get(c, l.kind)
-			must(t, err)
-			want[recKey{c, l.kind}] = d
+	for k := range s.cur.index.recs {
+		if k.c == victim.c && k.kind == Kind(victim.kind) {
+			continue
 		}
+		d, _, err := s.Get(k.c, k.kind)
+		must(t, err)
+		want[k] = d
 	}
 	must(t, s.Close())
 	corruptAt(t, p, int64(prev.start)+trailerHeadSize+40)
-	corruptAt(t, p, int64(victim.off)+18) // rawLen field
+	corruptAt(t, p, int64(victim.off)+4) // flags byte: header no longer parses
 
 	s = mustOpen(t, dir, Options{})
 	defer s.Close()

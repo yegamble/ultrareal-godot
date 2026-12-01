@@ -269,9 +269,9 @@ func TestCompressionPolicy(t *testing.T) {
 			defer s.Close()
 			must(t, s.Put(c, KindMisc, tc.data))
 			mustCommit(t, s)
-			l, _ := s.cur.lookup(c, KindMisc)
+			l, _ := s.cur.index.lookup(c, KindMisc)
 			if l.codec != tc.wantCodec {
-				t.Fatalf("codec %d, want %d (raw %d stored %d)", l.codec, tc.wantCodec, l.raw, l.stored)
+				t.Fatalf("codec %d, want %d (raw %d stored %d)", l.codec, tc.wantCodec, l.raw, l.size)
 			}
 			got, ok, err := s.Get(c, KindMisc)
 			if err != nil || !ok || !bytes.Equal(got, tc.data) {

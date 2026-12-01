@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"ultrareal/core/world"
 )
 
 func fixtureFile(t testing.TB, rel string) []byte {
@@ -73,7 +75,7 @@ func FuzzDecoders(f *testing.F) {
 		_, _, _ = decodeSnapshot(b)
 		_, _ = parseTrailer(b, 100)
 		_, _, _ = parseFileHeader(b, magicData)
-		if h, err := parseRecordHeader(b); err == nil && len(b) >= recordHeaderSize+int(h.stored) && checkRecord(b[:recordHeaderSize+int(h.stored)]) {
+		if h, _, err := parseRecordHeader(b); err == nil && len(b) >= h.size() && checkRecord(b[:h.size()]) {
 			if h.op != opPut && h.stored != 0 {
 				t.Fatal("valid tombstone with payload")
 			}
@@ -81,7 +83,7 @@ func FuzzDecoders(f *testing.F) {
 		if len(b) >= fileHeaderSize {
 			entries, _, _ := scanRecords(b)
 			for _, e := range entries {
-				if e.off+recordHeaderSize+uint64(e.stored) > uint64(len(b)) {
+				if e.end() > uint64(len(b)) {
 					t.Fatal("scan returned a record beyond the input")
 				}
 			}
@@ -110,7 +112,7 @@ func TestRecordRoundTrip(t *testing.T) {
 		t.Fatalf("snapshot round trip: %v", err)
 	}
 	tr := &trailer{seq: 3, prev: 30, recordsStart: 40, flags: trlHasManifest, manifest: m.encode(),
-		entries: []indexEntry{{op: opPut, kind: 2, codec: 1, rawLen: 9, stored: 5, off: 24}}}
+		entries: []indexEntry{{recordHeader: recordHeader{op: opPut, kind: 2, codec: 1, c: world.ChunkCoord{X: -3, Z: 70000}, rawLen: 9, stored: 5}, off: 900}}}
 	b := appendTrailer(nil, tr, 1000)
 	tr2, err := parseTrailer(b, 1000)
 	if err != nil || tr2.seq != 3 || tr2.prev != 30 || len(tr2.entries) != 1 || tr2.entries[0] != tr.entries[0] {

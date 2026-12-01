@@ -37,8 +37,6 @@ var (
 // Sizes of fixed-layout structures.
 const (
 	fileHeaderSize   = 24
-	recordHeaderSize = 24
-	indexEntrySize   = 28
 	footerSize       = 24
 	trailerHeadSize  = 8  // tag + body length
 	trailerFixedBody = 32 // seq, prev, recordsStart, flags, nEntries
@@ -78,6 +76,7 @@ var (
 	ErrEventOrder    = errors.New("store: event time earlier than the previous event")
 	ErrInvalidName   = errors.New("store: invalid name")
 	ErrInvalidMetaKV = errors.New("store: invalid meta key or value")
+	ErrInvalidKind   = errors.New("store: invalid record kind")
 )
 
 // fileHeader is the 24-byte header of data and event files:
@@ -105,102 +104,235 @@ func parseFileHeader(b []byte, magic [8]byte) (version, id uint32, err error) {
 	return le.Uint32(b[8:12]), le.Uint32(b[12:16]), nil
 }
 
-// recordHeader is the 24-byte header in front of every record payload:
+// recordHeader describes a record. On disk a record is
 //
-//	u32 crc32c(bytes [4:24+storedLen])
-//	u8 op, u8 kind, u8 codec, u8 0
-//	i32 cx, i32 cz
-//	u32 rawLen, u32 storedLen
+//	u32     crc32c of every following byte of the record (header rest + payload)
+//	u8      flags: bits 0-1 op (1 put, 2 delete, 3 delete chunk), bits 2-3 codec (0 raw, 1 zstd), bits 4-7 zero
+//	u8      kind                      (0..63)
+//	varint  cx, varint cz             (zig-zag, LEB128)
+//	puts only:
+//	uvarint storedLen                 (payload bytes on disk)
+//	uvarint rawLen                    (only if codec != raw; decoded length)
+//	payload [storedLen]
+//
+// The header is 9..27 bytes, typically 10-12.
 type recordHeader struct {
 	op, kind, codec uint8
 	c               world.ChunkCoord
 	rawLen, stored  uint32
 }
 
-// appendRecord encodes a record (header + payload) and returns the extended slice.
+func zigzag(v int32) uint64 { return uint64(uint32(v<<1) ^ uint32(v>>31)) }
+
+func unzigzag(u uint64) int32 { return int32(uint32(u>>1) ^ -uint32(u&1)) }
+
+func uvarintLen(v uint64) int {
+	n := 1
+	for v >= 0x80 {
+		v >>= 7
+		n++
+	}
+	return n
+}
+
+// headerLen returns the encoded header length of h.
+func (h recordHeader) headerLen() int {
+	n := 6 + uvarintLen(zigzag(h.c.X)) + uvarintLen(zigzag(h.c.Z))
+	if h.op == opPut {
+		n += uvarintLen(uint64(h.stored))
+		if h.codec != codecRaw {
+			n += uvarintLen(uint64(h.rawLen))
+		}
+	}
+	return n
+}
+
+// size returns the encoded length of the record (header + payload).
+func (h recordHeader) size() int { return h.headerLen() + int(h.stored) }
+
+// appendRecord encodes a record (header + payload). h.stored must equal
+// len(payload); for raw payloads h.rawLen must equal it too.
 func appendRecord(b []byte, h recordHeader, payload []byte) []byte {
 	start := len(b)
 	b = le.AppendUint32(b, 0) // crc placeholder
-	b = append(b, h.op, h.kind, h.codec, 0)
-	b = le.AppendUint32(b, uint32(h.c.X))
-	b = le.AppendUint32(b, uint32(h.c.Z))
-	b = le.AppendUint32(b, h.rawLen)
-	b = le.AppendUint32(b, uint32(len(payload)))
+	b = append(b, h.op|h.codec<<2, h.kind)
+	b = binary.AppendUvarint(b, zigzag(h.c.X))
+	b = binary.AppendUvarint(b, zigzag(h.c.Z))
+	if h.op == opPut {
+		b = binary.AppendUvarint(b, uint64(len(payload)))
+		if h.codec != codecRaw {
+			b = binary.AppendUvarint(b, uint64(h.rawLen))
+		}
+	}
 	b = append(b, payload...)
 	le.PutUint32(b[start:], crc(b[start+4:]))
 	return b
 }
 
-// parseRecordHeader validates the static fields of a record header. It does
-// not verify the checksum (that needs the payload).
-func parseRecordHeader(b []byte) (recordHeader, error) {
-	if len(b) < recordHeaderSize {
-		return recordHeader{}, fmt.Errorf("record header: short: %w", ErrCorrupt)
+// readUvarint decodes a canonical uvarint of at most 5 bytes (values < 2^35).
+func readUvarint(b []byte) (uint64, int, bool) {
+	v, n := binary.Uvarint(b)
+	if n <= 0 || n > 5 || n != uvarintLen(v) {
+		return 0, 0, false
 	}
-	h := recordHeader{
-		op: b[4], kind: b[5], codec: b[6],
-		c:      world.ChunkCoord{X: int32(le.Uint32(b[8:12])), Z: int32(le.Uint32(b[12:16]))},
-		rawLen: le.Uint32(b[16:20]), stored: le.Uint32(b[20:24]),
+	return v, n, true
+}
+
+// parseRecordHeader decodes and validates a record header at the start of b
+// and returns it with its length. It does not verify the checksum.
+func parseRecordHeader(b []byte) (recordHeader, int, error) {
+	bad := func(why string) (recordHeader, int, error) {
+		return recordHeader{}, 0, fmt.Errorf("record header: %s: %w", why, ErrCorrupt)
 	}
-	switch {
-	case h.op == 0 || h.op > maxOpCode, h.codec > maxCodec, b[7] != 0:
-		return h, fmt.Errorf("record header: bad op/codec: %w", ErrCorrupt)
-	case h.rawLen > maxRawLen || h.stored > maxRawLen:
-		return h, fmt.Errorf("record header: implausible length: %w", ErrCorrupt)
-	case h.op != opPut && (h.stored != 0 || h.rawLen != 0):
-		return h, fmt.Errorf("record header: tombstone with payload: %w", ErrCorrupt)
-	case h.codec == codecRaw && h.rawLen != h.stored:
-		return h, fmt.Errorf("record header: raw length mismatch: %w", ErrCorrupt)
+	if len(b) < 9 {
+		return bad("short")
 	}
-	return h, nil
+	h := recordHeader{op: b[4] & 3, codec: b[4] >> 2 & 3, kind: b[5]}
+	if b[4]&0xF0 != 0 || h.op == 0 || h.codec > maxCodec || Kind(h.kind) > MaxKind {
+		return bad("bad flags")
+	}
+	p := 6
+	var vals [4]uint64
+	nv := 2
+	if h.op == opPut {
+		nv = 3
+		if h.codec != codecRaw {
+			nv = 4
+		}
+	} else if h.codec != codecRaw {
+		return bad("tombstone with codec")
+	}
+	for i := range nv {
+		v, n, ok := readUvarint(b[p:])
+		if !ok {
+			return bad("bad varint")
+		}
+		vals[i], p = v, p+n
+	}
+	if vals[0] > math.MaxUint32 || vals[1] > math.MaxUint32 {
+		return bad("coordinate out of range")
+	}
+	h.c = world.ChunkCoord{X: unzigzag(vals[0]), Z: unzigzag(vals[1])}
+	if h.op == opPut {
+		if vals[2] > maxRawLen || (h.codec != codecRaw && vals[3] > maxRawLen) {
+			return bad("implausible length")
+		}
+		h.stored, h.rawLen = uint32(vals[2]), uint32(vals[2])
+		if h.codec != codecRaw {
+			h.rawLen = uint32(vals[3])
+		}
+	}
+	return h, p, nil
 }
 
 // checkRecord verifies the checksum of a complete record (header+payload).
-func checkRecord(b []byte) bool { return len(b) >= recordHeaderSize && crc(b[4:]) == le.Uint32(b) }
+func checkRecord(b []byte) bool { return len(b) >= 9 && crc(b[4:]) == le.Uint32(b) }
 
-// indexEntry locates one record inside a data file. Index entries are
-// written in trailers (28 bytes each):
-//
-//	i32 cx, i32 cz, u8 op, u8 kind, u8 codec, u8 0, u32 rawLen, u32 storedLen, u64 offset
+// indexEntry locates one record inside a data file.
 type indexEntry struct {
-	c              world.ChunkCoord
-	op, kind       uint8
-	codec          uint8
-	rawLen, stored uint32
-	off            uint64 // offset of the record header in the file
-	bad            bool   // in memory only: found corrupt by a recovery scan
+	recordHeader
+	off uint64 // offset of the record in the file
+	bad bool   // in memory only: found corrupt by a recovery scan
 }
 
-func appendIndexEntry(b []byte, e indexEntry) []byte {
-	b = le.AppendUint32(b, uint32(e.c.X))
-	b = le.AppendUint32(b, uint32(e.c.Z))
-	b = append(b, e.op, e.kind, e.codec, 0)
-	b = le.AppendUint32(b, e.rawLen)
-	b = le.AppendUint32(b, e.stored)
-	return le.AppendUint64(b, e.off)
+func (e indexEntry) end() uint64 { return e.off + uint64(e.size()) }
+
+// Index entries are stored in trailers as a delta-coded stream, in file
+// offset order, starting from a base offset (recordsStart for a commit,
+// the file header end for a full index):
+//
+//	uvarint gap        (record offset minus the end of the previous record)
+//	u8      flags      (as in the record header)
+//	u8      kind
+//	varint  dcx, dcz   (zig-zag delta to the previous entry's chunk; first entry: to 0,0)
+//	puts only: uvarint storedLen, [uvarint rawLen if codec != raw]
+//
+// Contiguous records (the normal case) cost about 7-9 bytes each.
+func appendIndex(b []byte, entries []indexEntry, base uint64) []byte {
+	prevEnd, prev := base, world.ChunkCoord{}
+	for _, e := range entries {
+		b = binary.AppendUvarint(b, e.off-prevEnd)
+		b = append(b, e.op|e.codec<<2, e.kind)
+		b = binary.AppendUvarint(b, zigzag(e.c.X-prev.X))
+		b = binary.AppendUvarint(b, zigzag(e.c.Z-prev.Z))
+		if e.op == opPut {
+			b = binary.AppendUvarint(b, uint64(e.stored))
+			if e.codec != codecRaw {
+				b = binary.AppendUvarint(b, uint64(e.rawLen))
+			}
+		}
+		prevEnd, prev = e.end(), e.c
+	}
+	return b
 }
 
-func parseIndexEntry(b []byte) (indexEntry, error) {
-	e := indexEntry{
-		c:  world.ChunkCoord{X: int32(le.Uint32(b[0:4])), Z: int32(le.Uint32(b[4:8]))},
-		op: b[8], kind: b[9], codec: b[10],
-		rawLen: le.Uint32(b[12:16]), stored: le.Uint32(b[16:20]), off: le.Uint64(b[20:28]),
+func parseIndex(b []byte, n int, base uint64) ([]indexEntry, error) {
+	if n > len(b)/4 { // every entry takes at least 4 bytes
+		return nil, fmt.Errorf("index: implausible entry count %d: %w", n, ErrCorrupt)
 	}
-	if e.op == 0 || e.op > maxOpCode || e.codec > maxCodec || b[11] != 0 {
-		return e, fmt.Errorf("index entry: bad op/codec: %w", ErrCorrupt)
+	out := make([]indexEntry, 0, n)
+	prevEnd, prev := base, world.ChunkCoord{}
+	p := 0
+	next := func() uint64 {
+		v, k, ok := readUvarint(b[min(p, len(b)):])
+		if !ok {
+			p = len(b) + 1
+			return 0
+		}
+		p += k
+		return v
 	}
-	return e, nil
+	for range n {
+		gap := next()
+		if p+2 > len(b) {
+			return nil, fmt.Errorf("index: truncated: %w", ErrCorrupt)
+		}
+		e := indexEntry{recordHeader: recordHeader{op: b[p] & 3, codec: b[p] >> 2 & 3, kind: b[p+1]}}
+		if b[p]&0xF0 != 0 || e.op == 0 || e.codec > maxCodec || (e.op != opPut && e.codec != codecRaw) || Kind(e.kind) > MaxKind {
+			return nil, fmt.Errorf("index: bad flags: %w", ErrCorrupt)
+		}
+		p += 2
+		dx, dz := next(), next()
+		e.c = world.ChunkCoord{X: prev.X + unzigzag(dx), Z: prev.Z + unzigzag(dz)}
+		if e.op == opPut {
+			st, raw := next(), uint64(0)
+			if e.codec != codecRaw {
+				raw = next()
+			} else {
+				raw = st
+			}
+			if st > maxRawLen || raw > maxRawLen {
+				return nil, fmt.Errorf("index: implausible length: %w", ErrCorrupt)
+			}
+			e.stored, e.rawLen = uint32(st), uint32(raw)
+		}
+		if p > len(b) || dx > math.MaxUint32 || dz > math.MaxUint32 {
+			return nil, fmt.Errorf("index: truncated: %w", ErrCorrupt)
+		}
+		e.off = prevEnd + gap
+		if e.off < prevEnd { // overflow
+			return nil, fmt.Errorf("index: bad offset: %w", ErrCorrupt)
+		}
+		prevEnd, prev = e.end(), e.c
+		out = append(out, e)
+	}
+	if p != len(b) {
+		return nil, fmt.Errorf("index: %d trailing bytes: %w", len(b)-p, ErrCorrupt)
+	}
+	return out, nil
 }
 
 // trailer closes every commit (and every compaction output file):
 //
 //	"TRLR" u32 bodyLen
-//	body: u64 seq, u64 prevTrailer (0 = none), u64 recordsStart, u32 flags, u32 n,
-//	      n x indexEntry, u32 manifestLen, manifest bytes
+//	body: u64 seq, u64 prevTrailer (0 = none), u64 recordsStart, u32 flags,
+//	      u32 nEntries, u32 indexLen, index stream, u32 manifestLen, manifest
 //	footer: u64 trailerStart, u32 crc32c(tag..body), u32 0, [8]"ULTRCMIT"
 //
 // The footer is fixed-size and sits at the very end of the committed part of
 // the file, so the latest commit is found by reading the last 24 bytes.
+// The index base is recordsStart, or the end of the file header for a full
+// index.
 type trailer struct {
 	seq          uint64
 	prev         uint64
@@ -209,6 +341,13 @@ type trailer struct {
 	entries      []indexEntry
 	manifest     []byte // encoded manifest; nil when absent
 	start, end   uint64 // file offsets of the trailer (start) and end of footer (end)
+}
+
+func (t *trailer) indexBase() uint64 {
+	if t.flags&trlFullIndex != 0 {
+		return fileHeaderSize
+	}
+	return t.recordsStart
 }
 
 func appendTrailer(b []byte, t *trailer, start uint64) []byte {
@@ -220,9 +359,10 @@ func appendTrailer(b []byte, t *trailer, start uint64) []byte {
 	b = le.AppendUint64(b, t.recordsStart)
 	b = le.AppendUint32(b, t.flags)
 	b = le.AppendUint32(b, uint32(len(t.entries)))
-	for _, e := range t.entries {
-		b = appendIndexEntry(b, e)
-	}
+	lenAt := len(b)
+	b = le.AppendUint32(b, 0)
+	b = appendIndex(b, t.entries, t.indexBase())
+	le.PutUint32(b[lenAt:], uint32(len(b)-lenAt-4))
 	b = le.AppendUint32(b, uint32(len(t.manifest)))
 	b = append(b, t.manifest...)
 	le.PutUint32(b[base+4:], uint32(len(b)-base-trailerHeadSize))
@@ -244,7 +384,7 @@ func parseFooter(b []byte) (start uint64, sum uint32, ok bool) {
 // parseTrailer decodes a trailer from b, which spans exactly from the trailer
 // start to the end of its footer.
 func parseTrailer(b []byte, start uint64) (*trailer, error) {
-	if len(b) < trailerHeadSize+trailerFixedBody+4+footerSize {
+	if len(b) < trailerHeadSize+trailerFixedBody+8+footerSize {
 		return nil, fmt.Errorf("trailer: short: %w", ErrCorrupt)
 	}
 	if [4]byte(b[:4]) != tagTrailer {
@@ -258,33 +398,25 @@ func parseTrailer(b []byte, start uint64) (*trailer, error) {
 	if !ok || fs != start || crc(b[:len(b)-footerSize]) != sum {
 		return nil, fmt.Errorf("trailer: checksum mismatch: %w", ErrCorrupt)
 	}
-	body := b[trailerHeadSize : trailerHeadSize+bodyLen]
-	t := &trailer{
-		seq: le.Uint64(body[0:8]), prev: le.Uint64(body[8:16]), recordsStart: le.Uint64(body[16:24]),
-		flags: le.Uint32(body[24:28]), start: start, end: start + uint64(len(b)),
+	d := &decoder{b: b[trailerHeadSize : trailerHeadSize+bodyLen]}
+	t := &trailer{seq: d.u64(), prev: d.u64(), recordsStart: d.u64(), flags: d.u32(), start: start, end: start + uint64(len(b))}
+	n := int(d.u32())
+	idx := d.take(int(d.u32()))
+	man := d.take(int(d.u32()))
+	if d.err != nil || len(d.b) != 0 {
+		return nil, fmt.Errorf("trailer: malformed body: %w", ErrCorrupt)
 	}
-	n := int(le.Uint32(body[28:32]))
-	p := body[trailerFixedBody:]
-	if n < 0 || n > len(p)/indexEntrySize {
-		return nil, fmt.Errorf("trailer: bad entry count: %w", ErrCorrupt)
+	if t.prev >= start || t.recordsStart > start || t.recordsStart < fileHeaderSize {
+		return nil, fmt.Errorf("trailer: bad back pointers: %w", ErrCorrupt)
 	}
-	t.entries = make([]indexEntry, n)
-	for i := range n {
-		e, err := parseIndexEntry(p[:indexEntrySize])
-		if err != nil {
-			return nil, err
-		}
-		t.entries[i] = e
-		p = p[indexEntrySize:]
-	}
-	if len(p) < 4 || int(le.Uint32(p)) != len(p)-4 {
-		return nil, fmt.Errorf("trailer: bad manifest length: %w", ErrCorrupt)
+	var err error
+	if t.entries, err = parseIndex(idx, n, t.indexBase()); err != nil {
+		return nil, fmt.Errorf("trailer: %w", err)
 	}
 	if t.flags&trlHasManifest != 0 {
-		t.manifest = p[4:]
-	}
-	if t.prev >= start || t.recordsStart > start {
-		return nil, fmt.Errorf("trailer: bad back pointers: %w", ErrCorrupt)
+		t.manifest = man
+	} else if len(man) != 0 {
+		return nil, fmt.Errorf("trailer: unexpected manifest: %w", ErrCorrupt)
 	}
 	return t, nil
 }

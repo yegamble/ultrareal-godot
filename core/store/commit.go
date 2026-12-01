@@ -201,14 +201,14 @@ func (s *Store) writeData(next *manifest, st *Stats, recs []pendingRec, reset bo
 	codecs, payloads := s.encodeAll(recs)
 	res.entries = make([]indexEntry, 0, len(recs))
 	for i, r := range recs {
-		e := indexEntry{c: r.c, op: r.op, kind: uint8(r.kind), off: base + uint64(len(buf))}
+		e := indexEntry{recordHeader: recordHeader{c: r.c, op: r.op, kind: uint8(r.kind)}, off: base + uint64(len(buf))}
 		var payload []byte
 		if r.op == opPut {
 			e.codec, payload = codecs[i], payloads[i]
 			e.rawLen, e.stored = uint32(len(r.data)), uint32(len(payload))
 			st.RawBytes += int64(len(r.data))
 		}
-		buf = appendRecord(buf, recordHeader{op: e.op, kind: e.kind, codec: e.codec, c: e.c, rawLen: e.rawLen}, payload)
+		buf = appendRecord(buf, e.recordHeader, payload)
 		res.entries = append(res.entries, e)
 	}
 	st.Records = len(recs)
@@ -224,11 +224,11 @@ func (s *Store) writeData(next *manifest, st *Stats, recs []pendingRec, reset bo
 		// opens read one trailer instead of walking the chain.
 		t.flags |= trlFullIndex
 		t.prev = s.cur.lastTrailer
-		full := &view{appendIdx: cloneMap(s.cur.appendIdx), appendDel: cloneMap(s.cur.appendDel)}
-		for _, e := range res.entries {
-			full.trackAppend(e)
+		prior, _, err := s.fileEntries(s.cur.files[res.id], fileRef{id: res.id, length: base})
+		if err != nil {
+			return res, fmt.Errorf("seal data file %d: %w", res.id, err)
 		}
-		t.entries = full.fullIndex()
+		t.entries = dedupe(append(prior, res.entries...))
 		res.sealedIndex = true
 	default:
 		t.prev = s.cur.lastTrailer
@@ -282,35 +282,18 @@ func (s *Store) writeData(next *manifest, st *Stats, recs []pendingRec, reset bo
 	return res, nil
 }
 
-func cloneMap[K comparable, V any](m map[K]V) map[K]V {
-	out := make(map[K]V, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
-	return out
-}
-
 // install applies a successful write to the in-memory state. Caller holds s.mu.
 func (s *Store) install(next *manifest, res writeResult) {
 	v := s.cur
 	if res.resetIndex {
-		v.index = map[world.ChunkCoord][]loc{}
+		v.index = newIndex(0)
 		v.close()
 	}
 	if res.newFile != nil {
 		v.files[res.id] = res.newFile
-		v.appendIdx = map[recKey]indexEntry{}
-		v.appendDel = map[world.ChunkCoord]indexEntry{}
 	}
 	for _, e := range res.entries {
-		applyEntry(v.index, res.id, e)
-		if !res.sealed {
-			v.trackAppend(e)
-		}
-	}
-	if res.sealed {
-		v.appendIdx = map[recKey]indexEntry{}
-		v.appendDel = map[world.ChunkCoord]indexEntry{}
+		v.index.apply(res.id, e)
 	}
 	v.lastTrailer = res.trailer
 	v.m = next

@@ -29,6 +29,9 @@ const (
 	KindVegetation Kind = 4 // destroyed vegetation instances
 	KindDebris     Kind = 5 // settled debris poses
 	KindMisc       Kind = 6 // anything else
+
+	// MaxKind is the largest valid kind.
+	MaxKind Kind = 63
 )
 
 // Compression selects the payload codec policy.
@@ -144,26 +147,13 @@ type recKey struct {
 	kind Kind
 }
 
-// loc locates the newest committed record of a (chunk, kind).
-type loc struct {
-	off    uint64
-	file   uint32
-	stored uint32
-	raw    uint32
-	kind   Kind
-	codec  uint8
-	bad    bool // known corrupt (found by a recovery scan)
-}
-
 // view is one committed state: a manifest plus the record index built from
 // the files it references.
 type view struct {
 	m     *manifest
-	index map[world.ChunkCoord][]loc
+	index *index
 	files map[uint32]file
 	// Append-file bookkeeping (only for the store's current view).
-	appendIdx   map[recKey]indexEntry           // newest put/delete per key in the append file
-	appendDel   map[world.ChunkCoord]indexEntry // chunk tombstones in the append file
 	lastTrailer uint64                          // start of the newest trailer in the append file
 }
 
@@ -420,6 +410,9 @@ func (s *Store) Put(c world.ChunkCoord, kind Kind, data []byte) error {
 	if len(data) > maxRawLen {
 		return fmt.Errorf("store: put %v/%d: record of %d bytes exceeds %d", c, kind, len(data), maxRawLen)
 	}
+	if kind > MaxKind {
+		return fmt.Errorf("store: put %v: kind %d: %w", c, kind, ErrInvalidKind)
+	}
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	s.mu.Lock()
@@ -433,6 +426,9 @@ func (s *Store) Put(c world.ChunkCoord, kind Kind, data []byte) error {
 
 // Delete removes the record (c, kind), restoring the generated state for it.
 func (s *Store) Delete(c world.ChunkCoord, kind Kind) error {
+	if kind > MaxKind {
+		return fmt.Errorf("store: delete %v: kind %d: %w", c, kind, ErrInvalidKind)
+	}
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	s.mu.Lock()
@@ -441,7 +437,7 @@ func (s *Store) Delete(c world.ChunkCoord, kind Kind) error {
 		return ErrClosed
 	}
 	k := recKey{c, kind}
-	if !s.pReset && !s.pChunkDel[c] && s.cur.has(c, kind) {
+	if !s.pReset && !s.pChunkDel[c] && s.cur.index.has(c, kind) {
 		s.pending[k] = pendingOp{del: true}
 	} else {
 		delete(s.pending, k)
@@ -463,7 +459,7 @@ func (s *Store) DeleteChunk(c world.ChunkCoord) error {
 			delete(s.pending, k)
 		}
 	}
-	if !s.pReset && len(s.cur.index[c]) > 0 {
+	if !s.pReset && s.cur.index.hasChunk(c) {
 		s.pChunkDel[c] = true
 	}
 	return nil
@@ -543,24 +539,6 @@ func (s *Store) AppendEvent(simTime float64, payload []byte) error {
 
 // ---- reader API ----
 
-func (v *view) has(c world.ChunkCoord, kind Kind) bool {
-	for _, l := range v.index[c] {
-		if l.kind == kind {
-			return true
-		}
-	}
-	return false
-}
-
-func (v *view) lookup(c world.ChunkCoord, kind Kind) (loc, bool) {
-	for _, l := range v.index[c] {
-		if l.kind == kind {
-			return l, true
-		}
-	}
-	return loc{}, false
-}
-
 // Get returns a copy of the record (c, kind), including uncommitted changes.
 // A record that fails its integrity check yields an error wrapping ErrCorrupt;
 // other records are unaffected.
@@ -579,7 +557,7 @@ func (s *Store) Get(c world.ChunkCoord, kind Kind) ([]byte, bool, error) {
 	if s.pReset || s.pChunkDel[c] {
 		return nil, false, nil
 	}
-	l, ok := s.cur.lookup(c, kind)
+	l, ok := s.cur.index.lookup(c, kind)
 	if !ok {
 		return nil, false, nil
 	}
@@ -600,7 +578,7 @@ func (s *Store) readRecord(v *view, l loc, c world.ChunkCoord) ([]byte, error) {
 	if f == nil {
 		return nil, fmt.Errorf("data file %d not open: %w", l.file, ErrCorrupt)
 	}
-	n := recordHeaderSize + int(l.stored)
+	n := int(l.size)
 	bp, _ := s.pool.Get().(*[]byte)
 	if bp == nil {
 		bp = new([]byte)
@@ -616,14 +594,14 @@ func (s *Store) readRecord(v *view, l loc, c world.ChunkCoord) ([]byte, error) {
 	if !checkRecord(buf) {
 		return nil, fmt.Errorf("checksum mismatch in file %d at %d: %w", l.file, l.off, ErrCorrupt)
 	}
-	h, err := parseRecordHeader(buf)
+	h, hl, err := parseRecordHeader(buf)
 	if err != nil {
 		return nil, err
 	}
-	if h.op != opPut || h.c != c || Kind(h.kind) != l.kind || h.stored != l.stored || h.rawLen != l.raw || h.codec != l.codec {
+	if h.op != opPut || h.c != c || Kind(h.kind) != l.kind || h.size() != n || h.rawLen != l.raw || h.codec != l.codec {
 		return nil, fmt.Errorf("record header does not match index in file %d at %d: %w", l.file, l.off, ErrCorrupt)
 	}
-	return s.decode(h.codec, buf[recordHeaderSize:], int(h.rawLen))
+	return s.decode(h.codec, buf[hl:], int(h.rawLen))
 }
 
 func (s *Store) decode(codec uint8, payload []byte, rawLen int) ([]byte, error) {
@@ -691,9 +669,9 @@ func (s *Store) Kinds(c world.ChunkCoord) []Kind {
 func (s *Store) kindsLocked(c world.ChunkCoord) []Kind {
 	var out []Kind
 	if !s.pReset && !s.pChunkDel[c] {
-		for _, l := range s.cur.index[c] {
-			if p, ok := s.pending[recKey{c, l.kind}]; !ok || !p.del {
-				out = append(out, l.kind)
+		for _, k := range s.cur.index.kinds(c) {
+			if p, ok := s.pending[recKey{c, k}]; !ok || !p.del {
+				out = append(out, k)
 			}
 		}
 	}
@@ -718,7 +696,7 @@ func (s *Store) Chunks() iter.Seq[world.ChunkCoord] {
 			touched[k.c] = true
 		}
 		if !s.pReset {
-			for c := range s.cur.index {
+			for c := range s.cur.index.chunks {
 				if !touched[c] && !s.pChunkDel[c] {
 					out = append(out, c)
 				}

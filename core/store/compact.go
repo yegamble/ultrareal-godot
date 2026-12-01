@@ -15,6 +15,7 @@ type CompactStats struct {
 	FilesIn, FilesOut int
 	BytesIn, BytesOut int64
 	Duration          time.Duration
+	DroppedCorrupt    []RecordRef // corrupt records that could not be carried over
 }
 
 // Compaction policy: rewrite the sealed files when at least this fraction of
@@ -67,12 +68,10 @@ func (s *Store) compact(force bool) (CompactStats, error) {
 	}
 	var live []liveRec
 	var liveBytes int64
-	for c, ls := range s.cur.index {
-		for _, l := range ls {
-			if inRange[l.file] {
-				live = append(live, liveRec{c, l})
-				liveBytes += recordHeaderSize + int64(l.stored)
-			}
+	for k, l := range s.cur.index.recs {
+		if inRange[l.file] {
+			live = append(live, liveRec{k.c, l})
+			liveBytes += int64(l.size)
 		}
 	}
 	freed -= liveBytes
@@ -134,17 +133,23 @@ func (s *Store) compact(force bool) (CompactStats, error) {
 			outs = append(outs, cur)
 			buf = appendFileHeader(buf[:0], magicData, s.opts.formatVersion, id)
 		}
-		// Records are copied verbatim (no recompression); a corrupt record
-		// stays detectably corrupt instead of silently vanishing.
-		n := recordHeaderSize + int(r.l.stored)
+		// Records are copied verbatim (no recompression) after verifying
+		// them. A corrupt record cannot be carried over; it is dropped
+		// (its chunk falls back to generated content) and reported.
+		n := int(r.l.size)
 		off := len(buf)
 		buf = append(buf, make([]byte, n)...)
 		if err := readFull(s.cur.files[r.l.file], buf[off:], int64(r.l.off)); err != nil {
 			cleanup()
 			return st, fmt.Errorf("store: compact: read file %d: %w", r.l.file, err)
 		}
-		cur.entries = append(cur.entries, indexEntry{c: r.c, op: opPut, kind: uint8(r.l.kind), codec: r.l.codec,
-			rawLen: r.l.raw, stored: r.l.stored, off: uint64(off), bad: r.l.bad})
+		h, _, err := parseRecordHeader(buf[off:])
+		if r.l.bad || err != nil || !checkRecord(buf[off:]) || h.size() != n || h.op != opPut || h.c != r.c || Kind(h.kind) != r.l.kind {
+			buf = buf[:off]
+			st.DroppedCorrupt = append(st.DroppedCorrupt, RecordRef{r.c, r.l.kind})
+			continue
+		}
+		cur.entries = append(cur.entries, indexEntry{recordHeader: h, off: uint64(off)})
 		if int64(len(buf)) >= s.opts.RollSize {
 			if err := flush(); err != nil {
 				cleanup()
@@ -183,8 +188,11 @@ func (s *Store) compact(force bool) (CompactStats, error) {
 	for _, o := range outs {
 		s.cur.files[o.id] = o.f
 		for _, e := range o.entries {
-			applyEntry(s.cur.index, o.id, e)
+			s.cur.index.apply(o.id, e)
 		}
+	}
+	for _, r := range st.DroppedCorrupt {
+		s.cur.index.apply(0, indexEntry{recordHeader: recordHeader{op: opDelete, c: r.Chunk, kind: uint8(r.Kind)}})
 	}
 	for id := range inRange {
 		if f, ok := s.cur.files[id]; ok {
@@ -208,13 +216,13 @@ func (s *Store) Verify() ([]CorruptRecord, error) {
 		s.mu.RUnlock()
 		return nil, ErrClosed
 	}
-	coords := slices.SortedFunc(maps.Keys(s.cur.index), cmpChunk)
+	coords := slices.SortedFunc(maps.Keys(s.cur.index.chunks), cmpChunk)
 	s.mu.RUnlock()
 	var bad []CorruptRecord
 	for _, c := range coords {
 		s.mu.RLock()
-		ls := slices.Clone(s.cur.index[c])
-		for _, l := range ls {
+		for _, k := range s.cur.index.kinds(c) {
+			l, _ := s.cur.index.lookup(c, k)
 			if _, err := s.readRecord(s.cur, l, c); err != nil {
 				bad = append(bad, CorruptRecord{RecordRef{c, l.kind}, err})
 			}

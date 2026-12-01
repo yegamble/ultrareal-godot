@@ -176,7 +176,7 @@ func copyView(src *Store, v *view, dst *Store, mig migration) error {
 	if err := dst.ResetWorld(); err != nil {
 		return err
 	}
-	meta := cloneMap(v.m.meta)
+	meta := maps.Clone(v.m.meta)
 	if mig.meta != nil {
 		if err := mig.meta(meta); err != nil {
 			return err
@@ -195,8 +195,9 @@ func copyView(src *Store, v *view, dst *Store, mig migration) error {
 		}
 	}
 	batch := 0
-	for _, c := range slices.SortedFunc(maps.Keys(v.index), cmpChunk) {
-		for _, l := range v.index[c] {
+	for _, c := range slices.SortedFunc(maps.Keys(v.index.chunks), cmpChunk) {
+		for _, k := range v.index.kinds(c) {
+			l, _ := v.index.lookup(c, k)
 			data, err := src.readRecord(v, l, c)
 			if errors.Is(err, ErrCorrupt) {
 				continue // cannot be carried over; the chunk falls back to generated content

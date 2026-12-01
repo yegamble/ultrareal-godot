@@ -218,6 +218,27 @@ func BenchmarkIndexMemory(b *testing.B) {
 	}
 }
 
+// BenchmarkOpenSmall reopens a save of 10^6 chunks with one ~70 B record each.
+func BenchmarkOpenSmall(b *testing.B) {
+	dir := b.TempDir()
+	s := mustOpen(b, dir, Options{})
+	v := make([]byte, 70)
+	for i := range 1_000_000 {
+		v[0], v[1], v[2] = byte(i), byte(i>>8), byte(i>>16)
+		must(b, s.Put(coordOf(i, 1_000_000), KindProps, v))
+		if (i+1)%5000 == 0 {
+			mustCommit(b, s)
+		}
+	}
+	mustCommit(b, s)
+	must(b, s.Close())
+	b.ReportAllocs()
+	for b.Loop() {
+		s := mustOpen(b, dir, Options{})
+		must(b, s.Close())
+	}
+}
+
 // BenchmarkDiskSize reports bytes on disk per modified chunk for typical
 // deltas (and the raw payload bytes for comparison).
 func BenchmarkDiskSize(b *testing.B) {
