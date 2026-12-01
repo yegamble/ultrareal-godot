@@ -30,6 +30,7 @@ Max frame 64 MiB (`len` <= 64 MiB). Unknown types are ignored (forward compatibi
 `ultrareal-sim --listen 127.0.0.1:0 --parent-pid <pid>`
 - prints exactly one line `ULTRAREAL_SIM_LISTEN 127.0.0.1:<port>` to stdout, then accepts one connection;
 - exits when the connection closes, on `Shutdown`, or when `<pid>` no longer exists (checked every second). On exit it commits pending save data unless persistence is disabled.
+- logs go to stderr; a client may drop that pipe (SIGPIPE is ignored). Flags: `--autosave <duration>` (default 2m, 0 disables), `--gomemlimit-mib <n>`, `--workers <n>`, `--pprof <addr>`, `-v`.
 
 ## Native ABI (C)
 
@@ -41,6 +42,12 @@ uint32_t ur_pending(void);                               // size in bytes of the
 void     ur_shutdown(void);
 ```
 Ownership: the caller owns every buffer it passes; the core never retains caller memory and never hands out Go memory.
+`ur_shutdown` returns only after every core goroutine has stopped and pending
+world changes are committed (persistent worlds). The Go runtime itself stays
+loaded; the bridge pins its library so it is never unmapped while runtime
+threads exist. `ur_send`/`ur_poll` do not allocate in steady state. The library
+caps GOMAXPROCS at 4 (generation workers = GOMAXPROCS-1) unless `GOMAXPROCS` is
+set; `ULTRAREAL_GOMEMLIMIT` (e.g. `1536MiB`) sets a soft heap limit.
 
 ## Coordinates
 
@@ -79,6 +86,25 @@ Each: `u8 kind` then
 
 The core applies events to the world-state store. Godot/Jolt outcomes are
 authoritative: the core stores resulting states, it never re-simulates them.
+
+Event semantics (details: `docs/reports/core-integration.md`):
+- Every applied event bumps the `version` of the chunks it changed and the core
+  **re-issues those chunks** (ChunkData) if they are loaded, including changes the
+  client reported itself; the re-issued chunk is authoritative. Clients reconcile
+  PROPS by `id` and BUILDINGS by (building id, component index).
+- ObjectMoved: the object is now owned by the chunk containing its new position
+  (it appears in that chunk's PROPS with flag 1 and is no longer generated at its
+  origin). Unknown or removed ids are rejected.
+- ObjectSpawned: `id` 0 lets the core allocate a runtime id (`world.RuntimeIDBit`
+  set); the client learns it from the re-issued chunk (flag 2 = player placed). A
+  client-chosen id must have the top bit set and be unused. `kind` indexes
+  `prop_kinds`.
+- ComponentDamaged / ComponentDestroyed (state 3, removed) / DebrisSettled
+  (state 2 + resting pose, see DEBRIS): the core solves the building to a fixed
+  point and sends one StructuralUpdate listing every component whose state changed.
+- Rejected events (unknown ids, out-of-range indices, non-finite values,
+  positions outside the world) are counted in Stats `events_invalid` and change
+  nothing.
 Events carry no length, so a receiver that meets an unknown kind applies the
 events before it and discards the rest of that batch; a client must only send
 new event kinds to a core whose HelloAck version supports them.
@@ -88,9 +114,9 @@ new event kinds to a core whose HelloAck version supports them.
 | type | name | payload |
 |---|---|---|
 | 0x81 | HelloAck | `u32 proto_version, u32 gen_version, str core_version` |
-| 0x82 | WorldInfo | `u8 ok, str error, str config_json, str info_json` (info: `sim_time_s`, `spawn:[x,y,z]` (world position on dry ground; y = terrain height), `materials:[{id,name,density,friction,restitution,youngs_modulus,tensile_strength,compressive_strength,shear_strength,flexural_strength,fracture_toughness,yield_strain,ultimate_strain,brittle}]` (SI; `core/material`), `prop_kinds:[{id,name,shape ("box"/"cylinder"/"sphere"),size:[x,y,z],mass,material}]` (`settle.PropKinds`), `species`, `settlement` summary (`settle.Summary`)) |
-| 0x85 | StructuralUpdate | `u64 building, u32 n`, n x (`u32 component, u8 new_state`) - components that lost support and must detach (state 2) or were damaged (state 1) |
-| 0x86 | SaveResult | `u8 ok, str error, u64 bytes_written, f32 ms` |
+| 0x82 | WorldInfo | `u8 ok, str error, str config_json, str info_json` (info: `sim_time_s`, `spawn:[x,y,z]` (world position on dry ground; y = terrain height), `materials:[{id,name,density,friction,restitution,youngs_modulus,tensile_strength,compressive_strength,shear_strength,flexural_strength,fracture_toughness,yield_strain,ultimate_strain,brittle}]` (SI; `core/material`), `prop_kinds:[{id,name,shape ("box"/"cylinder"/"sphere"),size:[x,y,z],mass,material}]` (`settle.PropKinds`), `species`, `settlement` summary (`settle.Summary`, null without a neighbourhood; when present `spawn` is a sidewalk on the street nearest its centre), `persistence` (`"disabled"`, `"seed_only"`, `"persistent"`, `"historical"`), `viewer` (`{pos, load_radius_m, detail_radius_m}`: the last SetViewer of a loaded world), `corrupt` (`[{cx,cz,layer,error}]` stored deltas that could not be read: those chunks show generated content for that layer), `recovery` / `compaction` (what opening the save repaired / reclaimed)) |
+| 0x85 | StructuralUpdate | `u64 building, u32 n`, n x (`u32 component, u8 new_state`) - every component whose state the event changed: lost support / broke and must detach (2), damaged or highly utilised (1), destroyed by a ComponentDestroyed (3) |
+| 0x86 | SaveResult | `u8 ok, str error, u64 bytes_written, f32 ms` (also pushed unsolicited with `req` 0 after an autosave) |
 | 0x87 | Stats | `str json` |
 | 0x88 | EnvState | `f64 sim_time_s, f32 time_of_day_h, f32 day_of_year, f32 sun_dir[3], f32 wind[3] (m/s), f32 temperature_c, f32 humidity, f32 cloud_cover, f32 rain, f32 snow, f32 fog, f32 wetness, f32 snow_depth_m, f32 lightning` (pushed ~4 Hz while ticking and on change; field semantics below) |
 | 0x89 | ResetResult | `u8 ok, str error` |
@@ -236,6 +262,32 @@ in its building-local `px,py,pz` / `yaw` (rotation about Y only); clients that
 render tumbled debris should use this section. A detached component without a
 DEBRIS entry has not settled yet: it is at its original pose and the client
 lets it fall.
+
+## Persistence
+
+`OpenWorld` with a non-empty `save_dir` honours `config.persistence`:
+0 disabled (nothing is ever written; the directory is not even created; Save
+replies an error), 1 seed only (config, sim time, viewer and environment state
+are committed; world changes last for the session only), 2 persistent (sparse
+per-chunk deltas against the generated world), 3 historical (2 plus a
+timestamped log of every applied event and named snapshots: `Save` kind 2 with
+a name; kind 2 is rejected below level 3). Loading a world created by another
+`gen_version` fails with an explicit error. The core commits on Save, on
+autosave (real-time interval, default 2 min, only with unsaved changes), before
+answering Shutdown and when the connection closes. `Reset` deletes the stored
+deltas of the reset chunks (world: all; seed, config and sim time stay).
+`SnapshotOp`: list -> `{"snapshots":[{name,seq}]}`, restore -> the open world is
+reloaded in place from the snapshot and every chunk around the viewer is
+re-sent, clone `name_or_dir` = a new directory -> committed state copied there
+(pending changes are committed first).
+
+## Diagnostics range
+
+Message types 0xF0..0xFF are reserved for diagnostics (transport benchmarks
+and proofs). Both shipped transports answer the proof set (0xF0 Echo -> 0xF1,
+0xF2 Generate -> 0xF3 Blob pushes, 0xF4 Stress -> 0xF5; `core/cabi/proofengine`).
+Production clients never send them; peers without a handler ignore them like
+any unknown type.
 
 ## Versioning
 
