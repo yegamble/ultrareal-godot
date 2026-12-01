@@ -1,0 +1,4 @@
+proof/bin/
+proof/.godot/
+# Full API dump is 6.5 MB; regenerate with: godot --headless --dump-extension-api
+gdextension/extension_api.json
