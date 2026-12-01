@@ -610,6 +610,8 @@ func _section_time(kind: String, t0: int) -> int:
 func flush() -> void:
 	_apply_pending(1e9)
 	terrain.flush()
+	vegetation.flush()
+	water.flush()
 	buildings.flush()
 
 

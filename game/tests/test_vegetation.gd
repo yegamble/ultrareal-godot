@@ -102,3 +102,39 @@ func test_core_species_table_mapping() -> void:
 	var q := PhysicsRayQueryParameters3D.create(Vector3(10.0 - 0.65, 1.0, 5.0), Vector3(10.0 - 0.65, 1.0, 15.0))
 	var hit: Dictionary = vs.get_world_3d().direct_space_state.intersect_ray(q)
 	check(not hit.is_empty(), "core trunk radius (0.7 m, not the mesh default 0.6 m) sizes the collider")
+
+
+## The MultiMesh buffers of a chunk are filled on a worker: set_chunk only
+## starts the job (the main thread used to group and fill every instance,
+## 10-25 ms for a forest chunk, the over-budget chunk applies at Ultra), the
+## commit creates the multimeshes with every visible instance, and a rebuild
+## keeps the old multimeshes drawn until the new ones are ready.
+func test_chunk_build_runs_on_a_worker() -> void:
+	var vs := VegetationSystem.new()
+	add(vs)
+	for s: VegetationSpecies in VegetationLibrary.create_default():
+		vs.register_species(s)
+	vs.density = 1.0
+	vs.update_viewer(Vector3(500, 0, 500))   # far: impostor (or grass) tier only
+	var inst: Dictionary = _inst(40)
+	vs.set_chunk(0, 0, inst)
+	check_eq(vs.pending_builds(), 1, "set_chunk only started a worker build")
+	var c: VegetationSystem.ChunkVeg = vs._chunks[Vector2i(0, 0)]
+	check(c.rids.is_empty(), "nothing built on the main thread yet")
+	var done: bool = await SimHarness.wait_until(self, func() -> bool: return vs.pending_builds() == 0, 10000)
+	check(done, "the build finished and was committed")
+	check_eq(c.built_instances, 40, "every instance is in the chunk's multimeshes")
+	check(not c.rids.is_empty(), "multimeshes created")
+	var before: Array[RID] = c.rids.duplicate()
+	vs.destroy_instance(0, 0, 0)
+	check_eq(c.rids, before, "old multimeshes stay drawn while the rebuild is pending")
+	check(vs.pending_builds() == 1, "rebuild requested, not done on the main thread")
+	vs.flush()
+	check_eq(c.built_instances, 39, "rebuilt without the destroyed instance")
+	check(c.rids != before and not c.rids.is_empty(), "replaced by the new multimeshes")
+	# Changes while a build runs: the outdated result is dropped, the latest wins.
+	vs.destroy_instance(0, 0, 1)
+	vs._collect()   # starts the job
+	vs.destroy_instance(0, 0, 2)   # outdates it
+	vs.flush()
+	check_eq(c.built_instances, 37, "latest state built")

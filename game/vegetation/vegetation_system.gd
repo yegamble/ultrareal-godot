@@ -13,6 +13,16 @@ extends Node3D
 ## LOD: chunks near the viewer are split into 32 m cells with LOD0 / LOD1
 ## multimeshes and visibility ranges; every chunk has a chunk-wide impostor
 ## multimesh for distance. Ranges come from Settings (veg_lod0/1/far).
+##
+## Threading: grouping the instances and filling the MultiMesh buffers (the
+## per-instance GDScript work, ~10-25 ms for a forest chunk) runs on a worker
+## from copies of the chunk arrays; the main thread only creates the
+## RenderingServer objects when a job is done. Builds are requested, never
+## waited for: a chunk marked dirty gets a job (at most [member max_jobs] at
+## once, nearest first); a result that is out of date when it arrives is
+## dropped and the chunk rebuilt. A chunk keeps drawing its previous
+## multimeshes until the new ones replace them. Trunk collision stays
+## synchronous (only near the viewer).
 
 signal instance_destroyed(cx: int, cz: int, index: int)
 
@@ -43,8 +53,19 @@ class ChunkVeg:
 	var body: RID
 	var shapes: Array[Shape3D] = []
 	var body_index: PackedInt32Array # shape idx -> instance idx
+	var want_gen: int = 0           # bumped by every change that needs a rebuild
+	var task: int = -1
+	var job_gen: int = -1           # want_gen the running job was started for
+	var out: Array = []             # worker result: [[sid, count, all_buf, cell_counts, cell_bufs], ...]
+	var built_instances: int = 0    # visible instances in the last committed build
 
 var _chunks: Dictionary = {}       # Vector2i -> ChunkVeg
+var _dirty: Dictionary = {}        # Vector2i -> true: needs a (re)build
+var _orphans: PackedInt64Array = PackedInt64Array()   # tasks of dropped chunks, waited when done
+var _running: Dictionary = {}      # Vector2i -> true: chunks with a worker build
+## Worker builds running at once (they share the pool with decode, terrain and
+## buildings).
+var max_jobs: int = 3
 var _body_lookup: Dictionary = {}  # RID -> Vector2i
 var _last_viewer_chunk := Vector2i(1 << 30, 0)
 var _settings: Node
@@ -61,6 +82,33 @@ func _exit_tree() -> void:
 	for key: Vector2i in _chunks.keys():
 		_free_chunk(_chunks[key])
 	_chunks.clear()
+	for t: int in _orphans:
+		WorkerThreadPool.wait_for_task_completion(t)
+	_orphans.clear()
+
+
+## Chunks waiting for or running a worker build.
+func pending_builds() -> int:
+	var n: int = _dirty.size()
+	for key: Vector2i in _running:
+		if not _dirty.has(key):
+			n += 1
+	return n
+
+
+## Builds everything pending now (tests, screenshots).
+func flush() -> void:
+	for i: int in 1000:
+		_collect()
+		_start_jobs(1 << 20)
+		if pending_builds() == 0:
+			return
+		for key: Vector2i in _running.keys():
+			var c: ChunkVeg = _chunks.get(key)
+			_running.erase(key)
+			if c != null and c.task >= 0:
+				WorkerThreadPool.wait_for_task_completion(c.task)
+				_finish(c)
 
 
 func _apply_settings() -> void:
@@ -119,17 +167,19 @@ static func encode_section(inst: Dictionary) -> PackedByteArray:
 
 func set_chunk(cx: int, cz: int, inst: Dictionary) -> void:
 	var key := Vector2i(cx, cz)
-	if _chunks.has(key):
-		_free_chunk(_chunks[key])
-	var c := ChunkVeg.new()
-	c.cx = cx
-	c.cz = cz
+	var c: ChunkVeg = _chunks.get(key)
+	if c == null:
+		c = ChunkVeg.new()
+		c.cx = cx
+		c.cz = cz
+		_chunks[key] = c
+	else:
+		_clear_collision(c)   # rebuilt below from the new instances
 	c.species = inst["species"]
 	c.state = inst["state"]
 	c.positions = inst["positions"]
 	c.yaw = inst["yaw"]
 	c.scale = inst["scale"]
-	_chunks[key] = c
 	c.near = _chunk_distance(c) < near_tier_radius
 	_build_chunk(c)
 	_update_collision(c)
@@ -140,6 +190,8 @@ func drop_chunk(cx: int, cz: int) -> void:
 	if _chunks.has(key):
 		_free_chunk(_chunks[key])
 		_chunks.erase(key)
+	_dirty.erase(key)
+	_running.erase(key)
 
 
 ## Marks an instance destroyed (VegetationDestroyed) and rebuilds its chunk.
@@ -148,7 +200,7 @@ func destroy_instance(cx: int, cz: int, index: int) -> void:
 	if c == null or index < 0 or index >= c.state.size():
 		return
 	c.state[index] = 1
-	_free_chunk(c)
+	_clear_collision(c)
 	_build_chunk(c)
 	_update_collision(c)
 	instance_destroyed.emit(cx, cz, index)
@@ -189,7 +241,7 @@ func set_origin(o: Vector3) -> void:
 func rebuild_all() -> void:
 	for key: Vector2i in _chunks:
 		var c: ChunkVeg = _chunks[key]
-		_free_chunk(c)
+		_clear_collision(c)
 		c.near = _chunk_distance(c) < near_tier_radius
 		_build_chunk(c)
 		_update_collision(c)
@@ -206,7 +258,6 @@ func update_viewer(pos: Vector3) -> void:
 		var c: ChunkVeg = _chunks[key]
 		var want_near: bool = _chunk_distance(c) < near_tier_radius
 		if want_near != c.near:
-			_free_chunk(c)
 			c.near = want_near
 			_build_chunk(c)
 		_update_collision(c)
@@ -216,9 +267,75 @@ func _process(_delta: float) -> void:
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam != null:
 		update_viewer(cam.global_position)
+	_collect()
 
 
-# --- building ------------------------------------------------------------------------
+## Commits finished worker builds and starts new ones (main thread).
+func _collect() -> void:
+	for key: Vector2i in _running.keys():
+		var c: ChunkVeg = _chunks.get(key)
+		if c == null or c.task < 0:
+			_running.erase(key)
+			continue
+		if WorkerThreadPool.is_task_completed(c.task):
+			WorkerThreadPool.wait_for_task_completion(c.task)
+			_running.erase(key)
+			_finish(c)
+	for i: int in range(_orphans.size() - 1, -1, -1):
+		if WorkerThreadPool.is_task_completed(_orphans[i]):
+			WorkerThreadPool.wait_for_task_completion(_orphans[i])
+			_orphans.remove_at(i)
+	_start_jobs(max_jobs)
+
+
+## A waited job: commit when it is still current, else rebuild.
+func _finish(c: ChunkVeg) -> void:
+	c.task = -1
+	if c.job_gen == c.want_gen:
+		_commit(c)
+	else:
+		_dirty[Vector2i(c.cx, c.cz)] = true
+	c.out = []
+	c.job_gen = -1
+
+
+## Starts builds for the nearest dirty chunks while fewer than [param limit]
+## run (one linear pass per started job: no sort of the whole dirty set).
+func _start_jobs(limit: int) -> void:
+	var free_slots: int = limit - _running.size()
+	if _dirty.is_empty() or free_slots <= 0:
+		return
+	# One pass: the free_slots nearest dirty chunks (no sort of the whole set).
+	var picks: Array = []   # [distance, key], ascending, at most free_slots
+	for key: Vector2i in _dirty.keys():
+		var cand: ChunkVeg = _chunks.get(key)
+		if cand == null:
+			_dirty.erase(key)
+			continue
+		if cand.task >= 0:
+			continue   # restarted when the running (outdated) job ends
+		var vx: float = (cand.cx * TerrainChunkData.CHUNK_SIZE_M + 32.0 - origin.x) - viewer.x
+		var vz: float = (cand.cz * TerrainChunkData.CHUNK_SIZE_M + 32.0 - origin.z) - viewer.z
+		var d: float = vx * vx + vz * vz
+		if picks.size() < free_slots or d < float(picks[picks.size() - 1][0]):
+			var at: int = picks.size()
+			while at > 0 and float(picks[at - 1][0]) > d:
+				at -= 1
+			picks.insert(at, [d, key])
+			if picks.size() > free_slots:
+				picks.pop_back()
+	for pk: Array in picks:
+		var best: Vector2i = pk[1]
+		var c: ChunkVeg = _chunks[best]
+		_dirty.erase(best)
+		var sizes: Dictionary = {}
+		for sid: int in species:
+			sizes[sid] = (species[sid] as VegetationSpecies).size_factor
+		c.out = []
+		c.job_gen = c.want_gen
+		c.task = ThreadGuard.task(VegetationSystem._build_job.bind(c.out, c.cx, c.cz, c.species, c.state.duplicate(), c.positions, c.yaw, c.scale, density, sizes), "vegetation chunk")
+		_running[best] = true
+
 
 func _chunk_origin(c: ChunkVeg) -> Vector3:
 	return Vector3(c.cx * TerrainChunkData.CHUNK_SIZE_M, 0.0, c.cz * TerrainChunkData.CHUNK_SIZE_M) - origin
@@ -229,73 +346,96 @@ func _chunk_distance(c: ChunkVeg) -> float:
 	return maxf(Vector2(center.x - viewer.x, center.z - viewer.z).length() - 32.0, 0.0)
 
 
-## Deterministic thinning by quality: keeps a stable subset per index.
-func _visible(c: ChunkVeg, i: int) -> bool:
-	if c.state[i] != 0:
-		return false
-	if density >= 0.999:
-		return true
-	var h: int = hash(Vector3i(c.cx, c.cz, i))
-	return float(h & 0xffff) / 65535.0 < density
-
-
+## Requests a rebuild of a chunk's multimeshes on a worker (the current ones
+## stay drawn until the new ones are committed).
 func _build_chunk(c: ChunkVeg) -> void:
-	var scenario: RID = get_world_3d().scenario
-	var base: Vector3 = _chunk_origin(c)
-	# Group instance indices by species and (for near chunks) by 32 m cell.
-	var groups: Dictionary = {}        # species -> {cell(int) -> PackedInt32Array}
-	for i: int in c.species.size():
-		if not _visible(c, i):
+	c.want_gen += 1
+	_dirty[Vector2i(c.cx, c.cz)] = true
+
+
+## Worker: groups the visible instances by species and 32 m cell and fills
+## their MultiMesh buffers. Plain data in, plain data out.
+static func _build_job(out: Array, cx: int, cz: int, sp: PackedInt32Array, st: PackedByteArray, pos: PackedVector3Array, yaw: PackedFloat32Array, scale: PackedFloat32Array, dens: float, sizes: Dictionary) -> void:
+	var groups: Dictionary = {}   # sid -> [PackedInt32Array x 4 cells]
+	for i: int in sp.size():
+		if st[i] != 0:
 			continue
-		var sid: int = c.species[i]
-		if not species.has(sid):
+		# Deterministic thinning by quality: a stable subset per index.
+		if dens < 0.999 and float(hash(Vector3i(cx, cz, i)) & 0xffff) / 65535.0 >= dens:
 			continue
-		var p: Vector3 = c.positions[i]
+		var sid: int = sp[i]
+		if not sizes.has(sid):
+			continue
+		var p: Vector3 = pos[i]
 		var cell: int = (1 if p.x >= CELL else 0) + (2 if p.z >= CELL else 0)
 		if not groups.has(sid):
-			groups[sid] = {}
-		var g: Dictionary = groups[sid]
-		if not g.has(cell):
-			g[cell] = PackedInt32Array()
-		var arr: PackedInt32Array = g[cell]
+			groups[sid] = [PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array()]
+		var cells: Array = groups[sid]
+		var arr: PackedInt32Array = cells[cell]
 		arr.append(i)
-		g[cell] = arr
+		cells[cell] = arr
 	for sid: int in groups:
-		var s: VegetationSpecies = species[sid]
-		var all_idx := PackedInt32Array()
-		for cell: int in groups[sid]:
-			all_idx.append_array(groups[sid][cell])
+		var cells: Array = groups[sid]
+		var sf: float = float(sizes[sid])
+		var bufs: Array = []
+		var counts := PackedInt32Array()
+		var all_buf := PackedFloat32Array()
+		for k: int in 4:
+			var b: PackedFloat32Array = _fill(cx, cz, cells[k], pos, yaw, scale, sf)
+			bufs.append(b)
+			counts.append((cells[k] as PackedInt32Array).size())
+			all_buf.append_array(b)
+		out.append([sid, all_buf.size() / 16, all_buf, counts, bufs])
+
+
+## The RenderingServer side of a finished build.
+func _commit(c: ChunkVeg) -> void:
+	var scenario: RID = get_world_3d().scenario
+	var base: Vector3 = _chunk_origin(c)
+	var previous: Array[RID] = c.rids
+	c.rids = []
+	c.built_instances = 0
+	for g: Array in c.out:
+		var s: VegetationSpecies = species.get(int(g[0]))
+		if s == null:
+			continue
+		var n: int = g[1]
+		c.built_instances += n
+		var all_buf: PackedFloat32Array = g[2]
 		# Impostor tier for the whole chunk.
 		if s.impostor != null:
 			var far_begin: float = lod1_range if c.near else 0.0
-			_add_mm(c, s.impostor, _buffer(c, all_idx), all_idx.size(), base, scenario, far_begin, far_range, false)
+			_add_mm(c, s.impostor, all_buf, n, base, scenario, far_begin, far_range, false)
 		if s.kind == VegetationMeshGen.KIND_GRASS:
 			# Grass instances: single LOD, short range.
-			_add_mm(c, s.lods[0], _buffer(c, all_idx), all_idx.size(), base, scenario, 0.0, lod0_range, false)
+			_add_mm(c, s.lods[0], all_buf, n, base, scenario, 0.0, lod0_range, false)
 			continue
 		if not c.near:
 			continue
-		for cell: int in groups[sid]:
-			var idx: PackedInt32Array = groups[sid][cell]
-			var buf: PackedFloat32Array = _buffer(c, idx)
-			_add_mm(c, s.lods[0], buf, idx.size(), base, scenario, 0.0, lod0_range, true)
-			_add_mm(c, s.lods[1], buf, idx.size(), base, scenario, lod0_range, lod1_range, true)
+		for k: int in 4:
+			var cnt: int = (g[3] as PackedInt32Array)[k]
+			if cnt == 0:
+				continue
+			var buf: PackedFloat32Array = (g[4] as Array)[k]
+			_add_mm(c, s.lods[0], buf, cnt, base, scenario, 0.0, lod0_range, true)
+			_add_mm(c, s.lods[1], buf, cnt, base, scenario, lod0_range, lod1_range, true)
+	for rid: RID in previous:
+		RenderingServer.free_rid(rid)
 
 
 ## MultiMesh buffer: 12 floats transform (row-major 3x4) + 4 floats custom.
-func _buffer(c: ChunkVeg, idx: PackedInt32Array) -> PackedFloat32Array:
+static func _fill(cx: int, cz: int, idx: PackedInt32Array, pos: PackedVector3Array, yaw: PackedFloat32Array, scale: PackedFloat32Array, size_factor: float) -> PackedFloat32Array:
 	var buf := PackedFloat32Array()
 	buf.resize(idx.size() * 16)
 	var o: int = 0
 	for i: int in idx:
-		var sp: VegetationSpecies = species.get(c.species[i])
-		var s: float = c.scale[i] * (sp.size_factor if sp != null else 1.0)
-		var b := Basis(Vector3.UP, c.yaw[i]).scaled(Vector3(s, s, s))
-		var p: Vector3 = c.positions[i]
+		var s: float = scale[i] * size_factor
+		var b := Basis(Vector3.UP, yaw[i]).scaled(Vector3(s, s, s))
+		var p: Vector3 = pos[i]
 		buf[o] = b.x.x; buf[o + 1] = b.y.x; buf[o + 2] = b.z.x; buf[o + 3] = p.x
 		buf[o + 4] = b.x.y; buf[o + 5] = b.y.y; buf[o + 6] = b.z.y; buf[o + 7] = p.y
 		buf[o + 8] = b.x.z; buf[o + 9] = b.y.z; buf[o + 10] = b.z.z; buf[o + 11] = p.z
-		var h: int = hash(Vector3i(c.cx, c.cz, i))
+		var h: int = hash(Vector3i(cx, cz, i))
 		buf[o + 12] = float(h & 0xff) / 255.0
 		buf[o + 13] = float((h >> 8) & 0xff) / 255.0
 		buf[o + 14] = s
@@ -321,6 +461,9 @@ func _add_mm(c: ChunkVeg, mesh: Mesh, buf: PackedFloat32Array, count: int, base:
 
 
 func _free_chunk(c: ChunkVeg) -> void:
+	if c.task >= 0:
+		_orphans.append(c.task)   # waited once it is done; its result is dropped
+		c.task = -1
 	for rid: RID in c.rids:
 		RenderingServer.free_rid(rid)
 	c.rids.clear()
