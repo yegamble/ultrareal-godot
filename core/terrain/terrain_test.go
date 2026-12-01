@@ -95,16 +95,43 @@ func TestSameConfigByteIdentical(t *testing.T) {
 }
 
 // Full erosion iteration count: deterministic too (no hidden state between
-// iterations or regions).
+// iterations or regions). Two generators build the same four regions
+// concurrently, so under -race (CI) the detector also watches the region
+// cache and the erosion workers. Under -race the erosion grid is coarser
+// (64 m cells, ~1/16 of the work) but the iteration count is still the
+// production one derived from the config.
 func TestFullErosionDeterministic(t *testing.T) {
-	if testing.Short() || raceEnabled {
-		t.Skip("full erosion is slow under -race")
+	if testing.Short() {
+		t.Skip("full erosion")
 	}
-	a := newGen(t, "forest", 5, Options{})
-	b := newGen(t, "forest", 5, Options{})
+	o := Options{}
+	if raceEnabled {
+		o.RegionCellM = 64
+	}
+	a := newGen(t, "forest", 5, o)
+	b := newGen(t, "forest", 5, o)
 	c := world.ChunkCoord{X: 15, Z: 15} // touches 4 regions
-	if !bytes.Equal(tileBytes(t, a, c, 1, nil), tileBytes(t, b, c, 1, nil)) {
+	var tiles [2][]byte
+	var wg sync.WaitGroup
+	for i, g := range []*Generator{a, b} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			tl := &Tile{}
+			if err := g.GenerateTile(context.Background(), c, 1, nil, nil, tl); err != nil {
+				t.Error(err)
+				return
+			}
+			tiles[i] = proto.AppendMessage(nil, 0, &proto.ChunkData{CX: c.X, CZ: c.Z, LOD: 1, Terrain: tl.Section()})
+		}()
+	}
+	wg.Wait()
+	if len(tiles[0]) == 0 || !bytes.Equal(tiles[0], tiles[1]) {
 		t.Fatal("full-erosion tiles differ")
+	}
+	// A third tile from a warm cache equals the cold ones.
+	if !bytes.Equal(tileBytes(t, a, c, 1, nil), tiles[0]) {
+		t.Fatal("full-erosion tile differs on a warm cache")
 	}
 }
 
