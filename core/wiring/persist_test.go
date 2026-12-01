@@ -3,12 +3,14 @@ package wiring
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"ultrareal/core/proto"
+	"ultrareal/core/sim"
 	"ultrareal/core/sim/simtest"
 	"ultrareal/core/store"
 	"ultrareal/core/world"
@@ -224,31 +226,158 @@ func TestWorldResetKeepsSeedAndConfig(t *testing.T) {
 	sameFrames(t, "reset world after reload", clean, frames(c2), nil)
 }
 
-// TestGenVersionMismatchRejected: loading a world created by another
-// generation version fails with a clear error and leaves the save alone.
-func TestGenVersionMismatchRejected(t *testing.T) {
-	dir := t.TempDir()
-	e := newEngine(t, store.Options{})
-	client(t, e).MustOpen(proto.OpenCreate, dir, suburbCfg(world.PersistPersistent))
-	if err := e.Close(); err != nil {
-		t.Fatal(err)
-	}
+// setGenVersion rewrites the stored world meta of dir to gen_version v (a
+// save made by an older core).
+func setGenVersion(t *testing.T, dir string, v int) {
+	t.Helper()
 	st, err := store.Open(dir, store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer st.Close()
 	meta, _, _ := st.GetMeta(metaKey)
-	meta = bytes.ReplaceAll(meta, []byte(`"gen_version":2`), []byte(`"gen_version":1`))
+	cur := []byte(fmt.Sprintf(`"gen_version":%d`, world.GenVersion))
+	if bytes.Count(meta, cur) != 2 {
+		t.Fatalf("meta has no gen_version %d twice: %s", world.GenVersion, meta)
+	}
+	meta = bytes.ReplaceAll(meta, cur, []byte(fmt.Sprintf(`"gen_version":%d`, v)))
 	if err := st.PutMeta(metaKey, meta); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	st.Close()
+}
+
+// dirDigest returns every file of dir with its contents (to show a load
+// left a save untouched).
+func dirDigest(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	err := filepath.Walk(dir, func(p string, fi os.FileInfo, err error) error {
+		if err != nil || fi.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		out[p] = string(b)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// TestGenVersion1SaveWithDeltasIsPinned: a gen_version 1 save holding
+// deltas cannot be migrated (1 -> 2 changed the settlement plan): the load
+// fails with the pinned-legacy error, info_json describes the state, and
+// the save is left untouched.
+func TestGenVersion1SaveWithDeltasIsPinned(t *testing.T) {
+	dir := t.TempDir()
+	c, v, _, closeE := openAt(t, store.Options{}, proto.OpenCreate, dir, world.PersistPersistent)
+	report(c, proto.Event{Kind: proto.EvTerrainEdit, Pos: [3]float64{v.x, 0, v.z}, Radius: 3, Delta: -1})
+	save(t, c, proto.SaveManual, "")
+	closeE()
+	setGenVersion(t, dir, 1)
+	before := dirDigest(t, dir)
+
 	e2 := newEngine(t, store.Options{})
 	wi := client(t, e2).Open(proto.OpenLoad, dir, "")
-	if wi.OK || !strings.Contains(wi.Error, "gen_version 1") || !strings.Contains(wi.Error, "version 2") {
-		t.Fatalf("load of a gen_version 1 world: %+v", wi)
+	if wi.OK || !strings.Contains(wi.Error, "pinned to gen_version 1") || !strings.Contains(wi.Error, "legacy generation unavailable") {
+		t.Fatalf("load of a modified gen_version 1 world: %+v", wi)
+	}
+	var info struct {
+		Legacy struct {
+			GenVersion uint32 `json:"gen_version"`
+			Core       uint32 `json:"core_gen_version"`
+			Status     string `json:"status"`
+			Reason     string `json:"reason"`
+		} `json:"legacy_generation"`
+	}
+	if err := json.Unmarshal([]byte(wi.InfoJSON), &info); err != nil || info.Legacy.Status != "pinned_legacy_generation_unavailable" ||
+		info.Legacy.GenVersion != 1 || info.Legacy.Core != world.GenVersion || info.Legacy.Reason == "" {
+		t.Fatalf("info_json %q (%v)", wi.InfoJSON, err)
+	}
+	e2.Close()
+	after := dirDigest(t, dir)
+	for p, b := range before {
+		if after[p] != b {
+			t.Errorf("%s changed by the refused load", p)
+		}
+	}
+	if len(after) != len(before) {
+		t.Errorf("files %d -> %d", len(before), len(after))
+	}
+}
+
+// TestGenVersion1SaveWithoutDeltasRegenerates: a gen_version 1 save that
+// holds no deltas loses nothing: it loads with this core's generator,
+// WorldInfo reports the migration, and the save is at the current version
+// afterwards.
+func TestGenVersion1SaveWithoutDeltasRegenerates(t *testing.T) {
+	dir := t.TempDir()
+	_, _, _, closeE := openAt(t, store.Options{}, proto.OpenCreate, dir, world.PersistPersistent)
+	closeE()
+	setGenVersion(t, dir, 1)
+	e2 := newEngine(t, store.Options{})
+	wi := client(t, e2).MustOpen(proto.OpenLoad, dir, "")
+	var info struct {
+		Migrated *struct {
+			From        uint32   `json:"from"`
+			To          uint32   `json:"to"`
+			Regenerated bool     `json:"regenerated"`
+			Changes     []string `json:"changes"`
+		} `json:"migrated"`
+		Viewer *json.RawMessage `json:"viewer"`
+	}
+	if err := json.Unmarshal([]byte(wi.InfoJSON), &info); err != nil || info.Migrated == nil ||
+		info.Migrated.From != 1 || info.Migrated.To != world.GenVersion || !info.Migrated.Regenerated || len(info.Migrated.Changes) != 1 {
+		t.Fatalf("migrated: %s (%v)", wi.InfoJSON, err)
+	}
+	if info.Viewer != nil {
+		t.Error("viewer of the old plan kept")
+	}
+	e2.Close()
+	// Committed: the next load is a plain load.
+	e3 := newEngine(t, store.Options{})
+	wi = client(t, e3).MustOpen(proto.OpenLoad, dir, "")
+	if strings.Contains(wi.InfoJSON, `"migrated"`) {
+		t.Fatalf("migrated twice: %s", wi.InfoJSON)
+	}
+}
+
+// TestCompatibleGenStepMigrates: the migration mechanism with a compatible
+// step (injected registry): the step rewrites the save, the deltas stay,
+// the result is committed.
+func TestCompatibleGenStepMigrates(t *testing.T) {
+	dir := t.TempDir()
+	c, v, _, closeE := openAt(t, store.Options{}, proto.OpenCreate, dir, world.PersistPersistent)
+	report(c, proto.Event{Kind: proto.EvTerrainEdit, Pos: [3]float64{v.x, 0, v.z}, Radius: 3, Delta: -1})
+	save(t, c, proto.SaveManual, "")
+	before := frames(c)
+	closeE()
+	setGenVersion(t, dir, 1)
+	ran := 0
+	opts := Options(sim.Options{TerrainOptions: testTerrain, Workers: 3, GenSteps: []sim.GenStep{{From: 1, Changed: "test: nothing referenced changed",
+		Migrate: func(mc *sim.MigrationContext) error {
+			ran++
+			mc.Meta.SimTimeS += 100
+			return nil
+		}}}}, store.Options{})
+	e2 := sim.New(opts)
+	defer e2.Close()
+	c2 := client(t, e2)
+	wi := c2.MustOpen(proto.OpenLoad, dir, "")
+	in := parseInfo(t, wi)
+	if ran != 1 || !strings.Contains(wi.InfoJSON, `"regenerated":false`) {
+		t.Fatalf("step ran %d times; info %s", ran, wi.InfoJSON)
+	}
+	v.apply(c2)
+	sameFrames(t, "chunks after a compatible migration", before, frames(c2), nil)
+	e2.Close()
+	e3 := newEngine(t, store.Options{})
+	wi = client(t, e3).MustOpen(proto.OpenLoad, dir, "")
+	if in3 := parseInfo(t, wi); in3.SimTimeS != in.SimTimeS || strings.Contains(wi.InfoJSON, `"migrated"`) {
+		t.Fatalf("migration not committed: sim time %v vs %v, %s", in3.SimTimeS, in.SimTimeS, wi.InfoJSON)
 	}
 }
