@@ -6,7 +6,9 @@ extends Control
 signal load_requested(world_name: String)
 signal back_requested
 
-var _list: ItemList
+## Two columns: world name (cut with an ellipsis, full name in the tooltip)
+## and when it was last saved. (An ItemList ran "name\ndate" into one line.)
+var _list: Tree
 var _info: Label
 
 
@@ -26,13 +28,25 @@ func _ready() -> void:
 	UIKit.label(v, "Load world", 28, UIKit.ACCENT)
 	var h := UIKit.hbox(v, 12)
 	h.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_list = ItemList.new()
-	_list.custom_minimum_size = Vector2(320, 380)
-	_list.item_selected.connect(_on_select)
-	_list.item_activated.connect(func(_i: int) -> void: _on_load())
+	_list = Tree.new()
+	_list.custom_minimum_size = Vector2(430, 380)
+	_list.columns = 2
+	_list.hide_root = true
+	_list.select_mode = Tree.SELECT_ROW
+	_list.column_titles_visible = true
+	_list.set_column_title(0, "World")
+	_list.set_column_title(1, "Last saved")
+	_list.set_column_title_alignment(0, HORIZONTAL_ALIGNMENT_LEFT)
+	_list.set_column_title_alignment(1, HORIZONTAL_ALIGNMENT_LEFT)
+	_list.set_column_expand(0, true)
+	_list.set_column_clip_content(0, true)
+	_list.set_column_expand(1, false)
+	_list.item_selected.connect(func() -> void: _on_select(0))
+	_list.item_activated.connect(_on_load)
 	h.add_child(_list)
+	_list.set_column_custom_minimum_width(1, _date_column_width())
 	_info = UIKit.label(h, "", 13, UIKit.TEXT_DIM)
-	_info.custom_minimum_size.x = 340
+	_info.custom_minimum_size.x = 240
 	_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var b := UIKit.hbox(v, 10)
 	UIKit.button(b, "Back", func() -> void: back_requested.emit(), 110)
@@ -43,12 +57,40 @@ func _ready() -> void:
 
 func refresh() -> void:
 	_list.clear()
+	var root: TreeItem = _list.create_item()
 	for s: Dictionary in WorldSaves.list():
-		_list.add_item("%s%s\n%s" % [s["name"], list_tag(s), s["modified"]])
-		_list.set_item_metadata(_list.item_count - 1, s["name"])
-		if list_tag(s) != "":
-			_list.set_item_custom_fg_color(_list.item_count - 1, Color(1.0, 0.7, 0.45))
-	_info.text = "No saved worlds yet." if _list.item_count == 0 else "Select a world."
+		var it: TreeItem = _list.create_item(root)
+		var tag: String = list_tag(s)
+		it.set_text(0, str(s["name"]) + tag)
+		it.set_text_overrun_behavior(0, TextServer.OVERRUN_TRIM_ELLIPSIS)
+		it.set_tooltip_text(0, str(s["name"]) + tag)
+		it.set_text(1, str(s["modified"]))
+		it.set_metadata(0, s["name"])
+		if tag != "":
+			it.set_custom_color(0, Color(1.0, 0.7, 0.45))
+	_info.text = "No saved worlds yet." if root.get_child_count() == 0 else "Select a world."
+
+
+## Width of the date column: a full "YYYY-MM-DD hh:mm:ss" plus padding.
+func _date_column_width() -> int:
+	var font: Font = _list.get_theme_font("font")
+	var fs: int = _list.get_theme_font_size("font_size")
+	return int(ceilf(font.get_string_size("0000-00-00 00:00:00", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)) + 24
+
+
+## [name column, date column] text per listed world (tests).
+func row_texts() -> Array:
+	var out: Array = []
+	var root: TreeItem = _list.get_root()
+	if root == null:
+		return out
+	for it: TreeItem in root.get_children():
+		out.append(PackedStringArray([it.get_text(0), it.get_text(1)]))
+	return out
+
+
+func list_control() -> Tree:
+	return _list
 
 
 ## Marker for saves of an older generator ("" for current ones).
@@ -60,8 +102,8 @@ static func list_tag(s: Dictionary) -> String:
 
 
 func _selected() -> String:
-	var sel: PackedInt32Array = _list.get_selected_items()
-	return "" if sel.is_empty() else str(_list.get_item_metadata(sel[0]))
+	var it: TreeItem = _list.get_selected()
+	return "" if it == null else str(it.get_metadata(0))
 
 
 func _on_select(_i: int) -> void:

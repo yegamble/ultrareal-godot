@@ -46,3 +46,34 @@ func test_leak_check_detects_new_user_files() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(probe))
 	check(new_entries.has(probe.get_file() + "/"), "a new dir in user:// is reported: %s" % str(new_entries))
 	check(not RUNNER.list_user_dir().has(probe.get_file() + "/"), "probe removed again")
+
+
+## The leak check judges only this process's leftovers: entries another
+## Godot process (another worktree's suite) names with its own PID are
+## reported as foreign, not as a leak; anything with this run's PID, or with
+## no PID at all, is still a leak (docs/reports/ui-robustness.md, item 6).
+func test_leak_check_ignores_other_processes() -> void:
+	var own: int = 4242
+	var before := PackedStringArray(["saves/", "test_saves/", "settings.cfg"])
+	var after := PackedStringArray(before)
+	after.append_array([
+		"test_saves/autosave_ipc_16747_870092863",   # other process, existing dir
+		"test_saves/door_native_16747_852411227",
+		"test_world_saves/", "test_world_saves/flow_31337_1",  # other process, new container
+		"test_saves/autosave_ipc_4242_870092863",    # this process
+		"zz_leak_probe_4242/",                       # this process
+		"stray.cfg",                                 # no PID: this process's
+		"saves/world_99999999999/",                  # not a plausible PID
+		"empty_dir/",                                # new, empty, no PID
+	])
+	var r: Dictionary = RUNNER.leak_report(before, after, own)
+	var leaked: PackedStringArray = r["leaked"]
+	var foreign: PackedStringArray = r["foreign"]
+	for e: String in ["test_saves/autosave_ipc_16747_870092863", "test_saves/door_native_16747_852411227", "test_world_saves/", "test_world_saves/flow_31337_1"]:
+		check(foreign.has(e) and not leaked.has(e), "another process's entry is not a leak: %s" % e)
+	for e: String in ["test_saves/autosave_ipc_4242_870092863", "zz_leak_probe_4242/", "stray.cfg", "saves/world_99999999999/", "empty_dir/"]:
+		check(leaked.has(e) and not foreign.has(e), "own / unattributable entry is a leak: %s" % e)
+	check_eq(leaked.size() + foreign.size(), after.size() - before.size(), "every new entry is judged")
+	# Nothing new: nothing to report.
+	var none: Dictionary = RUNNER.leak_report(before, before, own)
+	check((none["leaked"] as PackedStringArray).is_empty() and (none["foreign"] as PackedStringArray).is_empty(), "no new entries, no report")

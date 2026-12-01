@@ -108,6 +108,9 @@ var reaction: int = REACT_NONE
 var react_t: float = 0.0
 var react_dir := Vector3.ZERO
 var stat_ik_clamped: int = 0
+## Updates whose inputs or state were non-finite and that reset the pose
+## (verification-2 finding 6; docs/reports/ui-robustness.md).
+var stat_nonfinite_resets: int = 0
 ## Foot plants so far (the driver plays a footstep when it changes).
 var steps: int = 0
 var last_step := Vector3.ZERO
@@ -130,6 +133,8 @@ var _crowd_y: float = 0.0
 var _crowd_settled: bool = false
 var _still_t: float = 0.0
 var _lie_basis := Basis.IDENTITY
+var _good_pos := Vector3.ZERO
+var _has_good: bool = false
 # smoothed pose scalars
 var _s := PackedFloat32Array()
 enum S { SPINE_P, CHEST_P, CHEST_Y, HEAD_P, ARM_L_P, ARM_R_P, ARM_L_R, ARM_R_R, ELB_L, ELB_R, LEAN, ARM_FWD, COUNT }
@@ -164,6 +169,9 @@ func _init(params: BodyParams) -> void:
 ## Places the character without any transition (entered / teleported).
 func snap(world_pos: Vector3, yaw: float) -> void:
 	pos = world_pos
+	if world_pos.is_finite():
+		_good_pos = world_pos
+		_has_good = true
 	heading = yaw
 	_heading_s = yaw
 	_last_pos = world_pos
@@ -228,7 +236,101 @@ func _smooth(i: int, target: float, rate: float, dt: float) -> void:
 # --- near tier ------------------------------------------------------------------------------
 
 func update(dt: float) -> void:
-	dt = clampf(dt, 0.0, 0.1)
+	if not _sanitize_inputs():
+		return
+	dt = clampf(dt, 0.0, 0.1) if is_finite(dt) else 0.0
+	_update(dt)
+	# Recovery guard: the pose carries state from frame to frame (feet,
+	# pelvis height, smoothed angles, last position), so one non-finite value
+	# would stay forever. Anything non-finite after an update resets it.
+	if not is_finite_pose():
+		stat_nonfinite_resets += 1
+		if stat_nonfinite_resets == 1:
+			push_warning("HumanPose: non-finite pose, reset (pos %s heading %f floor %f)" % [pos, heading, floor_y])
+		_reset_state()
+	_good_pos = pos
+	_has_good = true
+
+
+## Replaces non-finite inputs by the last good values (a non-finite position
+## with no good one yet skips the frame). Returns false to skip.
+func _sanitize_inputs() -> bool:
+	if not pos.is_finite():
+		if not _has_good:
+			return false
+		pos = _good_pos
+	if not is_finite(heading):
+		heading = _heading_s if is_finite(_heading_s) else 0.0
+	if not is_finite(floor_y):
+		floor_y = pos.y
+	if not is_finite(crouch):
+		crouch = 0.0
+	if not is_finite(vertical_speed):
+		vertical_speed = 0.0
+	if not move_dir_override.is_finite():
+		move_dir_override = Vector3.ZERO
+	if not look_at_dir.is_finite():
+		look_at_dir = Vector3.ZERO
+	return true
+
+
+## True when every output and all state carried to the next frame is finite.
+func is_finite_pose() -> bool:
+	if not (hips_pos.is_finite() and root.is_finite() and _last_pos.is_finite()):
+		return false
+	for q: Quaternion in rot:
+		if not q.is_finite():
+			return false
+	for f: Foot in feet:
+		if not (f.ankle.is_finite() and f.anchor.is_finite() and f.target.is_finite() and f.swing_from.is_finite()):
+			return false
+		if not (is_finite(f.yaw) and is_finite(f.pitch) and is_finite(f.u) and is_finite(f.swing_from_yaw) and is_finite(f.swing_from_pitch)):
+			return false
+	for v: float in [speed, stride, phase, w_sit, w_lie, w_walk, w_run, _pelvis_h, _heading_s, _look_yaw, _look_target, _gest, t, react_t]:
+		if not is_finite(v):
+			return false
+	for v: float in _s:
+		if not is_finite(v):
+			return false
+	return react_dir.is_finite()
+
+
+## Back to a standing pose at the (finite) current position.
+func _reset_state() -> void:
+	if not pos.is_finite():
+		pos = _good_pos if _has_good else Vector3.ZERO
+	if not is_finite(heading):
+		heading = 0.0
+	if not is_finite(floor_y):
+		floor_y = pos.y
+	_s.fill(0.0)
+	for i: int in rot.size():
+		rot[i] = Quaternion.IDENTITY
+	phase = 0.0
+	stride = leg_len * 1.4
+	w_run = 0.0
+	_look_yaw = 0.0
+	_look_target = 0.0
+	_gest = 0.0
+	_gest_target = 0.0
+	t = 0.0 if not is_finite(t) else t
+	reaction = REACT_NONE
+	react_t = 0.0
+	react_dir = Vector3.ZERO
+	_was_airborne = false
+	for f: Foot in feet:
+		f.swing_from_yaw = 0.0
+		f.swing_from_pitch = 0.0
+		f.u = 0.0
+		f.target = Vector3.ZERO
+		f.swing_from = Vector3.ZERO
+	snap(pos, heading)
+	w_sit = 0.0
+	hips_pos = Vector3(0.0, p.hip_y, 0.0)
+	root = Transform3D(Basis(Vector3.UP, heading), Vector3(pos.x, floor_y, pos.z))
+
+
+func _update(dt: float) -> void:
 	t += dt
 	if reaction != REACT_NONE:
 		react_t -= dt
@@ -712,13 +814,25 @@ func _solve_leg(side: int, ank: Vector3, foot_yaw: float, foot_pitch: float) -> 
 	pole = (pole + q_hips * Vector3.BACK).normalized()
 	var bend: Vector3 = pole - dir * pole.dot(dir)
 	if bend.length_squared() < 1e-6:
-		bend = Vector3.BACK - dir * dir.z
+		# The leg points along the pole (e.g. straight ahead, level, foot
+		# forward): bend toward the pelvis' front, else its up. (The old
+		# fallback BACK - dir * dir.z is zero for a leg along Z.)
+		for alt: Vector3 in [q_hips * Vector3.BACK, q_hips * Vector3.UP]:
+			bend = alt - dir * alt.dot(dir)
+			if bend.length_squared() >= 1e-6:
+				break
 	bend = bend.normalized()
 	var knee: Vector3 = hip + dir * (l_thigh * cos_a) + bend * (l_thigh * sin_a)
 	var u1: Vector3 = (knee - hip).normalized()
 	var u2: Vector3 = (hip + dir * dist - knee).normalized()
-	var g1: Basis = _bone_basis(rest_thigh_dir[side], u1, bend)
-	var g2: Basis = _bone_basis(rest_shin_dir[side], u2, bend)
+	# Each bone's front (kneecap side) is the knee hinge crossed with the
+	# bone: unit and perpendicular to the bone for every flexion. Projecting
+	# [code]bend[/code] instead gave zero (a singular basis) when the thigh
+	# or shin was perpendicular to the hip-ankle line, and flipped the bone
+	# 180 degrees about itself past that point.
+	var hinge: Vector3 = dir.cross(bend)
+	var g1: Basis = _bone_basis(rest_thigh_dir[side], u1, hinge.cross(u1))
+	var g2: Basis = _bone_basis(rest_shin_dir[side], u2, hinge.cross(u2))
 	var g_hips := Basis(q_hips)
 	rot[ul] = (g_hips.inverse() * g1).get_rotation_quaternion()
 	rot[ul + 1] = (g1.inverse() * g2).get_rotation_quaternion()

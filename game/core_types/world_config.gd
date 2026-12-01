@@ -6,6 +6,10 @@ extends RefCounted
 
 const GEN_VERSION: int = 4  # core/world GenVersion (checked by test_world_config)
 const PRESETS: PackedStringArray = ["small", "forest", "village", "town", "suburb", "small_city", "metropolis", "region", "continent", "planet", "custom"]
+## What a new player gets on the create-world form: the 1 km² suburban
+## neighbourhood the first slice is built around. PRESETS keeps its order
+## (saved configs and tests refer to presets by name and index).
+const DEFAULT_PRESET: String = "suburb"
 ## Free-form in the core (keyword matched by core/settle); these are the
 ## values the UI offers (the first entries are the core's defaults).
 const ARCH_STYLES: PackedStringArray = ["contemporary", "vernacular", "suburban_mix", "north_american_timber", "european_brick", "victorian_brick", "nordic_timber", "colonial", "medieval_rustic", "modernist"]
