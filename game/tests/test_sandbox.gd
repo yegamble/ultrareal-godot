@@ -63,6 +63,10 @@ func test_save_load_reset_round_trip() -> void:
 	var w: SandboxWorld = await _world()
 	var player := PlayerController.new()
 	add(player)
+	# The player hangs in the air at 20 m: freeze its physics so the restored
+	# position is not blurred by gravity when frames are slow (several physics
+	# steps per frame on a loaded machine).
+	player.set_physics_process(false)
 	player.teleport(Vector3(5, 20, 5), 1.0)
 	var cfg := WorldConfig.from_preset("forest", "77")
 	var sess := SandboxSession.new(w, player, cfg, "rt")

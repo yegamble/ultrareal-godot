@@ -1,0 +1,152 @@
+class_name CrowdRenderer
+extends RefCounted
+## Mid-tier people: one RenderingServer MultiMesh per body template, its
+## buffer rewritten once per frame from the people currently in this tier.
+## Templates: adult male, adult female, child (5-12), toddler (< 5); each
+## instance is scaled to the person's height and tinted / posed through its
+## colour and custom data (see human_crowd.gdshader). No nodes.
+
+const SHADER: Shader = preload("res://people/human_crowd.gdshader")
+const KINDS: PackedStringArray = ["male", "female", "child", "toddler"]
+const STRIDE: int = 20   # 12 transform + 4 colour + 4 custom
+
+var capacity: int = 160
+var templates: Array[BodyParams] = []
+var meshes: Array[ArrayMesh] = []
+var materials: Array[ShaderMaterial] = []
+var _mm: Array[RID] = []
+var _inst: Array[RID] = []
+var _all := PackedFloat32Array()   # 4 templates x capacity x STRIDE, written in place
+var _count := PackedInt32Array([0, 0, 0, 0])
+var _last := PackedInt32Array([0, 0, 0, 0])
+var _shadows: bool = true
+var stat_instances: int = 0
+
+
+func setup(scenario: RID, cap: int = 160) -> void:
+	capacity = cap
+	_all.resize(4 * capacity * STRIDE)
+	for k: int in KINDS.size():
+		var p: BodyParams = BodyParams.from_identity(BodyParams.canonical(KINDS[k]))
+		templates.append(p)
+		var mesh: ArrayMesh = HumanMesh.to_mesh(HumanMesh.build(p, true), true)
+		meshes.append(mesh)
+		var mat := ShaderMaterial.new()
+		mat.shader = SHADER
+		var j: PackedVector3Array = HumanSkeleton.joints(p)
+		mat.set_shader_parameter(&"hip_l", j[HumanSkeleton.L_UPPER_LEG])
+		mat.set_shader_parameter(&"knee_l", j[HumanSkeleton.L_LOWER_LEG])
+		mat.set_shader_parameter(&"ankle_l", j[HumanSkeleton.L_FOOT])
+		mat.set_shader_parameter(&"shoulder_l", j[HumanSkeleton.L_UPPER_ARM])
+		mat.set_shader_parameter(&"elbow_l", j[HumanSkeleton.L_LOWER_ARM])
+		mat.set_shader_parameter(&"head_c", Vector3(0.0, p.eye_y, -0.01))
+		var cl: Vector4 = HumanRig.look_cloth(p)
+		mat.set_shader_parameter(&"collar", cl.z)
+		mat.set_shader_parameter(&"waist", cl.w)
+		materials.append(mat)
+		var mm: RID = RenderingServer.multimesh_create()
+		RenderingServer.multimesh_set_mesh(mm, mesh.get_rid())
+		RenderingServer.multimesh_allocate_data(mm, capacity, RenderingServer.MULTIMESH_TRANSFORM_3D, true, true)
+		RenderingServer.multimesh_set_visible_instances(mm, 0)
+		var inst: RID = RenderingServer.instance_create2(mm, scenario)
+		RenderingServer.instance_geometry_set_material_override(inst, mat.get_rid())
+		RenderingServer.instance_set_custom_aabb(inst, AABB(Vector3(-4000, -4000, -4000), Vector3(8000, 8000, 8000)))
+		_mm.append(mm)
+		_inst.append(inst)
+
+
+
+func set_scenario(scenario: RID) -> void:
+	for inst: RID in _inst:
+		RenderingServer.instance_set_scenario(inst, scenario)
+
+
+func set_shadows(on: bool) -> void:
+	_shadows = on
+	for inst: RID in _inst:
+		RenderingServer.instance_geometry_set_cast_shadows_setting(inst, RenderingServer.SHADOW_CASTING_SETTING_ON if on else RenderingServer.SHADOW_CASTING_SETTING_OFF)
+
+
+static func template_for(p: BodyParams) -> int:
+	if p.age < 5.0:
+		return 3
+	if p.age < 13.0:
+		return 2
+	return 1 if p.sex == BodyParams.SEX_FEMALE else 0
+
+
+static func pack565(c: Color) -> int:
+	return (clampi(roundi(c.r * 31.0), 0, 31) << 11) | (clampi(roundi(c.g * 63.0), 0, 63) << 5) | clampi(roundi(c.b * 31.0), 0, 31)
+
+
+## Per-person constant colour words (computed once per person).
+static func pack_look(p: BodyParams, skin_v: float) -> Vector3i:
+	var hair_cls: int = 0
+	match p.hair_style:
+		BodyParams.HAIR_LONG:
+			hair_cls = 1
+		BodyParams.HAIR_PONYTAIL:
+			hair_cls = 2
+		BodyParams.HAIR_BALD:
+			hair_cls = 3
+	var flags: int = (1 if p.sleeve > 0.9 else 0) | (2 if p.hem > 0.9 else 0) | (hair_cls << 2)
+	var shoe: int = 0
+	var sc: Color = p.shoe_color
+	if sc.r > 0.6:
+		shoe = 2
+	elif sc.r > 0.2 and sc.b < sc.r * 0.6:
+		shoe = 1
+	elif sc.r > 0.15:
+		shoe = 3
+	return Vector3i(pack565(p.top_color) | (flags << 16), pack565(p.bottom_color) | (clampi(roundi(skin_v * 255.0), 0, 255) << 16), pack565(p.hair_color) | (shoe << 16))
+
+
+func begin() -> void:
+	for k: int in 4:
+		_count[k] = 0
+
+
+## Adds one instance; [param look] from [method pack_look]; returns false when full.
+func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float, hl: float, kl: float, hr: float, kr: float) -> bool:
+	var n: int = _count[kind]
+	if n >= capacity:
+		return false
+	var o: int = (kind * capacity + n) * STRIDE
+	var bs: Basis = xf.basis
+	_all[o] = bs.x.x; _all[o + 1] = bs.y.x; _all[o + 2] = bs.z.x; _all[o + 3] = xf.origin.x
+	_all[o + 4] = bs.x.y; _all[o + 5] = bs.y.y; _all[o + 6] = bs.z.y; _all[o + 7] = xf.origin.y
+	_all[o + 8] = bs.x.z; _all[o + 9] = bs.y.z; _all[o + 10] = bs.z.z; _all[o + 11] = xf.origin.z
+	_all[o + 12] = float(look.x | (16 << 16) if outdoors else look.x)
+	_all[o + 13] = float(look.y)
+	_all[o + 14] = float(look.z)
+	_all[o + 15] = arm
+	_all[o + 16] = hl
+	_all[o + 17] = kl
+	_all[o + 18] = hr
+	_all[o + 19] = kr
+	_count[kind] = n + 1
+	return true
+
+
+func commit() -> void:
+	var total: int = 0
+	for k: int in 4:
+		if _count[k] > 0 or _last[k] > 0:
+			RenderingServer.multimesh_set_buffer(_mm[k], _all.slice(k * capacity * STRIDE, (k + 1) * capacity * STRIDE))
+		_last[k] = _count[k]
+		RenderingServer.multimesh_set_visible_instances(_mm[k], _count[k])
+		total += _count[k]
+	stat_instances = total
+
+
+func count() -> int:
+	return _count[0] + _count[1] + _count[2] + _count[3]
+
+
+func free_rids() -> void:
+	for inst: RID in _inst:
+		RenderingServer.free_rid(inst)
+	for mm: RID in _mm:
+		RenderingServer.free_rid(mm)
+	_inst.clear()
+	_mm.clear()

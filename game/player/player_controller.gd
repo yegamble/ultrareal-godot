@@ -28,6 +28,8 @@ const MODE_NAMES: PackedStringArray = ["First person", "Third person", "Free fli
 @export var step_height: float = 0.35
 @export var third_person_distance: float = 3.6
 @export var fly_speed: float = 12.0
+## Visible procedural body (third person, shadow in first person).
+@export var show_body: bool = true
 
 var mode: int = CameraMode.FIRST_PERSON
 var yaw: float = 0.0
@@ -43,6 +45,7 @@ var gravity_vec: Vector3 = Vector3(0, -9.80665, 0)
 
 var camera: Camera3D
 var tools: ToolBelt
+var body: PlayerBody
 var shape: CollisionShape3D
 var capsule: CapsuleShape3D
 var _spring_ray := PhysicsRayQueryParameters3D.new()
@@ -65,7 +68,7 @@ func _ready() -> void:
 	floor_stop_on_slope = true
 	max_slides = 6
 	collision_layer = 4
-	collision_mask = 1 | 2 | 8
+	collision_mask = 1 | 2 | 8 | 16
 	capsule = CapsuleShape3D.new()
 	capsule.radius = radius
 	capsule.height = stand_height
@@ -87,6 +90,10 @@ func _ready() -> void:
 	tools.owner_body = self
 	tools.world = world
 	add_child(tools)
+	if show_body:
+		body = PlayerBody.new(self)
+		body.name = "Body"
+		add_child(body)
 	yaw = rotation.y
 	rotation = Vector3.ZERO
 	_spring_ray.collision_mask = 1 | 2
@@ -213,6 +220,12 @@ func _walk(delta: float) -> void:
 	if on_floor and hv.length() > 0.05:
 		_try_step_up(hv * delta)
 	move_and_slide()
+	# Tell what we walked into (people react to being bumped).
+	for i: int in get_slide_collision_count():
+		var c: KinematicCollision3D = get_slide_collision(i)
+		var col: Object = c.get_collider()
+		if col != null and col.has_method(&"on_body_contact"):
+			col.call(&"on_body_contact", c.get_collider_rid(), self, velocity if velocity.length() > 0.05 else -c.get_normal() * 0.5)
 
 
 ## Climbs ledges up to [member step_height] when walking into them.
@@ -332,11 +345,15 @@ func teleport(pos: Vector3, new_yaw: float = NAN) -> void:
 	_spec_pos = eye_position()
 	_spec_target = _spec_pos
 	_update_camera(0.0)
+	if body != null and body.is_inside_tree():
+		body.snap()
 
 
 ## Floating-origin rebase: shifts the rig by -[param shift] keeping its motion.
 func rebase(shift: Vector3) -> void:
 	global_position -= shift
+	if body != null:
+		body.shift(shift)
 	_spec_pos -= shift
 	_spec_target -= shift
 	reset_physics_interpolation()
