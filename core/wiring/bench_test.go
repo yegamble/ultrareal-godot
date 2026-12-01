@@ -247,8 +247,6 @@ func modifiedWorld(b *testing.B) (string, int, int64) {
 // environment state. Also reports the on-disk bytes per modified chunk.
 func BenchmarkColdLoadModifiedWorld(b *testing.B) {
 	dir, n, size := modifiedWorld(b)
-	b.ReportMetric(float64(size)/float64(n), "disk-B/chunk")
-	b.ReportMetric(float64(n), "chunks")
 	b.ReportAllocs()
 	for b.Loop() {
 		e := sim.New(Options(sim.Options{TerrainOptions: testTerrain, Workers: 3}, store.Options{}))
@@ -256,4 +254,6 @@ func BenchmarkColdLoadModifiedWorld(b *testing.B) {
 		c.MustOpen(proto.OpenLoad, dir, "")
 		e.Close()
 	}
+	b.ReportMetric(float64(size)/float64(n), "disk-B/chunk")
+	b.ReportMetric(float64(n), "chunks")
 }

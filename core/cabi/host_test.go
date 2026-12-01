@@ -139,6 +139,11 @@ func TestNativeHostServesRealEngine(t *testing.T) {
 		t.Fatal("frames visible after shutdown")
 	}
 	// Every goroutine the core started is gone when shutdown returns.
+	// (A goroutine that signalled its WaitGroup may still be returning:
+	// allow it a moment to vanish.)
+	for i := 0; i < 200 && runtime.NumGoroutine() > base; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
 	if n := runtime.NumGoroutine(); n > base {
 		buf := make([]byte, 1<<16)
 		t.Fatalf("%d goroutines after shutdown, %d before init:\n%s", n, base, buf[:runtime.Stack(buf, true)])
