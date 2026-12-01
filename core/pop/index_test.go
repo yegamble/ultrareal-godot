@@ -24,7 +24,7 @@ func TestIndexedSelectionMatchesBruteForce(t *testing.T) {
 	simT := simAt(m, 1, 5.5)
 	steps := 1500
 	if raceEnabled {
-		steps = 200
+		steps = 600
 	}
 	emit := func(proto.Message) {}
 	checked, nonEmpty := 0, 0
@@ -68,7 +68,9 @@ func TestIndexedSelectionMatchesBruteForce(t *testing.T) {
 		// Run the near tier a little so active people and transitions exist.
 		p.Advance(simT, 0, 0, v, emit)
 	}
-	if nonEmpty < checked/3 {
+	// Guard that the comparison is not vacuous (many selections fall at
+	// night, when people are asleep indoors and not candidates).
+	if nonEmpty < checked/5 {
 		t.Fatalf("only %d of %d selections had candidates", nonEmpty, checked)
 	}
 	t.Logf("%d selections compared, %d with candidates", checked, nonEmpty)
