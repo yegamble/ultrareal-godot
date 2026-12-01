@@ -25,6 +25,7 @@ import (
 	"os/signal"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -165,19 +166,26 @@ func acceptOne(ctx context.Context, ln net.Listener) (net.Conn, error) {
 	return ln.Accept()
 }
 
+// drainTimeout bounds how long serve waits for the client's EOF after it
+// half-closed the connection.
+const drainTimeout = 3 * time.Second
+
 // serve pumps frames between conn and the engine until the client
 // disconnects, Shutdown is processed or ctx ends. It always closes the
 // engine (committing pending saves) and the connection.
 func serve(ctx context.Context, conn net.Conn, eng *sim.Engine, log *slog.Logger) error {
 	readDone := make(chan error, 1)
-	go func() { // reader: owned by serve, ends when conn is closed
+	var draining atomic.Bool // set once serve stops: later frames are discarded
+	go func() {              // reader: owned by serve, ends at the peer's EOF, an error or the drain deadline
 		r := proto.NewReader(bufio.NewReaderSize(conn, 256<<10))
 		for {
 			if _, err := r.Next(); err != nil {
 				readDone <- err
 				return
 			}
-			eng.Handle(r.Raw())
+			if !draining.Load() {
+				eng.Handle(r.Raw())
+			}
 		}
 	}()
 	writeDone := make(chan error, 1)
@@ -228,9 +236,21 @@ func serve(ctx context.Context, conn net.Conn, eng *sim.Engine, log *slog.Logger
 		reason = "stopping"
 	}
 	log.Info("exiting", "reason", reason)
+	draining.Store(true)
 	closeErr := eng.Close() // commits pending deltas, closes outbox
 	conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	werr := <-writeDone // queued frames (e.g. Bye) are flushed first
+	// Graceful close: closing a socket whose receive buffer still holds
+	// unread client frames sends RST, and an RST can make the client's
+	// kernel discard data not yet read - the Bye. So half-close (FIN after
+	// the flushed frames), drain the client until its EOF (bounded), then
+	// close.
+	if cw, ok := conn.(interface{ CloseWrite() error }); ok && readErr == nil && werr == nil {
+		if err := cw.CloseWrite(); err == nil {
+			conn.SetReadDeadline(time.Now().Add(drainTimeout))
+			readErr = <-readDone
+		}
+	}
 	conn.Close()
 	if readErr == nil {
 		readErr = <-readDone
