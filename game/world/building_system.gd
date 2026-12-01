@@ -128,6 +128,7 @@ var stat_builds: int = 0
 var stat_last_commit_ms: float = 0.0
 var stat_events_damaged: int = 0
 var stat_events_destroyed: int = 0
+var stat_events_door: int = 0
 
 
 static func ckey(bidx: int, comp: int) -> int:
@@ -183,6 +184,14 @@ func set_chunk(ch: SimChunkData) -> void:
 			c.debris_pose[dkey(ch.debris_building[i], ch.debris_component[i])] = Transform3D(Basis(q), p)
 	_reconcile_debris(c)
 	if ch.has_buildings:
+		# Doors: the core's persisted state (component flag 8) is authoritative.
+		for b: SimBuilding in c.buildings:
+			for i: int in b.count():
+				if b.kind(i) == SimBuilding.KIND_DOOR:
+					if (b.cflags(i) & SimBuilding.FLAG_DOOR_OPEN) != 0:
+						_open_doors[dkey(b.id, i)] = true
+					else:
+						_open_doors.erase(dkey(b.id, i))
 		for b: SimBuilding in c.buildings:
 			if _occupancy.has(b.id) or _lit_comps.has(b.id):
 				_update_lit(b.id)
@@ -969,6 +978,11 @@ func toggle_door(hit: Dictionary) -> bool:
 		_open_doors.erase(dk)
 	else:
 		_open_doors[dk] = true
+	# Persist it (DoorState): the core stores it and re-issues the chunk with
+	# component flag 8.
+	if world != null and world.client != null:
+		world.client.events.door_state(b.id, i, _open_doors.has(dk))
+		stat_events_door += 1
 	var corner: Vector3 = Vector3(c.key.x * 64.0, 0.0, c.key.y * 64.0) - origin
 	var local: Transform3D = Transform3D(Basis.IDENTITY, -corner) * component_transform(c, b, i)
 	var closed: Transform3D = Transform3D(Basis(Vector3.UP, b.yaw), Vector3(float(b.ox - c.key.x * 64.0), float(b.oy), float(b.oz - c.key.y * 64.0))) * b.local_frame(i)
