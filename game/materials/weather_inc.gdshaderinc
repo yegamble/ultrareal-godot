@@ -45,13 +45,13 @@ const float UR_R_PLANET = 6360e3;
 
 float ur_cloud_density(vec2 rel) {
 	float cover = clamp(ur_cloud_cover, 0.0, 1.0);
-	float weather = texture(ur_weather_tex, (rel + ur_wind_offset) / 24000.0).r;
+	float weather = texture(ur_weather_tex, (rel - ur_wind_offset) / 24000.0).r;
 	float lo = 1.0 - cover * 1.05 - 0.02;
 	float d = (clamp(weather, lo, 1.0) - lo) / max(1.0 - lo, 1e-4);
 	if (d <= 0.0) {
 		return 0.0;
 	}
-	vec3 q = vec3(rel.x + ur_wind_offset.x * 1.2, UR_R_PLANET + UR_CLOUD_H, rel.y + ur_wind_offset.y * 1.2) / 2600.0;
+	vec3 q = vec3(rel.x - ur_wind_offset.x * 1.2, UR_R_PLANET + UR_CLOUD_H, rel.y - ur_wind_offset.y * 1.2) / 2600.0;
 	float n = texture(ur_cloud_noise, q + vec3(0.0, ur_cloud_time * 0.002, 0.0)).r;
 	float a = n * (1.0 - 0.6 * cover);
 	return (clamp(d, a, 1.0) - a) / max(1.0 - a, 1e-4);
