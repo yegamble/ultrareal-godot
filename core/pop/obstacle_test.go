@@ -131,7 +131,12 @@ func TestResidentsWalkAroundThePlayer(t *testing.T) {
 func TestResidentsWaitForABlockingBody(t *testing.T) {
 	t0, v, picks := obstacleScene(t, 4)
 	const r = 1.5
+	tested := 0
 	for _, res := range sortedRes(picks) {
+		if tested == 3 {
+			break
+		}
+		tested++
 		at := picks[res]
 		closest, _, rec, waited := runObstacle(t, t0, v, res, at, r, 0, 5)
 		if closest < r+bodyRadius {
@@ -155,7 +160,6 @@ func TestResidentsWaitForABlockingBody(t *testing.T) {
 			t.Fatalf("resident %d missing from the last batch", res)
 		}
 		t.Logf("resident %d waited %.2f m from the body centre", res, closest)
-		return
 	}
 }
 

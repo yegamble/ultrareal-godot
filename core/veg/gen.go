@@ -161,10 +161,6 @@ func (st *site) patchAt(k uint16) float64 {
 		st.w01*st.c.patchOf(st.sPatch, k) + st.w11*st.d.patchOf(st.sPatch, k)
 }
 
-// usesPatch reports whether species k reads its patch noise (trees, shrubs
-// and ferns).
-func usesPatch(k uint16) bool { return k < MeadowGrass || k == Fern }
-
 // latNode holds per-node habitat data.
 type latNode struct {
 	h, moist, ch, dry, cover float64
