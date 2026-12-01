@@ -263,12 +263,28 @@ vec3 moon_disc(vec3 rd) {
 	return vec3(1.0, 0.97, 0.92) * albedo * (lit * 1.6 + earthshine);
 }
 
+// Below the horizon the world (or a bounded world's horizon plane) is seen
+// through a long air path near the horizon: blend from the ground radiance
+// toward the horizon haze, so no dark band of 'lower sky' shows between the
+// far ground and the horizon (also what aerial-perspective fog samples).
+vec3 below_horizon(vec3 rd, vec3 col, int steps) {
+	if (rd.y >= 0.0) {
+		return col;
+	}
+	vec3 tr_h;
+	vec3 rh = normalize(vec3(rd.x, 0.002, rd.z));
+	vec3 haze = atmosphere(rh, sun_dir, sun_intensity, steps, tr_h);
+	if (moon_intensity > 0.0005) haze += atmosphere(rh, moon_dir, moon_intensity, steps, tr_h);
+	return mix(col, haze * 0.92, exp(-abs(rd.y) * 22.0));
+}
+
 void sky() {
 	vec3 rd = normalize(EYEDIR);
 	if (AT_CUBEMAP_PASS) {
 		vec3 tr;
 		vec3 col = atmosphere(rd, sun_dir, sun_intensity, 8, tr);
 		if (moon_intensity > 0.0005) col += atmosphere(rd, moon_dir, moon_intensity, 6, tr);
+		col = below_horizon(rd, col, 6);
 		vec3 tr_z;
 		vec3 zen = atmosphere(vec3(0.0, 1.0, 0.0), sun_dir, sun_intensity, 6, tr_z) + vec3(0.002, 0.003, 0.006) * moon_intensity * 20.0;
 		vec4 cl = clouds(rd, col, zen, max(cloud_steps / 3, 4), 1.0, 0.5);
@@ -279,6 +295,7 @@ void sky() {
 		vec3 tr;
 		vec3 col = atmosphere(rd, sun_dir, sun_intensity, 16, tr);
 		if (moon_intensity > 0.0005) col += atmosphere(rd, moon_dir, moon_intensity, 8, tr);
+		col = below_horizon(rd, col, 10);
 		vec3 tr_z;
 		vec3 zen = atmosphere(vec3(0.0, 1.0, 0.0), sun_dir, sun_intensity, 6, tr_z) + vec3(0.002, 0.003, 0.006) * moon_intensity * 20.0;
 		// Interleaved gradient noise, rotated per frame so TAA integrates the step jitter.

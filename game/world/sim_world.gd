@@ -23,6 +23,15 @@ extends Node3D
 ## chunks and every system / body shifts back (signal origin_shifted).
 
 signal origin_shifted(shift: Vector3)
+
+const HORIZON_SHADER: String = """shader_type spatial;
+render_mode cull_disabled, diffuse_lambert, specular_disabled;
+void fragment() {
+	ALBEDO = vec3(0.13, 0.17, 0.09);
+	ROUGHNESS = 1.0;
+	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+}
+"""
 signal chunk_applied(key: Vector2i)
 signal env_received(state: EnvState)
 
@@ -71,6 +80,7 @@ var _t_stats: int = 0
 var _settings: Node
 var _species_ready: bool = false
 var _horizon: MeshInstance3D
+var _horizon_ring: MeshInstance3D
 var _min_height: float = INF
 var _interior_light: OmniLight3D
 var _grass_seen: Dictionary = {}
@@ -152,13 +162,59 @@ func _build_horizon() -> void:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(60000.0, 60000.0)
 	_horizon.mesh = pm
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.13, 0.17, 0.09)
-	m.roughness = 1.0
+	# Plane and ring share one look: canopy colour, lit as level ground (the
+	# ring's normals face up too), fog does the aerial perspective.
+	var sh := Shader.new()
+	sh.code = HORIZON_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = sh
 	_horizon.material_override = m
 	_horizon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_horizon)
+	# A ring wall just inside the camera's far plane, from the horizon plane up
+	# to eye height, follows the camera: with the plane it covers everything
+	# below the horizon (the plane alone ends at the far plane, leaving a band
+	# of lower sky from high viewpoints); fog blends both into the haze.
+	_horizon_ring = MeshInstance3D.new()
+	_horizon_ring.name = "HorizonRing"
+	var cm := CylinderMesh.new()
+	cm.top_radius = 1.0
+	cm.bottom_radius = 1.0
+	cm.height = 1.0
+	cm.cap_top = false
+	cm.cap_bottom = false
+	cm.radial_segments = 48
+	cm.rings = 1
+	_horizon_ring.mesh = cm
+	_horizon_ring.material_override = m
+	_horizon_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_horizon_ring.extra_cull_margin = 1.0e6
+	add_child(_horizon_ring)
 	_place_horizon()
+
+
+func _update_horizon_ring() -> void:
+	if _horizon_ring == null:
+		return
+	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null:
+		_horizon_ring.visible = false
+		return
+	var h0: float = _horizon.position.y
+	var top: float = cam.global_position.y
+	var r: float = minf(cam.far * 0.92, 25000.0)
+	_horizon_ring.visible = top > h0 + 1.0
+	if _horizon_ring.visible:
+		_horizon_ring.global_transform = Transform3D(Basis.from_scale(Vector3(r, top - h0, r)), Vector3(cam.global_position.x, (h0 + top) * 0.5, cam.global_position.z))
+
+
+## Horizon ring placement (tests): [radius, bottom y, top y] or [] when hidden.
+func horizon_ring_extent() -> Array:
+	if _horizon_ring == null or not _horizon_ring.visible:
+		return []
+	var xf: Transform3D = _horizon_ring.global_transform
+	var s: Vector3 = xf.basis.get_scale()
+	return [s.x, xf.origin.y - s.y * 0.5, xf.origin.y + s.y * 0.5]
 
 
 func _place_horizon() -> void:
@@ -327,6 +383,7 @@ func _process(_delta: float) -> void:
 		client.set_viewer(w[0], w[1], w[2], load_radius, detail_radius)
 		terrain.focus = viewer.global_position
 	_apply_pending(apply_budget_ms)
+	_update_horizon_ring()
 	var now: int = Time.get_ticks_msec()
 	if viewer != null and now - _t_interior > 200:
 		_t_interior = now
