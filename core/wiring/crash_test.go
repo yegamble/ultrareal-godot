@@ -82,7 +82,21 @@ func TestInterruptedSaveRecovery(t *testing.T) {
 	rng := rand.New(rand.NewPCG(5, 6))
 	lastOK := 0
 	outcome := map[string]int{}
-	for round := range 12 {
+	// At least 12 rounds, and until kills landed on both sides of the
+	// commit point (the kill delay range widens if every kill so far came
+	// before it, e.g. on a loaded machine where saves are slow).
+	maxDelay := 1500 * time.Microsecond
+	before, after := 0, 0
+	for round := 0; round < 12 || before == 0 || after == 0; round++ {
+		if round == 40 {
+			t.Fatalf("40 rounds without kills on both sides of the commit point (before %d, after %d)", before, after)
+		}
+		if round >= 6 && after == 0 {
+			maxDelay = min(2*maxDelay, 200*time.Millisecond)
+		}
+		if round >= 6 && before == 0 {
+			maxDelay = max(maxDelay/2, 50*time.Microsecond)
+		}
 		cmd := exec.Command(os.Args[0], "-test.run=^TestHelperSaveLoop$", "-test.v=false")
 		cmd.Env = append(os.Environ(), saveLoopEnv+"="+dir)
 		out, err := cmd.StdoutPipe()
@@ -118,7 +132,7 @@ func TestInterruptedSaveRecovery(t *testing.T) {
 		}
 		// Kill while save `target` (~100 dirty chunks: flush, records,
 		// trailer, fsync) is in progress.
-		time.Sleep(time.Duration(rng.IntN(1500)) * time.Microsecond)
+		time.Sleep(time.Duration(rng.Int64N(int64(maxDelay))))
 		cmd.Process.Kill()
 		cmd.Wait()
 		if saving < target {
@@ -153,8 +167,16 @@ func TestInterruptedSaveRecovery(t *testing.T) {
 		e.Close()
 		iter := int((px-(ox+10))*100 + 0.5)
 		// Each round's helper counts iterations from 1 again; edits accumulate.
-		if edits != lastOK+iter || iter < target-1 || iter > target+1 {
+		// Consistent (edits and prop pose from one iteration) and no older
+		// than the last save the helper reported as done; a slow kill may
+		// let later saves finish.
+		if edits != lastOK+iter || iter < target-1 || iter < saved {
 			t.Fatalf("round %d: inconsistent save: %d edits, prop from iteration %d, killed during save %d (previous rounds %d edits)", round, edits, iter, target, lastOK)
+		}
+		if iter < target {
+			before++
+		} else {
+			after++
 		}
 		switch iter {
 		case target - 1:
