@@ -19,6 +19,9 @@ var trunk_radius: float = 0.3
 var trunk_height: float = 6.0
 var collides: bool = true
 var casts_shadow_far: bool = false
+## Multiplies the per-instance scale (maps a core species' height_m onto this
+## generated mesh; 1 for the built-in ids).
+var size_factor: float = 1.0
 
 
 static func create(species_id: int, species_name: String, kind: int, seed: int, bark_color: Color, leaf_a: Color, leaf_b: Color, leaf_tex: Texture2D, stiffness: float = 1.0) -> VegetationSpecies:
@@ -57,6 +60,26 @@ static func create(species_id: int, species_name: String, kind: int, seed: int, 
 		s.impostor_material.set_shader_parameter("alt_color", Vector3(1, 1, 1))
 		s.impostor = _impostor_mesh(s.crown_radius * 1.08, s.height * 1.04, s.impostor_material)
 	return s
+
+
+## Shallow copy sharing meshes/materials under another id (core species table).
+func alias(new_id: int, new_name: String, factor: float, trunk_r: float = -1.0) -> VegetationSpecies:
+	var a := VegetationSpecies.new()
+	a.id = new_id
+	a.name = new_name
+	a.kind = kind
+	a.lods = lods
+	a.impostor = impostor
+	a.impostor_material = impostor_material
+	a.bark_material = bark_material
+	a.leaf_material = leaf_material
+	a.height = height * factor
+	a.crown_radius = crown_radius * factor
+	a.trunk_radius = trunk_r / maxf(factor, 1e-3) if trunk_r > 0.0 else trunk_radius
+	a.trunk_height = trunk_height
+	a.collides = collides
+	a.size_factor = factor
+	return a
 
 
 static func _mat(part: int, a: Color, b: Color, tex: Texture2D, stiffness: float) -> ShaderMaterial:

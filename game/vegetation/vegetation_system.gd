@@ -279,7 +279,8 @@ func _buffer(c: ChunkVeg, idx: PackedInt32Array) -> PackedFloat32Array:
 	buf.resize(idx.size() * 16)
 	var o: int = 0
 	for i: int in idx:
-		var s: float = c.scale[i]
+		var sp: VegetationSpecies = species.get(c.species[i])
+		var s: float = c.scale[i] * (sp.size_factor if sp != null else 1.0)
 		var b := Basis(Vector3.UP, c.yaw[i]).scaled(Vector3(s, s, s))
 		var p: Vector3 = c.positions[i]
 		buf[o] = b.x.x; buf[o + 1] = b.y.x; buf[o + 2] = b.z.x; buf[o + 3] = p.x
@@ -348,7 +349,7 @@ func _update_collision(c: ChunkVeg) -> void:
 		var s: VegetationSpecies = species[c.species[i]]
 		if not s.collides:
 			continue
-		var sc: float = c.scale[i]
+		var sc: float = c.scale[i] * s.size_factor
 		var cap := CapsuleShape3D.new()
 		cap.radius = s.trunk_radius * sc
 		cap.height = maxf(s.trunk_height * sc, cap.radius * 2.0 + 0.1)

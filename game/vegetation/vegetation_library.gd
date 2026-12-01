@@ -29,6 +29,40 @@ static func create_default() -> Array[VegetationSpecies]:
 	return out
 
 
+## Maps the core's species table (WorldInfo.info_json.species: [{id, name,
+## kind, height_m, trunk_radius_m, ...}], see core/veg/species.go) onto the
+## generated meshes: by name (birch), then by kind (broadleaf/palm -> oak,
+## conifer -> spruce, shrub -> hazel, grass/fern/reed -> grass clump). The
+## core's height_m rescales the mesh; trunk_radius_m sizes the collider.
+static func from_core_species(core_list: Array, lib: Array[VegetationSpecies]) -> Array[VegetationSpecies]:
+	var by_id: Dictionary = {}
+	for s: VegetationSpecies in lib:
+		by_id[s.id] = s
+	var out: Array[VegetationSpecies] = []
+	for e: Variant in core_list:
+		if not e is Dictionary:
+			continue
+		var d: Dictionary = e
+		var nm: String = str(d.get("name", ""))
+		var kind: String = str(d.get("kind", ""))
+		var base_id: int = OAK
+		if nm.contains("birch"):
+			base_id = BIRCH
+		elif kind == "conifer":
+			base_id = SPRUCE
+		elif kind == "shrub":
+			base_id = HAZEL_BUSH
+		elif kind == "grass" or kind == "fern" or kind == "reed":
+			base_id = GRASS_TUFT
+		var base: VegetationSpecies = by_id.get(base_id)
+		if base == null:
+			continue
+		var h: float = float(d.get("height_m", 0.0))
+		var factor: float = h / base.height if h > 0.0 else 1.0
+		out.append(base.alias(int(d.get("id", 0)), nm, factor, float(d.get("trunk_radius_m", -1.0))))
+	return out
+
+
 ## SANDBOX ONLY: deterministic scatter for a chunk from its terrain data, in
 ## the VEGETATION section layout. Forest density from noise; no trees on
 ## roads, sidewalks, water, rock or the test plateau's centre.

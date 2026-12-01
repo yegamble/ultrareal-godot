@@ -71,3 +71,34 @@ func test_chunk_instances_and_collision() -> void:
 	check(hit.is_empty() or vs.lookup_hit(hit["rid"], hit["shape"]).get("index", -1) != 0, "destroyed tree loses collision")
 	vs.drop_chunk(0, 0)
 	check_eq(vs.instance_count(), 24, "drop removes instances")
+
+
+func test_core_species_table_mapping() -> void:
+	var lib: Array[VegetationSpecies] = VegetationLibrary.create_default()
+	var core: Array = [
+		{"id": 0, "name": "oak", "kind": "broadleaf", "height_m": 26.0, "trunk_radius_m": 0.7},
+		{"id": 2, "name": "birch", "kind": "broadleaf", "height_m": 13.0},
+		{"id": 4, "name": "spruce", "kind": "conifer", "height_m": 32.0},
+		{"id": 8, "name": "hazel", "kind": "shrub", "height_m": 3.8},
+		{"id": 12, "name": "meadow_grass", "kind": "grass"},
+		{"id": 13, "name": "fern", "kind": "fern"},
+	]
+	var mapped: Array[VegetationSpecies] = VegetationLibrary.from_core_species(core, lib)
+	check_eq(mapped.size(), core.size(), "every core species mapped")
+	var oak: VegetationSpecies = mapped[0]
+	check_eq(oak.id, 0, "keeps the core id")
+	check_near(oak.size_factor, 2.0, 1e-4, "26 m oak = 2x the 13 m mesh")
+	check_eq(mapped[1].lods[0], lib[VegetationLibrary.BIRCH].lods[0], "birch uses the birch generator")
+	check_eq(mapped[2].kind, VegetationMeshGen.KIND_CONIFER, "spruce -> conifer generator")
+	check_eq(mapped[4].kind, VegetationMeshGen.KIND_GRASS, "grass -> grass clump")
+	var vs := VegetationSystem.new()
+	add(vs)
+	for sp: VegetationSpecies in mapped:
+		vs.register_species(sp)
+	var inst := {"species": PackedInt32Array([0]), "state": PackedByteArray([0]), "positions": PackedVector3Array([Vector3(10, 0, 10)]), "yaw": PackedFloat32Array([0.0]), "scale": PackedFloat32Array([1.0])}
+	vs.update_viewer(Vector3(10, 0, 10))
+	vs.set_chunk(0, 0, inst)
+	await physics_frames(2)
+	var q := PhysicsRayQueryParameters3D.create(Vector3(10.0 - 0.65, 1.0, 5.0), Vector3(10.0 - 0.65, 1.0, 15.0))
+	var hit: Dictionary = vs.get_world_3d().direct_space_state.intersect_ray(q)
+	check(not hit.is_empty(), "core trunk radius (0.7 m, not the mesh default 0.6 m) sizes the collider")

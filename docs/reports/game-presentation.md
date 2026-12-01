@@ -21,7 +21,7 @@ UNVERIFIED = not executed.
 | Player: FP / TP / free flight / spectator, walk/run/jump/crouch, slopes, step-up, swimming hook; tools grab/carry/throw, push, destroy, terrain raise/lower, place, remove | `player/` | PASS (tests drive the rig with InputMap actions) |
 | UI: main menu, world creation (every Config field), load list, pause menu, HUD, time & weather panel, map, diagnostics overlay, settings editor | `ui/` | PASS (ui_preview walk-through + tests for world creation) |
 | Presentation test scene (labelled on screen: "PRESENTATION TEST SCENE — local data, Go core not connected") | `scenes/sandbox_local.tscn` | PASS (launches from the main menu; tests drive `SandboxWorld`) |
-| Headless test runner (46 tests) + CI job | `tests/`, `tools/test_godot.sh`, CI `godot` | PASS locally and in CI |
+| Headless test runner (47 tests) + CI job | `tests/`, `tools/test_godot.sh`, CI `godot` | PASS locally and in CI |
 | Benchmark (camera path, JSON stats), screenshot tools | `bench/` | PASS (numbers below) |
 
 ## API for the core integration (next wave)
@@ -80,9 +80,15 @@ vegetation.drop_chunk(cx, cz)
 vegetation.destroy_instance(cx, cz, index)     # state 1 / VegetationDestroyed
 vegetation.lookup_hit(rid, shape_index)        # raycast hit -> {cx, cz, index} for reporting
 ```
-Species ids are `VegetationLibrary` constants (0 oak, 1 spruce, 2 hazel bush,
-3 grass clump, 4 birch). When the core publishes `species` in
-`WorldInfo.info_json`, map its names onto these generators.
+The core's species table (`WorldInfo.info_json.species`, `core/veg`) maps
+onto the generated meshes with
+`VegetationLibrary.from_core_species(info.species, VegetationLibrary.create_default())`
+→ register each result with `vegetation.register_species(s)`: matched by name
+(birch) then kind (broadleaf/palm → oak mesh, conifer → spruce, shrub → hazel,
+grass/fern/reed → grass clump), keeping the core id, rescaling the mesh to the
+core's `height_m` and sizing trunk colliders from `trunk_radius_m` (tested).
+The sandbox uses the built-in ids directly (0 oak, 1 spruce, 2 hazel bush,
+3 grass clump, 4 birch).
 
 **Buildings** (next wave renders components): `MaterialLibrary.building_material(material_id)`
 returns the material for a protocol Material id. The shader assumes a **unit
@@ -235,7 +241,7 @@ What still looks wrong / unrealistic:
 
 `tools/test_godot.sh` imports the project on first run (class cache), runs
 `res://tests/run_tests.gd` headless, caps output (a runaway error loop once
-filled the disk) and fails on any SCRIPT ERROR. 46 tests, all PASS locally
+filled the disk) and fails on any SCRIPT ERROR. 47 tests, all PASS locally
 and in CI (`godot` job, Godot 4.5.2 Linux, SHA-512 verified download):
 
 - settings: every preset applies values and engine state; manual change → Custom; persistence round trip
@@ -246,7 +252,7 @@ and in CI (`godot` job, Godot 4.5.2 Linux, SHA-512 verified download):
 - tools: destruction emits hit collider + impulse and calls the interface, terrain brush emits periodic ± edits, grab lifts a light body and throws, grab force caps for 500 kg, push/place/remove signals, input actions incl. gamepad
 - player: walk ≈1.6 m/s, run ≈5.5 m/s, jump apex = v²/2g, 25 cm step climbed, 1.2 m wall blocks, crouch, all four camera modes, swim hook
 - physics (Jolt): box at rest stays at rest, 6-box stack stable for 10 s simulated and sleeps, 2 cm body at 400 m/s does not tunnel a 5 cm wall with CCD, crate lands on a streamed height field
-- vegetation: section codec, LOD triangle counts + impostors, instancing, trunk ray hit → instance index, destroyed tree loses collision
+- vegetation: section codec, LOD triangle counts + impostors, instancing, trunk ray hit → instance index, destroyed tree loses collision, core species table mapping (height/trunk rescale)
 - sandbox: streams terrain/vegetation/props, terrain edit regenerates the chunk with the requested delta, destruction splits a crate into 8 debris, place/remove, save → change → load → reset round trip
 
 UNVERIFIED: gamepad input on real hardware (bindings exist, not tried with a
