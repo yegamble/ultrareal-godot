@@ -237,9 +237,9 @@ func gc_hitches() -> void:
 		_emit("gc_hitches", {"phase": phase, "frames": frame_us.size(),
 			"frame_p50_us": _pct(frame_us, 0.5), "frame_p99_us": _pct(frame_us, 0.99), "frame_max_us": frame_us[-1],
 			"rtt_p50_us": _pct(call_us, 0.5), "rtt_p99_us": _pct(call_us, 0.99), "rtt_max_us": call_us[-1],
-			"go_num_gc": s.get("num_gc", 0) - stats0.get("num_gc", 0),
-			"go_pause_total_us": snappedf((s.get("pause_total_ns", 0) - stats0.get("pause_total_ns", 0)) / 1000.0, 1),
-			"go_pause_max_recent_ns": s.get("pause_max_recent_ns", 0), "go_heap_alloc": s.get("heap_alloc", 0)})
+			"go_num_gc": s.get("gc_cycles", 0) - stats0.get("gc_cycles", 0),
+			"go_pause_total_us": snappedf((s.get("gc_pause_total_s", 0.0) - stats0.get("gc_pause_total_s", 0.0)) * 1e6, 1),
+			"go_heap_bytes": s.get("heap_bytes", 0)})
 		stats0 = s
 
 

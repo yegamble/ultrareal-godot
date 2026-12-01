@@ -102,11 +102,16 @@ type WorldContext struct {
 	// decoded. The component skips it (the chunk falls back to generated
 	// content for that layer); the engine lists it in WorldInfo and Stats.
 	Corrupt func(c world.ChunkCoord, err error)
-	// VegetationMask is the settlement's vegetation density factor at
-	// world (x, z): 0 where cleared (roads, pads, driveways), lower in
-	// yards and parks, 1 on natural ground. Nil when the world has no
-	// settlement plan. Only set for the vegetation factory.
-	VegetationMask func(x, z float64) float64
+	// VegetationFactor is the settlement's vegetation factor at a world
+	// position (0 cleared .. 1 natural), set for the vegetation layer when
+	// the settlement implements VegetationFactorer; nil otherwise.
+	VegetationFactor func(x, z float64) float64
+}
+
+// VegetationFactorer is optionally implemented by a Settlement to tell the
+// vegetation layer where it may grow (settle.Plan.VegetationFactor).
+type VegetationFactorer interface {
+	VegetationFactor(x, z float64) float64
 }
 
 // Effect reports what an applied event changed.
@@ -150,13 +155,14 @@ type Settlement interface {
 	Info(info map[string]any)
 }
 
-// Vegetation is the vegetation layer. It is a pure function of the world
-// (and VegetationMask): the engine owns the VegetationDestroyed deltas and
-// sets the state byte of destroyed instances in the VEGETATION section the
-// layer filled (instance index = position in that section), so the layer
-// needs no state of its own.
+// Vegetation is the vegetation layer. It owns the VegetationDestroyed
+// deltas (layer LayerVegetation, written through its LayerStore).
 type Vegetation interface {
 	ChunkFiller
+	// ApplyEvent applies VegetationDestroyed.
+	ApplyEvent(ev *proto.Event) (Effect, error)
+	// ResetChunks discards deltas (nil = whole world); returns changed chunks.
+	ResetChunks(cs []world.ChunkCoord) ([]world.ChunkCoord, error)
 	// Info adds entries (species...) to WorldInfo.info_json.
 	Info(info map[string]any)
 }

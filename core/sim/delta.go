@@ -10,13 +10,12 @@ import (
 )
 
 // chunkDelta is the engine's per-chunk state relative to the generated
-// world: the content version, the terrain edits touching the chunk (in
-// global application order) and the destroyed vegetation instances.
+// world: the content version and the terrain edits touching the chunk (in
+// global application order).
 type chunkDelta struct {
 	version uint32
 	edits   []terrain.Edit
-	veg     []uint32 // sorted indices of destroyed vegetation instances
-	touched bool     // differs from the generated world (any layer); false after a reset
+	touched bool // differs from the generated world (any layer); false after a reset
 }
 
 const deltaFormat = 1
@@ -67,41 +66,4 @@ func decodeDelta(b []byte) (chunkDelta, error) {
 		d.edits[i] = e
 	}
 	return d, nil
-}
-
-// Vegetation delta format (store layer LayerVegetation): u8 format (1),
-// u32 n, n x u32 destroyed instance index, strictly increasing. The index is
-// the instance's position in the chunk's VEGETATION section.
-const vegFormat = 1
-
-// maxVegIndex bounds vegetation instance indices accepted from the wire.
-const maxVegIndex = 1 << 20
-
-func encodeVeg(v []uint32) []byte {
-	b := make([]byte, 0, 5+4*len(v))
-	b = append(b, vegFormat)
-	b = binary.LittleEndian.AppendUint32(b, uint32(len(v)))
-	for _, i := range v {
-		b = binary.LittleEndian.AppendUint32(b, i)
-	}
-	return b
-}
-
-func decodeVeg(b []byte) ([]uint32, error) {
-	if len(b) < 5 || b[0] != vegFormat {
-		return nil, errDelta
-	}
-	n := binary.LittleEndian.Uint32(b[1:])
-	b = b[5:]
-	if uint64(n)*4 != uint64(len(b)) {
-		return nil, fmt.Errorf("%w: %d vegetation indices in %d bytes", errDelta, n, len(b))
-	}
-	v := make([]uint32, n)
-	for i := range v {
-		v[i] = binary.LittleEndian.Uint32(b[4*i:])
-		if v[i] >= maxVegIndex || (i > 0 && v[i] <= v[i-1]) {
-			return nil, fmt.Errorf("%w: vegetation index %d out of order or range", errDelta, v[i])
-		}
-	}
-	return v, nil
 }

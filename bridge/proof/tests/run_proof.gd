@@ -93,8 +93,8 @@ func _test(t: RefCounted) -> void:
 	check(ack.size() > 0, "HelloAck received")
 	if ack.size() > 0:
 		check(ack.decode_u32(12) == 1, "HelloAck proto_version == 1")
-		check(ack.decode_u32(16) == 1, "HelloAck gen_version == 1")
-		check(Proto.read_str(ack, 20) == Proto.CORE_VERSION, "HelloAck core_version '%s'" % Proto.read_str(ack, 20))
+		check(ack.decode_u32(16) == Proto.GEN_VERSION, "HelloAck gen_version == %d" % Proto.GEN_VERSION)
+		check(Proto.read_str(ack, 20).begins_with(Proto.CORE_VERSION_PREFIX), "HelloAck core_version '%s' (real engine)" % Proto.read_str(ack, 20))
 		check(ack.size() == 4 + ack.decode_u32(0), "HelloAck length prefix consistent")
 
 	# 2. Echo of arbitrary bytes, all 256 values.
@@ -153,8 +153,28 @@ func _test(t: RefCounted) -> void:
 	var parsed: Variant = JSON.parse_string(Proto.read_str(stats, 12)) if stats.size() > 0 else null
 	check(parsed is Dictionary and parsed.has("goroutines"), "Stats JSON: %s" % str(parsed))
 
-	# 5. Shutdown -> Bye
+	# 5. A real world: open an in-memory suburb, stream chunks around the origin.
+	t.send(Proto.open_world(5, '{"seed":"7","preset":"small"}'))
+	var wi := await wait_for(t, Proto.T_WORLD_INFO, 5, stash, 30000)
+	check(wi.size() > Proto.HEADER and wi[Proto.HEADER] == 1, "OpenWorld -> WorldInfo ok")
+	t.send(Proto.set_viewer(0.0, 0.0, 96.0, 48.0))
+	var chunks := 0
+	var cdeadline := Time.get_ticks_msec() + 30000
+	while chunks < 4 and Time.get_ticks_msec() < cdeadline:
+		var got: Array[PackedByteArray] = []
+		if t.poll_frames(got) == 0:
+			await process_frame
+		for f in got:
+			if Proto.ftype(f) == Proto.T_CHUNK_DATA:
+				chunks += 1
+	check(chunks >= 4, "streamed %d ChunkData frames from the real engine" % chunks)
+
+	# 6. Shutdown -> Bye
 	t.send(Proto.frame(Proto.T_SHUTDOWN, 4))
-	var bye := await wait_for(t, Proto.T_BYE, 4, stash)
+	var bye := await wait_for(t, Proto.T_BYE, 4, stash, 15000)
 	check(bye.size() == Proto.HEADER, "Bye received")
-	check(stash.is_empty(), "no unexpected frames (%d)" % stash.size())
+	var unexpected := 0
+	for f in stash:
+		if Proto.ftype(f) != Proto.T_CHUNK_DATA and Proto.ftype(f) != Proto.T_CHUNK_DROP:
+			unexpected += 1
+	check(unexpected == 0, "no unexpected frames (%d)" % unexpected)

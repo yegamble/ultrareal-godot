@@ -8,7 +8,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"ultrareal/core/cabi/proofengine"
 	"ultrareal/core/cabi/transport"
 	"ultrareal/core/sim"
 	"ultrareal/core/store"
@@ -71,14 +70,13 @@ func parseBytes(s string) (int64, bool) {
 }
 
 // newEngine builds the engine served by the native transport: the real
-// simulation engine (the same wiring as cmd/ultrareal-sim), with the proof
-// engine answering the reserved diagnostics range for transport benchmarks.
+// simulation engine with exactly the wiring of cmd/ultrareal-sim (store,
+// settlement, vegetation, environment, diagnostics).
 func newEngine() *sim.Engine {
 	workers := tuneRuntime()
 	return sim.New(wiring.Options(sim.Options{
 		CoreVersion: coreVersion,
 		Workers:     workers,
-		Diagnostics: func(s sim.DiagSink) sim.Diagnostics { return proofengine.New(s) },
 	}, store.Options{}))
 }
 

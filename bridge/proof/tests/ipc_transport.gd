@@ -1,4 +1,4 @@
-## IPC transport: ur-proof-sim child process over loopback TCP.
+## IPC transport: ultrareal-sim child process (the real engine) over loopback TCP.
 extends RefCounted
 
 const Proto := preload("res://tests/proto.gd")
@@ -13,7 +13,7 @@ var _asm := Proto.Assembler.new()
 
 
 func _server_path() -> String:
-	var exe := "ur-proof-sim.exe" if OS.get_name() == "Windows" else "ur-proof-sim"
+	var exe := "ultrareal-sim.exe" if OS.get_name() == "Windows" else "ultrareal-sim"
 	return ProjectSettings.globalize_path("res://bin/" + exe)
 
 

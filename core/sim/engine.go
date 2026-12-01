@@ -505,8 +505,8 @@ func (e *Engine) buildWorld(m *proto.OpenWorld, st Store, disk bool) (*worldStat
 	}
 	if e.opts.Vegetation != nil {
 		vc := WorldContext{Config: w.cfg, Terrain: gen, Store: layerView{&w.storeMu, st, LayerVegetation}, Corrupt: corrupt(LayerVegetation)}
-		if vm, ok := w.settle.(interface{ VegetationFactor(x, z float64) float64 }); ok {
-			vc.VegetationMask = vm.VegetationFactor
+		if vf, ok := w.settle.(VegetationFactorer); ok {
+			vc.VegetationFactor = vf.VegetationFactor
 		}
 		if w.veg, err = e.opts.Vegetation(ctx, vc); err != nil {
 			return nil, nil, fmt.Errorf("vegetation: %w", err)
@@ -634,8 +634,16 @@ func (e *Engine) commitInner(w *worldState, kind uint8, name string) (int64, err
 	if err := w.flush(); err != nil {
 		return 0, err
 	}
-	meta, _ := json.Marshal(worldMeta{Config: w.cfg, GenVersion: world.GenVersion, SimTimeS: e.simTime,
-		NextRuntimeID: w.nextID, Viewer: w.viewer})
+	wm := worldMeta{Config: w.cfg, GenVersion: world.GenVersion, SimTimeS: e.simTime,
+		NextRuntimeID: w.nextID, Viewer: w.viewer}
+	if p, ok := w.env.(EnvironmentPersister); ok {
+		b, err := p.MarshalState()
+		if err != nil {
+			return 0, fmt.Errorf("environment state: %w", err)
+		}
+		wm.Env = b
+	}
+	meta, _ := json.Marshal(wm)
 	w.storeMu.Lock()
 	defer w.storeMu.Unlock()
 	if err := w.store.SaveMeta(meta); err != nil {
@@ -709,15 +717,12 @@ func (e *Engine) reportEvents(evs []proto.Event) {
 				eff.Chunks = w.applyEdit(ed)
 			}
 		case proto.EvVegetationDestroyed:
-			c := world.ChunkCoord{X: ev.Chunk[0], Z: ev.Chunk[1]}
-			switch {
-			case !c.InBounds(w.cfg.SizeM):
-				err = fmt.Errorf("vegetation chunk %v outside the world", c)
-			case ev.Index >= maxVegIndex:
-				err = fmt.Errorf("vegetation index %d out of range", ev.Index)
-			case w.destroyVeg(c, ev.Index):
-				eff.Chunks = []world.ChunkCoord{c}
+			if w.veg == nil {
+				ok = false
+				break
 			}
+			eff, err = w.veg.ApplyEvent(ev)
+			w.bump(eff.Chunks)
 		default: // building, component, object and debris events
 			if w.settle == nil {
 				ok = false
@@ -803,6 +808,14 @@ func (e *Engine) reset(m *proto.Reset) *proto.ResetResult {
 		w.bumpReset(ch)
 		changed = append(changed, ch...)
 	}
+	if w.veg != nil {
+		ch, err := w.veg.ResetChunks(cs)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		w.bumpReset(ch)
+		changed = append(changed, ch...)
+	}
 	// Delete every stored record of the reset chunks, including records
 	// that could not be read at load.
 	if err := w.forgetStored(cs); err != nil {
@@ -816,25 +829,23 @@ func (e *Engine) reset(m *proto.Reset) *proto.ResetResult {
 	return &proto.ResetResult{OK: true}
 }
 
-// forgetStored marks the engine and vegetation records of cs (nil = every
-// stored chunk) for deletion at the next flush.
+// forgetStored marks the engine records of cs (nil = every stored chunk)
+// for deletion at the next flush.
 func (w *worldState) forgetStored(cs []world.ChunkCoord) error {
 	if cs == nil {
-		for _, l := range []Layer{LayerEngine, LayerVegetation} {
-			w.storeMu.Lock()
-			stored, err := w.store.Chunks(l)
-			w.storeMu.Unlock()
-			if err != nil {
-				return fmt.Errorf("list chunk deltas: %w", err)
-			}
-			cs = append(cs, stored...)
+		w.storeMu.Lock()
+		stored, err := w.store.Chunks(LayerEngine)
+		w.storeMu.Unlock()
+		if err != nil {
+			return fmt.Errorf("list chunk deltas: %w", err)
 		}
+		cs = append(cs, stored...)
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for _, c := range cs {
 		d := w.deltaLocked(c)
-		if !d.touched && len(d.edits) == 0 && len(d.veg) == 0 {
+		if !d.touched && len(d.edits) == 0 {
 			w.dirty[c] = struct{}{}
 		}
 	}

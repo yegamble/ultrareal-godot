@@ -1,6 +1,8 @@
 package sim
 
 import (
+	"encoding/json"
+
 	"ultrareal/core/world"
 )
 
@@ -15,6 +17,8 @@ type worldMeta struct {
 	NextRuntimeID uint64 `json:"next_runtime_id,omitempty"`
 	// Viewer is the last SetViewer (the player's position) at commit time.
 	Viewer *viewerMeta `json:"viewer,omitempty"`
+	// Env is the environment's own state (EnvironmentPersister).
+	Env json.RawMessage `json:"env,omitempty"`
 }
 
 // viewerMeta is the persisted viewer / player state.

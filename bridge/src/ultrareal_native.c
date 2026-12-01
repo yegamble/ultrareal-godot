@@ -17,6 +17,9 @@
  * copying in both directions. Built against gdextension_interface.h dumped
  * from Godot 4.5.2; uses only interface functions available since 4.4.
  */
+#if !defined(_WIN32) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE /* dladdr / Dl_info on glibc */
+#endif
 #include <stdlib.h>
 #include <string.h>
 
@@ -24,8 +27,10 @@
 #include "ultrareal_core.h"
 
 #if defined(_WIN32)
+#include <windows.h>
 #define UR_EXPORT __declspec(dllexport)
 #else
+#include <dlfcn.h>
 #define UR_EXPORT __attribute__((visibility("default")))
 #endif
 
@@ -368,6 +373,31 @@ static void deinitialize(void *userdata, GDExtensionInitializationLevel level) {
 	g.string_name_destroy(&g.parent_name);
 }
 
+/* pin_library keeps this library mapped until the process exits. The Go
+ * runtime linked into it cannot be unloaded: its background threads (sysmon,
+ * GC workers, idle Ms) keep running after ur_shutdown, and Godot closes
+ * extension libraries during its own shutdown. If the code is unmapped while
+ * such a thread runs, the process dies with SIGSEGV after everything else
+ * finished (the intermittent rc=139 at exit seen in CI on Linux; macOS
+ * refuses to unload images with thread-local storage, so it never showed
+ * there). RTLD_NODELETE / GET_MODULE_HANDLE_EX_FLAG_PIN make the loader's
+ * close a no-op for this image. */
+static void pin_library(void) {
+#if defined(_WIN32)
+	HMODULE h = NULL;
+	GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+			(LPCWSTR)(void *)&pin_library, &h);
+#else
+	Dl_info info;
+	if (dladdr((void *)&pin_library, &info) && info.dli_fname) {
+		/* Already loaded: RTLD_NOLOAD only adds the NODELETE flag (and a
+		 * reference that is never released). */
+		void *h = dlopen(info.dli_fname, RTLD_NOW | RTLD_NOLOAD | RTLD_NODELETE);
+		(void)h;
+	}
+#endif
+}
+
 #define LOAD(field, name) \
 	do { \
 		g.field = (__typeof__(g.field))get_proc(name); \
@@ -376,6 +406,7 @@ static void deinitialize(void *userdata, GDExtensionInitializationLevel level) {
 
 UR_EXPORT GDExtensionBool ultrareal_native_init(GDExtensionInterfaceGetProcAddress get_proc,
 		GDExtensionClassLibraryPtr library, GDExtensionInitialization *r_init) {
+	pin_library();
 	g.library = library;
 	LOAD(print_error, "print_error");
 	LOAD(string_name_new, "string_name_new_with_latin1_chars");

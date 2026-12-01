@@ -30,6 +30,8 @@ import (
 
 	"ultrareal/core/proto"
 	"ultrareal/core/sim"
+	"ultrareal/core/store"
+	"ultrareal/core/wiring"
 )
 
 func main() {
@@ -130,7 +132,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, base sim.
 		tc.SetNoDelay(true)
 	}
 
-	opts := withComponents(base)
+	opts := wiring.Options(base, store.Options{})
 	opts.CoreVersion = coreVersion()
 	if *workers > 0 {
 		opts.Workers = *workers
