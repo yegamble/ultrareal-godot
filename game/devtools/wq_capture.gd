@@ -114,6 +114,16 @@ func _run() -> void:
 		await _shot("dusk_house", bo + front * (ext.z * 0.5 + 9.0) + right * 4.0 + Vector3(0, 1.7, 0), bo + Vector3(0, 2.4, 0))
 		await _env({"set_time_of_day_h": 23.0})
 		await _shot("night_street", sp + Vector3(5, 6, 12), sp + Vector3(0, 0, -20))
+	if _want("clouds"):
+		# partial cover (no core preset gives it): forced on the sky material and globals before each draw
+		await _env({"weather": "clear", "set_time_of_day_h": 11.0})
+		var force := func() -> void:
+			w.env.sky_material.set_shader_parameter("ur_cloud_cover", 0.65)
+			RenderingServer.global_shader_parameter_set(&"ur_cloud_cover", 0.65)
+		RenderingServer.frame_pre_draw.connect(force)
+		await _shot("clouds_aerial", sp + Vector3(-60, 70, 80), sp + Vector3(40, 0, -40))
+		await _shot("clouds_street", sp + Vector3(0, 1.7, 0), sp + Vector3(30, 8, -40))
+		RenderingServer.frame_pre_draw.disconnect(force)
 	if _want("horizon"):
 		await _env({"weather": "clear", "set_time_of_day_h": 10.5})
 		await _shot("horizon_high", sp + Vector3(0, 320, 0), sp + Vector3(800, 250, 600))

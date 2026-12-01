@@ -364,7 +364,7 @@ void fragment() {
 	float fade = 1.0 - smoothstep(30.0, 80.0, length(VERTEX));
 	NORMAL = normalize(abs(det) * NORMAL - grad * bump_strength * 1.0 * fade);
 
-	ALBEDO = col * ur_cloud_shadow(v_wpos) ;
+	ALBEDO = col * ur_cloud_shadow(v_wpos, CAMERA_POSITION_WORLD);
 	ROUGHNESS = clamp(rough, 0.02, 1.0);
 	METALLIC = metal * (1.0 - moss_m) * (1.0 - snow);
 	SPECULAR = spec;

@@ -94,6 +94,9 @@ func _build() -> void:
 	sky_material.shader = SKY_SHADER
 	sky_material.set_shader_parameter("weather_map", NoiseLib.weather())
 	sky_material.set_shader_parameter("cloud_noise", NoiseLib.volume())
+	# the same textures for cloud shadows on the ground (weather_inc.gdshaderinc)
+	RenderingServer.global_shader_parameter_set(&"ur_weather_tex", NoiseLib.weather())
+	RenderingServer.global_shader_parameter_set(&"ur_cloud_noise", NoiseLib.volume())
 	sky.sky_material = sky_material
 	sky.radiance_size = Sky.RADIANCE_SIZE_256
 	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
@@ -277,7 +280,9 @@ func _apply_visuals(delta: float) -> void:
 	sky_material.set_shader_parameter("turbidity", turbidity)
 	sky_material.set_shader_parameter("star_rotation", Astro.sky_rotation(s.time_of_day_h, s.day_of_year, latitude_deg))
 	sky_material.set_shader_parameter("star_brightness", 1.0 - s.cloud_cover * 0.5)
-	sky_material.set_shader_parameter("time_s", float(Time.get_ticks_msec()) * 0.001)
+	var cloud_t: float = float(Time.get_ticks_msec()) * 0.001
+	sky_material.set_shader_parameter("time_s", cloud_t)
+	_set_global(&"ur_cloud_time", cloud_t)
 	sky_material.set_shader_parameter("ur_cloud_cover", s.cloud_cover)
 	sky_material.set_shader_parameter("ur_wind_offset", _wind_offset)
 	sky_material.set_shader_parameter("ur_lightning", _flash_value)

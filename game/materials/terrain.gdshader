@@ -184,7 +184,7 @@ void fragment() {
 		height = mix(height, 1.0, snow);
 	}
 
-	ALBEDO = albedo;
+	ALBEDO = albedo * ur_cloud_shadow(v_wpos, CAMERA_POSITION_WORLD);
 	ROUGHNESS = rough;
 	SPECULAR = 0.5;
 	AO = mix(1.0, 0.55 + 0.45 * height, 0.6);

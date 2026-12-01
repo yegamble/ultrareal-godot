@@ -13,8 +13,7 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specular_schlick_ggx;
 
 global uniform vec3 ur_wind;
-global uniform vec2 ur_wind_offset;
-global uniform vec3 ur_origin;
+#include "res://materials/weather_inc.gdshaderinc"
 global uniform float ur_wetness;
 global uniform float ur_snow_cover;
 
@@ -138,7 +137,7 @@ void fragment() {
 	col = mix(col, vec3(0.85, 0.87, 0.9), snow * (part == 0 ? 0.6 : 0.85));
 	col *= mix(1.0, 0.65, wet * (part == 0 ? 0.9 : 0.4));
 	rough = mix(rough, 0.25, wet * 0.8);
-	ALBEDO = col;
+	ALBEDO = col * ur_cloud_shadow(v_wpos, CAMERA_POSITION_WORLD);
 	ROUGHNESS = rough;
 	SPECULAR = 0.4;
 	ALPHA = alpha;

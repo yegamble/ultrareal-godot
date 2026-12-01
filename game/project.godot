@@ -113,3 +113,15 @@ ur_shelter_rect={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
+ur_weather_tex={
+"type": "sampler2D",
+"value": ""
+}
+ur_cloud_noise={
+"type": "sampler3D",
+"value": ""
+}
+ur_cloud_time={
+"type": "float",
+"value": 0.0
+}
