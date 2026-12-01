@@ -40,7 +40,7 @@ jobs:
           set +e
           mkdir -p bridge/proof/.godot
           echo "res://ultrareal_native.gdextension" > bridge/proof/.godot/extension_list.cfg
-          for i in $(seq 1 60); do
+          for i in $(seq 1 200); do
             ~/godot/godot --headless --path bridge/proof --script res://tests/run_proof.gd -- --transport=native --mode=test > out.txt 2>&1
             rc=$?
             echo "rc=$rc"
