@@ -24,6 +24,7 @@ const VIEWS: Array = [
 
 
 func _initialize() -> void:
+	_saves_dir = BenchUtil.isolate_saves()   # never the player's saves
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if args.size() > 0:
 		out_dir = args[0]
@@ -73,3 +74,11 @@ func _run(filter: String, preset: int) -> void:
 		BenchUtil.save_image(img, out_dir.path_join("%s.png" % v[0]))
 		print("saved %s after %d frames, %d ms, chunks=%d veg=%d fps=%d" % [v[0], frames, Time.get_ticks_msec() - t0, world.terrain.loaded_keys().size(), world.vegetation.instance_count(), Engine.get_frames_per_second()])
 	quit()
+
+
+## Temporary save root of this run (BenchUtil.isolate_saves), removed at exit.
+var _saves_dir: String = ""
+
+
+func _finalize() -> void:
+	BenchUtil.cleanup_saves(_saves_dir)

@@ -38,3 +38,34 @@ static func save_image(img: Image, path: String, max_width: int = 0) -> void:
 		img.save_jpg(path, 0.85)
 	else:
 		img.save_png(path)
+
+
+## Benchmarks and capture tools never write into the player's saves: unless
+## $ULTRAREAL_SAVE_ROOT is already set (e.g. by tools/run_milestone.sh), it
+## is pointed at a fresh directory under the OS temp dir for this process.
+## Returns the directory that [method cleanup_saves] removes ("" if the
+## caller set the variable itself and owns it).
+static func isolate_saves() -> String:
+	if OS.get_environment(WorldSaves.ENV_SAVE_ROOT) != "":
+		return ""
+	var d: String = OS.get_temp_dir().path_join("ultrareal-bench-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
+	DirAccess.make_dir_recursive_absolute(d)
+	OS.set_environment(WorldSaves.ENV_SAVE_ROOT, d)
+	return d
+
+
+static func cleanup_saves(dir: String) -> void:
+	if dir != "":
+		_remove_tree(dir)
+
+
+static func _remove_tree(path: String) -> void:
+	var d := DirAccess.open(path)
+	if d == null:
+		return
+	d.include_hidden = true
+	for sub: String in d.get_directories():
+		_remove_tree(path.path_join(sub))
+	for f: String in d.get_files():
+		DirAccess.remove_absolute(path.path_join(f))
+	DirAccess.remove_absolute(path)

@@ -27,6 +27,9 @@ func _initialize() -> void:
 		world_name = a[2]
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	BenchUtil.keep_window_drawable()
+	# tools/run_milestone.sh points $ULTRAREAL_SAVE_ROOT at a temporary
+	# directory shared by both phases (and removes it).
+	print("MILESTONE save root: %s" % ProjectSettings.globalize_path(WorldSaves.root()))
 	if phase == "play":
 		var cfg := WorldConfig.from_preset("suburb", "7")
 		cfg.data["persistence"] = 2

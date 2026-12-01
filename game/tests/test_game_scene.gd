@@ -44,7 +44,7 @@ func _flow(transport: String) -> void:
 
 
 func _flow_body(transport: String) -> void:
-	WorldSaves.root_override = "user://test_world_saves"
+	WorldSaves.root_override = SimHarness.scratch_root().path_join("test_world_saves")
 	var wname: String = "flow_%d" % Time.get_ticks_usec()
 	var cfg := WorldConfig.from_preset("suburb", "7")
 	cfg.data["persistence"] = 2
@@ -152,7 +152,7 @@ func _paused_ops(transport: String) -> void:
 	if why != "" and skip(why):
 		return
 	var prev_t: String = _use_transport(transport)
-	WorldSaves.root_override = "user://test_world_saves"
+	WorldSaves.root_override = SimHarness.scratch_root().path_join("test_world_saves")
 	var wname: String = "pause_%d" % Time.get_ticks_usec()
 	var copy_name: String = wname + "_copy"
 	var cfg := WorldConfig.from_preset("small", "4")

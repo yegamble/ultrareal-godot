@@ -58,6 +58,7 @@ var npc_sum: int = 0
 
 
 func _initialize() -> void:
+	_saves_dir = BenchUtil.isolate_saves()   # never the player's saves
 	for a: String in OS.get_cmdline_user_args():
 		var k: String = a.get_slice("=", 0)
 		var v: String = a.substr(k.length() + 1)
@@ -670,3 +671,11 @@ func _wait(pred: Callable, ms: int) -> bool:
 			return false
 		await process_frame
 	return true
+
+
+## Temporary save root of this run (BenchUtil.isolate_saves), removed at exit.
+var _saves_dir: String = ""
+
+
+func _finalize() -> void:
+	BenchUtil.cleanup_saves(_saves_dir)

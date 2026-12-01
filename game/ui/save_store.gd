@@ -11,7 +11,10 @@ static var root_override: String = ""
 
 
 static func root() -> String:
-	return root_override if root_override != "" else ROOT
+	if root_override != "":
+		return root_override
+	var env: String = OS.get_environment(WorldSaves.ENV_SAVE_ROOT)
+	return env.path_join("sandbox_saves") if env != "" else ROOT
 
 
 static func _dir(name: String) -> String:

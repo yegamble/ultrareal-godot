@@ -135,7 +135,7 @@ func test_preset_values_and_validation() -> void:
 
 
 func test_save_store_round_trip() -> void:
-	SaveStore.root_override = "user://test_saves"
+	SaveStore.root_override = SimHarness.scratch_root().path_join("test_saves")
 	var c := WorldConfig.from_preset("village", "123")
 	var st := {"player": {"pos": [1.0, 2.0, 3.0]}, "props": []}
 	check_eq(SaveStore.save("t1", c.to_json(), st), OK, "save ok")

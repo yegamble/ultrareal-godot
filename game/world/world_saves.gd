@@ -4,13 +4,22 @@ extends RefCounted
 ## user://saves/<name> (the core's store owns its content). A small sidecar
 ## user://saves/<name>.world.json (written by the client) keeps the config and
 ## timestamps for the load screen.
+##
+## $ULTRAREAL_SAVE_ROOT (an absolute directory) moves every save of this
+## process (core worlds to <root>/saves, sandbox saves to <root>/sandbox_saves)
+## out of the player's data: the test runner, benchmarks and the milestone
+## script set it to a temporary directory so they never touch real saves.
 
 const ROOT: String = "user://saves"
+const ENV_SAVE_ROOT: String = "ULTRAREAL_SAVE_ROOT"
 static var root_override: String = ""
 
 
 static func root() -> String:
-	return root_override if root_override != "" else ROOT
+	if root_override != "":
+		return root_override
+	var env: String = OS.get_environment(ENV_SAVE_ROOT)
+	return env.path_join("saves") if env != "" else ROOT
 
 
 static func dir_of(world_name: String) -> String:

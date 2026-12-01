@@ -7,6 +7,7 @@ var out_dir: String = "user://ui_preview"
 
 
 func _initialize() -> void:
+	_saves_dir = BenchUtil.isolate_saves()   # never the player's saves
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if args.size() > 0:
 		out_dir = args[0]
@@ -80,3 +81,11 @@ func _run() -> void:
 	ui.call("_open_settings")
 	await _shot("ui_settings")
 	quit()
+
+
+## Temporary save root of this run (BenchUtil.isolate_saves), removed at exit.
+var _saves_dir: String = ""
+
+
+func _finalize() -> void:
+	BenchUtil.cleanup_saves(_saves_dir)
