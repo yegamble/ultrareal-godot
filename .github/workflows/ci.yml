@@ -45,12 +45,46 @@ jobs:
           export GOOS="${{ matrix.target }}"; GOOS="${GOOS%/*}"
           export GOARCH="${{ matrix.target }}"; GOARCH="${GOARCH#*/}"
           CGO_ENABLED=0 go build ./...
+  native-bridge:
+    name: native bridge (linux build + headless Godot proof)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GODOT_VERSION: 4.5.2-stable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - name: cache Godot
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+      - name: download Godot (verified against SHA512-SUMS)
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot && cd ~/godot
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
+          zip="Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          curl -fsSL -o "$zip" "$base/$zip"
+          curl -fsSL -o SHA512-SUMS.txt "$base/SHA512-SUMS.txt"
+          grep " $zip\$" SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$zip" && rm "$zip" SHA512-SUMS.txt
+          mv "Godot_v${GODOT_VERSION}_linux.x86_64" godot && chmod +x godot
+      - name: build core/cabi c-archive + bridge + IPC server
+        run: tools/build_native.sh
+      - name: headless proof (native + IPC, orphan checks)
+        run: GODOT=~/godot/godot bridge/proof/run_tests.sh
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [core, cross-build]
+    needs: [core, cross-build, native-bridge]
     runs-on: ubuntu-latest
     steps:
       - run: |
           test "${{ needs.core.result }}" = success
           test "${{ needs.cross-build.result }}" = success
+          test "${{ needs.native-bridge.result }}" = success
