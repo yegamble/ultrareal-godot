@@ -12,8 +12,12 @@ import "math"
 // History: 1 = first wave; 2 = settlement planner randomness moved from its
 // stand-in PRNG to core/seed (different streams, so different settlements),
 // plus planner robustness fixes (spine heading retries, junction-safe
-// cul-de-sac trimming, span-sized floor joists).
-const GenVersion uint32 = 2
+// cul-de-sac trimming, span-sized floor joists); 3 = Config.ArchStyle selects
+// one of eight house profiles (wall systems, roof form and pitch, storeys,
+// garages; rafters deepened above the version 2 pitch range). Worlds whose
+// arch_style maps to the default profile (contemporary, suburban_mix,
+// vernacular, unknown names) generate exactly what version 2 generated.
+const GenVersion uint32 = 3
 
 // ChunkSizeM is the edge length of a streaming chunk in meters.
 // One world unit is one meter; Y is up.

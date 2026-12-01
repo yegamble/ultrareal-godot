@@ -86,8 +86,35 @@ type params struct {
 	style styleMix
 }
 
-// styleMix gives the probability of each wall system.
-type styleMix struct{ timber, brick, stone float64 }
+// styleMix gives the probability of each wall system and the house form
+// of an architecture style.
+type styleMix struct {
+	timber, brick, stone float64
+	hip                  float64 // probability of a hipped main roof
+	pitchDeg             float64 // added to the roof pitch range (tiles 35-45, shingles 26-38 degrees)
+	twoStorey            float64 // added to the two-storey probability
+	garage               float64 // multiplies the garage probability
+	name                 string  // canonical profile name (WorldInfo, tests)
+}
+
+// archProfiles are the architecture styles of Config.ArchStyle. The
+// default profile reproduces the gen_version 2 houses exactly; the others
+// differ in wall systems, roof form and pitch, storeys and garages.
+var archProfiles = []styleMix{
+	{name: "contemporary", timber: 0.6, brick: 0.35, stone: 0.05, hip: 0.3, garage: 1},
+	{name: "north_american_timber", timber: 0.85, brick: 0.15, hip: 0.15, pitchDeg: -3, twoStorey: 0.15, garage: 1.3},
+	{name: "colonial", timber: 0.6, brick: 0.4, hip: 0.1, pitchDeg: 3, twoStorey: 0.35, garage: 0.8},
+	{name: "nordic_timber", timber: 0.95, stone: 0.05, hip: 0, pitchDeg: 8, twoStorey: -0.1, garage: 0.7},
+	{name: "european_brick", timber: 0.1, brick: 0.8, stone: 0.1, hip: 0.45, pitchDeg: 4, twoStorey: 0.1, garage: 0.6},
+	{name: "victorian_brick", timber: 0.05, brick: 0.85, stone: 0.1, hip: 0.25, pitchDeg: 9, twoStorey: 0.4, garage: 0.4},
+	{name: "medieval_rustic", timber: 0.45, brick: 0.05, stone: 0.5, hip: 0.2, pitchDeg: 10, twoStorey: -0.1, garage: 0.2},
+	{name: "modernist", timber: 0.3, brick: 0.3, stone: 0.4, hip: 0, pitchDeg: -12, twoStorey: 0.2, garage: 1},
+}
+
+// ArchStyleProfile returns the canonical profile name a Config.ArchStyle /
+// TechEra pair maps to ("contemporary" for contemporary, suburban_mix,
+// vernacular and unknown names).
+func ArchStyleProfile(arch, era string) string { return styleFor(arch, strings.ToLower(era)).name }
 
 func deriveParams(cfg world.Config) params {
 	size := cfg.SizeM
@@ -120,20 +147,40 @@ func deriveParams(cfg world.Config) params {
 		p.poleSpacing = 45
 	}
 	p.style = styleFor(cfg.ArchStyle, era)
+	if p.style.name != archProfiles[0].name { // the default profile keeps gen_version 2 values bit for bit
+		p.twoStorey = clamp(p.twoStorey+p.style.twoStorey, 0, 1)
+		p.garage = clamp(p.garage*p.style.garage, 0, 1)
+	}
 	return p
 }
 
 func styleFor(arch, era string) styleMix {
 	arch = strings.ToLower(arch)
+	prof := func(name string) styleMix {
+		for _, p := range archProfiles {
+			if p.name == name {
+				return p
+			}
+		}
+		return archProfiles[0]
+	}
 	switch {
 	case strings.Contains(era, "medieval") || strings.Contains(arch, "medieval") || strings.Contains(arch, "rustic"):
-		return styleMix{timber: 0.45, brick: 0.1, stone: 0.45}
-	case strings.Contains(arch, "brick") || strings.Contains(arch, "victorian") || strings.Contains(arch, "european") || strings.Contains(arch, "traditional"):
-		return styleMix{timber: 0.2, brick: 0.75, stone: 0.05}
-	case strings.Contains(arch, "timber") || strings.Contains(arch, "nordic") || strings.Contains(arch, "american") || strings.Contains(arch, "colonial"):
-		return styleMix{timber: 0.85, brick: 0.15}
-	default: // suburban mix
-		return styleMix{timber: 0.6, brick: 0.35, stone: 0.05}
+		return prof("medieval_rustic")
+	case strings.Contains(arch, "victorian"):
+		return prof("victorian_brick")
+	case strings.Contains(arch, "brick") || strings.Contains(arch, "european") || strings.Contains(arch, "traditional"):
+		return prof("european_brick")
+	case strings.Contains(arch, "nordic"):
+		return prof("nordic_timber")
+	case strings.Contains(arch, "colonial"):
+		return prof("colonial")
+	case strings.Contains(arch, "timber") || strings.Contains(arch, "american"):
+		return prof("north_american_timber")
+	case strings.Contains(arch, "modernist"):
+		return prof("modernist")
+	default: // contemporary, suburban_mix, vernacular, unknown
+		return archProfiles[0]
 	}
 }
 
