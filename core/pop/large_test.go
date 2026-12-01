@@ -1,6 +1,7 @@
 package pop
 
 import (
+	"runtime"
 	"testing"
 
 	"ultrareal/core/proto"
@@ -73,12 +74,16 @@ func BenchmarkTickLarge(b *testing.B) {
 		simT += 1.0 / 60
 		p.Advance(simT, 1.0/60, 1.0/60, v, emit)
 	}
+	runtime.GC()
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
 		simT += 1.0 / 60
 		p.Advance(simT, 1.0/60, 1.0/60, v, emit)
 	}
+	b.ReportMetric(float64(ms.HeapAlloc)/(1<<20), "heap_MiB")
 	b.ReportMetric(float64(m.census.Residents()), "residents")
 	b.ReportMetric(float64(p.Stats().Active), "active")
 }
@@ -99,4 +104,22 @@ func BenchmarkSelectLarge(b *testing.B) {
 	}
 	b.ReportMetric(float64(m.census.Residents()), "residents")
 	b.ReportMetric(float64(p.Stats().InRadius), "in_radius")
+}
+
+// BenchmarkReplanLarge measures the selection right after an EnvControl
+// (clock jump / weather override): every plan is stale, so all 10^5
+// residents are re-planned.
+func BenchmarkReplanLarge(b *testing.B) {
+	m := largeModel(100_000)
+	p := New(m, nil, 128)
+	v := busyViewer(m, 150)
+	simT := simAt(m, 1, 7.75)
+	p.Advance(simT, 0, 0, v, func(proto.Message) {})
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		simT += 0.5
+		p.EnvChanged()
+		p.selectActive(simT, v)
+	}
 }
