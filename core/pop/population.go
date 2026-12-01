@@ -169,6 +169,9 @@ func (s EnvSky) Rain(t float64) float64 {
 	return math.Max(0, math.Min(1, s.M.WeatherAt(t).PrecipMMH/env.RainFullMMH))
 }
 
+// SunUp implements Sky (the y component of the unit sun direction).
+func (s EnvSky) SunUp(t float64) float64 { return s.M.SunDirection(t)[1] }
+
 // Model returns the closed-form model (nil without houses).
 func (p *Population) Model() *Model { return p.m }
 

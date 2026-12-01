@@ -411,6 +411,52 @@ func TestPlansContinuous(t *testing.T) {
 	}
 }
 
+// rainySky rains heavily all the time.
+type rainySky struct{ FixedSky }
+
+func (rainySky) Rain(float64) float64 { return 1 }
+
+// TestWeatherAndDaylight: in heavy rain nobody goes for a leisure walk
+// and fewer people run errands; leisure walks only happen in daylight
+// (FixedSky: sun up 06:00-18:00).
+func TestWeatherAndDaylight(t *testing.T) {
+	count := func(m *Model) (leisure, errands int) {
+		off := m.sky.CalendarOffset()
+		var pl Plan
+		for i := range m.census.people {
+			for d := range 7 {
+				day := dayOf(off) + int64(d)
+				if err := m.planDay(i, day, &pl); err != nil {
+					t.Fatal(err)
+				}
+				midnight := float64(day) * daySeconds
+				for k := 0; k < pl.n; k++ {
+					sg := pl.segs[k]
+					if !sg.walk || sg.a.kind != anSpot {
+						continue // count departures from home
+					}
+					switch sg.purpose {
+					case PurLeisure:
+						leisure++
+						if h := (sg.t0 - midnight) / 3600; h < 7.5 || h > 18.3 {
+							t.Errorf("leisure walk at %.1f h", h)
+						}
+					case PurErrand:
+						errands++
+					}
+				}
+			}
+		}
+		return leisure, errands
+	}
+	dl, de := count(newTestModel(42, testSky))
+	wl, we := count(newTestModel(42, rainySky{testSky}))
+	t.Logf("dry week: %d leisure walks, %d errands; rainy week: %d, %d", dl, de, wl, we)
+	if dl == 0 || wl != 0 || float64(we) > 0.75*float64(de) {
+		t.Fatalf("dry: %d leisure / %d errands, rain: %d / %d", dl, de, wl, we)
+	}
+}
+
 func boolF(b bool) float64 {
 	if b {
 		return 1

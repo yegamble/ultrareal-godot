@@ -62,6 +62,9 @@ type Sky interface {
 	// Rain returns the precipitation intensity at sim time t, 0 (dry) .. 1
 	// (10 mm/h or more liquid equivalent).
 	Rain(t float64) float64
+	// SunUp returns the sine of the sun's elevation at sim time t
+	// (negative at night).
+	SunUp(t float64) float64
 }
 
 // FixedSky is a Sky without weather: a constant calendar offset, no rain.
@@ -72,6 +75,12 @@ func (s FixedSky) CalendarOffset() float64 { return s.Offset }
 
 // Rain implements Sky.
 func (FixedSky) Rain(float64) float64 { return 0 }
+
+// SunUp implements Sky: a 06:00-18:00 day (equinox at the equator).
+func (s FixedSky) SunUp(t float64) float64 {
+	h := math.Mod(t+s.Offset, daySeconds) / 3600
+	return math.Sin((h - 6) / 12 * math.Pi)
+}
 
 // Model evaluates the population of one settlement: census, walkway graph,
 // interiors, plans and closed-form states. Construct with NewModel. All
@@ -578,6 +587,8 @@ func (m *Model) planDay(pi int, day int64, pl *Plan) error {
 	}
 	away := anchor{kind: anAway}
 	rainAt := func(cal float64) float64 { return m.sky.Rain(cal - m.sky.CalendarOffset()) }
+	// Daylight: the sun at least ~3 degrees below the horizon (civil dusk).
+	daylight := func(cal float64) bool { return m.sky.SunUp(cal-m.sky.CalendarOffset()) > -0.05 }
 	hourOf := func(cal float64) float64 { return (cal - midnight) / 3600 }
 	switch p.Occ {
 	case OccCommuter, OccStudent:
@@ -640,7 +651,7 @@ func (m *Model) planDay(pi int, day int64, pl *Plan) error {
 		}
 		dur := (10 + 30*r.Float64()) * 60
 		u := r.Float64()
-		if h := hourOf(dep); u < pl && h >= 7.5 && h <= 20.5 && rainAt(dep) < 0.35 {
+		if h := hourOf(dep); u < pl && h >= 7.5 && h <= 20.5 && daylight(dep) && daylight(dep+dur+1800) && rainAt(dep) < 0.35 {
 			if dst, ok := m.leisureTarget(p, bld, r); ok {
 				act := ActIdle
 				if dst.kind == anPark && m.graph.parks[dst.idx].sit {
