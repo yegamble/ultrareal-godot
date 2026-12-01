@@ -115,6 +115,8 @@ func test_native_stream_determinism_and_seams() -> void:
 
 
 ## A crashed core (killed child) is detected and reported, not waited on.
+## IPC only: the native core runs inside this process, so there is no child
+## to kill and a Go panic ends the whole process (nothing left to detect).
 func test_ipc_core_crash_detected() -> void:
 	var why: String = SimHarness.unavailable("ipc")
 	if why != "" and skip(why):
@@ -139,7 +141,8 @@ func test_ipc_core_crash_detected() -> void:
 
 ## A core that exits by itself (no kill, e.g. a panic) is detected too: we
 ## make it exit by closing its socket from the core side via Shutdown
-## without the client expecting it.
+## without the client expecting it. IPC only: the in-process native core has
+## no process exit or socket to observe (see test_ipc_core_crash_detected).
 func test_ipc_unexpected_exit_detected() -> void:
 	var why: String = SimHarness.unavailable("ipc")
 	if why != "" and skip(why):

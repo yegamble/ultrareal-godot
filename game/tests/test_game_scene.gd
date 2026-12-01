@@ -217,6 +217,8 @@ func _paused_ops_body(s: GameWorldScene, copy_name: String) -> void:
 	await frames(2)
 
 
+## IPC only: the crash is a killed core child process; the in-process
+## native core cannot crash without taking the game process with it.
 func test_game_scene_reports_core_crash() -> void:
 	var why: String = SimHarness.unavailable("ipc")
 	if why != "" and skip(why):

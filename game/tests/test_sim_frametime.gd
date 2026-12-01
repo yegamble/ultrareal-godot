@@ -4,14 +4,21 @@ extends TestCase
 ## per-frame main-thread budget use (frame drain/dispatch, section apply,
 ## terrain commit, building commit). Fails only on gross stalls (a single
 ## frame > 250 ms). Prints `FRAMETIME {json}`. Duration: $ULTRAREAL_FRAMETIME_S
-## (default 30 s of flight). Runs on IPC (the transport cost difference is
-## measured in docs/reports/native-bridge.md).
+## (default 30 s of flight). Runs on both transports.
 
 const STALL_MS: float = 250.0
 
 
 func test_ipc_frametime_suburb_flight() -> void:
-	var why: String = SimHarness.unavailable("ipc")
+	await _flight("ipc")
+
+
+func test_native_frametime_suburb_flight() -> void:
+	await _flight("native")
+
+
+func _flight(transport: String) -> void:
+	var why: String = SimHarness.unavailable(transport)
 	if why != "" and skip(why):
 		return
 	var settings: Node = tree.root.get_node_or_null("Settings")
@@ -21,7 +28,7 @@ func test_ipc_frametime_suburb_flight() -> void:
 		settings.apply_preset(0)   # Low
 	var h := SimWorldHarness.new(self)
 	var load_r: float = settings.get_f("terrain_radius") if settings != null else 384.0
-	if not await h.start("ipc", SimProto.MODE_CREATE, "", SimHarness.config_json("suburb", "7"), load_r):
+	if not await h.start(transport, SimProto.MODE_CREATE, "", SimHarness.config_json("suburb", "7"), load_r):
 		_restore(settings, saved_preset)
 		return
 	check(await h.settle(90000), "initial area streamed")
@@ -67,7 +74,7 @@ func test_ipc_frametime_suburb_flight() -> void:
 		bcommit.append(w.buildings.stat_last_commit_ms)
 	var fs: Dictionary = FrameStats.summarize(frame_ms)
 	var res: Dictionary = {
-		"preset": "Low", "transport": "ipc", "duration_s": dur_s, "speed_mps": speed, "frames": frame_ms.size(),
+		"preset": "Low", "transport": transport, "duration_s": dur_s, "speed_mps": speed, "frames": frame_ms.size(),
 		"headless": DisplayServer.get_name() == "headless",
 		"frame_ms": fs, "pump_ms": FrameStats.summarize(pump), "apply_ms": FrameStats.summarize(apply),
 		"terrain_commit_ms": FrameStats.summarize(tcommit), "building_commit_ms": FrameStats.summarize(bcommit),
