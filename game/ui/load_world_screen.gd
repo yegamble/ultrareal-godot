@@ -1,6 +1,7 @@
 class_name LoadWorldScreen
 extends Control
-## Lists saved worlds (SaveStore) with their config summary; load or delete.
+## Lists worlds saved by the core (WorldSaves, user://saves/<name>) with their
+## config summary; load or delete.
 
 signal load_requested(world_name: String)
 signal back_requested
@@ -42,7 +43,7 @@ func _ready() -> void:
 
 func refresh() -> void:
 	_list.clear()
-	for s: Dictionary in SaveStore.list_saves():
+	for s: Dictionary in WorldSaves.list():
 		_list.add_item("%s\n%s" % [s["name"], s["modified"]])
 		_list.set_item_metadata(_list.item_count - 1, s["name"])
 	_info.text = "No saved worlds yet." if _list.item_count == 0 else "Select a world."
@@ -54,11 +55,11 @@ func _selected() -> String:
 
 
 func _on_select(_i: int) -> void:
-	var d: Dictionary = SaveStore.load_save(_selected())
-	if d.is_empty():
-		_info.text = "Save is unreadable (corrupt or incompatible)."
+	var meta: Dictionary = WorldSaves.read_meta(_selected())
+	var c: WorldConfig = WorldConfig.from_json(JSON.stringify(meta.get("config"))) if meta.get("config") is Dictionary else null
+	if c == null:
+		_info.text = "No description stored for this world (it can still be loaded)."
 		return
-	var c: WorldConfig = d["config"]
 	_info.text = "preset %s\nseed %s\nsize %.0f m\narch %s, era %s\npersistence %s" % [c.data["preset"], c.data["seed"], float(c.data["size_m"]), c.data["arch_style"], c.data["tech_era"], WorldConfig.PERSISTENCE_NAMES[int(c.data["persistence"])]]
 
 
@@ -71,5 +72,5 @@ func _on_load() -> void:
 func _on_delete() -> void:
 	var n: String = _selected()
 	if n != "":
-		SaveStore.delete_save(n)
+		WorldSaves.delete(n)
 		refresh()

@@ -5,6 +5,7 @@ extends CanvasLayer
 ## tree is paused.
 
 signal quit_to_menu
+signal quit_to_desktop
 
 var player: PlayerController
 var env_controller: Object       # env_control(Dictionary) + get_state()
@@ -18,6 +19,8 @@ var map_view: MapView
 var diagnostics: DiagnosticsOverlay
 var settings_screen: SettingsScreen
 var _settings: Node
+var _notice: Label
+var _notice_until: int = 0
 
 
 func _ready() -> void:
@@ -54,6 +57,20 @@ func _ready() -> void:
 	pause_menu.quit_to_menu_requested.connect(func() -> void:
 		get_tree().paused = false
 		quit_to_menu.emit())
+	pause_menu.quit_to_desktop_requested.connect(func() -> void:
+		get_tree().paused = false
+		if quit_to_desktop.get_connections().is_empty():
+			get_tree().quit()
+		else:
+			quit_to_desktop.emit())
+	_notice = UIKit.label(self, "", 15, UIKit.ACCENT)
+	_notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_notice.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_notice.offset_top = 48
+	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_notice.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	_notice.add_theme_constant_override("shadow_offset_x", 1)
+	_notice.add_theme_constant_override("shadow_offset_y", 1)
 	add_child(pause_menu)
 	_update_mouse()
 
@@ -120,7 +137,20 @@ func _close_settings() -> void:
 	_update_mouse()
 
 
+## Short on-screen message (autosave, world notices, errors).
+func notify(text: String, seconds: float = 3.0) -> void:
+	_notice.text = text
+	_notice.visible = true
+	_notice_until = Time.get_ticks_msec() + int(seconds * 1000.0)
+
+
+func notice_text() -> String:
+	return _notice.text if _notice.visible else ""
+
+
 func _process(_delta: float) -> void:
+	if _notice.visible and Time.get_ticks_msec() > _notice_until:
+		_notice.visible = false
 	if map_view.visible and player != null:
 		var p: Vector3 = player.global_position
 		map_view.set_player(Vector2(p.x, p.z), player.yaw)
