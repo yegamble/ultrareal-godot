@@ -73,3 +73,19 @@ Numbers are added only from executed runs, with the command that produced them.
 | headless | 2.4-2.9 | 6.91 | 8.80 | 9.85 | 32.1 | 0.40 / 2.46 | 2.34 / 7.06 | 0.80 / 2.22 | 0.09 / 3.28 | 288 / 10.8 |
 
 ChunkData decode on worker threads: ~0.25 ms per chunk (68-78 ms total per run).
+
+## Go core follow-ups (2026-12-01; details in docs/reports/core-followups.md)
+
+Machine shared with up to six other build/test jobs: 1-minute load average 38-68 during these runs; absolute times are inflated, ratios and byte counts are not.
+
+Chunk re-issue traffic of a destruction burst (`go test ./wiring -run TestDestructionBurstSendsOnlyChangedSections -v`): 25 reports on one house of the suburb (4 panes destroyed + 4 echoes, 2 wall hits, foundations until collapse, 6 debris settles each reported twice, a prop knocked over and settling).
+
+| | ChunkData frames | bytes |
+|---|---|---|
+| before (every report re-issued the whole chunk) | 25 | 1,812,348 |
+| after (no-ops send nothing; updates carry only BUILDINGS + DEBRIS / PROPS) | 14 | 160,666 (-91 %) |
+
+| benchmark | time/op | allocs | load avg |
+|---|---|---|---|
+| Overview 256 x 256 of the 1 km suburb (graded heights, water, roads, buildings; background job, through the engine) `go test ./wiring -run x -bench Overview -benchtime 10x` | 171-186 ms | 88 | 68 |
+
