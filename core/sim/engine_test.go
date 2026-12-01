@@ -465,16 +465,20 @@ func (f *fakeSettlement) ResetChunks(cs []world.ChunkCoord) ([]world.ChunkCoord,
 	return nil, nil
 }
 
+func (f *fakeSettlement) Flush() error { return nil }
+
 func (f *fakeSettlement) Info(info map[string]any) {
 	info["settlement"] = map[string]any{"name": "testville"}
 }
 
-type fakeVeg struct{ events int }
+// fakeVeg puts three plants into every chunk.
+type fakeVeg struct{}
 
-func (f *fakeVeg) FillChunk(context.Context, stream.Key, *proto.ChunkData) error { return nil }
-func (f *fakeVeg) ApplyEvent(*proto.Event) (Effect, error)                       { f.events++; return Effect{}, nil }
-func (f *fakeVeg) ResetChunks([]world.ChunkCoord) ([]world.ChunkCoord, error)    { return nil, nil }
-func (f *fakeVeg) Info(info map[string]any)                                      { info["species"] = []string{"oak"} }
+func (f *fakeVeg) FillChunk(_ context.Context, _ stream.Key, cd *proto.ChunkData) error {
+	cd.Vegetation = &proto.Vegetation{Plants: make([]proto.Plant, 3)}
+	return nil
+}
+func (f *fakeVeg) Info(info map[string]any) { info["species"] = []string{"oak"} }
 
 type fakeEnv struct {
 	controls []string
@@ -526,15 +530,17 @@ func TestComponentRouting(t *testing.T) {
 	if su.Building != 5 || su.Changes[0].NewState != 2 {
 		t.Fatalf("structural update %+v", su)
 	}
-	c.pump("re-issued chunk", func() bool { return c.data[world.ChunkCoord{}].Version == 1 })
+	c.pump("re-issued chunk", func() bool { return c.data[world.ChunkCoord{}].Version == 2 }) // destroyed component + vegetation
 	fs.mu.Lock()
 	if len(fs.events) != 6 {
 		t.Fatalf("settlement got %v", fs.events)
 	}
 	fs.mu.Unlock()
-	if fv.events != 1 {
-		t.Fatalf("vegetation got %d", fv.events)
-	}
+	// VegetationDestroyed is applied by the engine on top of the layer's section.
+	c.pump("vegetation state", func() bool {
+		v := c.data[world.ChunkCoord{}].Vegetation
+		return v != nil && v.Plants[2].State == 1 && v.Plants[1].State == 0
+	})
 
 	// Environment: time scale, pause, pushes.
 	c.send(&proto.EnvControl{JSON: `{"time_scale":60,"weather":"rain"}`})
@@ -574,8 +580,10 @@ func TestEventsWithoutComponentsAreCounted(t *testing.T) {
 	c.send(&proto.Tick{DT: 1}) // no environment: no EnvState
 	c.send(&proto.GetStats{})
 	await[*proto.Stats](c)
-	if st := e.Stats(); st.EventsUnhandled != 2 {
-		t.Fatalf("unhandled %d", st.EventsUnhandled)
+	// Object events need a settlement layer; vegetation deltas are kept by
+	// the engine itself even without a vegetation layer.
+	if st := e.Stats(); st.EventsUnhandled != 1 || st.EventsApplied != 1 {
+		t.Fatalf("unhandled %d applied %d", st.EventsUnhandled, st.EventsApplied)
 	}
 	for _, m := range c.others {
 		if _, ok := m.(*proto.EnvState); ok {

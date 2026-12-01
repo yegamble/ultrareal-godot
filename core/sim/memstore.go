@@ -1,7 +1,6 @@
 package sim
 
 import (
-	"maps"
 	"slices"
 	"sync"
 
@@ -65,11 +64,12 @@ func (m *MemStore) Chunks(l Layer) ([]world.ChunkCoord, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var cs []world.ChunkCoord
-	for _, k := range slices.Collect(maps.Keys(m.blobs)) {
+	for k := range m.blobs {
 		if k.l == l {
 			cs = append(cs, k.c)
 		}
 	}
+	slices.SortFunc(cs, cmpChunk)
 	return cs, nil
 }
 
@@ -99,7 +99,6 @@ func (v layerView) Put(c world.ChunkCoord, data []byte) error {
 	return v.s.Put(c, v.l, data)
 }
 
-// Chunks lists the chunks holding a blob in this layer.
 func (v layerView) Chunks() ([]world.ChunkCoord, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()

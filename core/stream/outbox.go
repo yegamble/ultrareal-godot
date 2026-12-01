@@ -188,6 +188,31 @@ func (o *Outbox) Next(ctx context.Context) ([]byte, error) {
 	}
 }
 
+// PollInto copies as many whole frames as fit into dst, in delivery order,
+// recycles their buffers and returns the bytes written (0 if none is queued
+// or the next frame does not fit: see PeekLen). It never blocks and does not
+// allocate. The outbox never retains dst.
+func (o *Outbox) PollInto(dst []byte) int {
+	n := 0
+	o.mu.Lock()
+	for {
+		f, ok := o.ctrl.peek()
+		if !ok {
+			f, ok = o.bulk.peek()
+		}
+		if !ok || len(f) > len(dst)-n {
+			break
+		}
+		f, _ = o.popLocked()
+		n += copy(dst[n:], f)
+		o.sent.Add(1)
+		o.sentByte.Add(int64(len(f)))
+		o.recycle(f)
+	}
+	o.mu.Unlock()
+	return n
+}
+
 // PeekLen returns the size of the next frame, 0 if none.
 func (o *Outbox) PeekLen() int {
 	o.mu.Lock()

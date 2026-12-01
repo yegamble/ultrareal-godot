@@ -302,6 +302,10 @@ func appendQuat(d []byte, q [4]float32) []byte {
 func (r *rd) pos() [3]float64  { return [3]float64{r.f64(), r.f64(), r.f64()} }
 func (r *rd) quat() [4]float32 { return [4]float32{r.f32(), r.f32(), r.f32(), r.f32()} }
 
+// AppendTo appends the event's wire encoding (u8 kind + fields, exactly as
+// inside ReportEvents) to d.
+func (e *Event) AppendTo(d []byte) []byte { return e.appendTo(d) }
+
 func (e *Event) appendTo(d []byte) []byte {
 	d = appendU8(d, uint8(e.Kind))
 	switch e.Kind {

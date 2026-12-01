@@ -24,6 +24,14 @@ type StatsReport struct {
 	BytesIn       int64 `json:"bytes_received"`
 	FramesInvalid int64 `json:"frames_invalid"`
 
+	Persistence    string  `json:"persistence"`
+	Saves          int64   `json:"saves"`
+	Autosaves      int64   `json:"autosaves"`
+	SaveErrors     int64   `json:"save_errors"`
+	LastSaveBytes  int64   `json:"last_save_bytes"`
+	LastSaveMs     float64 `json:"last_save_ms"`
+	CorruptRecords int64   `json:"corrupt_records"`
+
 	EventsApplied     int64 `json:"events_applied"`
 	EventsUnhandled   int64 `json:"events_unhandled"`
 	EventsInvalid     int64 `json:"events_invalid"`
@@ -57,6 +65,13 @@ func (e *Engine) Stats() StatsReport {
 		EventsUnhandled:   e.stats.eventsUnhandled.Load(),
 		EventsInvalid:     e.stats.eventsInvalid.Load(),
 		ChunksInvalidated: e.stats.chunksInvalidated.Load(),
+		Persistence:       e.stats.persistence.Load().(string),
+		Saves:             e.stats.saves.Load(),
+		Autosaves:         e.stats.autosaves.Load(),
+		SaveErrors:        e.stats.saveErrors.Load(),
+		LastSaveBytes:     e.stats.lastSaveBytes.Load(),
+		LastSaveMs:        float64(e.stats.lastSaveMicros.Load()) / 1000,
+		CorruptRecords:    e.stats.corrupt.Load(),
 	}
 	if s := e.stats.streamer.Load(); s != nil {
 		r.Stats = s.Stats()
