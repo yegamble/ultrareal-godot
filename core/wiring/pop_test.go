@@ -228,17 +228,33 @@ func TestPopulationSaveReloadResume(t *testing.T) {
 	save(t, c, proto.SaveManual, "")
 	copyDirPath := filepath.Join(t.TempDir(), "copy")
 	copyDir(t, dir, copyDirPath)
+	copy2 := filepath.Join(t.TempDir(), "copy2")
+	copyDir(t, dir, copy2)
 
 	orig := tickUntil(t, c, 0.25, 50, known)
 
-	e2 := newEngine(t, store.Options{})
-	c2 := client(t, e2)
-	c2.MustOpen(proto.OpenLoad, copyDirPath, "")
-	c2.View(in.Spawn[0], in.Spawn[2], 192, 160, 1000)
-	re := tickUntil(t, c2, 0.25, 50, map[uint64]*npcState{})
-	if len(orig) == 0 || len(orig) != len(re) {
-		t.Fatalf("%d people in the original, %d after reload", len(orig), len(re))
+	resume := func(dir string) []npcState {
+		e2 := newEngine(t, store.Options{})
+		c2 := client(t, e2)
+		c2.MustOpen(proto.OpenLoad, dir, "")
+		c2.View(in.Spawn[0], in.Spawn[2], 192, 160, 1000)
+		return tickUntil(t, c2, 0.25, 50, map[uint64]*npcState{})
 	}
+	re, re2 := resume(copyDirPath), resume(copy2)
+	if len(orig) == 0 || len(orig) != len(re) || len(re) != len(re2) {
+		t.Fatalf("%d people in the original, %d and %d after reload", len(orig), len(re), len(re2))
+	}
+	// Two resumes of the same save are bit-identical (same people, same
+	// order, same positions): resuming is deterministic.
+	for k := range re {
+		if re[k] != re2[k] {
+			t.Fatalf("person %d differs between two resumes of one save:\n%+v\n%+v", k, re[k], re2[k])
+		}
+	}
+	// Against the session that saved: same people, places and activities;
+	// positions within 1 mm. (Near-tier avoidance offsets are not saved;
+	// they relax within seconds, and 12.5 s after the save none is left
+	// in this scene.)
 	worst := 0.0
 	walking := 0
 	for k := range orig {
@@ -252,10 +268,13 @@ func TestPopulationSaveReloadResume(t *testing.T) {
 			walking++
 		}
 	}
-	if worst > 0.6 {
-		t.Fatalf("positions differ by up to %.2f m after reload", worst)
+	if walking == 0 {
+		t.Fatal("nobody walking: positions are not a meaningful check")
 	}
-	t.Logf("%d people (%d walking) identical after reload; positions within %.3f m", len(orig), walking, worst)
+	if worst > 1e-3 {
+		t.Fatalf("positions differ by up to %.4f m after reload (want <= 1 mm)", worst)
+	}
+	t.Logf("%d people (%d walking) identical after reload; positions within %.6f m", len(orig), walking, worst)
 }
 
 func sq(x float64) float64 { return x * x }
