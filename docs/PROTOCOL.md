@@ -119,6 +119,11 @@ Event semantics (details: `docs/reports/core-integration.md`, `docs/reports/core
 - ComponentDamaged / ComponentDestroyed (state 3, removed) / DebrisSettled
   (state 2 + resting pose, see DEBRIS): the core solves the building to a fixed
   point and sends one StructuralUpdate listing every component whose state changed.
+  Ordering: a StructuralUpdate is never delivered before a ChunkData of its
+  building's chunk that was generated before the event (it follows any such
+  frame still queued), so applying frames in arrival order never takes a
+  component back to an older state; the re-issued chunk that follows carries
+  the new state.
   ComponentDestroyed also applies to a detached component (2 -> 3, e.g. the
   client shattered a piece of debris): its stored pose is dropped. Fragments of
   destroyed components are not persistent (client-side only).

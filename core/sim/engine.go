@@ -103,6 +103,7 @@ type Engine struct {
 	sinceSave float64 // real seconds since the last commit (autosave clock)
 	evBuf     []byte
 	changeBuf []stream.Change
+	structBuf []pendingStructural
 	diag      Diagnostics
 	emit      func(proto.Message) // pushes a population message (req 0)
 
@@ -896,7 +897,8 @@ func (e *Engine) reportEvents(evs []proto.Event) {
 			changed = append(changed, stream.Change{Coord: c, Sections: secs})
 		}
 		for j := range eff.Structural {
-			e.reply(0, &eff.Structural[j])
+			e.structBuf = append(e.structBuf, pendingStructural{
+				frame: proto.AppendMessage(e.out.GetBuf(), 0, &eff.Structural[j]), chunks: eff.Chunks})
 		}
 		if logger != nil {
 			e.evBuf = ev.AppendTo(e.evBuf[:0])
@@ -912,6 +914,23 @@ func (e *Engine) reportEvents(evs []proto.Event) {
 		w.stream.InvalidateChanges(changed)
 	}
 	e.changeBuf = changed[:0]
+	// StructuralUpdates go out after the invalidation: from then on no frame
+	// generated with the state before these events can be queued (running
+	// jobs were restarted), and each update is fenced behind the frames of
+	// its building's chunk already queued, so the client never applies an
+	// update and then an older chunk frame that undoes it.
+	for i, p := range e.structBuf {
+		e.out.PushControlAfter(p.frame, p.chunks)
+		e.structBuf[i] = pendingStructural{}
+	}
+	e.structBuf = e.structBuf[:0]
+}
+
+// pendingStructural is a StructuralUpdate frame waiting for the end of its
+// event batch, with the chunks the event changed.
+type pendingStructural struct {
+	frame  []byte
+	chunks []world.ChunkCoord
 }
 
 // assignID gives an ObjectSpawned event without id (0) a runtime id and

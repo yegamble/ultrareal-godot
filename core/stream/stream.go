@@ -393,7 +393,7 @@ func (s *Streamer) refreshLocked() {
 			s.cancelJobLocked(st)
 		}
 		if st.sent {
-			s.out.PushDrop(s.drop(c, s.out.GetBuf()))
+			s.out.PushDropFor(s.drop(c, s.out.GetBuf()), c)
 			s.dropped++
 		}
 		delete(s.chunks, c)
@@ -492,7 +492,7 @@ func (s *Streamer) worker() {
 			if err == nil {
 				s.mu.Lock()
 				if j.st.job == j && j.ctx.Err() == nil {
-					s.out.PushReserved(frame)
+					s.out.PushReservedFor(frame, j.key.Coord)
 					j.st.sent, j.st.sentKey, j.st.job, j.st.failed = true, j.key, nil, nil
 					s.generated++
 					if j.secs != Full {
