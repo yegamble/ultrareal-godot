@@ -380,6 +380,13 @@ func (s *Store) fileEntries(f file, fr fileRef) ([]indexEntry, uint64, error) {
 		}
 		end = t.recordsStart
 	}
+	for _, t := range chain {
+		for _, e := range t.entries {
+			if !entryInBounds(e, t.start) {
+				ok = false
+			}
+		}
+	}
 	if ok {
 		var out []indexEntry
 		for i := len(chain) - 1; i >= 0; i-- {
@@ -401,6 +408,18 @@ func (s *Store) fileEntries(f file, fr fileRef) ([]indexEntry, uint64, error) {
 		}
 	}
 	return entries, lastTrailer, nil
+}
+
+// entryInBounds checks that an index entry describes a plausible record
+// located before the trailer that lists it.
+func entryInBounds(e indexEntry, trailerStart uint64) bool {
+	if e.op != opPut && (e.stored != 0 || e.rawLen != 0) {
+		return false
+	}
+	if e.rawLen > maxRawLen || (e.codec == codecRaw && e.rawLen != e.stored) {
+		return false
+	}
+	return e.off >= fileHeaderSize && e.off+recordHeaderSize+uint64(e.stored) <= trailerStart
 }
 
 // scanRecords walks a data file image record by record, skipping trailers.

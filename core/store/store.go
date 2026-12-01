@@ -630,7 +630,7 @@ func (s *Store) decode(codec uint8, payload []byte, rawLen int) ([]byte, error) 
 	case codecRaw:
 		return slices.Clone(payload), nil
 	case codecZstd:
-		out, err := s.dec.DecodeAll(payload, make([]byte, 0, rawLen))
+		out, err := s.dec.DecodeAll(payload, make([]byte, 0, min(rawLen, 1<<20)))
 		if err != nil {
 			return nil, fmt.Errorf("zstd: %v: %w", err, ErrCorrupt)
 		}

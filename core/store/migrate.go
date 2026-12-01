@@ -44,12 +44,20 @@ func migrateIfNeeded(fsys fsys, opts Options) error {
 	if err != nil || !exists || version >= opts.formatVersion {
 		return err // a newer version is reported by openStore
 	}
+	// Resolve the whole chain first so a missing step changes nothing.
+	var chain []migration
 	for from := version; from < opts.formatVersion; from++ {
 		i := slices.IndexFunc(opts.migrations, func(m migration) bool { return m.from == from })
 		if i < 0 {
 			return fmt.Errorf("no migration from save format %d to %d: %w", from, from+1, ErrFormatTooNew)
 		}
-		if err := migrateStep(fsys, opts, opts.migrations[i]); err != nil {
+		chain = append(chain, opts.migrations[i])
+	}
+	// Each step is atomic; an interrupted chain resumes from the last
+	// completed step on the next open.
+	for _, mig := range chain {
+		from := mig.from
+		if err := migrateStep(fsys, opts, mig); err != nil {
 			return fmt.Errorf("migrate save format %d to %d: %w", from, from+1, err)
 		}
 	}
