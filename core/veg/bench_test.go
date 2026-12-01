@@ -1,0 +1,40 @@
+package veg
+
+import (
+	"context"
+	"testing"
+
+	"ultrareal/core/proto"
+	"ultrareal/core/world"
+)
+
+func benchChunk(b *testing.B, cfg world.Config, lod uint8) {
+	g, _ := newGen(b, cfg, Options{})
+	cs := area(2)
+	var dst []proto.Plant
+	for _, c := range cs { // warm the terrain region cache and the scratch pool
+		dst, _ = g.AppendChunk(context.Background(), c, lod, nil, nil, dst[:0])
+	}
+	b.ReportAllocs()
+	n, i := 0, 0
+	for b.Loop() {
+		var err error
+		dst, err = g.AppendChunk(context.Background(), cs[i%len(cs)], lod, nil, nil, dst[:0])
+		if err != nil {
+			b.Fatal(err)
+		}
+		n += len(dst)
+		i++
+	}
+	b.ReportMetric(float64(n)/float64(i), "plants/chunk")
+}
+
+// BenchmarkChunkForest: a dense temperate forest chunk at LOD 0 (habitat
+// lattice of 529 terrain samples, ~4000 candidates over three layers).
+func BenchmarkChunkForest(b *testing.B) { benchChunk(b, forestCfg(1), 0) }
+
+// BenchmarkChunkForestLOD3 emits trees only (placement work is the same).
+func BenchmarkChunkForestLOD3(b *testing.B) { benchChunk(b, forestCfg(1), 3) }
+
+// BenchmarkChunkSuburb: default "custom" world vegetation density.
+func BenchmarkChunkCustom(b *testing.B) { benchChunk(b, world.DefaultConfig("custom", 1), 0) }

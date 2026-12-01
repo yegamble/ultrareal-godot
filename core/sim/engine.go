@@ -246,6 +246,8 @@ type worldMeta struct {
 	Config     world.Config `json:"config"`
 	GenVersion uint32       `json:"gen_version"`
 	SimTimeS   float64      `json:"sim_time_s"`
+	// Env is the environment's own state (EnvironmentPersister).
+	Env json.RawMessage `json:"env,omitempty"`
 }
 
 func parseConfig(js string) (world.Config, error) {
@@ -374,13 +376,22 @@ func (e *Engine) buildWorld(m *proto.OpenWorld, st Store, persist bool) (*worldS
 		}
 	}
 	if e.opts.Vegetation != nil {
-		if w.veg, err = e.opts.Vegetation(ctx, WorldContext{Config: w.cfg, Terrain: gen, Store: layerView{&w.storeMu, st, LayerVegetation}}); err != nil {
+		wc := WorldContext{Config: w.cfg, Terrain: gen, Store: layerView{&w.storeMu, st, LayerVegetation}}
+		if vf, ok := w.settle.(VegetationFactorer); ok {
+			wc.VegetationFactor = vf.VegetationFactor
+		}
+		if w.veg, err = e.opts.Vegetation(ctx, wc); err != nil {
 			return nil, nil, fmt.Errorf("vegetation: %w", err)
 		}
 	}
 	if e.opts.Environment != nil {
 		if w.env, err = e.opts.Environment(ctx, w.cfg, meta.SimTimeS); err != nil {
 			return nil, nil, fmt.Errorf("environment: %w", err)
+		}
+		if p, ok := w.env.(EnvironmentPersister); ok && len(meta.Env) > 0 {
+			if err := p.RestoreState(meta.Env); err != nil {
+				return nil, nil, fmt.Errorf("environment state: %w", err)
+			}
 		}
 	}
 	search := e.opts.SpawnSearchM
@@ -458,7 +469,15 @@ func (e *Engine) commit(w *worldState, kind uint8, name string) (int64, error) {
 	if err := w.flush(); err != nil {
 		return 0, err
 	}
-	meta, _ := json.Marshal(worldMeta{Config: w.cfg, GenVersion: world.GenVersion, SimTimeS: e.simTime})
+	wm := worldMeta{Config: w.cfg, GenVersion: world.GenVersion, SimTimeS: e.simTime}
+	if p, ok := w.env.(EnvironmentPersister); ok {
+		b, err := p.MarshalState()
+		if err != nil {
+			return 0, fmt.Errorf("environment state: %w", err)
+		}
+		wm.Env = b
+	}
+	meta, _ := json.Marshal(wm)
 	w.storeMu.Lock()
 	defer w.storeMu.Unlock()
 	if err := w.store.SaveMeta(meta); err != nil {

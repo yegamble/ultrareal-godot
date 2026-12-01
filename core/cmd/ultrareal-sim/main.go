@@ -130,7 +130,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, base sim.
 		tc.SetNoDelay(true)
 	}
 
-	opts := base
+	opts := withComponents(base)
 	opts.CoreVersion = coreVersion()
 	if *workers > 0 {
 		opts.Workers = *workers

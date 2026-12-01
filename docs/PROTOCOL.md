@@ -92,13 +92,32 @@ new event kinds to a core whose HelloAck version supports them.
 | 0x85 | StructuralUpdate | `u64 building, u32 n`, n x (`u32 component, u8 new_state`) - components that lost support and must detach (state 2) or were damaged (state 1) |
 | 0x86 | SaveResult | `u8 ok, str error, u64 bytes_written, f32 ms` |
 | 0x87 | Stats | `str json` |
-| 0x88 | EnvState | `f64 sim_time_s, f32 time_of_day_h, f32 day_of_year, f32 sun_dir[3], f32 wind[3] (m/s), f32 temperature_c, f32 humidity, f32 cloud_cover, f32 rain, f32 snow, f32 fog, f32 wetness, f32 snow_depth_m, f32 lightning` (pushed ~4 Hz while ticking and on change) |
+| 0x88 | EnvState | `f64 sim_time_s, f32 time_of_day_h, f32 day_of_year, f32 sun_dir[3], f32 wind[3] (m/s), f32 temperature_c, f32 humidity, f32 cloud_cover, f32 rain, f32 snow, f32 fog, f32 wetness, f32 snow_depth_m, f32 lightning` (pushed ~4 Hz while ticking and on change; field semantics below) |
 | 0x89 | ResetResult | `u8 ok, str error` |
 | 0x8A | Bye | - |
 | 0x8C | SnapshotResult | `u8 ok, str error, str json` |
 | 0x8D | NpcBatch | `u32 n`, n x (`u64 id, f64 x,y,z, f32 heading, f32 speed, u8 activity, u8 flags`) pushed ~5 Hz for individually simulated NPCs near the viewer; ids absent from a batch have left the active set |
 | 0x90 | ChunkData | below |
 | 0x91 | ChunkDrop | `i32 cx, i32 cz` |
+
+### Environment (EnvControl 0x08 / EnvState 0x88)
+
+EnvControl JSON fields (all optional; invalid fields are ignored, valid ones in the same document still apply):
+`time_scale` (0..1e6, sim seconds per real second), `paused` (bool), `set_time_of_day_h` ([0, 24): jumps
+the clock within the current day), `set_day_of_year` ([0, 365): jumps to that day, keeping the time of day),
+`weather` (`"clear"`, `"overcast"`, `"rain"`, `"storm"`, `"snow"`, `"fog"`; `"auto"`, `""` or `null` release the
+override). Overrides fade in and out linearly over 90 sim seconds; switching presets moves every quantity at a
+bounded rate (no jumps). `rain`/`storm` hold the air at >= +3 C so it rains, `snow` at <= -3 C.
+
+EnvState fields:
+- `time_of_day_h` local apparent solar time [0, 24) (12 = sun on the meridian); `day_of_year` fractional days since 1 January 00:00, [0, 365) (no leap years).
+- `sun_dir` unit vector from the ground toward the sun, world space: +Y up, **+X east, -Z north**; below the horizon when y < 0. The latitude is derived from `Config.climate` (0 -> 85 N, 0.5 -> ~49 N, 1 -> equator).
+- `wind` air velocity in m/s (the direction the air moves toward), 10 m height, gusts included, y = 0.
+- `temperature_c` 2 m air temperature at sea level; subtract 6.5 K per km of altitude. `humidity` relative 0..1. `cloud_cover` 0..1.
+- `rain` = rain rate / 10 mm/h, `snow` = liquid-equivalent snowfall rate / 5 mm/h, both clamped to [0, 1].
+- `fog` 0..1, visibility = 20000 m * 400^(-fog) (20 km .. 50 m).
+- `wetness` 0..1 surface water film (0.8 mm interception); `snow_depth_m` snow pack depth in meters.
+- `lightning`: 0 = no strike since the previous EnvState; otherwise the distance in km (0.2..15) of the nearest strike since then. A strike also triggers an immediate push. Clients flash and delay thunder by distance / 0.343 s.
 
 ### ChunkData (0x90)
 
@@ -190,6 +209,10 @@ u32 n
 each: u16 species, u8 state (0 alive, 1 destroyed), u8 pad, f32 x,y,z (chunk-local), f32 yaw, f32 scale
 ```
 Index in list is the stable per-chunk vegetation index (id = derive(seed, VEGETATION, cx, cz, index)).
+
+- `species` indexes `WorldInfo.info_json.species`: `[{id, name, kind ("broadleaf"/"conifer"/"palm"/"shrub"/"grass"/"fern"/"reed"), layer ("tree"/"shrub"/"ground"), tree (bool: collidable trunk), temp_c[3], moisture[3], slope_max, riparian, abundance, height_m, crown_radius_m, trunk_radius_m, spacing_m, scale[2], scale_sigma}]`; geometry is at scale 1 (meters) and scales uniformly with `scale`. Only `tree` species need a collider (cylinder of `trunk_radius_m * scale`, height `height_m * scale`).
+- `yaw` is radians about +Y (Godot `Basis(UP, yaw)`); `y` is the height of this frame's TERRAIN section, bilinearly interpolated at (x, z), so plants sit on the graded and edited surface of the LOD being sent (y may differ between LODs; x, z, yaw, scale never do).
+- **Order and LOD**: all trees come first, then shrubs and ground plants ordered by an internal LOD rank. At LOD 1-3 the list is a **prefix of the LOD 0 list** (LOD 1 keeps ~30 % of ground plants and most shrubs, LOD 2 a few shrubs, LOD 3 trees only), so index i means the same plant at every LOD. Indices always refer to the LOD 0 list; `VegetationDestroyed.index` must be smaller than the LOD 0 count (the core rejects larger ones), and a destroyed plant is sent with state 1 at every LOD.
 
 **5 PROPS** - free physical objects (generated or player-placed), current authoritative pose
 ```

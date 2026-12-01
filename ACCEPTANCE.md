@@ -22,6 +22,11 @@ BLOCKED = cannot run (reason given). UNVERIFIED = not executed yet.
 | Resource cleanup | PASS (goroutines) | `stream.TestNoGoroutineLeak`, `sim.TestShutdownAndNoLeaks`, `cmd TestDisconnectEndsServer`, `TestExecParentDeath`; memory over long runs not yet measured |
 | Long-running simulation | UNVERIFIED | |
 | NPC navigation | UNVERIFIED | |
+| Vegetation determinism and seams | PASS | `veg.TestDeterministicAndSeedSensitive`, `TestOrderAndGoroutineIndependence`, `TestSpacingHoldsAcrossChunkBorders`, `TestEachPlantInExactlyOneChunk`, `TestLODSubsetsKeepIndices`; docs/reports/core-veg-env.md |
+| Vegetation exclusion (roads, buildings, driveways, water) | PASS | `veg.TestSettlementExclusion` (real settle.Plan), `TestNothingUnderWaterAndRiparianStructure`, `cmd TestSettlementVegetationFactorReachesVegetation` |
+| Environment determinism / tick-size independence | PASS | `env.TestTickSizeIndependence`, `TestDeterministicPerSeed`, `TestYearFastForward` (a year at 10^4x), `TestSmoothnessBounds` |
+| Solar position | PASS | `env.TestSunPositionKnownCases`, `TestDeclinationKnownValues`, `TestPolarDayAndNight` |
+| Environment save and resume | PASS (engine level, test store) | `env.TestPersistenceRoundTrip`, `cmd TestComponentsWiredEndToEnd` (Save -> new engine -> Load resumes weather/snow and vegetation deltas) |
 | Coordinate precision | PASS | `coords.TestFloatingOriginPrecisionFarAway` (< 0.5 mm round trip at 10,000 km and 1.3e11 m from the origin) |
 | World streaming | PASS (core) | `cmd TestEndToEndFlyOver` (real TCP server, 1 km² world, all 256 chunks delivered), `TestExecBinary`, `stream.*` (priority, cancellation, backpressure, hysteresis); Godot-side rendering not yet |
 | Cross-platform compatibility | UNVERIFIED | only cross-compilation of the Go core is checked in CI so far |

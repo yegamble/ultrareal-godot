@@ -72,6 +72,16 @@ type WorldContext struct {
 	Config  world.Config
 	Terrain *terrain.Generator // unmodified generated terrain (no edits, no settlement)
 	Store   LayerStore         // the component's own layer
+	// VegetationFactor is the settlement's vegetation factor at a world
+	// position (0 cleared .. 1 natural), set for the vegetation layer when
+	// the settlement implements VegetationFactorer; nil otherwise.
+	VegetationFactor func(x, z float64) float64
+}
+
+// VegetationFactorer is optionally implemented by a Settlement to tell the
+// vegetation layer where it may grow (settle.Plan.VegetationFactor).
+type VegetationFactorer interface {
+	VegetationFactor(x, z float64) float64
 }
 
 // Effect reports what an applied event changed.
@@ -128,6 +138,14 @@ type Environment interface {
 	// Advance moves the model to simTime (dt sim seconds later). It returns
 	// the state and whether it should be pushed to the client now.
 	Advance(simTime, dt float64) (proto.EnvState, bool)
+}
+
+// EnvironmentPersister is optionally implemented by an Environment whose
+// state (calendar, weather override, surface wetness/snow) is saved in the
+// world meta and restored right after the factory creates it on load.
+type EnvironmentPersister interface {
+	MarshalState() ([]byte, error)
+	RestoreState([]byte) error
 }
 
 // Factories create per-world components. A nil factory means the world has
