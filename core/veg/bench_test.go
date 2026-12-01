@@ -20,6 +20,7 @@ func benchChunkWith(b *testing.B, cfg world.Config, lod uint8, pointSampling boo
 	}
 	b.ReportAllocs()
 	n, i := 0, 0
+	c0 := processCPU()
 	for b.Loop() {
 		var err error
 		dst, err = g.AppendChunk(context.Background(), cs[i%len(cs)], lod, nil, nil, dst[:0])
@@ -29,6 +30,7 @@ func benchChunkWith(b *testing.B, cfg world.Config, lod uint8, pointSampling boo
 		n += len(dst)
 		i++
 	}
+	b.ReportMetric(float64(processCPU()-c0)/float64(i), "cpu-ns/op")
 	b.ReportMetric(float64(n)/float64(i), "plants/chunk")
 }
 
