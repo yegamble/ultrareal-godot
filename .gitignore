@@ -13,3 +13,4 @@ build/
 saves/
 .claude/
 godot-cache/
+dist/

@@ -119,7 +119,7 @@ jobs:
           case "${{ runner.os }}" in
             Linux) for f in "$s"/Ultrareal/Ultrareal.* "$s"/Ultrareal/*.so "$s"/Ultrareal/ultrareal-sim; do [ -e "$f" ] || continue; echo "## $f"; file "$f"; ldd "$f" || true; done ;;
             macOS) for f in "$s"/Ultrareal.app/Contents/MacOS/* "$s"/Ultrareal.app/Contents/Frameworks/*; do echo "## $f"; lipo -info "$f"; otool -L "$f"; done ;;
-            Windows) for f in "$s"/Ultrareal/*.exe "$s"/Ultrareal/*.dll; do echo "## $f"; objdump -p "$f" | grep "DLL Name" || true; done ;;
+            Windows) for f in "$s"/Ultrareal/*.exe "$s"/Ultrareal/*.dll; do [ -e "$f" ] || continue; echo "## $f"; objdump -p "$f" | grep -E "DLL Name|^Magic|Machine" || true; done ;;
           esac
       - name: smoke test from the archive only (native, then IPC)
         if: matrix.smoke
@@ -129,7 +129,7 @@ jobs:
           T="$RUNNER_TEMP"; command -v cygpath >/dev/null 2>&1 && T="$(cygpath -u "$RUNNER_TEMP")"
           t="$T/pkg"; rm -rf "$t"; mkdir -p "$t"
           case "$a" in
-            *.tar.gz) tar -C "$t" -xzf "$a"; exe="$t/Ultrareal/$(cd "$t/Ultrareal" && ls Ultrareal.x86_64 Ultrareal.arm64 2>/dev/null | head -1)" ;;
+            *.tar.gz) tar -C "$t" -xzf "$a"; exe="$t/Ultrareal/Ultrareal.x86_64"; [ -e "$exe" ] || exe="$t/Ultrareal/Ultrareal.arm64" ;;
             *) unzip -q "$a" -d "$t"
                if [ -d "$t/Ultrareal.app" ]; then exe="$t/Ultrareal.app/Contents/MacOS/Ultrareal"; else exe="$t/Ultrareal/Ultrareal.console.exe"; fi ;;
           esac

@@ -141,7 +141,7 @@ func (e *Engine) setStress(on bool, liveMiB, rateMiBs uint32) {
 // node is a pointer-rich allocation so the GC has real marking work.
 type node struct {
 	next *node
-	val  [6]uint64
+	_    [6]uint64 // padding: the GC marks 56-byte nodes
 }
 
 const nodeSize = 56 // bytes per node on 64-bit platforms

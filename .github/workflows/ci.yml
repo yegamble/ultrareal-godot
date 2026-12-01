@@ -5,134 +5,200 @@ on:
     branches: [main]
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Superseded PR runs are cancelled; every push to main is checked to the end.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
+env:
+  GODOT_VERSION: 4.5.2-stable
 jobs:
-  core:
-    name: core (go test)
+  changes:
+    name: changes (skip builds for docs-only changes)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: filter
+        name: anything besides docs changed?
+        run: |
+          if [ "${{ github.event_name }}" != pull_request ]; then echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          git diff --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}" > changed.txt
+          cat changed.txt
+          # Docs-only: Markdown anywhere, docs/ (reports, images, benchmark data), LICENSE.
+          if grep -qvE '(\.md$|^docs/|^LICENSE)' changed.txt; then code=true; else code=false; fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+  core:
+    name: core (go test -race, vet, staticcheck)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: core
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
       - name: gofmt
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - run: go vet ./...
-      - run: go test -race ./...
-  cross-build:
-    name: core (cross-build)
+      - name: staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: go test -race (skips listed)
+        run: |
+          set -o pipefail
+          go test -race -v ./... > test.log 2>&1 || { grep -E '^(ok|FAIL)|--- FAIL' test.log; grep -B2 -A30 -E -- '--- FAIL' test.log | head -300; exit 1; }
+          grep -E '^(ok|FAIL)' test.log
+          echo "skipped: $(grep -cE -- '--- SKIP' test.log || true)"; grep -E -- '--- SKIP' test.log || true
+
+  core-norace:
+    name: core (go test without -race; tests that skip under -race)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        target: [linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64, windows/arm64]
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: core
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
-      - name: build
+      - name: go test (skips listed)
         run: |
-          export GOOS="${{ matrix.target }}"; GOOS="${GOOS%/*}"
-          export GOARCH="${{ matrix.target }}"; GOARCH="${GOARCH#*/}"
-          CGO_ENABLED=0 go build ./...
-  native-bridge:
-    name: native bridge (linux build + headless Godot proof)
+          set -o pipefail
+          go test -v ./... > test.log 2>&1 || { grep -E '^(ok|FAIL)|--- FAIL' test.log; grep -B2 -A30 -E -- '--- FAIL' test.log | head -300; exit 1; }
+          grep -E '^(ok|FAIL)' test.log
+          echo "skipped: $(grep -cE -- '--- SKIP' test.log || true)"; grep -E -- '--- SKIP' test.log || true
+
+  govulncheck:
+    name: core (govulncheck)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - name: govulncheck (reachable vulnerabilities fail the build)
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  cross-build:
+    name: core (cross-build, 6 targets)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      GODOT_VERSION: 4.5.2-stable
+    defaults:
+      run:
+        working-directory: core
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - name: build linux/darwin/windows x amd64/arm64 (CGO_ENABLED=0)
+        run: |
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            echo "== $t"
+            CGO_ENABLED=0 GOOS="${t%/*}" GOARCH="${t#*/}" go build ./...
+          done
+
+  native-bridge:
+    name: native bridge (linux build + headless Godot proof)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
       - name: cache Godot
-        id: godot-cache
-        uses: actions/cache@v6
+        uses: actions/cache@v4
         with:
-          path: ~/godot
-          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
-      - name: download Godot (verified against SHA512-SUMS)
-        if: steps.godot-cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p ~/godot && cd ~/godot
-          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
-          zip="Godot_v${GODOT_VERSION}_linux.x86_64.zip"
-          curl -fsSL -o "$zip" "$base/$zip"
-          curl -fsSL -o SHA512-SUMS.txt "$base/SHA512-SUMS.txt"
-          grep " $zip\$" SHA512-SUMS.txt | sha512sum -c -
-          unzip -q "$zip" && rm "$zip" SHA512-SUMS.txt
-          mv "Godot_v${GODOT_VERSION}_linux.x86_64" godot && chmod +x godot
+          path: godot-cache
+          key: godot-${{ env.GODOT_VERSION }}-ubuntu-latest-editor-v1
+      - name: fetch Godot (verified against SHA512-SUMS)
+        id: godot
+        run: echo "godot=$(tools/fetch_godot.sh godot-cache | sed -n 's/^GODOT=//p')" >> "$GITHUB_OUTPUT"
       - name: build core/cabi c-archive + bridge + IPC server
         run: tools/build_native.sh
       - name: headless proof (native + IPC, orphan checks)
-        run: GODOT=~/godot/godot bridge/proof/run_tests.sh
+        run: GODOT="${{ steps.godot.outputs.godot }}" bridge/proof/run_tests.sh
       - name: native proof exit-code loop (regression for the rc=139 at exit)
         run: |
           set +e
           bad=0
           for i in $(seq 1 25); do
-            ~/godot/godot --headless --path bridge/proof --script res://tests/run_proof.gd -- --transport=native --mode=test > out.txt 2>&1
+            "${{ steps.godot.outputs.godot }}" --headless --path bridge/proof --script res://tests/run_proof.gd -- --transport=native --mode=test > out.txt 2>&1
             rc=$?
             if [ $rc -ne 0 ]; then bad=$((bad + 1)); echo "run $i rc=$rc"; tail -20 out.txt; fi
           done
           echo "nonzero exits: $bad / 25"
           test $bad -eq 0
+
   godot:
     name: godot (headless game tests on the real core, IPC + native)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      GODOT_VERSION: 4.5.2-stable
       # Tests that need the core must run on both transports here: a missing
       # binary or library is a failure, not a skip.
       ULTRAREAL_NO_SKIP: "1"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
       - name: cache Godot
-        id: godot-cache
-        uses: actions/cache@v6
+        uses: actions/cache@v4
         with:
-          path: ~/godot
-          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
-      - name: download Godot (verified against SHA512-SUMS)
-        if: steps.godot-cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p ~/godot && cd ~/godot
-          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
-          zip="Godot_v${GODOT_VERSION}_linux.x86_64.zip"
-          curl -fsSL -o "$zip" "$base/$zip"
-          curl -fsSL -o SHA512-SUMS.txt "$base/SHA512-SUMS.txt"
-          grep " $zip\$" SHA512-SUMS.txt | sha512sum -c -
-          unzip -q "$zip" && rm "$zip" SHA512-SUMS.txt
-          mv "Godot_v${GODOT_VERSION}_linux.x86_64" godot && chmod +x godot
+          path: godot-cache
+          key: godot-${{ env.GODOT_VERSION }}-ubuntu-latest-editor-v1
+      - name: fetch Godot (verified against SHA512-SUMS)
+        id: godot
+        run: echo "godot=$(tools/fetch_godot.sh godot-cache | sed -n 's/^GODOT=//p')" >> "$GITHUB_OUTPUT"
       - name: build the core into game/bin (ultrareal-sim + native GDExtension)
         run: tools/build_core.sh
       - name: game tests (first-run import + headless test runner)
-        run: GODOT=~/godot/godot tools/test_godot.sh
+        run: GODOT="${{ steps.godot.outputs.godot }}" tools/test_godot.sh
+
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [core, cross-build, native-bridge, godot]
+    needs: [changes, core, core-norace, govulncheck, cross-build, native-bridge, godot]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - run: |
-          test "${{ needs.core.result }}" = success
-          test "${{ needs.cross-build.result }}" = success
-          test "${{ needs.native-bridge.result }}" = success
-          test "${{ needs.godot.result }}" = success
+      - name: all required jobs passed (or were skipped for a docs-only change)
+        run: |
+          test "${{ needs.changes.result }}" = success
+          code="${{ needs.changes.outputs.code }}"
+          for r in "${{ needs.core.result }}" "${{ needs.core-norace.result }}" "${{ needs.govulncheck.result }}" \
+                   "${{ needs.cross-build.result }}" "${{ needs.native-bridge.result }}" "${{ needs.godot.result }}"; do
+            if [ "$code" = true ]; then test "$r" = success; else test "$r" = success -o "$r" = skipped; fi
+          done
+          echo "ok (code changed: $code)"

@@ -62,7 +62,8 @@ fi
 
 host_os="$(uname -s)"
 case "$host_os" in Darwin) host=macos ;; Linux) host=linux ;; MINGW*|MSYS*|CYGWIN*) host=windows ;; *) host=other ;; esac
-case "$(uname -m)" in arm64|aarch64) host_arch=arm64 ;; *) host_arch=x86_64 ;; esac
+# Go's host arch, not uname: MSYS2 on Windows arm64 runs an emulated x86_64 shell.
+case "$(cd "$root/core" && go env GOHOSTARCH)" in arm64) host_arch=arm64 ;; *) host_arch=x86_64 ;; esac
 
 work="$root/build/package/$platform"
 proj="$work/project"
@@ -109,6 +110,7 @@ build_native_arch() { # <arch x86_64|arm64> <outdir>
 		-DUR_CORE_ARCHIVE="$b/libur_core.a" -DUR_OUTPUT_NAME="ultrareal_native.$os.$arch" \
 		-DUR_OUTPUT_DIR="$dir" ${cmake_extra[@]+"${cmake_extra[@]}"} >/dev/null
 	cmake --build "$b/cmake" --config Release --parallel >/dev/null
+	if [ "$os" != macos ] && command -v strip >/dev/null 2>&1; then strip --strip-unneeded "$dir"/libultrareal_native."$os"."$arch".* 2>/dev/null || true; fi
 }
 if [ "$native" = 1 ]; then
 	if ! command -v cmake >/dev/null 2>&1; then
