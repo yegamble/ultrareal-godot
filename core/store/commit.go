@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"runtime"
 	"slices"
+	"sync"
 	"time"
 
 	"ultrareal/core/world"
@@ -128,6 +130,56 @@ func (s *Store) encodePayload(data, scratch []byte) (uint8, []byte) {
 	return codecZstd, out
 }
 
+// parallelMinBytes is the amount of compressible payload above which a
+// commit compresses on several goroutines.
+const parallelMinBytes = 256 << 10
+
+// encodeAll picks codec and payload for every put. Large commits (bulk
+// loads, big saves) compress in parallel on up to GOMAXPROCS goroutines,
+// all started and joined here.
+func (s *Store) encodeAll(recs []pendingRec) ([]uint8, [][]byte) {
+	codecs := make([]uint8, len(recs))
+	payloads := make([][]byte, len(recs))
+	total := 0
+	for _, r := range recs {
+		total += len(r.data)
+	}
+	encodeRange := func(lo, hi int) {
+		// Compressed payloads are appended to a per-goroutine arena; slices
+		// into an outgrown backing array stay valid.
+		var arena []byte
+		for i := lo; i < hi; i++ {
+			d := recs[i].data
+			if recs[i].op != opPut {
+				continue
+			}
+			codecs[i], payloads[i] = codecRaw, d
+			if s.opts.Compression == CompressNone || len(d) < s.opts.CompressMinSize {
+				continue
+			}
+			start := len(arena)
+			arena = s.enc.EncodeAll(d, arena)
+			if len(arena)-start > len(d)-len(d)/16 {
+				arena = arena[:start] // not worth it: store raw
+				continue
+			}
+			codecs[i], payloads[i] = codecZstd, arena[start:len(arena):len(arena)]
+		}
+	}
+	workers := min(runtime.GOMAXPROCS(0), 8, len(recs)/8)
+	if total < parallelMinBytes || workers < 2 {
+		encodeRange(0, len(recs))
+		return codecs, payloads
+	}
+	var wg sync.WaitGroup
+	per := (len(recs) + workers - 1) / workers
+	for lo := 0; lo < len(recs); lo += per {
+		wg.Go(func() { encodeRange(lo, min(lo+per, len(recs))) })
+	}
+	wg.Wait()
+	return codecs, payloads
+}
+
 // writeData appends recs plus a commit trailer carrying next to the append
 // file (or a new file) and fsyncs it. next is updated with the new file
 // lengths. Nothing in memory is changed besides next.
@@ -146,16 +198,13 @@ func (s *Store) writeData(next *manifest, st *Stats, recs []pendingRec, reset bo
 		base = next.files[len(next.files)-1].length
 	}
 	recordsStart := base + uint64(len(buf))
-	var scratch []byte
+	codecs, payloads := s.encodeAll(recs)
 	res.entries = make([]indexEntry, 0, len(recs))
-	for _, r := range recs {
+	for i, r := range recs {
 		e := indexEntry{c: r.c, op: r.op, kind: uint8(r.kind), off: base + uint64(len(buf))}
 		var payload []byte
 		if r.op == opPut {
-			e.codec, payload = s.encodePayload(r.data, scratch)
-			if e.codec == codecZstd {
-				scratch = payload
-			}
+			e.codec, payload = codecs[i], payloads[i]
 			e.rawLen, e.stored = uint32(len(r.data)), uint32(len(payload))
 			st.RawBytes += int64(len(r.data))
 		}
