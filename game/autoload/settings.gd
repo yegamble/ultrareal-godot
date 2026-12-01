@@ -35,8 +35,8 @@ const PRESETS: Array[Dictionary] = [
 		"veg_density": 0.4, "veg_lod0": 30.0, "veg_lod1": 90.0, "veg_far": 450.0, "grass_radius": 25.0,
 		"cloud_steps": 6, "precip_particles": 4000, "mesh_budget_ms": 2.0, "physics_hz": 60,
 	},
-	{ # MEDIUM
-		"render_scale": 0.8, "upscaler": Upscaler.FSR2, "msaa": 0,
+	{ # MEDIUM: temporal upscaling from 80% (MetalFX on Apple, FSR 2.2 elsewhere).
+		"render_scale": 0.8, "upscaler": Upscaler.METALFX_TEMPORAL, "msaa": 0,
 		"ssao": true, "ssao_quality": 1, "ssil": false, "ssr": false, "ssr_steps": 24,
 		"gi_mode": GIMode.OFF, "volumetric_fog": true, "fog_volume_size": 64,
 		"glow": true, "auto_exposure": true,
@@ -45,8 +45,8 @@ const PRESETS: Array[Dictionary] = [
 		"veg_density": 0.7, "veg_lod0": 45.0, "veg_lod1": 140.0, "veg_far": 700.0, "grass_radius": 40.0,
 		"cloud_steps": 10, "precip_particles": 8000, "mesh_budget_ms": 3.0, "physics_hz": 60,
 	},
-	{ # HIGH
-		"render_scale": 1.0, "upscaler": Upscaler.NATIVE_TAA, "msaa": 0,
+	{ # HIGH: temporal upscaling from 85% (MetalFX on Apple, FSR 2.2 elsewhere).
+		"render_scale": 0.85, "upscaler": Upscaler.METALFX_TEMPORAL, "msaa": 0,
 		"ssao": true, "ssao_quality": 2, "ssil": true, "ssr": true, "ssr_steps": 48,
 		"gi_mode": GIMode.SSIL, "volumetric_fog": true, "fog_volume_size": 96,
 		"glow": true, "auto_exposure": true,

@@ -3,8 +3,9 @@ extends SceneTree
 ## world (non-headless) and writes frame-time statistics as JSON.
 ##
 ## Usage:
-##   Godot --path game -s res://bench/benchmark.gd -- <out.json> [preset 0..4] [seconds] [disable=a,b,...]
-## disable flags (for profiling): sky, clouds, grass, veg, volfog, ssr, ssao, ssil, shadows, water, terrain
+##   Godot --path game -s res://bench/benchmark.gd -- <out.json> [preset 0..4] [seconds] [disable=a,b,...] [upscaler=N] [scale=X]
+## disable flags (for profiling): sky, clouds, grass, veg, volfog, ssr, ssao, ssil, shadows, terrain,
+## terrainmat, halfres, glow, taa, fog, props. upscaler/scale override the preset (Settings.Upscaler ids).
 ## Streaming is completed before measuring (warm-up), so the numbers are
 ## steady-state rendering + simulation, not generation.
 
@@ -36,6 +37,11 @@ func _run() -> void:
 	settings.save_path = "user://bench_settings.cfg" # never touch the player's settings
 	settings.apply_preset(preset)
 	settings.set_value("vsync", false, false)
+	for a: String in args:
+		if a.begins_with("upscaler="):
+			settings.values["upscaler"] = int(a.substr(9))
+		elif a.begins_with("scale="):
+			settings.values["render_scale"] = float(a.substr(6))
 	settings.values["preset"] = preset
 	settings.apply()
 	var world := SandboxWorld.new()
