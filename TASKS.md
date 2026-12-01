@@ -38,15 +38,15 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 ## Open findings from verification-2 (main @ 90c474f; severity, size)
 - TODO [high, small] debris frozen mid-air at its built pose keeps collapsed roofs standing and is saved that way: new saves fixed by PR #31 (debris waits for a slot instead of freezing; `test_debris`), still to do: repair existing saves (treat a DEBRIS pose equal to the built pose as unsettled on load) (`game/world/debris_system.gd`)
 - TODO [high, medium] roof material visible through wedge gaps at every interior ceiling / outer wall junction; find whether the roof render mesh or the ceiling strips leave the gap; add an upward-ray test from inside every room (`game/world/building_shapes.gd`, `core/settle/house_emit.go` roofs)
-- TODO [medium, small] hard sun shadows at full overcast: fade `sun.shadow_opacity`, widen the angular size and move energy to ambient with cloud cover (`game/env/env_system.gd`, `game/env/astro.gd`)
+- DONE [medium, small] hard sun shadows at full overcast: direct beam fades with cloud cover (Kasten & Czeplak), sun source widens 0.53 -> 3 deg; `test_env` (2 new), before/after captures (`docs/reports/env-findings.md`)
 - TODO [medium, medium] frame rate at the default High preset (14-20 FPS windowed under load, process step 54-63 ms): quiet-machine run with people; add people and props to `test_sim_frametime`; reconsider the default preset
 - TODO [medium, small] create-world form defaults to "small" (128 m); default to the 1 km suburb (`game/ui/world_create_screen.gd`)
 - TODO [medium, small/medium] player-body leg IK went NaN once and stayed NaN (not reproduced): finite guards and pose reset in `HumanPose._solve_leg` / `PlayerBody`, log the first non-finite input
 - TODO [low-medium, small] diagnostics overlay overflows the screen (1535x1300 px at 1600x900): scroll/clip the core stats, wrap the summary, format integers (`game/ui/diagnostics_overlay.gd`)
-- TODO [low-medium, small] weather sliders snap back to the live value while the override blends for ~2 min: show target vs current or apply instantly (`game/ui/env_panel.gd`)
+- DONE [low-medium, small] weather sliders snap back to the live value while the override blends: sliders hold the target, a live column shows the blend, no slider is overwritten while dragged; core blend (90 s) unchanged (`test_controls_live`, `docs/reports/env-findings.md`)
 - TODO [low, medium] pushed prop restored 0.11 m off on one of two loads (milestone exact): keep restored props frozen until nearby colliders exist (`game/world/prop_system.gd`)
 - TODO [low, small] Load world list runs name and date together; delete the tool/test worlds already in the player's saves (`game/ui/load_world_screen.gd`)
-- TODO [low, small] wind direction: panel shows "towards" (105) while the HUD says "from 285°"; one convention
+- DONE [low, small] wind direction: panel and HUD both show the meteorological "from" bearing; protocol `wind_dir_deg` stays "toward" and the panel converts; clouds and cloud shadows now drift downwind (were upwind) (`test_controls_live`, `docs/reports/env-findings.md`)
 - TODO [low, medium] damage visuals read as white camouflage; cracks/spalling instead
 - TODO [low, small] config gravity does not reach Jolt props and debris (V1, still open)
 - TODO [low, small] night street under the lamps looks flat and evenly beige (verification-2, not addressed by PR #31's night changes)
