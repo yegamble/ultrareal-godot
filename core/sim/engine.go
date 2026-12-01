@@ -580,6 +580,8 @@ func (e *Engine) buildWorld(m *proto.OpenWorld, st Store, disk bool) (*worldStat
 		"gen_version":  world.GenVersion,
 		"persistent":   mode >= world.PersistPersistent,
 		"persistence":  persistenceName(mode),
+		"fidelity":     cfg.Fidelity(),    // client-side physics / destruction sizing per fidelity level
+		"unsupported":  cfg.Unsupported(), // accepted config values without an effect yet
 	}
 	if w.viewer != nil {
 		info["viewer"] = w.viewer
