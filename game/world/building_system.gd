@@ -57,6 +57,9 @@ var budget_ms: float = 2.0
 var max_jobs: int = 2
 ## Smallest damage worth reporting from a contact.
 var min_report_damage: float = 0.02
+## World fidelity (destruction.debris_bodies): false = detached components
+## vanish (reported destroyed) instead of becoming rigid bodies.
+var debris_bodies: bool = true
 
 class BChunk:
 	var key: Vector2i
@@ -817,6 +820,13 @@ func _detach(c: BChunk, bi: int, i: int, impulse: Vector3, shatter: bool = true)
 		return
 	component_broken.emit(xf.origin, b.material(i), impulse.length(), b.mass(i))
 	if debris == null:
+		return
+	if not debris_bodies:
+		# Low destruction fidelity: the piece is gone (2 -> 3 is accepted by the core).
+		if b.states[i] != STATE_REMOVED and world != null and world.client != null:
+			world.client.events.component_destroyed(b.id, i, impulse.length())
+			stat_events_destroyed += 1
+		b.states[i] = STATE_REMOVED
 		return
 	if b.material(i) == GLASS:
 		# Detached glass shatters: shards near the viewer, and the pane is
