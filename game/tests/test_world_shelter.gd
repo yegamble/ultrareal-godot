@@ -95,3 +95,107 @@ func test_ipc_shelter_over_houses_not_streets() -> void:
 		check(float(ring[0]) < h.viewer.far, "ring inside the far plane")
 		check(float(ring[1]) < sp.y, "ring starts at the horizon plane")
 	await h.stop()
+
+
+## Regression (docs/reports/ceiling-gaps.md): on the real core, every visible
+## point of every floor / ceiling slab's underside in the houses nearest the
+## spawn gets the interior finish, right up to the walls. The shelter map
+## alone (0.8 m texels, 0.7 m probes) read a band along the outer walls as
+## outdoors, which drew mossy exterior boards in wedges along the
+## wall-ceiling junction of every room.
+func test_ipc_ceilings_read_as_interior_at_the_walls() -> void:
+	var why: String = SimHarness.unavailable("ipc")
+	if why != "" and skip(why):
+		return
+	var h := SimWorldHarness.new(self)
+	if not await h.start("ipc", SimProto.MODE_CREATE, "", SimHarness.config_json("suburb", "4242")):
+		return
+	check(await h.settle(90000), "streamed")
+	var w: SimWorld = h.world
+	var sp: Vector3 = h.local_spawn()
+	var houses: Array[SimBuilding] = []
+	var all: Array[SimBuilding] = w.buildings.buildings()
+	all.sort_custom(func(a: SimBuilding, c: SimBuilding) -> bool:
+		return a.to_relative(Vector3.ZERO, w.origin.x, w.origin.y, w.origin.z).distance_to(sp) < c.to_relative(Vector3.ZERO, w.origin.x, w.origin.y, w.origin.z).distance_to(sp))
+	for b: SimBuilding in all:
+		if houses.size() < 3 and _has_slabs(b):
+			houses.append(b)
+	if not check(houses.size() == 3, "three houses with slabs near the spawn"):
+		await h.stop()
+		return
+	for b: SimBuilding in houses:
+		w.shelter.rebuild(b.to_relative(Vector3.ZERO, w.origin.x, w.origin.y, w.origin.z))
+		var pts: int = 0
+		var near_wall: int = 0
+		var bad: int = 0
+		var bad_near: int = 0
+		var first_bad: String = ""
+		for i: int in b.count():
+			if b.kind(i) != SimBuilding.KIND_FLOOR_SLAB or b.states[i] != BuildingSystem.STATE_INTACT:
+				continue
+			var cd: Variant = w.buildings.instance_custom(b.id, i)
+			if not check(cd is Color, "slab %d of building %d is drawn" % [i, b.id]):
+				continue
+			var z: float = (cd as Color).b
+			var c: Vector3 = b.pos(i)
+			var s: Vector3 = b.size(i)
+			var y: float = c.y - s.y * 0.5
+			var nx: int = maxi(1, ceili(s.x / 0.25))
+			var nz: int = maxi(1, ceili(s.z / 0.25))
+			for ix: int in nx + 1:
+				for iz: int in nz + 1:
+					var lp := Vector3(c.x - s.x * 0.5 + s.x * ix / nx, y, c.z - s.z * 0.5 + s.z * iz / nz)
+					if _covered_below(b, i, lp):
+						continue   # on a wall top, a partition or anything else touching the ceiling
+					pts += 1
+					var nw: bool = _wall_within(b, i, lp, 0.7)
+					if nw:
+						near_wall += 1
+					var p: Vector3 = b.to_relative(lp, w.origin.x, w.origin.y, w.origin.z)
+					if not BuildingSystem.face_reads_interior(z, p, Vector3.DOWN, w.shelter):
+						bad += 1
+						if nw:
+							bad_near += 1
+						if first_bad == "":
+							first_bad = "slab %d at local %s" % [i, str(lp)]
+		print("    building %d: %d visible slab-underside points (%d within 0.7 m of a wall), %d read as outdoors (%d of them near a wall)" % [b.id, pts, near_wall, bad, bad_near])
+		check(pts > 50 and near_wall > 0, "building %d: slab undersides sampled (%d, %d near walls)" % [b.id, pts, near_wall])
+		check_eq(bad, 0, "building %d: ceiling points reading as outdoors (first: %s)" % [b.id, first_bad])
+	await h.stop()
+
+
+func _has_slabs(b: SimBuilding) -> bool:
+	for i: int in b.count():
+		if b.kind(i) == SimBuilding.KIND_FLOOR_SLAB:
+			return true
+	return false
+
+
+## Whether building-local point [param p] (on the underside of slab
+## [param slab]) lies on top of / inside another intact component.
+func _covered_below(b: SimBuilding, slab: int, p: Vector3) -> bool:
+	for j: int in b.count():
+		if j == slab or b.kind(j) == SimBuilding.KIND_FLOOR_SLAB or b.states[j] >= BuildingSystem.STATE_DETACHED:
+			continue
+		var q: Vector3 = b.local_frame(j).affine_inverse() * (p - Vector3(0, 0.01, 0))
+		var hs: Vector3 = b.size(j) * 0.5 + Vector3(1e-3, 0.02, 1e-3)
+		if absf(q.x) <= hs.x and absf(q.y) <= hs.y and absf(q.z) <= hs.z:
+			return true
+	return false
+
+
+## Whether an exterior wall piece of the storey under [param slab] lies within
+## [param d] m of [param p] horizontally.
+func _wall_within(b: SimBuilding, slab: int, p: Vector3, d: float) -> bool:
+	for j: int in b.count():
+		if b.kind(j) != SimBuilding.KIND_WALL or b.is_interior(j):
+			continue
+		var c: Vector3 = b.pos(j)
+		var s: Vector3 = b.size(j)
+		if absf(c.y + s.y * 0.5 - p.y) > 0.05:
+			continue
+		var dx: float = maxf(absf(p.x - c.x) - s.x * 0.5, 0.0)
+		var dz: float = maxf(absf(p.z - c.z) - s.z * 0.5, 0.0)
+		if Vector2(dx, dz).length() <= d:
+			return true
+	return false
