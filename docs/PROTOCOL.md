@@ -81,7 +81,7 @@ authoritative: the core stores resulting states, it never re-simulates them.
 | type | name | payload |
 |---|---|---|
 | 0x81 | HelloAck | `u32 proto_version, u32 gen_version, str core_version` |
-| 0x82 | WorldInfo | `u8 ok, str error, str config_json, str info_json` (info: `sim_time_s`, `spawn:[x,y,z]`, `materials:[{id,name,density,friction,restitution,...}]`, `prop_kinds`, `species`, `settlement` summary) |
+| 0x82 | WorldInfo | `u8 ok, str error, str config_json, str info_json` (info: `sim_time_s`, `spawn:[x,y,z]`, `materials:[{id,name,density,friction,restitution,youngs_modulus,tensile_strength,compressive_strength,shear_strength,flexural_strength,fracture_toughness,yield_strain,ultimate_strain,brittle}]` (SI; `core/material`), `prop_kinds:[{id,name,shape ("box"/"cylinder"/"sphere"),size:[x,y,z],mass,material}]` (`settle.PropKinds`), `species`, `settlement` summary (`settle.Summary`)) |
 | 0x85 | StructuralUpdate | `u64 building, u32 n`, n x (`u32 component, u8 new_state`) - components that lost support and must detach (state 2) or were damaged (state 1) |
 | 0x86 | SaveResult | `u8 ok, str error, u64 bytes_written, f32 ms` |
 | 0x87 | Stats | `str json` |
@@ -130,9 +130,9 @@ f32 pos[vcount*3], f32 nrm[vcount*3], [f32 uv[vcount*2]], [u8 col[vcount*4]], u3
 u32 nbuildings
 each:
   u64 id
-  f64 ox, oy, oz      // world origin (ground floor centre)
-  f32 yaw             // radians about Y
-  u16 style, u8 floors, u8 flags
+  f64 ox, oy, oz      // world origin (footprint centre; oy = levelled pad, ground floor at +0.15)
+  f32 yaw             // radians about Y, Godot Basis(UP, yaw); building-local +Z faces the street
+  u16 style, u8 floors, u8 flags  // style: low byte facade (0 timber siding, 1 brick, 2 stone), high byte archetype; flags: 1 garage, 2 chimney, 4 hip roof
   u32 ncomponents
   each component (index = position in list, stable for the building's lifetime):
     u8  kind          // enum ComponentKind
@@ -156,7 +156,19 @@ ComponentKind: 0 foundation, 1 wall, 2 column, 3 beam, 4 floor_slab, 5 roof_pane
 (sloped: sy = thickness, `yaw` + pitch from kind 15), 6 window_glass, 7 door,
 8 partition, 9 stair, 10 furniture_generic, 11 bed, 12 table, 13 chair, 14 sofa,
 15 roof_pitched (triangular prism along local X), 16 cabinet, 17 fixture
-(kitchen/bath), 18 chimney, 19 fence, 20 window_frame, 21 elevator_car.
+(kitchen/bath), 18 chimney, 19 fence, 20 window_frame, 21 elevator_car, 22 roof_hip.
+
+Shape conventions (box = the component's oriented box):
+- 15 roof_pitched: isosceles triangle in local YZ (base = full `sz` at the
+  bottom, apex at the top centre, height `sy`) extruded along local X (`sx`).
+  Used for gable roofs (roof material; a shell over the attic, `mass_kg` is
+  the real roof mass) and for gable end walls (wall material, solid).
+- 22 roof_hip: hipped roof in its box: ridge along local X of length
+  `max(sx - sz, 0)` at height `sy`, all four slopes at the same pitch.
+- 9 stair: straight flight filling its box, bottom step at local -X, rising toward +X.
+- 20 window_frame: box = outer extents of the frame (render as a ring);
+  the glass (6, flag 4) sits inside it.
+- 3 beam: also precast lintels over openings in masonry walls.
 
 Material: 0 concrete, 1 reinforced_concrete, 2 steel, 3 timber, 4 brick_masonry,
 5 glass, 6 gypsum_board, 7 asphalt, 8 soil, 9 roof_shingle, 10 stone, 11 fabric,
