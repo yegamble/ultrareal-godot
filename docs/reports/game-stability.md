@@ -468,8 +468,8 @@ Tests:
   sent (the player and 1 prop) and `obstacles_invalid` is 0. With the player
   put 2.2 m ahead of a walking resident at 07:54, the core reports
   `npc_avoiding` 1. In free flight the set loses the player and the core
-  follows. Passed 3 of 3 runs on each transport; each time the first walker
-  tried reacted.
+  follows. Passed 4 of 4 runs on each transport (3 local, 1 in CI on Linux); locally the first walker
+  tried reacted each time.
 - `test_game_scene:test_game_scene_flow_{ipc,native}`: in the real game
   scene the feed reports the player and the core uses the same set.
 - `test_people:test_collision_and_reactions`: walking into a resident causes
