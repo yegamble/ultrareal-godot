@@ -26,6 +26,10 @@ const (
 	bulbOuterRF = 0.3
 )
 
+// maxCellPads bounds the building pads heightIn considers per grading cell
+// (footprints are >= 3 m apart, so a 16 m cell never holds this many).
+const maxCellPads = 16
+
 type padFeature struct {
 	core OBB
 	h    float64
@@ -189,12 +193,26 @@ func (p *Plan) Height(x, z, base float64) float64 {
 	if c == nil {
 		return base
 	}
-	q := Vec2{x, z}
+	return p.heightIn(c, Vec2{x, z}, base)
+}
+
+// heightIn is Height with the grading features of c (the cell containing
+// q, or a subset of it holding every feature that can influence q).
+func (p *Plan) heightIn(c *gradeCell, q Vec2, base float64) float64 {
+	h, _ := p.gradeIn(c, q, base, false)
+	return h
+}
+
+// gradeIn computes heightIn and, if withSurface, surfaceIn in one walk over
+// the cell's features (one roadHits pass instead of two). The height is
+// computed by exactly the same operations either way.
+func (p *Plan) gradeIn(c *gradeCell, q Vec2, base float64, withSurface bool) (float64, SurfaceKind) {
+	var sa surfAcc
 	h := base
 	// lock_i is 1 within 0.5 m of building i's footprint and fades to 0 at
 	// 1.5 m: there no other grading feature may disturb the pad. Footprints
 	// are ≥ 3 m apart, so lock zones never overlap.
-	var lock [16]float64
+	var lock [maxCellPads]float64
 	pads := c.pads
 	if len(pads) > len(lock) {
 		pads = pads[:len(lock)]
@@ -231,6 +249,9 @@ func (p *Plan) Height(x, z, base float64) float64 {
 	bi := 0
 	p.roadHits(c, q, func(hit roadHit) {
 		r := p.roads[hit.road]
+		if withSurface {
+			sa.consider(hit.d, r.HalfAsphalt(), r)
+		}
 		// cul-de-sac bulbs of earlier roads apply in road order too
 		for ; bi < len(c.bulbs) && int(c.bulbs[bi]) < hit.road; bi++ {
 			h = p.applyBulb(h, q, int(c.bulbs[bi]), driveW, keep)
@@ -245,7 +266,10 @@ func (p *Plan) Height(x, z, base float64) float64 {
 	for ; bi < len(c.bulbs); bi++ {
 		h = p.applyBulb(h, q, int(c.bulbs[bi]), driveW, keep)
 	}
-	return h
+	if !withSurface {
+		return h, SurfaceNatural
+	}
+	return h, p.finishSurface(c, q, &sa)
 }
 
 func (p *Plan) applyBulb(h float64, q Vec2, ri int, driveW, keep float64) float64 {
@@ -266,33 +290,49 @@ func (p *Plan) Surface(x, z float64) SurfaceKind {
 	if c == nil {
 		return SurfaceNatural
 	}
-	q := Vec2{x, z}
-	best := SurfaceNatural
-	rank := func(s SurfaceKind) int { return [4]int{0, 3, 2, 1}[s] }
-	consider := func(d, asphalt float64, r *Road) {
-		var s SurfaceKind
-		switch {
-		case d <= asphalt:
-			s = SurfaceAsphalt
-		case d <= asphalt+r.spec.Verge:
-			s = SurfaceYard
-		case d <= asphalt+r.spec.Verge+r.spec.Sidewalk:
-			s = SurfaceSidewalk
-		default:
-			return
-		}
-		if rank(s) > rank(best) {
-			best = s
-		}
-	}
+	return p.surfaceIn(c, Vec2{x, z})
+}
+
+// surfaceIn is Surface with the features of c (see heightIn).
+func (p *Plan) surfaceIn(c *gradeCell, q Vec2) SurfaceKind {
+	var sa surfAcc
 	p.roadHits(c, q, func(hit roadHit) {
 		r := p.roads[hit.road]
-		consider(hit.d, r.HalfAsphalt(), r)
+		sa.consider(hit.d, r.HalfAsphalt(), r)
 	})
+	return p.finishSurface(c, q, &sa)
+}
+
+// surfAcc accumulates the highest-ranked road surface at a point.
+type surfAcc struct{ best SurfaceKind }
+
+var surfRank = [4]int{0, 3, 2, 1}
+
+func (sa *surfAcc) consider(d, asphalt float64, r *Road) {
+	var s SurfaceKind
+	switch {
+	case d <= asphalt:
+		s = SurfaceAsphalt
+	case d <= asphalt+r.spec.Verge:
+		s = SurfaceYard
+	case d <= asphalt+r.spec.Verge+r.spec.Sidewalk:
+		s = SurfaceSidewalk
+	default:
+		return
+	}
+	if surfRank[s] > surfRank[sa.best] {
+		sa.best = s
+	}
+}
+
+// finishSurface adds turning circles, driveways and lots to the road
+// surface accumulated in sa.
+func (p *Plan) finishSurface(c *gradeCell, q Vec2, sa *surfAcc) SurfaceKind {
 	for _, ri := range c.bulbs {
 		r := p.roads[ri]
-		consider(q.Dist(r.Pts[len(r.Pts)-1]), r.BulbR, r)
+		sa.consider(q.Dist(r.Pts[len(r.Pts)-1]), r.BulbR, r)
 	}
+	best := sa.best
 	if best == SurfaceAsphalt {
 		return best
 	}
