@@ -16,7 +16,9 @@ extends Node3D
 ## computed on WorkerThreadPool from immutable snapshots; the main thread only
 ## creates RIDs, within [member budget_ms].
 ## Per-instance custom data (every group, see building.gdshader): x = damage
-## (from health / state 1), y = window light (glass), z = interior, w = 1.
+## (from health / state 1), y = window light (glass), z = interior (1) or
+## floor / ceiling slab ([constant CUSTOM_SLAB]: its underside always reads as
+## a ceiling, see [method face_reads_interior]), w = 1.
 ## Collision (chunks with lod <= [member collision_max_lod]): one static
 ## PhysicsServer body per chunk holding a shape per intact component (boxes and
 ## convex hulls, shared by size), so a raycast hit (body RID + shape index)
@@ -34,6 +36,8 @@ const INTERIOR_BIT: int = 1 << 20
 const FLOATS_PER_INSTANCE: int = 16   # 3x4 transform + custom vec4
 ## Damage shown for state 1 (damaged / highly utilised) even at full health.
 const STATE1_DAMAGE: float = 0.35
+## Custom data z of floor / ceiling slabs (interior components: 1, others 0).
+const CUSTOM_SLAB: float = 0.5
 const STOREY_H: float = 2.85
 const GROUND_FLOOR: float = 0.15
 ## Exterior wall thickness by facade (BUILDINGS style low byte: timber, brick, stone).
@@ -487,7 +491,7 @@ static func _build_job(j: BuildJob) -> void:
 			var size: Vector3 = b.size(i)
 			var key: int = ckey(bi, i)
 			var ibit: int = INTERIOR_BIT if interior else 0
-			var custom := Color(component_damage(s, b.health(i)) if j.damage_shown else 0.0, float(j.lit.get(dk, 0.0)), 1.0 if interior else 0.0, 1.0)
+			var custom := Color(component_damage(s, b.health(i)) if j.damage_shown else 0.0, float(j.lit.get(dk, 0.0)), custom_z(kind, interior), 1.0)
 			if _has_parts(kind, mat) and not (s == STATE_DETACHED and kind == SimBuilding.KIND_DOOR):
 				var parts: Array = render_parts(b, i, frame, s != STATE_DETACHED and j.open_doors.has(dk), wall_t)
 				for p: Array in parts:
@@ -1121,7 +1125,41 @@ func toggle_door(hit: Dictionary) -> bool:
 
 ## Per-instance custom data of a component as the shaders get it.
 func component_custom(b: SimBuilding, i: int) -> Color:
-	return Color(component_damage(b.states[i], b.health(i)) if damaged_visuals else 0.0, float(_lit.get(dkey(b.id, i), 0.0)), 1.0 if b.is_interior(i) else 0.0, 1.0)
+	return Color(component_damage(b.states[i], b.health(i)) if damaged_visuals else 0.0, float(_lit.get(dkey(b.id, i), 0.0)), custom_z(b.kind(i), b.is_interior(i)), 1.0)
+
+
+## Custom data z of a component: 1 interior, [constant CUSTOM_SLAB] floor /
+## ceiling slab, 0 other exterior components.
+static func custom_z(kind: int, interior: bool) -> float:
+	if interior:
+		return 1.0
+	return CUSTOM_SLAB if kind == SimBuilding.KIND_FLOOR_SLAB else 0.0
+
+
+## Whether building.gdshader gives a face of an exterior (non-interior)
+## component the interior finish (plaster walls / ceilings, floor boards) at
+## Godot-local [param p] with outward normal [param n], given the component's
+## custom data z and the [ShelterMap] (CPU mirror of the shader's rule; tests).
+## Slab undersides are ceilings over rooms (the core only emits floor and
+## ceiling slabs inside a mass's walls), so they always read as interior.
+## Other faces ask the shelter map: vertical faces 0.6 m along their normal,
+## horizontal ones 0.7 m around (an eave soffit is not a ceiling). The map's
+## 0.8 m texels cannot resolve a ceiling's edge from its wall, which is why
+## slabs do not rely on it (docs/reports/ceiling-gaps.md).
+static func face_reads_interior(z: float, p: Vector3, n: Vector3, shelter: ShelterMap) -> bool:
+	if z > 0.75:
+		return true
+	if absf(z - CUSTOM_SLAB) < 0.25 and n.y < -0.5:
+		return true
+	if absf(n.y) < 0.5:
+		return _sheltered(shelter, p + n * 0.6 + Vector3(0.0, 0.2, 0.0))
+	var q: Vector3 = p + Vector3(0.0, 0.3 if n.y > 0.0 else -0.3, 0.0)
+	return _sheltered(shelter, q + Vector3(0.7, 0, 0)) and _sheltered(shelter, q - Vector3(0.7, 0, 0)) \
+		and _sheltered(shelter, q + Vector3(0, 0, 0.7)) and _sheltered(shelter, q - Vector3(0, 0, 0.7))
+
+
+static func _sheltered(shelter: ShelterMap, p: Vector3) -> bool:
+	return shelter.height_at(p.x, p.z) >= p.y + 0.05
 
 
 ## Pushes a component's custom data (damage, light) to its instances now.

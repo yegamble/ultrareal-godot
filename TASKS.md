@@ -37,7 +37,8 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 
 ## Open findings from verification-2 (main @ 90c474f; severity, size)
 - TODO [high, small] debris frozen mid-air at its built pose keeps collapsed roofs standing and is saved that way: new saves fixed by PR #31 (debris waits for a slot instead of freezing; `test_debris`), still to do: repair existing saves (treat a DEBRIS pose equal to the built pose as unsettled on load) (`game/world/debris_system.gd`)
-- TODO [high, medium] roof material visible through wedge gaps at every interior ceiling / outer wall junction; find whether the roof render mesh or the ceiling strips leave the gap; add an upward-ray test from inside every room (`game/world/building_shapes.gd`, `core/settle/house_emit.go` roofs)
+- DONE roof material visible through wedge gaps at interior ceilings (`fix/ceiling-gaps`, docs/reports/ceiling-gaps.md): it was the ceiling underside drawn with the exterior finish (shader shelter-map probes), not a geometry gap; slabs marked in instance data, regression test on the real core
+- TODO [low, small] window / door head soffits (lintel undersides) show the exterior finish across the whole reveal, a thin dark band above the window trim seen from inside (`game/materials/building.gdshader`, same shelter-map rule)
 - DONE [medium, small] hard sun shadows at full overcast: direct beam fades with cloud cover (Kasten & Czeplak), sun source widens 0.53 -> 3 deg; `test_env` (2 new), before/after captures (`docs/reports/env-findings.md`)
 - TODO [medium, medium] frame rate at the default High preset (14-20 FPS windowed under load, process step 54-63 ms): quiet-machine run with people; add people and props to `test_sim_frametime`; reconsider the default preset
 - TODO [medium, small] create-world form defaults to "small" (128 m); default to the 1 km suburb (`game/ui/world_create_screen.gd`)
