@@ -82,6 +82,16 @@ func goldenCases() []goldenCase {
 			{ID: 1001, Pos: [3]float64{5, 0.5, -7}, Heading: 1.5, Speed: 1.25, Activity: 2, Flags: 1},
 			{ID: 1002, Pos: [3]float64{-64, 3, 64}, Heading: -0.5, Speed: 0, Activity: 0, Flags: 0},
 		}}},
+		{"npc_identity", 0, &NpcIdentity{People: []NpcPerson{
+			{ID: 1001, Household: 77001, Home: 77, AppearanceSeed: 0x0123456789abcdef, Sex: 1, Age: 42, Occupation: 2, Build: 140,
+				Skin: 96, HairColor: 1, HairStyle: 0, Flags: 0, HeightM: 1.75, Top: [3]uint8{40, 60, 120}, Bottom: [3]uint8{30, 30, 40}, Name: "Ada Brook"},
+			{ID: 1002, Household: 77001, Home: 77, AppearanceSeed: 5, Sex: 0, Age: 7, Occupation: 1, Build: 100,
+				Skin: 90, HairColor: 4, HairStyle: 2, Flags: 0, HeightM: 1.25, Top: [3]uint8{200, 40, 40}, Bottom: [3]uint8{20, 40, 90}, Name: ""},
+		}}},
+		{"npc_place", 0, &NpcPlace{Places: []NpcPlaceEntry{
+			{ID: 1001, Building: 0, Purpose: 2, Storey: 0, Room: 255},
+			{ID: 1002, Building: 77, Purpose: 0, Storey: 1, Room: 4},
+		}}},
 		{"chunk_data", 0, &ChunkData{CX: -2, CZ: 3, LOD: 3, Detail: 1, Version: 5,
 			Terrain: terrainSample(3, 1.5),
 			Meshes: []Mesh{
@@ -197,7 +207,7 @@ func allTypes() []Type {
 	return []Type{TypeHello, TypeOpenWorld, TypeSetViewer, TypeReportEvents, TypeSave, TypeGetStats,
 		TypeEnvControl, TypeReset, TypeShutdown, TypeTick, TypeSnapshotOp, TypeHelloAck, TypeWorldInfo,
 		TypeStructuralUpdate, TypeSaveResult, TypeStats, TypeEnvState, TypeResetResult, TypeBye,
-		TypeSnapshotResult, TypeNpcBatch, TypeChunkData, TypeChunkDrop}
+		TypeSnapshotResult, TypeNpcBatch, TypeNpcIdentity, TypeNpcPlace, TypeChunkData, TypeChunkDrop}
 }
 
 // equalMsg compares messages by their canonical encoding (NaN-safe).

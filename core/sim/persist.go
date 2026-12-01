@@ -19,6 +19,9 @@ type worldMeta struct {
 	Viewer *viewerMeta `json:"viewer,omitempty"`
 	// Env is the environment's own state (EnvironmentPersister).
 	Env json.RawMessage `json:"env,omitempty"`
+	// Pop is the population's own state (PopulationPersister): its
+	// deviations from the generated routines.
+	Pop json.RawMessage `json:"pop,omitempty"`
 }
 
 // viewerMeta is the persisted viewer / player state.

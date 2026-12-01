@@ -58,6 +58,7 @@ type Options struct {
 	Settlement  SettlementFactory
 	Vegetation  VegetationFactory
 	Environment EnvironmentFactory
+	Population  PopulationFactory
 
 	// TerrainOptions is passed to the terrain generator (tests use it to
 	// shrink erosion work; never set it for real worlds).
@@ -98,6 +99,7 @@ type Engine struct {
 	sinceSave float64 // real seconds since the last commit (autosave clock)
 	evBuf     []byte
 	diag      Diagnostics
+	emit      func(proto.Message) // pushes a population message (req 0)
 
 	stats counters
 }
@@ -115,7 +117,11 @@ type counters struct {
 	simTimeBits                      atomic.Uint64
 	streamer                         atomic.Pointer[stream.Streamer]
 	gen                              atomic.Pointer[terrain.Generator]
+	pop                              atomic.Pointer[popRef]
 }
+
+// popRef lets Stats reach the open world's population from any goroutine.
+type popRef struct{ p Population }
 
 // New starts an engine. Call Close to stop it.
 func New(opts Options) *Engine {
@@ -142,6 +148,7 @@ func New(opts Options) *Engine {
 		actorDone: make(chan struct{}), done: make(chan struct{}), timeScale: 1,
 	}
 	e.stats.persistence.Store("")
+	e.emit = func(m proto.Message) { e.reply(0, m) }
 	if opts.Diagnostics != nil {
 		e.diag = opts.Diagnostics(DiagSink{e})
 	}
@@ -369,6 +376,11 @@ func (e *Engine) install(w *worldState) {
 	e.stats.gen.Store(w.gen)
 	e.stats.persistence.Store(persistenceName(w.mode))
 	e.stats.corrupt.Store(int64(len(w.corrupt)))
+	if w.pop != nil {
+		e.stats.pop.Store(&popRef{w.pop})
+	} else {
+		e.stats.pop.Store(nil)
+	}
 }
 
 // openStore picks and opens the store for an OpenWorld request. A
@@ -525,6 +537,17 @@ func (e *Engine) buildWorld(m *proto.OpenWorld, st Store, disk bool) (*worldStat
 			}
 		}
 	}
+	if e.opts.Population != nil {
+		if w.pop, err = e.opts.Population(ctx, WorldContext{Config: w.cfg, Terrain: gen,
+			Settlement: w.settle, Environment: w.env, SimTime: meta.SimTimeS}); err != nil {
+			return nil, nil, fmt.Errorf("population: %w", err)
+		}
+		if p, ok := w.pop.(PopulationPersister); ok && len(meta.Pop) > 0 {
+			if err := p.RestoreState(meta.Pop); err != nil {
+				return nil, nil, fmt.Errorf("population state: %w", err)
+			}
+		}
+	}
 	search := e.opts.SpawnSearchM
 	if cfg.SizeM > 0 {
 		search = min(search, cfg.SizeM/2)
@@ -573,6 +596,9 @@ func (e *Engine) buildWorld(m *proto.OpenWorld, st Store, disk bool) (*worldStat
 	if w.veg != nil {
 		w.veg.Info(info)
 	}
+	if w.pop != nil {
+		w.pop.Info(info)
+	}
 	cj, _ := json.Marshal(w.cfg)
 	ij, err := json.Marshal(info)
 	if err != nil {
@@ -600,6 +626,7 @@ func (e *Engine) closeWorld(commit bool) error {
 	e.stats.worldOpen.Store(false)
 	e.stats.streamer.Store(nil)
 	e.stats.gen.Store(nil)
+	e.stats.pop.Store(nil)
 	w.stream.Close()
 	e.out.PurgeBulk()
 	var err error
@@ -645,6 +672,13 @@ func (e *Engine) commitInner(w *worldState, kind uint8, name string) (int64, err
 			return 0, fmt.Errorf("environment state: %w", err)
 		}
 		wm.Env = b
+	}
+	if p, ok := w.pop.(PopulationPersister); ok {
+		b, err := p.MarshalState()
+		if err != nil {
+			return 0, fmt.Errorf("population state: %w", err)
+		}
+		wm.Pop = b
 	}
 	meta, _ := json.Marshal(wm)
 	w.storeMu.Lock()
@@ -878,6 +912,9 @@ func (e *Engine) envControl(m *proto.EnvControl) {
 		st, _ := e.w.env.Advance(e.simTime, 0)
 		e.reply(0, &st) // state may have changed by control: push it
 	}
+	if e.w != nil && e.w.pop != nil {
+		e.w.pop.EnvChanged()
+	}
 }
 
 func (e *Engine) tick(dt float64) {
@@ -890,15 +927,24 @@ func (e *Engine) tick(dt float64) {
 		return
 	}
 	e.autosave(w, dt)
-	if e.paused {
-		return
+	sdt := 0.0
+	if !e.paused {
+		sdt = dt * e.timeScale
+		e.simTime += sdt
+		e.stats.simTimeBits.Store(math.Float64bits(e.simTime))
+		if w.env != nil {
+			if st, push := w.env.Advance(e.simTime, sdt); push {
+				e.reply(0, &st)
+			}
+		}
 	}
-	sdt := dt * e.timeScale
-	e.simTime += sdt
-	e.stats.simTimeBits.Store(math.Float64bits(e.simTime))
-	if w.env != nil {
-		if st, push := w.env.Advance(e.simTime, sdt); push {
-			e.reply(0, &st)
+	if w.pop != nil {
+		var v ViewerState
+		if w.viewer != nil {
+			v = ViewerState{Valid: true, Pos: w.viewer.Pos, DetailRadiusM: float64(w.viewer.DetailRadiusM)}
+		}
+		if w.pop.Advance(e.simTime, sdt, dt, v, e.emit) {
+			w.changes++
 		}
 	}
 }

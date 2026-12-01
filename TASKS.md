@@ -18,7 +18,9 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 - TODO end-to-end Godot tests against the real core in CI
 
 ## Wave 3
-- TODO core/pop + NPC rendering/animation (first version), navigation
+- DONE core/pop: residents, routines, pedestrian graph, near/far tiers, NpcIdentity/NpcPlace/NpcBatch, displacement persistence (`feat/core-pop`)
+- TODO NPC rendering/animation in Godot from NpcIdentity/NpcPlace/NpcBatch (`docs/reports/core-pop.md` section 3)
+- TODO follow-ups from core-pop: vehicles/buses instead of walking to the portal; avoidance of the player and props; statistical aggregate tier for city scale; walkways after terrain edits
 - TODO benchmark scenes + BENCHMARKS.md report
 - TODO export packaging with bundled core; release workflow
 - TODO fresh-eyes verification of the slice against the specification

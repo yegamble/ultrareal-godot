@@ -122,7 +122,9 @@ new event kinds to a core whose HelloAck version supports them.
 | 0x89 | ResetResult | `u8 ok, str error` |
 | 0x8A | Bye | - |
 | 0x8C | SnapshotResult | `u8 ok, str error, str json` |
-| 0x8D | NpcBatch | `u32 n`, n x (`u64 id, f64 x,y,z, f32 heading, f32 speed, u8 activity, u8 flags`) pushed ~5 Hz for individually simulated NPCs near the viewer; ids absent from a batch have left the active set |
+| 0x8D | NpcBatch | `u32 n`, n x (`u64 id, f64 x,y,z, f32 heading, f32 speed, u8 activity, u8 flags`) pushed ~5 Hz for individually simulated NPCs near the viewer; ids absent from a batch have left the active set (semantics: "Population" below) |
+| 0x8E | NpcIdentity | `u32 n`, n x (`u64 id, u64 household, u64 home_building, u64 appearance_seed, u8 sex, u8 age_years, u8 occupation, u8 build, u8 skin, u8 hair_color, u8 hair_style, u8 flags, f32 height_m, u8 top_rgb[3], u8 bottom_rgb[3], str name`) - people entering the active set, pushed before the NpcBatch that first carries them |
+| 0x8F | NpcPlace | `u32 n`, n x (`u64 id, u64 building, u8 purpose, u8 storey, u8 room`) - for people entering the active set and whenever one of these fields changes for an active person; pushed before that NpcBatch |
 | 0x90 | ChunkData | below |
 | 0x91 | ChunkDrop | `i32 cx, i32 cz` |
 
@@ -144,6 +146,68 @@ EnvState fields:
 - `fog` 0..1, visibility = 20000 m * 400^(-fog) (20 km .. 50 m).
 - `wetness` 0..1 surface water film (0.8 mm interception); `snow_depth_m` snow pack depth in meters.
 - `lightning`: 0 = no strike since the previous EnvState; otherwise the distance in km (0.2..15) of the nearest strike since then. A strike also triggers an immediate push. Clients flash and delay thunder by distance / 0.343 s.
+
+### Population (NpcBatch 0x8D / NpcIdentity 0x8E / NpcPlace 0x8F)
+
+Residents are generated per house from the world seed (`core/pop`, details in
+`docs/reports/core-pop.md`). People within the viewer's `detail_radius_m`
+(last SetViewer) who are on the map are simulated individually, nearest first,
+up to `max_active_npcs` (config; 0 = core default, Stats `npc_active_cap`).
+Everyone else is evaluated in closed form and never sent. While the client
+sends Tick, the core pushes, every 0.2 s of real time, in this order: one
+NpcIdentity for people that entered the active set (if any), one NpcPlace for
+entries and changes (if any), then one NpcBatch with **every** active person
+(nearest first as of the last selection, which runs at 2 Hz). An id missing
+from a batch has left the active set; the client drops it (and its identity,
+which is re-sent if it comes back). When the last person leaves, one empty
+NpcBatch is sent; nothing is pushed while nobody is active.
+
+NpcBatch fields:
+- `x,y,z` world position in meters: the feet while standing or walking (on the
+  graded ground outdoors, on the floor indoors), the seat surface while
+  sitting (chair / sofa / bench, ~0.45 m above the floor or ground), the top
+  of the mattress (or sofa) while sleeping. Getting up and sitting down move
+  the point between seat and floor over the first / last metre of a walk.
+  Outdoors people walk on sidewalks, junction crossings, front paths and park
+  lawns; indoors through doors and up the stair; never through walls. A young
+  child (occupation 0) stays half a metre from their carer outdoors and shares
+  the carer's spot indoors.
+- `heading` radians about +Y, Godot `Basis(UP, heading)`: the character's local
+  +Z faces its walking (or facing) direction, i.e. `heading = atan2(dx, dz)`.
+- `speed` m/s along the path (0 when not walking); clients drive the walk cycle
+  from it and may interpolate positions between batches.
+- `activity`: 0 idle (standing), 1 walking, 2 sitting, 3 sleeping (lying on a
+  bed or sofa), 4 working (desk), 5 talking (visiting), 6 distressed (standing
+  outside a destroyed home).
+- `flags`: 1 indoors (inside `building` of the last NpcPlace; clients that do
+  not render interiors hide the person), 2 entered (first batch after entering
+  the active set: place without interpolation). Other bits are 0.
+
+NpcIdentity fields: `household` id shared by everyone in a home; `home_building`
+the BUILDINGS id of their house (0 = none); `appearance_seed` for any further
+procedural variation the client wants (stable per person); `sex` 0 female,
+1 male; `occupation` 0 young child, 1 pupil, 2 commuter (works off the map),
+3 works from home, 4 homemaker / carer, 5 retired, 6 not working, 7 student
+(off the map); `build` 0 slender .. 255 heavy; `skin` 0 lightest .. 255
+darkest tone; `hair_color` 0 black, 1 dark brown, 2 brown, 3 light brown,
+4 blond, 5 red, 6 grey, 7 white; `hair_style` 0 short, 1 medium, 2 long,
+3 bald, 4 ponytail, 5 curly; `flags` 1 glasses, 2 beard; `height_m` standing
+height; `top_rgb` / `bottom_rgb` clothing colours (sRGB); `name` display name.
+
+NpcPlace fields: `building` the BUILDINGS id the person is inside (0 =
+outdoors); `purpose` 0 at home, 1 sleeping, 2 commuting, 3 working, 4 school,
+5 errand, 6 leisure, 7 visiting, 8 displaced (home uninhabitable), 9 away;
+`storey` 0 = ground floor; `room` the room type (settle `RoomType`: 0 hall,
+1 living, 2 kitchen, 3 dining, 4 bedroom, 5 master bedroom, 6 bathroom, 7 wc,
+8 utility, 9 study, 10 family, 11 garage), 255 outdoors.
+
+WorldInfo `info_json.population` summarises the generated residents (counts by
+age band, occupation and household size, `max_active`, enum names); it is
+`null` for worlds without houses. Stats adds `npc_residents`, `npc_households`,
+`npc_active`, `npc_active_cap`, `npc_in_radius` (visible people inside the
+detail radius before the cap), `npc_away`, `npc_displaced` (households) and
+`npc_tick_us`. Config `max_active_npcs` (int, 0..4096, optional) is the only
+new config field.
 
 ### ChunkData (0x90)
 

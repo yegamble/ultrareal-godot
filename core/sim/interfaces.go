@@ -106,6 +106,11 @@ type WorldContext struct {
 	// position (0 cleared .. 1 natural), set for the vegetation layer when
 	// the settlement implements VegetationFactorer; nil otherwise.
 	VegetationFactor func(x, z float64) float64
+	// Settlement, Environment and SimTime are set for the population
+	// layer only (Settlement / Environment nil when the world has none).
+	Settlement  Settlement
+	Environment Environment
+	SimTime     float64
 }
 
 // VegetationFactorer is optionally implemented by a Settlement to tell the
@@ -186,11 +191,59 @@ type EnvironmentPersister interface {
 	RestoreState([]byte) error
 }
 
+// ViewerState is the viewer as the population sees it (the last SetViewer).
+type ViewerState struct {
+	Valid         bool // false until the client sent SetViewer
+	Pos           [3]float64
+	DetailRadiusM float64
+}
+
+// PopulationStats are the population counters reported in Stats.
+type PopulationStats struct {
+	Residents  int     `json:"npc_residents"`
+	Households int     `json:"npc_households"`
+	Active     int     `json:"npc_active"`     // individually simulated (near tier)
+	ActiveCap  int     `json:"npc_active_cap"` // bound on Active
+	InRadius   int     `json:"npc_in_radius"`  // visible people inside the detail radius (before the cap)
+	Away       int     `json:"npc_away"`       // off the map at the last selection
+	Displaced  int     `json:"npc_displaced"`  // households whose home is uninhabitable
+	TickMicros float64 `json:"npc_tick_us"`    // cost of the last Advance
+}
+
+// Population is the population layer: residents, their routines and the
+// individually simulated people near the viewer.
+type Population interface {
+	// Advance moves the population to simTime (simDT sim seconds and
+	// realDT real seconds after the previous call; simDT is 0 while the
+	// clock is paused). It pushes NpcIdentity / NpcPlace / NpcBatch
+	// messages through emit (synchronously; a message is only valid during
+	// the call). It reports whether persistent population state changed.
+	Advance(simTime, simDT, realDT float64, v ViewerState, emit func(proto.Message)) (changed bool)
+	// EnvChanged tells the population that the environment controls
+	// changed (clock jump or weather override), so cached plans are stale.
+	EnvChanged()
+	// Info adds the population summary to WorldInfo.info_json.
+	Info(info map[string]any)
+	// Stats returns the counters of the last Advance; safe for concurrent use.
+	Stats() PopulationStats
+}
+
+// PopulationPersister is optionally implemented by a Population whose
+// deviations from the generated routines are saved in the world meta
+// (field "pop") and restored right after the factory creates it on load.
+type PopulationPersister interface {
+	MarshalState() ([]byte, error)
+	RestoreState([]byte) error
+}
+
 // Factories create per-world components. A nil factory means the world has
 // none of that component: no settlement (bare terrain), no vegetation, no
-// environment model (no EnvState pushes).
+// environment model (no EnvState pushes), no population.
 type (
 	SettlementFactory  func(ctx context.Context, w WorldContext) (Settlement, error)
 	VegetationFactory  func(ctx context.Context, w WorldContext) (Vegetation, error)
 	EnvironmentFactory func(ctx context.Context, cfg world.Config, simTime float64) (Environment, error)
+	// PopulationFactory receives the world's settlement and environment in
+	// WorldContext (either may be nil) and the sim time in SimTime.
+	PopulationFactory func(ctx context.Context, w WorldContext) (Population, error)
 )

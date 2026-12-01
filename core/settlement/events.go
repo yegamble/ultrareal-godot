@@ -202,6 +202,7 @@ func (l *Layer) buildingEvent(ev *proto.Event) (sim.Effect, error) {
 		bs.debris[uint32(i)] = p
 	}
 	l.sv.Solve(bs.model, st)
+	l.ver.Add(1)
 	var changes []proto.ComponentChange
 	for k, s := range st.Status {
 		if s != l.before[k] {
@@ -264,6 +265,7 @@ func (l *Layer) ResetChunks(cs []world.ChunkCoord) ([]world.ChunkCoord, error) {
 			changed = append(changed, c)
 		}
 	}
+	l.ver.Add(1)
 	slices.SortFunc(changed, cmpChunk)
 	return slices.Compact(changed), nil
 }
@@ -297,6 +299,7 @@ func (l *Layer) resetAllLocked() ([]world.ChunkCoord, error) {
 			l.dirty[c] = struct{}{}
 		}
 	}
+	l.ver.Add(1)
 	slices.SortFunc(changed, cmpChunk)
 	return slices.Compact(changed), nil
 }

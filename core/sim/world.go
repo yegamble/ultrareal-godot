@@ -25,6 +25,7 @@ type worldState struct {
 	settle  Settlement
 	veg     Vegetation
 	env     Environment
+	pop     Population
 	stream  *stream.Streamer
 	spawn   [3]float64
 

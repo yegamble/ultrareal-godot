@@ -39,6 +39,8 @@ type StatsReport struct {
 
 	Regions *terrain.CacheStats `json:"erosion_regions,omitempty"`
 
+	PopulationStats
+
 	Goroutines   uint64  `json:"goroutines"`
 	HeapBytes    uint64  `json:"heap_bytes"`
 	GCCycles     uint64  `json:"gc_cycles"`
@@ -79,6 +81,9 @@ func (e *Engine) Stats() StatsReport {
 	if g := e.stats.gen.Load(); g != nil {
 		rs := g.RegionStats()
 		r.Regions = &rs
+	}
+	if p := e.stats.pop.Load(); p != nil {
+		r.PopulationStats = p.p.Stats()
 	}
 	r.OutboxControl, r.OutboxBulk = e.out.Depth()
 	r.FramesSent, r.BytesSent = e.out.Sent()

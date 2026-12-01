@@ -1,0 +1,64 @@
+{
+ "name": "npc_identity",
+ "type": 142,
+ "type_name": "NpcIdentity",
+ "flags": 0,
+ "req": 0,
+ "size": 129,
+ "message": {
+  "people": [
+   {
+    "id": "1001",
+    "household": "77001",
+    "home": "77",
+    "appearance_seed": "81985529216486895",
+    "sex": 1,
+    "age": 42,
+    "occupation": 2,
+    "build": 140,
+    "skin": 96,
+    "hair_color": 1,
+    "hair_style": 0,
+    "flags": 0,
+    "height_m": 1.75,
+    "top": [
+     40,
+     60,
+     120
+    ],
+    "bottom": [
+     30,
+     30,
+     40
+    ],
+    "name": "Ada Brook"
+   },
+   {
+    "id": "1002",
+    "household": "77001",
+    "home": "77",
+    "appearance_seed": "5",
+    "sex": 0,
+    "age": 7,
+    "occupation": 1,
+    "build": 100,
+    "skin": 90,
+    "hair_color": 4,
+    "hair_style": 2,
+    "flags": 0,
+    "height_m": 1.25,
+    "top": [
+     200,
+     40,
+     40
+    ],
+    "bottom": [
+     20,
+     40,
+     90
+    ],
+    "name": ""
+   }
+  ]
+ }
+}

@@ -18,6 +18,9 @@ const EarthRadiusM = 6_371_000.0
 // StandardGravity is the default gravitational acceleration in m/s^2.
 const StandardGravity = 9.80665
 
+// MaxActiveNPCsLimit is the largest accepted Config.MaxActiveNPCs.
+const MaxActiveNPCsLimit = 4096
+
 // DefaultConfig returns a complete, valid configuration for a preset.
 // Unknown preset names yield the "custom" defaults (a 2 km mixed world) with
 // Preset set to "custom". The result always carries the current GenVersion.
@@ -154,6 +157,9 @@ func (c Config) Validate() error {
 		if f.v < 0 || f.v > 4 {
 			errs = append(errs, fmt.Errorf("%s must be in [0,4], got %d", f.name, f.v))
 		}
+	}
+	if c.MaxActiveNPCs < 0 || c.MaxActiveNPCs > MaxActiveNPCsLimit {
+		errs = append(errs, fmt.Errorf("max_active_npcs must be in [0,%d], got %d", MaxActiveNPCsLimit, c.MaxActiveNPCs))
 	}
 	if c.Persistence > PersistHistorical {
 		errs = append(errs, fmt.Errorf("persistence %d unknown", c.Persistence))
