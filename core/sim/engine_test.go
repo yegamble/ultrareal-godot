@@ -82,8 +82,18 @@ func (c *tc) apply(f []byte) {
 	switch m := m.(type) {
 	case *proto.ChunkData:
 		k := world.ChunkCoord{X: m.CX, Z: m.CZ}
-		if old, ok := c.data[k]; ok && m.Version < old.Version {
+		old, ok := c.data[k]
+		if ok && m.Version < old.Version {
 			c.t.Fatalf("chunk %v version went backwards %d -> %d", k, old.Version, m.Version)
+		}
+		if fr.Flags&proto.FlagPartial != 0 { // an update: merge the changed sections
+			if !ok || old.LOD != m.LOD || old.Detail != m.Detail {
+				c.t.Fatalf("partial update for chunk %v not held at lod %d detail %d", k, m.LOD, m.Detail)
+			}
+			m = proto.MergeChunk(old, m)
+			f = proto.AppendMessage(nil, fr.Req, m)
+		} else if m.Terrain == nil {
+			c.t.Fatalf("complete chunk %v without TERRAIN (flags %d, sections %v, version %d)", k, fr.Flags, m.SectionTags(), m.Version)
 		}
 		c.chunks[k] = bytes.Clone(f)
 		c.data[k] = m
