@@ -16,8 +16,8 @@ import (
 type fakeGen struct {
 	mu      sync.Mutex
 	order   []Key
-	secs    []Sections // per generated job, like order
-	nothing Sections   // updates of exactly these sections produce no frame
+	secs    []Sections    // per generated job, like order
+	nothing Sections      // updates of exactly these sections produce no frame
 	gate    chan struct{} // if non-nil, each job waits for a token
 	started chan Key
 	ctxErrs int
