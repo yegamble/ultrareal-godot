@@ -137,6 +137,12 @@ unmodified height (`terrain.Generator.Height`); `BuildingsIn`, `PropsIn`,
 `PointFeaturesIn`, `RoadMeshesIn` fill the ChunkData sections; its
 `internal/detrand` stand-in should switch to `core/seed`.
 
+Wiring `core/store` (merged in #7) as `sim.Options.OpenStore`: a thin
+adapter — `Get/Put(c, Kind(layer), data)` (nil data -> `Delete`),
+`LoadMeta/SaveMeta` -> `GetMeta/PutMeta("engine")`, `Chunks(l)` = `Chunks()`
+filtered by `Kinds(c)`, `Commit` -> `Commit()` bytes written; its
+`Snapshot/Snapshots/Restore/Clone` implement `sim.Snapshotter`.
+
 Hooking `sim.Engine` into the native bridge (`core/cabi/transport`, merged
 in #6): a `transport.NewEngineFunc` adapter that forwards `Handle` and runs
 one goroutine moving `Engine.Next` frames into `transport.Outbox.Push`
