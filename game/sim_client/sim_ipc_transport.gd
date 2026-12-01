@@ -173,6 +173,8 @@ func poll(out: Array[PackedByteArray], max_bytes: int) -> int:
 
 
 func _read_available() -> void:
+	if _tcp.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+		return
 	var avail: int = _tcp.get_available_bytes()
 	if avail > 0:
 		var r: Array = _tcp.get_partial_data(avail)
@@ -184,7 +186,11 @@ func _read_available() -> void:
 ## Reads whatever is left in the socket into the assembler (no blocking).
 func _read_rest() -> void:
 	for i: int in 64:
+		if _tcp.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+			return
 		_tcp.poll()
+		if _tcp.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+			return
 		var avail: int = _tcp.get_available_bytes()
 		if avail <= 0:
 			return
@@ -219,6 +225,20 @@ func close() -> void:
 	_stderr = null
 	if status != Status.FAILED:
 		status = Status.CLOSED
+
+
+## Waits up to [param ms] for the child to exit by itself (after Shutdown);
+## sets [member clean_exit]. Returns the exit code or -1.
+func wait_exit(ms: int) -> int:
+	var deadline: int = Time.get_ticks_msec() + ms
+	while _child_alive and Time.get_ticks_msec() < deadline:
+		if not OS.is_process_running(child_pid):
+			_child_alive = false
+			exit_code = OS.get_process_exit_code(child_pid)
+			clean_exit = exit_code == 0
+			return exit_code
+		OS.delay_msec(5)
+	return exit_code if not _child_alive else -1
 
 
 ## Kills the child without any shutdown (tests: simulated crash).

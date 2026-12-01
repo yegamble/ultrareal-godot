@@ -19,6 +19,8 @@ func _connect_open(transport: String) -> void:
 	var bye: bool = await c.shutdown_and_close()
 	check(bye, "Shutdown answered with Bye")
 	check_eq(c.state, SimClient.State.CLOSED, "closed")
+	if c.transport is SimIpcTransport:
+		check_eq((c.transport as SimIpcTransport).exit_code, 0, "core exits with code 0 after Shutdown")
 
 
 func test_ipc_connect_hello_open_world() -> void:

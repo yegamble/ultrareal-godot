@@ -281,6 +281,8 @@ func shutdown_and_close(timeout_ms: int = 15000) -> bool:
 			if transport.status == SimTransport.Status.FAILED:
 				_pump(1e9)   # the Bye may already be buffered
 				got_bye = _replies.has(req)
+				if not got_bye and transport is SimIpcTransport:
+					(transport as SimIpcTransport).wait_exit(3000)
 				if not got_bye and transport is SimIpcTransport and (transport as SimIpcTransport).clean_exit:
 					# The core answers Shutdown only after committing and then exits
 					# with 0; a Bye lost with the closing socket is not a failure.
