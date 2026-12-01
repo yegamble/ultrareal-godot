@@ -230,7 +230,7 @@ func (p *Plan) Height(x, z, base float64) float64 {
 		if w <= 0 {
 			return
 		}
-		target := hit.h + kerbHeight * smoothstep(r.HalfAsphalt(), r.HalfAsphalt()+kerbRamp, hit.d) * (1 - driveW)
+		target := hit.h + kerbHeight*smoothstep(r.HalfAsphalt(), r.HalfAsphalt()+kerbRamp, hit.d)*(1-driveW)
 		h += (target - h) * w
 	})
 	for ; bi < len(c.bulbs); bi++ {
