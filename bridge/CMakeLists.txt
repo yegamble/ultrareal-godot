@@ -36,8 +36,7 @@ target_link_libraries(ultrareal_native PRIVATE "${UR_CORE_ARCHIVE}")
 if(APPLE)
   # Export only the GDExtension entry symbol; keep the Go runtime's symbols private.
   target_link_options(ultrareal_native PRIVATE
-    "-Wl,-exported_symbol,_ultrareal_native_init"
-    "-framework" "CoreFoundation")
+    "-Wl,-exported_symbol,_ultrareal_native_init")
 elseif(WIN32)
   # Go c-archives on Windows need a MinGW-w64 toolchain (gcc or llvm-mingw clang).
   target_link_libraries(ultrareal_native PRIVATE ws2_32 winmm ntdll)
