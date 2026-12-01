@@ -90,13 +90,20 @@ jobs:
           echo "nonzero exits: $bad / 25"
           test $bad -eq 0
   godot:
-    name: godot (headless presentation tests)
+    name: godot (headless game tests on the real core, IPC + native)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       GODOT_VERSION: 4.5.2-stable
+      # Tests that need the core must run on both transports here: a missing
+      # binary or library is a failure, not a skip.
+      ULTRAREAL_NO_SKIP: "1"
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
       - name: cache Godot
         id: godot-cache
         uses: actions/cache@v4
@@ -114,6 +121,8 @@ jobs:
           grep " $zip\$" SHA512-SUMS.txt | sha512sum -c -
           unzip -q "$zip" && rm "$zip" SHA512-SUMS.txt
           mv "Godot_v${GODOT_VERSION}_linux.x86_64" godot && chmod +x godot
+      - name: build the core into game/bin (ultrareal-sim + native GDExtension)
+        run: tools/build_core.sh
       - name: game tests (first-run import + headless test runner)
         run: GODOT=~/godot/godot tools/test_godot.sh
   ci-ok:

@@ -122,6 +122,8 @@ func _spawn(id: int, kind: int, xf: Transform3D) -> SimBody:
 	b.size = size
 	b.impact_sink = world.buildings
 	b.continuous_cd = minf(size.x, minf(size.y, size.z)) < 0.15
+	# Rolling resistance (grass, soft ground): Jolt has none for round shapes.
+	b.angular_damp = 0.8 if shape_name != "box" else 0.0
 	b.global_transform = xf
 	b.reset_physics_interpolation()
 	b.last_report_pos = xf.origin

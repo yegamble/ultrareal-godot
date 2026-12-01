@@ -48,10 +48,16 @@ func settle(timeout_ms: int = 60000, min_chunks: int = 9) -> bool:
 	var deadline: int = Time.get_ticks_msec() + timeout_ms
 	var stable: int = 0
 	var last: int = -1
+	var why := PackedInt32Array([0, 0, 0, 0, 0])
 	while Time.get_ticks_msec() < deadline:
 		await tc.tree.process_frame
 		var n: int = world.terrain.loaded_keys().size()
 		var busy: bool = world.terrain.pending_count() > 0 or world.buildings.pending_count() > 0 or world._queue.size() > 0 or client.stat_inbox > 0
+		why[0] += int(world.terrain.pending_count() > 0)
+		why[1] += int(world.buildings.pending_count() > 0)
+		why[2] += int(world._queue.size() > 0)
+		why[3] += int(client.stat_inbox > 0)
+		why[4] += int(n != last)
 		if n == last and not busy and n >= min_chunks:
 			stable += 1
 			if stable >= 20:
@@ -59,6 +65,9 @@ func settle(timeout_ms: int = 60000, min_chunks: int = 9) -> bool:
 		else:
 			stable = 0
 		last = n
+	print("    busy frames terrain/buildings/queue/inbox/count-change: %s" % str(why))
+	print("    events sent %d: settled %d moved %d destroyed %d damaged %d spawned_debris %d frag %d" % [client.stat_events_sent, world.debris.stat_settled_reports, world.props.stat_moved_reports, world.buildings.stat_events_destroyed, world.buildings.stat_events_damaged, world.debris.stat_spawned, world.debris.fragment_count()])
+	print("    settle timeout: chunks %d terrain_pending %d buildings_pending %d queue %d inbox %d" % [world.terrain.loaded_keys().size(), world.terrain.pending_count(), world.buildings.pending_count(), world._queue.size(), client.stat_inbox])
 	return false
 
 
