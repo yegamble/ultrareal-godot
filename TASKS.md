@@ -24,5 +24,6 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 - TODO NPC rendering/animation in Godot from NpcIdentity/NpcPlace/NpcBatch (`docs/reports/core-pop.md` section 3)
 - TODO follow-ups from core-pop: vehicles/buses instead of walking to the portal; avoidance of the player and props; statistical aggregate tier for city scale (selection now scales with the neighbourhood; walkways follow terrain edits)
 - TODO benchmark scenes + BENCHMARKS.md report
-- TODO export packaging with bundled core; release workflow
+- DONE export packaging with bundled core (5 platforms, native where buildable on the runner); release workflow with archive-only smoke tests on every platform; CI hygiene; nightly long tests (`build/packaging-release-bench`)
+- TODO real distribution: Developer ID signing + notarization (macOS), Authenticode (Windows), AppImage/Flatpak (Linux)
 - TODO fresh-eyes verification of the slice against the specification
