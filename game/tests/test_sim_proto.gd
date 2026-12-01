@@ -343,6 +343,23 @@ func test_decode_debris_section() -> void:
 			check_near(c.debris_rot[i * 4 + a], f(w["rot"][a]), 1e-7, "rot")
 
 
+func test_decode_water_section() -> void:
+	var c: SimChunkData = SimProto.decode(_bin("chunk_data_water"))["chunk"]
+	var w: Dictionary = _json("chunk_data_water")["message"]["water"]
+	check(c.has_water, "WATER present")
+	check_eq(c.water_n, int(w["n"]), "water n")
+	check_eq(c.water_levels.size(), w["levels"].size(), "levels")
+	for i: int in mini(c.water_levels.size(), w["levels"].size()):
+		var want: float = f(w["levels"][i])
+		if is_nan(want):
+			check(is_nan(c.water_levels[i]), "NaN level")
+		else:
+			check_near(c.water_levels[i], want, 1e-7, "level")
+		check_eq(int(c.water_kinds[i]), int(w["kinds"][i]), "kind")
+	var none: SimChunkData = SimProto.decode(_bin("chunk_data_water_none"))["chunk"]
+	check(none.has_water and none.water_n == 0 and none.water_levels.is_empty(), "empty WATER = no water")
+
+
 func test_decode_population() -> void:
 	var d: Dictionary = SimProto.decode(_bin("npc_identity"))
 	var people: Array = _json("npc_identity")["message"]["people"]

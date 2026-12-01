@@ -76,6 +76,7 @@ const SEC_VEGETATION: int = 4
 const SEC_PROPS: int = 5
 const SEC_POINTS: int = 6
 const SEC_DEBRIS: int = 7
+const SEC_WATER: int = 8
 
 # Component states
 const STATE_INTACT: int = 0
