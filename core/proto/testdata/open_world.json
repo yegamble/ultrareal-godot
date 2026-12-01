@@ -1,0 +1,13 @@
+{
+ "name": "open_world",
+ "type": 2,
+ "type_name": "OpenWorld",
+ "flags": 0,
+ "req": 2,
+ "size": 56,
+ "message": {
+  "mode": 2,
+  "save_dir": "saves/w1",
+  "config_json": "{\"seed\":\"42\",\"preset\":\"suburb\"}"
+ }
+}

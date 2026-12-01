@@ -1,0 +1,14 @@
+{
+ "name": "world_info",
+ "type": 130,
+ "type_name": "WorldInfo",
+ "flags": 0,
+ "req": 2,
+ "size": 68,
+ "message": {
+  "ok": true,
+  "error": "",
+  "config_json": "{\"seed\":\"42\"}",
+  "info_json": "{\"sim_time_s\":0,\"spawn\":[1.5,20,-2]}"
+ }
+}

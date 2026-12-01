@@ -1,0 +1,12 @@
+{
+ "name": "chunk_drop",
+ "type": 145,
+ "type_name": "ChunkDrop",
+ "flags": 0,
+ "req": 0,
+ "size": 20,
+ "message": {
+  "cx": -2,
+  "cz": 3
+ }
+}

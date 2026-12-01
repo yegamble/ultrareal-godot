@@ -1,0 +1,9 @@
+{
+ "name": "bye",
+ "type": 138,
+ "type_name": "Bye",
+ "flags": 0,
+ "req": 7,
+ "size": 12,
+ "message": {}
+}

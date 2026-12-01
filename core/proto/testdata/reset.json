@@ -1,0 +1,21 @@
+{
+ "name": "reset",
+ "type": 9,
+ "type_name": "Reset",
+ "flags": 0,
+ "req": 6,
+ "size": 33,
+ "message": {
+  "scope": 0,
+  "chunks": [
+   [
+    0,
+    0
+   ],
+   [
+    -1,
+    2
+   ]
+  ]
+ }
+}

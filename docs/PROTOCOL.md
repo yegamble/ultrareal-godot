@@ -6,9 +6,13 @@ The same frames travel over both integration mechanisms:
 1. **IPC**: `ultrareal-sim` child process, one TCP connection on loopback.
 2. **Native**: GDExtension bridge linking the Go core (C ABI: send frame / poll frames).
 
-All integers little-endian. Floats IEEE-754. `str` = `u16 len` + UTF-8.
+All integers little-endian. Floats IEEE-754. `str` = `u16 len` + UTF-8 (so at most 65535 bytes).
 This document is authoritative; `core/proto` and `game/sim_client/proto.gd`
-must match it, and `core/proto` carries golden byte vectors for each message.
+must match it, and `core/proto` carries golden byte vectors for each message:
+`core/proto/testdata/<name>.bin` is one complete frame (with the `u32 len`
+prefix) and `<name>.json` describes it (`type`, `req`, `size`, `message` with
+the decoded field values; u64 values are decimal strings, `u8` arrays are
+number arrays, a NaN float is the string `"NaN"`).
 
 ## Frame
 
@@ -19,7 +23,7 @@ u16 flags    // 0
 u32 req      // request id chosen by the client; replies echo it; pushes use 0
 ...payload
 ```
-Max frame 64 MiB. Unknown types are ignored (forward compatibility).
+Max frame 64 MiB (`len` <= 64 MiB). Unknown types are ignored (forward compatibility).
 
 ## IPC process contract
 
@@ -75,13 +79,16 @@ Each: `u8 kind` then
 
 The core applies events to the world-state store. Godot/Jolt outcomes are
 authoritative: the core stores resulting states, it never re-simulates them.
+Events carry no length, so a receiver that meets an unknown kind applies the
+events before it and discards the rest of that batch; a client must only send
+new event kinds to a core whose HelloAck version supports them.
 
 ## Core -> client
 
 | type | name | payload |
 |---|---|---|
 | 0x81 | HelloAck | `u32 proto_version, u32 gen_version, str core_version` |
-| 0x82 | WorldInfo | `u8 ok, str error, str config_json, str info_json` (info: `sim_time_s`, `spawn:[x,y,z]`, `materials:[{id,name,density,friction,restitution,youngs_modulus,tensile_strength,compressive_strength,shear_strength,flexural_strength,fracture_toughness,yield_strain,ultimate_strain,brittle}]` (SI; `core/material`), `prop_kinds:[{id,name,shape ("box"/"cylinder"/"sphere"),size:[x,y,z],mass,material}]` (`settle.PropKinds`), `species`, `settlement` summary (`settle.Summary`)) |
+| 0x82 | WorldInfo | `u8 ok, str error, str config_json, str info_json` (info: `sim_time_s`, `spawn:[x,y,z]` (world position on dry ground; y = terrain height), `materials:[{id,name,density,friction,restitution,youngs_modulus,tensile_strength,compressive_strength,shear_strength,flexural_strength,fracture_toughness,yield_strain,ultimate_strain,brittle}]` (SI; `core/material`), `prop_kinds:[{id,name,shape ("box"/"cylinder"/"sphere"),size:[x,y,z],mass,material}]` (`settle.PropKinds`), `species`, `settlement` summary (`settle.Summary`)) |
 | 0x85 | StructuralUpdate | `u64 building, u32 n`, n x (`u32 component, u8 new_state`) - components that lost support and must detach (state 2) or were damaged (state 1) |
 | 0x86 | SaveResult | `u8 ok, str error, u64 bytes_written, f32 ms` |
 | 0x87 | Stats | `str json` |
@@ -104,21 +111,23 @@ u16 nsections
 sections: u16 tag, u32 len, bytes[len]
 ```
 A ChunkData frame fully replaces the previous content of that chunk for the
-sections it contains. Section tags:
+sections it contains (a section with zero entries clears it; an absent section
+leaves it as it was; if any MESH section is present, all meshes are replaced).
+Unknown section tags are skipped using their `len`. Section tags:
 
 **1 TERRAIN**
 ```
-u16 n                 // samples per side (cells = n-1); cell = 64/(n-1) m
+u16 n                 // samples per side (cells = n-1); cell = 64/(n-1) m; LOD 0..3 -> n = 65, 33, 17, 9
 f32 heights[n*n]      // row-major, z outer, x inner; world Y in meters (for HeightMapShape3D + mesh)
-i8  normals[n*n*3]    // snorm8 xyz
-u8  splat[n*n*4]      // material weights: grass, dirt/soil, rock, sand/gravel (sum ~255)
+i8  normals[n*n*3]    // snorm8 xyz: round(v*127), unit length
+u8  splat[n*n*4]      // material weights: grass, dirt/soil, rock, sand/gravel (the core sends sums of exactly 255)
 u8  aux[n*n]          // bits 0-1 surface kind (0 natural, 1 road asphalt, 2 sidewalk concrete, 3 lawn/yard); bit 2 water-wet
 f32 water_level       // NaN if no standing water in chunk
 ```
 Edge samples are shared with neighbours bit-exactly at equal LOD; the client
 adds skirts for LOD transitions.
 
-**2 MESH** (repeatable; roads markings, kerbs, bridges, anything not a box component)
+**2 MESH** (repeatable; roads markings, kerbs, bridges, anything not a box component; positions chunk-local)
 ```
 u16 material, u16 flags (1 has_uv, 2 has_color, 4 collidable)
 u32 vcount, u32 icount
@@ -191,7 +200,7 @@ each: u64 id, u16 kind, u16 flags (1 moved_from_origin, 2 player_placed), f64 x,
 **6 STREETLIGHTS / POINT FEATURES**
 ```
 u32 n
-each: u16 kind (0 streetlight, 1 utility_pole, 2 hydrant, 3 mailbox, 4 sign), f32 x,y,z, f32 yaw
+each: u16 kind (0 streetlight, 1 utility_pole, 2 hydrant, 3 mailbox, 4 sign), f32 x,y,z (chunk-local), f32 yaw
 ```
 
 ## Versioning

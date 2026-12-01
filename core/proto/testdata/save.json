@@ -1,0 +1,12 @@
+{
+ "name": "save",
+ "type": 6,
+ "type_name": "Save",
+ "flags": 0,
+ "req": 4,
+ "size": 32,
+ "message": {
+  "kind": 0,
+  "name": "before-demolition"
+ }
+}

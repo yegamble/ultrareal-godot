@@ -1,0 +1,11 @@
+{
+ "name": "stats",
+ "type": 135,
+ "type_name": "Stats",
+ "flags": 0,
+ "req": 5,
+ "size": 36,
+ "message": {
+  "json": "{\"chunks_generated\":3}"
+ }
+}

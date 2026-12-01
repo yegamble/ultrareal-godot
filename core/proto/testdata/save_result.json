@@ -1,0 +1,14 @@
+{
+ "name": "save_result",
+ "type": 134,
+ "type_name": "SaveResult",
+ "flags": 0,
+ "req": 4,
+ "size": 27,
+ "message": {
+  "ok": true,
+  "error": "",
+  "bytes_written": "123456",
+  "ms": 12.5
+ }
+}

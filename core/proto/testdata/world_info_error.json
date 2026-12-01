@@ -1,0 +1,14 @@
+{
+ "name": "world_info_error",
+ "type": 130,
+ "type_name": "WorldInfo",
+ "flags": 0,
+ "req": 2,
+ "size": 33,
+ "message": {
+  "ok": false,
+  "error": "save not found",
+  "config_json": "",
+  "info_json": ""
+ }
+}

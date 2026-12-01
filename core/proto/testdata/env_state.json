@@ -1,0 +1,32 @@
+{
+ "name": "env_state",
+ "type": 136,
+ "type_name": "EnvState",
+ "flags": 0,
+ "req": 0,
+ "size": 88,
+ "message": {
+  "sim_time_s": 3600.5,
+  "time_of_day_h": 13.5,
+  "day_of_year": 172,
+  "sun_dir": [
+   0,
+   0.75,
+   -0.5
+  ],
+  "wind": [
+   2,
+   0,
+   -1.5
+  ],
+  "temperature_c": 21.5,
+  "humidity": 0.5,
+  "cloud_cover": 0.25,
+  "rain": 0,
+  "snow": 0,
+  "fog": 0.125,
+  "wetness": 0.0625,
+  "snow_depth_m": 0,
+  "lightning": 0
+ }
+}

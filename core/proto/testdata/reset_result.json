@@ -1,0 +1,12 @@
+{
+ "name": "reset_result",
+ "type": 137,
+ "type_name": "ResetResult",
+ "flags": 0,
+ "req": 6,
+ "size": 15,
+ "message": {
+  "ok": true,
+  "error": ""
+ }
+}

@@ -1,0 +1,9 @@
+{
+ "name": "get_stats",
+ "type": 7,
+ "type_name": "GetStats",
+ "flags": 0,
+ "req": 5,
+ "size": 12,
+ "message": {}
+}
