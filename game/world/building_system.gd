@@ -112,6 +112,16 @@ var _locally_destroyed: Dictionary = {}  # "bid:comp" -> true (fragments already
 var _box_shapes: Dictionary = {}      # Vector3i (mm) -> RID
 var _hull_shapes: Dictionary = {}     # "shape:sx:sy:sz" (cm) -> RID
 var _lit: Dictionary = {}             # "bid:comp" -> window light 0..1 (glass of occupied buildings)
+var _lit_comps: Dictionary = {}       # building id -> PackedInt32Array of lit glass components
+var _occupancy: Dictionary = {}       # building id -> Array of {storey, room, awake}
+## Daylight used for [method lit_window_count] / [method night_level];
+## < 0 reads the environment's ur_daylight (tests set it).
+var daylight_override: float = -1.0
+## Real room lights behind the nearest lit windows (pool size, range m).
+var room_light_pool: int = 6
+var room_light_range: float = 45.0
+var _room_lights: Array[OmniLight3D] = []
+var _t_room_lights: int = 0
 var stat_instances: int = 0
 var stat_shapes: int = 0
 var stat_builds: int = 0
@@ -172,6 +182,10 @@ func set_chunk(ch: SimChunkData) -> void:
 			var p := Vector3(float(ch.debris_pos[i * 3] - corner.x), float(ch.debris_pos[i * 3 + 1]), float(ch.debris_pos[i * 3 + 2] - corner.z))
 			c.debris_pose[dkey(ch.debris_building[i], ch.debris_component[i])] = Transform3D(Basis(q), p)
 	_reconcile_debris(c)
+	if ch.has_buildings:
+		for b: SimBuilding in c.buildings:
+			if _occupancy.has(b.id) or _lit_comps.has(b.id):
+				_update_lit(b.id)
 	c.dirty = true
 
 
@@ -258,6 +272,58 @@ func set_origin(o: Vector3) -> void:
 
 func _process(_delta: float) -> void:
 	pump(budget_ms)
+	var now: int = Time.get_ticks_msec()
+	if now - _t_room_lights > 300:
+		_t_room_lights = now
+		_update_room_lights()
+
+
+## A few real lights in the rooms behind the nearest lit windows at night,
+## so their interiors (and the ground in front) are lit, not only the glass.
+func _update_room_lights() -> void:
+	var night: float = night_level()
+	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	if night < 0.05 or cam == null or _lit_comps.is_empty():
+		for l: OmniLight3D in _room_lights:
+			l.visible = false
+		return
+	var eye: Vector3 = cam.global_position
+	var cands: Array = []   # [distance, position, light]
+	for bid: int in _lit_comps:
+		var key: Variant = _bld_chunk.get(bid)
+		if key == null:
+			continue
+		var c: BChunk = _chunks[key]
+		var b: SimBuilding = get_building(bid)
+		if b == null:
+			continue
+		var bo: Vector3 = b.to_relative(Vector3.ZERO, origin.x, origin.y, origin.z)
+		if bo.distance_to(eye) > room_light_range + 15.0:
+			continue
+		for i: int in (_lit_comps[bid] as PackedInt32Array):
+			var p: Vector3 = b.pos(i)
+			var inward: Vector3 = -Vector3(p.x, 0.0, p.z).normalized()
+			var wp: Vector3 = b.to_relative(p + inward * 1.4 + Vector3(0, 0.5, 0), origin.x, origin.y, origin.z)
+			var d: float = wp.distance_to(eye)
+			if d < room_light_range:
+				cands.append([d, wp, float(_lit.get(dkey(bid, i), 0.0))])
+	cands.sort_custom(func(a: Array, bb: Array) -> bool: return a[0] < bb[0])
+	while _room_lights.size() < mini(cands.size(), room_light_pool):
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.74, 0.46)
+		l.omni_range = 5.0
+		# shadowed, or the light would leak through the walls onto the lawn
+		l.shadow_enabled = true
+		l.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
+		l.light_specular = 0.2
+		add_child(l)
+		_room_lights.append(l)
+	for k: int in _room_lights.size():
+		var l: OmniLight3D = _room_lights[k]
+		l.visible = k < cands.size()
+		if l.visible:
+			l.global_position = cands[k][1]
+			l.light_energy = 1.2 * float(cands[k][2]) * night
 
 
 func pump(ms: float) -> void:
@@ -983,6 +1049,199 @@ func instance_groups(building: int, comp: int) -> PackedInt32Array:
 			for p: int in (c.slots.get(ckey(bi, comp), PackedInt32Array()) as PackedInt32Array):
 				out.append(c.group_keys[p >> 20])
 	return out
+
+
+# --- occupancy and lit windows ----------------------------------------------------------
+
+## Room types (settle RoomType, NpcPlace.room).
+const ROOM_HALL: int = 0
+const ROOM_OUTDOORS: int = 255
+## Light of a hall / landing night light in a house where everyone sleeps.
+const DIM_LIGHT: float = 0.25
+
+
+## Who is in a building: one {"storey": int, "room": int, "awake": bool}
+## per person (room = settle RoomType 0 hall .. 11 garage, 255 outdoors;
+## storey 0 = ground). The people system calls it whenever NpcPlace or an
+## activity changes. When it is dark, buildings with someone awake light a
+## deterministic subset of their windows on the occupied storeys (the
+## windows nearest to furniture typical of each occupied room); houses where
+## everybody sleeps show at most a dim hall light; empty ones stay dark.
+func set_occupancy(building_id: int, occupants: Array) -> void:
+	if occupants.is_empty():
+		_occupancy.erase(building_id)
+	else:
+		_occupancy[building_id] = occupants.duplicate(true)
+	_update_lit(building_id)
+
+
+func occupancy(building_id: int) -> Array:
+	return _occupancy.get(building_id, [])
+
+
+## Number of windows of a building that are lit now (0 by day).
+func lit_window_count(building_id: int) -> int:
+	var night: float = night_level()
+	var n: int = 0
+	for i: int in (_lit_comps.get(building_id, PackedInt32Array()) as PackedInt32Array):
+		if float(_lit.get(dkey(building_id, i), 0.0)) * night > 0.02:
+			n += 1
+	return n
+
+
+## Glass components a building would light (comp -> intensity), independent of daylight (tests).
+func lit_windows(building_id: int) -> Dictionary:
+	var out: Dictionary = {}
+	for i: int in (_lit_comps.get(building_id, PackedInt32Array()) as PackedInt32Array):
+		out[i] = _lit.get(dkey(building_id, i), 0.0)
+	return out
+
+
+## 0 by day .. 1 at night, the same ramp the glass shader applies.
+func night_level() -> float:
+	var d: float = daylight_override
+	if d < 0.0:
+		d = 1.0
+		if world != null and world.env != null:
+			d = float(world.env.last_globals.get(&"ur_daylight", 1.0))
+	return 1.0 - smoothstep(0.08, 0.3, d)
+
+
+func _update_lit(bid: int) -> void:
+	var old: PackedInt32Array = _lit_comps.get(bid, PackedInt32Array())
+	for i: int in old:
+		_lit.erase(dkey(bid, i))
+	_lit_comps.erase(bid)
+	var b: SimBuilding = get_building(bid)
+	var touched: Dictionary = {}
+	for i: int in old:
+		touched[i] = true
+	if b != null and _occupancy.has(bid):
+		var pick: Dictionary = lit_choice(b, _occupancy[bid])
+		var comps := PackedInt32Array()
+		for i: int in pick:
+			_lit[dkey(bid, i)] = pick[i]
+			comps.append(i)
+			touched[i] = true
+		if not comps.is_empty():
+			_lit_comps[bid] = comps
+	if b == null:
+		return
+	var key: Vector2i = _bld_chunk[bid]
+	var c: BChunk = _chunks[key]
+	var bi: int = c.buildings.find(b)
+	for i: int in touched:
+		if i < b.count():
+			_refresh_custom(c, bi, i)
+
+
+## Storey of a building-local height (0 = ground floor).
+static func storey_of(y: float) -> int:
+	return maxi(floori((y - GROUND_FLOOR) / STOREY_H), 0)
+
+
+## Deterministic lit window choice: {glass component: light}.
+static func lit_choice(b: SimBuilding, occupants: Array) -> Dictionary:
+	var out: Dictionary = {}
+	var glass_by_storey: Dictionary = {}   # storey -> PackedInt32Array
+	for i: int in b.count():
+		if b.kind(i) == SimBuilding.KIND_WINDOW_GLASS and not b.is_interior(i) and b.states[i] < STATE_DETACHED:
+			var s: int = storey_of(b.pos(i).y)
+			var arr: PackedInt32Array = glass_by_storey.get(s, PackedInt32Array())
+			arr.append(i)
+			glass_by_storey[s] = arr
+	if glass_by_storey.is_empty():
+		return out
+	var rooms: Array = []        # distinct [storey, room] with someone awake
+	var awake: int = 0
+	var inside: int = 0
+	for o: Variant in occupants:
+		if not (o is Dictionary):
+			continue
+		var room: int = int((o as Dictionary).get("room", ROOM_OUTDOORS))
+		if room == ROOM_OUTDOORS:
+			continue
+		inside += 1
+		if not bool((o as Dictionary).get("awake", false)):
+			continue
+		awake += 1
+		var sr: Array = [int((o as Dictionary).get("storey", 0)), room]
+		if not rooms.has(sr):
+			rooms.append(sr)
+	rooms.sort()
+	if awake == 0:
+		# everyone asleep: some houses keep a dim hall / landing light on
+		if inside > 0 and _hash3(b.id, 0, 99) % 3 != 0:
+			var g: PackedInt32Array = glass_by_storey.get(0, glass_by_storey.values()[0])
+			out[g[_hash3(b.id, 0, ROOM_HALL) % g.size()]] = DIM_LIGHT
+		return out
+	for sr: Array in rooms:
+		var s: int = sr[0]
+		var room: int = sr[1]
+		var g: PackedInt32Array = glass_by_storey.get(s, PackedInt32Array())
+		if g.is_empty():
+			continue
+		var anchor: int = _room_anchor(b, s, room)
+		if anchor >= 0:
+			var ap: Vector3 = b.pos(anchor)
+			var best: int = -1
+			var bd: float = INF
+			for i: int in g:
+				var d: float = Vector2(b.pos(i).x - ap.x, b.pos(i).z - ap.z).length()
+				if d < bd:
+					bd = d
+					best = i
+			out[best] = 1.0
+			# a second window of the same room (close to the first)
+			for i: int in g:
+				if i != best and Vector2(b.pos(i).x - ap.x, b.pos(i).z - ap.z).length() < bd + 1.2 and b.pos(i).distance_to(b.pos(best)) < 4.5:
+					out[i] = 1.0
+					break
+		else:
+			out[g[_hash3(b.id, s, room) % g.size()]] = 1.0
+	if awake >= 3:
+		var g0: PackedInt32Array = glass_by_storey.get(0, glass_by_storey.values()[0])
+		var extra: int = g0[_hash3(b.id, 0, 77) % g0.size()]
+		if not out.has(extra):
+			out[extra] = 0.6
+	return out
+
+
+## Furniture typical of a room type on storey [param s] (deterministic pick), or -1.
+static func _room_anchor(b: SimBuilding, s: int, room: int) -> int:
+	var cands := PackedInt32Array()
+	for i: int in b.count():
+		if not b.is_interior(i) or storey_of(b.pos(i).y) != s:
+			continue
+		var k: int = b.kind(i)
+		var m: int = b.material(i)
+		var ok: bool = false
+		match room:
+			1, 10:
+				ok = k == SimBuilding.KIND_SOFA
+			2, 8:
+				ok = k == SimBuilding.KIND_FIXTURE and (m == MaterialLibrary.Mat.METAL_SHEET or m == MaterialLibrary.Mat.STEEL)
+			3:
+				ok = k == SimBuilding.KIND_TABLE and b.size(i).y > 0.6 and b.size(i).x >= 1.1
+			4, 5:
+				ok = k == SimBuilding.KIND_BED
+			6, 7:
+				ok = k == SimBuilding.KIND_FIXTURE and m == MaterialLibrary.Mat.CERAMIC
+			9:
+				ok = k == SimBuilding.KIND_TABLE and b.size(i).x < 1.3 and b.size(i).y > 0.6
+			11:
+				ok = k == SimBuilding.KIND_CABINET and m == MaterialLibrary.Mat.STEEL
+			ROOM_HALL:
+				ok = k == SimBuilding.KIND_STAIR
+		if ok:
+			cands.append(i)
+	if cands.is_empty():
+		return -1
+	return cands[_hash3(b.id, s, room) % cands.size()]
+
+
+static func _hash3(a: int, b: int, c: int) -> int:
+	return absi(hash([a, b, c]))
 
 
 func is_door_open(building: int, comp: int) -> bool:
