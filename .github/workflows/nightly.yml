@@ -1,5 +1,5 @@
 name: Nightly
-# Long checks the PR pipeline skips: soak test, extended decoder fuzzing, the
+# Long checks the PR pipeline skips: soak tests (resources; kill / reload persistence), extended decoder fuzzing, the
 # native-bridge exit loop at a high iteration count (statistical evidence for
 # the rc=139-at-exit fix).
 # On failure an issue labelled `nightly-failure` is opened, or the open one is
@@ -18,6 +18,9 @@ on:
       exit_loop:
         description: 'native exit-loop iterations'
         default: '400'
+      persist_soak:
+        description: 'persistence soak: duration or cycle count'
+        default: '15m'
 concurrency:
   group: nightly
   cancel-in-progress: false
@@ -39,7 +42,25 @@ jobs:
         with:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
-      - run: ULTRAREAL_SOAK="${{ inputs.soak || '20m' }}" go test ./wiring -run Soak -v -timeout 55m
+      - run: ULTRAREAL_SOAK="${{ inputs.soak || '20m' }}" go test ./wiring -run 'TestSoakFlyAround$' -v -timeout 55m
+
+  persist-soak:
+    # Kill-and-reload cycles on one save: stream, modify, autosave, SIGKILL
+    # at random moments (mid-save included), reopen, compare with a live
+    # reference. CI runs the short version (6 cycles, 3 under -race).
+    name: persistence soak (kill / reload, ${{ inputs.persist_soak || '15m' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - run: ULTRAREAL_PERSIST_SOAK="${{ inputs.persist_soak || '15m' }}" go test ./wiring -run 'TestPersistenceSoak$' -v -timeout 40m
 
   fuzz:
     name: fuzz ${{ matrix.target }}
@@ -117,7 +138,7 @@ jobs:
 
   report:
     name: open / annotate issue on failure
-    needs: [soak, fuzz, exit-loop]
+    needs: [soak, persist-soak, fuzz, exit-loop]
     if: failure()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -129,7 +150,7 @@ jobs:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           body="Nightly run failed: $RUN
-          soak: ${{ needs.soak.result }} · fuzz: ${{ needs.fuzz.result }} · exit-loop: ${{ needs.exit-loop.result }}"
+          soak: ${{ needs.soak.result }} · persist-soak: ${{ needs.persist-soak.result }} · fuzz: ${{ needs.fuzz.result }} · exit-loop: ${{ needs.exit-loop.result }}"
           gh label create nightly-failure --repo "$GITHUB_REPOSITORY" --color B60205 --description "Nightly workflow failure" 2>/dev/null || true
           n="$(gh issue list --repo "$GITHUB_REPOSITORY" --label nightly-failure --state open --json number --jq '.[0].number')"
           if [ -n "$n" ]; then
