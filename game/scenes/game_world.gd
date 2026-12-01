@@ -127,7 +127,10 @@ func _setup_world(info: Dictionary, cfg_d: Dictionary) -> void:
 	interaction = SimInteraction.new(world)
 	player.world = interaction
 	add_child(player)
-	player.gravity_vec = Vector3(0.0, -float(cfg_d.get("gravity", 9.80665)), 0.0)
+	# Config gravity for the player and for every Jolt body (props, debris).
+	var g: float = float(cfg_d.get("gravity", WorldGravity.project_default()))
+	WorldGravity.apply(get_world_3d(), g)
+	player.gravity_vec = Vector3(0.0, -g, 0.0)
 	world.viewer = player
 	var st: PackedFloat64Array = world.start_position()
 	player.teleport(world.world_to_local(st[0], st[1] + 0.05, st[2]), 0.0)
@@ -317,3 +320,5 @@ func _shutdown() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_quit(true)
+	elif what == NOTIFICATION_EXIT_TREE and world != null:
+		WorldGravity.reset(get_world_3d())

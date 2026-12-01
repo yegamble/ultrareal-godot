@@ -36,8 +36,8 @@ func _ready() -> void:
 	player.name = "Player"
 	var interaction := SandboxInteraction.new(world)
 	player.world = interaction
-	player.gravity_vec = Vector3(0.0, -float(config.data["gravity"]), 0.0)
 	add_child(player)
+	WorldGravity.apply(get_world_3d(), float(config.data["gravity"]))
 	player.gravity_vec = Vector3(0.0, -float(config.data["gravity"]), 0.0)
 	player.teleport(world.spawn_position(), 0.0)
 
@@ -94,5 +94,6 @@ func _set_map_image(img: Image, rect: Rect2) -> void:
 
 
 func _exit_tree() -> void:
+	WorldGravity.reset(get_world_3d())
 	if has_meta("map_task"):
 		WorkerThreadPool.wait_for_task_completion(int(get_meta("map_task")))
