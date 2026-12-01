@@ -301,6 +301,22 @@ func (h *house) secondarySpan(mi int) structure.SpanDir {
 	return structure.SpanZ
 }
 
+// rafterDepth is the structural depth of a roof: 0.25 m up to the
+// steepest pitch of the gen_version 2 range of its covering (shingles 38,
+// tiles 45 degrees); steeper roofs (some architecture styles) have longer,
+// more heavily loaded rafters and are deepened in proportion to the slope
+// length.
+func rafterDepth(pitch float64, roof material.ID) float64 {
+	maxStd := 45 * math.Pi / 180
+	if roof == material.RoofShingle {
+		maxStd = 38 * math.Pi / 180
+	}
+	if pitch <= maxStd {
+		return 0.25
+	}
+	return 0.25 * math.Cos(maxStd) / math.Cos(pitch)
+}
+
 // roofs emits ceilings, roofs, gable walls and the chimney.
 func (h *house) roofs(e *emitter) {
 	b := h.b
@@ -370,7 +386,7 @@ func (h *house) roofs(e *emitter) {
 		// with the ceiling ties as a truss: structural depth ~0.25 m at
 		// ~15 % solid section, spanning across the ridge (hip roofs too:
 		// their common rafters carry most of the roof between the eaves).
-		r.Class, r.Section, r.Depth, r.Span = structure.Beam, 0.15, 0.25, structure.SpanZ
+		r.Class, r.Section, r.Depth, r.Span = structure.Beam, 0.15, rafterDepth(m.Pitch, st.roof), structure.SpanZ
 		h.bearOnWalls(e, e.add(r), top, cy0, m)
 		// Gable end walls (solid triangular prisms in the wall material).
 		if !m.Hip {

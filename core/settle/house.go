@@ -296,8 +296,8 @@ func (h *house) massing(p params, fit houseFit) bool {
 	D := snap(r.Range(minD, math.Max(minD, math.Min(maxMainD, minD+2.8))))
 	main := Mass{X0: -W / 2, Z0: -D / 2, X1: W / 2, Z1: D / 2, Floors: floors, Role: roleMain}
 	main.RidgeX = W >= D || r.Chance(0.2)
-	main.Hip = r.Chance(0.3)
-	main.Pitch = h.pitch()
+	main.Hip = r.Chance(p.style.hip)
+	main.Pitch = h.pitch(p.style.pitchDeg)
 	masses := []Mass{main}
 	arch := "rect"
 	// Wing: L (back corner), T (back centre) or front-projecting gable.
@@ -400,12 +400,12 @@ func wingFloors(r *rng, main int) int {
 	return 1
 }
 
-func (h *house) pitch() float64 {
+func (h *house) pitch(addDeg float64) float64 {
 	lo, hi := 35.0, 45.0 // tiles
 	if h.st.roof == material.RoofShingle {
 		lo, hi = 26, 38
 	}
-	return h.rng.Range(lo, hi) * math.Pi / 180
+	return h.rng.Range(lo+addDeg, hi+addDeg) * math.Pi / 180
 }
 
 // storeyOwner returns the index of the mass occupying (x, z) at storey k, or -1.

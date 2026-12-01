@@ -20,3 +20,26 @@ func TestCreateIgnoresClientGenVersion(t *testing.T) {
 		t.Fatalf("create with a stale gen_version: %+v", wi)
 	}
 }
+
+// TestWorldInfoFidelityAndUnsupported: WorldInfo carries the fidelity
+// description of the config and flags what the core does not implement.
+func TestWorldInfoFidelityAndUnsupported(t *testing.T) {
+	e := newEngine(t, Options{})
+	c := newTC(t, e)
+	var info struct {
+		Fidelity    world.Fidelity      `json:"fidelity"`
+		Unsupported []world.Unsupported `json:"unsupported"`
+	}
+	wi := c.open(proto.OpenCreate, "", `{"seed":"1","preset":"small","destruction_fidelity":4,"physics_complexity":0}`)
+	if err := json.Unmarshal([]byte(wi.InfoJSON), &info); err != nil || !wi.OK {
+		t.Fatalf("%v %+v", err, wi)
+	}
+	if info.Fidelity.Destruction.FragmentsPerComponent != 16 || info.Fidelity.Physics.MaxActiveBodies != 32 || info.Unsupported == nil || len(info.Unsupported) != 0 {
+		t.Fatalf("small world info: %+v", info)
+	}
+	wi = c.open(proto.OpenCreate, "", `{"seed":"1","preset":"planet"}`)
+	info.Unsupported = nil
+	if err := json.Unmarshal([]byte(wi.InfoJSON), &info); err != nil || !wi.OK || len(info.Unsupported) != 2 {
+		t.Fatalf("planet: %v %+v", err, info.Unsupported)
+	}
+}

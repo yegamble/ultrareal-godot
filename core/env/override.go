@@ -8,7 +8,9 @@ import (
 // PresetNames lists the weather override presets (EnvControl "weather").
 // "" / "auto" / "none" / null release the override; the natural weather
 // fades back in.
-func PresetNames() []string { return []string{"clear", "overcast", "rain", "storm", "snow", "fog"} }
+func PresetNames() []string {
+	return []string{"clear", "cloudy", "overcast", "rain", "storm", "snow", "fog"}
+}
 
 // override parameter vector indices.
 const (
@@ -29,6 +31,8 @@ func presetTarget(name string) ([oN]float64, bool) {
 	switch name {
 	case "clear":
 		return [oN]float64{0.05, 0, 2, 0, 0, 0.5, 0, 0}, true
+	case "cloudy": // broken cloud, dry (overcast is a closed deck)
+		return [oN]float64{0.7, 0, 3.5, 0, 0, 0.7, 0, 0}, true
 	case "overcast":
 		return [oN]float64{0.95, 0, 4, 0, 0, 0.8, 0, 0}, true
 	case "rain":

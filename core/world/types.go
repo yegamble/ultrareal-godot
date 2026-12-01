@@ -15,7 +15,11 @@ import "math"
 // cul-de-sac trimming, span-sized floor joists); 3 = water surfaces: small
 // enclosed basins below sea level are no longer sea (they fill to their
 // spill level like other depressions), and the wet bit / IsWater follow the
-// per-sample water surface (shallow lake fringes and river margins are wet).
+// per-sample water surface (shallow lake fringes and river margins are wet);
+// Config.ArchStyle selects one of eight house profiles (wall systems, roof
+// form and pitch, storeys, garages; rafters deepened above the version 2
+// pitch range); structural properties of building components (see
+// DECISIONS.md).
 const GenVersion uint32 = 3
 
 // ChunkSizeM is the edge length of a streaming chunk in meters.

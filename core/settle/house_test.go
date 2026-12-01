@@ -4,19 +4,40 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sync"
 	"testing"
 
 	"ultrareal/core/material"
 	"ultrareal/core/structure"
 )
 
-// allBuildings returns every building of the test plans.
+// allBuildings returns every building of the test plans: the default
+// architecture style for every test seed plus one plan per other style.
 func allBuildings(t testing.TB) []*Building {
 	var out []*Building
 	for _, s := range testSeeds {
 		out = append(out, testPlan(t, s).Buildings()...)
 	}
+	for _, p := range styleTestPlans() {
+		out = append(out, p.Buildings()...)
+	}
 	return out
+}
+
+var (
+	stylePlansOnce sync.Once
+	stylePlans     []*Plan
+)
+
+// styleTestPlans returns one plan (seed 7) per non-default architecture
+// profile, so every house check also covers their forms and materials.
+func styleTestPlans() []*Plan {
+	stylePlansOnce.Do(func() {
+		for _, prof := range archProfiles[1:] {
+			stylePlans = append(stylePlans, stylePlan(7, prof.name, "modern"))
+		}
+	})
+	return stylePlans
 }
 
 func isFurniture(k ComponentKind) bool {
