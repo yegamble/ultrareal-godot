@@ -80,7 +80,9 @@ var _order: Array[Person] = []
 
 class MeshJob:
 	var params: BodyParams
-	var arrays: Array = []
+	var mesh: ArrayMesh
+	var skin: Skin
+	var joints: PackedVector3Array
 
 class BuildingFloors:
 	var levels := PackedFloat32Array()   # floor tops, building-local y
@@ -516,8 +518,12 @@ func _ensure_mesh(p: Person) -> bool:
 	return false
 
 
+## Worker: arrays, ArrayMesh and Skin (resource creation is thread-safe; the
+## main thread only takes the finished resources).
 static func _build_job(job: MeshJob) -> void:
-	job.arrays = HumanMesh.build(job.params)
+	job.mesh = HumanMesh.to_mesh(HumanMesh.build(job.params))
+	job.joints = HumanSkeleton.joints(job.params)
+	job.skin = HumanSkeleton.make_skin(job.joints)
 
 
 ## Finished worker builds become ArrayMeshes (main thread, one per frame).
@@ -529,8 +535,7 @@ func _collect_meshes() -> void:
 		WorkerThreadPool.wait_for_task_completion(e[0])
 		_jobs.erase(id)
 		var job: MeshJob = e[1]
-		var j: PackedVector3Array = HumanSkeleton.joints(job.params)
-		_mesh_cache[id] = [HumanMesh.to_mesh(job.arrays), HumanSkeleton.make_skin(j), j]
+		_mesh_cache[id] = [job.mesh, job.skin, job.joints]
 		_mesh_lru.append(id)
 		stat_meshes_built += 1
 		while _mesh_lru.size() > mesh_cache_size:

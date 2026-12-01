@@ -122,6 +122,9 @@ var _gest_timer: float = 0.0
 var _seed_f: float = 0.0
 var _settling: bool = false
 var _was_airborne: bool = false
+var _crowd_act: int = -1
+var _crowd_y: float = 0.0
+var _crowd_settled: bool = false
 var _still_t: float = 0.0
 var _lie_basis := Basis.IDENTITY
 # smoothed pose scalars
@@ -751,6 +754,17 @@ func update_crowd(dt: float) -> void:
 	_has_last = true
 	if ds > 2.0:
 		ds = 0.0
+	# Settled and not moving: keep the last leg angles (most crowd people sit,
+	# sleep or stand); only the time-driven arm bias is refreshed.
+	if ds < 0.002 and activity == _crowd_act and w_walk < 0.005 and absf(pos.y - _crowd_y) < 0.002 and _crowd_settled:
+		speed = 0.0
+		if activity == ACT_DISTRESS:
+			crowd_arm = 0.9 + 0.6 * sin(t * 1.4 + _seed_f * 6.0)
+		elif activity == ACT_TALK:
+			crowd_arm = 0.25 + 0.25 * sin(t * 2.1 + _seed_f * 6.0)
+		return
+	_crowd_act = activity
+	_crowd_y = pos.y
 	speed = lerpf(speed, ds / maxf(dt, 1e-4), 1.0 - exp(-dt / 0.25))
 	_heading_s = lerp_angle(_heading_s, heading, 1.0 - exp(-dt * 6.0))
 	var sit_t: float = 1.0 if _wants_sit() else 0.0
@@ -760,6 +774,7 @@ func update_crowd(dt: float) -> void:
 	w_lie = lerpf(w_lie, 1.0 if activity == ACT_SLEEP else 0.0, 1.0 - exp(-dt * 2.0))
 	var moving: bool = speed > 0.12 and ds > 0.0
 	w_walk = lerpf(w_walk, 1.0 if moving else 0.0, 1.0 - exp(-dt * 6.0))
+	_crowd_settled = not moving and absf(w_sit - sit_t) < 0.003 and absf(w_lie - (1.0 if activity == ACT_SLEEP else 0.0)) < 0.003 and w_walk < 0.005
 	stride = lerpf(stride, stride_for(maxf(speed, 0.3)), 1.0 - exp(-dt * 3.0))
 	var beta: float = duty_for(speed)
 	phase += ds / maxf(stride, 0.2)

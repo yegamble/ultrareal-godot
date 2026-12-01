@@ -21,6 +21,7 @@ func test_player_body_animation() -> void:
 	player.set_mode(PlayerController.CameraMode.THIRD_PERSON)
 	await physics_frames(10)
 	var body: PlayerBody = player.body
+	await SimHarness.wait_until(self, func() -> bool: return body.is_ready(), 20000)
 	check(body != null and body.rig.visible, "third person shows the body")
 	check(body.rig.mesh_instance.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "body casts shadows")
 	# Walk forward: walk cycle at the player's speed, body follows the rig.

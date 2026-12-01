@@ -13,6 +13,9 @@ var params: BodyParams
 var identity: Dictionary = {}
 var _ray := PhysicsRayQueryParameters3D.new()
 var _crouch: float = 0.0
+var _task: int = -1
+var _joints: PackedVector3Array
+var _built: Array = []   # [ArrayMesh, Skin] from the worker
 
 
 func _init(p_player: PlayerController, ident: Dictionary = {}) -> void:
@@ -28,7 +31,10 @@ func _ready() -> void:
 	rig.name = "PlayerRig"
 	rig.top_level = true
 	add_child(rig)
-	rig.assign(-1, params, HumanMesh.to_mesh(HumanMesh.build(params)), HumanSkeleton.make_skin(j), j)
+	rig.visible = false
+	# The mesh (~0.1 s of GDScript) is built on a worker; the rig appears when ready.
+	_task = WorkerThreadPool.add_task(_build.bind(params), false, "player body")
+	_joints = j
 	pose = HumanPose.new(params)
 	pose.ground = self
 	_ray.collision_mask = 1 | 2
@@ -36,16 +42,38 @@ func _ready() -> void:
 	var t: Transform3D = player.global_transform
 	pose.floor_y = t.origin.y
 	pose.snap(t.origin, player.yaw)
-	_apply_visibility()
 	player.camera_mode_changed.connect(func(_m: int) -> void: _apply_visibility())
 
 
+func _build(p: BodyParams) -> void:
+	var j: PackedVector3Array = HumanSkeleton.joints(p)
+	_built = [HumanMesh.to_mesh(HumanMesh.build(p)), HumanSkeleton.make_skin(j)]
+
+
+## True once the body mesh exists (tests).
+func is_ready() -> bool:
+	return _task < 0 and rig.mesh_instance.mesh != null
+
+
+func _finish_build() -> void:
+	WorkerThreadPool.wait_for_task_completion(_task)
+	_task = -1
+	rig.assign(-1, params, _built[0], _built[1], _joints)
+	_built = []
+	_apply_visibility()
+
+
 func _exit_tree() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
 	if pose != null:
 		pose.ground = null
 
 
 func _apply_visibility() -> void:
+	if _task >= 0:
+		return
 	var mi: MeshInstance3D = rig.mesh_instance
 	match player.mode:
 		PlayerController.CameraMode.FIRST_PERSON:
@@ -69,6 +97,8 @@ func foot_ground(x: float, z: float, hint: float) -> float:
 
 
 func _process(delta: float) -> void:
+	if _task >= 0 and WorkerThreadPool.is_task_completed(_task):
+		_finish_build()
 	if player == null or not rig.visible:
 		return
 	var t: Transform3D = player.get_global_transform_interpolated() if player.is_inside_tree() else player.global_transform
