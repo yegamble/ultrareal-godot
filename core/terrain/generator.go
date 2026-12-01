@@ -277,7 +277,7 @@ func (g *Generator) sampleWith(rs *regionSet, x, z float64) Sample {
 	tx, tz := blendW(fx-ix), blendW(fz-iz)
 	ox, oz := int(int64(ix)-rs.rx0), int(int64(iz)-rs.rz0)
 
-	var delta, flow, fill float64
+	var height, flow, fill float64
 	for j := 0; j < 2; j++ {
 		wz := tz
 		if j == 0 {
@@ -297,12 +297,15 @@ func (g *Generator) sampleWith(rs *regionSet, x, z float64) Sample {
 			}
 			r := rs.r[oz+j][ox+i]
 			d, f, l := r.interp(x, z)
-			delta += w * d
+			height += w * d
 			flow += w * f
 			fill += w * l
 		}
 	}
-	h := p.base(x, z) + delta
+	// The large-scale shape comes from the (blended) erosion grids, which
+	// sample the analytic base every RegionCell; only detail is evaluated
+	// per sample.
+	h := height
 	// Standing water where the blended depression depth is significant; the
 	// surface is the smooth eroded ground plus that depth (flat inside one
 	// region, blending smoothly where regions overlap).

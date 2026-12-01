@@ -45,7 +45,7 @@ type region struct {
 	regionGrid
 	rx, rz int64
 	x0, z0 float64   // world position of node (0,0)
-	delta  []float32 // eroded - base
+	height []float32 // eroded ground height (base after erosion and infill)
 	flow   []float32 // log2(upstream area in 16 m cells)
 	fill   []float32 // depression depth: water surface - eroded ground (>= 0)
 }
@@ -61,9 +61,9 @@ func crWeights(t float64) (w0, w1, w2, w3 float64) {
 	return
 }
 
-// interp returns bicubic (Catmull-Rom) interpolation of delta, flow and
+// interp returns bicubic (Catmull-Rom) interpolation of height, flow and
 // fill (depth of standing water above the eroded ground).
-func (r *region) interp(x, z float64) (delta, flow, fill float64) {
+func (r *region) interp(x, z float64) (height, flow, fill float64) {
 	gx := (x - r.x0) / r.cell
 	gz := (z - r.z0) / r.cell
 	fx, fz := math.Floor(gx), math.Floor(gz)
@@ -79,13 +79,13 @@ func (r *region) interp(x, z float64) (delta, flow, fill float64) {
 	az[0], az[1], az[2], az[3] = crWeights(gz - fz)
 	for j := 0; j < 4; j++ {
 		row := (iz-1+j)*r.n + ix - 1
-		d := r.delta[row : row+4 : row+4]
+		d := r.height[row : row+4 : row+4]
 		f := r.flow[row : row+4 : row+4]
 		l := r.fill[row : row+4 : row+4]
 		dv := ax0*float64(d[0]) + ax1*float64(d[1]) + ax2*float64(d[2]) + ax3*float64(d[3])
 		fv := ax0*float64(f[0]) + ax1*float64(f[1]) + ax2*float64(f[2]) + ax3*float64(f[3])
 		lv := ax0*float64(l[0]) + ax1*float64(l[1]) + ax2*float64(l[2]) + ax3*float64(l[3])
-		delta += az[j] * dv
+		height += az[j] * dv
 		flow += az[j] * fv
 		fill += az[j] * lv
 	}
@@ -135,16 +135,14 @@ func (g *Generator) computeRegion(rx, rz int64) *region {
 	n, cell := gr.n, gr.cell
 	x0, z0 := gr.origin(rx, rz)
 	r := &region{regionGrid: gr, rx: rx, rz: rz, x0: x0, z0: z0,
-		delta: make([]float32, n*n), flow: make([]float32, n*n), fill: make([]float32, n*n)}
+		height: make([]float32, n*n), flow: make([]float32, n*n), fill: make([]float32, n*n)}
 	e := newEroder(n, cell)
-	baseCopy := make([]float64, n*n)
 	for j := 0; j < n; j++ {
 		z := z0 + float64(j)*cell
 		for i := 0; i < n; i++ {
-			baseCopy[j*n+i] = p.base(x0+float64(i)*cell, z)
+			e.h[j*n+i] = p.base(x0+float64(i)*cell, z)
 		}
 	}
-	copy(e.h, baseCopy)
 
 	// Outlets: the window border and the sea.
 	for j := 0; j < n; j++ {
@@ -185,7 +183,7 @@ func (g *Generator) computeRegion(rx, rz int64) *region {
 			fill = 0
 		}
 		h := e.h[k] + p.infill*fill
-		r.delta[k] = float32(h - baseCopy[k])
+		r.height[k] = float32(h)
 		r.flow[k] = float32(math.Log2(e.area[k]))
 		r.fill[k] = float32((1 - p.infill) * fill)
 	}
