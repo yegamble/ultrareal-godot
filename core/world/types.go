@@ -12,8 +12,11 @@ import "math"
 // History: 1 = first wave; 2 = settlement planner randomness moved from its
 // stand-in PRNG to core/seed (different streams, so different settlements),
 // plus planner robustness fixes (spine heading retries, junction-safe
-// cul-de-sac trimming, span-sized floor joists).
-const GenVersion uint32 = 2
+// cul-de-sac trimming, span-sized floor joists); 3 = water surfaces: small
+// enclosed basins below sea level are no longer sea (they fill to their
+// spill level like other depressions), and the wet bit / IsWater follow the
+// per-sample water surface (shallow lake fringes and river margins are wet).
+const GenVersion uint32 = 3
 
 // ChunkSizeM is the edge length of a streaming chunk in meters.
 // One world unit is one meter; Y is up.

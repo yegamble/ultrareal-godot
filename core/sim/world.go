@@ -86,7 +86,7 @@ func (w *worldState) generate(ctx context.Context, key stream.Key, buf []byte) (
 	if err := w.gen.GenerateTile(ctx, key.Coord, key.LOD, w.modifier(), edits, t); err != nil {
 		return buf, err
 	}
-	cd := proto.ChunkData{CX: key.Coord.X, CZ: key.Coord.Z, LOD: key.LOD, Version: version, Terrain: t.Section()}
+	cd := proto.ChunkData{CX: key.Coord.X, CZ: key.Coord.Z, LOD: key.LOD, Version: version, Terrain: t.Section(), Water: t.WaterSection()}
 	if key.Detail {
 		cd.Detail = 1
 	}

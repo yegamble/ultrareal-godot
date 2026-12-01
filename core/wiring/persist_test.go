@@ -3,6 +3,7 @@ package wiring
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -238,7 +239,7 @@ func TestGenVersionMismatchRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	meta, _, _ := st.GetMeta(metaKey)
-	meta = bytes.ReplaceAll(meta, []byte(`"gen_version":2`), []byte(`"gen_version":1`))
+	meta = bytes.ReplaceAll(meta, []byte(fmt.Sprintf(`"gen_version":%d`, world.GenVersion)), []byte(`"gen_version":1`))
 	if err := st.PutMeta(metaKey, meta); err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +249,7 @@ func TestGenVersionMismatchRejected(t *testing.T) {
 	st.Close()
 	e2 := newEngine(t, store.Options{})
 	wi := client(t, e2).Open(proto.OpenLoad, dir, "")
-	if wi.OK || !strings.Contains(wi.Error, "gen_version 1") || !strings.Contains(wi.Error, "version 2") {
+	if wi.OK || !strings.Contains(wi.Error, "gen_version 1") || !strings.Contains(wi.Error, fmt.Sprintf("version %d", world.GenVersion)) {
 		t.Fatalf("load of a gen_version 1 world: %+v", wi)
 	}
 }
