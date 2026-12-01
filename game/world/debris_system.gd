@@ -27,10 +27,19 @@ signal body_hit(pos: Vector3, impulse_ns: float, material_id: int, role: int)
 var world: SimWorld
 var max_active: int = 64
 var max_bodies: int = 256
-## Debris that does not sleep within this time is settled where it is.
+## Debris that rests on something (in contact, barely moving) for this much
+## SIMULATED time (physics steps x step length, not wall-clock) without Jolt
+## putting it to sleep (jitter) is settled where it is. A body still falling,
+## sliding or tumbling is never frozen by this timer, however slow the
+## machine is; one that never comes to rest stays simulated (the
+## [member max_active] cap still bounds the cost).
 var max_awake_ms: int = 25000
+## Fragments are recycled after resting this long, or this old (physics time).
 var fragment_rest_ms: int = 4000
 var fragment_max_ms: int = 15000
+## "Resting" for the forced settle: in contact and slower than these.
+var settle_max_speed: float = 0.5
+var settle_max_spin: float = 1.0
 var shrink: float = 0.985
 ## World fidelity (WorldInfo `fidelity`, SimWorld.apply_fidelity): pieces a
 ## destroyed component breaks into (-1 = by size, 0 = it vanishes) and
@@ -110,14 +119,21 @@ func _make_room() -> void:
 	if not _fragments.is_empty():
 		_release_fragment(_fragments[0])
 		return
+	# Cap reached: freeze the oldest awake body, preferring one that already
+	# rests on something over one still in the air.
 	var oldest: SimBody = null
+	var oldest_resting: SimBody = null
 	for k: String in _debris:
 		var b: SimBody = _debris[k]
 		if b.sleeping or b.freeze:
 			continue
 		if oldest == null or b.spawned_ms < oldest.spawned_ms:
 			oldest = b
-	if oldest != null:
+		if is_resting(b) and (oldest_resting == null or b.spawned_ms < oldest_resting.spawned_ms):
+			oldest_resting = b
+	if oldest_resting != null:
+		_force_settle(oldest_resting)
+	elif oldest != null:
 		_force_settle(oldest)
 	_trim_settled()
 
@@ -283,35 +299,44 @@ static func _shift(b: SimBody, shift: Vector3) -> void:
 	b.sleeping = sl
 
 
-func _physics_process(_delta: float) -> void:
-	var now: int = Time.get_ticks_msec()
+func _physics_process(delta: float) -> void:
 	for k: String in _debris:
 		var b: SimBody = _debris[k]
 		if b.freeze:
 			continue
+		b.age_s += delta
 		if b.sleeping:
 			if not b.reported_settled:
 				_report(b)
 		else:
 			if b.reported_settled:
 				b.reported_settled = false   # woken up again: report the new rest pose later
-				b.spawned_ms = now
-			elif now - b.spawned_ms > max_awake_ms:
+				b.awake_s = 0.0
+				b.rest_s = 0.0
+			b.awake_s += delta
+			b.rest_s = b.rest_s + delta if is_resting(b) else 0.0
+			if b.rest_s * 1000.0 > max_awake_ms:
 				_force_settle(b)
 			else:
 				_keep_above_ground(b)
 	for i: int in range(_fragments.size() - 1, -1, -1):
 		var f: SimBody = _fragments[i]
+		f.age_s += delta
 		if f.sleeping:
-			if f.sleep_since_ms < 0:
-				f.sleep_since_ms = now
-			elif now - f.sleep_since_ms > fragment_rest_ms:
+			f.asleep_s = maxf(f.asleep_s, 0.0) + delta
+			if f.asleep_s * 1000.0 > fragment_rest_ms:
 				_release_fragment(f)
 				continue
 		else:
-			f.sleep_since_ms = -1
-		if now - f.spawned_ms > fragment_max_ms or f.global_position.y < -2000.0:
+			f.asleep_s = -1.0
+		if f.age_s * 1000.0 > fragment_max_ms or f.global_position.y < -2000.0:
 			_release_fragment(f)
+
+
+## Physics state for a forced settle: touching something and barely moving
+## (jittering in place instead of falling asleep).
+func is_resting(b: SimBody) -> bool:
+	return b.get_contact_count() > 0 and b.linear_velocity.length() < settle_max_speed and b.angular_velocity.length() < settle_max_spin
 
 
 ## A body pushed under the terrain (spawned overlapping it, or tunnelling)

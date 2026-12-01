@@ -24,8 +24,17 @@ var shape_id: int = 0
 var impact_sink: Node
 var impact_min_ns: float = 2.0
 var impact_min_speed: float = 1.5
+## Wall-clock spawn time: only orders bodies (oldest first), never times them.
 var spawned_ms: int = 0
-var sleep_since_ms: int = -1
+## Simulated (physics) seconds since spawn, awake since the last rest,
+## resting (in contact, barely moving) without falling asleep, and asleep
+## without interruption (-1 = awake). Advanced by the owner's
+## _physics_process, so a slow machine that runs fewer physics steps per
+## wall-clock second does not age bodies faster than it simulates them.
+var age_s: float = 0.0
+var awake_s: float = 0.0
+var rest_s: float = 0.0
+var asleep_s: float = -1.0
 var reported_settled: bool = false
 var last_report_ms: int = 0
 var last_report_pos := Vector3(INF, INF, INF)
@@ -113,7 +122,10 @@ func configure(p_role: int, p_shape: Shape3D, p_mesh: Mesh, mesh_scale: Vector3,
 	collision_layer = 1
 	collision_mask = 1 | 2 | 16
 	spawned_ms = Time.get_ticks_msec()
-	sleep_since_ms = -1
+	age_s = 0.0
+	awake_s = 0.0
+	rest_s = 0.0
+	asleep_s = -1.0
 	reported_settled = false
 	last_report_ms = 0
 	last_report_pos = Vector3(INF, INF, INF)

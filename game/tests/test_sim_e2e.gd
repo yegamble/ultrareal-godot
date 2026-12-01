@@ -174,9 +174,8 @@ func _destruction_persists(transport: String) -> void:
 	# Debris falls and comes to rest in Jolt by itself: every detached body is
 	# asleep (not frozen) and reported DebrisSettled. A forced freeze (25 s
 	# awake or the body cap) also sets reported_settled; it must not pass.
-	# The forced freeze is a wall-clock safety net (25 s); on a slow machine
-	# it can fire before Jolt has simulated the fall. It is pushed out of
-	# reach here so the only way to pass is real sleep.
+	# The forced freeze (25 s of simulated resting without sleep) is pushed
+	# out of reach here so the only way to pass is real sleep.
 	w.debris.max_awake_ms = 600000
 	var forced0: int = w.debris.stat_forced
 	var all_settled: bool = await SimHarness.wait_until(self, func() -> bool:
