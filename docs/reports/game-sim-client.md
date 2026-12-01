@@ -79,8 +79,10 @@ game/sim_client/                     game/world/
   a Bye read after the child had exited was lost; received bytes are now read
 before the socket is polled for closure, and if the Bye still cannot be read
 but the core exited with code 0 after Shutdown - it commits before answering
-Shutdown - the shutdown counts as clean, with a warning; seen once on CI
-Linux, never locally). On close the child gets up
+Shutdown - the shutdown counts as clean, with a warning. On CI Linux this
+fallback fired in 2 of the ~20 IPC shutdowns of one run (never on macOS); the
+likely cause is Godot's `StreamPeerTCP` on Linux dropping unread bytes when it
+notices the peer closed - UNVERIFIED, not traced in the engine). On close the child gets up
   to 3 s to exit (it commits on disconnect), then is killed.
 - **Native**: `UltrarealNative` from `bridge/` (in-process Go core);
   `ur_shutdown` once, after Bye.
