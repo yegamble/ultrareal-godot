@@ -265,6 +265,8 @@ func shutdown_and_close(timeout_ms: int = 15000) -> bool:
 				got_bye = int((_replies[req] as Dictionary)["type"]) == SimProto.BYE
 				break
 			if transport.status == SimTransport.Status.FAILED:
+				_pump(1e9)   # the Bye may already be buffered
+				got_bye = _replies.has(req)
 				break
 			await get_tree().process_frame
 	close()

@@ -90,6 +90,7 @@ func update() -> void:
 			_child_alive = false
 			exit_code = OS.get_process_exit_code(child_pid)
 			_drain_stderr()
+			_read_rest()   # frames the core sent before exiting (e.g. Bye) stay deliverable
 			_fail("core process exited (code %d)" % exit_code)
 			return
 	match _phase:
@@ -129,6 +130,7 @@ func update() -> void:
 			_tcp.poll()
 			var st2: int = _tcp.get_status()
 			if st2 != StreamPeerTCP.STATUS_CONNECTED:
+				_read_rest()
 				_fail("connection to the core closed")
 
 
@@ -144,7 +146,10 @@ func send(frame: PackedByteArray) -> void:
 
 func poll(out: Array[PackedByteArray], max_bytes: int) -> int:
 	if status != Status.OPEN:
-		return 0
+		# After a failure, whole frames already received are still delivered.
+		var k: int = _asm.drain(out) if status == Status.FAILED else 0
+		frames_received += k
+		return k
 	_tcp.poll()
 	var avail: int = _tcp.get_available_bytes()
 	var n: int = 0
@@ -161,6 +166,20 @@ func poll(out: Array[PackedByteArray], max_bytes: int) -> int:
 		_fail("protocol error: " + _asm.error)
 	frames_received += n
 	return n
+
+
+## Reads whatever is left in the socket into the assembler (no blocking).
+func _read_rest() -> void:
+	for i: int in 64:
+		_tcp.poll()
+		var avail: int = _tcp.get_available_bytes()
+		if avail <= 0:
+			return
+		var r: Array = _tcp.get_partial_data(avail)
+		if int(r[0]) != OK:
+			return
+		bytes_received += (r[1] as PackedByteArray).size()
+		_asm.feed(r[1])
 
 
 ## Frames still buffered (partially received bytes are not counted).

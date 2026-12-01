@@ -150,3 +150,15 @@ func test_ipc_unexpected_exit_detected() -> void:
 	c.transport.send(SimProto.encode_shutdown(c.next_req()))   # behind the client's back
 	var ok: bool = await SimHarness.wait_until(self, func() -> bool: return not failed.is_empty(), 5000)
 	check(ok, "unexpected exit reported")
+
+
+
+## Regression (CI flake): the core sends Bye and exits; the exit can be
+## noticed before the Bye was read. Frames received before a failure must
+## still be delivered so shutdown sees its Bye.
+func test_frames_before_failure_are_delivered() -> void:
+	var t := SimIpcTransport.new()
+	t._asm.feed(SimProto.encode_shutdown(9).slice(0, 12))   # any whole frame
+	t.status = SimTransport.Status.FAILED
+	var out: Array[PackedByteArray] = []
+	check_eq(t.poll(out, 1 << 20), 1, "buffered frame delivered after the failure")
