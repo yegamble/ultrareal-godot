@@ -25,7 +25,8 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 - DONE NPC rendering/animation in Godot: procedural rigged humans from NpcIdentity, procedural animation per activity with world-planted feet, 5 Hz snapshot interpolation, near rigs + crowd MultiMesh, collision capsules with reactions, occupancy, player body on the same system (`feat/game-people-visuals`, `docs/reports/game-people-visuals.md`)
 - TODO people follow-ups: real scanned/authored character assets (photoreal faces, cloth, hair cards, mocap) — needs an asset pipeline (Blender/MakeHuman-class tools, mocap data) this machine does not have; crowd gait in the shader to cut CPU further; people avoid the player/props in the core (protocol has no input for it); conversations/props in hands
 - TODO follow-ups from core-pop: vehicles/buses instead of walking to the portal; avoidance of the player and props; statistical aggregate tier for city scale (selection now scales with the neighbourhood; walkways follow terrain edits)
-- TODO benchmark scenes + BENCHMARKS.md report
+- DONE benchmark scenes on the real core (`tools/bench.sh`, 6 scenarios x 4 presets x 2 transports) + BENCHMARKS.md (`build/bench-scenarios`)
+- TODO bench follow-ups: reproducible neighbourhood walk (road route from the core), NPC rendering in the walk scenario, idle-machine reruns with --repeat=5; native forest crash (worker-thread decode touching the scene tree, then SIGSEGV) for game/sim_client
 - DONE export packaging with bundled core (5 platforms, native where buildable on the runner); release workflow with archive-only smoke tests on every platform; CI hygiene; nightly long tests (`build/packaging-release-bench`)
 - TODO real distribution: Developer ID signing + notarization (macOS), Authenticode (Windows), AppImage/Flatpak (Linux)
 - TODO fresh-eyes verification of the slice against the specification

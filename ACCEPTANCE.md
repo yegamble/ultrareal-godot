@@ -68,12 +68,12 @@ reason. A PASS without a [V1] note was re-run and its claim holds.
 ## Benchmark scenes
 | Scene | Status | Evidence |
 |---|---|---|
-| Forest | UNVERIFIED | |
-| Residential neighbourhood | PASS (Low preset, measurement only) | `test_sim_frametime` (1 km² suburb flight); docs/reports/game-sim-client.md §3. **[V1]** the numbers are measured and printed, not asserted (the test fails only on a frame > 250 ms); IPC only. Verifier headless run (load 4.8-5.6): avg 6.99 ms, p99 10.8 ms, max 73.5 ms |
+| Forest | PASS (measured; no FPS target asserted) | `tools/bench.sh` scenario `forest`, 4 presets x IPC/native x 2 runs, windowed 1600x900 vsync off, load 2.4-12 (docs/benchmarks/README.md, docs/reports/bench-scenarios.md): median FPS IPC/native Low 98/96, Medium 53/57, High 22/33, Ultra 10/11; native crashed in 2 of ~10 forest runs (worker-thread decode error then SIGSEGV, see bench-scenarios report) |
+| Residential neighbourhood | PASS (measurement only) | `tools/bench.sh` scenario `suburb_flythrough`, 4 presets x IPC/native x 2 runs, windowed 1600x900 vsync off, load 2.4-12 (docs/benchmarks/README.md, docs/reports/bench-scenarios.md): median FPS IPC/native Low 83/82, Medium 35/30, High 17/16, Ultra 9/9 (60 FPS only at Low); `neighbourhood_walk` not reproducible (walker gets stuck). Earlier: `test_sim_frametime` (1 km² suburb flight); docs/reports/game-sim-client.md §3. **[V1]** the numbers are measured and printed, not asserted (the test fails only on a frame > 250 ms); IPC only. Verifier headless run (load 4.8-5.6): avg 6.99 ms, p99 10.8 ms, max 73.5 ms |
 | Dense urban | UNVERIFIED | no dense urban generator exists (settlement is one suburb-scale neighbourhood, <= 6 km world, <= 900 m site) |
-| Destructible building | PASS (functional) | `test_sim_e2e:test_*_destruction_*`, milestone run; no frame-time benchmark of a collapse yet |
+| Destructible building | PASS (functional + measured) | `test_sim_e2e:test_*_destruction_*`, milestone run; `tools/bench.sh` scenario `destruction_stress`, 4 presets x IPC/native x 2 runs, windowed 1600x900 vsync off, load 2.4-12 (docs/benchmarks/README.md, docs/reports/bench-scenarios.md) (6 houses collapsed, ~4,669 bodies spawned, debris cap held via forced settles): median FPS IPC/native Low 101/110, Ultra 11/33, main-thread spikes 56-273 ms |
 | Large NPC population | UNVERIFIED | core only: `pop.BenchmarkTick` 1000 active people 159 us/tick, 0 allocs; nothing renders people |
-| Extensive terrain | UNVERIFIED | |
+| Extensive terrain | PASS (measured) | `tools/bench.sh` scenario `unbounded_flythrough`, 4 presets x IPC/native x 2 runs, windowed 1600x900 vsync off, load 2.4-12 (docs/benchmarks/README.md, docs/reports/bench-scenarios.md) (continent preset, 120 m/s straight line): 58 / 114 / 223 / 262 chunks/s at Low / Medium / High / Ultra; median FPS 71-81 at Low, 21-26 at Ultra |
 | Planetary streaming | UNVERIFIED | **[V1]** the "planet" preset is a flat unbounded world: `planet_radius_m` is validated but read by no generator |
 
 ## First milestone (Go-first integration)
