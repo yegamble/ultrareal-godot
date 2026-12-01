@@ -1,0 +1,109 @@
+class_name SimBody
+extends RigidBody3D
+## Pooled Jolt rigid body used for props, detached building components
+## (debris) and temporary fragments/glass shards. Reports hard contacts with
+## building components to [member impact_sink] (BuildingSystem) so energetic
+## collisions damage buildings. One CollisionShape3D + one MeshInstance3D.
+
+enum Role { NONE, PROP, DEBRIS, FRAGMENT }
+
+var role: int = Role.NONE
+## Props: entity id. Debris: building id.
+var entity_id: int = 0
+var component: int = -1
+var prop_kind: int = -1
+var material_id: int = 0
+var size: Vector3 = Vector3.ONE
+var shape_id: int = 0
+## Building system node: impacts with its static body are forwarded to it.
+var impact_sink: Node
+var impact_min_ns: float = 2.0
+var impact_min_speed: float = 1.5
+var spawned_ms: int = 0
+var sleep_since_ms: int = -1
+var reported_settled: bool = false
+var last_report_ms: int = 0
+var last_report_pos := Vector3(INF, INF, INF)
+## Waiting for terrain collision below before simulating.
+var waiting_for_ground: bool = false
+
+var col: CollisionShape3D
+var mesh: MeshInstance3D
+var _last_impact_ms: Dictionary = {}
+
+
+func _init() -> void:
+	col = CollisionShape3D.new()
+	add_child(col)
+	mesh = MeshInstance3D.new()
+	add_child(mesh)
+	contact_monitor = true
+	max_contacts_reported = 4
+	can_sleep = true
+
+
+func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	if impact_sink == null:
+		return
+	var sink_id: int = impact_sink.get_instance_id()
+	for i: int in state.get_contact_count():
+		if state.get_contact_collider_id(i) != sink_id:
+			continue
+		# Hit strength from the approach speed along the contact normal (the
+		# solver's per-step impulse also contains resting weight * dt).
+		var v: Vector3 = state.get_contact_local_velocity_at_position(i)
+		var approach: float = absf(v.dot(state.get_contact_local_normal(i)))
+		if approach < impact_min_speed:
+			continue
+		var j: float = mass * approach
+		if j < impact_min_ns:
+			continue
+		var shape_idx: int = state.get_contact_collider_shape(i)
+		var rid: RID = state.get_contact_collider(i)
+		var now: int = Time.get_ticks_msec()
+		var key: int = rid.get_id() * 4096 + shape_idx
+		if now - int(_last_impact_ms.get(key, -100000)) < 250:
+			continue
+		_last_impact_ms[key] = now
+		impact_sink.call_deferred("report_impact", rid, shape_idx, j, self)
+
+
+## Resets the body for reuse (pool) with a new shape/size/mass.
+func configure(p_role: int, p_shape: Shape3D, p_mesh: Mesh, mesh_scale: Vector3, mat: Material, p_mass: float, pm: PhysicsMaterial) -> void:
+	role = p_role
+	col.shape = p_shape
+	mesh.mesh = p_mesh
+	mesh.scale = mesh_scale
+	mesh.material_override = mat
+	mass = maxf(p_mass, 0.05)
+	physics_material_override = pm
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	freeze = false
+	sleeping = false
+	visible = true
+	process_mode = Node.PROCESS_MODE_INHERIT
+	collision_layer = 1
+	collision_mask = 1 | 2
+	spawned_ms = Time.get_ticks_msec()
+	sleep_since_ms = -1
+	reported_settled = false
+	last_report_ms = 0
+	last_report_pos = Vector3(INF, INF, INF)
+	waiting_for_ground = false
+	_last_impact_ms.clear()
+
+
+## Parks the body in the pool (no physics, invisible).
+func park() -> void:
+	role = Role.NONE
+	freeze = true
+	visible = false
+	collision_layer = 0
+	collision_mask = 0
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	process_mode = Node.PROCESS_MODE_DISABLED
+	col.shape = null
+	mesh.mesh = null
+	impact_sink = null
