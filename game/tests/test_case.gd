@@ -6,6 +6,9 @@ extends RefCounted
 
 var tree: SceneTree
 var failures: PackedStringArray = []
+## Set by [method skip]: the test did not run its checks (reported as SKIP,
+## never as PASS). ULTRAREAL_NO_SKIP=1 turns skips into failures (CI).
+var skipped: String = ""
 var _nodes: Array[Node] = []
 
 
@@ -13,6 +16,16 @@ func check(cond: bool, msg: String) -> bool:
 	if not cond:
 		failures.append(msg)
 	return cond
+
+
+## Marks the test as not executed (missing prerequisite). Returns true so a
+## test can `if skip_unless(...): return`.
+func skip(reason: String) -> bool:
+	if OS.get_environment("ULTRAREAL_NO_SKIP") == "1":
+		failures.append("required but unavailable: " + reason)
+	else:
+		skipped = reason
+	return true
 
 
 func check_eq(a: Variant, b: Variant, msg: String) -> bool:
