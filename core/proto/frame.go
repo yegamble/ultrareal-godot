@@ -80,6 +80,7 @@ var typeNames = map[Type]string{
 	TypeSaveResult: "SaveResult", TypeStats: "Stats", TypeEnvState: "EnvState",
 	TypeResetResult: "ResetResult", TypeBye: "Bye", TypeSnapshotResult: "SnapshotResult",
 	TypeNpcBatch: "NpcBatch", TypeNpcIdentity: "NpcIdentity", TypeNpcPlace: "NpcPlace", TypeChunkData: "ChunkData", TypeChunkDrop: "ChunkDrop",
+	TypeGetOverview: "GetOverview", TypeOverview: "Overview",
 }
 
 // String returns the message name, or a hex number for unknown types.
@@ -275,6 +276,10 @@ func NewMessage(t Type) Message {
 		return &ChunkData{}
 	case TypeChunkDrop:
 		return &ChunkDrop{}
+	case TypeGetOverview:
+		return &GetOverview{}
+	case TypeOverview:
+		return &Overview{}
 	}
 	return nil
 }

@@ -1,0 +1,14 @@
+{
+ "name": "get_overview",
+ "type": 13,
+ "type_name": "GetOverview",
+ "flags": 0,
+ "req": 10,
+ "size": 34,
+ "message": {
+  "x0": -512,
+  "z0": -512,
+  "size_m": 1024,
+  "n": 3
+ }
+}

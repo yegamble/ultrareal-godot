@@ -135,6 +135,17 @@ func goldenCases() []goldenCase {
 				Links: [][2]uint32{},
 			}}},
 			Props: &Props{Props: []Prop{}}}},
+		{"get_overview", 10, &GetOverview{X0: -512, Z0: -512, SizeM: 1024, N: 3}},
+		{"overview", 10, &Overview{OK: true, X0: -512, Z0: -512, CellM: 512, N: 3,
+			Heights: []float32{1, 2.5, 3, -0.5, 0, 4.25, 10, 11, 12},
+			Flags:   U8s{0, 1, 2, 4, 0, 3, 0, 0, 1},
+			Roads: []OverviewRoad{
+				{Class: 0, WidthM: 7, BulbR: 0, Pts: []float32{0, 512, 512, 512, 1024, 520}},
+				{Class: 1, WidthM: 6, BulbR: 11.5, Pts: []float32{512, 512, 512, 700}},
+			},
+			Buildings: []OverviewBuilding{{ID: 77, Pos: [2]float32{530, 600.5}, Yaw: 1.5, Half: [2]float32{6, 4.5}, Floors: 2}},
+		}},
+		{"overview_error", 11, &Overview{OK: false, Error: "no world open", Heights: []float32{}, Flags: U8s{}, Roads: []OverviewRoad{}, Buildings: []OverviewBuilding{}}},
 	}
 }
 
@@ -225,7 +236,8 @@ func allTypes() []Type {
 	return []Type{TypeHello, TypeOpenWorld, TypeSetViewer, TypeReportEvents, TypeSave, TypeGetStats,
 		TypeEnvControl, TypeReset, TypeShutdown, TypeTick, TypeSnapshotOp, TypeHelloAck, TypeWorldInfo,
 		TypeStructuralUpdate, TypeSaveResult, TypeStats, TypeEnvState, TypeResetResult, TypeBye,
-		TypeSnapshotResult, TypeNpcBatch, TypeNpcIdentity, TypeNpcPlace, TypeChunkData, TypeChunkDrop}
+		TypeSnapshotResult, TypeNpcBatch, TypeNpcIdentity, TypeNpcPlace, TypeChunkData, TypeChunkDrop,
+		TypeGetOverview, TypeOverview}
 }
 
 // equalMsg compares messages by their canonical encoding (NaN-safe).
