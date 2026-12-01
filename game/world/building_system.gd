@@ -220,6 +220,13 @@ func set_chunk(ch: SimChunkData) -> void:
 ## Bodies the authoritative data no longer calls detached go away (reset,
 ## snapshot restore, reload).
 func _reconcile_debris(c: BChunk) -> void:
+	# A component this client destroyed (reported ComponentDestroyed) stays
+	# destroyed when chunk data generated before the core applied the report
+	# still says detached: the core always accepts 2 -> 3 and echoes it.
+	for b: SimBuilding in c.buildings:
+		for i: int in b.count():
+			if b.states[i] == STATE_DETACHED and _locally_destroyed.has(dkey(b.id, i)):
+				b.states[i] = STATE_REMOVED
 	if debris == null:
 		return
 	for b: SimBuilding in c.buildings:
@@ -271,6 +278,11 @@ func pending_count() -> int:
 		if c.dirty or c.task >= 0:
 			n += 1
 	return n
+
+
+## Key of the chunk that holds building [param id], null if not applied.
+func chunk_key_of(id: int) -> Variant:
+	return _bld_chunk.get(id)
 
 
 func get_building(id: int) -> SimBuilding:

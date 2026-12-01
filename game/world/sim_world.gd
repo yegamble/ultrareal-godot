@@ -76,6 +76,8 @@ var stat_apply_ms: float = 0.0
 var stat_apply_ms_max: float = 0.0
 ## Longest single apply per section kind (ms; profiling over-budget frames).
 var stat_apply_section_max_ms: Dictionary = {}
+## Queued chunks applied early to keep wire order with a StructuralUpdate.
+var stat_applied_for_order: int = 0
 var stat_chunks_applied: int = 0
 var stat_drops: int = 0
 var stat_rebases: int = 0
@@ -313,7 +315,7 @@ func setup(p_client: SimClient, world_info_json: Dictionary, config_json: Dictio
 	client.chunk_data.connect(_on_chunk)
 	client.chunk_drop.connect(_on_drop)
 	client.env_state.connect(_on_env)
-	client.structural_update.connect(buildings.apply_structural)
+	client.structural_update.connect(_on_structural)
 	client.stats_received.connect(_on_stats)
 	people.setup(self, client)
 	_apply_settings()
@@ -470,6 +472,36 @@ func _on_chunk(ch: SimChunkData) -> void:
 	if old != null:
 		_merge_older(ch, old)
 	_queue[key] = ch
+
+
+## StructuralUpdate, in wire order with the queued chunk data: ChunkData
+## sections wait in the budgeted queue while updates arrive at once, so a
+## chunk received before this update (older content) is applied first; it
+## would otherwise overwrite the newer states when the queue reaches it.
+## That is also the case of a building whose first chunk is still queued
+## (the update used to be dropped as "unknown building").
+func _on_structural(building: int, comps: PackedInt32Array, states: PackedByteArray) -> void:
+	var known: Variant = buildings.chunk_key_of(building)
+	var key: Variant = null
+	if known != null:
+		if _queue.has(known) and (_queue[known] as SimChunkData).has_buildings:
+			key = known
+	else:
+		for k: Vector2i in _queue:
+			var q: SimChunkData = _queue[k]
+			if q.has_buildings:
+				for b: SimBuilding in q.buildings:
+					if b.id == building:
+						key = k
+						break
+			if key != null:
+				break
+	if key != null:
+		var ch: SimChunkData = _queue[key]
+		_queue.erase(key)
+		_apply(ch)
+		stat_applied_for_order += 1
+	buildings.apply_structural(building, comps, states)
 
 
 ## A re-issued chunk (version bump for a building / prop change) often carries
