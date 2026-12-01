@@ -361,6 +361,13 @@ func TestPlansContinuous(t *testing.T) {
 	if raceEnabled || testing.Short() {
 		days = 2
 	}
+	most := 0
+	defer func() {
+		t.Logf("longest plan: %d segments (capacity %d)", most, maxSegs)
+		if most > maxSegs-10 {
+			t.Errorf("plans use %d of %d segments: raise maxSegs", most, maxSegs)
+		}
+	}()
 	for _, s := range testSeeds {
 		m := testModel(t, s)
 		off := m.sky.CalendarOffset()
@@ -372,6 +379,7 @@ func TestPlansContinuous(t *testing.T) {
 				if err := m.planDay(i, day, &pl); err != nil {
 					t.Fatal(err)
 				}
+				most = max(most, pl.n)
 				start := float64(day)*daySeconds + dayStartH*3600
 				if pl.segs[0].t0 != start || pl.segs[pl.n-1].t1 != start+daySeconds {
 					t.Fatalf("plan of day %d covers [%.0f, %.0f), want [%.0f, %.0f)", d, pl.segs[0].t0, pl.segs[pl.n-1].t1, start, start+daySeconds)
