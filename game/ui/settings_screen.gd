@@ -17,7 +17,7 @@ const RANGES: Dictionary = {
 	"terrain_radius": [128.0, 4096.0, 64.0], "lod_threshold": [0.25, 8.0, 0.25], "veg_density": [0.0, 1.0, 0.05],
 	"veg_lod0": [10.0, 200.0, 5.0], "veg_lod1": [40.0, 600.0, 10.0], "veg_far": [100.0, 4000.0, 50.0],
 	"grass_radius": [0.0, 150.0, 5.0], "cloud_steps": [0, 64, 2], "precip_particles": [0, 60000, 1000],
-	"mesh_budget_ms": [0.5, 16.0, 0.5], "physics_hz": [30, 240, 10], "fov": [50.0, 110.0, 1.0],
+	"mesh_budget_ms": [0.5, 16.0, 0.5], "debris_cap": [8, 1024, 8], "physics_hz": [30, 240, 10], "fov": [50.0, 110.0, 1.0],
 	"mouse_sensitivity": [0.0005, 0.01, 0.0005], "gamepad_look_speed": [0.5, 6.0, 0.1], "max_fps": [0, 360, 10],
 }
 
@@ -89,7 +89,10 @@ func _rebuild() -> void:
 		var val: Variant = _settings.values[key]
 		UIKit.label(_grid, key.capitalize(), 14, UIKit.TEXT_DIM)
 		var k: String = key
-		if ENUMS.has(key):
+		if key == "sim_transport":
+			var opts: PackedStringArray = ["auto", "native", "ipc"]
+			UIKit.option(_grid, opts, maxi(opts.find(str(val)), 0), func(idx: int) -> void: _settings.set_value(k, opts[idx]))
+		elif ENUMS.has(key):
 			var names: PackedStringArray = _settings.get(ENUMS[key])
 			UIKit.option(_grid, names, int(val), func(idx: int) -> void: _settings.set_value(k, idx))
 		elif typeof(val) == TYPE_BOOL:

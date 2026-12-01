@@ -1,0 +1,83 @@
+class_name SimInteraction
+extends WorldInteraction
+## WorldInteraction on the real core: tool intents become ReportEvents
+## (batched by SimClient, one frame per physics tick) and immediate local
+## reactions (hidden component, fragments, removed body). Grab / push / throw
+## act on the Jolt bodies directly; their outcome is reported by PropSystem.
+
+var world: SimWorld
+var last_result: String = ""
+
+
+func _init(w: SimWorld) -> void:
+	world = w
+
+
+func place_kind_names() -> PackedStringArray:
+	return world.props.kind_names()
+
+
+func terrain_edit(pos: Vector3, radius: float, delta: float) -> void:
+	var w: PackedFloat64Array = world.local_to_world(pos)
+	world.client.events.terrain_edit(w[0], w[1], w[2], radius, delta)
+	last_result = "terrain_edit"
+
+
+func destroy(hit: Dictionary, impulse: Vector3) -> void:
+	var col: Object = hit.get("collider")
+	var point: Vector3 = hit.get("position", Vector3.ZERO)
+	last_result = ""
+	if col == world.buildings:
+		last_result = world.buildings.strike(hit, impulse)
+		return
+	if col is SimBody:
+		var b := col as SimBody
+		b.sleeping = false
+		b.apply_impulse(impulse.limit_length(b.mass * 30.0), point - b.global_position)
+		last_result = "impulse"
+		return
+	if col is RigidBody3D:
+		(col as RigidBody3D).apply_impulse(impulse, point - (col as RigidBody3D).global_position)
+		return
+	if _destroy_vegetation(hit.get("rid", RID()), int(hit.get("shape", 0))):
+		last_result = "vegetation"
+
+
+func _destroy_vegetation(rid: RID, shape: int) -> bool:
+	var veg: Dictionary = world.vegetation.lookup_hit(rid, shape)
+	if veg.is_empty():
+		return false
+	world.vegetation.destroy_instance(veg["cx"], veg["cz"], veg["index"])
+	world.client.events.vegetation_destroyed(veg["cx"], veg["cz"], veg["index"])
+	return true
+
+
+func place_object(kind: int, xform: Transform3D) -> void:
+	if world.props.kinds.is_empty():
+		return
+	world.props.spawn_new(clampi(kind, 0, world.props.kinds.size() - 1), xform)
+	last_result = "spawned"
+
+
+func remove_object(collider: Object, rid: RID, shape: int) -> void:
+	if collider is SimBody and (collider as SimBody).role == SimBody.Role.PROP:
+		world.props.remove((collider as SimBody).entity_id)
+		last_result = "removed"
+		return
+	if _destroy_vegetation(rid, shape):
+		last_result = "vegetation"
+
+
+## Interact (F): opens / closes the door under the crosshair.
+func interact(hit: Dictionary) -> bool:
+	if hit.get("collider") == world.buildings:
+		return world.buildings.toggle_door(hit)
+	return false
+
+
+func water_height_at(pos: Vector3) -> float:
+	var k: Vector2i = world.chunk_of_local(pos)
+	var d: TerrainChunkData = world.terrain.get_chunk_data(k.x, k.y)
+	if d == null or is_nan(d.water_level):
+		return NAN
+	return d.water_level - world.origin.y
