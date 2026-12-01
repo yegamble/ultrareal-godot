@@ -13,7 +13,7 @@ var sim_time_s: float = 0.0          ## f64 simulation seconds since world start
 var time_of_day_h: float = 12.0      ## 0..24 local solar hours
 var day_of_year: float = 172.0       ## 0..365
 var sun_dir: Vector3 = Vector3.UP    ## unit vector from the ground TOWARDS the sun (+X east, -Z north, +Y up)
-var wind: Vector3 = Vector3.ZERO     ## m/s, world space
+var wind: Vector3 = Vector3.ZERO     ## m/s, world space air velocity (the direction the air moves TOWARD)
 var temperature_c: float = 15.0
 var humidity: float = 0.5            ## 0..1 relative humidity
 var cloud_cover: float = 0.3         ## 0..1 fraction of sky
@@ -23,6 +23,20 @@ var fog: float = 0.0                 ## 0..1 (1 ~ 50 m visibility)
 var wetness: float = 0.0             ## 0..1 surface wetness
 var snow_depth_m: float = 0.0        ## lying snow depth in meters
 var lightning: float = 0.0           ## 0..1 strike activity
+
+
+## Wind direction as players see it everywhere (HUD, F2 panel): the
+## meteorological convention, the compass bearing the wind blows FROM in
+## degrees [0, 360), clockwise from north (-Z; 90 = east, +X). A west wind
+## (270) moves air toward +X.
+static func wind_from_deg(w: Vector3) -> float:
+	return fposmod(rad_to_deg(atan2(-w.x, w.z)), 360.0)
+
+
+## The protocol's EnvControl `wind_dir_deg` (direction the wind blows
+## TOWARD, as the core and EnvState.wind define it) for a "from" bearing.
+static func toward_deg_from(from_deg: float) -> float:
+	return fposmod(from_deg + 180.0, 360.0)
 
 
 func duplicate_state() -> EnvState:

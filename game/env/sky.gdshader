@@ -11,7 +11,7 @@ render_mode use_half_res_pass;
 
 // Regular uniforms (not globals): global uniform updates do not reliably
 // re-render the sky, so EnvSystem sets these on the material every frame.
-uniform vec2 ur_wind_offset;   // integrated wind displacement (m)
+uniform vec2 ur_wind_offset;   // integrated wind displacement (m, downwind); clouds sample at p - offset so they drift with the wind
 uniform float ur_cloud_cover = 0.3;
 uniform float ur_lightning;     // current flash intensity 0..1
 
@@ -129,7 +129,7 @@ float remap(float v, float a, float b, float c, float d) {
 }
 
 float cloud_density_at(vec3 p, float hfrac, float lod) {
-	vec2 wuv = (p.xz + ur_wind_offset) / 24000.0;
+	vec2 wuv = (p.xz - ur_wind_offset) / 24000.0;
 	float weather = texture(weather_map, wuv).r;
 	float cover = clamp(ur_cloud_cover, 0.0, 1.0);
 	float base = remap(weather, 1.0 - cover * 1.05 - 0.02, 1.0, 0.0, 1.0);
@@ -137,7 +137,7 @@ float cloud_density_at(vec3 p, float hfrac, float lod) {
 	float profile = smoothstep(0.0, 0.12, hfrac) * mix(1.0 - smoothstep(0.35, 1.0, hfrac), 1.0 - smoothstep(0.8, 1.0, hfrac), cover);
 	float d = base * profile;
 	if (d <= 0.0) return 0.0;
-	vec3 q = vec3(p.x + ur_wind_offset.x * 1.2, p.y, p.z + ur_wind_offset.y * 1.2) / 2600.0;
+	vec3 q = vec3(p.x - ur_wind_offset.x * 1.2, p.y, p.z - ur_wind_offset.y * 1.2) / 2600.0;
 	float n = texture(cloud_noise, q + vec3(0.0, time_s * 0.002, 0.0)).r;
 	if (lod < 0.5) {
 		float n2 = texture(cloud_noise, q * 3.7).r;
