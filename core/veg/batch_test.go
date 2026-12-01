@@ -102,8 +102,9 @@ var goldenDarwinARM64 = map[string]string{
 // sampling against the original per-point sampling, in the same build.
 func TestBatchedSamplingMatchesPointSampling(t *testing.T) {
 	for _, tc := range outputCases() {
-		batched, _ := newGen(t, tc.cfg, Options{Factor: tc.factor})
-		point, _ := newGen(t, tc.cfg, Options{Factor: tc.factor})
+		// No placement cache: every LOD is placed by the sampling path under test.
+		batched, _ := newGen(t, tc.cfg, Options{Factor: tc.factor, PlacementCache: -1})
+		point, _ := newGen(t, tc.cfg, Options{Factor: tc.factor, PlacementCache: -1})
 		point.pointSampling = true
 		for _, c := range tc.chunks {
 			for lod := uint8(0); lod <= 3; lod++ {
@@ -132,16 +133,22 @@ func TestBatchedSamplingMatchesPointSampling(t *testing.T) {
 	}
 }
 
+// TestOutputGolden: with the placement cache (LOD 1-3 served from the LOD 0
+// placement) and without it (every LOD placed), the output equals the
+// fingerprints recorded before the batched sampler, the lazy patch noise
+// and the cache existed.
 func TestOutputGolden(t *testing.T) {
 	for _, tc := range outputCases() {
-		g, _ := newGen(t, tc.cfg, Options{Factor: tc.factor})
-		got, n := outputHash(t, g, tc.chunks)
-		t.Logf("%s: %s (%d plants)", tc.name, got, n)
-		if raceEnabled || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
-			continue
-		}
-		if want, ok := goldenDarwinARM64[tc.name]; ok && got != want {
-			t.Errorf("%s: output fingerprint %s, recorded %s", tc.name, got, want)
+		for _, cache := range []int{0, -1} {
+			g, _ := newGen(t, tc.cfg, Options{Factor: tc.factor, PlacementCache: cache})
+			got, n := outputHash(t, g, tc.chunks)
+			t.Logf("%s cache %d: %s (%d plants)", tc.name, cache, got, n)
+			if raceEnabled || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+				continue
+			}
+			if want, ok := goldenDarwinARM64[tc.name]; ok && got != want {
+				t.Errorf("%s cache %d: output fingerprint %s, recorded %s", tc.name, cache, got, want)
+			}
 		}
 	}
 }
