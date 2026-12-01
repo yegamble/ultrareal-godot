@@ -13,7 +13,9 @@
 //   x = damage 0..1 (1 - health, at least 0.35 for state 1): cracks,
 //       darkening, spalled render / broken bricks
 //   y = window light (glass only, read by glass.gdshader)
-//   z = 1 for interior components (no weather: wetness, moss, streaks, snow)
+//   z = 1 for interior components (no weather: wetness, moss, streaks, snow),
+//       0.5 for floor / ceiling slabs (their undersides are always ceilings),
+//       0 for other exterior components
 //   w = 1 marks MultiMesh instances (their unit meshes are scaled per
 //       instance; normals are corrected here). Ordinary MeshInstance3D
 //       (props, debris) leave it 0 and the engine corrects their normals.
@@ -121,7 +123,8 @@ void fragment() {
 	float metal = metallic;
 	float spec = 0.5;
 	float part = v_col.a;
-	float outdoor = 1.0 - clamp(v_custom.z, 0.0, 1.0);
+	float outdoor = 1.0 - step(0.75, v_custom.z);
+	bool slab = abs(v_custom.z - 0.5) < 0.25;
 	float dmg = clamp(v_custom.x, 0.0, 1.0);
 	// Damage clusters in patches (more of the face as damage grows).
 	float dregion = dmg > 0.001 ? smoothstep(1.0 - dmg * 1.3, 1.15 - dmg * 1.3, texture(detail_tex, uv * 0.11 + v_hash * 9.0).r + 0.1) : 0.0;
@@ -244,10 +247,16 @@ void fragment() {
 	// Inside faces of exterior components (walls, slabs): a face whose
 	// surroundings lie under a roof (ShelterMap) is inside the house:
 	// painted plaster walls / ceilings, timber floor boards, no weather.
+	// Slab undersides are always ceilings (the core emits slabs only inside
+	// a mass's walls); the 0.8 m shelter texels cannot tell a ceiling's
+	// edge from the eave beyond its wall (docs/reports/ceiling-gaps.md).
+	// CPU mirror for tests: BuildingSystem.face_reads_interior.
 	vec3 wn0 = normalize(v_wn);
 	if (outdoor > 0.5 && part >= 0.875 && (pattern == 1 || pattern == 2 || pattern == 4 || pattern == 6 || pattern == 7)) {
 		float inner = 0.0;
-		if (abs(wn0.y) < 0.5) {
+		if (slab && wn0.y < -0.5) {
+			inner = 1.0;
+		} else if (abs(wn0.y) < 0.5) {
 			inner = ur_sheltered(v_wpos + wn0 * 0.6 + vec3(0.0, 0.2, 0.0));
 		} else {
 			// floors / ceilings: covered all around (not just under an eave)
