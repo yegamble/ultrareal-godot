@@ -131,6 +131,15 @@ func _debris_cap_policy(transport: String) -> void:
 				spawned += 1
 				check(w.debris.active_count() <= 4, "active bodies never exceed the cap (%d)" % w.debris.active_count())
 	check(spawned >= 6, "spawned %d test bodies" % spawned)
-	check(w.debris.stat_forced > 0, "cap reached: oldest awake bodies were settled in place (%d)" % w.debris.stat_forced)
+	# Cap reached: the extra bodies wait frozen at their pose (they used to be
+	# frozen in mid-air and reported settled there); none is reported yet.
+	check(w.debris.stat_waited >= spawned - 4, "bodies over the cap wait for a slot (%d waited)" % w.debris.stat_waited)
+	check_eq(w.debris.stat_forced_midair, 0, "no falling body was settled in mid-air")
+	var done: bool = await SimHarness.wait_until(self, func() -> bool:
+		check(w.debris.active_count() <= 4, "active bodies never exceed the cap (%d)" % w.debris.active_count())
+		return w.debris.waiting_count() == 0 and w.debris.active_count() == 0, 60000)
+	check(done, "every waiting body got a slot, fell and came to rest (waiting %d, active %d)" % [w.debris.waiting_count(), w.debris.active_count()])
+	await physics_frames(2)
 	check(w.debris.debris_count() <= 8, "total kept bodies bounded (%d)" % w.debris.debris_count())
+	check_eq(w.debris.stat_forced_midair, 0, "still none settled in mid-air")
 	await h.stop()

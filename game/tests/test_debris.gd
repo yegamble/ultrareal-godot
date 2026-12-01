@@ -75,3 +75,51 @@ func test_debris_falling_body_not_frozen_by_timer() -> void:
 	check(b.awake_s > 0.5, "awake %.2f s of physics time (limit 0.1 s)" % b.awake_s)
 	check(not b.freeze, "falling body not frozen (y %.1f, v %.1f)" % [b.global_position.y, b.linear_velocity.length()])
 	check(b.linear_velocity.y < -3.0, "still falling: vy %.1f" % b.linear_velocity.y)
+
+
+## A burst of detaches over a full cap (a StructuralUpdate detaching dozens of
+## components at once): the bodies over the cap wait frozen at their pose
+## and fall when slots free; none is frozen and reported in mid-air (the old
+## policy froze the oldest awake body wherever it was, so most of a burst was
+## stored as debris hanging in the air).
+func test_debris_burst_over_cap_waits_then_falls() -> void:
+	var s: Array = _scene()
+	var d: DebrisSystem = s[1]
+	d.max_active = 4
+	d.max_bodies = 64
+	var bodies: Array[SimBody] = []
+	for i: int in 24:
+		var p := Vector3(-12.0 + (i % 6) * 4.0, 5.0, -12.0 + (i / 6) * 4.0)
+		bodies.append(d.spawn_component(7, i, SimBuilding.KIND_WALL, 0, Vector3(1.0, 0.5, 1.0), Transform3D(Basis.IDENTITY, p), 40.0))
+	check(d.active_count() <= 4, "at most the cap simulated (%d)" % d.active_count())
+	check_eq(d.waiting_count(), 20, "the rest waits for a slot")
+	check_eq(d.stat_settled_reports, 0, "nothing reported in the burst")
+	var done: bool = await SimHarness.wait_until(self, func() -> bool:
+		check(d.active_count() <= 4, "cap held (%d)" % d.active_count())
+		return d.waiting_count() == 0 and d.active_count() == 0, 60000)
+	check(done, "all got a slot and came to rest (waiting %d, active %d)" % [d.waiting_count(), d.active_count()])
+	var high: Array = []
+	for b: SimBody in bodies:
+		if b.global_position.y > 0.6 or not b.reported_settled:
+			high.append("%d y=%.2f reported=%s" % [b.component, b.global_position.y, b.reported_settled])
+	check(high.is_empty(), "every body ended on the floor and was reported there: %s" % str(high))
+	check_eq(d.stat_forced_midair, 0, "no settle in mid-air")
+
+
+## Fragments are cosmetic: a burst of removals in one frame spawns at most
+## max_active fragments that frame (it used to spawn every one and recycle
+## them at once: bodies created for nothing, O(burst) main-thread time).
+func test_fragment_burst_bounded_per_frame() -> void:
+	var s: Array = _scene()
+	var d: DebrisSystem = s[1]
+	d.max_active = 16
+	await physics_frames(1)
+	var made: int = 0
+	for i: int in 40:
+		made += d.spawn_fragments(Transform3D(Basis.IDENTITY, Vector3(i * 2.0 - 40.0, 3.0, 0.0)), Vector3(2.0, 2.0, 0.3), 0, Vector3.ZERO, false, 200.0)
+	check(made <= 16, "at most max_active fragments in one frame (%d)" % made)
+	check_eq(d.stat_spawned, made, "no body created and recycled in the same frame")
+	check(d.active_count() <= 16, "cap held (%d)" % d.active_count())
+	await physics_frames(2)
+	var more: int = d.spawn_fragments(Transform3D(Basis.IDENTITY, Vector3(0, 3, 5)), Vector3(2.0, 2.0, 0.3), 0, Vector3.ZERO, false, 200.0)
+	check(more > 0, "the next frame spawns fragments again (%d)" % more)

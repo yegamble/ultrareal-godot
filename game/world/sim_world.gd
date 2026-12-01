@@ -74,6 +74,8 @@ var core_stats_json: String = ""
 var core_stats: Dictionary = {}
 var stat_apply_ms: float = 0.0
 var stat_apply_ms_max: float = 0.0
+## Longest single apply per section kind (ms; profiling over-budget frames).
+var stat_apply_section_max_ms: Dictionary = {}
 var stat_chunks_applied: int = 0
 var stat_drops: int = 0
 var stat_rebases: int = 0
@@ -244,6 +246,7 @@ func _apply_settings() -> void:
 		return
 	terrain.budget_ms = _settings.get_f("mesh_budget_ms")
 	buildings.budget_ms = _settings.get_f("mesh_budget_ms")
+	buildings.spawn_budget_ms = _settings.get_f("mesh_budget_ms")
 	apply_budget_ms = maxf(1.0, _settings.get_f("mesh_budget_ms"))
 	load_radius = _settings.get_f("terrain_radius")
 	var vd: float = _settings.get_f("view_distance")
@@ -450,6 +453,8 @@ func _process(_delta: float) -> void:
 
 
 func _on_chunk(ch: SimChunkData) -> void:
+	if not ThreadGuard.main("SimWorld._on_chunk"):
+		return
 	var key: Vector2i = ch.key()
 	_known[key] = {"lod": ch.lod, "detail": ch.detail, "version": ch.version}
 	if ch.has_terrain and not _terrain_unchanged(ch.terrain):
@@ -535,21 +540,38 @@ func _apply_pending(budget: float) -> void:
 
 
 func _apply(ch: SimChunkData) -> void:
+	if not ThreadGuard.main("SimWorld._apply"):
+		return
 	var key: Vector2i = ch.key()
+	var t: int = Time.get_ticks_usec()
 	if ch.has_vegetation:
 		vegetation.set_chunk(key.x, key.y, ch.vegetation)
+		t = _section_time("vegetation", t)
 	if ch.has_meshes:
 		roads.set_chunk(key, ch.meshes)
+		t = _section_time("meshes", t)
 	if ch.has_buildings or ch.has_debris:
 		buildings.set_chunk(ch)
+		t = _section_time("buildings", t)
 	if ch.has_points:
 		furniture.set_chunk(key, ch.point_kinds, ch.point_pos, ch.point_yaw)
+		t = _section_time("points", t)
 	if ch.has_water:
 		water.set_chunk(key, ch.water_n, ch.water_levels)
+		t = _section_time("water", t)
 	if ch.has_props:
 		props.set_chunk(key, ch)
+		t = _section_time("props", t)
 	stat_chunks_applied += 1
 	chunk_applied.emit(key)
+
+
+func _section_time(kind: String, t0: int) -> int:
+	var now: int = Time.get_ticks_usec()
+	var ms: float = (now - t0) * 0.001
+	if ms > float(stat_apply_section_max_ms.get(kind, 0.0)):
+		stat_apply_section_max_ms[kind] = ms
+	return now
 
 
 ## Applies everything queued now (tests, loading screen).

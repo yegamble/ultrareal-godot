@@ -40,6 +40,10 @@ var last_report_ms: int = 0
 var last_report_pos := Vector3(INF, INF, INF)
 ## Waiting for terrain collision below before simulating.
 var waiting_for_ground: bool = false
+## Debris created frozen because the simulation cap was full (DebrisSystem);
+## the impulse it gets when it starts falling.
+var waiting: bool = false
+var pending_impulse := Vector3.ZERO
 var emit_hits: bool = false
 var hit_min_speed: float = 0.9
 var hit_interval_ms: int = 80
@@ -130,6 +134,8 @@ func configure(p_role: int, p_shape: Shape3D, p_mesh: Mesh, mesh_scale: Vector3,
 	last_report_ms = 0
 	last_report_pos = Vector3(INF, INF, INF)
 	waiting_for_ground = false
+	waiting = false
+	pending_impulse = Vector3.ZERO
 	_last_hit_ms = 0
 	_last_impact_ms.clear()
 
