@@ -1,0 +1,672 @@
+extends SceneTree
+## Named, repeatable benchmark scenarios on the REAL core: the game scene
+## (`res://scenes/game_world.tscn`) with SimClient + SimWorld, a fixed seed, a
+## scripted camera/player path, a warm-up and then a fixed measurement window.
+##
+## Usage (normally through tools/bench.sh):
+##   Godot --path game --resolution 1600x900 -s res://bench/scenario_run.gd -- \
+##     scenario=<name> preset=<low|medium|high|ultra> out=<file.json> \
+##     [warmup=10] [measure=35] [run=a] [pprof=127.0.0.1:6060 pprof_out=<dir>] \
+##     [--sim-transport=ipc|native]
+## Scenarios: see SCENARIOS. Writes one JSON document (no per-frame arrays) and
+## prints `BENCH_RESULT <json>`. Exit code 0 = measured, 1 = failed.
+##
+## No game code is changed for this: the script reaches into the scene's nodes
+## (player, SimWorld, SimClient) like milestone_run.gd does.
+
+const SCENARIOS: PackedStringArray = ["suburb_flythrough", "neighbourhood_walk", "forest", "destruction_stress", "weather_night", "unbounded_flythrough"]
+const PRESETS: PackedStringArray = ["low", "medium", "high", "ultra"]
+const SEED: String = "7"
+## Buildings collapsed by destruction_stress.
+const DESTROY_BUILDINGS: int = 6
+## Debris/physics timeline sample interval (destruction_stress), seconds.
+const TIMELINE_DT: float = 0.5
+
+var scenario: String = "suburb_flythrough"
+var preset_name: String = "low"
+var out_path: String = "user://bench_scenario.json"
+var run_label: String = "a"
+var warmup_s: float = 10.0
+var measure_s: float = 35.0
+var pprof_addr: String = ""
+var pprof_out: String = ""
+## A run is "contended" (not representative) when the 1-minute load average
+## at window start or end exceeds this (8-core M2: other jobs compete).
+var contended_load: float = 12.0
+
+var game: GameWorldScene
+var settings: Node
+var t_launch_ms: int = 0
+var notes: PackedStringArray = []
+
+# Path state (world-space offsets relative to the anchor; float64 world anchor).
+var anchor := PackedFloat64Array([0.0, 0.0, 0.0])
+var route: Array[Vector3] = []          # anchor-relative waypoints
+var route_len: float = 0.0
+var speed: float = 30.0
+var alt_smooth: float = NAN
+var walk_idx: int = 0
+var walk_skips: int = 0
+var walk_dist: float = 0.0
+var walk_last := Vector3.ZERO
+var walk_progress_t: float = 0.0
+var walk_progress_pos := Vector3.ZERO
+var ground_missing_frames: int = 0
+var npc_batches: int = 0
+var npc_max: int = 0
+var npc_sum: int = 0
+
+
+func _initialize() -> void:
+	for a: String in OS.get_cmdline_user_args():
+		var k: String = a.get_slice("=", 0)
+		var v: String = a.substr(k.length() + 1)
+		match k:
+			"scenario": scenario = v
+			"preset": preset_name = v.to_lower()
+			"out": out_path = v
+			"run": run_label = v
+			"warmup": warmup_s = float(v)
+			"measure": measure_s = float(v)
+			"pprof": pprof_addr = v
+			"pprof_out": pprof_out = v
+			"contended_load": contended_load = float(v)
+	t_launch_ms = Time.get_ticks_msec()
+	BenchUtil.keep_window_drawable()
+	_run.call_deferred()
+
+
+func _fail(why: String) -> void:
+	push_error("BENCH FAIL: " + why)
+	print("BENCH_FAIL %s %s: %s" % [scenario, preset_name, why])
+	_write({"ok": false, "scenario": scenario, "preset": preset_name, "run": run_label, "error": why,
+		"timestamp": Time.get_datetime_string_from_system(true), "load_avg_start": _load_avg()})
+	if game != null and game.client != null:
+		await game._shutdown()
+	quit(1)
+
+
+func _run() -> void:
+	if not SCENARIOS.has(scenario):
+		await _fail("unknown scenario '%s' (%s)" % [scenario, ", ".join(SCENARIOS)])
+		return
+	if not PRESETS.has(preset_name):
+		await _fail("unknown preset '%s' (%s)" % [preset_name, ", ".join(PRESETS)])
+		return
+	settings = root.get_node("Settings")
+	settings.save_path = "user://bench_settings.cfg"   # never touch the player's settings
+	settings.apply_preset(PRESETS.find(preset_name), false)
+	settings.values["vsync"] = false
+	settings.values["max_fps"] = 0
+	settings.values["show_diagnostics"] = false
+	settings.apply()
+	if DisplayServer.get_name() != "headless":
+		DisplayServer.window_set_size(Vector2i(1600, 900))
+	var load_start: String = _load_avg()
+	var cfg: WorldConfig = WorldConfig.from_preset(_world_preset(), SEED)
+	cfg.data["persistence"] = 0   # in memory: no disk writes from benchmarks
+	GameSession.pending_config = cfg
+	GameSession.pending_name = "bench-%s" % scenario
+	GameSession.pending_save = ""
+	game = (load("res://scenes/game_world.tscn") as PackedScene).instantiate()
+	# The scene creates its SimClient in a deferred _start(); hook it before connect_core().
+	game.child_entered_tree.connect(_on_game_child)
+	root.add_child(game)
+	var ready: bool = await _wait(func() -> bool: return not game.loading, 240000)
+	if not ready or game.error_text != "":
+		await _fail("game scene not ready: %s" % game.error_text)
+		return
+	var startup_ms: int = Time.get_ticks_msec() - t_launch_ms
+	var w: SimWorld = game.world
+	var p: PlayerController = game.player
+	game.ui.hud.visible = false
+	game.client.npc_batch.connect(_on_npc)
+	await _setup_scenario(w, p)
+	# Warm-up: follow the scenario's path (streaming, shader compiles).
+	var t0: int = Time.get_ticks_usec()
+	while float(Time.get_ticks_usec() - t0) / 1e6 < warmup_s:
+		await process_frame
+		if not _alive():
+			await _fail("core failed during warm-up: %s" % game.error_text)
+			return
+		_drive(w, p, float(Time.get_ticks_usec() - t0) / 1e6, 0.0)
+	# Snapshot before the window (out-of-window work: ps / sysctl / stats).
+	var stats0: Dictionary = await _fresh_stats(w)
+	var rss0: Dictionary = _rss()
+	var load0: String = _load_avg()
+	var chunks0: int = game.client.stat_chunks
+	var bytes0: int = game.client.stat_bytes
+	var applied0: int = w.stat_chunks_applied
+	var decode0: float = game.client.stat_decode_worker_ms
+	var terrain_loaded0: int = w.terrain.loaded_keys().size()
+	var destroyed: Dictionary = {}
+	if scenario == "destruction_stress":
+		destroyed = _collapse(w, p)
+	if pprof_addr != "" and pprof_out != "":
+		DirAccess.make_dir_recursive_absolute(pprof_out)
+		var secs: int = mini(30, int(measure_s))
+		OS.create_process("curl", PackedStringArray(["-s", "-o", pprof_out.path_join("cpu.pprof"), "http://%s/debug/pprof/profile?seconds=%d" % [pprof_addr, secs]]))
+	# Measurement window.
+	var frame_ms := PackedFloat32Array()
+	var pump := PackedFloat32Array()
+	var apply := PackedFloat32Array()
+	var tcommit := PackedFloat32Array()
+	var bcommit := PackedFloat32Array()
+	var draws := PackedFloat32Array()
+	var prims := PackedFloat32Array()
+	var phys_active := PackedFloat32Array()
+	var timeline: Array = []
+	var t_tl: float = -1.0
+	var bodies_awake_max: int = 0
+	var drain_budget: float = game.client.drain_budget_ms
+	var apply_budget: float = w.apply_budget_ms
+	var pump_over: int = 0
+	var apply_over: int = 0
+	ground_missing_frames = 0
+	npc_batches = 0
+	npc_max = 0
+	npc_sum = 0
+	var tw0: float = warmup_s
+	var start: int = Time.get_ticks_usec()
+	var last: int = start
+	while true:
+		await process_frame
+		var now: int = Time.get_ticks_usec()
+		var t: float = float(now - start) / 1e6
+		if t > measure_s:
+			break
+		if not _alive():
+			await _fail("core failed during measurement at %.1f s: %s" % [t, game.error_text])
+			return
+		frame_ms.append(float(now - last) * 0.001)
+		last = now
+		_drive(w, p, tw0 + t, t)
+		pump.append(game.client.stat_pump_ms)
+		apply.append(w.stat_apply_ms)
+		if game.client.stat_pump_ms > drain_budget * 1.05:
+			pump_over += 1
+		if w.stat_apply_ms > apply_budget * 1.05:
+			apply_over += 1
+		tcommit.append(w.terrain.stats_last_commit_ms)
+		bcommit.append(w.buildings.stat_last_commit_ms)
+		draws.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+		prims.append(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+		phys_active.append(Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS))
+		if t - t_tl >= TIMELINE_DT and (scenario == "destruction_stress" or int(t) % 5 == 0 and t - t_tl >= 5.0):
+			t_tl = t
+			var e: Dictionary = _body_counts(w)
+			e["t"] = snappedf(t, 0.01)
+			e["chunks_rx"] = game.client.stat_chunks - chunks0
+			e["terrain_loaded"] = w.terrain.loaded_keys().size()
+			bodies_awake_max = maxi(bodies_awake_max, int(e["awake_total"]))
+			timeline.append(e)
+	var dur: float = float(last - start) / 1e6
+	# After the window: snapshot again.
+	var rss1: Dictionary = _rss()
+	var load1: String = _load_avg()
+	var stats1: Dictionary = await _fresh_stats(w)
+	if pprof_addr != "" and pprof_out != "":
+		OS.execute("curl", PackedStringArray(["-s", "-o", pprof_out.path_join("heap.pprof"), "http://%s/debug/pprof/heap" % pprof_addr]))
+	var fs: Dictionary = FrameStats.summarize(frame_ms)
+	var sorted: PackedFloat32Array = frame_ms.duplicate()
+	sorted.sort()
+	var p999: float = FrameStats.percentile(sorted, 0.999)
+	fs["p999_ms"] = p999
+	fs["fps_01pct_low"] = 1000.0 / maxf(p999, 1e-6)
+	# "1% low" as the average FPS over the slowest 1% / 0.1% of frames as well.
+	fs["fps_1pct_low_avg"] = _low_avg_fps(sorted, 0.01)
+	fs["fps_01pct_low_avg"] = _low_avg_fps(sorted, 0.001)
+	var chunks: int = game.client.stat_chunks - chunks0
+	var applied: int = w.stat_chunks_applied - applied0
+	var l0: float = _load1(load0)
+	var l1: float = _load1(load1)
+	var res: Dictionary = {
+		"ok": true, "contended": maxf(l0, l1) > contended_load, "contended_threshold": contended_load,
+		"load_1m_start": l0, "load_1m_end": l1, "scenario": scenario, "preset": preset_name.capitalize(), "run": run_label,
+		"timestamp": Time.get_datetime_string_from_system(true), "git_commit": _git_commit(),
+		"transport": game.client.transport_name, "world_preset": _world_preset(), "seed": SEED,
+		"resolution": [root.size.x, root.size.y], "window_size": [DisplayServer.window_get_size().x, DisplayServer.window_get_size().y] if DisplayServer.get_name() != "headless" else [0, 0],
+		"screen_scale": DisplayServer.screen_get_scale() if DisplayServer.get_name() != "headless" else 1.0,
+		"vsync": DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED if DisplayServer.get_name() != "headless" else false,
+		"headless": DisplayServer.get_name() == "headless",
+		"renderer": "%s / %s" % [RenderingServer.get_current_rendering_method(), RenderingServer.get_current_rendering_driver_name()],
+		"gpu": RenderingServer.get_video_adapter_name(),
+		"upscaler": settings.UPSCALER_NAMES[settings.effective_upscaler()], "render_scale": settings.get_f("render_scale"),
+		"terrain_radius_m": settings.get_f("terrain_radius"), "view_distance_m": settings.get_f("view_distance"),
+		"anchor_world": [anchor[0], anchor[1], anchor[2]], "warmup_s": warmup_s, "measure_s": snappedf(dur, 0.001), "startup_ms": startup_ms, "speed_mps": speed,
+		"load_avg": {"launch": load_start, "start": load0, "end": load1},
+		"frame": fs,
+		"drain_ms": _ms_summary(pump), "apply_ms": _ms_summary(apply),
+		"drain_budget_ms": drain_budget, "apply_budget_ms": apply_budget,
+		"drain_budget_use_avg": _avg(pump) / maxf(drain_budget, 1e-6), "apply_budget_use_avg": _avg(apply) / maxf(apply_budget, 1e-6),
+		"drain_over_budget_frames": pump_over, "apply_over_budget_frames": apply_over,
+		"terrain_commit_ms": _ms_summary(tcommit), "building_commit_ms": _ms_summary(bcommit),
+		"chunks_received": chunks, "chunks_per_s": float(chunks) / maxf(dur, 1e-3),
+		"chunks_applied": applied, "chunks_applied_per_s": float(applied) / maxf(dur, 1e-3),
+		"mb_received": float(game.client.stat_bytes - bytes0) / 1048576.0,
+		"decode_worker_ms": game.client.stat_decode_worker_ms - decode0,
+		"terrain_chunks_loaded": {"start": terrain_loaded0, "end": w.terrain.loaded_keys().size()},
+		"frames_without_ground_under_viewer": ground_missing_frames,
+		"core": {"start": _core_subset(stats0), "end": _core_subset(stats1)},
+		"rss_mb": {"start": rss0, "end": rss1},
+		"godot": {
+			"static_mem_mb": Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0,
+			"static_mem_max_mb": Performance.get_monitor(Performance.MEMORY_STATIC_MAX) / 1048576.0,
+			"vram_mb": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
+			"texture_mem_mb": Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0,
+			"buffer_mem_mb": Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) / 1048576.0,
+			"draw_calls_avg": _avg(draws), "draw_calls_max": _maxf(draws),
+			"primitives_avg": _avg(prims), "primitives_max": _maxf(prims),
+			"objects_in_frame": Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
+			"nodes": Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+			# Performance.PHYSICS_3D_ACTIVE_OBJECTS (reads 0 with Jolt in 4.5) and own counts of the game's rigid bodies.
+			"physics_active_avg": _avg(phys_active), "physics_active_max": _maxf(phys_active),
+			"bodies_awake_max": bodies_awake_max, "bodies_end": _body_counts(w),
+			"physics_islands": Performance.get_monitor(Performance.PHYSICS_3D_ISLAND_COUNT),
+		},
+		"world": w.summary(),
+		"npc": {"batches": npc_batches, "max_people_in_batch": npc_max, "avg_people_per_batch": float(npc_sum) / maxf(npc_batches, 1),
+			"rendered": false},
+		"timeline": timeline,
+		"notes": notes,
+	}
+	if scenario == "destruction_stress":
+		res["destruction"] = destroyed
+		res["destruction"]["debris_spawned_total"] = w.debris.stat_spawned
+		res["destruction"]["debris_settled_reports"] = w.debris.stat_settled_reports
+		res["destruction"]["debris_forced_settles"] = w.debris.stat_forced
+		res["destruction"]["debris_cap"] = w.debris.max_active
+	if scenario == "neighbourhood_walk":
+		res["walk"] = {"distance_m": walk_dist, "waypoints": route.size(), "waypoints_skipped_stuck": walk_skips, "reached_index": walk_idx}
+	if scenario == "weather_night" and w.last_env != null:
+		res["env"] = {"time_of_day_h": w.last_env.time_of_day_h, "sun_dir_y": w.last_env.sun_dir.y, "rain": w.last_env.rain, "cloud_cover": w.last_env.cloud_cover,
+			"lightning": w.last_env.lightning, "streetlights_on": w.furniture.lights_on}
+	_write(res)
+	print("BENCH_RESULT " + JSON.stringify(res))
+	await game._shutdown()
+	quit(0)
+
+
+# --- scenarios -----------------------------------------------------------------------
+
+func _world_preset() -> String:
+	match scenario:
+		"forest": return "forest"
+		"unbounded_flythrough": return "continent"
+	return "suburb"
+
+
+func _setup_scenario(w: SimWorld, p: PlayerController) -> void:
+	var sp: PackedFloat64Array = w.local_to_world(p.global_position)
+	anchor = sp
+	# Bounded worlds are centred on (0, 0): fly-throughs circle the world centre.
+	var centre := PackedFloat64Array([0.0, sp[1], 0.0])
+	var town: Array = [sp[0], sp[2]]
+	var st: Variant = w.info.get("settlement")
+	if st is Dictionary and (st as Dictionary).get("center") is Array:
+		town = (st as Dictionary)["center"]
+	match scenario:
+		"suburb_flythrough":
+			# Laps of a 700 m square around the centre of the 1 km world, 25-40 m above the spawn height, 40 m/s.
+			anchor = centre
+			speed = 40.0
+			route = [Vector3(-350, 40, -350), Vector3(350, 40, -350), Vector3(350, 25, 350), Vector3(-350, 25, 350), Vector3(-350, 40, -350)]
+			p.set_mode(PlayerController.CameraMode.FREE_FLIGHT)
+		"forest":
+			# A 1.2 km square around the centre of the 2 km forest, 18 m above the terrain, 25 m/s.
+			anchor = centre
+			speed = 25.0
+			route = [Vector3(-600, 0, -600), Vector3(600, 0, -600), Vector3(600, 0, 600), Vector3(-600, 0, 600), Vector3(-600, 0, -600)]
+			p.set_mode(PlayerController.CameraMode.FREE_FLIGHT)
+		"weather_night":
+			# Thunderstorm at 23:00, slow low flight over the neighbourhood (a 300 m
+			# square around the settlement centre, 15 m above the spawn height, 15 m/s).
+			anchor = PackedFloat64Array([float(town[0]), sp[1], float(town[1])])
+			speed = 15.0
+			route = [Vector3(-150, 15, -150), Vector3(150, 15, -150), Vector3(150, 15, 150), Vector3(-150, 15, 150), Vector3(-150, 15, -150)]
+			p.set_mode(PlayerController.CameraMode.FREE_FLIGHT)
+			game.env_controller.env_control({"set_time_of_day_h": 23.0, "weather": "storm", "time_scale": 1.0})
+		"unbounded_flythrough":
+			# Straight line (heading ~17 deg off +X) 70 m above the terrain at 120 m/s.
+			speed = 120.0
+			route = [Vector3.ZERO, Vector3(20000, 0, 6000)]
+			p.set_mode(PlayerController.CameraMode.FREE_FLIGHT)
+		"destruction_stress":
+			# Hover 30 m from the centroid of the collapsed houses, looking at it.
+			speed = 0.0
+			p.set_mode(PlayerController.CameraMode.FREE_FLIGHT)
+			var near: Array[SimBuilding] = _nearest_buildings(w, p.global_position, DESTROY_BUILDINGS)
+			var c := Vector3.ZERO
+			for b: SimBuilding in near:
+				c += b.to_relative(Vector3.ZERO, w.origin.x, w.origin.y, w.origin.z)
+			if not near.is_empty():
+				c /= float(near.size())
+			var cw: PackedFloat64Array = w.local_to_world(c)
+			route = [Vector3(cw[0] - anchor[0], cw[1] - anchor[1], cw[2] - anchor[2])]
+		"neighbourhood_walk":
+			# Jog (sprint, 5.5 m/s) at ground level along the streetlights near the spawn.
+			speed = p.run_speed
+			p.set_mode(PlayerController.CameraMode.FIRST_PERSON)
+			route = _lamp_route(w, 300.0)
+			walk_last = p.global_position
+			walk_progress_pos = p.global_position
+			if route.size() < 3:
+				notes.append("few streetlights near the spawn (%d): square route used" % route.size())
+				route = [Vector3(60, 0, 0), Vector3(60, 0, 60), Vector3(0, 0, 60), Vector3(0, 0, 0)]
+			Input.action_press("move_forward")
+			Input.action_press("sprint")
+	route_len = 0.0
+	for i: int in route.size() - 1:
+		route_len += route[i].distance_to(route[i + 1])
+	await process_frame
+
+
+## Places the viewer for path time [param t] (seconds since warm-up start).
+func _drive(w: SimWorld, p: PlayerController, t: float, _tm: float) -> void:
+	match scenario:
+		"neighbourhood_walk":
+			_drive_walk(w, p, t)
+			return
+		"destruction_stress":
+			var c: Vector3 = _local(w, route[0])
+			var eye: Vector3 = c + Vector3(-22.0, 18.0, 22.0)
+			_place(w, p, eye, (c + Vector3(0, 3, 0) - eye).normalized())
+			return
+	var d: float = fmod(t * speed, route_len) if route_len > 0.0 else 0.0
+	var seg: int = 0
+	while seg < route.size() - 2 and d > route[seg].distance_to(route[seg + 1]):
+		d -= route[seg].distance_to(route[seg + 1])
+		seg += 1
+	var dir: Vector3 = (route[seg + 1] - route[seg]).normalized()
+	var off: Vector3 = route[seg] + dir * minf(d, route[seg].distance_to(route[seg + 1]))
+	var lp: Vector3 = _local(w, off)
+	if scenario == "forest" or scenario == "unbounded_flythrough":
+		var clear: float = 18.0 if scenario == "forest" else 70.0
+		var g: float = w.terrain.height_at(lp.x, lp.z)
+		if is_nan(alt_smooth):
+			alt_smooth = (g + clear) if not is_nan(g) else (p.global_position.y)
+		if not is_nan(g):
+			alt_smooth = lerpf(alt_smooth, maxf(g + clear, alt_smooth - 2.0), 0.08)
+			alt_smooth = maxf(alt_smooth, g + clear * 0.5)
+		lp.y = alt_smooth
+	var look: Vector3 = dir
+	look.y = 0.0
+	look = (look.normalized() + Vector3(0, -0.3, 0)).normalized()
+	_place(w, p, lp, look)
+	if is_nan(w.terrain.height_at(lp.x, lp.z)):
+		ground_missing_frames += 1
+
+
+func _drive_walk(w: SimWorld, p: PlayerController, t: float) -> void:
+	var pos: Vector3 = p.global_position
+	walk_dist += Vector2(pos.x - walk_last.x, pos.z - walk_last.z).length()
+	walk_last = pos
+	if route.is_empty():
+		return
+	var target: Vector3 = _local(w, route[walk_idx % route.size()])
+	var to: Vector2 = Vector2(target.x - pos.x, target.z - pos.z)
+	if to.length() < 2.5:
+		walk_idx += 1
+		walk_progress_t = t
+		walk_progress_pos = pos
+		return
+	p.yaw = atan2(-to.x, -to.y)
+	p.pitch = -0.05
+	# Stuck (house, fence, steep bank): jump once, then skip the waypoint.
+	if pos.distance_to(walk_progress_pos) > 1.0:
+		walk_progress_t = t
+		walk_progress_pos = pos
+	elif t - walk_progress_t > 1.2 and t - walk_progress_t < 1.3:
+		Input.action_press("jump")
+	elif t - walk_progress_t > 3.0:
+		walk_idx += 1
+		walk_skips += 1
+		walk_progress_t = t
+		walk_progress_pos = pos
+	if Input.is_action_pressed("jump") and t - walk_progress_t > 1.4:
+		Input.action_release("jump")
+	if is_nan(w.terrain.height_at(pos.x, pos.z)):
+		ground_missing_frames += 1
+
+
+## Streetlights within [param radius] m of the player, ordered as a greedy
+## nearest-neighbour walk from the player (anchor-relative world offsets).
+func _lamp_route(w: SimWorld, radius: float) -> Array[Vector3]:
+	var pts: Array[Vector3] = []
+	for key: Vector2i in w.furniture._chunks:
+		var c: Variant = w.furniture._chunks[key]
+		var kinds: PackedInt32Array = c.kinds
+		var pos: PackedVector3Array = c.pos
+		for i: int in kinds.size():
+			if kinds[i] != StreetFurniture.KIND_STREETLIGHT:
+				continue
+			var o := Vector3(key.x * 64.0 + pos[i].x - anchor[0], 0.0, key.y * 64.0 + pos[i].z - anchor[2])
+			if Vector2(o.x, o.z).length() <= radius:
+				pts.append(o)
+	pts.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.x < b.x or (a.x == b.x and a.z < b.z))
+	var out: Array[Vector3] = []
+	var cur := Vector3.ZERO
+	while not pts.is_empty() and out.size() < 60:
+		var best: int = 0
+		var bd: float = INF
+		for i: int in pts.size():
+			var d: float = Vector2(pts[i].x - cur.x, pts[i].z - cur.z).length()
+			if d < bd:
+				bd = d
+				best = i
+		cur = pts[best]
+		out.append(cur)
+		pts.remove_at(best)
+	return out
+
+
+func _nearest_buildings(w: SimWorld, local_pos: Vector3, n: int) -> Array[SimBuilding]:
+	var all: Array[SimBuilding] = w.buildings.buildings()
+	all.sort_custom(func(a: SimBuilding, b: SimBuilding) -> bool:
+		var pa: Vector3 = a.to_relative(Vector3.ZERO, w.origin.x, w.origin.y, w.origin.z)
+		var pb: Vector3 = b.to_relative(Vector3.ZERO, w.origin.x, w.origin.y, w.origin.z)
+		var da: float = Vector2(pa.x - local_pos.x, pa.z - local_pos.z).length()
+		var db: float = Vector2(pb.x - local_pos.x, pb.z - local_pos.z).length()
+		return da < db or (da == db and a.id < b.id))
+	var out: Array[SimBuilding] = []
+	for b: SimBuilding in all:
+		if out.size() >= n:
+			break
+		out.append(b)
+	return out
+
+
+## Destroys every exterior ground-floor wall and every foundation piece of the
+## N buildings nearest the spawn (as milestone_run.gd does for one house).
+func _collapse(w: SimWorld, _p: PlayerController) -> Dictionary:
+	var spawn_local: Vector3 = _local(w, Vector3.ZERO)
+	var near: Array[SimBuilding] = _nearest_buildings(w, spawn_local, DESTROY_BUILDINGS)
+	var walls: int = 0
+	var found: int = 0
+	var ids: Array = []
+	for b: SimBuilding in near:
+		ids.append(WorldConfig.u64_to_dec(b.id))
+		var front: Vector3 = b.basis() * Vector3(0, 0, 1)
+		for i: int in b.count():
+			var k: int = b.kind(i)
+			if k == SimBuilding.KIND_WALL and b.pos(i).y < 2.8 and not b.is_interior(i):
+				if w.buildings.destroy_component(b.id, i, -front * 150.0):
+					walls += 1
+			elif k == SimBuilding.KIND_FOUNDATION:
+				if w.buildings.destroy_component(b.id, i, Vector3.ZERO):
+					found += 1
+	return {"buildings": near.size(), "building_ids": ids, "walls_destroyed": walls, "foundations_destroyed": found}
+
+
+func _place(_w: SimWorld, p: PlayerController, eye: Vector3, look: Vector3) -> void:
+	p.yaw = atan2(-look.x, -look.z)
+	p.pitch = asin(clampf(look.y, -1.0, 1.0))
+	var body: Vector3 = eye - (p.eye_position() - p.global_position)
+	p.teleport(body)
+
+
+func _local(w: SimWorld, off: Vector3) -> Vector3:
+	return w.world_to_local(anchor[0] + off.x, anchor[1] + off.y, anchor[2] + off.z)
+
+
+func _on_game_child(n: Node) -> void:
+	if n is SimClient and pprof_addr != "":
+		(n as SimClient).ipc_extra_args = PackedStringArray(["--pprof", pprof_addr])
+		notes.append("core profiled via --pprof %s (numbers include profiler overhead)" % pprof_addr)
+
+
+func _on_npc(msg: Dictionary) -> void:
+	var ids: PackedInt64Array = msg.get("ids", PackedInt64Array())
+	npc_batches += 1
+	npc_sum += ids.size()
+	npc_max = maxi(npc_max, ids.size())
+
+
+## Rigid bodies the game simulates: debris (detached components), temporary
+## fragments and props; awake = not sleeping and not frozen.
+static func _body_counts(w: SimWorld) -> Dictionary:
+	var d_awake: int = 0
+	var d_frozen: int = 0
+	for k: String in w.debris._debris:
+		var b: SimBody = w.debris._debris[k]
+		if b.freeze:
+			d_frozen += 1
+		elif not b.sleeping:
+			d_awake += 1
+	var f_awake: int = 0
+	for b: SimBody in w.debris._fragments:
+		if not b.sleeping:
+			f_awake += 1
+	var p_awake: int = 0
+	for id: Variant in w.props._props:
+		var b: SimBody = w.props._props[id]
+		if not b.sleeping and not b.freeze:
+			p_awake += 1
+	var n: int = w.debris.debris_count()
+	return {"debris": n, "debris_awake": d_awake, "debris_sleeping": n - d_awake - d_frozen, "debris_frozen": d_frozen,
+		"fragments": w.debris.fragment_count(), "fragments_awake": f_awake, "props": w.props.count(), "props_awake": p_awake,
+		"awake_total": d_awake + f_awake + p_awake}
+
+
+func _alive() -> bool:
+	return game.error_text == "" and game.client != null and game.client.state == SimClient.State.READY
+
+
+# --- measurements ----------------------------------------------------------------------
+
+func _fresh_stats(w: SimWorld) -> Dictionary:
+	var got: Array[bool] = [false]
+	var cb := func(_j: String) -> void: got[0] = true
+	game.client.stats_received.connect(cb, CONNECT_ONE_SHOT)
+	game.client.get_stats()
+	await _wait(func() -> bool: return got[0], 3000)
+	if game.client.stats_received.is_connected(cb):
+		game.client.stats_received.disconnect(cb)
+	await process_frame
+	return w.core_stats.duplicate(true)
+
+
+static func _core_subset(s: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for k: String in ["sim_time_s", "heap_bytes", "gc_cycles", "gc_pauses", "gc_pause_total_s", "goroutines", "frames_sent", "bytes_sent",
+			"outbox_control", "outbox_bulk", "chunks_invalidated", "events_applied", "residents", "households", "active", "active_cap", "far"]:
+		if s.has(k):
+			out[k] = s[k]
+	# Keep the rest of the (small) population / stream counters if present.
+	for k: String in s:
+		if not out.has(k) and typeof(s[k]) != TYPE_DICTIONARY and typeof(s[k]) != TYPE_ARRAY:
+			out[k] = s[k]
+	return out
+
+
+## Resident set sizes (MiB) of the Godot process and the IPC core child.
+func _rss() -> Dictionary:
+	var out: Dictionary = {"godot": _rss_of(OS.get_process_id())}
+	var tr: SimTransport = game.client.transport if game != null and game.client != null else null
+	if tr is SimIpcTransport and (tr as SimIpcTransport).child_pid > 0:
+		out["core"] = _rss_of((tr as SimIpcTransport).child_pid)
+	else:
+		out["core"] = -1.0   # native: the core lives inside the Godot process
+	return out
+
+
+static func _rss_of(pid: int) -> float:
+	var o: Array = []
+	if OS.get_name() == "Windows":
+		return -1.0
+	if OS.execute("ps", PackedStringArray(["-o", "rss=", "-p", str(pid)]), o) != 0 or o.is_empty():
+		return -1.0
+	return float(str(o[0]).strip_edges()) / 1024.0
+
+
+static func _load_avg() -> String:
+	var o: Array = []
+	if OS.get_name() == "macOS" and OS.execute("sysctl", PackedStringArray(["-n", "vm.loadavg"]), o) == 0 and not o.is_empty():
+		return str(o[0]).strip_edges().trim_prefix("{").trim_suffix("}").strip_edges()
+	if OS.get_name() == "Linux":
+		return FileAccess.get_file_as_string("/proc/loadavg").strip_edges()
+	return ""
+
+
+static func _load1(s: String) -> float:
+	var f: String = s.strip_edges().get_slice(" ", 0)
+	return f.to_float() if f.is_valid_float() else -1.0
+
+
+static func _git_commit() -> String:
+	var o: Array = []
+	if OS.execute("git", PackedStringArray(["-C", ProjectSettings.globalize_path("res://"), "rev-parse", "--short=12", "HEAD"]), o) == 0 and not o.is_empty():
+		return str(o[0]).strip_edges()
+	return ""
+
+
+## Stage-time summary (ms) without the FPS fields.
+static func _ms_summary(a: PackedFloat32Array) -> Dictionary:
+	var d: Dictionary = FrameStats.summarize(a)
+	for k: String in ["avg_fps", "min_fps", "fps_1pct_low"]:
+		d.erase(k)
+	return d
+
+
+static func _avg(a: PackedFloat32Array) -> float:
+	var s: float = 0.0
+	for v: float in a:
+		s += v
+	return s / maxf(a.size(), 1)
+
+
+static func _maxf(a: PackedFloat32Array) -> float:
+	var m: float = 0.0
+	for v: float in a:
+		m = maxf(m, v)
+	return m
+
+
+## Average FPS over the slowest [param frac] of frames (ascending-sorted ms).
+static func _low_avg_fps(sorted: PackedFloat32Array, frac: float) -> float:
+	if sorted.is_empty():
+		return 0.0
+	var n: int = maxi(1, int(ceil(sorted.size() * frac)))
+	var s: float = 0.0
+	for i: int in n:
+		s += sorted[sorted.size() - 1 - i]
+	return 1000.0 / maxf(s / n, 1e-6)
+
+
+func _write(d: Dictionary) -> void:
+	DirAccess.make_dir_recursive_absolute(out_path.get_base_dir())
+	var f := FileAccess.open(out_path, FileAccess.WRITE)
+	if f == null:
+		push_error("cannot write %s" % out_path)
+		return
+	f.store_string(JSON.stringify(d, " ", false))
+	f.close()
+
+
+func _wait(pred: Callable, ms: int) -> bool:
+	var t: int = Time.get_ticks_msec() + ms
+	while not pred.call():
+		if Time.get_ticks_msec() > t:
+			return false
+		await process_frame
+	return true

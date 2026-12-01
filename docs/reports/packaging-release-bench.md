@@ -136,4 +136,13 @@ Findings:
 
 ## 5. Benchmarks
 
-See §5 below (filled from the benchmark runs) and `BENCHMARKS.md`.
+Full method and results: `docs/reports/bench-scenarios.md`, `docs/benchmarks/README.md`,
+`BENCHMARKS.md`. Headlines (Apple M2, 1600x900 windowed, vsync off, load 2.4-12,
+medians of 2 runs per transport, about ±50 % run-to-run; code under test main `69fceba`):
+- `suburb_flythrough` FPS IPC/native: Low 83/82, Medium 35/30, High 17/16, Ultra 9/9; Low 1 % low 42 FPS, p99 24 ms.
+- `unbounded_flythrough` (120 m/s): 58 / 114 / 223 / 262 chunks/s Low to Ultra; chunk apply exceeds its budget at Ultra (105-115 %).
+- `destruction_stress`: ~4,669 bodies in 20 s, debris cap holds; main-thread spikes up to 273 ms at Ultra.
+- Core: heap 20-53 MB, RSS 29-83 MB; GC 0-6 pauses per 20 s window, at most 6.1 ms total. Profile (suburb, Low): the core uses 8.8 % of one core, 67 % in chunk generation (vegetation 42 %, terrain 24 %), about 31 % scheduler wake/park of the mostly idle 7-worker pool; GC about 0.
+- 3 h of runs at load 30-240 (other engineers' jobs) were discarded and rerun when the machine was quiet.
+- Not run: Experimental preset; non-macOS GPUs. `neighbourhood_walk` is not reproducible (the walker gets stuck).
+- Bug found: the native transport crashed in 2 of ~10 forest runs (`Caller thread can't call this function in this node` from the worker-thread chunk decode, then SIGSEGV); not reproduced deterministically; owner game/sim_client.

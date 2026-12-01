@@ -112,3 +112,69 @@ WATER adds 21,127 bytes to a LOD 0 chunk with water (TERRAIN: 50,706) and 8 byte
 | High | on / off | 86 / 105 | 59.4 / 80.2 / 107 vs 115 / 184 / 231 | 3.25 / 8.15 | 273-285 |
 
 Clean pair at Low after the merge (load 27-31): people on 19.5 / 27.3 / 39.5 ms (avg / p95 / p99) vs off 19.3 / 27.0 / 34.2 ms, people CPU 2.48 ms avg. The table above is not a clean benchmark: other agents' test suites saturated the machine (High "off" slower than "on"). The people system's own main-thread cost (~3 ms for ~85 visible) is the robust number. Per-person costs from `game/devtools/people_profile.gd` (headless, load 132, upper bounds): near pose 32 us + rig write 3 us, crowd gait 7.4 us + interpolation 2.1 us + instance write 1.5 us; mesh build 0.13-0.5 s per person on a worker. Details: docs/reports/game-people-visuals.md §4.
+
+## Benchmark scenarios on the real core (2026-12-01, Apple M2 8-core / 10-core GPU, 24 GB, macOS 26, Godot 4.5.2 Metal Forward+, window 1600x900, vsync off, IPC and native transports, load 2.4-12; details in docs/reports/bench-scenarios.md)
+
+`tools/bench.sh all all --transport=both --repeat=2 --warmup=8 --measure=20 --wait-quiet=120 --redo-contended`
+(the game scene on the real core, seed 7, scripted paths; one Godot process per run; per-run JSON in
+`docs/benchmarks/runs/`, full generated table in `docs/benchmarks/README.md`). 6 scenarios x 4 presets x 2 transports
+x 2 runs = 96 runs, all completed. **Every run counted below had a 1-minute load average <= 12 at the start and end of its window**
+(range 2.4-12.0). Runs above 12 were flagged contended and rerun: the first two passes ran at load 30-240 and are
+not published. Code under test: main `69fceba` (only bench scripts differ).
+Window: 8 s warm-up + 20 s measurement. It was shortened from 35 s so the full matrix fit into the quiet periods.
+
+Medians of 4 runs (2 IPC + 2 native) unless split. 1% low = 1000 / p99 frame time. Budget use = average main-thread
+stage time / per-frame budget (`mesh_budget_ms`: Low 2, Medium 3, High 4, Ultra 5 ms). Core RSS is the IPC child; with native
+the core is inside the Godot process.
+
+| scenario | preset | avg FPS ipc / native (min-max of 4) | 1% low ipc / native | p99 ms ipc / native | chunks/s | drain / apply budget use | core heap MB | core RSS MB | Godot RSS MB | GC pauses in window | VRAM MB | draw calls | load |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| suburb_flythrough | Low | 83 / 82 (55-109) | 42 / 34 | 24 / 30 | 17 | 4% / 13% | 23 | 43 | 343 | 0-2 | 163 | 509 | 3.2-7.9 |
+| suburb_flythrough | Medium | 35 / 30 (26-45) | 17 / 19 | 58 / 52 | 26 | 5% / 40% | 25 | 47 | 438 | 0-2 | 323 | 2014 | 3.1-6.3 |
+| suburb_flythrough | High | 17 / 16 (16-17) | 12 / 11 | 87 / 91 | 26 | 5% / 62% | 27 | 45 | 447 | 0-2 | 403 | 3446 | 3.1-5.7 |
+| suburb_flythrough | Ultra | 9 / 9 (9-10) | 7 / 7 | 143 / 138 | 26 | 8% / 105% | 24 | 40 | 448 | 0-2 | 563 | 3976 | 2.4-12.0 |
+| neighbourhood_walk | Low | 105 / 101 (62-141) | 50 / 45 | 21 / 22 | 3 | 2% / 4% | 20 | 38 | 331 | 0-2 | 167 | 747 | 2.6-11.3 |
+| neighbourhood_walk | Medium | 77 / 133 (27-137) | 26 / 42 | 42 / 25 | 3 | 2% / 2% | 23 | 42 | 407 | 0 | 325 | 2331 | 4.6-10.4 |
+| neighbourhood_walk | High | 72 / 32 (20-85) | 25 / 17 | 44 / 58 | 4 | 1% / 8% | 25 | 42 | 444 | 0 | 404 | 4027 | 6.0-9.6 |
+| neighbourhood_walk | Ultra | 111 / 53 (12-145) | 70 / 12 | 36 / 88 | 1 | 1% / 1% | 25 | 30 | 421 | 0-2 | 571 | 5606 | 3.6-5.9 |
+| forest | Low | 98 / 96 (58-136) | 39 / 35 | 27 / 29 | 13 | 3% / 9% | 37 | 64 | 337 | 0-2 | 169 | 691 | 2.7-5.0 |
+| forest | Medium | 53 / 57 (27-88) | 23 / 25 | 46 / 44 | 24 | 4% / 23% | 49 | 59 | 388 | 0 | 312 | 2703 | 2.7-9.0 |
+| forest | High | 22 / 33 (21-45) | 12 / 16 | 85 / 69 | 38 | 5% / 36% | 38 | 64 | 483 | 2-4 | 396 | 4276 | 5.1-11.1 |
+| forest | Ultra | 10 / 11 (9-12) | 9 / 9 | 117 / 114 | 36 | 9% / 99% | 31 | 73 | 483 | 2-4 | 571 | 3650 | 4.4-10.7 |
+| destruction_stress | Low | 101 / 110 (59-143) | 61 / 55 | 18 / 20 | 3 | 9% / 3% | 21 | 45 | 335 | 2 | 162 | 809 | 4.4-10.2 |
+| destruction_stress | Medium | 87 / 101 (56-130) | 27 / 26 | 38 / 52 | 3 | 11% / 3% | 25 | 29 | 400 | 0-2 | 326 | 2715 | 4.0-11.8 |
+| destruction_stress | High | 67 / 78 (15-126) | 17 / 27 | 69 / 41 | 4 | 18% / 5% | 25 | 43 | 467 | 0-2 | 405 | 4207 | 3.9-10.7 |
+| destruction_stress | Ultra | 11 / 33 (8-54) | 7 / 7 | 208 / 153 | 3 | 64% / 10% | 25 | 40 | 434 | 0-2 | 572 | 5376 | 4.5-8.0 |
+| weather_night | Low | 104 / 106 (72-138) | 46 / 49 | 22 / 21 | 10 | 2% / 8% | 23 | 34 | 321 | 0-2 | 165 | 914 | 4.2-10.0 |
+| weather_night | Medium | 72 / 67 (32-112) | 28 / 27 | 36 / 37 | 12 | 2% / 13% | 24 | 34 | 423 | 0 | 314 | 2501 | 3.7-7.6 |
+| weather_night | High | 19 / 17 (16-19) | 12 / 13 | 84 / 75 | 12 | 4% / 39% | 23 | 44 | 466 | 0-2 | 405 | 3630 | 3.5-11.7 |
+| weather_night | Ultra | 20 / 11 (7-31) | 9 / 4 | 119 / 378 | 10 | 4% / 54% | 25 | 44 | 460 | 0 | 567 | 3363 | 4.4-9.6 |
+| unbounded_flythrough | Low | 71 / 81 (65-82) | 36 / 46 | 28 / 22 | 58 | 9% / 23% | 36 | 67 | 410 | 2 | 167 | 139 | 5.0-11.1 |
+| unbounded_flythrough | Medium | 64 / 48 (47-77) | 34 / 26 | 30 / 38 | 114 | 13% / 45% | 39 | 74 | 449 | 6 | 333 | 562 | 4.7-9.6 |
+| unbounded_flythrough | High | 31 / 40 (30-49) | 15 / 22 | 69 / 49 | 223 | 20% / 83% | 42 | 83 | 507 | 4-6 | 421 | 890 | 6.1-11.3 |
+| unbounded_flythrough | Ultra | 26 / 21 (20-30) | 13 / 9 | 81 / 113 | 262 | 26% / 115% | 47 | 77 | 535 | 4-6 | 591 | 652 | 5.3-10.5 |
+
+How to read this: even below load 12, runs of the same cell vary by up to 2x (the min-max column). The machine was shared:
+other agents ran windowed Godot sessions and Go test suites, and load average does not measure GPU contention. Treat
+single cells as +/-50 %. The GPU-bound ordering is consistent: Low runs about 70-110 FPS, Medium 30-130, High 16-80,
+Ultra 9-33 excluding the walk (Ultra renders natively with TAA, render scale 1.0). Destruction has an unstable median (2x between runs).
+`neighbourhood_walk` is **not reproducible**: its route depends on which streetlights were loaded, and in about half of the
+runs the walker got stuck against a house or fence within ~10-20 m and faced a wall, which inflates FPS. See the report.
+IPC vs native shows no consistent difference at this noise level. GC: at most 6 pauses per 20 s window, every window under 6.1 ms in total.
+People are simulated in the core (12-17 active near the spawn, NpcBatch at 5 Hz) but **not rendered** (no NPC rendering on main).
+
+Go-side, same day, load 4-5 (quiet): `cd core && go test ./sim -run '^$' -bench EngineChunks -benchtime 4x`:
+1907 / 3771 / 7328 / 8539 chunks/s with 1 / 2 / 4 / 7 workers (535-787 cpu-us/chunk, ~1515 allocs/op).
+`./wiring -bench ChunkGen -benchtime 10x`: chunk with settlement 4.23 ms (detail 0, 127 KB frame, 97 allocs) / 4.52 ms (detail 1, 20 allocs).
+`./terrain -bench Tile -benchtime 20x`: LOD 0-3 0.93 / 0.29 / 0.096 / 0.034 ms, 0 allocs.
+`./proto -bench . -benchtime 2000x`: ChunkData LOD 0 encode 20.6 us (0 allocs), decode 13.3 us. `./pop -bench Tick -benchtime 200x`:
+50 / 200 / 1000 active people 16.9 / 44.3 / 148 us per tick, 0 allocs. (A run of the same set at load 22-47 was 1.5-5.7x slower. It is not used.)
+
+Core CPU profile (`tools/bench.sh suburb_flythrough low --pprof`, 30 s CPU + heap, load 3.3-3.8, IPC, 109 FPS):
+the core used 2.65 s of CPU in 30 s (8.8 % of one core). 67 % of samples were chunk generation (stream worker -> sim generate):
+vegetation `veg.AppendChunk`/`place` 42 %, terrain `GenerateTile` 24 % (`sampleWith`/fbm noise, region interpolation),
+settlement grading `ModifyGrid` 4 %. About 31 % was Go scheduler wake/park overhead (`pthread_cond_signal` 14 %, `usleep`
+14 %, `kevent`): the 7-worker pool is mostly idle at 16 chunks/s. Encoding and IPC writes were < 5 %. **GC impact ~0**:
+no `gcBgMarkWorker` sample (< 0.4 % of core CPU), 1 GC cycle / 2 pauses / 0.08 ms in the 35 s window, live heap 22-29 MB.
+Heap in use was led by erosion regions (`terrain.computeRegion`, 3.6 MB), settlement emitters and veg candidates. Allocation was led by
+`terrain.newEroder` (once per 2 km region).
