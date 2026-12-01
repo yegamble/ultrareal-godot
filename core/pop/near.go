@@ -38,6 +38,7 @@ type near struct {
 	// walk direction for avoidance (unit, XZ)
 	dir  [2]float64
 	walk bool
+	tr   planTransition // walking over to a changed plan
 }
 
 type placeKey struct {
@@ -93,7 +94,7 @@ func (p *Population) updateNear(dt float64) {
 	p.grid.reset()
 	for i := range act {
 		n := &act[i]
-		n.walk = n.far.Seg >= 0 && !n.far.Away
+		n.walk = n.far.Seg >= 0 && !n.far.Away && !n.tr.on
 		n.dir = [2]float64{math.Sin(n.far.Heading), math.Cos(n.far.Heading)}
 		if n.walk {
 			p.grid.insert(i, n.far.Pos[0], n.far.Pos[2])
@@ -165,6 +166,18 @@ func (p *Population) updateNear(dt float64) {
 // placeNear computes the rendered position of an active person from its
 // plan state, lag and lateral offset.
 func (p *Population) placeNear(n *near) {
+	if n.tr.on {
+		p.placeTransition(n)
+	} else {
+		p.placePlan(n)
+	}
+	if p.editOff != nil && n.bld < 0 && !n.far.Away {
+		n.pos[1] += p.editOff(n.pos[0], n.pos[2])
+	}
+}
+
+// placePlan places n on its plan (lag and lateral offset applied).
+func (p *Population) placePlan(n *near) {
 	f := &n.far
 	n.pos, n.heading, n.speed, n.act = f.Pos, f.Heading, f.Speed, f.Activity
 	n.bld, n.storey, n.roomTyp = f.Building, f.Storey, f.RoomType
@@ -192,7 +205,12 @@ func (p *Population) placeNear(n *near) {
 	if err != nil {
 		return
 	}
-	pos, h, hok, bld, room := p.m.legAt(&lg, along)
+	p.placeOnLeg(n, &lg, along, s.speed)
+}
+
+// placeOnLeg places n walking at arc length along of lg.
+func (p *Population) placeOnLeg(n *near, lg *leg, along, speed float64) {
+	pos, h, hok, bld, room := p.m.legAt(lg, along)
 	if hok {
 		n.heading = h
 	}
@@ -201,14 +219,14 @@ func (p *Population) placeNear(n *near) {
 		r := p.m.plan.Buildings()[bld].Rooms[room]
 		n.storey, n.roomTyp = int8(r.Storey), uint8(r.Type)
 	}
-	n.act, n.speed = ActWalking, s.speed
+	n.act, n.speed = ActWalking, speed
 	if bld < 0 && !lg.inside {
 		// Fade the lateral offset in and out over the outdoor part.
 		fade := math.Min(along-lg.l1, lg.l2-along) / lateralFadeIn
 		n.outdoor = math.Max(0, math.Min(1, fade))
 	}
 	if p.m.census.people[n.res].Carer >= 0 {
-		pos = pos.add(childShift.scale(childFade(&lg, along)))
+		pos = pos.add(childShift.scale(childFade(lg, along)))
 	}
 	if n.outdoor > 0 {
 		sn, cs := math.Sincos(n.heading)

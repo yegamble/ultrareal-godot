@@ -568,7 +568,7 @@ func (e *Engine) buildWorld(m *proto.OpenWorld, st Store, disk bool) (*worldStat
 	}
 	if e.opts.Population != nil {
 		if w.pop, err = e.opts.Population(ctx, WorldContext{Config: w.cfg, Terrain: gen,
-			Settlement: w.settle, Environment: w.env, SimTime: meta.SimTimeS}); err != nil {
+			Settlement: w.settle, Environment: w.env, SimTime: meta.SimTimeS, TerrainEditOffset: w.editOffset}); err != nil {
 			return nil, nil, fmt.Errorf("population: %w", err)
 		}
 		if p, ok := w.pop.(PopulationPersister); ok && len(meta.Pop) > 0 {

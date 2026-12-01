@@ -16,7 +16,7 @@ jobs:
       run:
         working-directory: core
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: core/go.mod
@@ -35,7 +35,7 @@ jobs:
       run:
         working-directory: core
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: core/go.mod
@@ -52,7 +52,7 @@ jobs:
     env:
       GODOT_VERSION: 4.5.2-stable
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: core/go.mod
@@ -99,7 +99,7 @@ jobs:
       # binary or library is a failure, not a skip.
       ULTRAREAL_NO_SKIP: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: core/go.mod

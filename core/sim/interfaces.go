@@ -111,6 +111,12 @@ type WorldContext struct {
 	Settlement  Settlement
 	Environment Environment
 	SimTime     float64
+	// TerrainEditOffset (population layer only) returns the current height
+	// change of the ground at a world position caused by TerrainEdit events
+	// (0 where nothing was edited): the edited surface is the generated,
+	// graded surface plus this offset, exactly as in TERRAIN sections. Call
+	// it from the engine goroutine (Population.Advance).
+	TerrainEditOffset func(x, z float64) float64
 }
 
 // VegetationFactorer is optionally implemented by a Settlement to tell the
