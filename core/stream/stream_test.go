@@ -215,6 +215,13 @@ func TestCancelObsoleteAndDrop(t *testing.T) {
 	s.SetViewer(5000, 0, 200, 0)
 	waitFor(t, "jobs running", func() bool { return s.Stats().Running > 0 })
 	s.SetViewer(-5000, 0, 200, 0)
+	// Open the gate only after a running job has seen its context cancelled:
+	// otherwise a job's select may pick the closed gate over ctx.Done.
+	waitFor(t, "running jobs cancelled", func() bool {
+		fg.mu.Lock()
+		defer fg.mu.Unlock()
+		return fg.ctxErrs > 0
+	})
 	close(fg.gate)
 	waitFor(t, "idle", s.Idle)
 	cl.drain(t, out)
