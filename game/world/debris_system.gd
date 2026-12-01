@@ -21,6 +21,8 @@ extends Node3D
 
 signal settled(building: int, component: int, xform: Transform3D)
 signal released_to_static(building: int, component: int, xform: Transform3D)
+## A hard contact of any debris body or fragment (audio).
+signal body_hit(pos: Vector3, impulse_ns: float, material_id: int, role: int)
 
 var world: SimWorld
 var max_active: int = 64
@@ -84,9 +86,16 @@ func _acquire() -> SimBody:
 		b = SimBody.new()
 		b.name = "Body%d" % get_child_count()
 		add_child(b)
+		b.emit_hits = true
+		b.hit.connect(_on_body_hit)
 	else:
 		b = _pool.pop_back()
 	return b
+
+
+func _on_body_hit(b: SimBody, pos: Vector3, impulse_ns: float) -> void:
+	if b.role != SimBody.Role.NONE:
+		body_hit.emit(pos, impulse_ns, b.material_id, b.role)
 
 
 func _make_room() -> void:

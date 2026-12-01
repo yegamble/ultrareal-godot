@@ -7,6 +7,11 @@ extends RigidBody3D
 
 enum Role { NONE, PROP, DEBRIS, FRAGMENT }
 
+## A hard contact with anything (terrain, buildings, other bodies), at most
+## every [member hit_interval_ms]; [param impulse_ns] = mass * approach speed.
+## Emitted only with [member emit_hits] (the pool owner forwards it to audio).
+signal hit(body: SimBody, pos: Vector3, impulse_ns: float)
+
 var role: int = Role.NONE
 ## Props: entity id. Debris: building id.
 var entity_id: int = 0
@@ -26,6 +31,10 @@ var last_report_ms: int = 0
 var last_report_pos := Vector3(INF, INF, INF)
 ## Waiting for terrain collision below before simulating.
 var waiting_for_ground: bool = false
+var emit_hits: bool = false
+var hit_min_speed: float = 0.9
+var hit_interval_ms: int = 80
+var _last_hit_ms: int = 0
 
 var col: CollisionShape3D
 var mesh: MeshInstance3D
@@ -43,16 +52,21 @@ func _init() -> void:
 
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
-	if impact_sink == null:
+	if impact_sink == null and not emit_hits:
 		return
-	var sink_id: int = impact_sink.get_instance_id()
+	var sink_id: int = impact_sink.get_instance_id() if impact_sink != null else 0
+	var hit_j: float = 0.0
+	var hit_pos := Vector3.ZERO
 	for i: int in state.get_contact_count():
-		if state.get_contact_collider_id(i) != sink_id:
-			continue
 		# Hit strength from the approach speed along the contact normal (the
 		# solver's per-step impulse also contains resting weight * dt).
 		var v: Vector3 = state.get_contact_local_velocity_at_position(i)
 		var approach: float = absf(v.dot(state.get_contact_local_normal(i)))
+		if emit_hits and approach >= hit_min_speed and mass * approach > hit_j:
+			hit_j = mass * approach
+			hit_pos = state.get_contact_local_position(i)
+		if impact_sink == null or state.get_contact_collider_id(i) != sink_id:
+			continue
 		if approach < impact_min_speed:
 			continue
 		var j: float = mass * approach
@@ -66,6 +80,11 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			continue
 		_last_impact_ms[key] = now
 		impact_sink.call_deferred("report_impact", rid, shape_idx, j, self)
+	if hit_j > 0.0:
+		var t: int = Time.get_ticks_msec()
+		if t - _last_hit_ms >= hit_interval_ms:
+			_last_hit_ms = t
+			call_deferred("emit_signal", "hit", self, hit_pos, hit_j)
 
 
 ## Resets the body for reuse (pool) with a new shape/size/mass.
@@ -91,6 +110,7 @@ func configure(p_role: int, p_shape: Shape3D, p_mesh: Mesh, mesh_scale: Vector3,
 	last_report_ms = 0
 	last_report_pos = Vector3(INF, INF, INF)
 	waiting_for_ground = false
+	_last_hit_ms = 0
 	_last_impact_ms.clear()
 
 

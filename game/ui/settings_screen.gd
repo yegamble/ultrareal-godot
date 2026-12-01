@@ -19,6 +19,7 @@ const RANGES: Dictionary = {
 	"grass_radius": [0.0, 150.0, 5.0], "cloud_steps": [0, 64, 2], "precip_particles": [0, 60000, 1000],
 	"mesh_budget_ms": [0.5, 16.0, 0.5], "debris_cap": [8, 1024, 8], "physics_hz": [30, 240, 10], "fov": [50.0, 110.0, 1.0],
 	"mouse_sensitivity": [0.0005, 0.01, 0.0005], "gamepad_look_speed": [0.5, 6.0, 0.1], "max_fps": [0, 360, 10],
+	"master_volume": [0.0, 1.0, 0.05], "effects_volume": [0.0, 1.0, 0.05], "ambience_volume": [0.0, 1.0, 0.05],
 }
 
 var _settings: Node
