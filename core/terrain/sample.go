@@ -126,19 +126,15 @@ func (g *Generator) SamplePoints(ctx context.Context, xs, zs []float64, dst []Sa
 // IsWater and the TERRAIN wet bit (stream bed, sea shore below 0.15 m,
 // within 0.15 m of a lake surface).
 func (g *Generator) Wet(s Sample) bool {
-	return s.Channel > 0.5 || (g.p.hasSea && s.Height < 0.15) || (!math.IsNaN(s.Lake) && s.Height < s.Lake+0.15)
+	return isWet(s.Height, s.Channel, float32(s.Water))
 }
 
-// WaterLevel returns the standing water surface over a generated sample:
-// the sea (0) where the ground is below sea level, else the lake surface
-// where the ground is below it, else NaN. Rivers have no standing surface
-// here (they are carved channels; see Sample.Channel).
+// WaterLevel returns the water surface over a generated sample where the
+// ground lies below it (sea, lake or river), else NaN (Sample.Water also
+// holds a level in a band under the banks, where it is below the ground).
 func (g *Generator) WaterLevel(s Sample) float64 {
-	if g.p.hasSea && s.Height < 0 {
-		return 0
-	}
-	if !math.IsNaN(s.Lake) && s.Height < s.Lake {
-		return s.Lake
+	if s.Water > s.Height {
+		return s.Water
 	}
 	return math.NaN()
 }

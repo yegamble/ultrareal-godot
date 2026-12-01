@@ -93,7 +93,7 @@ func (w *worldState) generate(ctx context.Context, key stream.Key, secs stream.S
 		cd.Detail = 1
 	}
 	// Vegetation heights are read from the TERRAIN section of this frame.
-	if secs.Has(proto.SecTerrain) || (w.veg != nil && secs.Has(proto.SecVegetation)) {
+	if secs.Has(proto.SecTerrain) || secs.Has(proto.SecWater) || (w.veg != nil && secs.Has(proto.SecVegetation)) {
 		t, _ := w.tiles.Get().(*terrain.Tile)
 		if t == nil {
 			t = &terrain.Tile{}
@@ -103,6 +103,7 @@ func (w *worldState) generate(ctx context.Context, key stream.Key, secs stream.S
 			return buf, err
 		}
 		cd.Terrain = t.Section()
+		cd.Water = t.WaterSection()
 	}
 	if w.settle != nil && secs&settlementSections != 0 {
 		if err := w.settle.FillChunk(ctx, key, &cd); err != nil {
@@ -149,6 +150,9 @@ func keepSections(cd *proto.ChunkData, secs stream.Sections) {
 	}
 	if !secs.Has(proto.SecDebris) {
 		cd.Debris = nil
+	}
+	if !secs.Has(proto.SecWater) {
+		cd.Water = nil
 	}
 }
 

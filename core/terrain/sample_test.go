@@ -130,16 +130,14 @@ func TestSampleRectAllocationFree(t *testing.T) {
 
 func TestWaterLevelOfSample(t *testing.T) {
 	g := sharedGen(t, "custom", 3)
-	g.p.hasSea = true
-	defer func() { g.p.hasSea = sharedGen(t, "custom", 3).p.hasSea }()
 	cases := []struct {
 		s    Sample
 		want float64
 	}{
-		{Sample{Height: -2, Lake: math.NaN()}, 0},
-		{Sample{Height: 3, Lake: 5}, 5},
-		{Sample{Height: 6, Lake: 5}, math.NaN()},
-		{Sample{Height: 1, Lake: math.NaN()}, math.NaN()},
+		{Sample{Height: -2, Water: 0}, 0},
+		{Sample{Height: 3, Water: 5}, 5},
+		{Sample{Height: 6, Water: 5}, math.NaN()},
+		{Sample{Height: 1, Water: math.NaN()}, math.NaN()},
 	}
 	for _, c := range cases {
 		got := g.WaterLevel(c.s)

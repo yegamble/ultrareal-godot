@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -269,13 +270,17 @@ func dirDigest(t *testing.T, dir string) map[string]string {
 }
 
 // TestGenVersion1SaveWithDeltasIsPinned: a gen_version 1 save holding
-// deltas cannot be migrated (1 -> 2 changed the settlement plan): the load
-// fails with the pinned-legacy error, info_json describes the state, and
-// the save is left untouched.
+// building deltas cannot be migrated (1 -> 2 changed the settlement plan):
+// the load fails with the pinned-legacy error, info_json describes the
+// state, and the save is left untouched.
 func TestGenVersion1SaveWithDeltasIsPinned(t *testing.T) {
 	dir := t.TempDir()
-	c, v, _, closeE := openAt(t, store.Options{}, proto.OpenCreate, dir, world.PersistPersistent)
-	report(c, proto.Event{Kind: proto.EvTerrainEdit, Pos: [3]float64{v.x, 0, v.z}, Radius: 3, Delta: -1})
+	c, _, _, closeE := openAt(t, store.Options{}, proto.OpenCreate, dir, world.PersistPersistent)
+	_, b, ok := firstBuilding(c)
+	if !ok {
+		t.Fatal("no building")
+	}
+	report(c, proto.Event{Kind: proto.EvComponentDamaged, Building: b.ID, Component: 1, Value: 0.25})
 	save(t, c, proto.SaveManual, "")
 	closeE()
 	setGenVersion(t, dir, 1)
@@ -311,12 +316,16 @@ func TestGenVersion1SaveWithDeltasIsPinned(t *testing.T) {
 }
 
 // TestGenVersion1SaveWithoutDeltasRegenerates: a gen_version 1 save that
-// holds no deltas loses nothing: it loads with this core's generator,
-// WorldInfo reports the migration, and the save is at the current version
-// afterwards.
+// holds no building / prop / plant deltas loses nothing: it loads with this
+// core's generator, its terrain edit kept, WorldInfo reports the migration
+// through every step, and the save is at the current version afterwards.
 func TestGenVersion1SaveWithoutDeltasRegenerates(t *testing.T) {
 	dir := t.TempDir()
-	_, _, _, closeE := openAt(t, store.Options{}, proto.OpenCreate, dir, world.PersistPersistent)
+	c, v, _, closeE := openAt(t, store.Options{}, proto.OpenCreate, dir, world.PersistPersistent)
+	report(c, proto.Event{Kind: proto.EvTerrainEdit, Pos: [3]float64{v.x, 0, v.z}, Radius: 3, Delta: -1})
+	ec := world.ChunkOf(v.x, v.z)
+	edited := c.Data[ec].Terrain
+	save(t, c, proto.SaveManual, "")
 	closeE()
 	setGenVersion(t, dir, 1)
 	e2 := newEngine(t, store.Options{})
@@ -331,11 +340,16 @@ func TestGenVersion1SaveWithoutDeltasRegenerates(t *testing.T) {
 		Viewer *json.RawMessage `json:"viewer"`
 	}
 	if err := json.Unmarshal([]byte(wi.InfoJSON), &info); err != nil || info.Migrated == nil ||
-		info.Migrated.From != 1 || info.Migrated.To != world.GenVersion || !info.Migrated.Regenerated || len(info.Migrated.Changes) != 1 {
+		info.Migrated.From != 1 || info.Migrated.To != world.GenVersion || !info.Migrated.Regenerated || len(info.Migrated.Changes) != int(world.GenVersion)-1 {
 		t.Fatalf("migrated: %s (%v)", wi.InfoJSON, err)
 	}
 	if info.Viewer != nil {
 		t.Error("viewer of the old plan kept")
+	}
+	c2 := client(t, e2)
+	c2.View(v.x, v.z, 64, 0, 1000)
+	if got := c2.Data[ec].Terrain; got == nil || !slices.Equal(got.Heights, edited.Heights) {
+		t.Error("terrain edit lost by the migration")
 	}
 	e2.Close()
 	// Committed: the next load is a plain load.
@@ -356,9 +370,9 @@ func TestCompatibleGenStepMigrates(t *testing.T) {
 	save(t, c, proto.SaveManual, "")
 	before := frames(c)
 	closeE()
-	setGenVersion(t, dir, 1)
+	setGenVersion(t, dir, int(world.GenVersion)-1)
 	ran := 0
-	opts := Options(sim.Options{TerrainOptions: testTerrain, Workers: 3, GenSteps: []sim.GenStep{{From: 1, Changed: "test: nothing referenced changed",
+	opts := Options(sim.Options{TerrainOptions: testTerrain, Workers: 3, GenSteps: []sim.GenStep{{From: world.GenVersion - 1, Changed: "test: nothing referenced changed",
 		Migrate: func(mc *sim.MigrationContext) error {
 			ran++
 			mc.Meta.SimTimeS += 100

@@ -48,6 +48,10 @@ type region struct {
 	height []float32 // eroded ground height (base after erosion and infill)
 	flow   []float32 // log2(upstream area in 16 m cells)
 	fill   []float32 // depression depth: water surface - eroded ground (>= 0)
+	// inland is 1 on (and one node around) ground that lies below sea level
+	// but is not connected to the open sea inside the window: such basins
+	// are not sea. nil when the region has none.
+	inland []float32
 }
 
 // catmull-rom weights for fractional position t.
@@ -61,9 +65,10 @@ func crWeights(t float64) (w0, w1, w2, w3 float64) {
 	return
 }
 
-// interp returns bicubic (Catmull-Rom) interpolation of height, flow and
-// fill (depth of standing water above the eroded ground).
-func (r *region) interp(x, z float64) (height, flow, fill float64) {
+// interp returns bicubic (Catmull-Rom) interpolation of height, flow,
+// fill (depth of standing water above the eroded ground) and the inland
+// basin mask (0 where the region has none).
+func (r *region) interp(x, z float64) (height, flow, fill, inland float64) {
 	gx := (x - r.x0) / r.cell
 	gz := (z - r.z0) / r.cell
 	fx, fz := math.Floor(gx), math.Floor(gz)
@@ -88,6 +93,10 @@ func (r *region) interp(x, z float64) (height, flow, fill float64) {
 		height += az[j] * dv
 		flow += az[j] * fv
 		fill += az[j] * lv
+		if r.inland != nil {
+			m := r.inland[row : row+4 : row+4]
+			inland += az[j] * (ax0*float64(m[0]) + ax1*float64(m[1]) + ax2*float64(m[2]) + ax3*float64(m[3]))
+		}
 	}
 	return
 }
@@ -144,12 +153,17 @@ func (g *Generator) computeRegion(rx, rz int64) *region {
 		}
 	}
 
-	// Outlets: the window border and the sea.
+	// Outlets: the window border and the sea. Small enclosed basins below
+	// sea level are not sea (see markSea): they route like any depression
+	// (filled to their spill level: lakes).
 	for j := 0; j < n; j++ {
 		for i := 0; i < n; i++ {
 			k := j*n + i
-			e.outlet[k] = i == 0 || j == 0 || i == n-1 || j == n-1 || (p.hasSea && e.h[k] < 0)
+			e.outlet[k] = i == 0 || j == 0 || i == n-1 || j == n-1
 		}
+	}
+	if p.hasSea {
+		r.inland = e.markSea(gr.pad)
 	}
 
 	// Routing jitter: a small deterministic perturbation of the routing
@@ -188,6 +202,70 @@ func (g *Generator) computeRegion(rx, rz int64) *region {
 		r.fill[k] = float32((1 - p.infill) * fill)
 	}
 	return r
+}
+
+// markSea decides which nodes below sea level are sea (outlets) and
+// returns the inland mask (enclosed basins, dilated by one node), or nil if
+// there are none.
+//
+// A connected component (8-neighbourhood) of nodes below sea level is an
+// inland basin when it does not touch the window border and its bounding
+// box is narrower than maxSpan nodes on both axes; every other component is
+// sea. Every region whose blend weight reaches a node of such a basin holds
+// the whole basin inside its window (the window extends maxSpan = padding
+// beyond the weighted area), so all regions agree on it and the blended
+// result has no seams. Larger enclosed basins stay sea (this cannot be
+// decided consistently within one window). Flood fills in index order:
+// deterministic.
+func (e *eroder) markSea(maxSpan int) []float32 {
+	n := e.n
+	var inland []float32
+	queue := e.order[:0]
+	for seed := range e.h {
+		if e.closed[seed] || e.h[seed] >= 0 {
+			continue
+		}
+		queue = append(queue[:0], int32(seed))
+		e.closed[seed] = true
+		i0, j0, i1, j1 := n, n, -1, -1
+		for q := 0; q < len(queue); q++ {
+			c := int(queue[q])
+			ci, cj := c%n, c/n
+			i0, i1, j0, j1 = min(i0, ci), max(i1, ci), min(j0, cj), max(j1, cj)
+			for d := 0; d < 8; d++ {
+				i, j := ci+d8dx[d], cj+d8dz[d]
+				if i < 0 || j < 0 || i >= n || j >= n {
+					continue
+				}
+				k := j*n + i
+				if !e.closed[k] && e.h[k] < 0 {
+					e.closed[k] = true
+					queue = append(queue, int32(k))
+				}
+			}
+		}
+		enclosed := i0 > 0 && j0 > 0 && i1 < n-1 && j1 < n-1 && i1-i0 < maxSpan && j1-j0 < maxSpan
+		if !enclosed {
+			for _, c := range queue {
+				e.outlet[c] = true
+			}
+			continue
+		}
+		if inland == nil {
+			inland = make([]float32, n*n)
+		}
+		for _, c := range queue {
+			ci, cj := int(c)%n, int(c)/n
+			for dj := -1; dj <= 1; dj++ {
+				for di := -1; di <= 1; di++ {
+					inland[(cj+dj)*n+ci+di] = 1 // enclosed: never on the border
+				}
+			}
+		}
+	}
+	e.order = queue[:0]
+	clear(e.closed)
+	return inland
 }
 
 // route computes the depression-filled surface hf (priority flood with

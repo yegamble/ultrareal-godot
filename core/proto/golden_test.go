@@ -120,6 +120,11 @@ func goldenCases() []goldenCase {
 				{Building: 77, Component: 12, Pos: [3]float64{260.5, 3.25, -310}, Rot: [4]float32{0.5, 0.5, 0.5, 0.5}},
 				{Building: 77, Component: 40, Pos: [3]float64{262, 0.125, -305.75}, Rot: [4]float32{0, 0, 0, 1}},
 			}}}},
+		{"chunk_data_water", 0, &ChunkData{CX: 5, CZ: -6, LOD: 3, Detail: 0, Version: 2,
+			Terrain: terrainSample(2, 0),
+			Water:   &Water{N: 2, Levels: F32s{0, float32(math.NaN()), 12.5, 3.25}, Kinds: U8s{WaterSea, WaterNone, WaterLake, WaterRiver}}}},
+		{"chunk_data_water_none", 0, &ChunkData{CX: 0, CZ: 1, LOD: 3, Detail: 0, Version: 0,
+			Terrain: terrainSample(2, NoWater()), Water: &Water{N: 0, Levels: F32s{}, Kinds: U8s{}}}},
 		{"chunk_drop", 0, &ChunkDrop{CX: -2, CZ: 3}},
 		{"report_events_door", 9, &ReportEvents{Events: []Event{
 			{Kind: EvDoorState, Building: 77, Component: 5, Open: 1},

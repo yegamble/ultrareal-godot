@@ -2,8 +2,11 @@ package sim
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
+
+	"ultrareal/core/world"
 )
 
 // TestPlanMigration covers the policy table: compatible chains migrate in
@@ -12,7 +15,7 @@ import (
 func TestPlanMigration(t *testing.T) {
 	ok := func(from uint32) GenStep { return GenStep{From: from, Changed: "x"} }
 	bad := func(from uint32) GenStep { return GenStep{From: from, Changed: "x", Incompatible: "plan changed"} }
-	deltas := func(v bool) func() (bool, error) { return func() (bool, error) { return v, nil } }
+	deltas := func(v bool) func([]Layer) (bool, error) { return func([]Layer) (bool, error) { return v, nil } }
 	cases := []struct {
 		name        string
 		from, to    uint32
@@ -56,12 +59,28 @@ func TestPlanMigration(t *testing.T) {
 // current one has a registered step (1 -> 2 is declared incompatible).
 func TestDefaultGenStepsCoverHistory(t *testing.T) {
 	steps := DefaultGenSteps()
-	if len(steps) == 0 || steps[0].From != 1 || steps[0].Incompatible == "" {
-		t.Fatalf("1 -> 2 must be registered as incompatible: %+v", steps)
+	if len(steps) != int(world.GenVersion)-1 || steps[0].From != 1 || steps[0].Incompatible == "" {
+		t.Fatalf("every version below %d needs a step; 1 -> 2 is incompatible: %+v", world.GenVersion, steps)
 	}
 	for i, s := range steps {
 		if s.From != uint32(i+1) || s.Changed == "" {
 			t.Fatalf("step %d: %+v", i, s)
 		}
+	}
+}
+
+// TestMigrationLayers: an incompatibility limited to some layers asks only
+// about those layers' deltas.
+func TestMigrationLayers(t *testing.T) {
+	steps := []GenStep{{From: 1, Incompatible: "plan", Layers: []Layer{LayerSettlement}}, {From: 2, Incompatible: "veg", Layers: []Layer{LayerVegetation}}}
+	var asked []Layer
+	_, regen, err := planMigration("w", 1, 3, steps, func(ls []Layer) (bool, error) { asked = ls; return false, nil })
+	if err != nil || !regen || !slices.Equal(asked, []Layer{LayerSettlement, LayerVegetation}) {
+		t.Fatalf("regen %v err %v asked %v", regen, err, asked)
+	}
+	steps[1].Layers = nil // every layer
+	_, _, _ = planMigration("w", 1, 3, steps, func(ls []Layer) (bool, error) { asked = ls; return false, nil })
+	if asked != nil {
+		t.Fatalf("an all-layer step asked only %v", asked)
 	}
 }

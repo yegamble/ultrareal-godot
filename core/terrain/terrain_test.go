@@ -61,7 +61,7 @@ func tileBytes(t testing.TB, g *Generator, c world.ChunkCoord, lod uint8, edits 
 	if err := g.GenerateTile(context.Background(), c, lod, nil, edits, &tl); err != nil {
 		t.Fatal(err)
 	}
-	cd := proto.ChunkData{CX: c.X, CZ: c.Z, LOD: lod, Terrain: tl.Section()}
+	cd := proto.ChunkData{CX: c.X, CZ: c.Z, LOD: lod, Terrain: tl.Section(), Water: tl.WaterSection()}
 	return proto.AppendMessage(nil, 0, &cd)
 }
 
@@ -122,7 +122,7 @@ func TestFullErosionDeterministic(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			tiles[i] = proto.AppendMessage(nil, 0, &proto.ChunkData{CX: c.X, CZ: c.Z, LOD: 1, Terrain: tl.Section()})
+			tiles[i] = proto.AppendMessage(nil, 0, &proto.ChunkData{CX: c.X, CZ: c.Z, LOD: 1, Terrain: tl.Section(), Water: tl.WaterSection()})
 		}()
 	}
 	wg.Wait()
@@ -380,8 +380,8 @@ func TestRegionOverlapAgreement(t *testing.T) {
 	var sum, n float64
 	for z := -512.0; z <= 512; z += 64 {
 		for x := 1024.0 + 256; x <= 2048+512; x += 64 { // well inside both weighted areas
-			da, _, _ := a.interp(x, z)
-			db, _, _ := b.interp(x, z)
+			da, _, _, _ := a.interp(x, z)
+			db, _, _, _ := b.interp(x, z)
 			sum += math.Abs(da - db)
 			n++
 		}
