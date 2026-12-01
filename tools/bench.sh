@@ -17,7 +17,8 @@
 #                        to drop below --quiet-load (default 0 = do not wait)
 #   --retries=N          rerun a contended run up to N times (default 0); the last
 #                        result is kept and stays marked contended if still loaded
-#   --skip-done          skip runs whose JSON already exists, ok and not contended
+#   --skip-done          skip runs whose JSON already exists and is ok
+#   --redo-contended     like --skip-done, but rerun results marked contended
 #   --pprof[=addr]       serve pprof from the IPC core and capture a CPU profile
 #                        (min(30, measure) s) + heap profile of the window into
 #                        --pprof-out (default $TMPDIR/ultrareal-pprof/<run>); the run
@@ -46,6 +47,7 @@ quiet_load=12
 wait_quiet=0
 retries=0
 skip_done=0
+redo_contended=0
 pprof=""
 pprof_out=""
 runs_dir="$root/docs/benchmarks/runs"
@@ -61,6 +63,7 @@ for a in "$@"; do
 		--wait-quiet=*) wait_quiet="${a#--wait-quiet=}" ;;
 		--retries=*) retries="${a#--retries=}" ;;
 		--skip-done) skip_done=1 ;;
+		--redo-contended) skip_done=1; redo_contended=1 ;;
 		--pprof) pprof="127.0.0.1:6060" ;;
 		--pprof=*) pprof="${a#--pprof=}" ;;
 		--pprof-out=*) pprof_out="${a#--pprof-out=}" ;;
@@ -122,7 +125,7 @@ for ((rep = 0; rep < repeat; rep++)); do
 					out="$pdir/$name.json"
 					extra+=("pprof=$pprof" "pprof_out=$pdir")
 				fi
-				if [ "$skip_done" = 1 ] && result_ok "$out" && ! result_contended "$out"; then
+				if [ "$skip_done" = 1 ] && result_ok "$out" && { [ "$redo_contended" = 0 ] || ! result_contended "$out"; }; then
 					echo "== [$total] $name: done, skipped"
 					continue
 				fi
