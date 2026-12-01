@@ -1,6 +1,7 @@
 package pop
 
 import (
+	"fmt"
 	"runtime"
 	"testing"
 
@@ -79,31 +80,44 @@ func BenchmarkTickLarge(b *testing.B) {
 	runtime.ReadMemStats(&ms)
 	b.ReportAllocs()
 	b.ResetTimer()
+	cpu0 := processCPU()
 	for range b.N {
 		simT += 1.0 / 60
 		p.Advance(simT, 1.0/60, 1.0/60, v, emit)
 	}
 	b.ReportMetric(float64(ms.HeapAlloc)/(1<<20), "heap_MiB")
+	b.ReportMetric(float64(processCPU()-cpu0)/float64(b.N), "cpu-ns/op")
 	b.ReportMetric(float64(m.census.Residents()), "residents")
 	b.ReportMetric(float64(p.Stats().Active), "active")
 }
 
 // BenchmarkSelectLarge measures one active-set selection over 10^5
-// residents, advancing sim time 0.5 s per op like the 2 Hz selection.
+// residents, advancing sim time 0.5 s per op like the 2 Hz selection, for
+// a large and a small detail radius around the town centre.
 func BenchmarkSelectLarge(b *testing.B) {
 	m := largeModel(100_000)
-	p := New(m, nil, 128)
-	v := busyViewer(m, 150)
-	simT := simAt(m, 1, 7.75)
-	p.Advance(simT, 0, 0, v, func(proto.Message) {})
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		simT += 0.5
-		p.selectActive(simT, v)
+	for _, r := range []float64{150, 40} {
+		b.Run(fmt.Sprintf("r=%.0f", r), func(b *testing.B) {
+			p := New(m, nil, 128)
+			v := busyViewer(m, r)
+			simT := simAt(m, 1, 7.75)
+			p.Advance(simT, 0, 0, v, func(proto.Message) {})
+			for range 4 { // warm: path cache, plan cache around the viewer
+				simT += 0.5
+				p.selectActive(simT, v)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			cpu0 := processCPU()
+			for range b.N {
+				simT += 0.5
+				p.selectActive(simT, v)
+			}
+			b.ReportMetric(float64(processCPU()-cpu0)/float64(b.N), "cpu-ns/op")
+			b.ReportMetric(float64(m.census.Residents()), "residents")
+			b.ReportMetric(float64(p.Stats().InRadius), "in_radius")
+		})
 	}
-	b.ReportMetric(float64(m.census.Residents()), "residents")
-	b.ReportMetric(float64(p.Stats().InRadius), "in_radius")
 }
 
 // BenchmarkReplanLarge measures the selection right after an EnvControl
@@ -117,9 +131,11 @@ func BenchmarkReplanLarge(b *testing.B) {
 	p.Advance(simT, 0, 0, v, func(proto.Message) {})
 	b.ReportAllocs()
 	b.ResetTimer()
+	cpu0 := processCPU()
 	for range b.N {
 		simT += 0.5
 		p.EnvChanged()
 		p.selectActive(simT, v)
 	}
+	b.ReportMetric(float64(processCPU()-cpu0)/float64(b.N), "cpu-ns/op")
 }

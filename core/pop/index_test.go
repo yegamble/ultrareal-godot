@@ -46,7 +46,10 @@ func TestIndexedSelectionMatchesBruteForce(t *testing.T) {
 			v.Pos[0] += (r.Float64() - 0.5) * 3
 			v.Pos[2] += (r.Float64() - 0.5) * 3
 		}
-		if k%29 == 0 {
+		switch {
+		case k%173 == 0: // larger than the town: linear entry scan
+			v.DetailRadiusM = 3000
+		case k%29 == 0:
 			v.DetailRadiusM = 20 + 300*r.Float64()
 		}
 		if k%151 == 0 {
