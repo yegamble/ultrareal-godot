@@ -167,9 +167,14 @@ func test_lightning_flash_and_thunder_share_the_strike() -> void:
 	check(env.flash_value() > 0.1, "flash starts at once (%.2f)" % env.flash_value())
 	check_eq(audio.thunder.pending(), 1, "one thunder roll scheduled by the same event")
 	check_near(audio.last_strike_due_s - t_push, 3.0 / 0.343, 0.2, "thunder due km / 0.343 s after the flash")
+	# 1.5 s of 4 Hz pushes without a strike (the flash lasts 0.8 s of frame
+	# time; wall-clock based so a fast headless frame rate cannot cut it short).
 	var flashing_frames: int = 0
-	for i: int in 90:
-		if i % 15 == 0:
+	var t_end: int = Time.get_ticks_msec() + 1500
+	var t_push: int = 0
+	while Time.get_ticks_msec() < t_end:
+		if Time.get_ticks_msec() >= t_push:
+			t_push = Time.get_ticks_msec() + 250
 			s.sim_time_s += 0.25
 			env.apply_state(s)
 		await tree.process_frame
