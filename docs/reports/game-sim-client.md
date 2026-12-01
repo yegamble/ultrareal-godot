@@ -37,6 +37,11 @@ MILESTONE verify PASS: moved prop at its new pose (off 0.0000 m)
 MILESTONE FLOW: PASS
 ```
 
+Re-run on the final branch head (06:39, load ~2.6): native PASS (33 debris
+bodies, 55 settle reports; after reload removed 30 / detached 43 identical,
+33 debris poses exact, terrain and prop exact) and IPC
+(`--transport=ipc`) PASS.
+
 Before save / after relaunch + load (same camera):
 
 ![collapsed house before save](../screenshots/sim-collapse-before-save.jpg)
