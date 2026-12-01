@@ -10,7 +10,7 @@ Status tags in this report:
 
 ## TL;DR
 
-- **Binding**: a hand-written pure-C GDExtension (about 450 lines, no godot-cpp) that statically links the Go core, built as `-buildmode=c-archive`.
+- **Binding**: a hand-written pure-C GDExtension (about 430 lines, no godot-cpp) that statically links the Go core, built as `-buildmode=c-archive`.
   - It builds and loads on Godot 4.5.2 on macOS arm64 and x86_64 (VERIFIED) and on Linux x86_64 (VERIFIED (CI)).
   - The library is 2.4 MB (macOS) / 4.5 MB (Linux, unstripped).
   - It needs no binding generator, and the Go core sees only `[]byte`.
@@ -40,7 +40,7 @@ Status tags in this report:
 | Criterion | Hand-written C GDExtension + Go c-archive (built here) | graphics.gd (`quaadgras/graphics.gd`) | godot-go (`godot-go/godot-go`) |
 |---|---|---|---|
 | Builds + loads on 4.5.2 today | **Yes**. Class registers, all methods work. VERIFIED (macOS arm64, macOS x86_64 under Rosetta), VERIFIED (CI) (Linux x86_64) | **HEAD: no**. It needs Go 1.27 and targets 4.7.2. Godot 4.5.2 logs `non-existent interface function 'mem_alloc2' / 'classdb_register_extension_class6'` and 3 641 "method changed" errors, then crashes with signal 11. VERIFIED. **Pinned pre-4.6 commit e5424cc (2026-02-24): loads**, class and methods work, with ~101 startup errors for missing 4.6 methods. VERIFIED | **Stock: no**. It targets 4.7 (`compatibility_minimum = 4.7`) and is refused. Lowering the minimum aborts (`missing method binds`). VERIFIED. **After regenerating the bindings from the 4.5.2 dumps plus a local shim for two 4.7-only C type names: yes**, and its suite passes (1 444 assertions). VERIFIED |
-| Maintenance | Ours. About 450 lines of C, built on the stable, versioned `gdextension_interface.h` (functions used exist since 4.4) | Very active (last commit 2026-11-30). No releases or tags, only pseudo-versions. SOURCED (GitHub API, https://github.com/quaadgras/graphics.gd) | Active (tag v0.3.75, 2026-10-31, auto-tagged per PR). API marked experimental. SOURCED (https://github.com/godot-go/godot-go) |
+| Maintenance | Ours. About 430 lines of C, built on the stable, versioned `gdextension_interface.h` (functions used exist since 4.4) | Very active (last commit 2026-11-30). No releases or tags, only pseudo-versions. SOURCED (GitHub API, https://github.com/quaadgras/graphics.gd) | Active (tag v0.3.75, 2026-10-31, auto-tagged per PR). API marked experimental. SOURCED (https://github.com/godot-go/godot-go) |
 | License | Ours. Godot header MIT, Go runtime BSD-3-Clause | MIT (the `gd` CLI reuses some Apache-2.0 code). SOURCED (README) | MIT. SOURCED |
 | Godot API surface dragged in | None beyond 20 interface functions, `PackedByteArray` and `Object.notification` | Whole engine API: 172–242 non-std packages, ~171 k lines of Go, 100+ `classdb/*` packages even for one class. VERIFIED | Whole engine API: 26–27 generated files, 0.81–0.86 M lines (33 MB of source). VERIFIED |
 | Library size (darwin/arm64) | **2.46 MB** dylib (`__TEXT` 1.75 MB), exports one symbol, links only libSystem. VERIFIED. Linux x86_64 `.so`: 4.5 MB unstripped. VERIFIED (CI) | 16.2 MB (HEAD) / 19.7 MB (pinned). VERIFIED | 101 MB, 76 MB with `-s -w`. VERIFIED |
