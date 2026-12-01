@@ -4,7 +4,7 @@ extends RefCounted
 ## JSON the core expects (seed as a decimal string, uint64 range).
 ## Also: preset defaults, random seeds and a shareable seed string.
 
-const GEN_VERSION: int = 3  # core/world GenVersion (checked by test_world_config)
+const GEN_VERSION: int = 4  # core/world GenVersion (checked by test_world_config)
 const PRESETS: PackedStringArray = ["small", "forest", "village", "town", "suburb", "small_city", "metropolis", "region", "continent", "planet", "custom"]
 ## Free-form in the core (keyword matched by core/settle); these are the
 ## values the UI offers (the first entries are the core's defaults).

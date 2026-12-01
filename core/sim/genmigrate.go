@@ -82,6 +82,17 @@ func DefaultGenSteps() []GenStep {
 		Incompatible: "stored building, prop and vegetation deltas may refer to buildings, components and plant " +
 			"indices of the version 2 plan",
 		Layers: planLayers,
+	}, {
+		From: 3,
+		Changed: "house ceilings and gable roofs come in sections (progressive structural failure); stored building " +
+			"component states are remapped on load: each section takes the state of the ceiling or roof it belongs " +
+			"to, the settled debris pose of a sectioned ceiling or roof is dropped (its sections fall again)",
+		Migrate: func(mc *MigrationContext) error {
+			if mc.Meta.SettlementIndexGen == 0 {
+				mc.Meta.SettlementIndexGen = 3
+			}
+			return nil
+		},
 	}}
 }
 

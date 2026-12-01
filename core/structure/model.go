@@ -92,6 +92,15 @@ type Element struct {
 	// support), a door leaf or window frame hung on its jambs (Attached
 	// supporters). It fails once none of those structural holders remains.
 	Braced bool
+	// Group, when non-zero, joins one-way Beams that are sections of one
+	// member cut across its span (ceiling strips, roof sections along the
+	// ridge): their deck and top plates tie them along the cuts, so a
+	// section's support line counts wherever the group's combined bearing
+	// on that line leaves no stretch longer than MaxBearingGap over the
+	// section (a short hole is bridged as it was for the whole member) and
+	// covers enough of the group's width. Each section carries its own load
+	// and fails on its own: losing the walls under one part drops that part.
+	Group int32
 }
 
 // Link says Supporter carries Supported.
@@ -125,6 +134,9 @@ type Model struct {
 	braces []bool
 	// spanX/spanZ: for Beams, the building-axis directions they may span in.
 	spanX, spanZ []bool
+	// group[i]: the elements of i's Group (i included, index order); nil
+	// for ungrouped elements and for groups of one.
+	group [][]int32
 }
 
 type box struct{ x0, y0, z0, x1, y1, z1 float64 }
@@ -214,6 +226,28 @@ func NewModel(elems []Element, links []Link, gravity float64) (*Model, error) {
 		m.contact[li] = contactPatch(m.aabb[l.Supporter], m.aabb[l.Supported])
 		c := m.contact[li]
 		m.weight[li] = math.Max((c.x1-c.x0)*(c.z1-c.z0), 1e-4)
+	}
+	members := map[int32][]int32{}
+	var ids []int32
+	for i, e := range m.elems {
+		if e.Group == 0 {
+			continue
+		}
+		if e.Class != Beam || e.Span == TwoWay {
+			return nil, fmt.Errorf("%w: element %d in group %d is not a one-way beam", ErrInvalid, i, e.Group)
+		}
+		if _, ok := members[e.Group]; !ok {
+			ids = append(ids, e.Group)
+		}
+		members[e.Group] = append(members[e.Group], int32(i))
+	}
+	m.group = make([][]int32, n)
+	for _, g := range ids { // first-seen order: deterministic
+		if ms := members[g]; len(ms) > 1 {
+			for _, i := range ms {
+				m.group[i] = ms
+			}
+		}
 	}
 	return m, nil
 }

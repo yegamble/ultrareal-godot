@@ -333,9 +333,16 @@ func (h *house) roofs(e *emitter) {
 		if mi != 0 {
 			span = h.secondarySpan(mi)
 		}
-		c := box(KindFloorSlab, material.Timber, 0.35, m.X0, cy0, m.Z0, m.X1, cy1, m.Z1)
-		c.Class, c.Span, c.Section, c.Flags, c.Storey = structure.Beam, span, 0.15, FlagLoadBearing, top
-		e.add(c)
+		// The ceiling is emitted in strips side by side across its joists
+		// (each strip spans like the whole ceiling), so losing the walls
+		// under one part drops that part only (gen_version 4).
+		alongX := span != structure.SpanX // strips follow the axis the joists do not span
+		for k, n := 0, sections(m.X1-m.X0, m.Z1-m.Z0, alongX); k < n; k++ {
+			x0, z0, x1, z1 := strip(m.X0, m.Z0, m.X1, m.Z1, alongX, k, n)
+			c := box(KindFloorSlab, material.Timber, 0.35, x0, cy0, z0, x1, cy1, z1)
+			c.Class, c.Span, c.Section, c.Flags, c.Storey, c.Part = structure.Beam, span, 0.15, FlagLoadBearing, top, k
+			e.add(c)
+		}
 		// Overhangs on free sides only.
 		free := func(s side) bool {
 			var x, z float64
@@ -387,7 +394,28 @@ func (h *house) roofs(e *emitter) {
 		// ~15 % solid section, spanning across the ridge (hip roofs too:
 		// their common rafters carry most of the roof between the eaves).
 		r.Class, r.Section, r.Depth, r.Span = structure.Beam, 0.15, rafterDepth(m.Pitch, st.roof), structure.SpanZ
-		h.bearOnWalls(e, e.add(r), top, cy0, m)
+		// Gable roofs are emitted in sections along the ridge (prisms with
+		// the full cross-section, each bearing on the eave walls under it),
+		// so a section whose walls are gone falls and the rest stays. Hip
+		// roofs stay one piece: their sloped ends are no prism.
+		n := 1
+		if !m.Hip {
+			n = sections(r.Size[0], r.Size[2], true)
+		}
+		whole := r
+		for k := range n {
+			s := whole
+			s.Part = k
+			s.Size[0] = whole.Size[0] / float64(n)
+			s.Mass = whole.Mass / float64(n)
+			off := (float64(k)+0.5)*s.Size[0] - whole.Size[0]/2 // along the ridge (local X)
+			if m.RidgeX {
+				s.Pos[0] = whole.Pos[0] + off
+			} else {
+				s.Pos[2] = whole.Pos[2] + off // ridge along building Z
+			}
+			h.bearOnWalls(e, e.add(s), top, cy0, m)
+		}
 		// Gable end walls (solid triangular prisms in the wall material).
 		if !m.Hip {
 			mat, fill, sf := st.ext, st.fillExt, st.sfExt
@@ -430,6 +458,30 @@ func (h *house) roofs(e *emitter) {
 			h.chimney(e, m, cy1+rise)
 		}
 	}
+}
+
+// sectionM is the target length of a ceiling strip or roof section (m).
+const sectionM = 3.2
+
+// sections returns how many equal parts a ceiling or roof of extents
+// (sx, sz) is cut into along X (alongX) or Z: about one per sectionM.
+func sections(sx, sz float64, alongX bool) int {
+	l := sz
+	if alongX {
+		l = sx
+	}
+	return max(1, int(math.Ceil(l/sectionM-1e-9)))
+}
+
+// strip returns part k of n of the rectangle [x0, x1] x [z0, z1], cut
+// along X (alongX) or Z.
+func strip(x0, z0, x1, z1 float64, alongX bool, k, n int) (float64, float64, float64, float64) {
+	if alongX {
+		w := (x1 - x0) / float64(n)
+		return x0 + float64(k)*w, z0, x0 + float64(k+1)*w, z1
+	}
+	w := (z1 - z0) / float64(n)
+	return x0, z0 + float64(k)*w, x1, z0 + float64(k+1)*w
 }
 
 // bearOnWalls links component ci (a roof or gable above the ceiling of

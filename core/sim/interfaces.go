@@ -117,6 +117,11 @@ type WorldContext struct {
 	// graded surface plus this offset, exactly as in TERRAIN sections. Call
 	// it from the engine goroutine (Population.Advance).
 	TerrainEditOffset func(x, z float64) float64
+	// SettlementIndexGen (settlement layer only), when non-zero, is the
+	// generation version whose component indices the stored deltas use: the
+	// layer must remap them to this core's layout while loading and mark
+	// the remapped chunks dirty (see GenStep 3 -> 4).
+	SettlementIndexGen uint32
 }
 
 // VegetationFactorer is optionally implemented by a Settlement to tell the

@@ -56,6 +56,10 @@ type Layer struct {
 	owner map[world.EntityID]world.ChunkCoord // chunk holding each prop entry
 	dirty map[world.ChunkCoord]struct{}       // chunks whose stored delta is stale
 
+	// legacyGen is the generation whose component indices the stored deltas
+	// use (sim.WorldContext.SettlementIndexGen), 0 = current.
+	legacyGen uint32
+
 	// Engine goroutine only.
 	sv     structure.Solver
 	before []structure.Status
@@ -96,7 +100,7 @@ func New(ctx context.Context, w sim.WorldContext) (sim.Settlement, error) {
 }
 
 func newLayer(ctx context.Context, w sim.WorldContext) (*Layer, error) {
-	l := &Layer{cfg: w.Config, kinds: settle.PropKinds(), store: w.Store, corrupt: w.Corrupt,
+	l := &Layer{cfg: w.Config, kinds: settle.PropKinds(), store: w.Store, corrupt: w.Corrupt, legacyGen: w.SettlementIndexGen,
 		genIdx: map[world.EntityID]int32{}, bldIdx: map[world.EntityID]int{},
 		blds: map[world.EntityID]*bstate{}, gone: map[world.EntityID]struct{}{},
 		props: map[world.ChunkCoord][]propEntry{}, owner: map[world.EntityID]world.ChunkCoord{},
@@ -301,14 +305,83 @@ func (l *Layer) load() error {
 			continue
 		}
 		rec, err := decodeRec(b)
+		remapped := false
+		if err == nil && l.legacyGen != 0 {
+			remapped, err = l.remapLegacy(&rec)
+		}
 		if err == nil {
 			err = l.applyRec(c, rec)
 		}
 		if err != nil {
 			l.corrupt(c, err)
+			continue
+		}
+		if remapped {
+			l.dirty[c] = struct{}{} // written back in this core's layout at the next commit
 		}
 	}
 	return nil
+}
+
+// remapLegacy rewrites the component indices of rec from the layout of
+// generation l.legacyGen to this core's (see settle.Building.LegacyStarts):
+// the state of a ceiling or roof that is now cut into sections goes to
+// every section, its settled debris pose is dropped (the sections are
+// detached without a pose: they fall again), other indices shift. It
+// reports whether anything changed.
+func (l *Layer) remapLegacy(rec *chunkRec) (bool, error) {
+	if l.legacyGen != 3 {
+		return false, fmt.Errorf("%w: no component index mapping from gen_version %d", errMismatch, l.legacyGen)
+	}
+	changed := false
+	for bi := range rec.buildings {
+		br := &rec.buildings[bi]
+		b, _ := l.building(br.id)
+		if b == nil {
+			return false, fmt.Errorf("%w: building %#x", errMismatch, uint64(br.id))
+		}
+		starts := b.LegacyStarts()
+		old := len(starts) - 1
+		at := func(o uint32) (int32, int32, error) {
+			if int(o) >= old {
+				return 0, 0, fmt.Errorf("%w: building %#x has no gen_version 3 component %d", errMismatch, uint64(br.id), o)
+			}
+			return starts[o], starts[o+1], nil
+		}
+		var comps []compState
+		for _, cs := range br.comps {
+			s, e, err := at(cs.index)
+			if err != nil {
+				return false, err
+			}
+			for k := s; k < e; k++ {
+				comps = append(comps, compState{index: uint32(k), status: cs.status, damage: cs.damage})
+			}
+			changed = changed || s != int32(cs.index) || e-s != 1
+		}
+		var debris []debrisRec
+		for _, d := range br.debris {
+			s, e, err := at(d.index)
+			if err != nil {
+				return false, err
+			}
+			changed = changed || s != int32(d.index) || e-s != 1
+			if e-s == 1 {
+				debris = append(debris, debrisRec{index: uint32(s), pose: d.pose})
+			}
+		}
+		open := br.open[:0:0]
+		for _, k := range br.open {
+			s, _, err := at(k)
+			if err != nil {
+				return false, err
+			}
+			changed = changed || s != int32(k)
+			open = append(open, uint32(s))
+		}
+		br.comps, br.debris, br.open = comps, debris, open
+	}
+	return changed, nil
 }
 
 var errMismatch = errors.New("settlement: stored delta does not match the generated world")

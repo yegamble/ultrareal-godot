@@ -68,6 +68,23 @@ func (b *Building) AllComponents(detail bool) ([]Component, []Link) {
 	return comps, append(slices.Clone(b.Links), tl...)
 }
 
+// LegacyStarts maps the component indices of gen_version 3 (top ceilings
+// and gable roofs in one piece) onto this layout, interior included:
+// component o of version 3 is now components [s[o], s[o+1]) (one
+// component, or the sections it was cut into). Nothing else moved: the
+// sections take the place of the whole and every other component keeps
+// its order.
+func (b *Building) LegacyStarts() []int32 {
+	comps, _ := b.AllComponents(true)
+	s := make([]int32, 0, len(comps)+1)
+	for i := range comps {
+		if comps[i].Part == 0 {
+			s = append(s, int32(i))
+		}
+	}
+	return append(s, int32(len(comps)))
+}
+
 // StructureModel builds the structural graph of the building (with or
 // without its interior) for package structure.
 func (b *Building) StructureModel(detail bool, gravity float64) (*structure.Model, error) {
@@ -80,6 +97,14 @@ func (b *Building) StructureModel(detail bool, gravity float64) (*structure.Mode
 			// they touch, door leaves and window frames by their jambs;
 			// none of them stands on its own.
 			Braced: c.Kind == KindPartition || c.Kind == KindDoor || c.Kind == KindWindowFrame}
+	}
+	// Sections of one ceiling or roof form a structural group (first
+	// section's index + 1), so short holes are bridged as for the whole.
+	for i := range comps {
+		if comps[i].Part > 0 {
+			g := int32(i - comps[i].Part + 1)
+			el[i].Group, el[i-comps[i].Part].Group = g, g
+		}
 	}
 	sl := make([]structure.Link, len(links), len(links)+8)
 	for i, l := range links {

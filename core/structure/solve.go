@@ -97,6 +97,9 @@ type Solver struct {
 	clus     []support
 	rails    []support
 	iv       []support
+	gsup     []support // group supports, lines and rails (groupLines)
+	glines   []support
+	grails   []support
 }
 
 type support struct {
@@ -350,8 +353,10 @@ func (sv *Solver) beamUtil(m *Model, s *State, i int) (float64, Reason) {
 		return math.Inf(1), Unsupported
 	}
 	// Equilibrium on bearing supports: the centre of mass must lie over the
-	// bounding box of the contacts in both horizontal axes.
-	if !attached {
+	// bounding box of the contacts in both horizontal axes. (A section of a
+	// group may rest on lines its siblings provide: spanUtil checks it
+	// against the group's lines.)
+	if !attached && m.group[i] == nil {
 		cx, cz := (b.x0+b.x1)/2, (b.z0+b.z1)/2
 		tx, tz := 0.05+0.02*(b.x1-b.x0), 0.05+0.02*(b.z1-b.z0)
 		if cx < hull.x0-tx || cx > hull.x1+tx || cz < hull.z0-tz || cz > hull.z1+tz {
@@ -401,6 +406,99 @@ func (sv *Solver) bearingGap(sup, rails []support, lo, hi, w0, w1 float64) float
 		at = math.Max(at, sp.whi)
 	}
 	return math.Max(gap, w1-at)
+}
+
+// groupLines returns the support lines of section i of a Group for
+// bending along X (alongX) or Z: the group's alive supports running across
+// the span, clustered like spanUtil's, that cover oneWayCoverage of the
+// group's width and leave no stretch without bearing longer than
+// MaxBearingGap over the section's width [w0, w1] (bearing gaps are
+// measured along the whole group, rails included). Supports under fallen
+// sections still count: the walls are there.
+func (sv *Solver) groupLines(m *Model, s *State, i int, alongX bool, w0, w1 float64) []support {
+	gs, gr := sv.gsup[:0], sv.grails[:0]
+	gw0, gw1 := math.Inf(1), math.Inf(-1)
+	for _, j := range m.group[i] {
+		b := m.aabb[j]
+		if alongX {
+			gw0, gw1 = math.Min(gw0, b.z0), math.Max(gw1, b.z1)
+		} else {
+			gw0, gw1 = math.Min(gw0, b.x0), math.Max(gw1, b.x1)
+		}
+		for _, li := range m.downIdx[m.downStart[j]:m.downStart[j+1]] {
+			if !m.carries[li] || !s.Status[m.links[li].Supporter].Alive() {
+				continue
+			}
+			c := m.contact[li]
+			lo, hi, clo, chi := c.x0, c.x1, c.z0, c.z1
+			if !alongX {
+				lo, hi, clo, chi = c.z0, c.z1, c.x0, c.x1
+			}
+			if hi-lo > math.Max(compactSupport, chi-clo) {
+				gr = append(gr, support{lo: lo, hi: hi, wlo: clo, whi: chi})
+				continue
+			}
+			sp := support{c: (lo + hi) / 2, lo: lo, hi: hi, cov: chi - clo, wlo: clo, whi: chi}
+			k := len(gs)
+			gs = append(gs, sp)
+			for k > 0 && (gs[k-1].c > sp.c || (gs[k-1].c == sp.c && gs[k-1].wlo > sp.wlo)) {
+				gs[k] = gs[k-1]
+				k--
+			}
+			gs[k] = sp
+		}
+	}
+	sv.gsup, sv.grails = gs, gr
+	lines := sv.glines[:0]
+	const merge = 0.35
+	for k, sp := range gs {
+		if n := len(lines); n > 0 && sp.lo <= lines[n-1].hi+merge {
+			c := &lines[n-1]
+			c.hi = math.Max(c.hi, sp.hi)
+			c.cov += sp.cov
+			c.n++
+			continue
+		}
+		sp.first, sp.n = k, 1
+		lines = append(lines, sp)
+	}
+	out := lines[:0]
+	for _, c := range lines {
+		if c.cov >= oneWayCoverage*(gw1-gw0) && sv.gapOver(gs[c.first:c.first+c.n], gr, c.lo, c.hi, gw0, gw1, w0, w1) <= MaxBearingGap {
+			out = append(out, c)
+		}
+	}
+	sv.glines = lines
+	return out
+}
+
+// gapOver is bearingGap over the group width [gw0, gw1] restricted to the
+// stretches without bearing that reach into [w0, w1]: their full length.
+func (sv *Solver) gapOver(sup, rails []support, lo, hi, gw0, gw1, w0, w1 float64) float64 {
+	iv := append(sv.iv[:0], sup...)
+	for _, r := range rails {
+		if r.lo <= hi && r.hi >= lo {
+			iv = append(iv, r)
+		}
+	}
+	for k := 1; k < len(iv); k++ {
+		for j := k; j > 0 && iv[j-1].wlo > iv[j].wlo; j-- {
+			iv[j-1], iv[j] = iv[j], iv[j-1]
+		}
+	}
+	sv.iv = iv
+	at, gap := gw0, 0.0
+	over := func(g0, g1 float64) {
+		if g1 > g0 && g1 > w0 && g0 < w1 {
+			gap = math.Max(gap, g1-g0)
+		}
+	}
+	for _, sp := range iv {
+		over(at, sp.wlo)
+		at = math.Max(at, sp.whi)
+	}
+	over(at, gw1)
+	return gap
 }
 
 // compactSupport (m): contacts no longer than this along the span count as
@@ -469,7 +567,10 @@ func (sv *Solver) spanUtil(m *Model, s *State, i int, e *Element, b box, alongX,
 		clus = append(clus, sp)
 	}
 	lines := clus
-	if e.Span != TwoWay {
+	switch {
+	case e.Span != TwoWay && m.group[i] != nil:
+		lines = sv.groupLines(m, s, i, alongX, w0, w1)
+	case e.Span != TwoWay:
 		// One-way systems (joists, rafters) only bear on lines that catch a
 		// real share of their members (a corner pier under one joist end
 		// cannot hold the floor) and leave no long stretch of members

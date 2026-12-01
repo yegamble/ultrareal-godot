@@ -34,6 +34,7 @@ type worldState struct {
 	viewer       *viewerMeta
 	viewerMoved  bool             // viewer changed since the last commit
 	obstacles    []proto.Obstacle // last validated Obstacles (not persisted)
+	settleIdxGen uint32           // meta SettlementIndexGen still pending (no settlement layer remapped it)
 	changes      uint64           // state changes since open
 	savedChanges uint64           // changes covered by the last commit
 	savedSimTime float64

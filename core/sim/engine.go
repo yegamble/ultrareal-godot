@@ -592,9 +592,17 @@ func (e *Engine) buildWorld(m *proto.OpenWorld, st Store, disk bool) (*worldStat
 	}
 	if e.opts.Settlement != nil {
 		if w.settle, err = e.opts.Settlement(ctx, WorldContext{Config: w.cfg, Terrain: gen,
-			Store: layerView{&w.storeMu, st, LayerSettlement}, Corrupt: corrupt(LayerSettlement)}); err != nil {
+			Store: layerView{&w.storeMu, st, LayerSettlement}, Corrupt: corrupt(LayerSettlement),
+			SettlementIndexGen: meta.SettlementIndexGen}); err != nil {
 			return nil, nil, fmt.Errorf("settlement: %w", err)
 		}
+	}
+	// Stored settlement deltas in an older component layout are remapped by
+	// the layer while loading; until a commit writes them back, the marker
+	// stays in the meta (a crash before that commit remaps again).
+	remapped := meta.SettlementIndexGen != 0 && w.settle != nil
+	if !remapped {
+		w.settleIdxGen = meta.SettlementIndexGen
 	}
 	if e.opts.Vegetation != nil {
 		vc := WorldContext{Config: w.cfg, Terrain: gen, Store: layerView{&w.storeMu, st, LayerVegetation}, Corrupt: corrupt(LayerVegetation)}
@@ -687,6 +695,13 @@ func (e *Engine) buildWorld(m *proto.OpenWorld, st Store, disk bool) (*worldStat
 	if !proto.FitsStr(string(ij)) {
 		return nil, nil, errors.New("info_json exceeds 65535 bytes")
 	}
+	if remapped && disk {
+		if _, err := e.commit(w, proto.SaveAuto, "migrate-indices"); err != nil {
+			w.stream.Close()
+			w.stopBackground()
+			return nil, nil, fmt.Errorf("commit remapped settlement deltas: %w", err)
+		}
+	}
 	return w, &proto.WorldInfo{OK: true, ConfigJSON: string(cj), InfoJSON: string(ij)}, nil
 }
 
@@ -746,7 +761,7 @@ func (e *Engine) commitInner(w *worldState, kind uint8, name string) (int64, err
 		return 0, err
 	}
 	wm := worldMeta{Config: w.cfg, GenVersion: world.GenVersion, SimTimeS: e.simTime,
-		NextRuntimeID: w.nextID, Viewer: w.viewer}
+		NextRuntimeID: w.nextID, Viewer: w.viewer, SettlementIndexGen: w.settleIdxGen}
 	if p, ok := w.env.(EnvironmentPersister); ok {
 		b, err := p.MarshalState()
 		if err != nil {

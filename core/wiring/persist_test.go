@@ -395,3 +395,64 @@ func TestCompatibleGenStepMigrates(t *testing.T) {
 		t.Fatalf("migration not committed: sim time %v vs %v, %s", in3.SimTimeS, in.SimTimeS, wi.InfoJSON)
 	}
 }
+
+// TestGenVersion3SaveMigrates: a modified gen_version 3 save loads with
+// the real registry (3 -> 4 is compatible: the settlement layer remaps
+// component indices), keeps its building state (here on a component
+// whose index both layouts share), reports the migration, and commits it
+// at once: the next load is plain and the meta carries no pending remap.
+// (The remapping itself: settlement.TestGen3DeltasRemapped; the layouts:
+// settle.TestSectionsMergeToGen3.)
+func TestGenVersion3SaveMigrates(t *testing.T) {
+	dir := t.TempDir()
+	c, v, _, closeE := openAt(t, store.Options{}, proto.OpenCreate, dir, world.PersistPersistent)
+	cc, b, ok := firstBuilding(c)
+	if !ok {
+		t.Fatal("no building")
+	}
+	report(c, proto.Event{Kind: proto.EvComponentDamaged, Building: b.ID, Component: 1, Value: 0.25})
+	c.WaitVersion(cc, 1)
+	want := c.Data[cc].Buildings
+	save(t, c, proto.SaveManual, "")
+	closeE()
+	setGenVersion(t, dir, 3)
+
+	e2 := newEngine(t, store.Options{})
+	c2 := client(t, e2)
+	wi := c2.MustOpen(proto.OpenLoad, dir, "")
+	var info struct {
+		Migrated *struct {
+			From, To    uint32
+			Regenerated bool
+			Changes     []string
+		} `json:"migrated"`
+	}
+	if err := json.Unmarshal([]byte(wi.InfoJSON), &info); err != nil || info.Migrated == nil || info.Migrated.From != 3 ||
+		info.Migrated.To != world.GenVersion || info.Migrated.Regenerated || len(info.Migrated.Changes) != 1 {
+		t.Fatalf("migrated: %s (%v)", wi.InfoJSON, err)
+	}
+	v.apply(c2)
+	got := c2.Data[cc].Buildings
+	if got == nil || len(got.Buildings) != len(want.Buildings) {
+		t.Fatal("buildings of the chunk missing after the migration")
+	}
+	for i := range want.Buildings {
+		if !slices.Equal(got.Buildings[i].Components, want.Buildings[i].Components) {
+			t.Fatalf("building %d components differ after the migration", i)
+		}
+	}
+	e2.Close()
+	st, err := store.Open(dir, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, _, _ := st.GetMeta(metaKey)
+	st.Close()
+	if bytes.Contains(meta, []byte("settlement_index_gen")) || !bytes.Contains(meta, []byte(fmt.Sprintf(`"gen_version":%d`, world.GenVersion))) {
+		t.Fatalf("meta after the migration: %s", meta)
+	}
+	e3 := newEngine(t, store.Options{})
+	if wi := client(t, e3).MustOpen(proto.OpenLoad, dir, ""); strings.Contains(wi.InfoJSON, `"migrated"`) {
+		t.Fatalf("migrated twice: %s", wi.InfoJSON)
+	}
+}

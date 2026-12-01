@@ -22,6 +22,11 @@ type worldMeta struct {
 	// Pop is the population's own state (PopulationPersister): its
 	// deviations from the generated routines.
 	Pop json.RawMessage `json:"pop,omitempty"`
+	// SettlementIndexGen, when non-zero, is the generation version whose
+	// building component indices the stored settlement deltas still use
+	// (set by a migration step; the settlement layer remaps them on load
+	// and the engine commits at once, which clears it).
+	SettlementIndexGen uint32 `json:"settlement_index_gen,omitempty"`
 }
 
 // viewerMeta is the persisted viewer / player state.
