@@ -30,6 +30,9 @@ var warmup_s: float = 10.0
 var measure_s: float = 35.0
 var pprof_addr: String = ""
 var pprof_out: String = ""
+## A run is "contended" (not representative) when the 1-minute load average
+## at window start or end exceeds this (8-core M2: other jobs compete).
+var contended_load: float = 12.0
 
 var game: GameWorldScene
 var settings: Node
@@ -67,6 +70,7 @@ func _initialize() -> void:
 			"measure": measure_s = float(v)
 			"pprof": pprof_addr = v
 			"pprof_out": pprof_out = v
+			"contended_load": contended_load = float(v)
 	t_launch_ms = Time.get_ticks_msec()
 	BenchUtil.keep_window_drawable()
 	_run.call_deferred()
@@ -214,8 +218,11 @@ func _run() -> void:
 	fs["fps_01pct_low_avg"] = _low_avg_fps(sorted, 0.001)
 	var chunks: int = game.client.stat_chunks - chunks0
 	var applied: int = w.stat_chunks_applied - applied0
+	var l0: float = _load1(load0)
+	var l1: float = _load1(load1)
 	var res: Dictionary = {
-		"ok": true, "scenario": scenario, "preset": preset_name.capitalize(), "run": run_label,
+		"ok": true, "contended": maxf(l0, l1) > contended_load, "contended_threshold": contended_load,
+		"load_1m_start": l0, "load_1m_end": l1, "scenario": scenario, "preset": preset_name.capitalize(), "run": run_label,
 		"timestamp": Time.get_datetime_string_from_system(true), "git_commit": _git_commit(),
 		"transport": game.client.transport_name, "world_preset": _world_preset(), "seed": SEED,
 		"resolution": [root.size.x, root.size.y], "window_size": [DisplayServer.window_get_size().x, DisplayServer.window_get_size().y] if DisplayServer.get_name() != "headless" else [0, 0],
@@ -599,6 +606,11 @@ static func _load_avg() -> String:
 	if OS.get_name() == "Linux":
 		return FileAccess.get_file_as_string("/proc/loadavg").strip_edges()
 	return ""
+
+
+static func _load1(s: String) -> float:
+	var f: String = s.strip_edges().get_slice(" ", 0)
+	return f.to_float() if f.is_valid_float() else -1.0
 
 
 static func _git_commit() -> String:
