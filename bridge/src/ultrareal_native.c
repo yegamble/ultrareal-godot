@@ -370,7 +370,7 @@ static void deinitialize(void *userdata, GDExtensionInitializationLevel level) {
 
 #define LOAD(field, name) \
 	do { \
-		*(GDExtensionInterfaceFunctionPtr *)&g.field = get_proc(name); \
+		g.field = (__typeof__(g.field))get_proc(name); \
 		if (!g.field) return 0; \
 	} while (0)
 
@@ -390,7 +390,7 @@ UR_EXPORT GDExtensionBool ultrareal_native_init(GDExtensionInterfaceGetProcAddre
 	LOAD(pba_index, "packed_byte_array_operator_index");
 	LOAD(pba_index_const, "packed_byte_array_operator_index_const");
 	/* Prefer the 4.5 entry point; fall back to the identical 4.4 one. */
-	*(GDExtensionInterfaceFunctionPtr *)&g.register_class = get_proc("classdb_register_extension_class5");
+	g.register_class = (__typeof__(g.register_class))get_proc("classdb_register_extension_class5");
 	if (!g.register_class) {
 		LOAD(register_class, "classdb_register_extension_class4");
 	}
@@ -400,11 +400,11 @@ UR_EXPORT GDExtensionBool ultrareal_native_init(GDExtensionInterfaceGetProcAddre
 	GDExtensionInterfaceVariantGetPtrBuiltinMethod get_builtin;
 	GDExtensionInterfaceGetVariantFromTypeConstructor from_type;
 	GDExtensionInterfaceGetVariantToTypeConstructor to_type;
-	*(GDExtensionInterfaceFunctionPtr *)&get_dtor = get_proc("variant_get_ptr_destructor");
-	*(GDExtensionInterfaceFunctionPtr *)&get_ctor = get_proc("variant_get_ptr_constructor");
-	*(GDExtensionInterfaceFunctionPtr *)&get_builtin = get_proc("variant_get_ptr_builtin_method");
-	*(GDExtensionInterfaceFunctionPtr *)&from_type = get_proc("get_variant_from_type_constructor");
-	*(GDExtensionInterfaceFunctionPtr *)&to_type = get_proc("get_variant_to_type_constructor");
+	get_dtor = (__typeof__(get_dtor))get_proc("variant_get_ptr_destructor");
+	get_ctor = (__typeof__(get_ctor))get_proc("variant_get_ptr_constructor");
+	get_builtin = (__typeof__(get_builtin))get_proc("variant_get_ptr_builtin_method");
+	from_type = (__typeof__(from_type))get_proc("get_variant_from_type_constructor");
+	to_type = (__typeof__(to_type))get_proc("get_variant_to_type_constructor");
 	if (!get_dtor || !get_ctor || !get_builtin || !from_type || !to_type) {
 		return 0;
 	}

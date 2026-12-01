@@ -7,6 +7,7 @@
 #
 # Usage: tools/build_native.sh [--debug]
 # Env:   OUT_DIR (default bridge/proof/bin), CMAKE_GENERATOR, CC (C compiler for cgo and cmake)
+#        ARCH=x86_64|arm64 cross-builds the other architecture on macOS (clang -arch)
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 build_type=Release
@@ -24,22 +25,32 @@ case "$(uname -m)" in
   *) echo "unsupported arch: $(uname -m)" >&2; exit 1 ;;
 esac
 
+goarch=$([ "$arch" = arm64 ] && echo arm64 || echo amd64)
+cmake_extra=()
+if [ -n "${ARCH:-}" ] && [ "$ARCH" != "$arch" ]; then
+  [ "$platform" = macos ] || { echo "ARCH override is only supported on macOS" >&2; exit 1; }
+  arch="$ARCH"
+  goarch=$([ "$arch" = arm64 ] && echo arm64 || echo amd64)
+  export CC="clang -arch $arch"
+  cmake_extra=(-DCMAKE_OSX_ARCHITECTURES="$arch")
+fi
+
 out_dir="${OUT_DIR:-$root/bridge/proof/bin}"
 work="$root/build/native/$platform.$arch"
 mkdir -p "$out_dir" "$work"
 
 echo "== go c-archive (core/cabi) -> $work/libur_core.a"
-(cd "$root/core" && CGO_ENABLED=1 go build -buildmode=c-archive -trimpath -o "$work/libur_core.a" ./cabi)
+(cd "$root/core" && CGO_ENABLED=1 GOARCH=$goarch go build -buildmode=c-archive -trimpath -o "$work/libur_core.a" ./cabi)
 
 echo "== bridge (cmake, $build_type)"
 cmake -S "$root/bridge" -B "$work/cmake" -DCMAKE_BUILD_TYPE="$build_type" \
   -DUR_CORE_ARCHIVE="$work/libur_core.a" \
   -DUR_OUTPUT_NAME="ultrareal_native.$platform.$arch" \
-  -DUR_OUTPUT_DIR="$out_dir" >/dev/null
+  -DUR_OUTPUT_DIR="$out_dir" ${cmake_extra[@]+"${cmake_extra[@]}"} >/dev/null
 cmake --build "$work/cmake" --config "$build_type" --parallel
 
 echo "== IPC proof server"
-(cd "$root/core" && CGO_ENABLED=0 go build -trimpath -o "$out_dir/ur-proof-sim$exe" ./cabi/cmd/ur-proof-sim)
+(cd "$root/core" && CGO_ENABLED=0 GOARCH=$goarch go build -trimpath -o "$out_dir/ur-proof-sim$exe" ./cabi/cmd/ur-proof-sim)
 
 lib="$out_dir/libultrareal_native.$platform.$arch.$ext"
 test -f "$lib" || { echo "expected $lib" >&2; exit 1; }
