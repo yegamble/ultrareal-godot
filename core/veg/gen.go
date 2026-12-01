@@ -650,7 +650,7 @@ func (g *Generator) shrubCandidate(x0, z0 float64, s *scratch, cd *cand, trees *
 		return
 	}
 	alpine := 1 - smoothstep(g.shrubLine-300, g.shrubLine, site.h)
-	if alpine <= 0 || g.nearExisting(trees, treeCell, cd.x, cd.z, shrubTrunkM) {
+	if alpine <= 0 {
 		return
 	}
 	hb := g.habitatOf(site)
@@ -678,7 +678,7 @@ func (g *Generator) shrubCandidate(x0, z0 float64, s *scratch, cd *cand, trees *
 	aboveTL := smoothstep(g.treeLine-300, g.treeLine, st.h)
 	dens := 0.06 + 0.45*edgeness + 0.1*(1-hb.cover) + 0.35*aboveTL
 	p := g.density * dens * best * alpine * (0.25 + 0.75*g.edgeAt(s, x0, z0, cd.x, cd.z))
-	if uExist >= p {
+	if uExist >= p || g.nearExisting(trees, treeCell, cd.x, cd.z, shrubTrunkM) {
 		return
 	}
 	if g.factor != nil {
@@ -699,7 +699,7 @@ func (g *Generator) groundCandidate(x0, z0 float64, s *scratch, cd *cand, trees,
 		return
 	}
 	alpine := 1 - smoothstep(g.plantLine-300, g.plantLine, site.h)
-	if alpine <= 0 || g.nearExisting(trees, treeCell, cd.x, cd.z, groundTrunkM) || g.nearExisting(shrubs, shrubCell, cd.x, cd.z, groundTrunkM) {
+	if alpine <= 0 {
 		return
 	}
 	hb := g.habitatOf(site)
@@ -716,7 +716,7 @@ func (g *Generator) groundCandidate(x0, z0 float64, s *scratch, cd *cand, trees,
 		return
 	}
 	p := g.density * min(1, sum) * alpine * (0.25 + 0.75*g.edgeAt(s, x0, z0, cd.x, cd.z))
-	if uExist >= p {
+	if uExist >= p || g.nearExisting(trees, treeCell, cd.x, cd.z, groundTrunkM) || g.nearExisting(shrubs, shrubCell, cd.x, cd.z, groundTrunkM) {
 		return
 	}
 	if g.factor != nil {

@@ -156,6 +156,7 @@ func BenchmarkSampleLatticePoint(b *testing.B) {
 	ctx := context.Background()
 	r := Rect{X0: -12, Z0: -12, Step: 4, NX: 23, NZ: 23}
 	dst := make([]Sample, r.Len())
+	g.SampleRect(ctx, r, dst) // warm the region cache
 	b.ReportAllocs()
 	for b.Loop() {
 		for j := 0; j < r.NZ; j++ {
@@ -171,6 +172,7 @@ func BenchmarkSampleLatticeRect(b *testing.B) {
 	ctx := context.Background()
 	r := Rect{X0: -12, Z0: -12, Step: 4, NX: 23, NZ: 23}
 	dst := make([]Sample, r.Len())
+	g.SampleRect(ctx, r, dst) // warm the region cache
 	b.ReportAllocs()
 	for b.Loop() {
 		if _, err := g.SampleRect(ctx, r, dst); err != nil {
