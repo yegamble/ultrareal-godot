@@ -23,13 +23,19 @@ func send(f: PackedByteArray) -> void:
 	_native.send(f)
 
 
-## Appends all currently available whole frames to out; returns how many.
+## Appends currently available whole frames to out, up to about
+## max_poll_bytes per call; returns how many.
 func poll_frames(out: Array[PackedByteArray]) -> int:
-	var data: PackedByteArray = _native.poll(max_poll_bytes)
-	if data.is_empty():
-		return 0
-	_asm.feed(data)
-	return _asm.drain(out)
+	var count := 0
+	var total := 0
+	while total < max_poll_bytes:
+		var data: PackedByteArray = _native.poll(max_poll_bytes - total)
+		if data.is_empty():
+			break
+		total += data.size()
+		_asm.feed(data)
+		count += _asm.drain(out)
+	return count
 
 
 func close() -> void:

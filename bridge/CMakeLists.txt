@@ -27,6 +27,9 @@ foreach(cfg DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
     LIBRARY_OUTPUT_DIRECTORY_${cfg} "${UR_OUTPUT_DIR}"
     RUNTIME_OUTPUT_DIRECTORY_${cfg} "${UR_OUTPUT_DIR}")
 endforeach()
+if(NOT MSVC)
+  target_compile_options(ultrareal_native PRIVATE -Wall -Wextra -Wno-unused-parameter)
+endif()
 target_include_directories(ultrareal_native PRIVATE gdextension include)
 target_link_libraries(ultrareal_native PRIVATE "${UR_CORE_ARCHIVE}")
 

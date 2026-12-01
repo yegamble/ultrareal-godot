@@ -50,15 +50,21 @@ func _echo_payload(size: int) -> PackedByteArray:
 	return p
 
 
-func run_all() -> void:
+func run_all(only: String) -> void:
 	_t.send(Proto.hello(1))
 	_wait_busy(Proto.T_HELLO_ACK, 1)
-	rtt_small()
-	echo_throughput()
-	await push_throughput()
-	await drain_cost()
-	conversion()
-	await gc_hitches()
+	if only == "" or only == "rtt":
+		rtt_small()
+	if only == "" or only == "echo":
+		echo_throughput()
+	if only == "" or only == "push":
+		await push_throughput()
+	if only == "" or only == "drain":
+		await drain_cost()
+	if only == "" or only == "conv":
+		conversion()
+	if only == "" or only == "gc":
+		await gc_hitches()
 
 
 ## Round trip of a small frame (12-byte header + 32-byte payload), sequential.
@@ -232,6 +238,7 @@ func gc_hitches() -> void:
 			"frame_p50_us": _pct(frame_us, 0.5), "frame_p99_us": _pct(frame_us, 0.99), "frame_max_us": frame_us[-1],
 			"rtt_p50_us": _pct(call_us, 0.5), "rtt_p99_us": _pct(call_us, 0.99), "rtt_max_us": call_us[-1],
 			"go_num_gc": s.get("num_gc", 0) - stats0.get("num_gc", 0),
+			"go_pause_total_us": snappedf((s.get("pause_total_ns", 0) - stats0.get("pause_total_ns", 0)) / 1000.0, 1),
 			"go_pause_max_recent_ns": s.get("pause_max_recent_ns", 0), "go_heap_alloc": s.get("heap_alloc", 0)})
 		stats0 = s
 

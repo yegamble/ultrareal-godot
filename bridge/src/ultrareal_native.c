@@ -6,7 +6,9 @@
  *   send(frame: PackedByteArray) -> void  ur_send() on one whole frame
  *   poll(max_bytes: int) -> PackedByteArray
  *       whole pending frames, concatenated; at least one frame is returned
- *       even when it is larger than max_bytes; empty when nothing is pending
+ *       even when it is larger than max_bytes; empty when nothing is pending.
+ *       Small frames are batched up to min(max_bytes, 256 KiB) per call; a
+ *       frame of 256 KiB or more is returned alone. Call until empty to drain.
  *   pending() -> int                      ur_pending()
  *   shutdown() -> void                    ur_shutdown()
  *
@@ -107,20 +109,39 @@ static void do_send(const PackedByteArray *frame) {
 	ur_send(g.pba_index_const(frame, 0), (uint32_t)n);
 }
 
-/* Fills out (a constructed, empty or not, PackedByteArray) with pending frames. */
+/* Frames at least this big are polled one at a time straight into an
+ * exactly sized PackedByteArray (no extra copy). Smaller frames are batched
+ * through a per-thread scratch buffer of this size and copied once, which
+ * avoids sizing the result for max_bytes on every call (measured: resizing a
+ * PackedByteArray to 4 MiB per poll cost ~40 us; see docs/reports/native-bridge.md). */
+#define BATCH_BYTES (256u * 1024u)
+
+/* Fills out (a constructed PackedByteArray) with whole pending frames:
+ * at least one frame if any is pending (even if larger than max_bytes),
+ * otherwise as many as fit in min(max_bytes, BATCH_BYTES). */
 static void do_poll(int64_t max_bytes, PackedByteArray *out) {
+	static _Thread_local uint8_t *scratch; /* one per calling thread, never freed */
 	uint32_t next = ur_pending();
 	if (next == 0) {
 		pba_resize(out, 0);
 		return;
 	}
-	int64_t cap = max_bytes > (int64_t)next ? max_bytes : (int64_t)next;
-	if (cap > UINT32_MAX) {
-		cap = UINT32_MAX;
+	if (next >= BATCH_BYTES || max_bytes <= (int64_t)next) {
+		pba_resize(out, next);
+		uint32_t n = ur_poll(g.pba_index(out, 0), next);
+		pba_resize(out, n);
+		return;
 	}
-	pba_resize(out, cap);
-	uint32_t n = ur_poll(g.pba_index(out, 0), (uint32_t)cap);
+	if (!scratch && !(scratch = malloc(BATCH_BYTES))) {
+		pba_resize(out, 0);
+		return;
+	}
+	uint32_t cap = max_bytes < (int64_t)BATCH_BYTES ? (uint32_t)max_bytes : BATCH_BYTES;
+	uint32_t n = ur_poll(scratch, cap);
 	pba_resize(out, n);
+	if (n > 0) {
+		memcpy(g.pba_index(out, 0), scratch, n);
+	}
 }
 
 static int64_t do_pending(void) { return ur_pending(); }

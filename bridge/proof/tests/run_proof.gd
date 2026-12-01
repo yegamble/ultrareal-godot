@@ -41,6 +41,8 @@ func _main() -> void:
 	var mode := _arg("mode", "test")
 	var t: RefCounted = NativeTransport.new() if which == "native" else IpcTransport.new()
 	print("== %s transport, mode %s, Godot %s" % [which, mode, Engine.get_version_info()["string"]])
+	t.set("max_poll_bytes", int(_arg("max-poll", str(4 << 20))))
+	var only := _arg("only", "")
 	var err: String = t.open()
 	if err != "":
 		printerr("FAIL open: ", err)
@@ -54,7 +56,7 @@ func _main() -> void:
 			t.poll_frames(sink)
 			OS.delay_msec(10)
 	if mode == "bench":
-		await Bench.new(self, t).run_all()
+		await Bench.new(self, t).run_all(only)
 	else:
 		await _test(t)
 	t.close()
