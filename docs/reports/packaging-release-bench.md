@@ -117,7 +117,8 @@ Findings:
   every skip with a count.
 - The six cross-build jobs are one job (same coverage, one runner, one module cache).
 - Godot editor download goes through `fetch_godot.sh` (SHA512-verified, cached).
-- Timeouts on every job. Action versions: Dependabot PRs triaged (see PR), versions pinned to major tags kept current by Dependabot.
+- Timeouts on every job. Every action is pinned by full commit SHA with the version in a comment (checkout v7.0.1, setup-go v7.1.0, cache v6.1.0, upload-artifact v7.0.2, download-artifact v8.0.2, setup-msys2 v2.34.0); Dependabot now groups action updates into one weekly PR.
+- Dependabot PRs #1 (setup-go 5->7), #2 (checkout 4->7), #8 (cache 4->6): each rebased on main, CI green, squash-merged.
 - `nightly.yml` (03:17 UTC, and manual): 20 min soak (`ULTRAREAL_SOAK`), 3 min
   fuzzing per decoder (6 targets: proto, transport framing, store data file and
   decoders, settlement delta, vegetation destroyed set; crashers uploaded), the
