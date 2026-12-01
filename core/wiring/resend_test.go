@@ -1,6 +1,7 @@
 package wiring
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
 
@@ -281,5 +282,49 @@ func TestDoorStatePersists(t *testing.T) {
 	report(c2, proto.Event{Kind: proto.EvDoorState, Building: bid, Component: uint32(door), Open: 0})
 	if flags(c2)&proto.CompOpen != 0 {
 		t.Fatal("door still open after closing")
+	}
+}
+
+// TestUpdatesConvergeAfterCollapse: the game's destruction flow (every
+// ground-floor exterior wall destroyed in separate batches without waiting,
+// each detached piece settling, echoes and late reports interleaved) ends
+// with the client's merged chunk equal to the core's state: the chunk
+// re-streamed from scratch (after save and reload) is byte-identical.
+func TestUpdatesConvergeAfterCollapse(t *testing.T) {
+	dir := t.TempDir()
+	c, _, _, closeE := openAt(t, store.Options{}, proto.OpenCreate, dir, world.PersistPersistent)
+	k, b, ok := firstBuilding(c)
+	if !ok {
+		t.Fatal("no building")
+	}
+	from := len(c.Others)
+	for i, cp := range b.Components {
+		if cp.Kind == 1 && cp.Pos[1] < 2.8 && cp.Flags&proto.CompInterior == 0 {
+			c.Send(&proto.ReportEvents{Events: []proto.Event{{Kind: proto.EvComponentDestroyed, Building: b.ID, Component: uint32(i), Value: 200}}})
+		}
+	}
+	c.Settle()
+	n := 0
+	for comp, st := range structuralSince(c, from, b.ID) {
+		if st != 2 {
+			continue
+		}
+		ev := proto.Event{Kind: proto.EvDebrisSettled, Building: b.ID, Component: comp,
+			Pos: [3]float64{b.Origin[0] + float64(n%7), b.Origin[1] + 0.3, b.Origin[2] + float64(n/7)}, Rot: [4]float32{0, 0, 0, 1}}
+		c.Send(&proto.ReportEvents{Events: []proto.Event{ev, {Kind: proto.EvComponentDamaged, Building: b.ID, Component: comp, Value: 0.1}}})
+		c.Send(&proto.ReportEvents{Events: []proto.Event{ev}})
+		n++
+	}
+	c.Settle()
+	if n == 0 {
+		t.Fatal("nothing detached")
+	}
+	before := c.Chunks[k]
+	save(t, c, proto.SaveManual, "")
+	closeE()
+	c2, _, _, closeE2 := openAt(t, store.Options{}, proto.OpenLoad, dir, 0)
+	defer closeE2()
+	if !bytes.Equal(frameNoVersion(before), frameNoVersion(c2.Chunks[k])) {
+		t.Fatalf("client chunk after %d settles differs from the reloaded chunk", n)
 	}
 }
