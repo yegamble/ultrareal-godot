@@ -78,8 +78,7 @@ func DefaultGenSteps() []GenStep {
 	}, {
 		From: 2,
 		Changed: "water surfaces (small enclosed basins below sea level fill like other depressions; wet ground " +
-			"follows the water surface, so plans avoid more shore), house profiles per arch_style, " +
-			"structural properties of building components",
+			"follows the water surface, so plans avoid more shore), house profiles for non-default arch_style values",
 		Incompatible: "stored building, prop and vegetation deltas may refer to buildings, components and plant " +
 			"indices of the version 2 plan",
 		Layers: planLayers,

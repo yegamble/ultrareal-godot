@@ -18,8 +18,7 @@ import "math"
 // per-sample water surface (shallow lake fringes and river margins are wet);
 // Config.ArchStyle selects one of eight house profiles (wall systems, roof
 // form and pitch, storeys, garages; rafters deepened above the version 2
-// pitch range); structural properties of building components (see
-// DECISIONS.md).
+// pitch range).
 const GenVersion uint32 = 3
 
 // ChunkSizeM is the edge length of a streaming chunk in meters.
