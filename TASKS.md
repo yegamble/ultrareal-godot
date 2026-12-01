@@ -35,18 +35,21 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 - TODO real distribution: Developer ID signing + notarization (macOS), Authenticode (Windows), AppImage/Flatpak (Linux)
 - DONE fresh-eyes verification of the slice against the specification (verification-1, verification-2: `docs/reports/verification-2.md`)
 
+- DONE test-suite leak check judges only its own process (concurrent suites in other worktrees no longer fail it) (`fix/ui-robustness`)
+
 ## Open findings from verification-2 (main @ 90c474f; severity, size)
 - TODO [high, small] debris frozen mid-air at its built pose keeps collapsed roofs standing and is saved that way: new saves fixed by PR #31 (debris waits for a slot instead of freezing; `test_debris`), still to do: repair existing saves (treat a DEBRIS pose equal to the built pose as unsettled on load) (`game/world/debris_system.gd`)
 - TODO [high, medium] roof material visible through wedge gaps at every interior ceiling / outer wall junction; find whether the roof render mesh or the ceiling strips leave the gap; add an upward-ray test from inside every room (`game/world/building_shapes.gd`, `core/settle/house_emit.go` roofs)
 - TODO [medium, small] hard sun shadows at full overcast: fade `sun.shadow_opacity`, widen the angular size and move energy to ambient with cloud cover (`game/env/env_system.gd`, `game/env/astro.gd`)
 - TODO [medium, medium] frame rate at the default High preset (14-20 FPS windowed under load, process step 54-63 ms): quiet-machine run with people; add people and props to `test_sim_frametime`; reconsider the default preset
-- TODO [medium, small] create-world form defaults to "small" (128 m); default to the 1 km suburb (`game/ui/world_create_screen.gd`)
-- TODO [medium, small/medium] player-body leg IK went NaN once and stayed NaN (not reproduced): finite guards and pose reset in `HumanPose._solve_leg` / `PlayerBody`, log the first non-finite input
-- TODO [low-medium, small] diagnostics overlay overflows the screen (1535x1300 px at 1600x900): scroll/clip the core stats, wrap the summary, format integers (`game/ui/diagnostics_overlay.gd`)
+- DONE [medium, small] create-world form defaults to "small" (128 m); default to the 1 km suburb (`fix/ui-robustness`, docs/reports/ui-robustness.md)
+- DONE [medium, small/medium] player-body leg IK went NaN once and stayed NaN: degenerate IK fixed, input sanitising + pose reset, player finite guard (`fix/ui-robustness`); the trigger itself was not found (fuzzing with finite inputs gives no NaN) - TODO if it recurs: the first non-finite input is now logged once per pose / player
+- DONE [low-medium, small] diagnostics overlay overflows the screen: fits from 1280x720 up (`fix/ui-robustness`)
 - TODO [low-medium, small] weather sliders snap back to the live value while the override blends for ~2 min: show target vs current or apply instantly (`game/ui/env_panel.gd`)
 - TODO [low, medium] pushed prop restored 0.11 m off on one of two loads (milestone exact): keep restored props frozen until nearby colliders exist (`game/world/prop_system.gd`)
-- TODO [low, small] Load world list runs name and date together; delete the tool/test worlds already in the player's saves (`game/ui/load_world_screen.gd`)
+- DONE [low, small] Load world list runs name and date together: two columns (`fix/ui-robustness`)
+- TODO [low, user] delete the tool/test worlds already in the player's saves (list in docs/reports/ui-robustness.md; user data, not deleted by agents)
 - TODO [low, small] wind direction: panel shows "towards" (105) while the HUD says "from 285°"; one convention
 - TODO [low, medium] damage visuals read as white camouflage; cracks/spalling instead
-- TODO [low, small] config gravity does not reach Jolt props and debris (V1, still open)
+- DONE [low, small] config gravity does not reach Jolt props and debris (`fix/ui-robustness`, `test_world_gravity`)
 - TODO [low, small] night street under the lamps looks flat and evenly beige (verification-2, not addressed by PR #31's night changes)
