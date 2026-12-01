@@ -91,7 +91,7 @@ func appendPose(b []byte, p pose) []byte {
 	return b
 }
 
-func (r *chunkRec) encode(b []byte) []byte {
+func (r chunkRec) encode(b []byte) []byte {
 	le := binary.LittleEndian
 	b = append(b, deltaFormat)
 	b = le.AppendUint32(b, uint32(len(r.buildings)))

@@ -21,17 +21,17 @@ func (v view) apply(c *simtest.Client) { c.View(v.x, v.z, v.r, v.detail, 1000) }
 type scenario struct {
 	bld       proto.Building // as generated (detail 1)
 	bldChunk  world.ChunkCoord
-	damaged   uint32            // component damaged by 0.3
-	destroyed []uint32          // foundations destroyed
-	states    map[uint32]uint8  // final state of every component that changed
-	debris    map[uint32]pose3  // settled debris poses
-	moved     proto.Prop        // generated prop moved across a chunk border
-	movedTo   [3]float64        // its new position
-	from, to  world.ChunkCoord  // its origin and new chunk
-	removed   proto.Prop        // generated prop removed
-	remChunk  world.ChunkCoord  // its chunk
-	spawned   world.ChunkCoord  // chunk of the player-placed prop
-	edit      proto.Event       // terrain edit
+	damaged   uint32           // component damaged by 0.3
+	destroyed []uint32         // foundations destroyed
+	states    map[uint32]uint8 // final state of every component that changed
+	debris    map[uint32]pose3 // settled debris poses
+	moved     proto.Prop       // generated prop moved across a chunk border
+	movedTo   [3]float64       // its new position
+	from, to  world.ChunkCoord // its origin and new chunk
+	removed   proto.Prop       // generated prop removed
+	remChunk  world.ChunkCoord // its chunk
+	spawned   world.ChunkCoord // chunk of the player-placed prop
+	edit      proto.Event      // terrain edit
 	modified  map[world.ChunkCoord]bool
 }
 
