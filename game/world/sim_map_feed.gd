@@ -36,6 +36,8 @@ var marker_interval_ms: int = 100
 
 var stat_tiles_built: int = 0
 var stat_commit_ms_max: float = 0.0
+## Main-thread ms per uploaded tile, last 256 uploads.
+var stat_tile_ms := PackedFloat32Array()
 
 var _terrain: Dictionary = {}       # Vector2i -> TerrainChunkData (latest of each loaded chunk; shared with the renderer)
 var _tiles: Dictionary = {}         # Vector2i -> {"img": Image, "tex": ImageTexture}
@@ -228,6 +230,7 @@ func _commit() -> void:
 	var out: Array = _job[1]
 	_job = []
 	for i: int in keys.size():
+		var t1: int = Time.get_ticks_usec()
 		var k: Vector2i = keys[i]
 		var px: PackedByteArray = out[i]
 		var tile: Dictionary = _tiles.get(k, {})
@@ -242,6 +245,9 @@ func _commit() -> void:
 			(tile["tex"] as ImageTexture).update(img)
 			view.queue_redraw()
 		stat_tiles_built += 1
+		if stat_tile_ms.size() >= 256:
+			stat_tile_ms.remove_at(0)
+		stat_tile_ms.append(float(Time.get_ticks_usec() - t1) * 0.001)
 	_evict()
 	stat_commit_ms_max = maxf(stat_commit_ms_max, float(Time.get_ticks_usec() - t0) * 0.001)
 
@@ -367,6 +373,15 @@ func tile_count() -> int:
 func tile_image(k: Vector2i) -> Image:
 	var t: Dictionary = _tiles.get(k, {})
 	return t.get("img")
+
+
+## Median main-thread ms per tile upload (diagnostics, tests).
+func median_tile_ms() -> float:
+	if stat_tile_ms.is_empty():
+		return 0.0
+	var a: PackedFloat32Array = stat_tile_ms.duplicate()
+	a.sort()
+	return a[a.size() / 2]
 
 
 func pending_count() -> int:

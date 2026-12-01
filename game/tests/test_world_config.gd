@@ -46,7 +46,10 @@ func test_json_has_every_core_field_with_types() -> void:
 	check(c.to_json().contains("\"max_active_npcs\":0"), "max_active_npcs is an integer literal, 0 = core default")
 	check(parsed["seed"] is String, "seed is a JSON string")
 	check_eq(parsed["seed"], "18446744073709551615", "seed decimal preserved")
-	check(c.to_json().contains("\"gen_version\":1,"), "gen_version is an integer literal")
+	check(c.to_json().contains("\"gen_version\":%d," % WorldConfig.GEN_VERSION), "gen_version is an integer literal")
+	var src: String = FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join(TYPES_GO).simplify_path())
+	var m: RegExMatch = RegEx.create_from_string("const GenVersion uint32 = (\\d+)").search(src)
+	check(m != null and int(m.get_string(1)) == WorldConfig.GEN_VERSION, "WorldConfig.GEN_VERSION matches core/world GenVersion")
 	check(c.to_json().contains("\"persistence\":2"), "persistence is an integer literal")
 
 

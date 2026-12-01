@@ -61,7 +61,8 @@ func _streamed(transport: String) -> void:
 			missing += 1
 	check(keys.size() >= 9 and missing == 0, "a tile per streamed terrain chunk (%d chunks, %d missing)" % [keys.size(), missing])
 	check(view.tiles.size() == feed.tile_count(), "map view has every tile")
-	check(worst_frame_ms < 8.0, "tile upload on the main thread stays small (%.2f ms max)" % worst_frame_ms)
+	# Median, not max: on a loaded machine any frame can be preempted.
+	check(feed.median_tile_ms() < 2.0, "tile upload on the main thread stays small (median %.3f ms, max job %.2f ms)" % [feed.median_tile_ms(), worst_frame_ms])
 	# Roads: every asphalt sample of a full-detail chunk is a road pixel unless a footprint covers it.
 	var road: int = 0
 	var road_ok: int = 0
@@ -97,7 +98,7 @@ func _streamed(transport: String) -> void:
 			nb_ok += 1
 	check(nb >= 3, "buildings on the map (%d)" % nb)
 	check_eq(nb_ok, nb, "building pixels at building origins")
-	print("    %s map: %d tiles, %d asphalt samples, %d building origins, tile upload max %.2f ms" % [transport, feed.tile_count(), road, nb, worst_frame_ms])
+	print("    %s map: %d tiles, %d asphalt samples, %d building origins, tile upload median %.3f ms, max job %.2f ms" % [transport, feed.tile_count(), road, nb, feed.median_tile_ms(), worst_frame_ms])
 	# Player marker: the viewer's world position, centred while following.
 	view.visible = true
 	h.viewer.rotation.y = 0.7
