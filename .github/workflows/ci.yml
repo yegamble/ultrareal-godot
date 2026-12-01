@@ -37,6 +37,7 @@ jobs:
         run: tools/build_native.sh
       - name: loop the native proof (main as is, no fix)
         run: |
+          set +e
           mkdir -p bridge/proof/.godot
           echo "res://ultrareal_native.gdextension" > bridge/proof/.godot/extension_list.cfg
           for i in $(seq 1 60); do
