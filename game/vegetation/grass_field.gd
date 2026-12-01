@@ -11,7 +11,7 @@ const TILE: float = 16.0
 var terrain: TerrainRenderer
 var tuft: VegetationSpecies
 var radius: float = 55.0
-var spacing: float = 0.55        # m between tufts at full density
+var spacing: float = 0.42        # m between clumps at full density
 var density: float = 1.0
 var budget_ms: float = 1.5
 var seed: int = 7
@@ -139,7 +139,7 @@ func _build_tile(k: Vector2i, cp: Vector3) -> void:
 				g = 0.0
 			if rng.randf() > g * g:
 				continue
-			var s: float = rng.randf_range(0.55, 1.25) * (1.25 if far else 1.0)
+			var s: float = rng.randf_range(0.6, 1.2) * (1.3 if far else 1.0)
 			if aux == TerrainChunkData.AUX_LAWN:
 				s *= 0.45 # mown
 			var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s))

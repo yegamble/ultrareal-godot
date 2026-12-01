@@ -83,7 +83,7 @@ func _process(delta: float) -> void:
 	var lines := PackedStringArray()
 	lines.append("FPS %5.1f   frame %5.2f ms" % [Performance.get_monitor(Performance.TIME_FPS), float(s.get("avg_ms", 0.0))])
 	lines.append("p95 %5.2f ms   p99 %5.2f ms   max %5.2f" % [float(s.get("p95_ms", 0.0)), float(s.get("p99_ms", 0.0)), float(s.get("max_ms", 0.0))])
-	lines.append("process %5.2f ms   physics %5.2f ms" % [Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0])
+	lines.append("process step %5.2f ms   physics step %5.2f ms" % [Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0])
 	lines.append("draw calls %d   primitives %s" % [int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)), _si(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))])
 	lines.append("objects in frame %d" % int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)))
 	lines.append("VRAM %.0f MiB   static mem %.0f MiB" % [Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0])

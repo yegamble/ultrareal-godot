@@ -23,7 +23,7 @@ static func create_default() -> Array[VegetationSpecies]:
 	out.append(VegetationSpecies.create(HAZEL_BUSH, NAMES[HAZEL_BUSH], VegetationMeshGen.KIND_BUSH, 303,
 		Color(0.25, 0.2, 0.15), Color(0.14, 0.22, 0.06), Color(0.22, 0.27, 0.08), VegetationTextures.leaf_cluster(9, 16, 0.24), 2.5))
 	out.append(VegetationSpecies.create(GRASS_TUFT, NAMES[GRASS_TUFT], VegetationMeshGen.KIND_GRASS, 404,
-		Color(0.2, 0.2, 0.1), Color(0.16, 0.24, 0.07), Color(0.34, 0.33, 0.14), null, 3.0))
+		Color(0.2, 0.2, 0.1), Color(0.085, 0.14, 0.035), Color(0.2, 0.21, 0.08), VegetationTextures.grass_blades(17), 3.0))
 	out.append(VegetationSpecies.create(BIRCH, NAMES[BIRCH], VegetationMeshGen.KIND_BROADLEAF, 505,
 		Color(0.72, 0.7, 0.66), Color(0.2, 0.28, 0.07), Color(0.3, 0.34, 0.09), VegetationTextures.leaf_cluster(13, 14, 0.22), 0.8))
 	return out
@@ -62,8 +62,8 @@ static func scatter_local(d: TerrainChunkData, world_seed: int) -> Dictionary:
 			continue
 		var f: float = clampf(forest.get_noise_2d(wx, wz) * 1.4 + 0.25, 0.0, 1.0)
 		var center: float = Vector2(wx, wz).length()
-		if center < 45.0:
-			f *= 0.05 # keep the physics test area open
+		if center < 48.0:
+			continue # keep the physics test area and spawn open
 		elif (aux & 3) == TerrainChunkData.AUX_LAWN:
 			f = 0.08
 		if roll > f:

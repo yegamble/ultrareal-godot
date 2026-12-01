@@ -76,7 +76,7 @@ void fragment() {
 	w.b = max(w.b, steep);
 	w.rga *= 1.0 - steep;
 
-	vec3 grass = mix(vec3(0.06, 0.105, 0.028), vec3(0.15, 0.15, 0.06), smoothstep(0.35, 0.75, macro));
+	vec3 grass = mix(vec3(0.055, 0.095, 0.025), vec3(0.12, 0.125, 0.05), smoothstep(0.45, 0.85, macro));
 	grass *= mix(0.62, 1.25, mix(0.5, d2.a, near)) * mix(0.8, 1.15, d1.r);
 	grass = mix(grass, vec3(0.2, 0.15, 0.09), smoothstep(0.55, 0.85, d1.g) * 0.35);
 	float grass_h = mix(0.5, d2.a, near) * 0.7 + d1.r * 0.3;

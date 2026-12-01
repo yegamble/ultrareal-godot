@@ -119,8 +119,8 @@ func is_streaming_idle() -> bool:
 
 
 func spawn_position() -> Vector3:
-	var h: float = heightfield.height_at(0.0, 30.0, heightfield._noises())
-	return Vector3(0.0, h + 1.0, 30.0)
+	var h: float = heightfield.height_at(0.0, 24.0, heightfield._noises())
+	return Vector3(0.0, h + 0.2, 24.0) # facing -Z (yaw 0) looks at the test area
 
 
 # --- WorldInteraction for the player tools (local implementation) -------------------

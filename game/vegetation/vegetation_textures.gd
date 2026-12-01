@@ -83,6 +83,32 @@ static func needles(seed: int = 5) -> ImageTexture:
 	return _cache[key]
 
 
+## Grass card: ~50 tapered, slightly curved blades rooted along the bottom edge
+## (UV y = 1 at the root). R = per-blade tint, G = brightness.
+static func grass_blades(seed: int = 17) -> ImageTexture:
+	var key: String = "grass_%d" % seed
+	if _cache.has(key):
+		return _cache[key]
+	var data := PackedByteArray()
+	data.resize(SIZE * SIZE * 4)
+	var r := RandomNumberGenerator.new()
+	r.seed = seed
+	for i: int in 54:
+		var x: float = r.randf_range(0.04, 0.96)
+		var h: float = r.randf_range(0.45, 0.97)
+		var lean: float = r.randf_range(-0.22, 0.22)
+		var tint: int = r.randi_range(30, 225)
+		var w: float = r.randf_range(2.6, 4.2)
+		var prev := Vector2(x, 1.0)
+		for sgm: int in 4:
+			var t: float = float(sgm + 1) / 4.0
+			var p := Vector2(x + lean * t * t, 1.0 - h * t)
+			_paint_line(data, prev, p, w * (1.0 - t * 0.7), tint)
+			prev = p
+	_cache[key] = _finish(data)
+	return _cache[key]
+
+
 static func _paint_line(data: PackedByteArray, a: Vector2, b: Vector2, width_px: float, tint: int) -> void:
 	var pa: Vector2 = a * SIZE
 	var pb: Vector2 = b * SIZE

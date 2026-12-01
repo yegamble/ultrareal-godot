@@ -135,7 +135,7 @@ func _build() -> void:
 
 	camera_attributes = CameraAttributesPractical.new()
 	camera_attributes.auto_exposure_enabled = true
-	camera_attributes.auto_exposure_scale = 0.38
+	camera_attributes.auto_exposure_scale = 0.3
 	camera_attributes.auto_exposure_speed = 1.2
 	camera_attributes.auto_exposure_min_sensitivity = 40.0
 	camera_attributes.auto_exposure_max_sensitivity = 1600.0

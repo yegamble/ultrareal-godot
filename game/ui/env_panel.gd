@@ -32,7 +32,7 @@ func _ready() -> void:
 	var sr := UIKit.hbox(v, 3)
 	for s: float in SCALES:
 		var sc: float = s
-		UIKit.button(sr, ("%gx" % s), func() -> void: _send({"time_scale": sc}))
+		UIKit.button(sr, str(s) + "x", func() -> void: _send({"time_scale": sc}))
 	UIKit.label(v, "Time scale (log)", 13, UIKit.TEXT_DIM)
 	UIKit.slider(v, -1.0, 2.0, 0.01, 0.0, func(x: float) -> void:
 		if not _syncing:
@@ -87,7 +87,7 @@ func _process(delta: float) -> void:
 		_doy.value = s.day_of_year
 		var ts: float = float(controller.get("time_scale")) if "time_scale" in controller else 1.0
 		var paused: bool = bool(controller.get("paused")) if "paused" in controller else false
-		_scale_label.text = "%.2gx%s" % [ts, "  (paused)" if paused else ""]
+		_scale_label.text = "%.2fx%s" % [ts, "  (paused)" if paused else ""]
 		_paused.set_pressed_no_signal(paused)
 		var vals: Dictionary = {"cloud_cover": s.cloud_cover, "rain": s.rain, "snow": s.snow, "fog": s.fog,
 			"humidity": s.humidity, "lightning": s.lightning, "wetness": s.wetness, "snow_depth_m": s.snow_depth_m,
@@ -95,5 +95,5 @@ func _process(delta: float) -> void:
 		for k: String in vals:
 			var sl: HSlider = _weather_sliders[k]
 			if not sl.has_focus():
-				sl.set_value_no_signal(vals[k])
+				sl.value = vals[k] # _syncing suppresses the send; the value label updates
 	_syncing = false

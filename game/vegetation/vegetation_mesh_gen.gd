@@ -20,7 +20,7 @@ static func generate(kind: int, lod: int, seed: int) -> Dictionary:
 		KIND_BUSH:
 			return bush(lod, seed)
 		_:
-			return grass_tuft(seed)
+			return grass_cards(seed)
 
 
 static func _rng(seed: int) -> RandomNumberGenerator:
@@ -181,6 +181,28 @@ static func bush(lod: int, seed: int) -> Dictionary:
 			u = u.normalized() * sqrt(r.randf())
 		_leaf_card(leaves, r, crown_c + u * crown_r, crown_c, crown_r, 0.42 if lod == 0 else 0.62, r.randf())
 	return {"bark": bark, "leaves": leaves, "height": 1.9, "trunk_radius": 0.0, "trunk_height": 0.0}
+
+
+## Grass clump as three crossed alpha-tested cards (textured blades): 6 tris
+## for ~50 blades, so dense ground cover stays cheap. Normals lean up so the
+## clump shades like the ground it grows from.
+static func grass_cards(seed: int, width: float = 0.55, height: float = 0.5) -> Dictionary:
+	var r := _rng(seed)
+	var acc := MeshAccum.new()
+	for i: int in 3:
+		var yaw: float = PI * float(i) / 3.0 + r.randf_range(-0.2, 0.2)
+		var ax := Vector3(cos(yaw), 0.0, sin(yaw))
+		var fn: Vector3 = ax.cross(Vector3.UP)
+		var n: Vector3 = (Vector3.UP * 0.75 + fn * 0.25).normalized()
+		var hw: float = width * 0.5
+		var base: int = acc.vcount()
+		acc.add_vertex(-ax * hw, n, Vector2(0, 1), Color(0.0, 0.0, r.randf(), 0.6))
+		acc.add_vertex(ax * hw, n, Vector2(1, 1), Color(0.0, 0.0, r.randf(), 0.6))
+		acc.add_vertex(ax * hw + Vector3(0, height, 0), n, Vector2(1, 0), Color(1.0, 1.0, r.randf(), 1.0))
+		acc.add_vertex(-ax * hw + Vector3(0, height, 0), n, Vector2(0, 0), Color(1.0, 1.0, r.randf(), 1.0))
+		acc.add_tri(base, base + 2, base + 1)
+		acc.add_tri(base, base + 3, base + 2)
+	return {"bark": MeshAccum.new(), "leaves": acc, "height": height, "trunk_radius": 0.0, "trunk_height": 0.0}
 
 
 ## Grass tuft: curved blades fanning out (geometry only, no textures).

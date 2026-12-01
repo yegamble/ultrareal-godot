@@ -44,7 +44,10 @@ func _ready() -> void:
 	_env_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	_env_label.add_theme_constant_override("shadow_offset_x", 1)
 	_env_label.add_theme_constant_override("shadow_offset_y", 1)
-	_mode_label = UIKit.label(tl, "", 13, UIKit.TEXT_DIM)
+	_mode_label = UIKit.label(tl, "", 13, Color(0.9, 0.92, 0.95))
+	_mode_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	_mode_label.add_theme_constant_override("shadow_offset_x", 1)
+	_mode_label.add_theme_constant_override("shadow_offset_y", 1)
 	_scene_label = UIKit.label(self, "", 13, UIKit.ACCENT)
 	_scene_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_scene_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN

@@ -103,7 +103,7 @@ func _rebuild() -> void:
 			UIKit.slider(_grid, float(r[0]), float(r[1]), float(r[2]), float(val), func(x: float) -> void:
 				if _rebuilding:
 					return
-				_settings.set_value(k, int(x) if is_int else x), "%d" if is_int else "%.3g")
+				_settings.set_value(k, int(x) if is_int else x), "%d" if is_int else "%.4f")
 		else:
 			UIKit.label(_grid, str(val), 14)
 	_rebuilding = false

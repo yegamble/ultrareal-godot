@@ -95,11 +95,15 @@ void fragment() {
 		// Grass: darker base, lighter dry tips, per-instance tint.
 		col = mix(base_color * 0.55, mix(base_color, alt_color, v_tint), clamp(COLOR.r * 1.3, 0.0, 1.0));
 		col *= mix(0.85, 1.1, texture(detail_tex, v_wpos.xz * 0.05).r);
+		vec4 gt = texture(albedo_tex, UV);
+		vec2 gpx = UV * 256.0;
+		float gmip = max(0.0, 0.5 * log2(max(dot(dFdx(gpx), dFdx(gpx)), dot(dFdy(gpx), dFdy(gpx)))));
+		col *= mix(0.75, 1.15, gt.g) * mix(0.9, 1.1, gt.r);
 		rough = 0.8;
 		float fade = 1.0 - smoothstep(fade_start, fade_end, dist);
-		// Dithered distance fade (stable per pixel).
+		// Dithered distance fade (stable per pixel) times blade coverage.
 		float dither = fract(sin(dot(floor(FRAGCOORD.xy), vec2(12.9898, 78.233))) * 43758.5453);
-		alpha = step(dither, fade);
+		alpha = step(dither, fade) * gt.a * (1.0 + gmip * 0.4);
 		BACKLIGHT = col * translucency;
 		AO = mix(0.45, 1.0, clamp(COLOR.r * 1.6, 0.0, 1.0));
 	} else if (part == 2) {
