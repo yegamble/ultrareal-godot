@@ -18,6 +18,8 @@ instance uniform vec4 cloth = vec4(1.0, 1.0, 0.82, 0.58);
 // stubble, outdoors, fade (0 = visible), unused
 instance uniform vec4 misc = vec4(0.0, 1.0, 0.0, 0.0);
 
+uniform float sss_scale = 1.0;
+
 varying vec4 v_c0;
 varying flat float v_part;
 
@@ -55,7 +57,7 @@ void fragment() {
 	ALBEDO = alb;
 	ROUGHNESS = rough;
 	SPECULAR = spec;
-	SSS_STRENGTH = sss;
+	SSS_STRENGTH = sss * sss_scale;
 	AO = occl;
 	AO_LIGHT_AFFECT = 0.3;
 	BACKLIGHT = vec3(sss * 0.25) * alb;

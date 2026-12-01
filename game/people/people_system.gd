@@ -78,6 +78,8 @@ var _now: float = 0.0
 var _frame: int = 0
 var _settings: Node
 var _order: Array[Person] = []
+var _cand: Array[Person] = []
+var _rest: Array[Person] = []
 
 class MeshJob:
 	var params: BodyParams
@@ -250,7 +252,23 @@ func _process(delta: float) -> void:
 		p.visible = vis
 		if vis:
 			_order.append(p)
-	_order.sort_custom(func(a: Person, b: Person) -> bool: return a.dist < b.dist)
+	# Only the near candidates need ranking (a lambda sort of everyone costs
+	# ~1 ms of GDScript per frame at 100 people): move them to the front.
+	var cand: Array[Person] = _cand
+	cand.clear()
+	var rest: Array[Person] = _rest
+	rest.clear()
+	var lim: float = near_range + 3.0
+	for p: Person in _order:
+		if p.dist < lim:
+			cand.append(p)
+		else:
+			rest.append(p)
+	if cand.size() > 1:
+		cand.sort_custom(_closer)
+	_order.clear()
+	_order.append_array(cand)
+	_order.append_array(rest)
 	crowd.begin()
 	var near_used: int = 0
 	stat_near = 0
@@ -409,10 +427,23 @@ func _drive_pose(p: Person) -> void:
 		_resolve_lie(p)
 
 
+static func _closer(a: Person, b: Person) -> bool:
+	return a.dist < b.dist
+
+
 func _ground_person(p: Person) -> void:
-	var f: float = floor_at(p, p.pos.x, p.pos.z, p.pos.y)
-	if is_nan(f):
-		f = p.pos.y
+	# Re-evaluated only when the person moved (floors / terrain are static per frame).
+	var f: float
+	if p.floor_valid and p.floor_indoor == p.indoors and absf(p.pos.x - p.floor_at_pos.x) < 0.02 and absf(p.pos.z - p.floor_at_pos.z) < 0.02 and absf(p.pos.y - p.floor_at_pos.y) < 0.02:
+		f = p.floor_cache
+	else:
+		f = floor_at(p, p.pos.x, p.pos.z, p.pos.y)
+		if is_nan(f):
+			f = p.pos.y
+		p.floor_cache = f
+		p.floor_at_pos = p.pos
+		p.floor_valid = true
+		p.floor_indoor = p.indoors
 	var pose: HumanPose = p.pose
 	pose.floor_y = f
 	pose.seated_by_height = p.pos.y - f > 0.3

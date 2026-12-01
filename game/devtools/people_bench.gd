@@ -52,6 +52,11 @@ func _run(args: PackedStringArray) -> void:
 	w.detail_radius = 500.0
 	w.people.interior_range = 200.0
 	w.people.far_range = 260.0
+	var variant: String = OS.get_environment("PEOPLE_BENCH_VARIANT")
+	if variant.contains("noshadow"):
+		w.people.crowd.set_shadows(false)
+	if variant.contains("nosss"):
+		HumanRig.material().set_shader_parameter(&"sss_scale", 0.0)
 	if not people_on:
 		w.people.process_mode = Node.PROCESS_MODE_DISABLED
 		w.people.crowd.begin()
@@ -70,6 +75,8 @@ func _run(args: PackedStringArray) -> void:
 		await process_frame
 	var ms := PackedFloat32Array()
 	var people_ms := PackedFloat32Array()
+	var near_ms := PackedFloat32Array()
+	var crowd_ms := PackedFloat32Array()
 	var visible := PackedInt32Array()
 	var near := PackedInt32Array()
 	var active := PackedInt32Array()
@@ -95,11 +102,13 @@ func _run(args: PackedStringArray) -> void:
 		ms.append(float(n2 - last) * 0.001)
 		last = n2
 		people_ms.append(w.people.stat_update_ms)
+		near_ms.append(w.people.stat_near_ms)
+		crowd_ms.append(w.people.stat_crowd_ms)
 		visible.append(w.people.stat_near + w.people.stat_crowd)
 		near.append(w.people.stat_near)
 		active.append(w.people.count())
-	var res: Dictionary = {"preset": preset, "people": people_on, "hour": hour, "seconds": dur, "frames": ms.size(),
-		"frame_ms": _stats(ms), "people_update_ms": _stats(people_ms), "visible_people": _istats(visible), "near_people": _istats(near), "active_people": _istats(active),
+	var res: Dictionary = {"variant": OS.get_environment("PEOPLE_BENCH_VARIANT"), "preset": preset, "people": people_on, "hour": hour, "seconds": dur, "frames": ms.size(),
+		"frame_ms": _stats(ms), "people_update_ms": _stats(people_ms), "near_ms": _stats(near_ms), "crowd_ms": _stats(crowd_ms), "visible_people": _istats(visible), "near_people": _istats(near), "active_people": _istats(active),
 		"load_avg": _load_avg(), "renderer": RenderingServer.get_video_adapter_name(), "window": DisplayServer.window_get_size()}
 	var f := FileAccess.open(out_path, FileAccess.WRITE)
 	f.store_string(JSON.stringify(res, "  "))
