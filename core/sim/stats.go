@@ -35,7 +35,8 @@ type StatsReport struct {
 	EventsApplied     int64 `json:"events_applied"`
 	EventsUnhandled   int64 `json:"events_unhandled"`
 	EventsInvalid     int64 `json:"events_invalid"`
-	EventsNoop        int64 `json:"events_noop"` // accepted, changed nothing (duplicates, late reports)
+	EventsNoop        int64 `json:"events_noop"`       // accepted, changed nothing (duplicates, late reports)
+	ObstaclesInvalid  int64 `json:"obstacles_invalid"` // Obstacles entries dropped (non-finite, out of range, over the limit)
 	ChunksInvalidated int64 `json:"chunks_invalidated"`
 
 	Regions *terrain.CacheStats `json:"erosion_regions,omitempty"`
@@ -68,6 +69,7 @@ func (e *Engine) Stats() StatsReport {
 		EventsUnhandled:   e.stats.eventsUnhandled.Load(),
 		EventsInvalid:     e.stats.eventsInvalid.Load(),
 		EventsNoop:        e.stats.eventsNoop.Load(),
+		ObstaclesInvalid:  e.stats.obstaclesInvalid.Load(),
 		ChunksInvalidated: e.stats.chunksInvalidated.Load(),
 		Persistence:       e.stats.persistence.Load().(string),
 		Saves:             e.stats.saves.Load(),

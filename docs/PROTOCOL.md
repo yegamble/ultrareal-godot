@@ -73,6 +73,8 @@ Godot keeps a floating origin and never sees large float32 values.
 | 0x0B | Tick | `f64 dt_seconds` (real time elapsed; core advances sim time by dt*time_scale) | none |
 | 0x0C | SnapshotOp | `u8 op` (0 list, 1 restore, 2 clone), `str name_or_dir` | 0x8C |
 | 0x0D | GetOverview | `f64 x0, z0, f32 size_m, u16 n` (see Overview) | 0x8B |
+| 0x0E | Obstacles | `u32 n`, n x (`u8 kind, f64 x,y,z, f32 radius_m, f32 height_m`) (see Population: obstacles) | none |
+| 0x0F | GetRoute | `f64 from_x, from_z, to_x, to_z, u8 mode` (see Routes) | 0x92 |
 
 ### Events (in ReportEvents)
 
@@ -148,6 +150,7 @@ new event kinds to a core whose HelloAck version supports them.
 | 0x8F | NpcPlace | `u32 n`, n x (`u64 id, u64 building, u8 purpose, u8 storey, u8 room`) - for people entering the active set and whenever one of these fields changes for an active person; pushed before that NpcBatch |
 | 0x90 | ChunkData | below |
 | 0x91 | ChunkDrop | `i32 cx, i32 cz` |
+| 0x92 | Route | `u8 ok, str error, f32 length_m, u32 n`, n x (`f64 x,y,z, u8 kind`) (see Routes) |
 
 ### Overview (GetOverview 0x0D / Overview 0x8B)
 
@@ -263,9 +266,49 @@ WorldInfo `info_json.population` summarises the generated residents (counts by
 age band, occupation and household size, `max_active`, enum names); it is
 `null` for worlds without houses. Stats adds `npc_residents`, `npc_households`,
 `npc_active`, `npc_active_cap`, `npc_in_radius` (visible people inside the
-detail radius before the cap), `npc_away`, `npc_displaced` (households) and
-`npc_tick_us`. Config `max_active_npcs` (int, 0..4096, optional) is the only
-new config field.
+detail radius before the cap), `npc_away`, `npc_displaced` (households),
+`npc_tick_us`, `npc_obstacles` (client obstacles used by the last tick),
+`npc_avoiding` / `npc_waiting` (active people stepping around / waiting for an
+obstacle) and `obstacles_invalid` (dropped Obstacles entries). Config
+`max_active_npcs` (int, 0..4096, optional) is the only new config field.
+
+**Obstacles (0x0E)**: the client reports the player's body (kind 0) and other
+large bodies (kind 1: vehicles, crates, debris piles) as upright cylinders:
+`x,y,z` the world position of the base centre (the player's feet),
+`radius_m` in (0, 10], `height_m` in (0, 20]. Each message replaces the
+previous set (`n = 0` clears it); at most 32 entries are used; entries with
+non-finite positions or out-of-range sizes are dropped (Stats
+`obstacles_invalid`). The set is not persisted and is cleared when a world is
+opened. Clients send it whenever an obstacle moved more than ~0.25 m or at
+least every 0.2 s while one moves (SetViewer is rate-limited to 2 m / 0.2 s
+and its position may be a camera, so the core does not use it for this).
+Active walking residents react to obstacles whose base lies within 1.2 m of
+their feet height (not to a flying player or another storey) and that are
+up to 3.5 m ahead: they step around with 0.15 m clearance (body radius
+0.3 m), on the sidewalk if it is wide enough, otherwise up to 1.3 m off
+their line (onto the lawn or kerb edge); where they cannot (narrower gaps,
+doorways, the ends of a walk) they stop 0.5 m short of the clearance circle
+and wait, reported as activity 0 with speed 0, for at most ~6 s (8 m behind
+their schedule) before continuing. Afterwards they catch up with their
+schedule. Reactions are deterministic given the reported positions;
+standing, sitting and transitioning (after a clock jump) people do not react.
+
+### Routes (GetRoute 0x0F / Route 0x92)
+
+A walkable route on the settlement's walkway network (the sidewalks,
+junction crossings, front and park paths the residents use), for the
+client's navigation (e.g. a scripted walker). `mode` 0 = walk (the only
+mode). Each endpoint is joined by a straight leg to the network node nearest
+to it, which must lie within 50 m; between them the route is the shortest
+network path (unique). Route: `points` from the requested start (kind 0) to
+the requested destination, `kind` = the kind of the leg ending at the point:
+1 sidewalk, 2 crossing (crosses a carriageway at a junction), 3 path (front
+path, park path), 4 off network (the endpoint legs); `y` is the walkway
+height (endpoint `y` = their network node's height); `length_m` = the 3D
+polyline length. Failures reply `ok = 0` with an `error` (no world, a world
+without houses, an endpoint farther than 50 m from any walkway, non-finite
+endpoints, unknown mode). Answered synchronously in request order (a route
+across the 1 km suburb measured 0.2 ms, `pop.BenchmarkRoute`).
 
 ### ChunkData (0x90)
 

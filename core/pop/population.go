@@ -94,6 +94,7 @@ type Population struct {
 
 	sinceSelect, sincePush float64
 	sentNonEmpty           bool
+	nObstacles             int // obstacles passed to the last Advance
 
 	idMsg    proto.NpcIdentity
 	placeMsg proto.NpcPlace
@@ -301,7 +302,8 @@ func (p *Population) Advance(simTime, simDT, realDT float64, v sim.ViewerState, 
 			p.stepTransition(n, simTime)
 		}
 	}
-	p.updateNear(simDT)
+	p.updateNear(simDT, v.Obstacles)
+	p.nObstacles = len(v.Obstacles)
 	if p.sincePush >= pushInterval {
 		p.sincePush = math.Mod(p.sincePush, pushInterval)
 		p.push(emit)
@@ -482,8 +484,18 @@ func (p *Population) publish(start time.Time) {
 		}
 	}
 	p.m.devMu.RUnlock()
+	avoiding, waiting := 0, 0
+	for i := range p.active {
+		switch p.active[i].obs {
+		case obsAvoid:
+			avoiding++
+		case obsWait:
+			waiting++
+		}
+	}
 	p.statsMu.Lock()
 	p.stats.Active, p.stats.InRadius, p.stats.Away, p.stats.Displaced = len(p.active), p.inRadius, p.away, displaced
+	p.stats.Obstacles, p.stats.Avoiding, p.stats.Waiting = p.nObstacles, avoiding, waiting
 	p.stats.TickMicros = float64(time.Since(start).Nanoseconds()) / 1000
 	p.statsMu.Unlock()
 }

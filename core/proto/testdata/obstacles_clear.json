@@ -1,0 +1,11 @@
+{
+ "name": "obstacles_clear",
+ "type": 14,
+ "type_name": "Obstacles",
+ "flags": 0,
+ "req": 0,
+ "size": 16,
+ "message": {
+  "obstacles": []
+ }
+}

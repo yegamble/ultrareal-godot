@@ -151,6 +151,19 @@ func goldenCases() []goldenCase {
 			Buildings: []OverviewBuilding{{ID: 77, Pos: [2]float32{530, 600.5}, Yaw: 1.5, Half: [2]float32{6, 4.5}, Floors: 2}},
 		}},
 		{"overview_error", 11, &Overview{OK: false, Error: "no world open", Heights: []float32{}, Flags: U8s{}, Roads: []OverviewRoad{}, Buildings: []OverviewBuilding{}}},
+		{"obstacles", 0, &Obstacles{Obstacles: []Obstacle{
+			{Kind: ObstaclePlayer, Pos: [3]float64{12.5, 3.25, -40}, RadiusM: 0.375, HeightM: 1.75},
+			{Kind: ObstacleBody, Pos: [3]float64{-100.5, 2, 64}, RadiusM: 1.5, HeightM: 1.25},
+		}}},
+		{"obstacles_clear", 0, &Obstacles{Obstacles: []Obstacle{}}},
+		{"get_route", 12, &GetRoute{From: [2]float64{-120.5, 30}, To: [2]float64{200, -64.25}, Mode: RouteWalk}},
+		{"route", 12, &Route{OK: true, LengthM: 13.5, Points: []RoutePoint{
+			{Pos: [3]float64{-120.5, 3, 30}, Kind: RouteStart},
+			{Pos: [3]float64{-119, 3.25, 28}, Kind: RouteOffNet},
+			{Pos: [3]float64{-115, 3.5, 28}, Kind: RouteSidewalk},
+			{Pos: [3]float64{-115, 3.5, 20}, Kind: RouteCrossing},
+		}}},
+		{"route_error", 13, &Route{OK: false, Error: "no walkway within 50 m of the start", Points: []RoutePoint{}}},
 	}
 }
 
@@ -242,7 +255,7 @@ func allTypes() []Type {
 		TypeEnvControl, TypeReset, TypeShutdown, TypeTick, TypeSnapshotOp, TypeHelloAck, TypeWorldInfo,
 		TypeStructuralUpdate, TypeSaveResult, TypeStats, TypeEnvState, TypeResetResult, TypeBye,
 		TypeSnapshotResult, TypeNpcBatch, TypeNpcIdentity, TypeNpcPlace, TypeChunkData, TypeChunkDrop,
-		TypeGetOverview, TypeOverview}
+		TypeGetOverview, TypeOverview, TypeObstacles, TypeGetRoute, TypeRoute}
 }
 
 // equalMsg compares messages by their canonical encoding (NaN-safe).

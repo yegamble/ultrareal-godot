@@ -54,6 +54,9 @@ type Graph struct {
 	turns []int32
 
 	sidewalkNodes int
+	// main marks the nodes of the kept connected component (the one with
+	// the portal, or the largest); routes only use these.
+	main []bool
 
 	pathMu sync.RWMutex
 	paths  map[uint64]*path
@@ -655,6 +658,10 @@ func (g *Graph) finish(b *gbuilder) {
 		g.portal = -1
 	}
 	in := func(v int32) bool { return v >= 0 && keep >= 0 && comp[v] == keep }
+	g.main = make([]bool, n)
+	for v := range int32(n) {
+		g.main[v] = in(v)
+	}
 	for i := range g.door {
 		if !in(g.door[i]) {
 			g.door[i], g.curb[i] = -1, -1

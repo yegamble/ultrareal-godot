@@ -203,11 +203,15 @@ type EnvironmentPersister interface {
 	RestoreState([]byte) error
 }
 
-// ViewerState is the viewer as the population sees it (the last SetViewer).
+// ViewerState is the viewer as the population sees it (the last SetViewer)
+// plus the client-reported obstacles (the last Obstacles message).
 type ViewerState struct {
 	Valid         bool // false until the client sent SetViewer
 	Pos           [3]float64
 	DetailRadiusM float64
+	// Obstacles are the validated client-reported bodies (player first if
+	// reported) the near tier walks around; only valid during the call.
+	Obstacles []proto.Obstacle
 }
 
 // PopulationStats are the population counters reported in Stats.
@@ -220,6 +224,16 @@ type PopulationStats struct {
 	Away       int     `json:"npc_away"`       // off the map at the last selection
 	Displaced  int     `json:"npc_displaced"`  // households whose home is uninhabitable
 	TickMicros float64 `json:"npc_tick_us"`    // cost of the last Advance
+	Obstacles  int     `json:"npc_obstacles"`  // client obstacles used by the last Advance
+	Avoiding   int     `json:"npc_avoiding"`   // active people stepping around an obstacle
+	Waiting    int     `json:"npc_waiting"`    // active people waiting for an obstacle to clear
+}
+
+// Router is optionally implemented by a Population that can plan walkable
+// routes on its walkway network (GetRoute). Route must be safe to call on
+// the engine goroutine between Advance calls.
+type Router interface {
+	Route(from, to [2]float64, mode uint8) proto.Route
 }
 
 // Population is the population layer: residents, their routines and the

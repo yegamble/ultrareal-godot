@@ -114,6 +114,7 @@ type counters struct {
 	eventsApplied, eventsUnhandled   atomic.Int64
 	eventsInvalid, chunksInvalidated atomic.Int64
 	eventsNoop                       atomic.Int64
+	obstaclesInvalid                 atomic.Int64
 	saves, autosaves, saveErrors     atomic.Int64
 	lastSaveBytes                    atomic.Int64
 	lastSaveMicros                   atomic.Int64
@@ -320,7 +321,55 @@ func (e *Engine) process(raw []byte) {
 		e.reply(f.Req, e.snapshot(m))
 	case *proto.GetOverview:
 		e.getOverview(f.Req, m)
+	case *proto.Obstacles:
+		e.setObstacles(m.Obstacles)
+	case *proto.GetRoute:
+		e.reply(f.Req, e.route(m))
 	}
+}
+
+// setObstacles keeps the valid entries (finite position, radius in
+// (0, 10] m, height in (0, 20] m, at most proto.MaxObstacles) of the
+// client's obstacle set; invalid entries are counted and dropped.
+func (e *Engine) setObstacles(obs []proto.Obstacle) {
+	w := e.w
+	if w == nil {
+		return
+	}
+	w.obstacles = w.obstacles[:0]
+	for _, o := range obs {
+		ok := o.RadiusM > 0 && o.RadiusM <= 10 && o.HeightM > 0 && o.HeightM <= 20
+		for _, v := range o.Pos {
+			ok = ok && !math.IsNaN(v) && !math.IsInf(v, 0)
+		}
+		if !ok || len(w.obstacles) == proto.MaxObstacles {
+			e.stats.obstaclesInvalid.Add(1)
+			continue
+		}
+		w.obstacles = append(w.obstacles, o)
+	}
+}
+
+// route answers GetRoute from the population's walkway network.
+func (e *Engine) route(m *proto.GetRoute) *proto.Route {
+	w := e.w
+	switch {
+	case w == nil:
+		return &proto.Route{Error: "no world open"}
+	case m.Mode != proto.RouteWalk:
+		return &proto.Route{Error: fmt.Sprintf("unknown route mode %d", m.Mode)}
+	}
+	for _, v := range [4]float64{m.From[0], m.From[1], m.To[0], m.To[1]} {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return &proto.Route{Error: "route endpoints must be finite"}
+		}
+	}
+	r, ok := w.pop.(Router)
+	if !ok {
+		return &proto.Route{Error: "this world has no walkway network (no settlement)"}
+	}
+	rt := r.Route(m.From, m.To, m.Mode)
+	return &rt
 }
 
 // ---------------------------------------------------------------- open/close
@@ -990,6 +1039,7 @@ func (e *Engine) tick(dt float64) {
 		if w.viewer != nil {
 			v = ViewerState{Valid: true, Pos: w.viewer.Pos, DetailRadiusM: float64(w.viewer.DetailRadiusM)}
 		}
+		v.Obstacles = w.obstacles
 		if w.pop.Advance(e.simTime, sdt, dt, v, e.emit) {
 			w.changes++
 		}
@@ -1079,13 +1129,16 @@ func (e *Engine) reloadWorld() error {
 // steady-state Tick / SetViewer / ReportEvents processing does not
 // allocate. Their decoders overwrite every field.
 type msgCache struct {
-	tick   proto.Tick
-	viewer proto.SetViewer
-	events proto.ReportEvents
+	tick      proto.Tick
+	viewer    proto.SetViewer
+	events    proto.ReportEvents
+	obstacles proto.Obstacles
 }
 
 func (c *msgCache) get(t proto.Type) proto.Message {
 	switch t {
+	case proto.TypeObstacles:
+		return &c.obstacles
 	case proto.TypeTick:
 		return &c.tick
 	case proto.TypeSetViewer:

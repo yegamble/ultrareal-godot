@@ -2,6 +2,8 @@ package pop
 
 import (
 	"math"
+
+	"ultrareal/core/proto"
 )
 
 // Near-tier tuning.
@@ -15,6 +17,26 @@ const (
 	avoidRadius   = 2.0  // m, interaction range
 	blockGap      = 0.8  // m, following distance that blocks
 	lateralFadeIn = 2.5  // m from either end of the outdoor part
+
+	// Client-reported obstacles (the player, large bodies).
+	bodyRadius   = 0.3  // m, a walker's half width
+	obstacleGap  = 0.15 // m, clearance kept beyond the touching distance
+	obstacleLook = 3.5  // m ahead (from the walker's position) an obstacle is reacted to
+	obstacleBand = 1.2  // m, an obstacle counts if its base is within this of the walker's feet
+	maxDetour    = 1.3  // m, lateral offset allowed to step around an obstacle (off the sidewalk edge)
+	maxWaitLag   = 8.0  // m a waiting walker may fall behind the plan (~6 s at walking speed)
+	sideTau      = 0.35 // s, lateral relaxation while stepping around an obstacle
+	minSideFade  = 0.25 // lateral fade below which a walker cannot step aside (doorways): it waits
+	stopGap      = 0.5  // m between the clearance circle and where a blocked walker stops
+)
+
+// obstacleAction is what a walker does about the obstacles ahead.
+type obstacleAction uint8
+
+const (
+	obsNone  obstacleAction = iota
+	obsAvoid                // steps around (lateral target set)
+	obsWait                 // stops until the way is clear
 )
 
 // near is the individually simulated state of an active person.
@@ -36,9 +58,11 @@ type near struct {
 	place    placeKey
 	hasPlace bool
 	// walk direction for avoidance (unit, XZ)
-	dir  [2]float64
-	walk bool
-	tr   planTransition // walking over to a changed plan
+	dir     [2]float64
+	walk    bool
+	tr      planTransition // walking over to a changed plan
+	obs     obstacleAction // reaction to client obstacles at the last tick
+	stopped bool           // standing still for an obstacle (reported idle, speed 0)
 }
 
 type placeKey struct {
@@ -86,9 +110,9 @@ func (s *spatial) insert(i int, x, z float64) {
 }
 
 // updateNear advances the active people by dt sim seconds: lateral
-// offsets and following lag from local avoidance, positions from their
-// plan legs.
-func (p *Population) updateNear(dt float64) {
+// offsets and following lag from local avoidance (other walkers and the
+// client-reported obstacles obs), positions from their plan legs.
+func (p *Population) updateNear(dt float64, obs []proto.Obstacle) {
 	act := p.active
 	// 1. Plan state and base direction of every active person.
 	p.grid.reset()
@@ -102,12 +126,15 @@ func (p *Population) updateNear(dt float64) {
 	}
 	// 2. Avoidance among walkers.
 	relax := 1 - math.Exp(-dt/latTau)
+	sideRelax := 1 - math.Exp(-dt/sideTau)
 	for i := range act {
 		n := &act[i]
 		if n.fresh {
+			n.obs, n.stopped = obsNone, false
 			continue
 		}
 		if !n.walk {
+			n.obs, n.stopped = obsNone, false
 			n.lat -= n.lat * relax
 			n.lag = math.Max(0, n.lag-catchUp*1.4*dt)
 			continue
@@ -148,11 +175,25 @@ func (p *Population) updateNear(dt float64) {
 				}
 			}
 		}
-		n.lat += (target - n.lat) * relax
-		n.lat = math.Max(-maxLateral, math.Min(maxLateral, n.lat))
-		if blocked {
-			n.lag = math.Min(maxLag, n.lag+0.3*n.far.Speed*dt)
-		} else {
+		// Client obstacles (the player...) override the walker rules: step
+		// around with clearance, or stop until the way is clear.
+		r := relax
+		oa, side, stop := obstacleResponse(n, obs)
+		n.obs = oa
+		if oa != obsNone {
+			target, r = side, sideRelax
+		}
+		n.lat += (target - n.lat) * r
+		// Targets stay within maxLateral except around obstacles; the
+		// offset relaxes back afterwards (never clamped in one step).
+		n.lat = math.Max(-maxDetour, math.Min(maxDetour, n.lat))
+		n.stopped = stop && n.lag < maxWaitLag
+		switch {
+		case stop:
+			n.lag = math.Min(math.Max(n.lag, maxWaitLag), n.lag+n.far.Speed*dt) // hold position
+		case blocked:
+			n.lag = math.Max(n.lag, math.Min(maxLag, n.lag+0.3*n.far.Speed*dt))
+		default:
 			n.lag = math.Max(0, n.lag-catchUp*n.far.Speed*dt)
 		}
 	}
@@ -163,6 +204,81 @@ func (p *Population) updateNear(dt float64) {
 	}
 }
 
+// obstacleResponse decides how walker n reacts to the client obstacles: the
+// nearest obstacle ahead (from n's last rendered position along its plan
+// direction) whose clearance circle would touch n's lateral line (current
+// or default keep-right) is passed on the side needing the smaller change
+// (ties: right) if the offset fits on the sidewalk (maxLateral) or, failing
+// that, just off it (maxDetour); otherwise, or where the walker cannot step
+// aside (doorways, path ends), it walks up to stopGap short of the
+// clearance circle and waits there (at most maxWaitLag behind its plan).
+// It also stops while the obstacle is close and the sidestep is not
+// complete yet. Pure function of n and obs (deterministic given the
+// reported positions).
+func obstacleResponse(n *near, obs []proto.Obstacle) (act obstacleAction, target float64, stop bool) {
+	if len(obs) == 0 {
+		return obsNone, 0, false
+	}
+	dx0, dz0 := n.dir[0], n.dir[1]
+	rx, rz := -dz0, dx0 // right of the travel direction
+	fade := n.outdoor
+	latEff := n.lat * fade
+	defEff := keepRight * fade
+	best, bestAhead := -1, math.Inf(1)
+	var bestOl, bestC float64
+	for k := range obs {
+		o := &obs[k]
+		if math.Abs(o.Pos[1]-n.pos[1]) > obstacleBand {
+			continue // other storey, or flying over
+		}
+		c := float64(o.RadiusM) + bodyRadius + obstacleGap
+		ox, oz := o.Pos[0]-n.pos[0], o.Pos[2]-n.pos[2]
+		ahead := ox*dx0 + oz*dz0
+		if ahead < -c || ahead > obstacleLook+float64(o.RadiusM) {
+			continue
+		}
+		ol := latEff + ox*rx + oz*rz // obstacle offset from the walker's centre line
+		if math.Abs(ol-latEff) >= c && math.Abs(ol-defEff) >= c {
+			continue // clear of both the current and the default line
+		}
+		if ahead < bestAhead {
+			best, bestAhead, bestOl, bestC = k, ahead, ol, c
+		}
+	}
+	if best < 0 {
+		return obsNone, 0, false
+	}
+	if fade < minSideFade {
+		return obsWait, n.lat, bestAhead < bestC+stopGap
+	}
+	left, right := (bestOl-bestC)/fade, (bestOl+bestC)/fade
+	pick := func(lim float64) (float64, bool) {
+		lok, rok := math.Abs(left) <= lim, math.Abs(right) <= lim
+		switch {
+		case lok && rok:
+			if math.Abs(left-n.lat) < math.Abs(right-n.lat) {
+				return left, true
+			}
+			return right, true
+		case rok:
+			return right, true
+		case lok:
+			return left, true
+		}
+		return 0, false
+	}
+	t, ok := pick(maxLateral)
+	if !ok {
+		t, ok = pick(maxDetour)
+	}
+	if !ok {
+		return obsWait, n.lat, bestAhead < bestC+stopGap
+	}
+	// Close to it and not yet beside it: stop while stepping aside.
+	stop = bestAhead < bestC+0.3 && math.Abs(bestOl-latEff) < bestC-0.05
+	return obsAvoid, t, stop
+}
+
 // placeNear computes the rendered position of an active person from its
 // plan state, lag and lateral offset.
 func (p *Population) placeNear(n *near) {
@@ -170,6 +286,9 @@ func (p *Population) placeNear(n *near) {
 		p.placeTransition(n)
 	} else {
 		p.placePlan(n)
+		if n.stopped && n.act == ActWalking {
+			n.act, n.speed = ActIdle, 0 // waiting for an obstacle to clear
+		}
 	}
 	if p.editOff != nil && n.bld < 0 && !n.far.Away {
 		n.pos[1] += p.editOff(n.pos[0], n.pos[2])
@@ -191,6 +310,12 @@ func (p *Population) placePlan(n *near) {
 	switch {
 	case f.Seg >= 0:
 		s, along = &pl.segs[f.Seg], f.S-n.lag
+		if i := f.Seg; along < 0 && pl.day == f.Day && i > 0 && pl.segs[i-1].walk {
+			// Lagging (waiting for an obstacle) across the start of a walk
+			// that directly follows another: still on the previous one.
+			s = &pl.segs[i-1]
+			along = math.Max(0, s.length+along)
+		}
 	case n.lag > 0:
 		// Just arrived: still finishing the last metres of the previous walk.
 		if i := f.Index; pl.day == f.Day && i > 0 && pl.segs[i-1].walk {
