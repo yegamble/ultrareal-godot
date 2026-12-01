@@ -58,9 +58,9 @@ const PRESETS: Array[Dictionary] = [
 	{ # ULTRA
 		"render_scale": 1.0, "upscaler": Upscaler.NATIVE_TAA, "msaa": 0,
 		"ssao": true, "ssao_quality": 3, "ssil": true, "ssr": true, "ssr_steps": 64,
-		"gi_mode": GIMode.SDFGI, "volumetric_fog": true, "fog_volume_size": 128,
+		"gi_mode": GIMode.SSIL, "volumetric_fog": true, "fog_volume_size": 128,
 		"glow": true, "auto_exposure": true,
-		"shadow_size": 8192, "shadow_filter": 4, "shadow_distance": 450.0, "shadow_splits": 4,
+		"shadow_size": 8192, "shadow_filter": 3, "shadow_distance": 400.0, "shadow_splits": 4,
 		"view_distance": 8000.0, "terrain_radius": 1280.0, "lod_threshold": 0.75,
 		"veg_density": 1.0, "veg_lod0": 80.0, "veg_lod1": 280.0, "veg_far": 1500.0, "grass_radius": 70.0,
 		"cloud_steps": 24, "precip_particles": 20000, "mesh_budget_ms": 5.0, "physics_hz": 60,

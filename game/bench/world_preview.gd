@@ -17,6 +17,9 @@ const VIEWS: Array = [
 	["sunset_vista", Vector3(-40, 40, -40), Vector3(150, 5, 150), 19.4, "clear"],
 	["night", Vector3(-6, 10.6, 24), Vector3(0, 9, 8), 23.5, "clear"],
 	["fog", Vector3(60, 14, 60), Vector3(120, 14, 120), 8.0, "fog"],
+	["storm_close", Vector3(-30, 10.5, 30), Vector3(-60, 11, 60), 16.0, "storm"],
+	["full_moon", Vector3(-6, 10.6, 24), Vector3(0, 12, 8), 23.0, "clear", 33.0],
+	["snowfall_trees", Vector3(55, 13, 52), Vector3(90, 16, 90), 11.0, "snow"],
 ]
 
 
@@ -48,7 +51,7 @@ func _run(filter: String, preset: int) -> void:
 			continue
 		cam.position = v[1]
 		cam.look_at(v[2])
-		world.env_driver.env_control({"set_time_of_day_h": v[3], "weather": v[4]})
+		world.env_driver.env_control({"set_time_of_day_h": v[3], "weather": v[4], "set_day_of_year": v[5] if v.size() > 5 else 172.0})
 		if v[4] == "snow":
 			world.env_driver.env_control({"weather": {"snow_depth_m": 0.12}})
 		elif v[4] == "rain":
@@ -61,6 +64,10 @@ func _run(filter: String, preset: int) -> void:
 			await process_frame
 			frames += 1
 		for i: int in 90:
+			await process_frame
+		if v[4] == "storm":
+			world.env._flash_t = 0.0 # force a lightning stroke for the capture
+			world.env._flash_strength = 1.0
 			await process_frame
 		var img: Image = await BenchUtil.capture(self)
 		BenchUtil.save_image(img, out_dir.path_join("%s.png" % v[0]))
