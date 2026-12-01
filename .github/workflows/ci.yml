@@ -78,13 +78,41 @@ jobs:
         run: tools/build_native.sh
       - name: headless proof (native + IPC, orphan checks)
         run: GODOT=~/godot/godot bridge/proof/run_tests.sh
+  godot:
+    name: godot (headless presentation tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GODOT_VERSION: 4.5.2-stable
+    steps:
+      - uses: actions/checkout@v4
+      - name: cache Godot
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+      - name: download Godot (verified against SHA512-SUMS)
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot && cd ~/godot
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
+          zip="Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          curl -fsSL -o "$zip" "$base/$zip"
+          curl -fsSL -o SHA512-SUMS.txt "$base/SHA512-SUMS.txt"
+          grep " $zip\$" SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$zip" && rm "$zip" SHA512-SUMS.txt
+          mv "Godot_v${GODOT_VERSION}_linux.x86_64" godot && chmod +x godot
+      - name: game tests (first-run import + headless test runner)
+        run: GODOT=~/godot/godot tools/test_godot.sh
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [core, cross-build, native-bridge]
+    needs: [core, cross-build, native-bridge, godot]
     runs-on: ubuntu-latest
     steps:
       - run: |
           test "${{ needs.core.result }}" = success
           test "${{ needs.cross-build.result }}" = success
           test "${{ needs.native-bridge.result }}" = success
+          test "${{ needs.godot.result }}" = success

@@ -8,34 +8,38 @@ const GEN_VERSION: int = 1
 const PRESETS: PackedStringArray = ["small", "forest", "village", "town", "suburb", "small_city", "metropolis", "region", "continent", "planet", "custom"]
 ## Free-form in the core (keyword matched by core/settle); these are the
 ## values the UI offers.
-const ARCH_STYLES: PackedStringArray = ["suburban_mix", "north_american_timber", "european_brick", "victorian_brick", "nordic_timber", "colonial", "medieval_rustic", "modernist"]
-const TECH_ERAS: PackedStringArray = ["medieval", "industrial", "postwar", "contemporary", "near_future"]
+## Free-form in the core (keyword matched by core/settle); these are the
+## values the UI offers (the first entries are the core's defaults).
+const ARCH_STYLES: PackedStringArray = ["contemporary", "vernacular", "suburban_mix", "north_american_timber", "european_brick", "victorian_brick", "nordic_timber", "colonial", "medieval_rustic", "modernist"]
+const TECH_ERAS: PackedStringArray = ["modern", "contemporary", "postwar", "industrial", "medieval", "near_future"]
 const FIDELITY_NAMES: PackedStringArray = ["Low", "Medium", "High", "Ultra", "Experimental"]
 const PERSISTENCE_NAMES: PackedStringArray = ["Disabled (in-memory)", "Seed only", "Persistent (deltas)", "Historical (deltas + events + snapshots)"]
 const DENSITY_KEYS: PackedStringArray = ["population_density", "urban_density", "building_density", "water_coverage", "terrain_elevation", "climate", "geological_age", "vegetation_density", "infrastructure_density"]
 const SHARE_PREFIX: String = "UR1."
+const CHUNK_SIZE_M: float = 64.0
 
-## Values per preset (only keys that differ from BASE).
+## Mirrors core/world/config.go DefaultConfig (BASE = values before the preset
+## switch; PRESET_VALUES = the per-preset overrides). Keep in sync.
 const BASE: Dictionary = {
-	"seed": "1", "gen_version": GEN_VERSION, "preset": "small",
-	"size_m": 1024.0, "planet_radius_m": 0.0, "gravity": 9.80665,
-	"population_density": 0.3, "urban_density": 0.3, "building_density": 0.4, "water_coverage": 0.15,
-	"terrain_elevation": 0.4, "climate": 0.5, "geological_age": 0.5, "vegetation_density": 0.6,
-	"infrastructure_density": 0.4, "arch_style": "suburban_mix", "tech_era": "contemporary",
+	"seed": "1", "gen_version": GEN_VERSION, "preset": "custom",
+	"size_m": 2000.0, "planet_radius_m": 0.0, "gravity": 9.80665,
+	"population_density": 0.3, "urban_density": 0.3, "building_density": 0.3, "water_coverage": 0.15,
+	"terrain_elevation": 0.4, "climate": 0.5, "geological_age": 0.5, "vegetation_density": 0.5,
+	"infrastructure_density": 0.3, "arch_style": "contemporary", "tech_era": "modern",
 	"env_complexity": 2, "physics_complexity": 2, "destruction_fidelity": 2, "persistence": 2,
 }
 const PRESET_VALUES: Dictionary = {
-	"small": {},
-	"forest": {"size_m": 2048.0, "population_density": 0.02, "urban_density": 0.0, "building_density": 0.05, "vegetation_density": 0.95, "infrastructure_density": 0.05, "terrain_elevation": 0.55},
-	"village": {"size_m": 2048.0, "population_density": 0.15, "urban_density": 0.12, "building_density": 0.3, "infrastructure_density": 0.25, "arch_style": "european_brick"},
-	"town": {"size_m": 4096.0, "population_density": 0.35, "urban_density": 0.35, "building_density": 0.5, "infrastructure_density": 0.5},
-	"suburb": {"size_m": 4096.0, "population_density": 0.45, "urban_density": 0.5, "building_density": 0.65, "infrastructure_density": 0.6, "arch_style": "north_american_timber"},
-	"small_city": {"size_m": 8192.0, "population_density": 0.65, "urban_density": 0.7, "building_density": 0.8, "infrastructure_density": 0.75},
-	"metropolis": {"size_m": 16384.0, "population_density": 0.95, "urban_density": 0.95, "building_density": 0.95, "infrastructure_density": 0.95, "vegetation_density": 0.3, "arch_style": "modernist"},
-	"region": {"size_m": 65536.0, "population_density": 0.2, "urban_density": 0.2, "terrain_elevation": 0.6},
-	"continent": {"size_m": 0.0, "population_density": 0.2, "urban_density": 0.2, "terrain_elevation": 0.6, "water_coverage": 0.35},
-	"planet": {"size_m": 0.0, "planet_radius_m": 6371000.0, "water_coverage": 0.7, "terrain_elevation": 0.6},
-	"custom": {},
+	"small": {"size_m": 128.0, "population_density": 0.1, "urban_density": 0.1, "building_density": 0.2, "water_coverage": 0.0, "terrain_elevation": 0.15, "infrastructure_density": 0.1},
+	"forest": {"size_m": 2000.0, "population_density": 0.0, "urban_density": 0.0, "building_density": 0.0, "water_coverage": 0.08, "terrain_elevation": 0.5, "geological_age": 0.6, "vegetation_density": 0.95, "infrastructure_density": 0.05},
+	"village": {"size_m": 800.0, "population_density": 0.15, "urban_density": 0.1, "building_density": 0.2, "water_coverage": 0.1, "terrain_elevation": 0.35, "vegetation_density": 0.7, "infrastructure_density": 0.2, "arch_style": "vernacular"},
+	"town": {"size_m": 2000.0, "population_density": 0.35, "urban_density": 0.35, "building_density": 0.4, "water_coverage": 0.12, "terrain_elevation": 0.3, "vegetation_density": 0.5, "infrastructure_density": 0.45},
+	"suburb": {"size_m": 1000.0, "population_density": 0.45, "urban_density": 0.35, "building_density": 0.55, "water_coverage": 0.05, "terrain_elevation": 0.2, "vegetation_density": 0.55, "infrastructure_density": 0.6},
+	"small_city": {"size_m": 4000.0, "population_density": 0.6, "urban_density": 0.6, "building_density": 0.65, "water_coverage": 0.12, "terrain_elevation": 0.25, "vegetation_density": 0.35, "infrastructure_density": 0.7},
+	"metropolis": {"size_m": 16000.0, "population_density": 0.9, "urban_density": 0.9, "building_density": 0.85, "water_coverage": 0.2, "terrain_elevation": 0.2, "vegetation_density": 0.2, "infrastructure_density": 0.95, "env_complexity": 1},
+	"region": {"size_m": 32000.0, "population_density": 0.2, "urban_density": 0.15, "building_density": 0.2, "water_coverage": 0.18, "terrain_elevation": 0.6, "geological_age": 0.5, "vegetation_density": 0.6, "infrastructure_density": 0.25, "env_complexity": 1, "physics_complexity": 1, "destruction_fidelity": 1},
+	"continent": {"size_m": 0.0, "population_density": 0.1, "urban_density": 0.1, "building_density": 0.1, "water_coverage": 0.35, "terrain_elevation": 0.7, "geological_age": 0.5, "vegetation_density": 0.55, "infrastructure_density": 0.15, "env_complexity": 1, "physics_complexity": 1, "destruction_fidelity": 1, "persistence": 1},
+	"planet": {"size_m": 0.0, "planet_radius_m": 6371000.0, "population_density": 0.05, "urban_density": 0.05, "building_density": 0.05, "water_coverage": 0.7, "terrain_elevation": 0.7, "geological_age": 0.5, "vegetation_density": 0.5, "infrastructure_density": 0.1, "env_complexity": 1, "physics_complexity": 1, "destruction_fidelity": 0, "persistence": 1},
+	"custom": {"size_m": 2000.0},
 }
 
 var data: Dictionary = BASE.duplicate()
@@ -53,11 +57,9 @@ func apply_preset(preset: String) -> void:
 		preset = "custom"
 	if preset != "custom":
 		var keep_seed: String = data.get("seed", "1")
-		var keep_persist: int = int(data.get("persistence", 2))
 		data = BASE.duplicate()
 		data.merge(PRESET_VALUES[preset], true)
 		data["seed"] = keep_seed
-		data["persistence"] = keep_persist
 	data["preset"] = preset
 
 
@@ -105,10 +107,13 @@ func validate() -> PackedStringArray:
 	var errs := PackedStringArray()
 	if not is_valid_seed(str(data["seed"])):
 		errs.append("seed must be a decimal number between 0 and 18446744073709551615")
-	if float(data["size_m"]) < 0.0:
-		errs.append("size must be >= 0")
-	if float(data["gravity"]) <= 0.0 or float(data["gravity"]) > 100.0:
-		errs.append("gravity must be in (0, 100] m/s^2")
+	var size: float = float(data["size_m"])
+	if size < 0.0 or (size > 0.0 and size < CHUNK_SIZE_M):
+		errs.append("size must be 0 (unbounded) or >= %d m" % int(CHUNK_SIZE_M))
+	if float(data["planet_radius_m"]) < 0.0:
+		errs.append("planetary radius must be >= 0")
+	if float(data["gravity"]) < 0.0 or float(data["gravity"]) > 100.0:
+		errs.append("gravity must be in [0, 100] m/s^2")
 	for k: String in DENSITY_KEYS:
 		var v: float = float(data[k])
 		if v < 0.0 or v > 1.0:

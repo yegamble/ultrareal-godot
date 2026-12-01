@@ -87,7 +87,7 @@ func _ready() -> void:
 	_row(grid, "Planetary radius (m, 0 = flat)")
 	radius_spin = _spin(grid, 0.0, 100000000.0, 1000.0, func(v: float) -> void: _set_field("planet_radius_m", v))
 	_row(grid, "Gravity (m/s²)")
-	gravity_spin = _spin(grid, 0.1, 100.0, 0.01, func(v: float) -> void: _set_field("gravity", v))
+	gravity_spin = _spin(grid, 0.0, 100.0, 0.01, func(v: float) -> void: _set_field("gravity", v))
 
 	for k: String in WorldConfig.DENSITY_KEYS:
 		_row(grid, k.capitalize() + (" (polar..tropical)" if k == "climate" else ""))
@@ -97,7 +97,7 @@ func _ready() -> void:
 	_row(grid, "Architectural style")
 	arch_opt = UIKit.option(grid, WorldConfig.ARCH_STYLES, 0, func(i: int) -> void: _set_field("arch_style", WorldConfig.ARCH_STYLES[i]))
 	_row(grid, "Tech era")
-	era_opt = UIKit.option(grid, WorldConfig.TECH_ERAS, 3, func(i: int) -> void: _set_field("tech_era", WorldConfig.TECH_ERAS[i]))
+	era_opt = UIKit.option(grid, WorldConfig.TECH_ERAS, 0, func(i: int) -> void: _set_field("tech_era", WorldConfig.TECH_ERAS[i]))
 	for k: String in ["env_complexity", "physics_complexity", "destruction_fidelity"]:
 		_row(grid, k.capitalize())
 		var key: String = k

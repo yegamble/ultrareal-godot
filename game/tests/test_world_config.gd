@@ -81,6 +81,13 @@ func test_preset_values_and_validation() -> void:
 		var c := WorldConfig.from_preset(p, "5")
 		check(c.validate().is_empty(), "preset %s valid" % p)
 		check_eq(str(c.data["preset"]), p, "preset name kept")
+	# Mirrors core/world DefaultConfig values.
+	check_near(float(WorldConfig.from_preset("small", "5").data["size_m"]), 128.0, 0.0, "small = 128 m")
+	check_eq(str(WorldConfig.from_preset("village", "5").data["arch_style"]), "vernacular", "village style")
+	check_eq(int(WorldConfig.from_preset("continent", "5").data["persistence"]), 1, "continent seed-only persistence")
+	var tiny := WorldConfig.from_preset("small", "5")
+	tiny.data["size_m"] = 10.0
+	check_eq(tiny.validate().size(), 1, "size below one chunk rejected (core rule)")
 	var planet := WorldConfig.from_preset("planet", "5")
 	check(float(planet.data["planet_radius_m"]) > 6.0e6, "planet preset has a radius")
 	var bad := WorldConfig.from_preset("small", "5")
