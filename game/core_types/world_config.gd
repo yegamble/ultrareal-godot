@@ -46,6 +46,51 @@ const PRESET_VALUES: Dictionary = {
 	"custom": {"size_m": 2000.0},
 }
 
+## Fields the core accepts and validates but does not use yet (read from
+## core/ on main: never referenced outside core/world). The create screen
+## shows them disabled with this note.
+const CORE_UNUSED: Dictionary = {
+	"planet_radius_m": "Not used by this core: every world is flat (no planet curvature yet).",
+	"physics_complexity": "Not used by this core yet (accepted and validated, never read).",
+	"destruction_fidelity": "Not used by this core yet (accepted and validated, never read).",
+}
+## Presets whose name promises more than the core builds.
+const PRESET_NOTES: Dictionary = {
+	"planet": "flat: curvature not implemented",
+	"continent": "flat, unbounded",
+}
+
+
+## What core/settle makes of arch_style + tech_era (styleFor in params.go):
+## the house facade mix.
+static func arch_effect(arch: String, era: String) -> String:
+	arch = arch.to_lower()
+	era = era.to_lower()
+	if era.contains("medieval") or arch.contains("medieval") or arch.contains("rustic"):
+		return "timber + stone houses"
+	if arch.contains("brick") or arch.contains("victorian") or arch.contains("european") or arch.contains("traditional"):
+		return "mostly brick houses"
+	if arch.contains("timber") or arch.contains("nordic") or arch.contains("american") or arch.contains("colonial"):
+		return "mostly timber houses"
+	return "suburban mix (timber + brick)"
+
+
+## What core/settle makes of tech_era (params.go): overhead utility poles
+## except for contemporary / future eras; medieval also sets the house mix.
+static func era_effect(era: String) -> String:
+	era = era.to_lower()
+	var poles: bool = not era.contains("future") and not era.contains("contemporary")
+	var t: String = "utility poles" if poles else "no utility poles"
+	if era.contains("medieval"):
+		t += ", timber + stone houses"
+	return t
+
+
+## core/env: env_complexity 0 disables weather; 1..4 behave the same today.
+static func env_complexity_effect(level: int) -> String:
+	return "weather off" if level == 0 else ("weather on" if level == 1 else "same as Medium in this core")
+
+
 ## Hover help for every field (units and ranges as the core defines them).
 const TOOLTIPS: Dictionary = {
 	"seed": "World seed: a decimal number 0 .. 18446744073709551615 (uint64), or any text (hashed to a seed).",

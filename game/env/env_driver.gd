@@ -145,6 +145,15 @@ func env_control(ctl: Dictionary) -> void:
 	state_changed.emit(state)
 
 
+## Panel capabilities: every preset and every quantity can be set locally.
+func weather_presets() -> PackedStringArray:
+	return PackedStringArray(WEATHER_PRESETS.keys())
+
+
+func weather_overrides() -> PackedStringArray:
+	return PackedStringArray(["cloud_cover", "rain", "snow", "fog", "humidity", "lightning", "wind_speed", "wind_dir_deg", "temperature_c", "wetness", "snow_depth_m"])
+
+
 func set_time_scale(s: float) -> void:
 	time_scale = clampf(s, 0.1, 100.0)
 	Engine.time_scale = minf(time_scale, 1.0)
