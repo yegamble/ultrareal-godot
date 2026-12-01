@@ -8,6 +8,7 @@
 package sim
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,6 +50,10 @@ type Options struct {
 	// negative disables autosave.
 	AutosaveInterval time.Duration
 
+	// Diagnostics handles the reserved diagnostics message range (nil:
+	// such frames are ignored like unknown types).
+	Diagnostics DiagnosticsFactory
+
 	// Component factories (nil = component absent).
 	Settlement  SettlementFactory
 	Vegetation  VegetationFactory
@@ -67,9 +72,14 @@ type Engine struct {
 	log  *slog.Logger
 	out  *stream.Outbox
 
-	inMu   sync.Mutex
-	inbox  [][]byte
-	inWake chan struct{}
+	// Inbox: Handle appends whole frames to inBuf; the engine goroutine
+	// swaps it with inSpare and processes the batch in place (two
+	// alternating buffers: no allocation per frame once warm).
+	inMu    sync.Mutex
+	inBuf   []byte
+	inSpare []byte
+	inWake  chan struct{}
+	msgs    msgCache
 
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -87,6 +97,7 @@ type Engine struct {
 	paused    bool
 	sinceSave float64 // real seconds since the last commit (autosave clock)
 	evBuf     []byte
+	diag      Diagnostics
 
 	stats counters
 }
@@ -131,16 +142,24 @@ func New(opts Options) *Engine {
 		actorDone: make(chan struct{}), done: make(chan struct{}), timeScale: 1,
 	}
 	e.stats.persistence.Store("")
+	if opts.Diagnostics != nil {
+		e.diag = opts.Diagnostics(DiagSink{e})
+	}
 	go e.run()
 	return e
 }
 
 // Handle queues one complete frame (with its u32 length prefix) for
-// processing. It copies frame (into a pooled buffer) and never blocks.
+// processing. It copies frame (the caller keeps ownership), never blocks
+// and does not allocate in steady state. Bytes that do not start with a
+// plausible frame header are counted as invalid and dropped.
 func (e *Engine) Handle(frame []byte) {
-	b := append(e.out.GetBuf(), frame...)
+	if len(frame) < 4 || int(uint32(frame[0])|uint32(frame[1])<<8|uint32(frame[2])<<16|uint32(frame[3])<<24) != len(frame)-4 {
+		e.stats.framesInvalid.Add(1)
+		return
+	}
 	e.inMu.Lock()
-	e.inbox = append(e.inbox, b)
+	e.inBuf = append(e.inBuf, frame...)
 	e.inMu.Unlock()
 	select {
 	case e.inWake <- struct{}{}:
@@ -177,6 +196,10 @@ func (e *Engine) Close() error {
 	e.closeOnce.Do(func() {
 		e.cancel()
 		<-e.actorDone
+		if e.diag != nil {
+			e.out.Close() // releases diagnostic producers blocked on backpressure
+			e.diag.Close()
+		}
 		e.closeErr = e.closeWorld(true)
 		e.out.Close()
 	})
@@ -187,17 +210,24 @@ func (e *Engine) run() {
 	defer close(e.actorDone)
 	for {
 		e.inMu.Lock()
-		batch := e.inbox
-		e.inbox = nil
+		batch := e.inBuf
+		e.inBuf = e.inSpare[:0]
 		e.inMu.Unlock()
-		for i, f := range batch {
+		for b := batch; len(b) > 0; {
 			if e.ctx.Err() != nil {
 				return
 			}
-			e.process(f)
-			e.out.Recycle(f)
-			batch[i] = nil
+			n := 4 + int(uint32(b[0])|uint32(b[1])<<8|uint32(b[2])<<16|uint32(b[3])<<24) // checked in Handle
+			e.process(b[:n])
+			b = b[n:]
 		}
+		e.inMu.Lock()
+		if cap(batch) <= 1<<20 { // keep a modest buffer, drop huge ones
+			e.inSpare = batch[:0]
+		} else {
+			e.inSpare = nil
+		}
+		e.inMu.Unlock()
 		if len(batch) > 0 {
 			continue
 		}
@@ -225,7 +255,11 @@ func (e *Engine) process(raw []byte) {
 	if e.rejected || e.shutdown {
 		return
 	}
-	m := proto.NewMessage(f.Type)
+	if f.Type >= proto.DiagFirst && e.diag != nil {
+		e.diag.Handle(bytes.Clone(raw))
+		return
+	}
+	m := e.msgs.get(f.Type)
 	if m == nil || f.Type >= 0x80 {
 		return // unknown or core->client type: ignored (forward compatibility)
 	}
@@ -930,4 +964,26 @@ func (e *Engine) reloadWorld() error {
 		w.stream.SetViewer(v.Pos[0], v.Pos[2], float64(v.LoadRadiusM), float64(v.DetailRadiusM))
 	}
 	return nil
+}
+
+// msgCache reuses the message structs of the high-frequency requests (the
+// engine goroutine decodes one frame at a time and never retains them), so
+// steady-state Tick / SetViewer / ReportEvents processing does not
+// allocate. Their decoders overwrite every field.
+type msgCache struct {
+	tick   proto.Tick
+	viewer proto.SetViewer
+	events proto.ReportEvents
+}
+
+func (c *msgCache) get(t proto.Type) proto.Message {
+	switch t {
+	case proto.TypeTick:
+		return &c.tick
+	case proto.TypeSetViewer:
+		return &c.viewer
+	case proto.TypeReportEvents:
+		return &c.events
+	}
+	return proto.NewMessage(t)
 }

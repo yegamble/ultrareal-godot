@@ -60,6 +60,15 @@ const (
 	TypeChunkDrop        Type = 0x91
 )
 
+// DiagFirst..DiagLast is the message type range reserved for diagnostics
+// (transport benchmarks and proofs, both directions). Production clients
+// never send them; a core without a diagnostics handler ignores them like
+// any unknown type.
+const (
+	DiagFirst Type = 0xF0
+	DiagLast  Type = 0xFF
+)
+
 var typeNames = map[Type]string{
 	TypeHello: "Hello", TypeOpenWorld: "OpenWorld", TypeSetViewer: "SetViewer",
 	TypeReportEvents: "ReportEvents", TypeSave: "Save", TypeGetStats: "GetStats",
