@@ -234,7 +234,7 @@ interiors lit only by blue sky ambient (interior bounce light), grass vanishing
 around damaged houses (every re-issued chunk rebuilt terrain and re-scattered
 grass -> identical terrain is not rebuilt), interior view placement.
 
-## 5. Tests (all executed; 82 local, both transports)
+## 5. Tests (all executed: 84 passed, 0 failed, 0 skipped locally in 219 s; both transports)
 
 `tools/test_godot.sh` (local darwin/arm64 and CI linux/x86_64; CI builds the
 core first and sets `ULTRAREAL_NO_SKIP=1`, so a missing binary or library fails
@@ -242,9 +242,9 @@ instead of skipping). New suites:
 
 | suite | what it checks |
 |---|---|
-| `test_sim_proto` (9) | every golden vector in `core/proto/testdata`: client messages byte-exact, core messages field by field incl. DEBRIS, coverage of every vector, stream reassembly, truncation |
+| `test_sim_proto` (10) | every golden vector in `core/proto/testdata`: client messages byte-exact, core messages field by field incl. DEBRIS and population (NpcBatch, NpcIdentity, NpcPlace), coverage of every vector, stream reassembly, truncation |
 | `test_sim_client` (7) | Hello/OpenWorld on IPC and native; streaming a seeded world twice: chunk count, byte-identical terrain, seams with neighbours; crash (killed child) and unexpected exit detected; frames before a failure delivered |
-| `test_sim_world` (2) | a suburb streams into every system (terrain + collision, roads, buildings, vegetation, props, street furniture); collision under the spawn |
+| `test_sim_world` (2) | a suburb streams into every system (terrain + collision, roads, buildings, vegetation, props, street furniture); collision under the spawn; population pushes received and exposed as signals |
 | `test_sim_e2e` (8) | player stands on streamed collision; pushed prop persists through save -> quit (Bye) -> relaunch -> load; building walls destroyed -> StructuralUpdate -> dependent components become bodies -> settle -> DebrisSettled -> after reload same states, debris poses (< 2 cm, < 0.02 rad) rendered static, removed pieces gone without collision; terrain edit replaces mesh + collision, survives unload/reload and save/load. Each on IPC and native |
 | `test_sim_far` (2) | floating origin 54 km out (see above), both transports |
 | `test_sim_buildings` (2) | interiors at detail 1 render and collide; < 40 groups per chunk; door opens/closes (doorway ray); a thrown 6 kg crate shatters a window via a contact (ComponentDestroyed, core confirms state 3, shards recycled); debris cap policy |
@@ -271,7 +271,7 @@ instead of skipping). New suites:
   shards only (no pose is stored for it).
 - Hit location on a component is ignored (the core's model is per component).
 - The map view shows the player but no terrain/roads from the core yet.
-- NpcBatch is decoded but nothing renders NPCs (no population in the core yet).
+- Population: NpcBatch / NpcIdentity / NpcPlace are decoded and exposed as `SimClient` signals (`npc_batch`, `npc_identity`, `npc_place`); nothing renders people yet (follow-up). Config `max_active_npcs` is not offered in the world creation UI (the core default applies).
 - An IPC child that is killed loses unsaved changes since the last commit
   (by design: crash isolation); the native core aborts the whole process on a
   Go panic (not exercised).

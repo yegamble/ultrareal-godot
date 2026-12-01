@@ -27,7 +27,13 @@ signal save_result(msg: Dictionary)
 signal stats_received(json_text: String)
 signal reset_result(msg: Dictionary)
 signal snapshot_result(msg: Dictionary)
+## Population (rendering is a follow-up; the client tolerates and exposes them):
+## NpcBatch {ids, pos (f64 xyz), heading, speed, activity, flags}.
 signal npc_batch(msg: Dictionary)
+## NpcIdentity: people entering the active set ([{id, household, ..., name}]).
+signal npc_identity(people: Array)
+## NpcPlace: building / purpose / storey / room per person.
+signal npc_place(places: Array)
 signal bye_received
 
 enum State { IDLE, CONNECTING, HANDSHAKE, READY, CLOSING, CLOSED, FAILED }
@@ -428,6 +434,10 @@ func _dispatch(m: Dictionary) -> void:
 			snapshot_result.emit(m)
 		SimProto.NPC_BATCH:
 			npc_batch.emit(m)
+		SimProto.NPC_IDENTITY:
+			npc_identity.emit(m["people"])
+		SimProto.NPC_PLACE:
+			npc_place.emit(m["places"])
 		SimProto.BYE:
 			bye_received.emit()
 

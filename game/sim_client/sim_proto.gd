@@ -37,6 +37,8 @@ const RESET_RESULT: int = 0x89
 const BYE: int = 0x8A
 const SNAPSHOT_RESULT: int = 0x8C
 const NPC_BATCH: int = 0x8D
+const NPC_IDENTITY: int = 0x8E
+const NPC_PLACE: int = 0x8F
 const CHUNK_DATA: int = 0x90
 const CHUNK_DROP: int = 0x91
 
@@ -112,6 +114,8 @@ static func type_name(t: int) -> String:
 		BYE: return "Bye"
 		SNAPSHOT_RESULT: return "SnapshotResult"
 		NPC_BATCH: return "NpcBatch"
+		NPC_IDENTITY: return "NpcIdentity"
+		NPC_PLACE: return "NpcPlace"
 		CHUNK_DATA: return "ChunkData"
 		CHUNK_DROP: return "ChunkDrop"
 	return "0x%02x" % t
@@ -489,6 +493,23 @@ static func decode(f: PackedByteArray) -> Dictionary:
 			if npc.is_empty():
 				return _err(out, "bad NpcBatch")
 			out.merge(npc)
+		NPC_IDENTITY:
+			var people: Array = decode_npc_identity(f, o)
+			if people.size() == 1 and people[0] == null:
+				return _err(out, "bad NpcIdentity")
+			out["people"] = people
+		NPC_PLACE:
+			if f.size() < o + 4:
+				return _err(out, "short NpcPlace")
+			var n: int = f.decode_u32(o)
+			if f.size() < o + 4 + n * 19:
+				return _err(out, "truncated NpcPlace")
+			var places: Array[Dictionary] = []
+			var p: int = o + 4
+			for i: int in n:
+				places.append({"id": f.decode_u64(p), "building": f.decode_u64(p + 8), "purpose": f[p + 16], "storey": f[p + 17], "room": f[p + 18]})
+				p += 19
+			out["places"] = places
 		CHUNK_DATA:
 			var c := SimChunkData.new()
 			var e: String = c.decode_frame(f)
@@ -547,6 +568,32 @@ static func decode_npc_batch(f: PackedByteArray, o: int) -> Dictionary:
 		flags[i] = f[o + 41]
 		o += 42
 	return {"ids": ids, "pos": pos, "heading": heading, "speed": speed, "activity": activity, "flags": flags}
+
+
+## NpcIdentity: u32 n, n x (u64 id, household, home_building, appearance_seed,
+## u8 sex, age_years, occupation, build, skin, hair_color, hair_style, flags,
+## f32 height_m, u8 top_rgb[3], u8 bottom_rgb[3], str name). Returns an array
+## of dictionaries, or [null] when malformed.
+static func decode_npc_identity(f: PackedByteArray, o: int) -> Array:
+	if f.size() < o + 4:
+		return [null]
+	var n: int = f.decode_u32(o)
+	o += 4
+	var out: Array = []
+	for i: int in n:
+		if f.size() < o + 50:
+			return [null]
+		var d: Dictionary = {"id": f.decode_u64(o), "household": f.decode_u64(o + 8), "home_building": f.decode_u64(o + 16),
+			"appearance_seed": f.decode_u64(o + 24), "sex": f[o + 32], "age_years": f[o + 33], "occupation": f[o + 34],
+			"build": f[o + 35], "skin": f[o + 36], "hair_color": f[o + 37], "hair_style": f[o + 38], "flags": f[o + 39],
+			"height_m": f.decode_float(o + 40), "top_rgb": Color8(f[o + 44], f[o + 45], f[o + 46]), "bottom_rgb": Color8(f[o + 47], f[o + 48], f[o + 49])}
+		var s: Array = read_str(f, o + 50)
+		if s.is_empty():
+			return [null]
+		d["name"] = s[0]
+		o = s[1]
+		out.append(d)
+	return out
 
 
 ## Reassembles whole frames from a byte stream (IPC socket, native poll).

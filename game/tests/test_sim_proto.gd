@@ -341,3 +341,34 @@ func test_decode_debris_section() -> void:
 			check_near(c.debris_pos[i * 3 + a], f(w["pos"][a]), 1e-12, "pos f64")
 		for a: int in 4:
 			check_near(c.debris_rot[i * 4 + a], f(w["rot"][a]), 1e-7, "rot")
+
+
+func test_decode_population() -> void:
+	var d: Dictionary = SimProto.decode(_bin("npc_identity"))
+	var people: Array = _json("npc_identity")["message"]["people"]
+	check(not d.has("decode_error"), "NpcIdentity decodes")
+	var got: Array = d.get("people", [])
+	check_eq(got.size(), people.size(), "people")
+	for i: int in mini(got.size(), people.size()):
+		var g: Dictionary = got[i]
+		var w: Dictionary = people[i]
+		check_eq(g["id"], u64(w["id"]), "id")
+		check_eq(g["household"], u64(w["household"]), "household")
+		check_eq(g["home_building"], u64(w["home"]), "home")
+		check_eq(g["appearance_seed"], u64(w["appearance_seed"]), "appearance seed")
+		for k: String in ["sex", "occupation", "build", "skin", "hair_color", "hair_style", "flags"]:
+			check_eq(int(g[k]), int(w[k]), k)
+		check_eq(int(g["age_years"]), int(w["age"]), "age")
+		check_near(float(g["height_m"]), f(w["height_m"]), 1e-6, "height")
+		check_eq((g["top_rgb"] as Color).b8, int(w["top"][2]), "top colour")
+		check_eq((g["bottom_rgb"] as Color).r8, int(w["bottom"][0]), "bottom colour")
+		check_eq(g["name"], w["name"], "name")
+	d = SimProto.decode(_bin("npc_place"))
+	var places: Array = _json("npc_place")["message"]["places"]
+	var gp: Array = d.get("places", [])
+	check_eq(gp.size(), places.size(), "places")
+	for i: int in mini(gp.size(), places.size()):
+		check_eq(gp[i]["id"], u64(places[i]["id"]), "place id")
+		check_eq(gp[i]["building"], u64(places[i]["building"]), "building")
+		for k: String in ["purpose", "storey", "room"]:
+			check_eq(int(gp[i][k]), int(places[i][k]), k)
