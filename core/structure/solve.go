@@ -345,6 +345,10 @@ func (sv *Solver) beamUtil(m *Model, s *State, i int) (float64, Reason) {
 // point supports in both directions.
 const compactSupport = 0.3
 
+// oneWayCoverage is the share of a one-way member's width a support line
+// must cover to count.
+const oneWayCoverage = 0.25
+
 // spanUtil analyses bending along building axis X (alongX) or Z: alive
 // contacts that run across the span (or are compact) are clustered into
 // support lines. The member is a
@@ -397,6 +401,17 @@ func (sv *Solver) spanUtil(m *Model, s *State, i int, e *Element, b box, alongX,
 		clus = append(clus, sp)
 	}
 	lines := clus
+	if e.Span != TwoWay {
+		// One-way systems (joists, rafters) only bear on lines that catch a
+		// real share of their members: a corner pier under one joist end
+		// cannot hold the floor.
+		lines = clus[:0]
+		for _, c := range clus {
+			if c.cov >= oneWayCoverage*W {
+				lines = append(lines, c)
+			}
+		}
+	}
 	sv.clus = clus
 	if len(lines) == 0 {
 		return math.Inf(1), Tipped

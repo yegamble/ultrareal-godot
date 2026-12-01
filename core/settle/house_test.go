@@ -3,6 +3,7 @@ package settle
 import (
 	"fmt"
 	"math"
+	"slices"
 	"testing"
 
 	"ultrareal/core/material"
@@ -108,16 +109,22 @@ func TestNoComponentOverlaps(t *testing.T) {
 	bad := 0
 	for _, b := range allBuildings(t) {
 		comps, _ := b.AllComponents(true)
+		// sweep and prune along X
+		type bound struct {
+			i        int
+			min, max [3]float64
+		}
+		var bs []bound
 		for i := range comps {
-			a := &comps[i]
-			if a.isRoofShell() {
-				continue // roofs are shells around the attic; gables and chimneys sit inside their bounds
+			if !comps[i].isRoofShell() { // roofs are shells around the attic; gables and chimneys sit inside their bounds
+				bs = append(bs, bound{i, comps[i].Min(), comps[i].Max()})
 			}
-			for j := i + 1; j < len(comps); j++ {
-				c := &comps[j]
-				if c.isRoofShell() {
-					continue
-				}
+		}
+		slices.SortFunc(bs, func(p, q bound) int { return cmpF(p.min[0], q.min[0]) })
+		for x := range bs {
+			for y := x + 1; y < len(bs) && bs[y].min[0] < bs[x].max[0]-tol; y++ {
+				i, j := bs[x].i, bs[y].i
+				a, c := &comps[i], &comps[j]
 				if (a.Flags&FlagOpeningParent != 0 && c.Kind == KindWindowFrame) || (c.Flags&FlagOpeningParent != 0 && a.Kind == KindWindowFrame) {
 					continue // glass inside its frame
 				}

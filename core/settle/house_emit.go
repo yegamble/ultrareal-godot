@@ -355,12 +355,10 @@ func (h *house) roofs(e *emitter) {
 		r.Mass = (x1 - x0) * (z1 - z0) / math.Cos(m.Pitch) * cov
 		// Rafters bear on the eave walls (not on the ceiling joists) and act
 		// with the ceiling ties as a truss: structural depth ~0.25 m at
-		// ~15 % solid section, spanning across the ridge.
+		// ~15 % solid section, spanning across the ridge (hip roofs too:
+		// their common rafters carry most of the roof between the eaves).
 		r.Class, r.Section, r.Depth, r.Span = structure.Beam, 0.15, 0.25, structure.SpanZ
-		if m.Hip {
-			r.Span = structure.TwoWay
-		}
-		h.bearOnWalls(e, e.add(r), top, cy0)
+		h.bearOnWalls(e, e.add(r), top, cy0, m)
 		// Gable end walls (solid triangular prisms in the wall material).
 		if !m.Hip {
 			mat, fill, sf := st.ext, st.fillExt, st.sfExt
@@ -379,7 +377,7 @@ func (h *house) roofs(e *emitter) {
 						Pos:  [3]float64{(end[0] + end[1]) / 2, cy1 + gh/2, (m.Z0 + m.Z1) / 2},
 						Size: [3]float64{t, gh, m.Z1 - m.Z0}, Class: structure.Column, Section: sf}
 					g.Mass = t * gh * (m.Z1 - m.Z0) / 2 * material.MustGet(mat).Density * fill
-					h.bearOnWalls(e, e.add(g), top, cy0)
+					h.bearOnWalls(e, e.add(g), top, cy0, m)
 				}
 			} else {
 				gh := (m.X1 - m.X0) / 2 * math.Tan(m.Pitch)
@@ -395,7 +393,7 @@ func (h *house) roofs(e *emitter) {
 						Pos:  [3]float64{(m.X0 + m.X1) / 2, cy1 + gh/2, (end[0] + end[1]) / 2},
 						Size: [3]float64{t, gh, m.X1 - m.X0}, Class: structure.Column, Section: sf}
 					g.Mass = t * gh * (m.X1 - m.X0) / 2 * material.MustGet(mat).Density * fill
-					h.bearOnWalls(e, e.add(g), top, cy0)
+					h.bearOnWalls(e, e.add(g), top, cy0, m)
 				}
 			}
 		}
@@ -405,10 +403,11 @@ func (h *house) roofs(e *emitter) {
 	}
 }
 
-// bearOnWalls links component ci (a roof or gable above the ceiling) to
-// every wall piece / lintel of storey top whose top is at y (under the
-// ceiling) and whose footprint overlaps ci's footprint.
-func (h *house) bearOnWalls(e *emitter, ci, top int, y float64) {
+// bearOnWalls links component ci (a roof or gable above the ceiling of
+// mass m) to every wall piece / lintel of m's storey top whose top is at y
+// (under the ceiling), whose centre lies in m and whose footprint overlaps
+// ci's footprint.
+func (h *house) bearOnWalls(e *emitter, ci, top int, y float64, m Mass) {
 	c := e.comps[ci]
 	cmn, cmx := c.Min(), c.Max()
 	for wi := range e.comps[:ci] {
@@ -417,6 +416,13 @@ func (h *house) bearOnWalls(e *emitter, ci, top int, y float64) {
 			continue
 		}
 		mn, mx := w.Min(), w.Max()
+		// at least half a metre of the wall must lie in this block (not just
+		// another block's wall corner reaching under the eaves)
+		ox := math.Min(mx[0], m.X1) - math.Max(mn[0], m.X0)
+		oz := math.Min(mx[2], m.Z1) - math.Max(mn[2], m.Z0)
+		if ox <= 0 || oz <= 0 || ox*oz < 0.5*math.Min(w.Size[0], w.Size[2]) {
+			continue
+		}
 		if mx[0] > cmn[0]+1e-6 && mn[0] < cmx[0]-1e-6 && mx[2] > cmn[2]+1e-6 && mn[2] < cmx[2]-1e-6 {
 			e.link(wi, ci, structure.Bearing)
 		}

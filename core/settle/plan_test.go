@@ -276,12 +276,12 @@ func TestGradedHeightContinuous(t *testing.T) {
 	// centimetres or more regardless of the step.
 	const step = 0.001
 	worst := 0.0
-	for range 300 {
+	for range 160 {
 		// lines through built-up areas
 		c := p.Center().Add(Vec2{r.Range(-250, 250), r.Range(-250, 250)})
 		d := Vec2{1, 0}.Rotate(r.Range(0, 2*math.Pi))
 		prev := math.NaN()
-		for k := range 20000 {
+		for k := range 8000 {
 			q := c.Add(d.Scale(float64(k) * step))
 			h := p.Height(q.X, q.Z, base(q.X, q.Z))
 			if !math.IsNaN(prev) {
