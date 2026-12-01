@@ -28,7 +28,7 @@ foreach(cfg DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
     RUNTIME_OUTPUT_DIRECTORY_${cfg} "${UR_OUTPUT_DIR}")
 endforeach()
 if(NOT MSVC)
-  target_compile_options(ultrareal_native PRIVATE -Wall -Wextra -Wno-unused-parameter)
+  target_compile_options(ultrareal_native PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-cast-function-type)  # get_proc_address returns a generic function pointer by design
 endif()
 target_include_directories(ultrareal_native PRIVATE gdextension include)
 target_link_libraries(ultrareal_native PRIVATE "${UR_CORE_ARCHIVE}")
