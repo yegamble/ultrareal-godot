@@ -38,8 +38,13 @@ vec3 rotx(vec3 v, float a) {
 	return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c);
 }
 
+// sRGB -> linear (the near shader's source_color uniforms are linearized by Godot).
+vec3 lin(vec3 c) {
+	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+}
+
 vec3 rgb565(uint v) {
-	return vec3(float((v >> 11u) & 31u) / 31.0, float((v >> 5u) & 63u) / 63.0, float(v & 31u) / 31.0);
+	return lin(vec3(float((v >> 11u) & 31u) / 31.0, float((v >> 5u) & 63u) / 63.0, float(v & 31u) / 31.0));
 }
 
 void seg_xf(int id, vec3 p, vec3 n, vec4 ang, float arm, out vec3 po, out vec3 no) {
@@ -96,10 +101,10 @@ void vertex() {
 	uint flags = c0 >> 16u;
 	v_top = rgb565(c0 & 65535u);
 	v_bottom = rgb565(c1 & 65535u);
-	v_skin = hh_skin_tone(float(c1 >> 16u) / 255.0);
+	v_skin = lin(hh_skin_tone(float(c1 >> 16u) / 255.0));
 	v_hair = rgb565(c2 & 65535u);
 	uint shoe = c2 >> 16u;
-	v_shoe = shoe == 0u ? vec3(0.06, 0.055, 0.05) : (shoe == 1u ? vec3(0.16, 0.1, 0.06) : (shoe == 2u ? vec3(0.8, 0.8, 0.78) : vec3(0.22, 0.22, 0.24)));
+	v_shoe = lin(shoe == 0u ? vec3(0.06, 0.055, 0.05) : (shoe == 1u ? vec3(0.16, 0.1, 0.06) : (shoe == 2u ? vec3(0.8, 0.8, 0.78) : vec3(0.22, 0.22, 0.24))));
 	v_cloth = vec2((flags & 1u) != 0u ? 1.0 : 0.42, (flags & 2u) != 0u ? 1.0 : 0.45);
 	v_outdoors = (flags & 16u) != 0u ? 1.0 : 0.0;
 	uint hair_cls = (flags >> 2u) & 3u;
@@ -130,7 +135,7 @@ void fragment() {
 	L.top = v_top;
 	L.bottom = v_bottom;
 	L.shoe = v_shoe;
-	L.lip = mix(v_skin, vec3(0.55, 0.22, 0.22), 0.35);
+	L.lip = mix(v_skin, lin(vec3(0.55, 0.22, 0.22)), 0.35);
 	L.iris = vec3(0.15, 0.1, 0.06);
 	L.frame = vec3(0.05);
 	L.sleeve = v_cloth.x;

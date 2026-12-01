@@ -121,6 +121,7 @@ var _gest_side: float = 1.0
 var _gest_timer: float = 0.0
 var _seed_f: float = 0.0
 var _settling: bool = false
+var _was_airborne: bool = false
 var _still_t: float = 0.0
 var _lie_basis := Basis.IDENTITY
 # smoothed pose scalars
@@ -256,7 +257,25 @@ func update(dt: float) -> void:
 		fwd = fwd.lerp(d / ds, 0.5).normalized()
 	var body_b := Basis(Vector3.UP, _heading_s)
 	# --- feet ---
-	if moving and w_lie < 0.5:
+	if airborne:
+		# Jumping / falling: legs tucked under the body, feet follow it.
+		_was_airborne = true
+		for f: Foot in feet:
+			f.planted = false
+			f.timed = false
+			var tuck: float = clampf(0.08 + 0.04 * signf(vertical_speed), 0.04, 0.14) * p.height / 1.75
+			f.ankle = pos + body_b * Vector3(f.side * p.hip_x, ankle_h + tuck, 0.06 * f.side + 0.02)
+			f.yaw = _heading_s
+			f.pitch = 0.15
+			f.swing_from = f.ankle
+			f.target = f.ankle
+		_settling = true
+	elif _was_airborne:
+		_was_airborne = false
+		for f: Foot in feet:
+			f.target = Vector3(f.ankle.x, _ground(f.ankle, pos.y) + ankle_h, f.ankle.z)
+			_land(f)
+	elif moving and w_lie < 0.5:
 		if _settling:
 			_settling = false
 			# Resume: the foot further behind is the next to lift.
@@ -292,7 +311,7 @@ func update(dt: float) -> void:
 			_settling = true
 		_settle_feet(dt, body_b)
 	for f: Foot in feet:
-		if not f.planted:
+		if not f.planted and not airborne:
 			_swing_pose(f, beta)
 	# --- pelvis and root ---
 	var s: float = p.height / 1.75
