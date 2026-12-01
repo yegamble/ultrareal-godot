@@ -166,8 +166,23 @@ people system's own main-thread cost is ~3 ms per frame for ~85 visible /
 120 active people (crowd ~1.45 ms, near rigs ~0.1-0.2 ms, the rest
 interpolation, ranking and buffer upload), and that is the part that
 scales; GPU-side changes (crowd shadows off, skin SSS off) made no
-measurable difference in an A/B run at the same load. A second set of runs at
-low load is listed below if it could be taken before merging.
+measurable difference in an A/B run at the same load. 
+Second set, after the merge (main @ e383133, with the world-quality and audio
+work), when the load briefly dropped:
+
+| preset | people | frame avg / p50 / p95 / p99 ms | people CPU avg / p99 ms | load |
+|---|---|---|---|---|
+| Low | on (85 visible / 120 active) | 19.5 / 18.5 / 27.3 / 39.5 | 2.48 / 6.25 | 31 27 32 |
+| Low | off | 19.3 / 18.4 / 27.0 / 34.2 | - | 113 56 42 (rose during the run) |
+
+At Low the people system costs ~0.3 ms of average frame time and ~5 ms at
+p99 against the baseline: its 2.5 ms of main-thread work overlaps with
+rendering on other threads. Medium and High pairs were retaken twice and are
+dominated by load (one Medium "on" run was faster than "off"); they are not
+reported as measurements. One Medium "off" run aborted with "Caller thread
+can't call this function in this node (/root)" followed by SIGSEGV (backtrace
+only through the Go runtime's signal forwarder); it did not reproduce in the
+retake - recorded as an open item.
 
 ## 5. How realistic is it (frank)
 
@@ -209,3 +224,68 @@ Godot's SkeletonProfileHumanoid, so a retarget is possible), and facial rigging.
 system is structured so that the mesh generator can be replaced by such
 assets while the interpolation, placement, tiers, collision and pose logic
 stay (the IK foot planting would drive mocap locomotion as foot locking).
+
+## 6. Up-close world quality (item 3; PR #22, `feat/game-world-quality`)
+
+| sub-item | state | evidence |
+|---|---|---|
+| doors, furniture, fixtures, props as procedural meshes | done | `game/world/detail_meshes.gd`: 22 building variants chosen by kind/size/material/mass (panel and garage doors with handles and casings; bed, table, coffee table, chair, sofa, armchair, low cabinet, nightstand, kitchen counter, wardrobe, bookshelf, steel shelving; toilet, basin, bathtub, shower, fridge, sink unit, stove, washer) authored in metres and mapped into the unit box, one draw per MultiMesh group (vertex-colour parts); all 16 prop kinds (wheelie bin with lid and wheels, bicycle, barbecue, kennel, ...); collision stays boxes; seat tops 0.45 m and bed tops at the box top (match the residents' seat / bed spots). `test_world_quality` (8 tests). Screenshots `wq-interior-furniture.jpg`, `wq-interior-kitchen.jpg`, `wq-interior-bathroom.jpg`, `wq-props.jpg`, `people-seated-sofa.jpg` |
+| damage visible | done | per-instance custom data (damage, window light, interior) on every building MultiMesh; cracks, broken bricks, slipped tiles, spalled render exposing blockwork/brick/studs, darkening; immediate on a hit or StructuralUpdate state 1, survives rebuilds. `test_world_quality`; `wq-damaged-wall.jpg` |
+| windows: frames, reflection | done (reflections weak up close) | profiled frame, sash, mullion/transom, sill and interior board; glass with sky reflection, darker interiors, curtains, cracks when damaged, fake rooms beyond 70 m. `wq-window-frame-glass.jpg`, `wq-house-eaves-windows.jpg`. Fixed: frames in Z-running walls rendered as solid panels; stretched-mesh normals |
+| roof eaves / overhang, road markings and kerbs | done | fascia and barge boards; kerb/driveway striping (shader streak term on road meshes) fixed; local streets have no centre dashes by design |
+| night: lit windows from occupancy, streetlights | done | `BuildingSystem.set_occupancy` fed by the people system (NpcPlace + activity); windows nearest the furniture of each occupied room light up, more when more people are awake, a dim hall light when everyone sleeps; 6 shadowed lights behind the nearest lit windows. `test_world_lights` (2); `wq-dusk-lit-windows.jpg` (synthetic occupancy), `people-dusk-lit-window.jpg` (real residents) |
+| no rain / snow indoors, wet surfaces outdoors only | done | `game/world/shelter_map.gd` (roof/slab height map on the worker pool, ~9 ms per rebuild off the main thread, ~128 m around the viewer); precipitation below it hidden; no wetness/puddles/snow/moss under roofs; interior faces of exterior walls render as plaster. `test_world_shelter` (2); `wq-rain-house.jpg`, `wq-rain-interior-dry.jpg` |
+| cloud shadows | done (subtle) | same cloud field as the sky projected along the sun onto terrain, buildings, vegetation; only visible with partial cover (checked by forcing 0.65) |
+| horizon band | done | ring wall following the camera + lower sky blended into horizon haze; `test_world_shelter`; `wq-horizon.jpg` |
+| exposure | partial | auto-exposure scale 0.3 -> 0.26, max sensitivity 1600 -> 1200; noon / overcast / sunset checked; full vs new moon night not distinguishable in captures (streetlights dominate) - moonless-night readability UNVERIFIED |
+| audit extras: seasons, interior moss, snow through roofs | done | leaf cover, autumn colour, grass browning from day of year / temperature / humidity / latitude, bare broadleaf in winter, conifers green (`test_world_env`, 4; `wq-winter-bare-trees.jpg`); interior flag + shelter map remove moss and snow indoors |
+| core follow-ups adopted | done | DoorState send + flag 8 restore (`test_world_doors`, IPC + native: open -> save/quit/load -> still open and colliding), partial chunk updates ("present replaces, absent keeps", BUILDINGS without DEBRIS clears debris; `test_world_water`), shattered glass reported destroyed (workaround removed), WATER section rendered with the water material and used for swimming (`test_world_water`, 4), collapse re-checked (`wq-collapse.jpg`: roof comes down) |
+
+Still wrong: furniture is clean and boxy (no bevels, no fabric folds); a
+heavily damaged brick wall looks blocky; lit-window light leaks onto the
+lawn; snow cover needs a long snowfall to show; vegetation impostors are
+baked once (summer); glass reflections weak without a reflection probe.
+
+## 8. Audio (item 5; PR #18, `feat/game-audio`)
+
+All synthesized in code (no samples): wind (level and brightness from wind
+speed, gust LFO, breeze/gale crossfade; quieter and low-passed indoors), rain
+(hiss + drop transients, light/heavy crossfade, muffled indoors), thunder
+delayed by distance / 0.343 km/s (farther = lower, longer, quieter), footsteps
+by surface (grass, lawn, dirt, asphalt, concrete, wood, tile, carpet, metal,
+water; player stride from speed, crouch, landing, jump, swim strokes; NPC foot
+plants of near-tier residents through `AudioSystem.play_footstep`), impacts
+and breaks scaled by impulse and material (glass, wood, masonry, metal, soft;
+14 pooled 3D voices, rate-limited), volume settings (master / effects /
+ambience / mute, persisted, buses created in code). Ambience is rendered once
+into seamless loops on a worker and modulated per frame (~0.02 ms per frame;
+the first live-generator version cost 0.4-1.1 ms and was replaced); the sound
+bank builds in 3-5 s off the main thread. `test_audio` (14, both transports
+end to end: 24.4 m walked -> 21 footsteps over concrete, grass, lawn,
+asphalt; weather reaches the ambience; a strike schedules thunder; a glass
+break plays). Nobody listened to it (no listening session possible here):
+levels were checked with Godot's movie writer (storm bed ~-20 dBFS RMS, -3 dBFS
+peak, no clipping). Open: EnvSystem's visual lightning flash is still random,
+not synced to the strike push.
+
+## 9. Audit findings (verification-1) addressed on the way
+
+- Pause-menu Save hang fixed (PR #24): SimClient keeps processing while
+  paused (Tick suppressed so time and autosave do not advance);
+  `test_game_scene:test_pause_menu_ops_while_paused_ipc` / `_native` (save,
+  snapshot, reset chunk, save-as, quit while paused; each fails with the fix
+  reverted).
+- Tests that ran on IPC only now run on both transports (`test_sim_session`,
+  `test_sim_buildings`, `test_sim_frametime`); the four remaining IPC-only
+  tests state why (child-process crash detection has no in-process
+  equivalent).
+- Debris sleep test asserts real Jolt sleep (`sleeping and not freeze`, no
+  forced settles) and `test_debris_rest_check_rejects_forced_freeze` proves it
+  fails for a forced freeze. Found: `DebrisSystem.max_awake_ms` is wall-clock,
+  so a slow machine can freeze debris mid-air (product behaviour unchanged,
+  open item).
+- Seasons, interior moss, snow through roofs: section 6.
+- `test_audio`: the synthetic EnvState check raced real 4 Hz pushes under
+  load (fixed by detaching the push during the check). `test_sandbox`
+  save/load round trip checked an airborne player's position two frames after
+  load (fixed by freezing its physics).
