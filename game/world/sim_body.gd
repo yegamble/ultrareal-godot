@@ -39,6 +39,9 @@ var _last_hit_ms: int = 0
 var col: CollisionShape3D
 var mesh: MeshInstance3D
 var _last_impact_ms: Dictionary = {}
+## People system (PeopleSystem): contacts with its capsules are forwarded to
+## on_body_contact so people react to thrown / pushed objects.
+static var people_sink: Object
 
 
 func _init() -> void:
@@ -52,6 +55,11 @@ func _init() -> void:
 
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	if people_sink != null and is_instance_valid(people_sink):
+		var pid: int = people_sink.get_instance_id()
+		for i: int in state.get_contact_count():
+			if state.get_contact_collider_id(i) == pid:
+				people_sink.call(&"on_body_contact", state.get_contact_collider(i), self, state.linear_velocity)
 	if impact_sink == null and not emit_hits:
 		return
 	var sink_id: int = impact_sink.get_instance_id() if impact_sink != null else 0
@@ -103,7 +111,7 @@ func configure(p_role: int, p_shape: Shape3D, p_mesh: Mesh, mesh_scale: Vector3,
 	visible = true
 	process_mode = Node.PROCESS_MODE_INHERIT
 	collision_layer = 1
-	collision_mask = 1 | 2
+	collision_mask = 1 | 2 | 16
 	spawned_ms = Time.get_ticks_msec()
 	sleep_since_ms = -1
 	reported_settled = false

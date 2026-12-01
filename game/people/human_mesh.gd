@@ -114,6 +114,12 @@ func _build() -> Array:
 	arr[Mesh.ARRAY_CUSTOM0] = _c0
 	if crowd:
 		arr[Mesh.ARRAY_CUSTOM1] = _c1
+		# White vertex colour: the shader reads the MultiMesh instance colour
+		# through COLOR (vertex colour x instance colour).
+		var white := PackedColorArray()
+		white.resize(_v.size())
+		white.fill(Color(1, 1, 1, 1))
+		arr[Mesh.ARRAY_COLOR] = white
 	arr[Mesh.ARRAY_BONES] = _bones
 	arr[Mesh.ARRAY_WEIGHTS] = _w
 	arr[Mesh.ARRAY_INDEX] = _idx

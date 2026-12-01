@@ -64,6 +64,7 @@ var audio: AudioSystem
 ## The viewer is under a building component (interior check, every 200 ms).
 var viewer_inside: bool = false
 var shelter: ShelterMap
+var people: PeopleSystem
 
 var last_env: EnvState
 var core_stats_json: String = ""
@@ -140,6 +141,9 @@ func _ready() -> void:
 	furniture.name = "StreetFurniture"
 	furniture.env = env
 	add_child(furniture)
+	people = PeopleSystem.new()
+	people.name = "People"
+	add_child(people)
 	_interior_light = OmniLight3D.new()
 	_interior_light.name = "InteriorBounce"
 	_interior_light.omni_range = 7.0
@@ -268,6 +272,7 @@ func setup(p_client: SimClient, world_info_json: Dictionary, config_json: Dictio
 	client.env_state.connect(_on_env)
 	client.structural_update.connect(buildings.apply_structural)
 	client.stats_received.connect(_on_stats)
+	people.setup(self, client)
 	_apply_settings()
 
 
@@ -339,6 +344,7 @@ func _shift_origin(shift: Vector3) -> void:
 	shelter.rebase()
 	debris.rebase(shift)
 	props.rebase(shift)
+	people.rebase(shift)
 	_place_horizon()
 	if viewer != null:
 		if viewer.has_method("rebase"):
@@ -590,7 +596,7 @@ func _on_terrain_built(key: Vector2i) -> void:
 
 ## Loaded state summary (diagnostics overlay, tests).
 func summary() -> String:
-	return "chunks %d (build %d, queue %d)  buildings %d (%d inst, %d shapes, build %d)  props %d  debris %d/%d act  roads %d  points %d  veg %d  origin %.0f,%.0f" % [
+	return "chunks %d (build %d, queue %d)  buildings %d (%d inst, %d shapes, build %d)  props %d  debris %d/%d act  roads %d  points %d  veg %d  people %d (near %d, crowd %d, %.2f ms)  origin %.0f,%.0f" % [
 		terrain.loaded_keys().size(), terrain.pending_count(), _queue.size(), buildings.building_count(), buildings.stat_instances,
 		buildings.stat_shapes, buildings.pending_count(), props.count(), debris.debris_count(), debris.active_count(),
-		roads.chunk_count(), furniture.item_count(), vegetation.instance_count(), origin.x, origin.z]
+		roads.chunk_count(), furniture.item_count(), vegetation.instance_count(), people.count(), people.stat_near, people.stat_crowd, people.stat_update_ms, origin.x, origin.z]

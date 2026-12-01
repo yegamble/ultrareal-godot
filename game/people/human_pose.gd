@@ -375,9 +375,14 @@ func update(dt: float) -> void:
 		var ank_w: Vector3 = f.ankle
 		var fyaw: float = f.yaw
 		var fpitch: float = f.pitch
-		# Seated feet: on the floor in front of the seat (dangling if too high).
-		var seat_ank := Vector3(f.side * p.hip_x * 1.08, 0.0, l_thigh * 0.92 + 0.03 * s)
-		seat_ank.y = maxf(ankle_h, sit_hp.y - l_thigh * 0.12 - l_shin * 0.97)
+		# Seated feet: on the floor in front of the seat; raised (dangling)
+		# when the legs cannot reach it.
+		var seat_ank := Vector3(f.side * p.hip_x * 1.08, ankle_h, l_thigh * 0.85 + 0.02 * s)
+		var hip_s: Vector3 = sit_hp + off[HumanSkeleton.L_UPPER_LEG if f.side > 0.0 else HumanSkeleton.R_UPPER_LEG]
+		var reach: float = leg_len * 0.97
+		var dz: float = seat_ank.z - hip_s.z
+		if dz * dz + (hip_s.y - ankle_h) * (hip_s.y - ankle_h) > reach * reach:
+			seat_ank.y = hip_s.y - sqrt(maxf(reach * reach - dz * dz, 0.0))
 		var lie_ank := Vector3(f.side * p.hip_x * 0.95, ankle_h, -0.01)
 		var ank_s: Vector3 = inv * ank_w
 		var sk_yaw: float = wrapf(fyaw - _heading_s, -PI, PI)
@@ -410,21 +415,34 @@ func _lift(f: Foot) -> void:
 	f.u = 0.0
 
 
-## Planted feet: heel rises about the ball when the trailing leg needs reach.
+## Planted feet: heel rises about the ball when the trailing leg needs
+## reach. Analytic: with w = hip - ball and u(a) = ball -> ankle pitched by a,
+## |w - u(a)|^2 <= lr^2  <=>  cos(a - phi) >= k; the smallest a >= 0 is taken.
 func _stance_pose(f: Foot, hip_world: Vector3) -> void:
 	var b := Basis(Vector3.UP, f.yaw)
 	var bv := Vector3(ball_vec.x * f.side, ball_vec.y, ball_vec.z)
 	var ball: Vector3 = f.anchor + b * bv
 	var lr: float = leg_len * 0.996
+	var w: Vector3 = b.transposed() * (hip_world - ball)
+	var ux: float = -bv.x
+	var h: float = -bv.y
+	var fz: float = bv.z
+	var c0: float = w.x * ux
+	var ca: float = w.y * h - w.z * fz
+	var sa: float = w.y * fz + w.z * h
+	var r: float = sqrt(ca * ca + sa * sa)
 	var a: float = 0.0
-	# Smallest pitch that makes the ankle reachable (0.05 rad steps, <= 0.9).
-	while a < 0.9:
-		var ank: Vector3 = ball + b * (Basis(Vector3.RIGHT, a) * (-bv))
-		if ank.distance_to(hip_world) <= lr:
-			break
-		a += 0.05
+	if r > 1e-6:
+		var k: float = (w.length_squared() + ux * ux + h * h + fz * fz - lr * lr - 2.0 * c0) / (2.0 * r)
+		var phi: float = atan2(sa, ca)
+		if k > 1.0:
+			a = 0.9
+		elif cos(-phi) < k:
+			a = clampf(phi - acos(k), 0.0, 0.9)
 	f.pitch = lerpf(f.pitch, a, 0.5) if a < f.pitch else a
-	f.ankle = ball + b * (Basis(Vector3.RIGHT, f.pitch) * (-bv))
+	var cp: float = cos(f.pitch)
+	var sp: float = sin(f.pitch)
+	f.ankle = ball + b * Vector3(ux, h * cp + fz * sp, h * sp - fz * cp)
 
 
 func _swing_pose(f: Foot, beta: float) -> void:

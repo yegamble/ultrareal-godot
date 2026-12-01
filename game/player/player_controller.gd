@@ -65,7 +65,7 @@ func _ready() -> void:
 	floor_stop_on_slope = true
 	max_slides = 6
 	collision_layer = 4
-	collision_mask = 1 | 2 | 8
+	collision_mask = 1 | 2 | 8 | 16
 	capsule = CapsuleShape3D.new()
 	capsule.radius = radius
 	capsule.height = stand_height
@@ -213,6 +213,12 @@ func _walk(delta: float) -> void:
 	if on_floor and hv.length() > 0.05:
 		_try_step_up(hv * delta)
 	move_and_slide()
+	# Tell what we walked into (people react to being bumped).
+	for i: int in get_slide_collision_count():
+		var c: KinematicCollision3D = get_slide_collision(i)
+		var col: Object = c.get_collider()
+		if col != null and col.has_method(&"on_body_contact"):
+			col.call(&"on_body_contact", c.get_collider_rid(), self, velocity if velocity.length() > 0.05 else -c.get_normal() * 0.5)
 
 
 ## Climbs ledges up to [member step_height] when walking into them.
