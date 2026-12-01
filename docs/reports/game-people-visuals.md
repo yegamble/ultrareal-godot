@@ -106,6 +106,103 @@ bent by the IK), jump / fall (legs tucked, feet re-planted on landing).
 Visible in third person and spectator mode, shadow-only in first person,
 hidden in free flight; rebased with the floating origin.
 
-## 3. Evidence
+## 3. Tests (headless; `tools/test_godot.sh`, CI runs the same on Linux)
 
-(filled in below)
+| requirement | test | result |
+|---|---|---|
+| identity -> body parameters | `test_people:test_identity_drives_proportions` (child head ratio and leg ratio, female shoulders/hips, bust, build widens the waist, elderly stoop, adult head ~1/7.5, beard only on adult men, glasses flag, deterministic per seed) | PASS |
+| mesh validity and size | `test_people:test_mesh_valid_and_sized` (5 identities: weights sum to 1, bone indices in range, finite positions, unit normals, valid index buffer, soles on y = 0 (+-12 mm), top of head/hair within [H, H + 6 cm]; crowd template low-poly with limb segments) | PASS |
+| no foot sliding, cadence | `test_people:test_gait_feet_do_not_slide`: adult male, adult female, child, elder at 0.9-1.7 m/s straight and on a 5 m radius curve; the ball of the stance foot measured through the forward kinematics of the solved skeleton (not the planner's target) drifts **0.0 mm** in every case (tolerance 20 mm straight, 30 mm turning); cadence 1.67-2.67 steps/s adults, 2.2-3.0 children; adult at 1.4 m/s 2.0 steps/s (measured walking ~1.8-2.1) | PASS |
+| animation selection per activity | `test_people:test_pose_per_activity` (sitting: pelvis on the seat +-2 cm, feet on the floor in front; working: hands forward; sleeping: horizontal, face up, on the mattress, head toward lie_yaw; talking on a sofa sits; distressed: hands reach the head; idle weight shift 0.5-5 cm with planted feet) | PASS |
+| interpolation continuity | `test_people:test_interpolation_continuity` (5 Hz samples with 0-30 ms arrival jitter on a curve: no per-frame jump above 1.8x the walking step, heading change < 0.02 rad per frame; "entered" places directly and clears history; late batch extrapolates at most 0.25 s) | PASS |
+| pooling, no node growth | `test_people:test_pooling_no_growth_after_churn` (12 waves of 40 new people: active count exact, both tiers used, rig nodes never above the near slots, child count bounded, mesh cache bounded, empty batch clears everyone and frees bodies) | PASS |
+| occupancy (lit-window input), inspect readout, picking, map markers | `test_people:test_occupancy_and_describe` | PASS |
+| collision and reactions | `test_people:test_collision_and_reactions` (a capsule for the nearby person; a thrown 8 kg crate is stopped by the person and makes them stumble and hold; the player is blocked and the person reacts) | PASS |
+| CPU regression guard (50 / 128 people) | `test_people:test_cpu_cost_50_and_128_people` (loose bound; numbers in section 4) | PASS |
+| player body | `test_player_body:test_player_body_animation` (third person visible with shadows; walking blend and foot plants; body stays on the rig; running blend; crouch lowers the pelvis > 0.2 m; airborne pose with feet off the ground; feet planted after landing; first person shadow-only; free flight hidden) | PASS |
+| people on the real core, both transports | `test_people_world:test_ipc_people_in_suburb`, `test_native_people_in_suburb` (suburb seed 7 at 19:18 and 07:54: > 5 residents active, rendered in near + crowd tiers, names present; outdoor walkers stand on the rendered terrain, indoor standing people on their storey floor (+-0.2 m), seated people 0.3-0.6 m above the floor; pelvis on the seat for near-tier sitters; at 02:30 someone asleep near the viewer lies on their bed with the lying direction resolved; occupancy per building) | PASS |
+
+Existing suites still pass with the people system in every SimWorld
+(`test_sim_*`, `test_game_scene`, `test_player`, `test_audio` after the
+merge). `test_sandbox:test_save_load_reset_round_trip` was made robust: it
+compared the airborne player's restored position two frames after load,
+which on a loaded machine spans several physics steps (gravity), so the test
+now freezes the player's physics (it tests save/load, not falling).
+
+## 4. Measurements
+
+### CPU cost per person (GDScript, main thread)
+
+`game/devtools/people_profile.gd` (headless; 2000 iterations each; load
+average 132 at the time, so these are upper bounds): near pose update 32 us
+(walking) / 33 us (idle) + rig write 3 us; crowd analytic gait 7.4 us, sample
+interpolation 2.1 us, crowd instance write 1.5 us; two-bone leg IK 3.7 us,
+upper body 8 us, heel-rise solve 1.8 us. Settled crowd people (seated,
+asleep, standing) skip the gait solve; crowd people beyond 40 / 80 m solve it
+at 1/2 / 1/3 rate. Mesh build per person ~0.13-0.5 s on a worker thread (main
+thread: none).
+
+### Frame times with 120 active residents
+
+`game/devtools/people_bench.gd` (windowed 1600x900-class window on the
+built-in display, Metal Forward+, suburb seed 7 at 17:30, core cap 128 ->
+120 active, everyone on the map simulated individually and rendered indoors
+too, camera on a fixed 120 m square 6 m above the street, 30 s; "off"
+disables the people system for a baseline):
+
+| preset | people | visible (avg / max) | near rigs (max) | frame avg ms | p50 | p95 | p99 | people update avg / p99 ms (CPU) | load average |
+|---|---|---|---|---|---|---|---|---|---|
+| Low | on | 83 / 105 | 4 | 23.9 | 20.6 | 41.0 | 59.2 | 2.94 / 6.31 | 149 120 134 |
+| Low | off | - | - | 12.4 | 11.2 | 22.7 | 29.3 | - | 181 136 139 |
+| Medium | on | 87 / 105 | 8 | 38.0 | 38.7 | 52.3 | 64.6 | 3.06 / 4.69 | 220 158 147 |
+| Medium | off | - | - | 22.2 | 23.1 | 35.3 | 48.6 | - | 283 190 160 |
+| High | on | 86 / 105 | 9 | 59.4 | 56.1 | 80.2 | 107.0 | 3.25 / 8.15 | 285 219 175 |
+| High | off | - | - | 115.4 | 112.6 | 184.1 | 231.4 | - | 273 229 183 |
+
+**These runs are not clean benchmarks**: the machine ran other agents' Go
+race tests and Godot suites at load averages of 150-285 on 8 cores (the High
+"off" run being slower than "on" shows the noise). What they do show: the
+people system's own main-thread cost is ~3 ms per frame for ~85 visible /
+120 active people (crowd ~1.45 ms, near rigs ~0.1-0.2 ms, the rest
+interpolation, ranking and buffer upload), and that is the part that
+scales; GPU-side changes (crowd shadows off, skin SSS off) made no
+measurable difference in an A/B run at the same load. A second set of runs at
+low load is listed below if it could be taken before merging.
+
+## 5. How realistic is it (frank)
+
+Screenshots (checked): `docs/screenshots/people-walker-side.jpg`,
+`people-walker-close.jpg` (residents walking on the suburb's sidewalk, feet on
+the ground), `people-asleep-on-bed.jpg` (lying on a bed, head at the wall
+end), `people-lineup.jpg` (ages, sexes, builds, hair styles, glasses, beard),
+`people-faces.jpg`, `people-gait-walk.jpg` / `people-gait-run.jpg` (side
+contact sheets of one gait cycle), `people-crowd-vs-near.jpg` (crowd tier in
+front of the near rigs of the same people),
+`people-player-third-person.jpg` / `people-player-running.jpg` (the player's
+body in the game, third person).
+
+What works: silhouettes, proportions by age/sex/build, clothing colours and
+lengths, hair styles, glasses and beards read correctly from street distance;
+the walk has believable stride, cadence, heel rise, pelvis bob and arm swing,
+and feet do not slide; people sit on seats, lie on beds, stand on stairs and
+floors, and walk on the rendered sidewalks; the crowd tier is
+indistinguishable from the near tier beyond ~20 m.
+
+What it is not: **photoreal**. Up close these are smooth procedural
+mannequins with painted faces: no skin pores or wrinkles, no real eyes
+(painted sclera/iris on the head surface), no teeth, no individual hair
+strands or hair cards, no cloth folds or cloth simulation, mitten-like hands
+without fingers, simple shoes, no facial animation or blinking, no
+secondary motion (hair, clothes). Animation is procedural: plausible but
+without the micro-variation of motion capture. Getting to photoreal needs
+authored assets that cannot be produced on this machine: a scanned or
+sculpted base mesh with blend shapes for identity (e.g. a MakeHuman /
+MetaHuman-class body and head generator, exported via Blender), PBR texture
+sets (albedo/normal/roughness/SSS maps) per skin tone and age, hair cards or
+strand groom, tailored clothing meshes with cloth simulation or
+pre-simulated morphs, a motion-capture library (locomotion, sitting, lying,
+gestures) retargeted onto the 21-bone rig (the bone names are a subset of
+Godot's SkeletonProfileHumanoid, so a retarget is possible), and facial rigging. The current
+system is structured so that the mesh generator can be replaced by such
+assets while the interpolation, placement, tiers, collision and pose logic
+stay (the IK foot planting would drive mocap locomotion as foot locking).

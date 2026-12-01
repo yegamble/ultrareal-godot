@@ -100,3 +100,15 @@ Chunk re-issue traffic of a destruction burst (`go test ./wiring -run TestDestru
 
 WATER adds 21,127 bytes to a LOD 0 chunk with water (TERRAIN: 50,706) and 8 bytes to a dry chunk.
 
+
+## Game: people (2026-12-01, load average 120-285 - contended, see note)
+
+`Godot --path game -s res://devtools/people_bench.gd -- out.json <preset> 30 <on|off> 17.5` (windowed, Metal Forward+, suburb seed 7, 120 active residents, everyone on the map simulated and rendered incl. indoors, fixed 120 m square camera path 6 m above the street):
+
+| preset | people | visible avg / max | frame avg / p95 / p99 ms | people CPU avg / p99 ms | load |
+|---|---|---|---|---|---|
+| Low | on / off | 83 / 105 | 23.9 / 41.0 / 59.2 vs 12.4 / 22.7 / 29.3 | 2.94 / 6.31 | 149-181 |
+| Medium | on / off | 87 / 105 | 38.0 / 52.3 / 64.6 vs 22.2 / 35.3 / 48.6 | 3.06 / 4.69 | 220-283 |
+| High | on / off | 86 / 105 | 59.4 / 80.2 / 107 vs 115 / 184 / 231 | 3.25 / 8.15 | 273-285 |
+
+Not a clean benchmark: other agents' test suites saturated the machine (High "off" slower than "on"). The people system's own main-thread cost (~3 ms for ~85 visible) is the robust number. Per-person costs from `game/devtools/people_profile.gd` (headless, load 132, upper bounds): near pose 32 us + rig write 3 us, crowd gait 7.4 us + interpolation 2.1 us + instance write 1.5 us; mesh build 0.13-0.5 s per person on a worker. Details: docs/reports/game-people-visuals.md §4.

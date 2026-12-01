@@ -464,10 +464,14 @@ func _suburb_audio(transport: String) -> void:
 	s.wind = Vector3(9.0, 0.0, 0.0)
 	s.rain = 0.7
 	s.lightning = 1.5
+	# Detach the core's 4 Hz EnvState pushes while the synthetic state is
+	# checked: on a slow machine a real push landed within the 3 frames.
+	h.client.env_state.disconnect(h.world._on_env)
 	h.world._on_env(s)
 	await frames(3)
 	check_near(audio.wind_speed, 9.0, 1e-3, "wind speed from EnvState")
 	check_near(audio.rain, 0.7, 1e-3, "rain from EnvState")
+	h.client.env_state.connect(h.world._on_env)
 	check(audio.stat_thunder_scheduled >= 1, "strike scheduled thunder")
 	# Breaking a component near the player makes a break sound.
 	var played0: int = audio.stat_impacts_played
