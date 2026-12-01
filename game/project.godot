@@ -45,6 +45,7 @@ lights_and_shadows/directional_shadow/size=4096
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
 lights_and_shadows/positional_shadow/soft_shadow_filter_quality=3
 textures/default_filters/anisotropic_filtering_level=4
+textures/vram_compression/import_etc2_astc=true
 environment/volumetric_fog/volume_size=96
 environment/volumetric_fog/volume_depth=96
 global_illumination/sdfgi/probe_ray_count=2
