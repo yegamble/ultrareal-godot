@@ -67,6 +67,7 @@ const EV_OBJECT_SPAWNED: int = 5
 const EV_OBJECT_REMOVED: int = 6
 const EV_VEGETATION_DESTROYED: int = 7
 const EV_DEBRIS_SETTLED: int = 8
+const EV_DOOR_STATE: int = 9
 
 # ChunkData section tags
 const SEC_TERRAIN: int = 1
@@ -387,6 +388,14 @@ class EventBatch:
 		w.u32(component)
 		w.f64(x); w.f64(y); w.f64(z)
 		w.f32(q.x); w.f32(q.y); w.f32(q.z); w.f32(q.w)
+		count += 1
+
+	## Door left open (true) or closed; persisted by the core (event 9).
+	func door_state(building: int, component: int, open: bool) -> void:
+		w.u8(EV_DOOR_STATE)
+		w.u64(building)
+		w.u32(component)
+		w.u8(1 if open else 0)
 		count += 1
 
 

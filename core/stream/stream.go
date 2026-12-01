@@ -20,9 +20,32 @@ type Key struct {
 	Detail bool
 }
 
-// GenerateFunc produces the complete ChunkData frame for key, appending to
-// buf (a pooled buffer that may be returned grown). It must honour ctx.
-type GenerateFunc func(ctx context.Context, key Key, buf []byte) ([]byte, error)
+// Sections is a set of ChunkData section tags (bit 1<<tag). Full means a
+// complete chunk.
+type Sections uint32
+
+// Full requests a complete chunk.
+const Full Sections = 1<<32 - 1
+
+// SectionsOf returns the set of the given section tags.
+func SectionsOf(tags ...uint16) Sections {
+	var s Sections
+	for _, t := range tags {
+		s |= 1 << t
+	}
+	return s
+}
+
+// Has reports whether s contains tag.
+func (s Sections) Has(tag uint16) bool { return s&(1<<tag) != 0 }
+
+// GenerateFunc produces the ChunkData frame for key, appending to buf (a
+// pooled buffer that may be returned grown). secs is Full for a complete
+// chunk; otherwise the chunk was already sent with this key and only the
+// listed sections changed: the function may send just those (a partial
+// update) and returns buf unchanged when there is nothing to send. It must
+// honour ctx.
+type GenerateFunc func(ctx context.Context, key Key, secs Sections, buf []byte) ([]byte, error)
 
 // DropFunc appends the complete ChunkDrop frame for c to buf.
 type DropFunc func(c world.ChunkCoord, buf []byte) []byte
@@ -69,10 +92,15 @@ type chunkState struct {
 	dirty   bool // content changed since sent
 	failed  *Key // key whose generation failed; not retried until it changes
 	job     *job
+	// changed accumulates the sections changed (Invalidate) since the
+	// last job for this chunk started; a job for the sent key regenerates
+	// only those.
+	changed Sections
 }
 
 type job struct {
 	key    Key
+	secs   Sections // set when the job starts running
 	st     *chunkState
 	prio   float64
 	index  int // heap index, -1 when running
@@ -83,6 +111,8 @@ type job struct {
 // Stats is a snapshot of scheduler counters.
 type Stats struct {
 	Generated  int64   `json:"chunks_generated"`
+	Updates    int64   `json:"chunk_updates"`       // of Generated: partial updates (changed sections only)
+	NoopUpdate int64   `json:"chunk_updates_empty"` // updates that had nothing to send (no frame)
 	Cancelled  int64   `json:"jobs_cancelled"`
 	Failed     int64   `json:"jobs_failed"`
 	Dropped    int64   `json:"chunks_dropped"`
@@ -121,6 +151,7 @@ type Streamer struct {
 	running   int
 
 	generated, cancelled, failed, dropped int64
+	updates, noopUpdates                  int64
 	lat                                   latencyRing
 }
 
@@ -220,22 +251,55 @@ func (s *Streamer) SetViewer(x, z, loadRadius, detailRadius float64) {
 // wanted ones are regenerated with priority by distance; running jobs for
 // them are restarted so they pick up the new content.
 func (s *Streamer) Invalidate(coords []world.ChunkCoord) {
+	s.InvalidateSections(coords, Full)
+}
+
+// Change names the sections of one chunk whose content changed.
+type Change struct {
+	Coord    world.ChunkCoord
+	Sections Sections
+}
+
+// InvalidateSections is Invalidate for changes limited to secs: a chunk
+// already sent at its wanted key is re-issued as a partial update with
+// only the changed sections (changes accumulate until the regeneration
+// starts, so a burst becomes one update).
+func (s *Streamer) InvalidateSections(coords []world.ChunkCoord, secs Sections) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	for _, c := range coords {
+		s.invalidateLocked(c, secs)
+	}
+	s.afterInvalidateLocked()
+}
+
+// InvalidateChanges applies several per-chunk changes at once.
+func (s *Streamer) InvalidateChanges(cs []Change) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range cs {
+		s.invalidateLocked(c.Coord, c.Sections)
+	}
+	s.afterInvalidateLocked()
+}
+
+func (s *Streamer) invalidateLocked(c world.ChunkCoord, secs Sections) {
+	if s.closed || secs == 0 {
 		return
 	}
-	for _, c := range coords {
-		st, ok := s.chunks[c]
-		if !ok {
-			continue
-		}
-		st.dirty = true
-		if st.job != nil && st.job.index < 0 { // running: restart
-			s.cancelJobLocked(st)
-		}
+	st, ok := s.chunks[c]
+	if !ok {
+		return
 	}
-	if s.viewerSet {
+	st.dirty = true
+	st.changed |= secs
+	if st.job != nil && st.job.index < 0 { // running: restart
+		s.cancelJobLocked(st)
+	}
+}
+
+func (s *Streamer) afterInvalidateLocked() {
+	if !s.closed && s.viewerSet {
 		s.refreshLocked()
 	}
 }
@@ -344,6 +408,8 @@ func (s *Streamer) cancelJobLocked(st *chunkState) {
 	j.cancel()
 	if j.index >= 0 {
 		heap.Remove(&s.queue, j.index)
+	} else {
+		st.changed |= j.secs // a restarted update must still cover what this one would have sent
 	}
 	s.cancelled++
 }
@@ -365,12 +431,29 @@ func (s *Streamer) worker() {
 		// at enqueue instead made a still-pending regeneration look up to
 		// date, and the next refresh cancelled it.
 		j.st.dirty = false
+		j.secs = Full
+		if j.st.sent && j.st.sentKey == j.key && j.st.changed != 0 {
+			j.secs = j.st.changed // the client has this key: send only what changed
+		}
+		j.st.changed = 0
 		s.running++
 		s.mu.Unlock()
 
 		start := time.Now()
-		frame, err := s.gen(j.ctx, j.key, s.out.GetBuf())
+		frame, err := s.gen(j.ctx, j.key, j.secs, s.out.GetBuf())
 		el := time.Since(start)
+		if err == nil && len(frame) == 0 { // an update with nothing to send
+			s.out.Recycle(frame)
+			s.mu.Lock()
+			if j.st.job == j {
+				j.st.job = nil
+				s.noopUpdates++
+			}
+			s.running--
+			s.mu.Unlock()
+			j.cancel()
+			continue
+		}
 		if err == nil {
 			err = s.out.Reserve(j.ctx) // backpressure: stall until the client catches up
 			if err == nil {
@@ -379,6 +462,9 @@ func (s *Streamer) worker() {
 					s.out.PushReserved(frame)
 					j.st.sent, j.st.sentKey, j.st.job, j.st.failed = true, j.key, nil, nil
 					s.generated++
+					if j.secs != Full {
+						s.updates++
+					}
 					s.lat.add(el)
 					frame = nil
 				} else {
@@ -400,6 +486,7 @@ func (s *Streamer) worker() {
 		s.running--
 		if j.st.job == j { // failed (not cancelled): give up on this key until the next change
 			j.st.job = nil
+			j.st.changed |= j.secs
 			if j.ctx.Err() == nil {
 				k := j.key
 				j.st.failed = &k
@@ -415,7 +502,7 @@ func (s *Streamer) worker() {
 func (s *Streamer) Stats() Stats {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := Stats{Generated: s.generated, Cancelled: s.cancelled, Failed: s.failed, Dropped: s.dropped,
+	st := Stats{Generated: s.generated, Updates: s.updates, NoopUpdate: s.noopUpdates, Cancelled: s.cancelled, Failed: s.failed, Dropped: s.dropped,
 		QueueDepth: len(s.queue), Running: s.running, Tracked: len(s.chunks), Workers: s.cfg.Workers}
 	for _, c := range s.chunks {
 		if c.sent {

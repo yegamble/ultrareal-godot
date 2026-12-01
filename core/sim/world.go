@@ -75,32 +75,74 @@ func (w *worldState) snapshot(c world.ChunkCoord) (uint32, []terrain.Edit) {
 	return 0, nil
 }
 
-// generate builds the complete ChunkData frame for key (stream.GenerateFunc).
-func (w *worldState) generate(ctx context.Context, key stream.Key, buf []byte) ([]byte, error) {
-	t, _ := w.tiles.Get().(*terrain.Tile)
-	if t == nil {
-		t = &terrain.Tile{}
-	}
-	defer w.tiles.Put(t)
+// generate builds the ChunkData frame for key (stream.GenerateFunc): the
+// complete chunk, or for an update (secs != stream.Full) only the changed
+// sections, flagged proto.FlagPartial (nothing at all when none of them
+// exists at this LOD / detail).
+func (w *worldState) generate(ctx context.Context, key stream.Key, secs stream.Sections, buf []byte) ([]byte, error) {
 	version, edits := w.snapshot(key.Coord)
-	if err := w.gen.GenerateTile(ctx, key.Coord, key.LOD, w.modifier(), edits, t); err != nil {
-		return buf, err
-	}
-	cd := proto.ChunkData{CX: key.Coord.X, CZ: key.Coord.Z, LOD: key.LOD, Version: version, Terrain: t.Section()}
+	cd := proto.ChunkData{CX: key.Coord.X, CZ: key.Coord.Z, LOD: key.LOD, Version: version}
 	if key.Detail {
 		cd.Detail = 1
 	}
-	if w.settle != nil {
+	// Vegetation heights are read from the TERRAIN section of this frame.
+	if secs.Has(proto.SecTerrain) || (w.veg != nil && secs.Has(proto.SecVegetation)) {
+		t, _ := w.tiles.Get().(*terrain.Tile)
+		if t == nil {
+			t = &terrain.Tile{}
+		}
+		defer w.tiles.Put(t)
+		if err := w.gen.GenerateTile(ctx, key.Coord, key.LOD, w.modifier(), edits, t); err != nil {
+			return buf, err
+		}
+		cd.Terrain = t.Section()
+	}
+	if w.settle != nil && secs&settlementSections != 0 {
 		if err := w.settle.FillChunk(ctx, key, &cd); err != nil {
 			return buf, fmt.Errorf("settlement chunk %v: %w", key.Coord, err)
 		}
 	}
-	if w.veg != nil {
+	if w.veg != nil && secs.Has(proto.SecVegetation) {
 		if err := w.veg.FillChunk(ctx, key, &cd); err != nil {
 			return buf, fmt.Errorf("vegetation chunk %v: %w", key.Coord, err)
 		}
 	}
-	return proto.AppendMessage(buf, 0, &cd), nil
+	if secs == stream.Full {
+		return proto.AppendMessage(buf, 0, &cd), nil
+	}
+	keepSections(&cd, secs)
+	if len(cd.SectionTags()) == 0 {
+		return buf, nil
+	}
+	return proto.AppendMessageFlags(buf, 0, proto.FlagPartial, &cd), nil
+}
+
+// settlementSections are the sections the settlement layer fills.
+var settlementSections = stream.SectionsOf(proto.SecMesh, proto.SecBuildings, proto.SecProps, proto.SecPoints, proto.SecDebris)
+
+// keepSections removes the sections of cd that are not in secs.
+func keepSections(cd *proto.ChunkData, secs stream.Sections) {
+	if !secs.Has(proto.SecTerrain) {
+		cd.Terrain = nil
+	}
+	if !secs.Has(proto.SecMesh) {
+		cd.Meshes = nil
+	}
+	if !secs.Has(proto.SecBuildings) {
+		cd.Buildings = nil
+	}
+	if !secs.Has(proto.SecVegetation) {
+		cd.Vegetation = nil
+	}
+	if !secs.Has(proto.SecProps) {
+		cd.Props = nil
+	}
+	if !secs.Has(proto.SecPoints) {
+		cd.Points = nil
+	}
+	if !secs.Has(proto.SecDebris) {
+		cd.Debris = nil
+	}
 }
 
 // deltaLocked returns c's delta, creating it. w.mu must be held.

@@ -98,6 +98,7 @@ type Engine struct {
 	paused    bool
 	sinceSave float64 // real seconds since the last commit (autosave clock)
 	evBuf     []byte
+	changeBuf []stream.Change
 	diag      Diagnostics
 	emit      func(proto.Message) // pushes a population message (req 0)
 
@@ -108,6 +109,7 @@ type counters struct {
 	framesIn, bytesIn, framesInvalid atomic.Int64
 	eventsApplied, eventsUnhandled   atomic.Int64
 	eventsInvalid, chunksInvalidated atomic.Int64
+	eventsNoop                       atomic.Int64
 	saves, autosaves, saveErrors     atomic.Int64
 	lastSaveBytes                    atomic.Int64
 	lastSaveMicros                   atomic.Int64
@@ -735,7 +737,7 @@ func (e *Engine) reportEvents(evs []proto.Event) {
 		e.stats.eventsUnhandled.Add(int64(len(evs)))
 		return
 	}
-	var changed []world.ChunkCoord
+	changed := e.changeBuf[:0]
 	logger, _ := w.store.(EventLogger)
 	if w.mode != world.PersistHistorical {
 		logger = nil
@@ -752,6 +754,8 @@ func (e *Engine) reportEvents(evs []proto.Event) {
 			ed := terrain.Edit{X: ev.Pos[0], Y: ev.Pos[1], Z: ev.Pos[2], Radius: ev.Radius, Delta: ev.Delta}
 			if err = ed.Validate(); err == nil {
 				eff.Chunks = w.applyEdit(ed)
+				// Plants sit on the edited surface; nothing else follows edits.
+				eff.Sections = stream.SectionsOf(proto.SecTerrain, proto.SecVegetation)
 			}
 		case proto.EvVegetationDestroyed:
 			if w.veg == nil {
@@ -759,6 +763,9 @@ func (e *Engine) reportEvents(evs []proto.Event) {
 				break
 			}
 			eff, err = w.veg.ApplyEvent(ev)
+			if eff.Sections == 0 {
+				eff.Sections = stream.SectionsOf(proto.SecVegetation) // the layer owns only this section
+			}
 			w.bump(eff.Chunks)
 		default: // building, component, object and debris events
 			if w.settle == nil {
@@ -781,10 +788,19 @@ func (e *Engine) reportEvents(evs []proto.Event) {
 		case !ok:
 			e.stats.eventsUnhandled.Add(1)
 			continue
+		case len(eff.Chunks) == 0 && len(eff.Structural) == 0:
+			e.stats.eventsNoop.Add(1) // duplicate or late report: nothing changed
+			continue
 		}
 		e.stats.eventsApplied.Add(1)
 		w.changes++
-		changed = append(changed, eff.Chunks...)
+		secs := eff.Sections
+		if secs == 0 {
+			secs = stream.Full
+		}
+		for _, c := range eff.Chunks {
+			changed = append(changed, stream.Change{Coord: c, Sections: secs})
+		}
 		for j := range eff.Structural {
 			e.reply(0, &eff.Structural[j])
 		}
@@ -799,8 +815,9 @@ func (e *Engine) reportEvents(evs []proto.Event) {
 	}
 	if len(changed) > 0 {
 		e.stats.chunksInvalidated.Add(int64(len(changed)))
-		w.stream.Invalidate(changed)
+		w.stream.InvalidateChanges(changed)
 	}
+	e.changeBuf = changed[:0]
 }
 
 // assignID gives an ObjectSpawned event without id (0) a runtime id and

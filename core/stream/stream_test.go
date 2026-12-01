@@ -16,12 +16,14 @@ import (
 type fakeGen struct {
 	mu      sync.Mutex
 	order   []Key
+	secs    []Sections    // per generated job, like order
+	nothing Sections      // updates of exactly these sections produce no frame
 	gate    chan struct{} // if non-nil, each job waits for a token
 	started chan Key
 	ctxErrs int
 }
 
-func (f *fakeGen) gen(ctx context.Context, k Key, buf []byte) ([]byte, error) {
+func (f *fakeGen) gen(ctx context.Context, k Key, secs Sections, buf []byte) ([]byte, error) {
 	if f.started != nil {
 		select {
 		case f.started <- k:
@@ -41,7 +43,12 @@ func (f *fakeGen) gen(ctx context.Context, k Key, buf []byte) ([]byte, error) {
 	}
 	f.mu.Lock()
 	f.order = append(f.order, k)
+	f.secs = append(f.secs, secs)
+	nothing := f.nothing != 0 && secs == f.nothing
 	f.mu.Unlock()
+	if nothing {
+		return buf, nil
+	}
 	d := uint8(0)
 	if k.Detail {
 		d = 1
@@ -371,6 +378,70 @@ func TestInvalidateWhilePending(t *testing.T) {
 	}
 }
 
+// TestPartialUpdatesCoalesce: section changes of a chunk the client holds
+// regenerate only those sections; changes arriving while the update is
+// queued merge into it, a running update that is restarted keeps its
+// sections, a full invalidation stays full, and an update with nothing to
+// send pushes no frame.
+func TestPartialUpdatesCoalesce(t *testing.T) {
+	fg := &fakeGen{}
+	out := NewOutbox(1 << 12)
+	s := New(Config{Workers: 1}, fg.gen, dropFrame, out)
+	defer s.Close()
+	s.SetViewer(32, 32, 100, 0)
+	waitFor(t, "idle", func() bool { return s.Idle() && s.Stats().Generated > 0 })
+	g0 := s.Stats().Generated
+	fg.mu.Lock()
+	fg.gate = make(chan struct{})
+	n0 := len(fg.order)
+	fg.mu.Unlock()
+	a, b, c := world.ChunkCoord{X: 0, Z: 0}, world.ChunkCoord{X: 1, Z: 0}, world.ChunkCoord{X: 0, Z: 1}
+	s.InvalidateSections([]world.ChunkCoord{a}, SectionsOf(5))
+	waitFor(t, "running", func() bool { return s.Stats().Running == 1 })
+	s.InvalidateSections([]world.ChunkCoord{b}, SectionsOf(3))
+	s.InvalidateChanges([]Change{{b, SectionsOf(7)}, {a, SectionsOf(4)}}) // b merges, a restarts
+	s.Invalidate([]world.ChunkCoord{c})
+	for i := range 3 {
+		select {
+		case fg.gate <- struct{}{}:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("only %d of 3 updates ran", i)
+		}
+	}
+	waitFor(t, "updates", func() bool { return s.Idle() && s.Stats().Generated == g0+3 })
+	fg.mu.Lock()
+	got := map[world.ChunkCoord]Sections{}
+	for i, k := range fg.order[n0:] {
+		got[k.Coord] = fg.secs[n0+i] // the last run wins (the restarted a)
+	}
+	fg.gate = nil
+	fg.nothing = SectionsOf(9)
+	fg.mu.Unlock()
+	want := map[world.ChunkCoord]Sections{a: SectionsOf(4, 5), b: SectionsOf(3, 7), c: Full}
+	for k, w := range want {
+		if got[k] != w {
+			t.Errorf("chunk %v regenerated sections %b, want %b", k, got[k], w)
+		}
+	}
+	cl := newClient()
+	cl.drain(t, out)
+	s.InvalidateSections([]world.ChunkCoord{a}, SectionsOf(9))
+	waitFor(t, "empty update", func() bool {
+		fg.mu.Lock()
+		defer fg.mu.Unlock()
+		return s.Idle() && fg.secs[len(fg.secs)-1] == SectionsOf(9)
+	})
+	if g := s.Stats().Generated; g != g0+3 {
+		t.Fatalf("an update with nothing to send counted as generated (%d)", g-g0)
+	}
+	if f, ok := out.TryNext(); ok {
+		t.Fatalf("an update with nothing to send pushed %d bytes", len(f))
+	}
+	// The chunk is still up to date: a later change is an update again.
+	s.InvalidateSections([]world.ChunkCoord{a}, SectionsOf(2))
+	waitFor(t, "update", func() bool { return s.Idle() && s.Stats().Generated == g0+4 })
+}
+
 func TestWorldBounds(t *testing.T) {
 	fg := &fakeGen{}
 	out := NewOutbox(1 << 12)
@@ -386,7 +457,7 @@ func TestWorldBounds(t *testing.T) {
 func TestFailedGenerationNotRetriedEndlessly(t *testing.T) {
 	var calls int
 	var mu sync.Mutex
-	gen := func(ctx context.Context, k Key, buf []byte) ([]byte, error) {
+	gen := func(ctx context.Context, k Key, _ Sections, buf []byte) ([]byte, error) {
 		mu.Lock()
 		calls++
 		mu.Unlock()

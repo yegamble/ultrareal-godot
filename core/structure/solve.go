@@ -37,12 +37,16 @@ func (s *State) Clone() *State {
 	return &State{Status: append([]Status(nil), s.Status...), Damage: append([]float64(nil), s.Damage...)}
 }
 
-// Remove marks element i destroyed (e.g. a ComponentDestroyed event).
-func (s *State) Remove(i int) {
-	if s.Status[i].Alive() {
-		s.Status[i] = Removed
-		s.Damage[i] = 1
+// Remove marks element i destroyed (e.g. a ComponentDestroyed event); a
+// detached element (debris) can be destroyed too. It reports whether the
+// state changed.
+func (s *State) Remove(i int) bool {
+	if s.Status[i] == Removed {
+		return false
 	}
+	s.Status[i] = Removed
+	s.Damage[i] = 1
+	return true
 }
 
 // AddDamage adds d (0..1) to element i's accumulated damage. Damage reduces

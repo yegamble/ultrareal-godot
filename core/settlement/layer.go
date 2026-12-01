@@ -67,6 +67,7 @@ type bstate struct {
 	model  *structure.Model // full model (exterior + interior), like detail 1
 	st     *structure.State
 	debris map[uint32]pose // settled poses of detached components
+	open   map[uint32]bool // doors left open (DoorState)
 }
 
 // bcache holds a building's wire components in their generated state.
@@ -219,6 +220,12 @@ func (l *Layer) building(id world.EntityID) (*settle.Building, int) {
 	return l.plan.Buildings()[i], i
 }
 
+// isDoor reports whether component k of building i exists and is a door.
+func (l *Layer) isDoor(i int, k uint32) bool {
+	all := l.wire(i).all
+	return int(k) < len(all) && all[k].Kind == uint8(settle.KindDoor)
+}
+
 // wire returns the cached wire components of building i.
 func (l *Layer) wire(i int) *bcache {
 	c := &l.cache[i]
@@ -257,14 +264,14 @@ func (l *Layer) stateFor(b *settle.Building) (*bstate, error) {
 	if err != nil {
 		return nil, fmt.Errorf("structure model of building %#x: %w", uint64(b.ID), err)
 	}
-	bs := &bstate{b: b, model: m, st: m.NewState(), debris: map[uint32]pose{}}
+	bs := &bstate{b: b, model: m, st: m.NewState(), debris: map[uint32]pose{}, open: map[uint32]bool{}}
 	l.blds[b.ID] = bs
 	return bs, nil
 }
 
 // trivial reports whether bs equals the generated (intact) building.
 func (bs *bstate) trivial() bool {
-	if len(bs.debris) > 0 {
+	if len(bs.debris) > 0 || len(bs.open) > 0 {
 		return false
 	}
 	for i, s := range bs.st.Status {
@@ -333,7 +340,12 @@ func (l *Layer) applyRec(c world.ChunkCoord, rec chunkRec) error {
 				return fmt.Errorf("%w: building %#x has no component %d", errMismatch, uint64(br.id), d.index)
 			}
 		}
-		bps = append(bps, pending{&bstate{b: b, model: m, st: m.NewState(), debris: map[uint32]pose{}}, br})
+		for _, k := range br.open {
+			if !l.isDoor(l.bldIdx[b.ID], k) {
+				return fmt.Errorf("%w: building %#x component %d is not a door", errMismatch, uint64(br.id), k)
+			}
+		}
+		bps = append(bps, pending{&bstate{b: b, model: m, st: m.NewState(), debris: map[uint32]pose{}, open: map[uint32]bool{}}, br})
 	}
 	for _, id := range rec.gone {
 		gi, ok := l.genIdx[id]
@@ -364,6 +376,9 @@ func (l *Layer) applyRec(c world.ChunkCoord, rec chunkRec) error {
 		}
 		for _, d := range bp.rec.debris {
 			bp.bs.debris[d.index] = d.pose
+		}
+		for _, k := range bp.rec.open {
+			bp.bs.open[k] = true
 		}
 		l.blds[bp.bs.b.ID] = bp.bs
 	}
@@ -407,6 +422,10 @@ func (l *Layer) recLocked(c world.ChunkCoord) chunkRec {
 				br.debris = append(br.debris, debrisRec{index: i, pose: p})
 			}
 			slices.SortFunc(br.debris, func(a, b debrisRec) int { return cmp.Compare(a.index, b.index) })
+			for k := range bs.open {
+				br.open = append(br.open, k)
+			}
+			slices.Sort(br.open)
 			rec.buildings = append(rec.buildings, br)
 		}
 		slices.SortFunc(rec.buildings, func(a, b buildingRec) int { return cmp.Compare(a.id, b.id) })
