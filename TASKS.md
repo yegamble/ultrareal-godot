@@ -17,7 +17,8 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 - DONE Godot sim client: transports (IPC + native), codec tested against golden vectors, chunk renderer, building renderer + collision, destruction → rigid bodies → DebrisSettled, props sync (`feat/game-sim-client`)
 - DONE real game scene + world creation → OpenWorld; save / quit / reload round trip (`feat/game-sim-client`)
 - DONE end-to-end Godot tests against the real core in CI, both transports (`feat/game-sim-client`)
-- TODO game follow-ups: map view from core data, damaged-state visuals, proper meshes for doors/furniture/props, persisted door state (core done: event 9 + component flag 8; client must send/apply it), map view from Overview 0x8B, WATER rendering and swimming, partial chunk updates (`FlagPartial`), EnvControl sliders and `cloudy`, WorldInfo `fidelity` budgets, frame-time runs at Medium+ with streaming, long-session memory on the Godot side
+- DONE game follow-ups: map from Overview + streamed tiles, damage visuals, door/furniture/prop meshes, persisted door state, WATER rendering + swimming, partial chunk updates, EnvControl sliders/Auto/cloudy, WorldInfo fidelity budgets (PRs #16, #22)
+- TODO game follow-ups: frame-time runs at Medium+ on a quiet machine, long-session memory on the Godot side, reflection probe for glass, bevelled furniture, lightning flash synced to strikes, audio listening pass, load-aware stall limit in test_sim_frametime, wall-clock debris freeze
 
 ## Wave 3
 - DONE core/pop: residents, routines, pedestrian graph, near/far tiers, NpcIdentity/NpcPlace/NpcBatch, displacement persistence (`feat/core-pop`)
