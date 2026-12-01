@@ -1,22 +1,30 @@
 extends TestCase
 ## Building details on the real core: interiors at detail 1, doors open,
 ## glass shatters on an energetic impact (contact -> ComponentDestroyed ->
-## shards), batching stays few draw groups per chunk.
+## shards), batching stays few draw groups per chunk. Both transports.
 
 
-func _open() -> SimWorldHarness:
-	var why: String = SimHarness.unavailable("ipc")
+func _open(transport: String) -> SimWorldHarness:
+	var why: String = SimHarness.unavailable(transport)
 	if why != "" and skip(why):
 		return null
 	var h := SimWorldHarness.new(self)
-	if not await h.start("ipc", SimProto.MODE_CREATE, "", SimHarness.config_json("suburb", "7")):
+	if not await h.start(transport, SimProto.MODE_CREATE, "", SimHarness.config_json("suburb", "7")):
 		return null
 	check(await h.settle(90000), "streamed")
 	return h
 
 
 func test_ipc_interiors_doors_glass() -> void:
-	var h: SimWorldHarness = await _open()
+	await _interiors_doors_glass("ipc")
+
+
+func test_native_interiors_doors_glass() -> void:
+	await _interiors_doors_glass("native")
+
+
+func _interiors_doors_glass(transport: String) -> void:
+	var h: SimWorldHarness = await _open(transport)
 	if h == null:
 		return
 	var w: SimWorld = h.world
@@ -95,7 +103,15 @@ func test_ipc_interiors_doors_glass() -> void:
 
 ## Cap policy: spawning beyond max_active freezes (settles) the oldest body.
 func test_ipc_debris_cap_policy() -> void:
-	var h: SimWorldHarness = await _open()
+	await _debris_cap_policy("ipc")
+
+
+func test_native_debris_cap_policy() -> void:
+	await _debris_cap_policy("native")
+
+
+func _debris_cap_policy(transport: String) -> void:
+	var h: SimWorldHarness = await _open(transport)
 	if h == null:
 		return
 	var w: SimWorld = h.world

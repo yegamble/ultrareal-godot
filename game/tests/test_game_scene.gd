@@ -136,6 +136,89 @@ func _flow_body(transport: String) -> void:
 	WorldSaves.root_override = ""
 
 
+## Regression: the pause menu's world operations complete while the tree is
+## paused (Save stayed at "Saving..." until Resume because pausing stopped
+## SimClient). Uses the pause menu's own handlers on the real scene.
+func test_pause_menu_ops_while_paused_ipc() -> void:
+	await _paused_ops("ipc")
+
+
+func test_pause_menu_ops_while_paused_native() -> void:
+	await _paused_ops("native")
+
+
+func _paused_ops(transport: String) -> void:
+	var why: String = SimHarness.unavailable(transport)
+	if why != "" and skip(why):
+		return
+	var prev_t: String = _use_transport(transport)
+	WorldSaves.root_override = "user://test_world_saves"
+	var wname: String = "pause_%d" % Time.get_ticks_usec()
+	var copy_name: String = wname + "_copy"
+	var cfg := WorldConfig.from_preset("small", "4")
+	cfg.data["persistence"] = 3   # historical: snapshots offered
+	GameSession.pending_config = cfg
+	GameSession.pending_name = wname
+	GameSession.pending_save = ""
+	var s: GameWorldScene = _scene()
+	var ready: bool = await _ready_or_fail(s)
+	_use_transport(prev_t)
+	if ready:
+		await _paused_ops_body(s, copy_name)
+	tree.paused = false
+	WorldSaves.delete(wname)
+	WorldSaves.delete(copy_name)
+	WorldSaves.root_override = ""
+
+
+func _paused_ops_body(s: GameWorldScene, copy_name: String) -> void:
+	var pm: PauseMenu = s.ui.pause_menu
+	var status: Label = pm._status
+	s.ui.set_paused(true)
+	check(tree.paused and pm.visible, "paused with the pause menu open")
+	# Save (same name): "Saving..." then the SaveResult, still paused.
+	var saves0: int = s.session.saves
+	pm._on_save()
+	check_eq(status.text, "Saving...", "save in progress")
+	var saved: bool = await SimHarness.wait_until(self, func() -> bool: return status.text != "Saving...", 10000)
+	check(saved and tree.paused, "SaveResult arrived while paused (status '%s')" % status.text)
+	check(status.text.begins_with("Saved") and s.session.saves == saves0 + 1 and bool(s.session.last_save.get("ok", false)), "save ok: '%s' %s" % [status.text, str(s.session.last_save)])
+	# Snapshot: take, then the list (a SnapshotOp reply) fills while paused.
+	pm._snap_name.text = "paused-snap"
+	var saves1: int = s.session.saves
+	check_eq(s.session.take_snapshot(pm._snap_name.text.strip_edges()), OK, "snapshot requested (the Take button's call)")
+	var snapped: bool = await SimHarness.wait_until(self, func() -> bool: return s.session.saves > saves1, 10000)
+	check(snapped and tree.paused and bool(s.session.last_save.get("ok", false)), "snapshot SaveResult while paused: %s" % str(s.session.last_save))
+	await pm._refresh_snapshots()
+	var names: Array = []
+	for i: int in pm._snap_list.item_count:
+		names.append(pm._snap_list.get_item_text(i))
+	check(tree.paused and names.has("paused-snap"), "snapshot list filled while paused: %s" % str(names))
+	# Reset chunk: ResetResult reported while paused.
+	var texts: Array = []
+	s.session.status_changed.connect(func(t: String) -> void: texts.append(t))
+	s.session.reset_chunk()
+	var reset: bool = await SimHarness.wait_until(self, func() -> bool: return texts.has("Reset done."), 10000)
+	check(reset and tree.paused, "ResetResult while paused: %s" % str(texts))
+	# Save as another name (SnapshotOp clone) completes while paused.
+	pm._name_edit.text = copy_name
+	pm._on_save()
+	var cloned: bool = await SimHarness.wait_until(self, func() -> bool: return status.text.begins_with("Saved a copy") or status.text.contains("failed"), 15000)
+	check(cloned and tree.paused and status.text.begins_with("Saved a copy") and WorldSaves.exists(copy_name), "save-as while paused: '%s'" % status.text)
+	# Quit while paused (window close): Shutdown -> Bye without a timeout.
+	var client: SimClient = s.client
+	var t0: int = Time.get_ticks_msec()
+	await s._shutdown()
+	check(tree.paused, "still paused during shutdown")
+	check_eq(client.state, SimClient.State.CLOSED, "core closed after Bye")
+	check(Time.get_ticks_msec() - t0 < 8000, "shutdown completed while paused, no Bye timeout (%d ms)" % (Time.get_ticks_msec() - t0))
+	tree.paused = false
+	s.queue_free()
+	await frames(2)
+
+
+## IPC only: the crash is a killed core child process; the in-process
+## native core cannot crash without taking the game process with it.
 func test_game_scene_reports_core_crash() -> void:
 	var why: String = SimHarness.unavailable("ipc")
 	if why != "" and skip(why):

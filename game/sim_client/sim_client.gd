@@ -119,6 +119,10 @@ var _t_tick_us: int = 0
 func _ready() -> void:
 	process_priority = -100   # drain before the world consumes the data
 	process_physics_priority = 100   # flush events after gameplay reported them
+	# Replies (SaveResult, ResetResult, SnapshotResult, Bye) must arrive while
+	# the tree is paused (pause menu: save, snapshots, quit). Only the Tick
+	# stops while paused, so the world's time does not advance.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 
 
 ## Starts connecting with [param pref] ("auto", "native", "ipc"); progress is
@@ -349,7 +353,7 @@ func _process(delta: float) -> void:
 	var now_us: int = Time.get_ticks_usec()
 	var real_dt: float = float(now_us - _t_tick_us) / 1e6 if _t_tick_us > 0 else delta
 	_t_tick_us = now_us
-	if state == State.READY and tick_enabled:
+	if state == State.READY and tick_enabled and not get_tree().paused:
 		send_frame(SimProto.encode_tick(0, clampf(real_dt, 0.0, 1.0)))
 
 
