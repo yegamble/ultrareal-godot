@@ -35,12 +35,12 @@ jobs:
           mv "Godot_v${GODOT_VERSION}_linux.x86_64" godot && chmod +x godot
       - name: build core/cabi c-archive + bridge + IPC server
         run: tools/build_native.sh
-      - name: loop the native proof (main as is, no fix)
+      - name: loop the native proof (main + library pin fix only)
         run: |
           set +e
           mkdir -p bridge/proof/.godot
           echo "res://ultrareal_native.gdextension" > bridge/proof/.godot/extension_list.cfg
-          for i in $(seq 1 60); do
+          for i in $(seq 1 200); do
             ~/godot/godot --headless --path bridge/proof --script res://tests/run_proof.gd -- --transport=native --mode=test > out.txt 2>&1
             rc=$?
             echo "rc=$rc"
