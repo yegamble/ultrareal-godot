@@ -19,7 +19,8 @@ mean what they say. **UNVERIFIED** means not executed, with the reason.
 | 5 | tests and benchmarks write into the player's saves | FIXED |
 | 6 | exported build aborts when the native library is missing | FIXED (runtime loading; CI-verified on 5 platforms) |
 | 7 | lightning flash not tied to thunder | FIXED |
-| 8 | lit-window light on lawns; moonless-night readability | see section 8 |
+| 8 | lit-window light on lawns; moonless-night readability | IMPROVED (A/B captures); look not judged on a calibrated display |
+| 9 | core wave 3 adoption: Obstacles, load-screen migration text, `tech_era` marks | DONE (section 9); GetRoute in the bench walker NOT DONE |
 
 ## 1. Native-transport crash
 
@@ -209,7 +210,31 @@ locally, at load 4-8).
 
 ### Chunk apply over budget at Ultra
 
-APPLY_RESULTS
+The remaining over-budget applies at Ultra came from single chunks. The
+VEGETATION apply grouped and filled every instance's MultiMesh buffer in
+GDScript on the main thread (38-165 ms max per chunk in fast flight), and
+WATER built its mesh arrays per cell (24-79 ms). Both now run as
+`ThreadGuard` jobs on plain-data copies; the main thread only creates the
+RenderingServer objects. Vegetation builds are requested and never waited
+for: at most 3 run at once, nearest dirty chunks first, an outdated result
+is dropped and the chunk is rebuilt, and a chunk keeps its previous
+multimeshes until the new ones are committed (commit `perf(game): vegetation
+and water chunk meshes are built on workers`).
+
+`unbounded_flythrough`, Ultra, native, headless, 3 interleaved A/B pairs, all
+taken **on a loaded machine (1-minute load 8-11)**, so they show the
+direction and size of the change, not clean figures:
+
+| metric | before | after |
+|---|---|---|
+| vegetation apply, max per chunk | 41-165 ms | 0.1-0.2 ms |
+| apply p99 | 17-45 ms | 9-10 ms |
+| chunks applied per second | 27-157 | 252-254 |
+
+With water in the scene (2 runs): apply p99 1.9-2.7 ms, max 4.9-8.8 ms
+against a 5 ms budget, so single frames can still go over. Tests:
+`test_vegetation:test_chunk_build_runs_on_a_worker`, and the water test
+checks the worker build. Windowed Ultra was not re-measured (UNVERIFIED).
 
 ## 4. Destruction-reload flake (FIXED, client side)
 
@@ -352,7 +377,115 @@ Tests:
 
 ## 8. Lit-window light and moonless night
 
-NIGHT_RESULTS
+Two changes in the client (`building_system.gd`, `env_system.gd`):
+
+- **Room lights behind lit windows** use cube shadows with a small bias
+  (0.03, normal bias 0.4) instead of dual-paraboloid shadows with the
+  default bias (0.2). With the old settings the thin walls (0.1-0.25 m) and
+  the wall/slab joint let light through, so the lawn got a bright patch
+  wider than the window. Now the patch on the lawn has the shape of the
+  window.
+- **Night ambient floor** (starlight and airglow). A moonless sky is nearly
+  black, so a garden away from street lights was pure black (capture p10
+  luma 0.0-0.1). At full night 3 % of the ambient now comes from a fixed
+  blue-grey colour. In daytime nothing changes (sky contribution 1.0).
+
+A/B captures, `wq_capture.gd ... suburb:7 night,moon`, windowed (Metal),
+the same build with only these two changes reverted for "before". Luma is
+mean / p10 out of 255. The renders are deterministic enough to compare, but
+the machine was shared, so treat the numbers as indicative:
+
+| shot | before | after |
+|---|---|---|
+| `moon_new_garden` (moonless, away from street lights) | 3.0 / 0.1 | 5.8 / 2.4 |
+| `moon_full_garden` | 4.1 / 0.0 | 6.7 / 1.7 |
+| `night_lawn_side` | 4.4 / 0.0 | 7.6 / 1.7 |
+| `night_lawn_window` | 20.3 / 1.7 | 25.3 / 3.5 |
+| `night_street` (street lights) | 21.4 / 0.7 | 23.9 / 2.4 |
+
+Looking at the images: the full moon still lights the lawn clearly and
+casts shadows, while the moonless garden shows tree trunks and house shapes
+against the starry sky but the ground is still very dark. That is the
+intended look, but no one has judged it on a calibrated display
+(UNVERIFIED). In `night_lawn_window` the before image has light leaking past
+the right edge of the window. The after image does not.
+
+Tests: `test_env:test_env_system_applies_state` (no floor in daytime, floor
+at night) and `test_world_lights:test_lit_windows_day_night_on_building_system`
+(room lights use cube shadows with a small bias). Cost: cube shadows render 6
+faces instead of 2 for up to 6 room lights (`room_light_pool`). It was not
+measured on a quiet machine (UNVERIFIED).
+
+## 9. Core wave 3 adoption in the client
+
+### Obstacles (residents step around the player)
+
+`game/world/sim_obstacle_feed.gd` (`SimObstacleFeed`, created by the game
+scene) sends Obstacles 0x0E:
+
+- **The player's body** (kind 0) at its feet, with the capsule's radius and
+  height. It is left out in free flight (the body is in the air). In
+  spectator mode it stays, because the body stays where it was.
+- **Large props** (kind 1) within 24 m: a prop whose upright cylinder has at
+  least a 0.3 m radius and 0.5 m height. The cylinder is the bounding box of
+  the rotated prop, so a bin that was knocked over is low and wide. Nearest
+  first, at most 32 entries including the player.
+- **When**: a new set goes out when an entry appears or disappears, or one
+  moved more than 0.25 m. Smaller moves are sent at most every 0.2 s. So the
+  set is updated every 0.2 s while something moves, and once more after it
+  stops. Positions are compared in world coordinates, so a floating-origin
+  shift does not resend.
+
+`PeopleSystem.on_body_contact`: the player walking into a resident no longer
+stops them on the client side, because the core now makes them step around
+or wait and the client stop plus catch-up fought that. A hard hit (sprinting
+or a thrown prop) still makes them stumble.
+
+The diagnostics overlay shows the core's `npc_obstacles`, `npc_avoiding`,
+`npc_waiting`, `obstacles_invalid`, the number of messages sent and
+`worker_idle_wakeups`.
+
+Tests:
+
+- `test_obstacles:test_send_rule` and `test_prop_entry_upright_and_tipped`
+  (unit tests).
+- `test_obstacles:test_{ipc,native}_obstacles_reach_the_core`, on the real
+  core, suburb 7: the core's `npc_obstacles` equals the number of entries
+  sent (the player and 1 prop) and `obstacles_invalid` is 0. With the player
+  put 2.2 m ahead of a walking resident at 07:54, the core reports
+  `npc_avoiding` 1. In free flight the set loses the player and the core
+  follows. Passed 3 of 3 runs on each transport; each time the first walker
+  tried reacted.
+- `test_game_scene:test_game_scene_flow_{ipc,native}`: in the real game
+  scene the feed reports the player and the core uses the same set.
+- `test_people:test_collision_and_reactions`: walking into a resident causes
+  no client reaction; a sprinting player makes them stumble.
+
+Not done: debris piles are not reported (only props); residents' reaction
+was checked through the core's counters, not by measuring their path in the
+game (the core tests `pop.TestResidentsWalkAroundThePlayer` do that).
+
+### Load-screen text and `tech_era`
+
+- The load screen no longer says that older saves with building changes are
+  refused. The core upgrades a save from an older generator (gen 3 -> 4
+  since wave 3), and when it cannot, it says why and the world is left
+  unchanged (`LoadWorldScreen.older_generator_text`,
+  `test_world_config:test_older_generator_load_text`).
+- The create screen marks `postwar`, `industrial` ("generated as modern") and
+  `near_future` ("generated as contemporary") as not implemented
+  (`WorldConfig.ERA_GENERATED_AS`). `test_world_config:test_ipc_core_accepts_every_field`
+  opens a world for every era on the real core and checks that the core
+  reports an era as unsupported exactly when the UI marks it.
+
+### Not done
+
+- GetRoute in the benchmark walker (`neighbourhood_walk`): not started. It is
+  a benchmark change and does not affect stability. It stays in TASKS.
+- The client still applies a queued chunk before a StructuralUpdate
+  (section 4). Since wave 3 the core never lets an update overtake an older
+  queued chunk, so this is now a second safeguard. It is kept because it also
+  covers components the client destroyed itself.
 
 ## How to run
 
@@ -361,5 +494,6 @@ NIGHT_RESULTS
 - Stress soak: `tools/stress.sh 10 60`.
 - Destruction profile: `tools/bench.sh destruction_stress ultra --transport=native`.
   The run JSON now has `dispatch_max_ms_by_type` and `apply_section_max_ms`.
+- Obstacles: `tools/test_godot.sh test_obstacles`.
 - Night captures: `Godot --path game -s res://devtools/wq_capture.gd -- <out> suburb:7 night,moon`.
   Each capture prints its luma (mean, p10, p90).
