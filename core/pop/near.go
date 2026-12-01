@@ -38,7 +38,7 @@ type near struct {
 	// walk direction for avoidance (unit, XZ)
 	dir  [2]float64
 	walk bool
-	tr   replan // walking over to a changed plan
+	tr   planTransition // walking over to a changed plan
 }
 
 type placeKey struct {

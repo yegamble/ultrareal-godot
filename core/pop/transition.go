@@ -16,8 +16,8 @@ import "math"
 // path exists the person switches directly.
 const maxTransitionLegs = 8
 
-// replan is an active person's walk over to a changed plan.
-type replan struct {
+// planTransition is an active person's walk over to a changed plan.
+type planTransition struct {
 	on     bool
 	moving bool    // walking lg; else standing at cur
 	lg     leg     // current leg (moving)
@@ -43,7 +43,7 @@ func (p *Population) beginTransitions(simDT float64) {
 		}
 		pl := &c.plan
 		f := &n.far
-		tr := replan{on: true}
+		tr := planTransition{on: true}
 		switch {
 		case f.Seg >= 0:
 			s := &pl.segs[f.Seg]
@@ -146,7 +146,7 @@ func (p *Population) stepTransition(n *near, t float64) {
 
 // sameWalk reports whether the new plan state walks the leg tr is on, at
 // or slightly ahead of the person.
-func (p *Population) sameWalk(n *near, tr *replan) bool {
+func (p *Population) sameWalk(n *near, tr *planTransition) bool {
 	f := &n.far
 	if f.Seg < 0 || f.Away {
 		return false
