@@ -108,6 +108,9 @@ var reaction: int = REACT_NONE
 var react_t: float = 0.0
 var react_dir := Vector3.ZERO
 var stat_ik_clamped: int = 0
+## Foot plants so far (the driver plays a footstep when it changes).
+var steps: int = 0
+var last_step := Vector3.ZERO
 var _heading_s: float = 0.0
 var _last_pos := Vector3.ZERO
 var _has_last: bool = false
@@ -427,6 +430,8 @@ func _land(f: Foot) -> void:
 	f.yaw = _heading_s + f.side * 0.06
 	f.pitch = 0.0
 	f.ankle = f.anchor
+	steps += 1
+	last_step = Vector3(f.anchor.x, f.anchor.y - ankle_h, f.anchor.z)
 
 
 func _lift(f: Foot) -> void:

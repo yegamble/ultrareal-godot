@@ -46,6 +46,7 @@ var body: RID
 var mesh_state: int = 0          # 0 none, 1 building, 2 ready
 var lie_resolved: bool = false
 var crowd_dt: float = 0.0
+var heard_steps: int = 0
 var root_pos := Vector3.ZERO
 var root_floor: float = 0.0
 var stat_reactions: int = 0

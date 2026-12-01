@@ -61,6 +61,7 @@ var stat_near_ms: float = 0.0
 var stat_crowd_ms: float = 0.0
 var stat_meshes_built: int = 0
 var stat_reactions: int = 0
+var stat_footsteps: int = 0
 
 var _free_rigs: Array[HumanRig] = []
 var _rig_count: int = 0
@@ -270,6 +271,9 @@ func _process(delta: float) -> void:
 			p.rig.global_transform = p.pose.root
 			p.rig.apply_pose(p.pose)
 			p.rig.set_outdoors(not p.indoors)
+			if p.pose.steps != p.heard_steps:
+				p.heard_steps = p.pose.steps
+				_footstep(p)
 			stat_near += 1
 			near_us += Time.get_ticks_usec() - tp
 		else:
@@ -548,6 +552,19 @@ func _collect_meshes() -> void:
 				continue
 			_mesh_cache.erase(old)
 		return
+
+
+## A near person's foot landed: footstep through the audio system (if any).
+func _footstep(p: Person) -> void:
+	if world == null or world.get(&"audio") == null:
+		return
+	var audio: Object = world.get(&"audio")
+	if not audio.has_method(&"play_footstep"):
+		return
+	var at: Vector3 = p.pose.last_step
+	var intensity: float = clampf(0.25 + 0.3 * p.pose.speed, 0.2, 1.0) * clampf(p.params.height / 1.75, 0.6, 1.1)
+	stat_footsteps += 1
+	audio.call(&"play_footstep", at, audio.call(&"surface_at", at), intensity)
 
 
 # --- physics and reactions ------------------------------------------------------------------
