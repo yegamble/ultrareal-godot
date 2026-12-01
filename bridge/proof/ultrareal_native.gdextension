@@ -1,0 +1,15 @@
+[configuration]
+
+entry_symbol = "ultrareal_native_init"
+compatibility_minimum = "4.4"
+; The Go runtime linked into the library cannot be unloaded: never hot-reload.
+reloadable = false
+
+[libraries]
+
+macos.arm64 = "res://bin/libultrareal_native.macos.arm64.dylib"
+macos.x86_64 = "res://bin/libultrareal_native.macos.x86_64.dylib"
+linux.arm64 = "res://bin/libultrareal_native.linux.arm64.so"
+linux.x86_64 = "res://bin/libultrareal_native.linux.x86_64.so"
+windows.arm64 = "res://bin/libultrareal_native.windows.arm64.dll"
+windows.x86_64 = "res://bin/libultrareal_native.windows.x86_64.dll"

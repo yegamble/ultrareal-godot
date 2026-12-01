@@ -1,0 +1,8 @@
+; Self-contained proof project for the native (GDExtension) and IPC (TCP)
+; integration mechanisms. Not the game: see game/ for that.
+config_version=5
+
+[application]
+
+config/name="Ultrareal bridge proof"
+config/features=PackedStringArray("4.5")
