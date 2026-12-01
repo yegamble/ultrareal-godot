@@ -62,6 +62,9 @@ var lodRank = [4]float32{2, 0.3, 0.06, -1}
 // by *terrain.Generator).
 type TerrainSampler interface {
 	Sample(ctx context.Context, x, z float64) (terrain.Sample, error)
+	// SampleRect samples a regular grid in one batch, bit-identical to
+	// Sample at every grid position.
+	SampleRect(ctx context.Context, r terrain.Rect, dst []terrain.Sample) ([]terrain.Sample, error)
 }
 
 // Options configure a Generator.
@@ -87,6 +90,10 @@ type Generator struct {
 
 	density float64 // VegetationDensity
 	theta   float64 // stand threshold from the density knob
+
+	// pointSampling selects the original per-point terrain sampling of the
+	// habitat lattice (tests prove the batched path bit-identical to it).
+	pointSampling bool
 
 	sLayer  [numLayers]uint64
 	sCover  uint64
@@ -165,6 +172,7 @@ func (gr *grid) at(ix, iz int64) *cand {
 
 // scratch is the reusable per-call working set.
 type scratch struct {
+	samp   [latN * latN]terrain.Sample
 	lat    [latN * latN]latNode
 	set    [setN * setN]float64
 	blur   [setN * setN]float64
@@ -361,16 +369,28 @@ func (g *Generator) place(ctx context.Context, c world.ChunkCoord, s *scratch, l
 }
 
 // fillLattice samples the unmodified terrain and the stand noises on the
-// world-aligned habitat lattice around the chunk.
+// world-aligned habitat lattice around the chunk. The terrain is sampled in
+// one batch (terrain.Generator.SampleRect: one region lookup for the whole
+// lattice, bit-identical to per-point Sample calls).
 func (g *Generator) fillLattice(ctx context.Context, x0, z0 float64, s *scratch) error {
 	lx0, lz0 := x0-latMargin, z0-latMargin
+	if g.pointSampling {
+		for j := 0; j < latN; j++ {
+			for i := 0; i < latN; i++ {
+				sm, err := g.terr.Sample(ctx, lx0+float64(i)*latStep, lz0+float64(j)*latStep)
+				if err != nil {
+					return fmt.Errorf("veg: terrain sample: %w", err)
+				}
+				s.samp[j*latN+i] = sm
+			}
+		}
+	} else if _, err := g.terr.SampleRect(ctx, terrain.Rect{X0: lx0, Z0: lz0, Step: latStep, NX: latN, NZ: latN}, s.samp[:]); err != nil {
+		return fmt.Errorf("veg: terrain sample: %w", err)
+	}
 	for j := 0; j < latN; j++ {
 		for i := 0; i < latN; i++ {
 			x, z := lx0+float64(i)*latStep, lz0+float64(j)*latStep
-			sm, err := g.terr.Sample(ctx, x, z)
-			if err != nil {
-				return fmt.Errorf("veg: terrain sample: %w", err)
-			}
+			sm := &s.samp[j*latN+i]
 			n := &s.lat[j*latN+i]
 			n.h, n.moist, n.ch = sm.Height, sm.Moisture, sm.Channel
 			dry := 10.0 // height above standing water (clamped)

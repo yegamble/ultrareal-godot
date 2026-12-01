@@ -97,6 +97,41 @@ var goldenDarwinARM64 = map[string]string{
 	"village3": "0ea5a9bc6967ea3d",
 }
 
+// TestBatchedSamplingMatchesPointSampling compares the complete output
+// (every field of every plant, every LOD, Count) of the batched terrain
+// sampling against the original per-point sampling, in the same build.
+func TestBatchedSamplingMatchesPointSampling(t *testing.T) {
+	for _, tc := range outputCases() {
+		batched, _ := newGen(t, tc.cfg, Options{Factor: tc.factor})
+		point, _ := newGen(t, tc.cfg, Options{Factor: tc.factor})
+		point.pointSampling = true
+		for _, c := range tc.chunks {
+			for lod := uint8(0); lod <= 3; lod++ {
+				a := chunkPlants(t, batched, c, lod)
+				b := chunkPlants(t, point, c, lod)
+				if len(a) != len(b) {
+					t.Fatalf("%s %v lod %d: %d plants batched, %d per point", tc.name, c, lod, len(a), len(b))
+				}
+				for i := range a {
+					if a[i] != b[i] {
+						t.Fatalf("%s %v lod %d plant %d: batched %+v, per point %+v", tc.name, c, lod, i, a[i], b[i])
+					}
+				}
+			}
+			na, _ := batched.Count(context.Background(), c)
+			nb, _ := point.Count(context.Background(), c)
+			if na != nb {
+				t.Fatalf("%s %v: Count %d vs %d", tc.name, c, na, nb)
+			}
+		}
+		ha, n := outputHash(t, batched, tc.chunks)
+		hb, _ := outputHash(t, point, tc.chunks)
+		if ha != hb || n == 0 {
+			t.Fatalf("%s: fingerprints %s vs %s (%d plants)", tc.name, ha, hb, n)
+		}
+	}
+}
+
 func TestOutputGolden(t *testing.T) {
 	for _, tc := range outputCases() {
 		g, _ := newGen(t, tc.cfg, Options{Factor: tc.factor})
