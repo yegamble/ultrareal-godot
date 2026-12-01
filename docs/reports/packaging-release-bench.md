@@ -103,6 +103,12 @@ Findings:
   archive (native then IPC), upload of package and smoke logs.
 - `draft release` job: downloads all packages, writes and checks `SHA256SUMS.txt`,
   `gh release create --draft` (only this job has `contents: write`).
+- **Executed for real**: tag `v0.1.0-rc.1` on main (`086416d`) → run
+  [46675188374](https://github.com/yegamble/ultrareal-godot/actions/runs/46675188374): all five
+  package jobs passed their archive-only smoke tests (native and IPC), and the draft
+  pre-release `v0.1.0-rc.1` holds the five archives (macOS 75 MB, Windows x86_64 41 MB,
+  Windows arm64 34 MB, Linux x86_64 33 MB, Linux arm64 32 MB), their `.sha256` files,
+  `SHA256SUMS.txt` and the macOS `PACKAGE.txt`. Not published.
 
 ## 4. CI changes (`.github/workflows/ci.yml`, `nightly.yml`)
 
