@@ -291,7 +291,7 @@ func (b *Building) furnish(e *emitter, ri int, rng *detrand.Rand) {
 		}
 		depth := d.B - d.A + 0.15
 		if d.Kind == DoorGarage {
-			depth = 5.5
+			depth = 4.8 // a parked car
 		}
 		if q, ok := doorZone(r, d, depth); ok {
 			p.blocked = append(p.blocked, q)
@@ -399,7 +399,7 @@ func (b *Building) furnish(e *emitter, ri int, rng *detrand.Rand) {
 	case RoomHall:
 		wall(fShoeCab, 0.6, nil)
 	case RoomGarage:
-		wall(fWorkbench, 0.8, []side{sideBack, sideLeft, sideRight})
+		wall(fWorkbench, 0.5, []side{sideBack, sideLeft, sideRight})
 		wall(fShelving, 0.6, []side{sideLeft, sideRight, sideBack})
 	}
 }

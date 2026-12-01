@@ -168,11 +168,14 @@ func (pl *planner) placeProps() {
 		frontV := fp.C.Sub(l.Front).Dot(l.Inward) - b.HalfD // depth of the facade from the front line
 		backV := frontV + 2*b.HalfD
 		// Pots by the front door.
-		if rng.Chance(0.6) {
-			door := Vec2{b.Origin[0], b.Origin[2]}.Add(yawLocalToWorld(b.Yaw, 0, b.HalfD+0.6))
-			for _, du := range []float64{-1.0, 1.0} {
-				try(PropPlantPot, door.Add(yawLocalToWorld(b.Yaw, du, 0)), 0)
+		for _, d := range b.Doors {
+			if d.Kind != DoorFront || d.Axis != 0 || !rng.Chance(0.6) {
+				continue
 			}
+			o := Vec2{b.Origin[0], b.Origin[2]}
+			z := d.Line + b.style.tExt/2 + 0.4
+			try(PropPlantPot, o.Add(yawLocalToWorld(b.Yaw, d.A-0.4, z)), 0)
+			try(PropPlantPot, o.Add(yawLocalToWorld(b.Yaw, d.B+0.4, z)), 0)
 		}
 		if backV < depth-4 {
 			if rng.Chance(0.5) { // patio set

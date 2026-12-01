@@ -205,7 +205,7 @@ func (pl *planner) entryPath(start, goal Vec2) []Vec2 {
 			if grade > 0.14 {
 				continue
 			}
-			noise := 0.15 * valueNoise(pl.seed^0xa5a5, p2.X/60, p2.Z/60)
+			noise := 0.9*valueNoise(pl.seed^0xa5a5, p2.X/140, p2.Z/140) + 0.3*valueNoise(pl.seed^0x5a5a, p2.X/45, p2.Z/45)
 			c := gScore[k] + d*(1+25*grade*grade+noise)
 			if c < gScore[k2] {
 				gScore[k2] = c
