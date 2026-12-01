@@ -88,4 +88,15 @@ Chunk re-issue traffic of a destruction burst (`go test ./wiring -run TestDestru
 | benchmark | time/op | allocs | load avg |
 |---|---|---|---|
 | Overview 256 x 256 of the 1 km suburb (graded heights, water, roads, buildings; background job, through the engine) `go test ./wiring -run x -bench Overview -benchtime 10x` | 171-186 ms | 88 | 68 |
+| Population Tick, 10^5 residents (synthetic: the 2 km town's 1,480 residents replicated 68x), 128 active, CPU time `go test ./pop -run x -bench 'Large|BenchmarkTick$' -benchtime 2s` | 1.83-2.88 ms -> 0.62-0.63 ms | 0 | 140-200 |
+| Population selection at 10^5, r = 40 m (718 in radius) / r = 150 m (9,227 in radius), CPU time | 49-54 ms -> 2.5-4.0 ms / 50-78 ms -> 11-12.5 ms | 0 | 140-200 |
+| Population heap after warm-up at 10^5 | 341 MiB -> 108 MiB | | 140-200 |
+| Population selection after an EnvControl (all plans stale, full re-plan) at 10^5 | 418-424 ms -> 539-602 ms (worse; one-off) | | 140-200 |
+| Population Tick, small town (1,480 residents) at 50 / 200 / 1000 active | 58-61 / 130-142 / 452-466 us -> 46-52 / 134-136 / 472-541 us | 0 | 140-200 |
+| Vegetation chunk, batched terrain sampling (old/new test binaries alternating, 8 rounds, CPU medians): forest LOD 0 / forest LOD 3 / custom LOD 0 | 2.71 / 1.59 / 2.41 ms -> 2.32 / 1.37 / 2.32 ms (-14 / -14 / -4 %) | 0 | 38-66 |
+| Habitat lattice 23x23 (terrain `BenchmarkSampleLattice{Point,Rect}`) | 163-180 us -> 107 us | 0 | ~6 |
+| Terrain tile with WATER (`go test ./terrain -run x -bench 'BenchmarkTile$'`, interleaved, CPU medians) LOD 0 / 1 / 2 / 3 | 2.56 ms / 757 / 252 / 87 us -> 2.76 ms (+8 %) / 783 (+3 %) / 255 (+1 %) / 94 us (+8 %) | 0 | 30-100 |
+| House structure solve, largest house, a ground-floor wall line removed (`settle BenchmarkHouseStructureSolve`, A/B alternating, 6 rounds) | 236 us -> 445 us (longer cascade: partitions, doors, frames now fail too) | 0 | 126-147 |
+
+WATER adds 21,127 bytes to a LOD 0 chunk with water (TERRAIN: 50,706) and 8 bytes to a dry chunk.
 
