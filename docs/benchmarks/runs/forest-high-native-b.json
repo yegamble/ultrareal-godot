@@ -1,0 +1,1 @@
+{"ok": false, "scenario": "forest", "preset": "high", "run": "b", "transport": "native", "error": "exit 134 (timeout 420s), no result written", "timestamp": "2026-12-01T15:09:08", "load_avg_start": "{ 6.63 24.05 70.89 }"}
