@@ -34,7 +34,7 @@ func (p *Plan) groundY(q Vec2) float64 { return p.Height(q.X, q.Z, p.base(q.X, q
 // another road's carriageway or at a junction mouth.
 func (pl *planner) clearOfAccess(q Vec2, own int) bool {
 	c := pl.grade.cellAt(q.X, q.Z)
-	if c == nil {
+	if c == nil || pl.Surface(q.X, q.Z) == SurfaceAsphalt {
 		return false
 	}
 	for _, i := range c.drives {
@@ -143,7 +143,7 @@ func (pl *planner) placeFeatures() {
 		p, t, _, _ := r.frame(s)
 		n := t.Perp().Scale(float64(l.Side))
 		q := p.Add(n.Scale(r.HalfAsphalt() + r.spec.Verge*0.6))
-		if pl.grade.cellAt(q.X, q.Z) != nil {
+		if pl.grade.cellAt(q.X, q.Z) != nil && pl.Surface(q.X, q.Z) != SurfaceAsphalt {
 			add(FeatureMailbox, q, n.Scale(-1), r.Index)
 		}
 	}

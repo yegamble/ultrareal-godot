@@ -81,7 +81,7 @@ func (pl *planner) buildGradeIndex() {
 		each(mn, mx, func(c *gradeCell) { c.lots = append(c.lots, int32(i)) })
 	}
 	for _, r := range pl.roads {
-		reach := r.HalfCorridor() + roadBlend + 0.5
+		reach := r.HalfCorridor() + roadBlend + segBlend + 0.5
 		for s := 1; s < len(r.Pts); s++ {
 			a, b := r.Pts[s-1], r.Pts[s]
 			mn := Vec2{math.Min(a.X, b.X) - reach, math.Min(a.Z, b.Z) - reach}
@@ -125,23 +125,46 @@ func (g *gradeIndex) cellAt(x, z float64) *gradeCell {
 type roadHit struct {
 	road int
 	d, s float64
+	h    float64 // continuous profile height (see roadHits)
 }
 
-// roadHits calls fn for each road near p with its nearest distance and arc
-// length, in road order.
+// segBlend is the distance band (m) over which nearby segments of one road
+// share the target height, so that it stays continuous where the nearest
+// segment changes (inside of bends).
+const segBlend = 1.5
+
+// roadHits calls fn for each road near q with its nearest distance, arc
+// length and target height, in road order. The target height is the
+// average of the segment-wise profile heights weighted by
+// (1 - (d_k - d_min)/segBlend)², a partition of unity that is continuous in q.
 func (p *Plan) roadHits(c *gradeCell, q Vec2, fn func(roadHit)) {
 	segs := c.segs
 	for i := 0; i < len(segs); {
 		r := segs[i].Road
 		best := roadHit{road: int(r), d: math.Inf(1)}
 		rd := p.roads[r]
-		for ; i < len(segs) && segs[i].Road == r; i++ {
-			k := segs[i].Seg
+		j := i
+		for ; j < len(segs) && segs[j].Road == r; j++ {
+			k := segs[j].Seg
 			d, t := segDist(q, rd.Pts[k], rd.Pts[k+1])
 			if d < best.d {
 				best.d, best.s = d, lerp(rd.S[k], rd.S[k+1], t)
 			}
 		}
+		if rd.H != nil {
+			var wsum, hsum float64
+			for _, sr := range segs[i:j] {
+				k := sr.Seg
+				d, t := segDist(q, rd.Pts[k], rd.Pts[k+1])
+				if x := 1 - (d-best.d)/segBlend; x > 0 {
+					w := x * x
+					wsum += w
+					hsum += w * lerp(rd.H[k], rd.H[k+1], t)
+				}
+			}
+			best.h = hsum / wsum
+		}
+		i = j
 		fn(best)
 	}
 }
@@ -159,9 +182,27 @@ func (p *Plan) Height(x, z, base float64) float64 {
 	}
 	q := Vec2{x, z}
 	h := base
-	for _, i := range c.pads {
+	// lock_i is 1 within 0.5 m of building i's footprint and fades to 0 at
+	// 1.5 m: there no other grading feature may disturb the pad. Footprints
+	// are ≥ 3 m apart, so lock zones never overlap.
+	var lock [16]float64
+	pads := c.pads
+	if len(pads) > len(lock) {
+		pads = pads[:len(lock)]
+	}
+	keep := 0.0
+	for k, i := range pads {
+		lock[k] = 1 - smoothstep(0.5, 1.5, p.grade.footprints[i].SignedDist(q))
+		keep = math.Max(keep, lock[k])
+	}
+	for k, i := range pads {
 		f := &p.grade.pads[i]
 		w := 1 - smoothstep(0, padBlend, f.core.SignedDist(q))
+		for m := range pads {
+			if m != k {
+				w *= 1 - lock[m]
+			}
+		}
 		if w > 0 {
 			h += (f.h - h) * w
 		}
@@ -173,8 +214,7 @@ func (p *Plan) Height(x, z, base float64) float64 {
 		t := clamp((u+d.box.HU)/(2*d.box.HU), 0, 1)
 		target := lerp(d.ha, d.hb, t)
 		sd := d.box.SignedDist(q)
-		w := 1 - smoothstep(0, driveBlend, sd)
-		if w > 0 {
+		if w := (1 - smoothstep(0, driveBlend, sd)) * (1 - keep); w > 0 {
 			h += (target - h) * w
 		}
 		driveW = math.Max(driveW, 1-smoothstep(-0.2, 0.3, sd))
@@ -184,27 +224,26 @@ func (p *Plan) Height(x, z, base float64) float64 {
 		r := p.roads[hit.road]
 		// cul-de-sac bulbs of earlier roads apply in road order too
 		for ; bi < len(c.bulbs) && int(c.bulbs[bi]) < hit.road; bi++ {
-			h = p.applyBulb(h, q, int(c.bulbs[bi]), driveW)
+			h = p.applyBulb(h, q, int(c.bulbs[bi]), driveW, keep)
 		}
-		_, _, target := r.At(hit.s)
-		w := 1 - smoothstep(r.HalfCorridor(), r.HalfCorridor()+roadBlend, hit.d)
+		w := (1 - smoothstep(r.HalfCorridor(), r.HalfCorridor()+roadBlend, hit.d)) * (1 - keep)
 		if w <= 0 {
 			return
 		}
-		target += kerbHeight * smoothstep(r.HalfAsphalt(), r.HalfAsphalt()+kerbRamp, hit.d) * (1 - driveW)
+		target := hit.h + kerbHeight * smoothstep(r.HalfAsphalt(), r.HalfAsphalt()+kerbRamp, hit.d) * (1 - driveW)
 		h += (target - h) * w
 	})
 	for ; bi < len(c.bulbs); bi++ {
-		h = p.applyBulb(h, q, int(c.bulbs[bi]), driveW)
+		h = p.applyBulb(h, q, int(c.bulbs[bi]), driveW, keep)
 	}
 	return h
 }
 
-func (p *Plan) applyBulb(h float64, q Vec2, ri int, driveW float64) float64 {
+func (p *Plan) applyBulb(h float64, q Vec2, ri int, driveW, keep float64) float64 {
 	r := p.roads[ri]
 	n := len(r.Pts)
 	d := q.Dist(r.Pts[n-1])
-	w := 1 - smoothstep(r.bulbOuter(), r.bulbOuter()+roadBlend, d)
+	w := (1 - smoothstep(r.bulbOuter(), r.bulbOuter()+roadBlend, d)) * (1 - keep)
 	if w <= 0 {
 		return h
 	}

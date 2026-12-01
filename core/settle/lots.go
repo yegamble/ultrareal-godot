@@ -228,8 +228,16 @@ func (pl *planner) addDriveway(l *Lot, b *Building) {
 	hb := yawLocalToWorld(b.Yaw, b.Driveway[0], b.Driveway[1])
 	end := Vec2{b.Origin[0], b.Origin[2]}.Add(hb)
 	// distance from the house point to the property line, then on to the kerb
+	// Walk from the house toward the street until the carriageway edge.
 	toLine := end.Sub(l.Front).Dot(l.Inward)
 	kerb := end.Sub(l.Inward.Scale(toLine + r.HalfCorridor() - r.HalfAsphalt()))
+	for t := math.Max(0, toLine-2); t < toLine+r.HalfCorridor()+4; t += 0.05 {
+		q := end.Sub(l.Inward.Scale(t))
+		if _, d := r.project(q); d <= r.HalfAsphalt() {
+			kerb = q
+			break
+		}
+	}
 	halfW := 1.6
 	if b.Flags&BuildingHasGarage != 0 && b.Masses[len(b.Masses)-1].X1-b.Masses[len(b.Masses)-1].X0 > 5 {
 		halfW = 2.8

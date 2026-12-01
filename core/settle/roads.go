@@ -592,8 +592,30 @@ func (pl *planner) finalizeRoads() {
 			pl.trimBulb(r)
 		}
 	}
-	for _, r := range pl.roads {
-		pl.profile(r)
+	// Profiles in dependency order: a road is graded after the roads its
+	// ends are pinned to. A loop junction that would close a dependency
+	// cycle is dropped (the street becomes a cul-de-sac).
+	done := make([]bool, len(pl.roads))
+	for remaining := len(pl.roads); remaining > 0; {
+		progress := false
+		for _, r := range pl.roads {
+			if done[r.Index] || (r.Start.Road >= 0 && !done[r.Start.Road]) || (r.End.Road >= 0 && !done[r.End.Road]) {
+				continue
+			}
+			pl.profile(r)
+			done[r.Index], progress = true, true
+			remaining--
+		}
+		if !progress {
+			for _, r := range pl.roads {
+				if !done[r.Index] && r.End.Road >= 0 && !done[r.End.Road] {
+					r.End = Junction{Road: -1}
+					r.CulDeSac, r.BulbR = true, 9
+					pl.trimBulb(r)
+					break
+				}
+			}
+		}
 	}
 	pl.segs = newSegGrid(pl.p.half, 32)
 	for _, r := range pl.roads {
