@@ -75,6 +75,53 @@ func interact(hit: Dictionary) -> bool:
 	return false
 
 
+## Inspect: a person on the ray in front of the first solid hit (needs
+## SimWorld.people), else the building component / debris / prop / plant /
+## terrain that was hit.
+func describe(hit: Dictionary, from: Vector3, to: Vector3) -> Dictionary:
+	var people: Variant = world.get("people")
+	if people != null and (people as Object).has_method("pick"):
+		var end: Vector3 = hit.get("position", to) if not hit.is_empty() else to
+		var pid: int = int((people as Object).call("pick", from, end))
+		if pid != 0:
+			var d: Dictionary = (people as Object).call("describe", pid)
+			if not d.is_empty():
+				if not d.has("id"):
+					d["id"] = pid
+				return InspectFormat.person(d)
+	if hit.is_empty():
+		return {}
+	var col: Object = hit.get("collider")
+	if col == world.buildings:
+		var h: Dictionary = world.buildings.lookup(hit.get("rid", RID()), int(hit.get("shape", -1)))
+		if not h.is_empty():
+			return InspectFormat.component(h["building"], int(h["component"]), world.materials)
+	if col is SimBody:
+		var sb := col as SimBody
+		if sb.role == SimBody.Role.DEBRIS:
+			var b: SimBuilding = world.buildings.get_building(sb.entity_id)
+			if b != null and sb.component >= 0 and sb.component < b.count():
+				return InspectFormat.component(b, sb.component, world.materials)
+		if sb.role == SimBody.Role.PROP:
+			var names: PackedStringArray = world.props.kind_names()
+			var lines := PackedStringArray()
+			lines.append("object %d" % sb.entity_id)
+			lines.append("material: %s" % InspectFormat.material_name(sb.material_id, world.materials).replace("_", " "))
+			lines.append("mass: %s" % InspectFormat.mass_text(sb.mass))
+			return {"title": names[sb.prop_kind].replace("_", " ").capitalize() if sb.prop_kind >= 0 and sb.prop_kind < names.size() else "Object", "lines": lines, "kind": "prop"}
+		return {"title": "Fragment", "lines": PackedStringArray(["mass: %s" % InspectFormat.mass_text(sb.mass)]), "kind": "fragment"}
+	var veg: Dictionary = world.vegetation.lookup_hit(hit.get("rid", RID()), int(hit.get("shape", 0)))
+	if not veg.is_empty():
+		return {"title": "Tree", "lines": PackedStringArray(["chunk %d, %d   plant %d" % [veg["cx"], veg["cz"], veg["index"]]]), "kind": "plant"}
+	var p: Vector3 = hit.get("position", Vector3.ZERO)
+	var k: Vector2i = world.chunk_of_local(p)
+	var t: TerrainChunkData = world.terrain.get_chunk_data(k.x, k.y)
+	if t != null:
+		var wp: PackedFloat64Array = world.local_to_world(p)
+		return InspectFormat.surface(t.aux_at_local(float(wp[0] - k.x * 64.0), float(wp[2] - k.y * 64.0)), wp[1])
+	return super.describe(hit, from, to)
+
+
 ## Water surface above / below [param pos] (Godot local Y): the WATER
 ## section's bilinear level (sea, lakes, rivers), else the chunk's TERRAIN
 ## water level; NaN when dry.
