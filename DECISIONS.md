@@ -10,3 +10,6 @@
 | 6 | 2026-12-01 | Buildings are lists of box/prism components with a support graph | One representation serves rendering (instancing), collision, structural solve and persistence |
 | 7 | 2026-12-01 | Binding choice, storage engine: decided by measured proofs (see docs/reports) | Requirement: prove before committing |
 | 8 | 2026-12-01 | Private GitHub repo, protected `main`, squash PRs gated by `ci-ok` | Owner request: commit often, CI on every merge |
+| 9 | 2026-12-01 | Terrain erosion on fixed 2048 m regions (16 m grid, padded windows) blended by a smooth partition of unity; tiles interpolate the eroded height | Height stays a pure local function of position (deterministic, parallel, unbounded) while drainage gets a 5 km context; see docs/reports/core-engine.md |
+| 10 | 2026-12-01 | sim.Engine is actor-style (Handle only queues; one goroutine processes in order); two-lane outbox (control never waits behind chunk data; bounded bulk lane stalls generation) | Handle never blocks; per-chunk ordering of data and drops guaranteed; bounded memory with a slow client |
+| 11 | 2026-12-01 | Integration interfaces (Store, Settlement, Vegetation, Environment) are defined by the consumer in core/sim and wired via factories | Components merge independently; absent components are explicit (bare terrain, in-memory store only for empty save_dir) |
