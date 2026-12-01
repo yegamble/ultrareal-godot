@@ -154,7 +154,7 @@ type view struct {
 	index *index
 	files map[uint32]file
 	// Append-file bookkeeping (only for the store's current view).
-	lastTrailer uint64                          // start of the newest trailer in the append file
+	lastTrailer uint64 // start of the newest trailer in the append file
 }
 
 type pendingOp struct {
