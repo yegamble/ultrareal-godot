@@ -81,6 +81,11 @@ func _run() -> void:
 			await _shot("door_open", dp + front * 3.2 + right * 1.2 + Vector3(0, 0.6, 0), dp)
 			if not hit.is_empty():
 				w.buildings.toggle_door(w.buildings.hit_for(b.id, d))
+	if _want("road"):
+		var rp: Vector3 = _marking_near(sp)
+		if rp != Vector3.INF:
+			await _shot("road_markings", rp + Vector3(6.0, 1.7, 6.0), rp)
+			await _shot("road_kerb", sp + Vector3(0, 0.9, 0) + right * 1.5, sp + front * -10.0 + right * 6.0)
 	if _want("props"):
 		var pv: Array = _prop_view(sp)
 		if not pv.is_empty():
@@ -190,6 +195,24 @@ func _room_view(b: SimBuilding, kind: int, mat: int) -> Array:
 		eye.y = 0.15 + 1.55
 		return [_bw(b, eye), _bw(b, Vector3(p.x, 0.15 + 0.5, p.z))]
 	return []
+
+
+## A vertex of a vertex-coloured MESH section (road marking) near [param near], or INF.
+func _marking_near(near: Vector3) -> Vector3:
+	var best := Vector3.INF
+	for k: Vector2i in w.roads._chunks:
+		var c: RoadMeshes.MChunk = w.roads._chunks[k]
+		var corner: Vector3 = Vector3(k.x * 64.0, 0.0, k.y * 64.0) - w.origin
+		for s: int in RenderingServer.mesh_get_surface_count(c.mesh):
+			var arr: Array = RenderingServer.mesh_surface_get_arrays(c.mesh, s)
+			if arr[Mesh.ARRAY_COLOR] == null or (arr[Mesh.ARRAY_COLOR] as PackedColorArray).is_empty():
+				continue
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			for i: int in range(0, v.size(), 7):
+				var p: Vector3 = v[i] + corner
+				if best == Vector3.INF or p.distance_to(near) < best.distance_to(near):
+					best = p
+	return best
 
 
 func _prop_view(near: Vector3) -> Array:

@@ -251,7 +251,7 @@ void fragment() {
 	float bottom = lp.y + v_size.y * 0.5;         // height above the component bottom
 	vec4 streak_n = texture(detail_tex, vec2(uv.x * 0.9 + v_hash * 5.0, uv.y * 0.04));
 	float vertical = 1.0 - abs(wn.y);
-	float streaks = smoothstep(0.45, 0.8, streak_n.r) * exp(-top * 0.25) * vertical;
+	float streaks = smoothstep(0.45, 0.8, streak_n.r) * exp(-clamp(top, 0.0, 40.0) * 0.25) * vertical;
 	float grime = (1.0 - smoothstep(0.0, 0.9, bottom)) * vertical * smoothstep(0.2, 0.7, n1.g + 0.3);
 	float stains = smoothstep(0.55, 0.85, texture(detail_tex, uv * 0.07 + v_hash).r);
 	float dirt = clamp((streaks * 0.7 * outdoor + grime * 0.6 + stains * 0.15) * dirt_amount * (0.6 + 0.8 * v_hash), 0.0, 1.0);
