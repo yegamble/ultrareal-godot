@@ -7,6 +7,11 @@ extends Node
 ## hillshading from the sent normals, and building footprints (foundation
 ## boxes, or walls when a building has no foundation) stamped on top. Tiles
 ## stay after ChunkDrop (explored area) up to [member max_tiles].
+## Base layer: the core's Overview (GetOverview 0x0D -> 0x8B) of the whole
+## bounded world (4 km around the spawn when unbounded), rasterised the same
+## way (surface kinds, water, hillshade, building footprints) and drawn under
+## the streamed tiles, which refine it near the player. See
+## [method request_overview].
 ## Also sends the player marker (world position + heading) and nearby people
 ## (SimWorld.people, when present) while the map is visible.
 ##
@@ -51,6 +56,12 @@ var _t_marker: int = 0
 var _people_pos := PackedVector3Array()
 var _people_heading := PackedFloat32Array()
 var _people_2d := PackedVector2Array()
+## Last Overview reply (SimProto decode) and its rendered image.
+var overview: Dictionary = {}
+var overview_image: Image
+var overview_rect: Rect2
+var _ov_task: int = -1
+var _ov_out: Array = []
 
 
 func setup(p_world: SimWorld, p_view: MapView) -> void:
@@ -67,6 +78,92 @@ func _exit_tree() -> void:
 	if _task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
+	if _ov_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_ov_task)
+		_ov_task = -1
+
+
+## Asks the core for the overview of the world (bounded: all of it; else
+## 4096 m around the spawn) and makes it the map's base layer. Returns true
+## when the map has it. Grid: ~2 m cells up to 1024 samples per side.
+func request_overview(timeout_ms: int = 60000) -> bool:
+	if world == null or world.client == null or not world.client.is_ready():
+		return false
+	var size_m: float = float(world.config.get("size_m", 0.0))
+	var n: int = clampi(int(size_m / 2.0), 256, 1024) if size_m > 0.0 else 1024
+	var req: int = world.client.next_req()
+	world.client.send_frame(SimProto.encode_get_overview(req, 0.0, 0.0, 0.0, n))
+	var m: Dictionary = await world.client.wait_reply(req, timeout_ms)
+	if m.is_empty() or m.has("decode_error") or not bool(m.get("ok", false)):
+		push_warning("SimMapFeed: no overview (%s)" % str(m.get("error", m.get("decode_error", "no reply"))))
+		return false
+	overview = m
+	# Footprints in metres relative to (x0, z0): centre, half extents, rotation.
+	var rects := PackedFloat32Array()
+	for b: Dictionary in m["buildings"]:
+		var a: float = float(b["yaw"])
+		var p: Vector2 = b["pos"]
+		var hh: Vector2 = b["half"]
+		rects.append_array(PackedFloat32Array([p.x, p.y, hh.x, hh.y, cos(a), sin(a)]))
+	var out: Array = [null]
+	var nn: int = int(m["n"])
+	var cell: float = float(m["cell_m"])
+	_ov_task = WorkerThreadPool.add_task(func() -> void: out[0] = rasterize_overview(nn, cell, m["heights"], m["flags"], rects), false, "map overview")
+	while not WorkerThreadPool.is_task_completed(_ov_task):
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(_ov_task)
+	_ov_task = -1
+	overview_image = Image.create_from_data(nn, nn, false, Image.FORMAT_RGB8, out[0])
+	# Sample (i, j) sits at x0 + i*cell: pixel i covers [x0 + (i - 0.5) cell, x0 + (i + 0.5) cell).
+	overview_rect = Rect2(float(m["x0"]) - cell * 0.5, float(m["z0"]) - cell * 0.5, nn * cell, nn * cell)
+	view.set_heightmap(overview_image, overview_rect)
+	return true
+
+
+## The overview grid as RGB8 n x n (same palette as the tiles); footprints
+## are stamped per building over its bounding box only.
+static func rasterize_overview(n: int, cell: float, heights: PackedFloat32Array, flags: PackedByteArray, rects: PackedFloat32Array) -> PackedByteArray:
+	var px := PackedByteArray()
+	px.resize(n * n * 3)
+	var light := Vector3(-1.0, 1.4, -1.0).normalized()
+	for j: int in n:
+		for i: int in n:
+			var s: int = j * n + i
+			var f: int = flags[s]
+			var kind: int = f & 3
+			var c: Color
+			if kind == TerrainChunkData.AUX_ROAD:
+				c = ROAD
+			elif kind == TerrainChunkData.AUX_SIDEWALK:
+				c = SIDEWALK
+			elif (f & TerrainChunkData.AUX_WET_BIT) != 0 and kind == TerrainChunkData.AUX_NATURAL:
+				c = WATER
+			else:
+				var hx: float = heights[j * n + mini(i + 1, n - 1)] - heights[j * n + maxi(i - 1, 0)]
+				var hz: float = heights[mini(j + 1, n - 1) * n + i] - heights[maxi(j - 1, 0) * n + i]
+				var nv := Vector3(-hx / (2.0 * cell), 1.0, -hz / (2.0 * cell)).normalized()
+				var shade: float = clampf(nv.dot(light) * 0.9 + 0.25, 0.4, 1.15)
+				c = (LAWN if kind == TerrainChunkData.AUX_LAWN else COVER[0]) * shade
+			var p: int = s * 3
+			px[p] = clampi(roundi(c.r * 255.0), 0, 255)
+			px[p + 1] = clampi(roundi(c.g * 255.0), 0, 255)
+			px[p + 2] = clampi(roundi(c.b * 255.0), 0, 255)
+	var br: PackedByteArray = PackedByteArray([roundi(BUILDING.r * 255.0), roundi(BUILDING.g * 255.0), roundi(BUILDING.b * 255.0)])
+	for r: int in range(0, rects.size(), RECT_STRIDE):
+		var cx: float = rects[r]
+		var cz: float = rects[r + 1]
+		var ext: float = absf(rects[r + 2] * rects[r + 4]) + absf(rects[r + 3] * rects[r + 5])
+		var ext_z: float = absf(rects[r + 2] * rects[r + 5]) + absf(rects[r + 3] * rects[r + 4])
+		for j: int in range(maxi(floori((cz - ext_z) / cell), 0), mini(ceili((cz + ext_z) / cell) + 1, n)):
+			for i: int in range(maxi(floori((cx - ext) / cell), 0), mini(ceili((cx + ext) / cell) + 1, n)):
+				var dx: float = i * cell - cx
+				var dz: float = j * cell - cz
+				if absf(dx * rects[r + 4] - dz * rects[r + 5]) <= rects[r + 2] + cell * 0.5 and absf(dx * rects[r + 5] + dz * rects[r + 4]) <= rects[r + 3] + cell * 0.5:
+					var p: int = (j * n + i) * 3
+					px[p] = br[0]
+					px[p + 1] = br[1]
+					px[p + 2] = br[2]
+	return px
 
 
 func _on_chunk(ch: SimChunkData) -> void:

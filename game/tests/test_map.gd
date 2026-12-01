@@ -117,6 +117,60 @@ func _streamed(transport: String) -> void:
 		var ph := PackedFloat32Array()
 		w.get("people").call("marker_positions", pp, ph)
 		check_eq(view.people_pos.size(), pp.size(), "people markers")
+	# Overview (GetOverview -> Overview): the base layer for the whole world.
+	var got: bool = await feed.request_overview()
+	if check(got, "overview received"):
+		var ov: Dictionary = feed.overview
+		var n: int = int(ov["n"])
+		var cell: float = float(ov["cell_m"])
+		check(n >= 256 and view.map_texture != null, "overview is the map's base layer (%d x %d, %.2f m cells)" % [n, n, cell])
+		check_near(view.map_rect.size.x, n * cell, 0.01, "overview covers the world")
+		var img: Image = feed.overview_image
+		var flags: PackedByteArray = ov["flags"]
+		var heights: PackedFloat32Array = ov["heights"]
+		var oroad: int = 0
+		var oroad_ok: int = 0
+		var diffs := PackedFloat32Array()
+		for j: int in n:
+			for i: int in n:
+				if (flags[j * n + i] & 3) == TerrainChunkData.AUX_ROAD:
+					oroad += 1
+					var c: int = img.get_pixel(i, j).to_rgba32()
+					if c == SimMapFeed.ROAD.to_rgba32() or c == SimMapFeed.BUILDING.to_rgba32():
+						oroad_ok += 1
+				if i % 5 == 0 and j % 5 == 0:
+					var wx: float = float(ov["x0"]) + i * cell
+					var wz: float = float(ov["z0"]) + j * cell
+					var k := Vector2i(floori(wx / 64.0), floori(wz / 64.0))
+					var t: TerrainChunkData = w.terrain.get_chunk_data(k.x, k.y)
+					if t != null and t.n == 65:
+						diffs.append(absf(t.height_at_local(wx - k.x * 64.0, wz - k.y * 64.0) - heights[j * n + i]))
+		check(oroad > 100, "overview has roads (%d samples)" % oroad)
+		check_eq(oroad_ok, oroad, "overview road samples drawn as road")
+		diffs.sort()
+		var hcmp: int = diffs.size()
+		# Overview samples fall between TERRAIN samples: compare with the
+		# bilinear surface (kerbs make single points differ by up to ~0.2 m).
+		check(hcmp > 100 and diffs[hcmp / 2] < 0.02 and diffs[int(hcmp * 0.95)] < 0.25, "overview heights match streamed LOD 0 terrain (%d points, median %.3f m, p95 %.3f m)" % [hcmp, diffs[hcmp / 2] if hcmp > 0 else -1.0, diffs[int(hcmp * 0.95)] if hcmp > 0 else -1.0])
+		var ids: Dictionary = {}
+		for b: Dictionary in ov["buildings"]:
+			ids[int(b["id"])] = b
+		var missing_b: int = 0
+		var obld_ok: int = 0
+		for b: SimBuilding in w.buildings.buildings():
+			if not ids.has(b.id):
+				missing_b += 1
+				continue
+			var ob: Dictionary = ids[b.id]
+			var pos: Vector2 = ob["pos"]
+			check(absf(float(ov["x0"]) + pos.x - b.ox) < 0.05 and absf(float(ov["z0"]) + pos.y - b.oz) < 0.05, "overview footprint centre = building origin (%d)" % b.id)
+			var pi: int = roundi(pos.x / cell)
+			var pj: int = roundi(pos.y / cell)
+			if img.get_pixel(clampi(pi, 0, n - 1), clampi(pj, 0, n - 1)).to_rgba32() == SimMapFeed.BUILDING.to_rgba32():
+				obld_ok += 1
+		check_eq(missing_b, 0, "every streamed building is in the overview")
+		check_eq(obld_ok, w.buildings.buildings().size(), "overview building pixels at building origins")
+		print("    %s overview: %d x %d, %.2f m cells, %d road samples, %d buildings, %d heights compared" % [transport, n, n, cell, oroad, (ov["buildings"] as Array).size(), hcmp])
 	# Zoom keeps the point under the cursor; pan moves the centre.
 	var before: Vector2 = view.screen_to_world(Vector2(100, 100))
 	view.zoom(0.5, Vector2(100, 100))

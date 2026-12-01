@@ -150,6 +150,7 @@ func _setup_world(info: Dictionary, cfg_d: Dictionary) -> void:
 	add_child(map_feed)
 	map_feed.setup(world, ui.map_view)
 	ui.map_feed = map_feed
+	map_feed.request_overview()
 	client.stats_received.connect(ui.diagnostics.set_core_stats)
 
 

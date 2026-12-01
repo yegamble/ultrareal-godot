@@ -72,6 +72,9 @@ func _run() -> void:
 	p.tools.select(0)
 	game.ui.map_view.visible = true
 	game.map_feed.flush()
+	var t0: int = Time.get_ticks_msec()
+	while game.map_feed.overview_image == null and Time.get_ticks_msec() - t0 < 60000:
+		await process_frame
 	game.ui.map_view.meters_per_px = 0.9
 	game.map_feed.update_markers()
 	await _frames(30)
