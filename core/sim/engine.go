@@ -318,6 +318,8 @@ func (e *Engine) process(raw []byte) {
 		e.tick(m.DT)
 	case *proto.SnapshotOp:
 		e.reply(f.Req, e.snapshot(m))
+	case *proto.GetOverview:
+		e.getOverview(f.Req, m)
 	}
 }
 
@@ -512,7 +514,9 @@ func (e *Engine) buildWorld(m *proto.OpenWorld, st Store, disk bool) (*worldStat
 	w := &worldState{cfg: gen.Config(), gen: gen, store: st, mode: mode, disk: disk, info: extra,
 		nextID: max(meta.NextRuntimeID, 1), viewer: meta.Viewer,
 		deltas: map[world.ChunkCoord]*chunkDelta{}, dirty: map[world.ChunkCoord]struct{}{}}
+	w.bgCtx, w.bgCancel = context.WithCancel(e.ctx)
 	if err := w.loadDeltas(); err != nil {
+		w.bgCancel()
 		return nil, nil, err
 	}
 	if !exists || migrated != nil {
@@ -652,6 +656,7 @@ func (e *Engine) closeWorld(commit bool) error {
 	e.stats.streamer.Store(nil)
 	e.stats.gen.Store(nil)
 	e.stats.pop.Store(nil)
+	w.stopBackground()
 	w.stream.Close()
 	e.out.PurgeBulk()
 	var err error
@@ -1043,6 +1048,7 @@ func (e *Engine) snapshot(m *proto.SnapshotOp) *proto.SnapshotResult {
 // every chunk around the viewer is re-sent.
 func (e *Engine) reloadWorld() error {
 	old := e.w
+	old.stopBackground()
 	old.stream.Close()
 	e.out.PurgeBulk()
 	e.w = nil

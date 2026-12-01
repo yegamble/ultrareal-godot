@@ -28,6 +28,9 @@ type Road struct {
 	spec roadSpec
 }
 
+// CarriagewayWidth is the asphalt width of the road (m).
+func (r *Road) CarriagewayWidth() float64 { return float64(r.spec.Lanes) * r.spec.LaneW }
+
 // Junction connects a road end to another road at arc length S on it.
 // Road is -1 for a free end.
 type Junction struct {

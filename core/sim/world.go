@@ -44,6 +44,13 @@ type worldState struct {
 	dirty  map[world.ChunkCoord]struct{}
 
 	tiles sync.Pool
+
+	// Background jobs (overviews): started by the engine goroutine,
+	// cancelled and awaited by stopBackground before the world closes.
+	bgCtx    context.Context
+	bgCancel context.CancelFunc
+	bg       sync.WaitGroup
+	ovw      overviews
 }
 
 // corruptRecord is a stored delta that could not be read; the chunk falls
