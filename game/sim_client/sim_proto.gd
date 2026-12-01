@@ -26,6 +26,7 @@ const RESET: int = 0x09
 const SHUTDOWN: int = 0x0A
 const TICK: int = 0x0B
 const SNAPSHOT_OP: int = 0x0C
+const GET_OVERVIEW: int = 0x0D
 # Core -> client
 const HELLO_ACK: int = 0x81
 const WORLD_INFO: int = 0x82
@@ -36,6 +37,7 @@ const ENV_STATE: int = 0x88
 const RESET_RESULT: int = 0x89
 const BYE: int = 0x8A
 const SNAPSHOT_RESULT: int = 0x8C
+const OVERVIEW: int = 0x8B
 const NPC_BATCH: int = 0x8D
 const NPC_IDENTITY: int = 0x8E
 const NPC_PLACE: int = 0x8F
@@ -105,6 +107,8 @@ static func type_name(t: int) -> String:
 		SHUTDOWN: return "Shutdown"
 		TICK: return "Tick"
 		SNAPSHOT_OP: return "SnapshotOp"
+		GET_OVERVIEW: return "GetOverview"
+		OVERVIEW: return "Overview"
 		HELLO_ACK: return "HelloAck"
 		WORLD_INFO: return "WorldInfo"
 		STRUCTURAL_UPDATE: return "StructuralUpdate"
@@ -321,6 +325,19 @@ static func encode_snapshot_op(req: int, op: int, name_or_dir: String) -> Packed
 	return w.to_bytes()
 
 
+## GetOverview: square [x0, x0+size_m] x [z0, z0+size_m] sampled n x n
+## (size_m 0 = whole bounded world, n 0 = 256).
+static func encode_get_overview(req: int, x0: float, z0: float, size_m: float, n: int) -> PackedByteArray:
+	var w := Writer.new(40)
+	var s: int = begin_frame(w, GET_OVERVIEW, req)
+	w.f64(x0)
+	w.f64(z0)
+	w.f32(size_m)
+	w.u16(n)
+	end_frame(w, s)
+	return w.to_bytes()
+
+
 ## Accumulates ReportEvents events (one batch per physics tick at most).
 class EventBatch:
 	var w: Writer = Writer.new(1024)
@@ -530,8 +547,64 @@ static func decode(f: PackedByteArray) -> Dictionary:
 				return _err(out, "short ChunkDrop")
 			out["cx"] = f.decode_s32(o)
 			out["cz"] = f.decode_s32(o + 4)
+		OVERVIEW:
+			return _decode_overview(f, o, out)
 		_:
 			out["unknown"] = true
+	return out
+
+
+## Overview: ok, error, x0, z0, cell_m, n, heights (n*n), flags (n*n: bits 0-1
+## surface, bit 2 water), roads [{class, width_m, bulb_r, pts (x, z pairs
+## relative to x0, z0)}], buildings [{id, pos: Vector2, yaw, half: Vector2, floors}].
+static func _decode_overview(f: PackedByteArray, o: int, out: Dictionary) -> Dictionary:
+	if f.size() < o + 1:
+		return _err(out, "short Overview")
+	out["ok"] = f[o] != 0
+	var s: Array = read_str(f, o + 1)
+	if s.is_empty():
+		return _err(out, "bad Overview string")
+	out["error"] = s[0]
+	o = s[1]
+	if f.size() < o + 22:
+		return _err(out, "short Overview header")
+	out["x0"] = f.decode_double(o)
+	out["z0"] = f.decode_double(o + 8)
+	out["cell_m"] = f.decode_float(o + 16)
+	var n: int = f.decode_u16(o + 20)
+	out["n"] = n
+	o += 22
+	if f.size() < o + n * n * 5 + 4:
+		return _err(out, "truncated Overview grid")
+	out["heights"] = f.slice(o, o + n * n * 4).to_float32_array()
+	o += n * n * 4
+	out["flags"] = f.slice(o, o + n * n)
+	o += n * n
+	var roads: Array[Dictionary] = []
+	var nr: int = f.decode_u32(o)
+	o += 4
+	for i: int in nr:
+		if f.size() < o + 13:
+			return _err(out, "truncated Overview road")
+		var np: int = f.decode_u32(o + 9)
+		if f.size() < o + 13 + np * 8:
+			return _err(out, "truncated Overview road points")
+		roads.append({"class": f[o], "width_m": f.decode_float(o + 1), "bulb_r": f.decode_float(o + 5),
+			"pts": f.slice(o + 13, o + 13 + np * 8).to_float32_array()})
+		o += 13 + np * 8
+	out["roads"] = roads
+	if f.size() < o + 4:
+		return _err(out, "truncated Overview buildings")
+	var nb: int = f.decode_u32(o)
+	o += 4
+	if f.size() < o + nb * 29:
+		return _err(out, "truncated Overview buildings")
+	var bs: Array[Dictionary] = []
+	for i: int in nb:
+		bs.append({"id": f.decode_u64(o), "pos": Vector2(f.decode_float(o + 8), f.decode_float(o + 12)),
+			"yaw": f.decode_float(o + 16), "half": Vector2(f.decode_float(o + 20), f.decode_float(o + 24)), "floors": f[o + 28]})
+		o += 29
+	out["buildings"] = bs
 	return out
 
 
