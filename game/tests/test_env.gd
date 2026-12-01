@@ -171,10 +171,10 @@ func test_lightning_flash_and_thunder_share_the_strike() -> void:
 	# time; wall-clock based so a fast headless frame rate cannot cut it short).
 	var flashing_frames: int = 0
 	var t_end: int = Time.get_ticks_msec() + 1500
-	var t_push: int = 0
+	var t_next_push: int = 0
 	while Time.get_ticks_msec() < t_end:
-		if Time.get_ticks_msec() >= t_push:
-			t_push = Time.get_ticks_msec() + 250
+		if Time.get_ticks_msec() >= t_next_push:
+			t_next_push = Time.get_ticks_msec() + 250
 			s.sim_time_s += 0.25
 			env.apply_state(s)
 		await tree.process_frame
