@@ -46,6 +46,12 @@ var gravity_vec: Vector3 = Vector3(0, -9.80665, 0)
 var camera: Camera3D
 var tools: ToolBelt
 var body: PlayerBody
+## Physics or view state found non-finite and restored (verification-2
+## finding 6): the body never keeps a NaN position into Jolt or the camera.
+var stat_nonfinite_resets: int = 0
+var _good_pos := Vector3.ZERO
+var _good_yaw: float = 0.0
+var _good_pitch: float = 0.0
 var shape: CollisionShape3D
 var capsule: CapsuleShape3D
 var _spring_ray := PhysicsRayQueryParameters3D.new()
@@ -159,7 +165,31 @@ func _look(dyaw: float, dpitch: float) -> void:
 		pitch = clampf(pitch + dpitch, -1.55, 1.55)
 
 
+## Restores the last finite position / view angles and drops a non-finite
+## velocity. Called before movement and before the camera update.
+func _guard_finite() -> void:
+	var before: int = stat_nonfinite_resets
+	if not global_position.is_finite():
+		stat_nonfinite_resets += 1
+		global_position = _good_pos
+		velocity = Vector3.ZERO
+		reset_physics_interpolation()
+	if not velocity.is_finite():
+		stat_nonfinite_resets += 1
+		velocity = Vector3.ZERO
+	if not (is_finite(yaw) and is_finite(pitch)):
+		stat_nonfinite_resets += 1
+		yaw = _good_yaw
+		pitch = _good_pitch
+	if before == 0 and stat_nonfinite_resets > 0:
+		push_warning("PlayerController: non-finite position, velocity or view restored")
+	_good_pos = global_position
+	_good_yaw = yaw
+	_good_pitch = pitch
+
+
 func _process(delta: float) -> void:
+	_guard_finite()
 	# Gamepad look (frame rate independent).
 	var look := Input.get_vector("look_left", "look_right", "look_up", "look_down")
 	if look != Vector2.ZERO:
@@ -175,6 +205,7 @@ func _move_input() -> Vector2:
 
 
 func _physics_process(delta: float) -> void:
+	_guard_finite()
 	match mode:
 		CameraMode.FREE_FLIGHT:
 			_fly(delta)
@@ -220,6 +251,7 @@ func _walk(delta: float) -> void:
 	if on_floor and hv.length() > 0.05:
 		_try_step_up(hv * delta)
 	move_and_slide()
+	_guard_finite()
 	# Tell what we walked into (people react to being bumped).
 	for i: int in get_slide_collision_count():
 		var c: KinematicCollision3D = get_slide_collision(i)
