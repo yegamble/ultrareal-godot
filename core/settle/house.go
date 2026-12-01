@@ -274,12 +274,14 @@ func (h *house) massing(p params, fit houseFit) bool {
 	if r.Chance(p.twoStorey) {
 		floors = 2
 	}
-	garage := r.Chance(p.garage) && fit.maxW >= 8+3.6+0.5
+	// Garage widths give ≥ 3.4 m (single) / 6 m (double) clear inside.
+	tg := h.st.tExt - 0.2
+	garage := r.Chance(p.garage) && fit.maxW >= 8+3.6+tg+0.5
 	gw := 0.0
 	if garage {
-		gw = 3.6
-		if fit.maxW >= 8+6.2+0.5 && r.Chance(0.55) {
-			gw = 6.2
+		gw = 3.6 + tg
+		if fit.maxW >= 8+6.2+tg+0.5 && r.Chance(0.55) {
+			gw = 6.2 + tg
 		}
 	}
 	maxMainW := math.Min(13.5, fit.maxW-gw)
@@ -288,6 +290,9 @@ func (h *house) massing(p params, fit houseFit) bool {
 		return false
 	}
 	W := snap(r.Range(math.Min(8, maxMainW), maxMainW))
+	if floors == 1 && W-2*h.st.tExt < 1.25+2*2.7+2*partT {
+		floors = 2 // narrow plans need a side hall, which only works on two floors
+	}
 	maxMainD := math.Min(11, fit.maxD)
 	D := snap(r.Range(minD, math.Max(minD, math.Min(maxMainD, minD+2.8))))
 	main := Mass{X0: -W / 2, Z0: -D / 2, X1: W / 2, Z1: D / 2, Floors: floors, Role: roleMain}
@@ -321,9 +326,9 @@ func (h *house) massing(p params, fit houseFit) bool {
 		x0 := snap(-ww / 2)
 		masses = append(masses, Mass{X0: x0, Z0: main.Z0 - wd, X1: x0 + ww, Z1: main.Z0, Floors: wingFloors(r, floors), Role: roleWing, Pitch: main.Pitch})
 		arch = "T"
-	case k == 3 && spareD >= 2.4 && W >= 9 && !garage:
+	case k == 3 && spareD >= 3.2 && W >= 9 && !garage:
 		ww := snap(r.Range(3.8, math.Min(5.5, W*0.45)))
-		wd := snap(r.Range(2.4, math.Min(3.6, spareD)))
+		wd := snap(r.Range(3.2, math.Min(4.2, spareD)))
 		x0 := main.X0
 		if r.Chance(0.5) {
 			x0 = main.X1 - ww
@@ -332,12 +337,18 @@ func (h *house) massing(p params, fit houseFit) bool {
 		arch = "front_gable"
 	}
 	if garage {
-		gd := snap(r.Range(6, 6.6))
-		set := snap(r.Range(0, 1.2))
+		gd := snap(r.Range(6, 6.6) + 2*tg)
+		// Façade offsets are 0 or clearly more than a wall thickness, so
+		// wall strips never form jogs thinner than the wall.
+		set := 0.0
+		if r.Chance(0.5) {
+			set = snap(r.Range(0.6, 1.2))
+		}
 		z1 := main.Z1 - set
 		z0 := z1 - gd
-		if z0 < main.Z0-0.01 && len(masses) > 1 && masses[1].Z1 <= main.Z0+1e-9 {
-			z0 = main.Z0 // do not wrap around a back wing
+		backWing := len(masses) > 1 && masses[1].Z1 <= main.Z0+1e-9
+		if math.Abs(z0-main.Z0) < 0.6 || (z0 < main.Z0 && backWing) {
+			z0 = main.Z0 // align with the back wall; never wrap around a back wing
 		}
 		x0, x1 := main.X1, main.X1+gw
 		if r.Chance(0.5) {
@@ -564,23 +575,29 @@ func (h *house) interior(i, k int) (x0, z0, x1, z1 float64) {
 	return
 }
 
-// roomSpec is an entry of a zone programme.
+// roomSpec is an entry of a zone programme: relative share of the zone
+// length, minimum length and minimum floor area (the effective minimum
+// length is max(min, area / zone width)), and a keep priority — when a
+// zone is too short, the lowest-priority room is dropped first; essential
+// rooms (priority 9) are never dropped.
 type roomSpec struct {
 	t      RoomType
 	weight float64
 	min    float64
+	area   float64
+	prio   int
 }
 
 var (
-	rsLiving   = roomSpec{RoomLiving, 0.55, 3.4}
-	rsKitchen  = roomSpec{RoomKitchen, 0.45, 2.8}
-	rsDining   = roomSpec{RoomDining, 0.4, 2.8}
-	rsWC       = roomSpec{RoomWC, 0.12, 1.45}
-	rsUtility  = roomSpec{RoomUtility, 0.25, 1.9}
-	rsBedroom  = roomSpec{RoomBedroom, 0.42, 2.7}
-	rsMaster   = roomSpec{RoomMaster, 0.55, 3.2}
-	rsBathroom = roomSpec{RoomBathroom, 0.25, 2.1}
-	rsStudy    = roomSpec{RoomStudy, 0.3, 2.4}
+	rsLiving   = roomSpec{RoomLiving, 0.55, 3.4, 12, 9}
+	rsKitchen  = roomSpec{RoomKitchen, 0.45, 2.6, 7.5, 9}
+	rsDining   = roomSpec{RoomDining, 0.4, 2.8, 8, 2}
+	rsWC       = roomSpec{RoomWC, 0.12, 1.45, 1.6, 1}
+	rsUtility  = roomSpec{RoomUtility, 0.25, 1.9, 3, 1}
+	rsBedroom  = roomSpec{RoomBedroom, 0.42, 2.7, 8, 9}
+	rsBedroom2 = roomSpec{RoomBedroom, 0.42, 2.7, 8, 4}
+	rsMaster   = roomSpec{RoomMaster, 0.55, 3.2, 10.5, 3}
+	rsBathroom = roomSpec{RoomBathroom, 0.25, 2.1, 4, 9}
 )
 
 // floorPlan lays out the rooms of every storey: a hall running front to
@@ -593,7 +610,7 @@ func (h *house) floorPlan() {
 	twoStorey := main.Floors > 1
 	for k := range main.Floors {
 		ix0, iz0, ix1, iz1 := h.interior(0, k)
-		Wn, Lz := ix1-ix0, iz1-iz0
+		Wn := ix1 - ix0
 		hallW := 1.25
 		if twoStorey {
 			hallW = 2.1
@@ -632,13 +649,10 @@ func (h *house) floorPlan() {
 				bz.prog = []roomSpec{rsDining, rsWC, rsUtility}
 			case k > 0:
 				a.prog = []roomSpec{rsBedroom, rsMaster}
-				bz.prog = []roomSpec{rsBedroom, rsBathroom, rsBedroom}
+				bz.prog = []roomSpec{rsBedroom2, rsBathroom, rsBedroom2}
 			default:
 				a.prog = []roomSpec{rsLiving, rsKitchen}
 				bz.prog = []roomSpec{rsBedroom, rsBathroom, rsMaster}
-			}
-			if Lz < 8.4 {
-				bz.prog = bz.prog[:2]
 			}
 			if k == 0 && h.rng.Chance(0.5) || k > 0 && !h.hall[0].stairSideA {
 				// mirror: side A on the high-x side
@@ -666,11 +680,8 @@ func (h *house) floorPlan() {
 				z.prog = []roomSpec{rsLiving, rsWC, rsKitchen}
 			case k > 0:
 				z.prog = []roomSpec{rsBedroom, rsBathroom, rsMaster}
-			default:
-				z.prog = []roomSpec{rsLiving, rsBathroom, rsKitchen}
-				if Lz > 11 {
-					z.prog = []roomSpec{rsLiving, rsBathroom, rsBedroom, rsKitchen}
-				}
+			default: // (narrow plans are always two-storey, see massing)
+				z.prog = []roomSpec{rsLiving, rsBathroom, rsBedroom, rsKitchen}
 			}
 			zones = []zone{z}
 		}
@@ -703,7 +714,7 @@ func (h *house) floorPlan() {
 				t = RoomGarage
 			case k > 0:
 				t = RoomBedroom
-			case h.rng.Chance(0.3):
+			case h.rng.Chance(0.3) || (x1-x0)*(z1-z0) < 10:
 				t = RoomStudy
 			}
 			b.Rooms = append(b.Rooms, Room{Type: t, Storey: k, Mass: i, X0: x0, Z0: z0, X1: x1, Z1: z1, Floor: floorY(k)})
@@ -714,6 +725,10 @@ func (h *house) floorPlan() {
 // slice divides the zone x0..x1 × z0..z1 into rooms front (high z) to back
 // along Z with partitions between them, honouring minimum lengths.
 func (h *house) slice(k int, x0, x1, z0, z1 float64, prog []roomSpec) {
+	prog = slices.Clone(prog)
+	for i := range prog {
+		prog[i].min = math.Max(prog[i].min, prog[i].area/(x1-x0))
+	}
 	for len(prog) > 1 {
 		var minSum float64
 		for _, r := range prog {
@@ -722,14 +737,16 @@ func (h *house) slice(k int, x0, x1, z0, z1 float64, prog []roomSpec) {
 		if minSum+float64(len(prog)-1)*partT <= z1-z0 {
 			break
 		}
-		// drop the least important room (the smallest weight)
-		worst := 0
+		worst := -1
 		for i, r := range prog {
-			if r.weight < prog[worst].weight {
+			if r.prio < 9 && (worst < 0 || r.prio < prog[worst].prio) {
 				worst = i
 			}
 		}
-		prog = slices.Delete(slices.Clone(prog), worst, worst+1)
+		if worst < 0 {
+			break // only essential rooms left: they share what there is
+		}
+		prog = slices.Delete(prog, worst, worst+1)
 	}
 	avail := z1 - z0 - float64(len(prog)-1)*partT
 	lens := make([]float64, len(prog))
@@ -760,6 +777,16 @@ func (h *house) slice(k int, x0, x1, z0, z1 float64, prog []roomSpec) {
 		}
 		if !changed {
 			break
+		}
+	}
+	var tot, minSum float64
+	for i, r := range prog {
+		tot += lens[i]
+		minSum += r.min
+	}
+	if !(tot <= avail+1e-9) { // essential rooms only, squeezed: share pro rata
+		for i, r := range prog {
+			lens[i] = avail * r.min / minSum
 		}
 	}
 	z := z1

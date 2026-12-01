@@ -2,6 +2,7 @@ package settle
 
 import (
 	"math"
+	"slices"
 )
 
 // side of a room: 0 -Z (back), 1 +X, 2 +Z (front), 3 -X.
@@ -77,6 +78,26 @@ func (h *house) addDoor(ri int, s side, a, b float64, other int, kind DoorKind, 
 	}
 	for _, o := range w.open { // keep ≥ 0.45 m piers between openings
 		if a < o.b+0.45 && b > o.a-0.45 {
+			return false
+		}
+	}
+	if other < 0 { // an outside door must open to the outside over its whole width
+		for _, u := range []float64{a + 0.02, (a + b) / 2, b - 0.02} {
+			if !h.exteriorAt(r, s, u) {
+				return false
+			}
+		}
+	}
+	// Neither side may open onto the stair (or the stairwell above it).
+	if st := h.b.stair; st != nil && r.Storey <= 1 {
+		const reach = 1.0 // swing + step-through depth beyond the wall faces
+		var x0, z0, x1, z1 float64
+		if w.axis == 0 {
+			x0, x1, z0, z1 = a, b, w.c0-reach, w.c1+reach
+		} else {
+			x0, x1, z0, z1 = w.c0-reach, w.c1+reach, a, b
+		}
+		if x0 < st.x1 && st.x0 < x1 && z0 < st.z1 && st.z0 < z1 {
 			return false
 		}
 	}
@@ -188,7 +209,7 @@ func (h *house) connect() {
 	hw := hall.X1 - hall.X0
 	fw := math.Min(1.0, hw-0.3)
 	a := snap(hall.X0 + (hw-fw)/2)
-	if !h.exteriorAt(hall, sideFront, a+fw/2) || !h.addDoor(h.hall[0].room, sideFront, a, a+fw, -1, DoorFront, 2.1) {
+	if !h.addDoor(h.hall[0].room, sideFront, a, a+fw, -1, DoorFront, 2.1) && !h.placeOnExterior(h.hall[0].room, sideFront, fw, DoorFront, 2.1) {
 		for ri, r := range b.Rooms {
 			if r.Storey != 0 || r.Type == RoomGarage || r.Type == RoomHall {
 				continue
@@ -288,7 +309,7 @@ func (h *house) connectToMain(ri int) bool {
 		lo, hi float64
 		p      int
 	}
-	var best *cand
+	var cands []cand
 	for oi, o := range b.Rooms {
 		if o.Storey != r.Storey || o.Mass != 0 {
 			continue
@@ -307,17 +328,19 @@ func (h *house) connectToMain(ri int) bool {
 			if hi-lo < 0.9 {
 				continue
 			}
-			if best == nil || p < best.p {
-				best = &cand{oi, s, lo, hi, p}
+			cands = append(cands, cand{oi, s, lo, hi, p})
+		}
+	}
+	slices.SortStableFunc(cands, func(x, y cand) int { return x.p - y.p })
+	const w = 0.9
+	for _, c := range cands {
+		for _, a := range []float64{snap((c.lo + c.hi - w) / 2), snap(c.lo + 0.05), snap(c.hi - w - 0.05)} {
+			if a >= c.lo-1e-9 && a+w <= c.hi+1e-9 && h.addDoor(ri, c.s, a, a+w, c.room, DoorInterior, 2.05) {
+				return true
 			}
 		}
 	}
-	if best == nil {
-		return false
-	}
-	w := 0.9
-	a := snap((best.lo + best.hi - w) / 2)
-	return h.addDoor(ri, best.s, a, a+w, best.room, DoorInterior, 2.05)
+	return false
 }
 
 // windowSpec returns width range, sill and head heights for a room type.
