@@ -11,3 +11,4 @@ build/
 *.trace
 .DS_Store
 saves/
+.claude/
