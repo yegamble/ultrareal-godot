@@ -203,12 +203,31 @@ func test_ipc_core_accepts_every_field() -> void:
 			fields.append(str(u.get("field", "")))
 			if str(u.get("field", "")) == "preset":
 				check(WorldConfig.PRESET_NOTES.has(str(u.get("value", ""))), "preset %s marked in the preset list" % str(u.get("value", "")))
+			elif str(u.get("field", "")) == "tech_era":
+				check(WorldConfig.ERA_GENERATED_AS.has(str(u.get("value", ""))), "era %s marked in the era list" % str(u.get("value", "")))
 			else:
 				check(WorldConfig.CORE_UNUSED.has(str(u.get("field", ""))), "%s (reported unsupported by the core) is disabled in the create screen" % str(u.get("field", "")))
 		check(fields.has("planet_radius_m"), "core reports planet_radius_m unsupported: %s" % str(fields))
 		for k: String in WorldConfig.CORE_UNUSED:
 			check(fields.has(k), "%s disabled in the UI is really unsupported by the core" % k)
 		check(i3.get("fidelity") is Dictionary, "WorldInfo carries fidelity budgets")
+	# tech_era: the eras the core generates like another one (WorldInfo
+	# `unsupported`, field tech_era) are exactly the ones the create screen marks.
+	for era: String in WorldConfig.TECH_ERAS:
+		var ec := WorldConfig.from_preset("suburb", "3")
+		ec.data["gen_version"] = int(cl3.hello.get("gen_version", WorldConfig.GEN_VERSION))
+		ec.data["persistence"] = 0
+		ec.data["tech_era"] = era
+		var me: Dictionary = await cl3.wait_reply(cl3.open_world(SimProto.MODE_CREATE, "", ec.to_json()), 120000)
+		if not check(bool(me.get("ok", false)), "%s world opens" % era):
+			continue
+		var ie: Dictionary = JSON.parse_string(str(me["info_json"]))
+		var reported: bool = false
+		for u: Dictionary in ie.get("unsupported", []):
+			if str(u.get("field", "")) == "tech_era":
+				reported = true
+		check_eq(reported, WorldConfig.ERA_GENERATED_AS.has(era), "era %s reported unsupported by the core iff marked in the UI" % era)
+		check(WorldConfig.era_effect(era).begins_with("not implemented") == WorldConfig.ERA_GENERATED_AS.has(era), "era %s label" % era)
 	await cl3.shutdown_and_close()
 	# A value outside the core's range is refused by the core too.
 	var cl2: SimClient = await SimHarness.connect_client(self, "ipc")

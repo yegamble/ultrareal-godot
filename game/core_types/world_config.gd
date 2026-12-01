@@ -99,7 +99,16 @@ static func arch_effect(arch: String, era: String) -> String:
 
 ## What core/settle makes of tech_era (params.go): overhead utility poles
 ## except for contemporary / future eras; medieval also sets the houses.
+## tech_era values without content of their own: the core generates them like
+## another era and lists them in WorldInfo `unsupported` (core wave 3,
+## world.TechEraBase); the create screen marks them, test_world_config checks
+## the mirror against the core.
+const ERA_GENERATED_AS: Dictionary = {"postwar": "modern", "industrial": "modern", "near_future": "contemporary"}
+
+
 static func era_effect(era: String) -> String:
+	if ERA_GENERATED_AS.has(era.to_lower()):
+		return "not implemented: generated as %s (%s)" % [ERA_GENERATED_AS[era.to_lower()], era_effect(ERA_GENERATED_AS[era.to_lower()])]
 	era = era.to_lower()
 	var poles: bool = not era.contains("future") and not era.contains("contemporary")
 	var t: String = "utility poles" if poles else "no utility poles"

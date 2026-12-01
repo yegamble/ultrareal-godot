@@ -21,6 +21,9 @@ const PRECIP_DRAW_SHADER: Shader = preload("res://env/precip_draw.gdshader")
 @export var latitude_deg: float = 45.0
 ## Seconds for the smoothed state to cover ~63% of the distance to a new target.
 @export var smoothing_s: float = 0.35
+## Share of the ambient taken from [constant NIGHT_FLOOR_COLOR] at full night.
+const NIGHT_FLOOR: float = 0.03
+const NIGHT_FLOOR_COLOR := Color(0.30, 0.36, 0.50)
 ## Seed for lightning timing (deterministic flashes for tests/benchmarks).
 @export var lightning_seed: int = 1
 ## Lightning semantics of EnvState.lightning. true (the core, PROTOCOL
@@ -328,6 +331,13 @@ func _apply_visuals(delta: float) -> void:
 	# scene is not pitch black (auto exposure lifts it).
 	var night: float = light["night"]
 	environment.ambient_light_energy = lerpf(1.0, 1.25, s.cloud_cover)
+	# Night floor (starlight + airglow): a moonless sky is nearly black, so
+	# its sky ambient alone left gardens away from street lights pure black
+	# (capture luma p10 0.1 / 255). A small blue-grey ambient term, about a
+	# fifth of full-moon light, keeps shapes readable at new moon; the moon
+	# still clearly brightens a full-moon night.
+	environment.ambient_light_color = NIGHT_FLOOR_COLOR
+	environment.ambient_light_sky_contribution = 1.0 - NIGHT_FLOOR * night
 	environment.background_energy_multiplier = 1.0
 
 	# Fog: exponential haze for aerial perspective + volumetric fog for mist.

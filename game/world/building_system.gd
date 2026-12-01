@@ -353,9 +353,14 @@ func _update_room_lights() -> void:
 		var l := OmniLight3D.new()
 		l.light_color = Color(1.0, 0.74, 0.46)
 		l.omni_range = 5.0
-		# shadowed, or the light would leak through the walls onto the lawn
+		# Shadowed, or the light leaks through the walls onto the lawn. Cube
+		# shadows with a small bias: dual-paraboloid shadows with the default
+		# bias (0.2) let the thin walls (0.1-0.25 m) and the wall/slab joint
+		# pass light, a bright patch on the lawn wider than the window.
 		l.shadow_enabled = true
-		l.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
+		l.omni_shadow_mode = OmniLight3D.SHADOW_CUBE
+		l.shadow_bias = 0.03
+		l.shadow_normal_bias = 0.4
 		l.light_specular = 0.2
 		add_child(l)
 		_room_lights.append(l)
