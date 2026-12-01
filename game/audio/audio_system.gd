@@ -61,6 +61,8 @@ var stat_impacts_dropped: int = 0
 var stat_steps_played: int = 0
 var stat_player_steps: int = 0
 var stat_thunder_scheduled: int = 0
+## When the last scheduled thunder is due (seconds, Time.get_ticks_msec clock).
+var last_strike_due_s: float = -1.0
 var stat_thunder_played: int = 0
 var last_step_surface: int = -1
 var last_impact_class: int = -1
@@ -141,7 +143,8 @@ func _voice3d(n: String, unit: float, max_d: float) -> AudioStreamPlayer3D:
 func _connect_world() -> void:
 	if world == null:
 		return
-	world.env_received.connect(on_env)
+	if world.env != null:
+		world.env.lightning_strike.connect(on_strike)
 	if world.debris != null:
 		world.debris.body_hit.connect(_on_body_hit)
 	if world.props != null:
@@ -383,11 +386,11 @@ func playing_impacts() -> int:
 
 # --- thunder -----------------------------------------------------------------------------
 
-## EnvState push: a nonzero `lightning` is the distance (km) of a strike since
-## the previous push; its thunder arrives km / 0.343 s later.
-func on_env(s: EnvState) -> void:
-	if s.lightning > 0.0:
-		thunder.schedule(Time.get_ticks_msec() * 0.001, s.lightning)
+## One lightning strike (EnvSystem.lightning_strike, the same event that
+## starts the flash): its thunder arrives km / 0.343 s later.
+func on_strike(km: float, _strength: float = 1.0) -> void:
+	if km > 0.0:
+		last_strike_due_s = thunder.schedule(Time.get_ticks_msec() * 0.001, km)
 		stat_thunder_scheduled += 1
 
 

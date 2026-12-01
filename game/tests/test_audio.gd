@@ -98,14 +98,12 @@ func test_thunder_delay_and_scheduling() -> void:
 	check_eq(t.pending(), 3, "capped")
 	var due: PackedFloat32Array = t.pop_due(1000.0)
 	check_eq(Array(due), [1.0, 6.0, 8.0], "farthest dropped, popped in arrival order")
-	# The audio system schedules from EnvState pushes (lightning = km).
+	# The audio system schedules from strike events (EnvSystem.lightning_strike).
 	var sys := AudioSystem.new()
 	add(sys)
-	var s := EnvState.new()
-	sys.on_env(s)
+	sys.on_strike(0.0)
 	check_eq(sys.thunder.pending(), 0, "no strike -> no thunder")
-	s.lightning = 2.0
-	sys.on_env(s)
+	sys.on_strike(2.0, 0.9)
 	check_eq(sys.thunder.pending(), 1, "strike -> thunder scheduled")
 
 
@@ -361,7 +359,7 @@ func test_volume_settings_persist_and_drive_buses() -> void:
 	var st: Node = tree.root.get_node("Settings")
 	var old: Dictionary = st.values.duplicate()
 	var old_path: String = st.save_path
-	st.save_path = "user://test_audio_settings.cfg"
+	st.save_path = SimHarness.scratch_root().path_join("test_audio_settings.cfg")
 	st.set_value("master_volume", 0.5, false)
 	st.set_value("effects_volume", 0.25, false)
 	st.set_value("ambience_volume", 0.0, false)
@@ -473,6 +471,7 @@ func _suburb_audio(transport: String) -> void:
 	check_near(audio.rain, 0.7, 1e-3, "rain from EnvState")
 	h.client.env_state.connect(h.world._on_env)
 	check(audio.stat_thunder_scheduled >= 1, "strike scheduled thunder")
+	check(h.world.env.stat_strikes >= 1 and h.world.env.flash_value() > 0.0, "the same strike flashed (%d strikes, flash %.2f)" % [h.world.env.stat_strikes, h.world.env.flash_value()])
 	# Breaking a component near the player makes a break sound.
 	var played0: int = audio.stat_impacts_played
 	var b: SimBuilding = h.world.buildings.nearest_building(player.global_position)

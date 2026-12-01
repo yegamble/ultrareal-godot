@@ -7,7 +7,10 @@ extends Node3D
 ## client's EnvState pushes later). Pushes may arrive at ~4 Hz: the system
 ## smooths towards the latest target every frame and snaps on large jumps.
 
-signal lightning_flash(strength: float)
+## One lightning strike [param km] away: the flash starts now (light is
+## instant); listeners schedule its thunder from the same event (AudioSystem:
+## km / 0.343 s later). [param strength] 0..1 is the flash brightness.
+signal lightning_strike(km: float, strength: float)
 
 const SKY_SHADER: Shader = preload("res://env/sky.gdshader")
 const PRECIP_SHADER: Shader = preload("res://env/precipitation.gdshader")
@@ -20,6 +23,13 @@ const PRECIP_DRAW_SHADER: Shader = preload("res://env/precip_draw.gdshader")
 @export var smoothing_s: float = 0.35
 ## Seed for lightning timing (deterministic flashes for tests/benchmarks).
 @export var lightning_seed: int = 1
+## Lightning semantics of EnvState.lightning. true (the core, PROTOCOL
+## EnvState): the distance in km of a strike since the previous push, 0 = none;
+## every push with a strike is one [method strike]. false (the local
+## EnvDriver): a storm intensity 0..1 from which strikes are drawn here.
+var strikes_from_state: bool = false
+var stat_strikes: int = 0
+var last_strike_km: float = 0.0
 
 var target: EnvState = EnvState.new()
 var current: EnvState = EnvState.new()
@@ -70,6 +80,7 @@ func apply_state(state: EnvState) -> void:
 	if big_jump:
 		current.copy_from(state)
 	_has_state = true
+	_strike_from(state)
 
 
 ## Immediately snaps the presented state (no smoothing), e.g. after a load.
@@ -77,7 +88,32 @@ func snap_state(state: EnvState) -> void:
 	target.copy_from(state)
 	current.copy_from(state)
 	_has_state = true
+	_strike_from(state)
 	_apply_visuals(0.0)
+
+
+func _strike_from(state: EnvState) -> void:
+	if strikes_from_state and state.lightning > 0.0:
+		strike(state.lightning)
+
+
+## A lightning strike [param km] away: starts the flash (brighter when near)
+## and emits [signal lightning_strike] so the thunder comes from the same event.
+func strike(km: float) -> void:
+	var strength: float = clampf(1.15 - km / 15.0, 0.25, 1.0)
+	_flash_t = 0.0
+	_flash_strength = strength
+	var yaw: float = _rng.randf() * TAU
+	if lightning_light != null:
+		_orient(lightning_light, Vector3(cos(yaw) * 0.5, 1.0, sin(yaw) * 0.5).normalized())
+	stat_strikes += 1
+	last_strike_km = km
+	lightning_strike.emit(km, strength)
+
+
+## Current flash brightness 0..1 (0 = no flash).
+func flash_value() -> float:
+	return _flash_value
 
 
 func get_sun() -> DirectionalLight3D:
@@ -382,17 +418,13 @@ func _update_precip(p: GPUParticles3D, amount: float, s: EnvState, cam: Camera3D
 
 
 func _update_lightning(delta: float, s: EnvState) -> void:
-	if s.lightning > 0.01:
+	if not strikes_from_state and s.lightning > 0.01:
+		# Local storm intensity: draw strikes here (the core sends each strike).
 		_next_strike_s -= delta
 		if _next_strike_s <= 0.0:
-			_flash_t = 0.0
-			_flash_strength = _rng.randf_range(0.4, 1.0) * clampf(s.lightning * 1.5, 0.3, 1.0)
 			# Mean interval shrinks with activity: ~20 s at 0.1, ~3 s at 1.0.
-			_next_strike_s = _rng.randf_range(0.5, 1.5) * lerpf(20.0, 3.0, s.lightning)
-			var yaw: float = _rng.randf() * TAU
-			var dir := Vector3(cos(yaw) * 0.5, 1.0, sin(yaw) * 0.5).normalized()
-			_orient(lightning_light, dir)
-			lightning_flash.emit(_flash_strength)
+			_next_strike_s = _rng.randf_range(0.5, 1.5) * lerpf(20.0, 3.0, clampf(s.lightning, 0.0, 1.0))
+			strike(_rng.randf_range(0.5, 12.0) / clampf(s.lightning * 1.5, 0.3, 1.0))
 	_flash_value = 0.0
 	if _flash_t >= 0.0:
 		_flash_t += delta

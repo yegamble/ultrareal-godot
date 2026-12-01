@@ -124,3 +124,64 @@ func test_env_driver_controls() -> void:
 	drv.env_control({"weather": {"snow_depth_m": 0.2}})
 	drv.advance(1.0)
 	check_near(drv.state.snow_depth_m, 0.2, 0.01, "weather override dictionary")
+
+
+## Lightning flash and thunder come from the same core strike: an EnvState
+## push with lightning = km starts exactly one flash at once and schedules
+## exactly one thunder roll km / 0.343 s later; pushes without a strike (even
+## in a full storm) never flash. Old behaviour: the flash was drawn at random
+## from a timer whenever lightning > 0 and was unrelated to the thunder.
+func test_lightning_flash_and_thunder_share_the_strike() -> void:
+	var env := EnvSystem.new()
+	env.strikes_from_state = true
+	add(env)
+	var audio := AudioSystem.new()
+	add(audio)
+	env.lightning_strike.connect(audio.on_strike)
+	var strikes: Array = []
+	env.lightning_strike.connect(func(km: float, strength: float) -> void: strikes.append([km, strength, Time.get_ticks_msec()]))
+	var s := EnvState.new()
+	s.cloud_cover = 1.0
+	s.rain = 1.0
+	s.time_of_day_h = 23.0
+	s.sun_dir = Vector3(0.3, -0.8, 0.2).normalized()
+	env.snap_state(s)
+	# A storm without strikes in the pushes: 2 s of 4 Hz pushes, no flash.
+	var max_flash: float = 0.0
+	for i: int in 120:
+		if i % 15 == 0:
+			s.sim_time_s += 0.25
+			env.apply_state(s)
+		await tree.process_frame
+		max_flash = maxf(max_flash, env.flash_value())
+	check_eq(strikes.size(), 0, "no strike pushed -> no strike event")
+	check_eq(max_flash, 0.0, "no flash without a strike")
+	check_eq(audio.thunder.pending(), 0, "no thunder without a strike")
+	# One push carrying a strike 3 km away, then pushes without.
+	s.lightning = 3.0
+	var t_push: float = Time.get_ticks_msec() * 0.001
+	env.apply_state(s)
+	s.lightning = 0.0
+	await tree.process_frame
+	check_eq(strikes.size(), 1, "one strike event per strike push")
+	check(env.flash_value() > 0.1, "flash starts at once (%.2f)" % env.flash_value())
+	check_eq(audio.thunder.pending(), 1, "one thunder roll scheduled by the same event")
+	check_near(audio.last_strike_due_s - t_push, 3.0 / 0.343, 0.2, "thunder due km / 0.343 s after the flash")
+	var flashing_frames: int = 0
+	for i: int in 90:
+		if i % 15 == 0:
+			s.sim_time_s += 0.25
+			env.apply_state(s)
+		await tree.process_frame
+		if env.flash_value() > 0.01:
+			flashing_frames += 1
+	check_eq(strikes.size(), 1, "later pushes without a strike add none")
+	check(env.flash_value() == 0.0, "the flash has ended")
+	check(flashing_frames > 0, "flash visible for a while after the strike")
+	# Nearer strikes flash brighter.
+	s.lightning = 0.5
+	env.apply_state(s)
+	s.lightning = 12.0
+	env.apply_state(s)
+	check_eq(strikes.size(), 3, "two more strikes")
+	check(float(strikes[1][1]) > float(strikes[2][1]), "0.5 km brighter than 12 km")

@@ -9,7 +9,7 @@ extends Node3D
 ##             PROPS      -> PropSystem
 ##             POINTS     -> StreetFurniture
 ##   ChunkDrop -> every system drops the chunk
-##   EnvState  -> EnvSystem (+ signal env_received: AudioSystem); StructuralUpdate -> BuildingSystem
+##   EnvState  -> EnvSystem (strike km -> EnvSystem.lightning_strike: flash + AudioSystem thunder); StructuralUpdate -> BuildingSystem
 ## AudioSystem (procedural ambience, thunder, footsteps, impacts) listens to
 ## the systems' signals.
 ## Non-terrain sections are applied from a queue within [member apply_budget_ms]
@@ -97,6 +97,7 @@ func _ready() -> void:
 	_settings = get_node_or_null("/root/Settings")
 	env = EnvSystem.new()
 	env.name = "EnvSystem"
+	env.strikes_from_state = true   # EnvState.lightning = km of a core strike
 	add_child(env)
 	terrain = TerrainRenderer.new()
 	terrain.name = "TerrainRenderer"
