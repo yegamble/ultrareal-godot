@@ -66,6 +66,8 @@ var _species_ready: bool = false
 var _horizon: MeshInstance3D
 var _min_height: float = INF
 var _interior_light: OmniLight3D
+var _grass_seen: Dictionary = {}
+var stat_terrain_skipped: int = 0
 var _t_interior: int = 0
 
 
@@ -320,7 +322,7 @@ func _process(_delta: float) -> void:
 func _on_chunk(ch: SimChunkData) -> void:
 	var key: Vector2i = ch.key()
 	_known[key] = {"lod": ch.lod, "detail": ch.detail, "version": ch.version}
-	if ch.has_terrain:
+	if ch.has_terrain and not _terrain_unchanged(ch.terrain):
 		terrain.submit_chunk(ch.terrain)
 		var lo: float = INF
 		var hs: PackedFloat32Array = ch.terrain.heights
@@ -333,6 +335,19 @@ func _on_chunk(ch: SimChunkData) -> void:
 	if old != null:
 		_merge_older(ch, old)
 	_queue[key] = ch
+
+
+## A re-issued chunk (version bump for a building / prop change) often carries
+## identical terrain: keep the built mesh and collision instead of rebuilding.
+func _terrain_unchanged(t: TerrainChunkData) -> bool:
+	var cur: TerrainChunkData = terrain.get_chunk_data(t.cx, t.cz)
+	if cur == null or cur.lod != t.lod or cur.n != t.n:
+		return false
+	if cur.heights == t.heights and cur.splat == t.splat and cur.aux == t.aux and cur.normals == t.normals and (cur.water_level == t.water_level or (is_nan(cur.water_level) and is_nan(t.water_level))):
+		cur.version = t.version
+		stat_terrain_skipped += 1
+		return true
+	return false
 
 
 static func _merge_older(ch: SimChunkData, old: SimChunkData) -> void:
@@ -424,6 +439,7 @@ func _on_drop(cx: int, cz: int) -> void:
 	var key := Vector2i(cx, cz)
 	_queue.erase(key)
 	_known.erase(key)
+	_grass_seen.erase(key)
 	terrain.drop_chunk(cx, cz)
 	vegetation.drop_chunk(cx, cz)
 	roads.drop_chunk(key)
@@ -471,8 +487,11 @@ func _on_terrain_built(key: Vector2i) -> void:
 				viewer.global_position.y = h + 0.05
 				(viewer as CharacterBody3D).velocity.y = maxf((viewer as CharacterBody3D).velocity.y, 0.0)
 	props.lift_above_terrain(key)
-	var d: TerrainChunkData = terrain.get_chunk_data(key.x, key.y)
-	if d != null and is_instance_valid(grass):
+	# First build: grass fills in by itself; later builds changed the surface
+	# (identical re-issues are not rebuilt, see _terrain_unchanged).
+	var first: bool = not _grass_seen.has(key)
+	_grass_seen[key] = true
+	if not first and is_instance_valid(grass):
 		var c := Vector3((key.x + 0.5) * 64.0, 0.0, (key.y + 0.5) * 64.0) - origin
 		grass.invalidate_around(c, 48.0)
 

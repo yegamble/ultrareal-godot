@@ -81,6 +81,7 @@ func _flow_body(transport: String) -> void:
 		prop.sleeping = false
 		prop.apply_central_impulse(Vector3(0.7, 0.5, 0.3).normalized() * prop.mass * 3.0)
 		await SimHarness.wait_until(self, func() -> bool: return prop.sleeping and w.props.stat_moved_reports > 0, 30000)
+		await frames(30)   # re-issued chunks arrive; the body keeps its pose
 	var dig_h0: float = w.terrain.height_at(dig.x + 12.0, dig.z + 12.0)
 	s.interaction.terrain_edit(Vector3(dig.x + 12.0, dig_h0, dig.z + 12.0), 3.0, -1.0)
 	await SimHarness.wait_until(self, func() -> bool: return w.terrain.height_at(dig.x + 12.0, dig.z + 12.0) < dig_h0 - 0.5, 15000)

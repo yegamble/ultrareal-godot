@@ -31,6 +31,16 @@ var stat_moved_reports: int = 0
 var stat_spawned_reports: int = 0
 var stat_removed_reports: int = 0
 var _rng := RandomNumberGenerator.new()
+var _sent: Dictionary = {}        # id -> PackedVector3Array of recently reported positions
+
+
+## True when the core's pose is one this client reported earlier (a re-issue
+## that crossed a newer report): not a reason to move the body back.
+func _is_echo(id: int, p: Vector3) -> bool:
+	for q: Vector3 in (_sent.get(id, PackedVector3Array()) as PackedVector3Array):
+		if q.distance_to(p) < 0.01:
+			return true
+	return false
 
 
 func _ready() -> void:
@@ -66,7 +76,7 @@ func set_chunk(key: Vector2i, ch: SimChunkData) -> void:
 		var b: SimBody = _props.get(id)
 		if b == null:
 			b = _spawn(id, ch.prop_kinds[i], xf)
-		elif b != held and b.sleeping and b.global_position.distance_to(xf.origin) > 0.05:
+		elif b != held and b.sleeping and b.global_position.distance_to(xf.origin) > 0.05 and not _is_echo(id, xf.origin):
 			b.global_transform = xf
 			b.reset_physics_interpolation()
 			b.sleeping = true
@@ -141,6 +151,7 @@ func _release(id: int) -> void:
 		return
 	_props.erase(id)
 	_owner.erase(id)
+	_sent.erase(id)
 	_awake.erase(id)
 	b.park()
 	_pool.append(b)
@@ -165,6 +176,11 @@ func _report_moved(id: int, b: SimBody, sleeping: bool) -> void:
 	world.client.events.object_moved(id, w[0], w[1], w[2], xf.basis.get_rotation_quaternion(), sleeping)
 	b.last_report_pos = xf.origin
 	b.last_report_ms = Time.get_ticks_msec()
+	var hist: PackedVector3Array = _sent.get(id, PackedVector3Array())
+	hist.append(xf.origin)
+	if hist.size() > 8:
+		hist = hist.slice(hist.size() - 8)
+	_sent[id] = hist
 	stat_moved_reports += 1
 	_owner[id] = world.chunk_of_local(xf.origin)
 
@@ -223,6 +239,11 @@ func rebase(shift: Vector3) -> void:
 		var sl: bool = b.sleeping
 		b.global_position -= shift
 		b.last_report_pos -= shift
+		if _sent.has(id):
+			var hs: PackedVector3Array = _sent[id]
+			for i: int in hs.size():
+				hs[i] -= shift
+			_sent[id] = hs
 		b.reset_physics_interpolation()
 		b.sleeping = sl
 
