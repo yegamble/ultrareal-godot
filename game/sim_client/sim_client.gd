@@ -97,6 +97,9 @@ var stat_pump_ms: float = 0.0          # main-thread drain+dispatch time, last f
 var stat_pump_ms_max: float = 0.0
 var stat_decode_worker_ms: float = 0.0 # cumulative worker decode time
 var stat_inbox: int = 0
+## Longest single dispatch (signal handlers included) per message type name,
+## ms, since the last reset (profiling main-thread spikes).
+var stat_dispatch_max_ms: Dictionary = {}
 
 class InboxItem:
 	var frame: PackedByteArray
@@ -135,7 +138,7 @@ func start(pref: String = "") -> void:
 	transport_note = ""
 	var use_native: bool = pref == "native" or (pref == "auto" and SimNativeTransport.available())
 	if use_native and not SimNativeTransport.available():
-		transport_note = "native core library not available; using IPC"
+		transport_note = native_fallback_note()
 		use_native = false
 	transport = SimNativeTransport.new() if use_native else SimIpcTransport.new()
 	if transport is SimIpcTransport:
@@ -154,6 +157,12 @@ func start(pref: String = "") -> void:
 		return
 	state = State.CONNECTING
 	_t_state = Time.get_ticks_msec()
+
+
+## Shown when native was asked for but the library is not available.
+static func native_fallback_note() -> String:
+	var why: String = SimNativeTransport.load_note
+	return "native core library not available%s; using IPC" % ((" (" + why + ")") if why != "" else "")
 
 
 ## Connects and completes the Hello handshake. Returns true when READY.
@@ -377,7 +386,7 @@ func _pump(budget_ms: float) -> int:
 			stat_frames += 1
 			stat_bytes += f.size()
 			if f.size() >= worker_decode_bytes and SimProto.frame_type(f) == SimProto.CHUNK_DATA:
-				it.task = WorkerThreadPool.add_task(_decode_task.bind(it), false, "chunk decode")
+				it.task = ThreadGuard.task(SimClient._decode_task.bind(it), "chunk decode")
 			_inbox.append(it)
 	var n: int = 0
 	while not _inbox.is_empty():
@@ -391,7 +400,12 @@ func _pump(budget_ms: float) -> int:
 		elif it.msg.is_empty():
 			it.msg = SimProto.decode(it.frame)
 		_inbox.pop_front()
+		var td: int = Time.get_ticks_usec()
 		_dispatch(it.msg)
+		var dms: float = float(Time.get_ticks_usec() - td) * 0.001
+		var tn: String = SimProto.type_name(int(it.msg.get("type", -1)))
+		if dms > float(stat_dispatch_max_ms.get(tn, 0.0)):
+			stat_dispatch_max_ms[tn] = dms
 		n += 1
 		if float(Time.get_ticks_usec() - t0) * 0.001 >= budget_ms:
 			break
@@ -409,6 +423,8 @@ static func _decode_task(it: InboxItem) -> void:
 
 
 func _dispatch(m: Dictionary) -> void:
+	if not ThreadGuard.main("SimClient._dispatch"):
+		return
 	if m.has("decode_error"):
 		push_warning("SimClient: dropped malformed %s frame: %s" % [SimProto.type_name(int(m["type"])), m["decode_error"]])
 		return

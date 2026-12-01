@@ -167,3 +167,30 @@ func test_frames_before_failure_are_delivered() -> void:
 	t.status = SimTransport.Status.FAILED
 	var out: Array[PackedByteArray] = []
 	check_eq(t.poll(out, 1 << 20), 1, "buffered frame delivered after the failure")
+
+
+## Exported packages load the native library at runtime (not from Godot's
+## startup extension list, where a missing library aborts the process). A
+## runtime config whose library is missing is refused before Godot is asked
+## to open it, with a message, so SimClient falls back to IPC.
+func test_native_runtime_load_refuses_missing_library() -> void:
+	var dir: String = SimHarness.temp_dir("gdext")
+	var cfg_path: String = dir.path_join("probe.gdext")
+	var lines: PackedStringArray = ["[configuration]", "entry_symbol = \"ultrareal_native_init\"", "compatibility_minimum = \"4.4\"", "reloadable = false", "", "[libraries]"]
+	for k: String in ["macos", "linux.x86_64", "linux.arm64", "windows.x86_64", "windows.arm64"]:
+		lines.append("%s = \"res://bin/libultrareal_native_missing.%s\"" % [k, k])
+	var f := FileAccess.open(cfg_path, FileAccess.WRITE)
+	f.store_string("\n".join(lines) + "\n")
+	f.close()
+	var lib: String = SimNativeTransport.library_for_platform(cfg_path)
+	check(lib.begins_with("res://bin/libultrareal_native_missing."), "library entry for this platform: %s" % lib)
+	check_eq(SimNativeTransport.find_library(lib), "", "the library is not on disk")
+	var note: String = SimNativeTransport.load_runtime_extension(cfg_path)
+	check(note.contains("missing from the package"), "refused with a message: %s" % note)
+	check(not GDExtensionManager.is_extension_loaded(cfg_path), "Godot was not asked to load it")
+	var saved: String = SimNativeTransport.load_note
+	SimNativeTransport.load_note = note
+	var shown: String = SimClient.native_fallback_note()
+	SimNativeTransport.load_note = saved
+	check(shown.contains("missing from the package") and shown.ends_with("using IPC"), "fallback message: %s" % shown)
+	SimHarness.remove_dir(dir)

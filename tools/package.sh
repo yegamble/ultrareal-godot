@@ -132,8 +132,15 @@ fi
 if [ -n "$native_lib" ]; then
 	test -f "$proj/bin/$native_lib" || { echo "expected $proj/bin/$native_lib" >&2; exit 1; }
 	key=$([ "$os" = macos ] && echo "macos" || echo "$os.$(garch "${goarchs[0]}")")
-	cat >"$proj/bin/ultrareal_native.gdextension" <<EOF
-; Written by tools/package.sh for the $platform package.
+	# Runtime-loaded extension (SimNativeTransport.RUNTIME_CONFIG): NOT a
+	# .gdextension, so it is not in Godot's startup extension list. Godot
+	# aborts at startup when a listed library is missing from the bundle;
+	# loaded on demand, a missing library degrades to IPC with a message.
+	# The library is copied next to the executable after the export (the
+	# GDExtension export plugin only handles .gdextension files).
+	cat >"$proj/bin/ultrareal_native.gdext" <<EOF
+; Written by tools/package.sh for the $platform package; loaded at runtime by
+; SimNativeTransport (GDExtensionManager.load_extension).
 [configuration]
 
 entry_symbol = "ultrareal_native_init"
@@ -144,8 +151,10 @@ reloadable = false
 
 $key = "res://bin/$native_lib"
 EOF
-	mkdir -p "$proj/.godot"
-	echo "res://bin/ultrareal_native.gdextension" >"$proj/.godot/extension_list.cfg"
+	# Ship the config in the .pck (it is not a resource).
+	sed -i.bak 's#^include_filter=""#include_filter="bin/*.gdext"#' "$proj/export_presets.cfg"
+	rm -f "$proj/export_presets.cfg.bak"
+	mv "$proj/bin/$native_lib" "$work/$native_lib"
 	native_note="native + IPC: $native_lib (falls back to IPC automatically)"
 fi
 echo "== $native_note"
@@ -176,7 +185,8 @@ case "$os" in
 		cp "$work/core/ultrareal-sim" "$macdir/ultrareal-sim"
 		chmod +x "$macdir/ultrareal-sim"
 		if [ -n "$native_lib" ]; then
-			test -f "$target/Contents/Frameworks/$native_lib" || { echo "export did not bundle $native_lib" >&2; ls -R "$target/Contents" >&2; exit 1; }
+			mkdir -p "$target/Contents/Frameworks"
+			cp "$work/$native_lib" "$target/Contents/Frameworks/$native_lib"
 		fi
 		if [ "$host" = macos ]; then
 			# Ad-hoc signature, inside out: lets the app launch on the machine that
@@ -192,7 +202,7 @@ case "$os" in
 		cp "$work/core/ultrareal-sim$exe" "$(dirname "$target")/ultrareal-sim$exe"
 		chmod +x "$(dirname "$target")/ultrareal-sim$exe" "$target"
 		if [ -n "$native_lib" ]; then
-			test -f "$(dirname "$target")/$native_lib" || { echo "export did not bundle $native_lib" >&2; ls "$(dirname "$target")" >&2; exit 1; }
+			cp "$work/$native_lib" "$(dirname "$target")/$native_lib"
 		fi
 		;;
 esac
