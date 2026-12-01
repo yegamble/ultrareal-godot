@@ -8,7 +8,8 @@ extends SceneTree
 ## the Settings autoload is reset to defaults and saves into it, and the
 ## directory is deleted at the end. The user data dir (user://) is listed
 ## before and after the run: anything new in it (other than the engine's own
-## logs and shader caches) fails the run.
+## logs and shader caches) fails the run, unless its name carries another
+## process's PID (a concurrent suite in another worktree; see leak_report).
 
 ## Engine-managed entries of the user data dir that may change during a run.
 const USER_DIR_IGNORED: PackedStringArray = ["logs", "shader_cache", "vulkan"]
@@ -74,10 +75,11 @@ func _run() -> void:
 				for msg: String in tc.failures:
 					print("        - " + msg)
 	SimHarness.remove_dir(scratch)
-	var leaked: PackedStringArray = []
-	for e: String in list_user_dir():
-		if not user_before.has(e):
-			leaked.append(e)
+	var report: Dictionary = leak_report(user_before, list_user_dir(), OS.get_process_id())
+	var leaked: PackedStringArray = report["leaked"]
+	var foreign: PackedStringArray = report["foreign"]
+	if not foreign.is_empty():
+		print("NOTE  ignored %d new user-data entries named by other processes (not this run's): %s" % [foreign.size(), ", ".join(foreign)])
 	if not leaked.is_empty():
 		failed += 1
 		failed_names.append("user-data-leak")
@@ -104,6 +106,73 @@ func _isolate_settings(scratch: String) -> void:
 	st.set("values", values)
 	st.set("save_path", scratch.path_join("settings.cfg"))
 	st.call("apply")
+
+
+## Largest value taken as a process id in an entry name (Linux pid_max;
+## macOS stays below 100000).
+const PID_MAX: int = 4194304
+
+
+## Splits the entries new in [param after] into this process's leftovers
+## ("leaked") and entries another process made ("foreign"). Several Godot
+## processes (other worktrees' suites, tools) share the user data dir, and
+## the names tests and tools give their files carry the writer's PID
+## ("autosave_ipc_<pid>_<ticks>"). An entry is foreign when its name has a
+## "_<n>" token that is a plausible PID other than [param own_pid] and none
+## equal to it; a new directory is foreign when everything new under it is.
+## Everything else, including names without any PID, is a leak of this run.
+static func leak_report(before: PackedStringArray, after: PackedStringArray, own_pid: int) -> Dictionary:
+	var fresh: PackedStringArray = []
+	for e: String in after:
+		if not before.has(e):
+			fresh.append(e)
+	var foreign_set: Dictionary = {}
+	for e: String in fresh:
+		if _foreign_pid_name(e.trim_suffix("/").get_file(), own_pid):
+			foreign_set[e] = true
+	for e: String in fresh:
+		if foreign_set.has(e) or not e.ends_with("/"):
+			continue
+		var inside: int = 0
+		var all_foreign: bool = true
+		for o: String in fresh:
+			if o != e and o.begins_with(e):
+				inside += 1
+				all_foreign = all_foreign and foreign_set.has(o)
+		if inside > 0 and all_foreign and not _has_pid_token(e.trim_suffix("/").get_file(), own_pid):
+			foreign_set[e] = true
+	var leaked: PackedStringArray = []
+	var foreign: PackedStringArray = []
+	for e: String in fresh:
+		if foreign_set.has(e):
+			foreign.append(e)
+		else:
+			leaked.append(e)
+	return {"leaked": leaked, "foreign": foreign}
+
+
+static func _pid_tokens(file_name: String) -> PackedInt64Array:
+	var out := PackedInt64Array()
+	var parts: PackedStringArray = file_name.get_basename().split("_")
+	for i: int in range(1, parts.size()):
+		var t: String = parts[i]
+		if t.is_valid_int() and t.length() <= 10:
+			out.append(t.to_int())
+	return out
+
+
+static func _has_pid_token(file_name: String, pid: int) -> bool:
+	return _pid_tokens(file_name).has(pid)
+
+
+static func _foreign_pid_name(file_name: String, own_pid: int) -> bool:
+	var toks: PackedInt64Array = _pid_tokens(file_name)
+	if toks.has(own_pid):
+		return false
+	for t: int in toks:
+		if t > 1 and t <= PID_MAX:
+			return true
+	return false
 
 
 ## Entries of the user data dir, two levels deep ("saves/foo"), without the
