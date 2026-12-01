@@ -1,10 +1,23 @@
 extends TestCase
 ## World-creation UI produces the core's Config JSON; seeds are uint64 decimal strings.
 
-const CORE_KEYS: PackedStringArray = ["seed", "gen_version", "preset", "size_m", "planet_radius_m", "gravity",
-	"population_density", "urban_density", "building_density", "water_coverage", "terrain_elevation", "climate",
-	"geological_age", "vegetation_density", "infrastructure_density", "arch_style", "tech_era",
-	"env_complexity", "physics_complexity", "destruction_fidelity", "persistence"]
+const TYPES_GO: String = "../core/world/types.go"
+
+
+## JSON field names of core/world/types.go `Config`, read from the Go source
+## so a field added to the core fails this test until the client has it.
+static func core_config_keys() -> PackedStringArray:
+	var path: String = ProjectSettings.globalize_path("res://").path_join(TYPES_GO).simplify_path()
+	var text: String = FileAccess.get_file_as_string(path)
+	var keys := PackedStringArray()
+	var start: int = text.find("type Config struct {")
+	if start < 0:
+		return keys
+	var end: int = text.find("\n}", start)
+	var re := RegEx.create_from_string("json:\"([a-z0-9_]+)")
+	for m: RegExMatch in re.search_all(text.substr(start, end - start)):
+		keys.append(m.get_string(1))
+	return keys
 
 
 func test_u64_seed_round_trip() -> void:
@@ -23,12 +36,20 @@ func test_u64_seed_round_trip() -> void:
 func test_json_has_every_core_field_with_types() -> void:
 	var c := WorldConfig.from_preset("suburb", "18446744073709551615")
 	var parsed: Dictionary = JSON.parse_string(c.to_json())
-	for k: String in CORE_KEYS:
-		check(parsed.has(k), "json has " + k)
-	check_eq(parsed.size(), CORE_KEYS.size(), "no extra keys")
+	var core_keys: PackedStringArray = core_config_keys()
+	check(core_keys.size() >= 22, "read the Config fields from core/world/types.go (%d)" % core_keys.size())
+	check(core_keys.has("max_active_npcs"), "core Config has max_active_npcs")
+	for k: String in core_keys:
+		check(parsed.has(k), "json has core field " + k)
+		check(WorldConfig.TOOLTIPS.has(k), "tooltip for " + k)
+	check_eq(parsed.size(), core_keys.size(), "no extra keys")
+	check(c.to_json().contains("\"max_active_npcs\":0"), "max_active_npcs is an integer literal, 0 = core default")
 	check(parsed["seed"] is String, "seed is a JSON string")
 	check_eq(parsed["seed"], "18446744073709551615", "seed decimal preserved")
-	check(c.to_json().contains("\"gen_version\":1,"), "gen_version is an integer literal")
+	check(c.to_json().contains("\"gen_version\":%d," % WorldConfig.GEN_VERSION), "gen_version is an integer literal")
+	var src: String = FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join(TYPES_GO).simplify_path())
+	var m: RegExMatch = RegEx.create_from_string("const GenVersion uint32 = (\\d+)").search(src)
+	check(m != null and int(m.get_string(1)) == WorldConfig.GEN_VERSION, "WorldConfig.GEN_VERSION matches core/world GenVersion")
 	check(c.to_json().contains("\"persistence\":2"), "persistence is an integer literal")
 
 
@@ -47,6 +68,7 @@ func test_ui_round_trip() -> void:
 	ui.arch_opt.item_selected.emit(2)
 	(ui.fidelity_opts["destruction_fidelity"] as OptionButton).item_selected.emit(4)
 	ui.persist_opt.item_selected.emit(3)
+	ui.npc_spin.value = 300
 	var c: WorldConfig = ui.get_config()
 	check_eq(str(c.data["seed"]), "9876543210987654321", "seed from text field")
 	check_near(float(c.data["gravity"]), 3.71, 1e-6, "gravity from spinbox")
@@ -54,6 +76,12 @@ func test_ui_round_trip() -> void:
 	check_eq(str(c.data["arch_style"]), WorldConfig.ARCH_STYLES[2], "arch style")
 	check_eq(int(c.data["destruction_fidelity"]), 4, "fidelity")
 	check_eq(int(c.data["persistence"]), 3, "persistence")
+	check_eq(int(c.data["max_active_npcs"]), 300, "max active people from spinbox")
+	check_eq(ui.npc_hint.text, "→ 300 people", "effective people budget shown")
+	# Every field's row carries help with units.
+	check(ui.npc_spin.tooltip_text.contains("4096"), "max active people tooltip")
+	check(ui.gravity_spin.tooltip_text.contains("m/s"), "gravity tooltip with units")
+	check(ui.size_spin.tooltip_text.contains("metres"), "size tooltip with units")
 	check_eq(str(c.data["preset"]), "custom", "editing after a preset marks it custom")
 	check(c.validate().is_empty(), "valid config: " + ", ".join(c.validate()))
 	var json: String = c.to_json()
@@ -94,6 +122,14 @@ func test_preset_values_and_validation() -> void:
 	bad.data["gravity"] = -1.0
 	bad.data["climate"] = 2.0
 	check_eq(bad.validate().size(), 2, "invalid values reported")
+	var npc := WorldConfig.from_preset("small", "5")
+	check_eq(npc.effective_max_active_npcs(), 32, "small preset core default 32 people")
+	check_eq(WorldConfig.from_preset("suburb", "5").effective_max_active_npcs(), 128, "core default 128 people")
+	npc.data["max_active_npcs"] = 4097
+	check_eq(npc.validate().size(), 1, "max_active_npcs above 4096 rejected (core rule)")
+	npc.data["max_active_npcs"] = -1
+	check_eq(npc.validate().size(), 1, "negative max_active_npcs rejected")
+	check(int(WorldConfig.from_json("{\"seed\":\"3\"}").data["max_active_npcs"]) == 0, "omitted max_active_npcs (core omitempty) reads as 0")
 	check(WorldConfig.from_json("{not json") == null, "garbage rejected")
 	check(WorldConfig.from_json("{\"seed\":\"-3\"}") == null, "bad seed rejected")
 
@@ -113,3 +149,73 @@ func test_save_store_round_trip() -> void:
 	check_eq(SaveStore.delete_save("t1"), OK, "delete ok")
 	check(SaveStore.load_save("t1").is_empty(), "gone")
 	SaveStore.root_override = ""
+
+
+## The core accepts a config with non-default values in every field the UI
+## edits, including max_active_npcs, and echoes it in WorldInfo.
+func test_ipc_core_accepts_every_field() -> void:
+	var why: String = SimHarness.unavailable("ipc")
+	if why != "" and skip(why):
+		return
+	var c := WorldConfig.from_preset("village", "4242")
+	var edits: Dictionary = {"gravity": 3.71, "population_density": 0.4, "urban_density": 0.2, "building_density": 0.25,
+		"water_coverage": 0.05, "terrain_elevation": 0.2, "climate": 0.7, "geological_age": 0.3, "vegetation_density": 0.6,
+		"infrastructure_density": 0.3, "arch_style": "european_brick", "tech_era": "postwar", "env_complexity": 3,
+		"physics_complexity": 1, "destruction_fidelity": 3, "persistence": 0, "max_active_npcs": 77, "size_m": 640.0,
+		"planet_radius_m": 0.0}
+	c.data.merge(edits, true)
+	c.data["preset"] = "custom"
+	check(c.validate().is_empty(), "config valid: " + ", ".join(c.validate()))
+	var cl: SimClient = await SimHarness.connect_client(self, "ipc")
+	if cl == null:
+		return
+	c.data["gen_version"] = int(cl.hello.get("gen_version", WorldConfig.GEN_VERSION))
+	var req: int = cl.open_world(SimProto.MODE_CREATE, "", c.to_json())
+	var m: Dictionary = await cl.wait_reply(req, 60000)
+	if check(bool(m.get("ok", false)), "core accepted the config: %s" % str(m.get("error", "no reply"))):
+		var back: WorldConfig = WorldConfig.from_json(str(m["config_json"]))
+		check(back != null, "config_json parses")
+		if back != null:
+			for k: String in edits:
+				if edits[k] is String:
+					check_eq(str(back.data[k]), edits[k], "core echoed " + k)
+				else:
+					check_near(float(back.data[k]), float(edits[k]), 1e-9, "core echoed " + k)
+			check_eq(back.to_json(), c.to_json(), "core config_json round-trips through WorldConfig")
+		var info: Variant = JSON.parse_string(str(m["info_json"]))
+		var pop: Variant = (info as Dictionary).get("population") if info is Dictionary else null
+		if pop is Dictionary:
+			check_eq(int((pop as Dictionary).get("max_active", -1)), 77, "population max_active follows max_active_npcs")
+	await cl.shutdown_and_close()
+	# The core's own list of accepted-but-unimplemented values matches what
+	# the create screen disables (WorldConfig.CORE_UNUSED / PRESET_NOTES).
+	var cl3: SimClient = await SimHarness.connect_client(self, "ipc")
+	if cl3 == null:
+		return
+	var planet := WorldConfig.from_preset("planet", "11")
+	planet.data["gen_version"] = int(cl3.hello.get("gen_version", WorldConfig.GEN_VERSION))
+	planet.data["persistence"] = 0
+	var m3: Dictionary = await cl3.wait_reply(cl3.open_world(SimProto.MODE_CREATE, "", planet.to_json()), 120000)
+	if check(bool(m3.get("ok", false)), "planet world opens: %s" % str(m3.get("error", "no reply"))):
+		var i3: Dictionary = JSON.parse_string(str(m3["info_json"]))
+		var fields := PackedStringArray()
+		for u: Dictionary in i3.get("unsupported", []):
+			fields.append(str(u.get("field", "")))
+			if str(u.get("field", "")) == "preset":
+				check(WorldConfig.PRESET_NOTES.has(str(u.get("value", ""))), "preset %s marked in the preset list" % str(u.get("value", "")))
+			else:
+				check(WorldConfig.CORE_UNUSED.has(str(u.get("field", ""))), "%s (reported unsupported by the core) is disabled in the create screen" % str(u.get("field", "")))
+		check(fields.has("planet_radius_m"), "core reports planet_radius_m unsupported: %s" % str(fields))
+		for k: String in WorldConfig.CORE_UNUSED:
+			check(fields.has(k), "%s disabled in the UI is really unsupported by the core" % k)
+		check(i3.get("fidelity") is Dictionary, "WorldInfo carries fidelity budgets")
+	await cl3.shutdown_and_close()
+	# A value outside the core's range is refused by the core too.
+	var cl2: SimClient = await SimHarness.connect_client(self, "ipc")
+	if cl2 == null:
+		return
+	var bad := WorldConfig.from_preset("small", "1")
+	bad.data["max_active_npcs"] = 5000
+	var m2: Dictionary = await cl2.wait_reply(cl2.open_world(SimProto.MODE_CREATE, "", bad.to_json()), 60000)
+	check(not bool(m2.get("ok", true)) and str(m2.get("error", "")).contains("max_active_npcs"), "core rejects max_active_npcs 5000: %s" % str(m2.get("error", "")))
+	await cl2.shutdown_and_close()

@@ -24,7 +24,7 @@ var input_enabled: bool = true
 
 func _ready() -> void:
 	if tools.is_empty():
-		for t: PlayerTool in [GrabTool.new(), PushTool.new(), DestructionTool.new(), TerrainBrushTool.new(), PlaceTool.new(), RemoveTool.new()]:
+		for t: PlayerTool in [GrabTool.new(), PushTool.new(), DestructionTool.new(), TerrainBrushTool.new(), PlaceTool.new(), RemoveTool.new(), InspectTool.new()]:
 			add_tool(t)
 	select(0)
 
@@ -55,10 +55,8 @@ func select(index: int) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not input_enabled or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not (event is InputEventJoypadButton or event is InputEventJoypadMotion):
 		return
-	for i: int in 7:
-		if event.is_action_pressed("hotbar_%d" % (i + 1)) and i < tools.size():
-			select(i)
-			return
+	if select_from_event(event):
+		return
 	var t: PlayerTool = current()
 	if t == null:
 		return
@@ -81,6 +79,20 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action("tool_secondary") and not event.is_echo():
 		if event.is_action_pressed("tool_secondary") or event.is_action_released("tool_secondary"):
 			t.secondary(event.is_action_pressed("tool_secondary"))
+
+
+## Hotbar keys 1-7 and I (Inspect). Returns true when the event selected a tool.
+func select_from_event(event: InputEvent) -> bool:
+	for i: int in 7:
+		if event.is_action_pressed("hotbar_%d" % (i + 1)) and i < tools.size():
+			select(i)
+			return true
+	if event.is_action_pressed("inspect"):
+		for i: int in tools.size():
+			if tools[i] is InspectTool:
+				select(i)
+				return true
+	return false
 
 
 func _physics_process(delta: float) -> void:

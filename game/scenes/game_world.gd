@@ -22,6 +22,7 @@ var ui: GameUI
 var session: SimSession
 var interaction: SimInteraction
 var env_controller: SimEnvController
+var map_feed: SimMapFeed
 var config: WorldConfig
 var world_name: String = ""
 var loading: bool = true
@@ -88,6 +89,13 @@ func _start() -> void:
 			_fail("The core did not answer OpenWorld.")
 		return
 	if not bool(msg.get("ok", false)):
+		var finfo: Variant = JSON.parse_string(str(msg.get("info_json", "")))
+		var legacy: Variant = (finfo as Dictionary).get("legacy_generation") if finfo is Dictionary else null
+		if legacy is Dictionary:
+			if load_name != "":
+				WorldSaves.mark_legacy(load_name, legacy)
+			_fail("Cannot load '%s'.\n%s" % [world_name, WorldSaves.legacy_text(legacy)])
+			return
 		_fail("Could not open '%s':\n%s" % [world_name, msg.get("error", "")])
 		return
 	var info: Dictionary = JSON.parse_string(str(msg["info_json"])) if JSON.parse_string(str(msg["info_json"])) is Dictionary else {}
@@ -136,12 +144,27 @@ func _setup_world(info: Dictionary, cfg_d: Dictionary) -> void:
 	ui.quit_to_desktop.connect(func() -> void: _quit(true))
 	add_child(ui)
 	ui.diagnostics.extra_lines = _diag_lines
+	map_feed = SimMapFeed.new()
+	map_feed.name = "MapFeed"
+	map_feed.player = player
+	add_child(map_feed)
+	map_feed.setup(world, ui.map_view)
+	ui.map_feed = map_feed
+	map_feed.request_overview()
 	client.stats_received.connect(ui.diagnostics.set_core_stats)
 
 
 ## Notes about the opened save the player should know (corruption, repairs).
 func _world_notes(info: Dictionary) -> PackedStringArray:
 	var notes := PackedStringArray()
+	var mig: Variant = info.get("migrated")
+	if mig is Dictionary:
+		notes.append("World upgraded from generator v%d to v%d (terrain edits kept)." % [int((mig as Dictionary).get("from", 0)), int((mig as Dictionary).get("to", WorldConfig.GEN_VERSION))])
+	var uns: Variant = info.get("unsupported")
+	if uns is Array:
+		for u: Variant in uns:
+			if u is Dictionary:
+				notes.append("Not implemented: %s = %s (%s)" % [str(u.get("field", "")), str(u.get("value", "")), str(u.get("reason", ""))])
 	var corrupt: Variant = info.get("corrupt")
 	if corrupt is Array and not (corrupt as Array).is_empty():
 		notes.append("Save damaged: %d chunk record(s) could not be read and show generated content." % (corrupt as Array).size())

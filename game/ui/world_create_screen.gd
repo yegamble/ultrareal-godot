@@ -22,6 +22,8 @@ var arch_opt: OptionButton
 var era_opt: OptionButton
 var fidelity_opts: Dictionary = {}
 var persist_opt: OptionButton
+var npc_spin: SpinBox
+var npc_hint: Label
 var json_view: TextEdit
 var error_label: Label
 
@@ -40,7 +42,7 @@ func _ready() -> void:
 	add_child(margin)
 	var root := UIKit.vbox(margin, 10)
 	UIKit.label(root, "Create world", 30, UIKit.ACCENT)
-	UIKit.label(root, "Produces the Config JSON the core expects (core/world/types.go). Without the core connected, the world opens in the presentation test scene seeded from this config.", 13, UIKit.TEXT_DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UIKit.label(root, "Produces the Config JSON the core expects (core/world/types.go). The simulation core generates the world from it. Hover a field for units and ranges; fields marked 'not used yet' are accepted by the core but have no effect today.", 13, UIKit.TEXT_DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var cols := UIKit.hbox(root, 24)
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var scroll := ScrollContainer.new()
@@ -59,15 +61,20 @@ func _ready() -> void:
 	name_edit.custom_minimum_size.x = 320
 	grid.add_child(name_edit)
 
-	_row(grid, "Preset")
-	preset_opt = UIKit.option(grid, WorldConfig.PRESETS, 0, _on_preset)
+	_row(grid, "Preset", "preset")
+	var preset_items := PackedStringArray()
+	for pn: String in WorldConfig.PRESETS:
+		preset_items.append(pn + (("  (" + WorldConfig.PRESET_NOTES[pn] + ")") if WorldConfig.PRESET_NOTES.has(pn) else ""))
+	preset_opt = UIKit.option(grid, preset_items, 0, _on_preset)
+	preset_opt.tooltip_text = WorldConfig.TOOLTIPS["preset"]
 
-	_row(grid, "Seed")
+	_row(grid, "Seed", "seed")
 	var seed_row := UIKit.hbox(grid, 6)
 	seed_edit = LineEdit.new()
 	seed_edit.custom_minimum_size.x = 220
 	seed_edit.placeholder_text = "decimal 0..2^64-1, or any text"
 	seed_edit.text_changed.connect(_on_seed_text)
+	seed_edit.tooltip_text = WorldConfig.TOOLTIPS["seed"]
 	seed_row.add_child(seed_edit)
 	UIKit.button(seed_row, "Random", _on_random_seed)
 
@@ -82,28 +89,42 @@ func _ready() -> void:
 	UIKit.button(share_row, "Paste", _on_paste_share)
 	UIKit.button(share_row, "Apply", func() -> void: _apply_share(share_edit.text))
 
-	_row(grid, "Size (m, 0 = unbounded)")
+	_row(grid, "Size (m, 0 = unbounded)", "size_m")
 	size_spin = _spin(grid, 0.0, 40000000.0, 1.0, func(v: float) -> void: _set_field("size_m", v))
-	_row(grid, "Planetary radius (m, 0 = flat)")
+	_row(grid, "Planetary radius (m, 0 = flat)", "planet_radius_m")
 	radius_spin = _spin(grid, 0.0, 100000000.0, 1000.0, func(v: float) -> void: _set_field("planet_radius_m", v))
-	_row(grid, "Gravity (m/s²)")
+	_row(grid, "Gravity (m/s²)", "gravity")
 	gravity_spin = _spin(grid, 0.0, 100.0, 0.01, func(v: float) -> void: _set_field("gravity", v))
 
 	for k: String in WorldConfig.DENSITY_KEYS:
-		_row(grid, k.capitalize() + (" (polar..tropical)" if k == "climate" else ""))
+		_row(grid, k.capitalize() + (" (polar..tropical)" if k == "climate" else " (0..1)"), k)
 		var key: String = k
 		density_sliders[k] = UIKit.slider(grid, 0.0, 1.0, 0.01, float(config.data[k]), func(v: float) -> void: _set_field(key, v))
 
-	_row(grid, "Architectural style")
+	_row(grid, "Architectural style", "arch_style")
 	arch_opt = UIKit.option(grid, WorldConfig.ARCH_STYLES, 0, func(i: int) -> void: _set_field("arch_style", WorldConfig.ARCH_STYLES[i]))
-	_row(grid, "Tech era")
+	arch_opt.custom_minimum_size.x = 400
+	_row(grid, "Tech era", "tech_era")
 	era_opt = UIKit.option(grid, WorldConfig.TECH_ERAS, 0, func(i: int) -> void: _set_field("tech_era", WorldConfig.TECH_ERAS[i]))
 	for k: String in ["env_complexity", "physics_complexity", "destruction_fidelity"]:
-		_row(grid, k.capitalize())
+		_row(grid, k.capitalize(), k)
 		var key: String = k
-		fidelity_opts[k] = UIKit.option(grid, WorldConfig.FIDELITY_NAMES, 2, func(i: int) -> void: _set_field(key, i))
-	_row(grid, "Persistence")
+		var names := PackedStringArray()
+		for lvl: int in WorldConfig.FIDELITY_NAMES.size():
+			var eff: String = WorldConfig.env_complexity_effect(lvl) if k == "env_complexity" else (WorldConfig.physics_effect(lvl) if k == "physics_complexity" else WorldConfig.destruction_effect(lvl))
+			names.append("%s  (%s)" % [WorldConfig.FIDELITY_NAMES[lvl], eff])
+		fidelity_opts[k] = UIKit.option(grid, names, 2, func(i: int) -> void: _set_field(key, i))
+	_row(grid, "Persistence", "persistence")
 	persist_opt = UIKit.option(grid, WorldConfig.PERSISTENCE_NAMES, 2, func(i: int) -> void: _set_field("persistence", i))
+	_row(grid, "Max active people (0 = default)", "max_active_npcs")
+	var npc_row := UIKit.hbox(grid, 8)
+	npc_spin = _spin(npc_row, 0.0, float(WorldConfig.MAX_ACTIVE_NPCS_LIMIT), 1.0, func(v: float) -> void: _set_field("max_active_npcs", int(v)))
+	npc_spin.tooltip_text = WorldConfig.TOOLTIPS["max_active_npcs"]
+	npc_hint = UIKit.label(npc_row, "", 13, UIKit.TEXT_DIM)
+	npc_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# Every control of a row shows the field's help on hover.
+	_apply_tooltips(grid)
+	_mark_unused(grid)
 
 	var right := UIKit.vbox(cols, 6)
 	right.custom_minimum_size.x = 420
@@ -123,9 +144,56 @@ func _ready() -> void:
 	_refresh()
 
 
-func _row(grid: GridContainer, text: String) -> void:
+func _row(grid: GridContainer, text: String, key: String = "") -> void:
 	var l := UIKit.label(grid, text, 14, UIKit.TEXT_DIM)
 	l.custom_minimum_size.x = 260
+	if key != "":
+		l.tooltip_text = WorldConfig.TOOLTIPS.get(key, "")
+		l.mouse_filter = Control.MOUSE_FILTER_STOP
+		l.set_meta("config_key", key)
+
+
+## Fields the core does not use yet: disabled, labelled, explained.
+func _mark_unused(grid: GridContainer) -> void:
+	var kids: Array[Node] = grid.get_children()
+	for i: int in range(0, kids.size() - 1, 2):
+		var l: Label = kids[i] as Label
+		if l == null or not l.has_meta("config_key") or not WorldConfig.CORE_UNUSED.has(str(l.get_meta("config_key"))):
+			continue
+		var note: String = WorldConfig.CORE_UNUSED[str(l.get_meta("config_key"))]
+		l.text += "  (not used yet)"
+		l.tooltip_text = note
+		_disable_deep(kids[i + 1], note)
+
+
+static func _disable_deep(n: Node, note: String) -> void:
+	if n is SpinBox:
+		(n as SpinBox).editable = false
+	elif n is BaseButton:
+		(n as BaseButton).disabled = true
+	elif n is Range:
+		(n as Range).editable = false
+	if n is Control:
+		(n as Control).tooltip_text = note
+	for c: Node in n.get_children():
+		_disable_deep(c, note)
+
+
+## Copies each row label's tooltip onto the control(s) next to it.
+func _apply_tooltips(grid: GridContainer) -> void:
+	var kids: Array[Node] = grid.get_children()
+	for i: int in range(0, kids.size() - 1, 2):
+		var l: Control = kids[i] as Control
+		if l == null or not l.has_meta("config_key"):
+			continue
+		_set_tooltip_deep(kids[i + 1], l.tooltip_text)
+
+
+static func _set_tooltip_deep(n: Node, t: String) -> void:
+	if n is Control and (n as Control).tooltip_text == "":
+		(n as Control).tooltip_text = t
+	for c: Node in n.get_children():
+		_set_tooltip_deep(c, t)
 
 
 func _spin(parent: Node, lo: float, hi: float, step: float, cb: Callable) -> SpinBox:
@@ -143,7 +211,8 @@ func _set_field(key: String, value: Variant) -> void:
 	if _updating:
 		return
 	config.data[key] = value
-	if key != "seed" and key != "persistence" and str(config.data["preset"]) != "custom":
+	# Seed, persistence and the people budget are not part of a preset's look.
+	if key != "seed" and key != "persistence" and key != "max_active_npcs" and str(config.data["preset"]) != "custom":
 		config.data["preset"] = "custom"
 	_refresh()
 
@@ -214,6 +283,10 @@ func _refresh(update_seed_field: bool = true) -> void:
 	gravity_spin.value = float(d["gravity"])
 	for k: String in density_sliders:
 		(density_sliders[k] as HSlider).value = float(d[k])
+	for i: int in WorldConfig.ARCH_STYLES.size():
+		arch_opt.set_item_text(i, "%s  →  %s" % [WorldConfig.ARCH_STYLES[i], WorldConfig.arch_effect(WorldConfig.ARCH_STYLES[i], str(d["tech_era"]))])
+	for i: int in WorldConfig.TECH_ERAS.size():
+		era_opt.set_item_text(i, "%s  →  %s" % [WorldConfig.TECH_ERAS[i], WorldConfig.era_effect(WorldConfig.TECH_ERAS[i])])
 	var ai: int = WorldConfig.ARCH_STYLES.find(str(d["arch_style"]))
 	if ai >= 0:
 		arch_opt.select(ai)
@@ -223,6 +296,8 @@ func _refresh(update_seed_field: bool = true) -> void:
 	for k: String in fidelity_opts:
 		(fidelity_opts[k] as OptionButton).select(int(d[k]))
 	persist_opt.select(int(d["persistence"]))
+	npc_spin.value = float(d.get("max_active_npcs", 0))
+	npc_hint.text = "→ %d people" % config.effective_max_active_npcs()
 	share_edit.text = config.to_share_string()
 	json_view.text = JSON.stringify(config.to_dict(), "  ", false)
 	var errs: PackedStringArray = config.validate()

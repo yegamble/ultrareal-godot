@@ -32,6 +32,11 @@ var max_awake_ms: int = 25000
 var fragment_rest_ms: int = 4000
 var fragment_max_ms: int = 15000
 var shrink: float = 0.985
+## World fidelity (WorldInfo `fidelity`, SimWorld.apply_fidelity): pieces a
+## destroyed component breaks into (-1 = by size, 0 = it vanishes) and
+## continuous collision detection for every debris body.
+var fragments_per_component: int = -1
+var ccd_debris: bool = false
 
 var _pool: Array[SimBody] = []
 var _debris: Dictionary = {}          # "bid:comp" -> SimBody
@@ -163,7 +168,7 @@ func spawn_component(building: int, component: int, kind: int, material_id: int,
 	b.size = size
 	b.shape_id = shape_id
 	b.impact_sink = sink
-	b.continuous_cd = minf(size.x, minf(size.y, size.z)) < 0.1
+	b.continuous_cd = ccd_debris or minf(size.x, minf(size.y, size.z)) < 0.1
 	b.global_transform = xf
 	b.reset_physics_interpolation()
 	if impulse != Vector3.ZERO:
@@ -183,6 +188,13 @@ func spawn_fragments(xf: Transform3D, size: Vector3, material_id: int, impulse: 
 		nx = 3
 		ny = 2
 		nz = 1
+	if fragments_per_component == 0:
+		return 0
+	if fragments_per_component > 0:
+		var g: Vector3i = fragment_grid(size, fragments_per_component, glass)
+		nx = g.x
+		ny = g.y
+		nz = g.z
 	var piece := Vector3(size.x / nx, size.y / ny, size.z / nz)
 	var count: int = nx * ny * nz
 	var m: float = maxf(total_mass / count, 0.05)
@@ -208,6 +220,23 @@ func spawn_fragments(xf: Transform3D, size: Vector3, material_id: int, impulse: 
 				made += 1
 	stat_spawned += made
 	return made
+
+
+## Grid of about [param n] pieces: split the axis with the largest piece
+## until there are enough (glass panes stay one piece thick).
+static func fragment_grid(size: Vector3, n: int, glass: bool) -> Vector3i:
+	var g := Vector3i.ONE
+	while g.x * g.y * g.z < n:
+		var px: float = size.x / g.x
+		var py: float = size.y / g.y
+		var pz: float = -1.0 if glass else size.z / g.z
+		if px >= py and px >= pz:
+			g.x += 1
+		elif py >= pz:
+			g.y += 1
+		else:
+			g.z += 1
+	return g
 
 
 func release_component(building: int, component: int) -> void:

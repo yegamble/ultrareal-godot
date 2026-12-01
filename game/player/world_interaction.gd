@@ -38,3 +38,18 @@ func place_kind_names() -> PackedStringArray:
 ## Water surface height at a local position, NAN if no water (swimming hook).
 func water_height_at(_pos: Vector3) -> float:
 	return NAN
+
+
+## What is under the crosshair (Inspect tool): [param hit] is the view ray
+## result (may be empty), [param from] / [param to] the ray (local space).
+## Returns InspectFormat's {"title", "lines"} or {} for nothing.
+func describe(hit: Dictionary, _from: Vector3, _to: Vector3) -> Dictionary:
+	if hit.is_empty():
+		return {}
+	var col: Object = hit.get("collider")
+	var lines := PackedStringArray()
+	var p: Vector3 = hit.get("position", Vector3.ZERO)
+	lines.append("at %.1f, %.1f, %.1f" % [p.x, p.y, p.z])
+	if col is RigidBody3D:
+		lines.append("mass: %s" % InspectFormat.mass_text((col as RigidBody3D).mass))
+	return {"title": (col as Node).name if col is Node else "object", "lines": lines}

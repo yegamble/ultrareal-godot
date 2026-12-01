@@ -14,6 +14,9 @@ var _status: Label
 var _env_label: Label
 var _mode_label: Label
 var _scene_label: Label
+## Inspect readout next to the crosshair (tools with a readout() method).
+var inspect_panel: PanelContainer
+var inspect_label: Label
 var _accum: float = 0.0
 
 
@@ -48,6 +51,18 @@ func _ready() -> void:
 	_mode_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	_mode_label.add_theme_constant_override("shadow_offset_x", 1)
 	_mode_label.add_theme_constant_override("shadow_offset_y", 1)
+	inspect_panel = UIKit.panel(self)
+	inspect_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	inspect_panel.set_anchors_preset(Control.PRESET_CENTER)
+	inspect_panel.grow_horizontal = Control.GROW_DIRECTION_END
+	inspect_panel.grow_vertical = Control.GROW_DIRECTION_END
+	inspect_panel.offset_left = 36
+	inspect_panel.offset_top = 24
+	inspect_panel.offset_right = 36
+	inspect_panel.offset_bottom = 24
+	inspect_panel.visible = false
+	inspect_label = UIKit.label(inspect_panel, "", 14, Color(0.93, 0.94, 0.95))
+	inspect_label.custom_minimum_size.x = 280
 	_scene_label = UIKit.label(self, "", 13, UIKit.ACCENT)
 	_scene_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_scene_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -118,8 +133,16 @@ func _process(delta: float) -> void:
 	_accum = 0.0
 	_scene_label.text = scene_label
 	if player != null and player.tools.current() != null:
-		_status.text = player.tools.current().status()
+		var t: PlayerTool = player.tools.current()
+		_status.text = t.status()
 		_refresh_mode()
+		var ro: String = str(t.call("readout")) if t.has_method("readout") else ""
+		inspect_panel.visible = ro != ""
+		if ro != "" and inspect_label.text != ro:
+			inspect_label.text = ro
+			inspect_panel.reset_size()
+	else:
+		inspect_panel.visible = false
 	if env_source.is_valid():
 		var s: EnvState = env_source.call()
 		if s != null:

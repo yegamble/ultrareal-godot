@@ -11,6 +11,9 @@ var player: PlayerController
 var env_controller: Object       # env_control(Dictionary) + get_state()
 var session: GameSession
 var scene_label: String = ""
+## Set when something else feeds the map (SimMapFeed: world coordinates,
+## people); otherwise the map follows the player in local coordinates.
+var map_feed: Node
 
 var hud: Hud
 var pause_menu: PauseMenu
@@ -151,6 +154,6 @@ func notice_text() -> String:
 func _process(_delta: float) -> void:
 	if _notice.visible and Time.get_ticks_msec() > _notice_until:
 		_notice.visible = false
-	if map_view.visible and player != null:
+	if map_view.visible and player != null and map_feed == null:
 		var p: Vector3 = player.global_position
 		map_view.set_player(Vector2(p.x, p.z), player.yaw)

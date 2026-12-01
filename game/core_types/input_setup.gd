@@ -33,6 +33,7 @@ static func _bindings() -> Dictionary:
 		"hotbar_7": [_key(KEY_7)],
 		"cycle_camera": [_key(KEY_V), _btn(JOY_BUTTON_BACK)],
 		"interact": [_key(KEY_F), _btn(JOY_BUTTON_RIGHT_STICK)],
+		"inspect": [_key(KEY_I)],
 		"pause": [_key(KEY_ESCAPE), _btn(JOY_BUTTON_START)],
 		"toggle_map": [_key(KEY_M), _btn(JOY_BUTTON_Y)],
 		"toggle_diagnostics": [_key(KEY_F3)],

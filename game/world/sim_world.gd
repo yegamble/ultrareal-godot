@@ -49,6 +49,9 @@ var info: Dictionary = {}
 var config: Dictionary = {}
 var materials: Dictionary = {}     # id -> material properties
 var spawn_world := PackedFloat64Array([0.0, 0.0, 0.0])
+## WorldInfo `fidelity` (client budgets from physics_complexity /
+## destruction_fidelity / env_complexity); {} for older cores.
+var fidelity: Dictionary = {}
 
 var env: EnvSystem
 var terrain: TerrainRenderer
@@ -248,8 +251,42 @@ func _apply_settings() -> void:
 	var cap: int = int(_settings.get_value("debris_cap", 64))
 	debris.max_active = cap
 	debris.max_bodies = cap * 4
+	apply_fidelity()
 	if client != null:
 		client.drain_budget_ms = maxf(1.0, _settings.get_f("mesh_budget_ms"))
+
+
+## Sizes the local simulation by the world's fidelity levels (WorldInfo
+## `fidelity`): physics tick rate, simulated body budget (never above the
+## quality setting `debris_cap`), CCD for debris; destruction: debris bodies
+## or vanishing pieces, fragments per destroyed component, fragment lifetime.
+func apply_fidelity() -> void:
+	var ph: Dictionary = fidelity.get("physics", {}) if fidelity.get("physics") is Dictionary else {}
+	var de: Dictionary = fidelity.get("destruction", {}) if fidelity.get("destruction") is Dictionary else {}
+	if ph.has("tick_hz") and is_inside_tree():
+		Engine.physics_ticks_per_second = clampi(int(ph["tick_hz"]), 10, 480)
+		Engine.max_physics_steps_per_frame = maxi(8, Engine.physics_ticks_per_second / 15)
+	if ph.has("max_active_bodies"):
+		debris.max_active = mini(debris.max_active, maxi(int(ph["max_active_bodies"]), 1))
+		debris.max_bodies = maxi(debris.max_bodies, debris.max_active)
+	debris.ccd_debris = bool(ph.get("ccd_debris", false))
+	if de.has("debris_bodies"):
+		buildings.debris_bodies = bool(de["debris_bodies"])
+	if de.has("damaged_visuals"):
+		buildings.damaged_visuals = bool(de["damaged_visuals"])
+	if de.has("fragments_per_component"):
+		debris.fragments_per_component = maxi(int(de["fragments_per_component"]), 0)
+	if de.has("fragment_lifetime_s"):
+		var ms: int = int(float(de["fragment_lifetime_s"]) * 1000.0)
+		debris.fragment_rest_ms = ms
+		debris.fragment_max_ms = maxi(ms * 2, 2000)
+
+
+func _exit_tree() -> void:
+	# The world's physics tick leaves with it.
+	if not fidelity.is_empty() and _settings != null:
+		Engine.physics_ticks_per_second = _settings.get_i("physics_hz")
+		Engine.max_physics_steps_per_frame = maxi(8, Engine.physics_ticks_per_second / 15)
 
 
 ## Called once WorldInfo arrived (ok). Connects the client signals.
@@ -259,6 +296,8 @@ func setup(p_client: SimClient, world_info_json: Dictionary, config_json: Dictio
 	config = config_json
 	for m: Dictionary in info.get("materials", []):
 		materials[int(m.get("id", 0))] = m
+	var fid: Variant = info.get("fidelity")
+	fidelity = fid if fid is Dictionary else {}
 	props.kinds = info.get("prop_kinds", [])
 	var sp: Array = info.get("spawn", [0.0, 0.0, 0.0])
 	spawn_world = PackedFloat64Array([float(sp[0]), float(sp[1]), float(sp[2])])
@@ -274,6 +313,8 @@ func setup(p_client: SimClient, world_info_json: Dictionary, config_json: Dictio
 	client.stats_received.connect(_on_stats)
 	people.setup(self, client)
 	_apply_settings()
+	if _settings == null:
+		apply_fidelity()
 
 
 ## Where the player starts: the saved viewer of a loaded world, else the spawn.
