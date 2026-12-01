@@ -153,6 +153,15 @@ func _run() -> void:
 		await _shot("clouds_aerial", sp + Vector3(-60, 70, 80), sp + Vector3(40, 0, -40))
 		await _shot("clouds_street", sp + Vector3(0, 1.7, 0), sp + Vector3(30, 8, -40))
 		RenderingServer.frame_pre_draw.disconnect(force)
+	if _want("cover"):
+		# Cloud cover series at one time of day (verification-2 finding 3):
+		# clear / half / full cover through the core's per-quantity override,
+		# everything else held, so only the cloud changes the light.
+		await _env({"weather": "clear", "set_day_of_year": 172.0, "set_time_of_day_h": 11.0})
+		for c: float in [0.0, 0.5, 1.0]:
+			await _env({"weather": {"cloud_cover": c, "rain": 0.0, "snow": 0.0, "fog": 0.0, "humidity": 0.6}, "set_time_of_day_h": 11.0})
+			await _shot("cover_%03d" % int(c * 100.0), sp + Vector3(0, 2.2, 0), sp + Vector3(6, 0, -14))
+		await _env({"weather": "auto"})
 	if _want("season"):
 		for e: Array in [["season_spring", 120.0, "clear"], ["season_autumn", 288.0, "clear"], ["season_winter", 20.0, "snow"]]:
 			await _env({"weather": e[2], "set_day_of_year": e[1], "set_time_of_day_h": 12.0})

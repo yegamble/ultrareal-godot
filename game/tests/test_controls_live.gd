@@ -229,7 +229,10 @@ func test_env_panel_core_every_control_sends_the_right_bytes() -> void:
 			if by_slider.has(c):
 				var key: String = by_slider[c]
 				var r: Array = SimEnvController.QUANTITY_RANGES[key]
-				expected = {"weather": {key: clampf((c as HSlider).value, r[0], r[1])}}
+				var v: float = clampf((c as HSlider).value, r[0], r[1])
+				if key == "wind_dir_deg":
+					v = EnvState.toward_deg_from(v)   # the panel shows "from"; the protocol takes "toward"
+				expected = {"weather": {key: v}}
 		if not check(rec.sent.size() == n0 + 1 and not rec.sent.back().is_empty(), "one EnvControl sent for %s %s" % [c.get_class(), (c as Button).text if c is Button else c.name]):
 			continue
 		if not expected.is_empty():
@@ -251,3 +254,97 @@ func test_env_panel_core_every_control_sends_the_right_bytes() -> void:
 	check_eq(JSON.stringify(SimEnvController.to_core({"weather": {"rain": null, "fog": "auto", "wind_speed": 99.0, "bogus": 1.0}})),
 		JSON.stringify({"weather": {"rain": null, "fog": "auto", "wind_speed": 60.0}}), "per-quantity release and clamping")
 	Engine.time_scale = 1.0
+
+
+## Verification-2 finding 8: a weather slider jumped back to the live value
+## four times a second while the core blended toward it, so the player's
+## input seemed ignored. The slider now holds the target, a separate label
+## shows the live value (marked while still blending), and Auto releases.
+func test_env_panel_holds_the_target_while_weather_blends() -> void:
+	var rec := RecordingEnv.new(null)   # get_state(): a fresh EnvState, cloud 0.30
+	var panel := EnvPanel.new()
+	panel.controller = rec
+	add(panel)
+	await frames(1)
+	var sl: HSlider = panel._weather_sliders["cloud_cover"]
+	sl.value = 0.9
+	check_eq(JSON.stringify(rec.sent.back()), JSON.stringify({"weather": {"cloud_cover": 0.9}}), "target sent")
+	panel._process(0.3)
+	panel._process(0.3)
+	check_near(sl.value, 0.9, 1e-6, "slider keeps the requested target while the weather blends")
+	var live: Label = panel._live_labels["cloud_cover"]
+	check(live.text.contains("0.30") and live.text.begins_with("→"), "live value shown separately, marked blending: '%s'" % live.text)
+	check_near(panel.requested("cloud_cover"), 0.9, 1e-6, "target remembered")
+	# Untouched sliders follow the live weather.
+	check_near((panel._weather_sliders["humidity"] as HSlider).value, 0.5, 1e-6, "untouched slider shows the live value")
+	# Reached: no blending mark.
+	var reached := EnvState.new()
+	reached.cloud_cover = 0.9
+	panel.controller = _FixedEnv.new(reached)
+	panel._process(0.3)
+	check(live.text.begins_with("="), "target reached: '%s'" % live.text)
+	panel.controller = rec
+	# Auto releases every target: the slider follows the live weather again.
+	panel._on_preset("auto")
+	check_eq(str(rec.sent.back()), str({"weather": "auto"}), "auto sent")
+	panel._process(0.3)
+	check_near(sl.value, 0.3, 1e-6, "after Auto the slider follows the live value")
+	check(is_nan(panel.requested("cloud_cover")), "no target after Auto")
+	# Nothing overwrites a slider while it is dragged (time of day too).
+	panel._tod.drag_started.emit()
+	panel._tod.value = 5.0
+	panel._process(0.3)
+	check_near(panel._tod.value, 5.0, 1e-6, "time-of-day slider not fought during a drag")
+	panel._tod.drag_ended.emit(true)
+	panel._process(0.3)
+	check_near(panel._tod.value, 12.0, 1e-6, "after the drag it shows the clock again")
+
+
+class _FixedEnv extends RefCounted:
+	var s: EnvState
+	func _init(st: EnvState) -> void:
+		s = st
+	func get_state() -> EnvState:
+		return s
+	func env_control(_ctl: Dictionary) -> void:
+		pass
+
+
+## Verification-2 finding 11: the panel showed the direction the wind blows
+## toward (105) while the HUD said "from 285". Players see one convention
+## everywhere: the meteorological bearing the wind comes FROM. The protocol's
+## wind_dir_deg and EnvState.wind stay "toward" (the core's definition), and
+## every consumer moves things downwind.
+func test_wind_direction_one_convention() -> void:
+	var s := EnvState.new()
+	s.wind = Vector3(3.0, 0.0, 0.0)   # air moving east: a west wind
+	check_near(EnvState.wind_from_deg(s.wind), 270.0, 1e-4, "air moving +X comes from the west")
+	check(Hud.env_text(s).contains("from 270°"), "HUD: %s" % Hud.env_text(s))
+	check_near(float(EnvPanel.live_values(s)["wind_dir_deg"]), 270.0, 1e-4, "panel shows the same bearing as the HUD")
+	s.wind = Vector3(-1.0, 0.0, -1.0)   # moving north-west: from the south-east
+	check_near(EnvState.wind_from_deg(s.wind), 135.0, 1e-4, "south-east wind")
+	check(Hud.env_text(s).contains("from 135°"), "HUD agrees: %s" % Hud.env_text(s))
+	# Setting "from 270" on the panel asks the core for air moving toward 90 (east).
+	var rec := RecordingEnv.new(null)
+	var panel := EnvPanel.new()
+	panel.controller = rec
+	add(panel)
+	await frames(1)
+	(panel._weather_sliders["wind_dir_deg"] as HSlider).value = 270.0
+	check_eq(JSON.stringify(rec.sent.back()), JSON.stringify({"weather": {"wind_dir_deg": 90.0}}), "from 270 sent as toward 90")
+	# The local driver uses the protocol meaning too: it blows toward +X.
+	var drv := EnvDriver.new()
+	drv.env_control({"weather": {"wind_dir_deg": 90.0, "wind_speed": 6.0}})
+	for i: int in 200:
+		drv.advance(0.1)
+	check(drv.state.wind.x > 3.0 and absf(drv.state.wind.z) < 1.0, "driver wind blows toward east: %s" % drv.state.wind)
+	check_near(EnvState.wind_from_deg(drv.state.wind), 270.0, 2.0, "and the HUD calls it a west wind")
+	drv.free()
+	# Consumers move things downwind: rain velocity adds ur_wind; clouds and
+	# their ground shadows are sampled at p - offset (features drift +offset),
+	# like the foliage gust noise.
+	var precip: String = FileAccess.get_file_as_string("res://env/precipitation.gdshader")
+	check(precip.contains("+ ur_wind * wind_coupling"), "rain/snow velocity follows the wind")
+	for f: String in ["res://env/sky.gdshader", "res://materials/weather_inc.gdshaderinc", "res://materials/foliage.gdshader"]:
+		var src: String = FileAccess.get_file_as_string(f)
+		check(src.contains("- ur_wind_offset") and not src.contains("+ ur_wind_offset"), "%s advects downwind" % f.get_file())

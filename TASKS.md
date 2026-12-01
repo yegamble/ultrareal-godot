@@ -41,16 +41,16 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 - TODO [high, small] debris frozen mid-air at its built pose keeps collapsed roofs standing and is saved that way: new saves fixed by PR #31 (debris waits for a slot instead of freezing; `test_debris`), still to do: repair existing saves (treat a DEBRIS pose equal to the built pose as unsettled on load) (`game/world/debris_system.gd`)
 - DONE roof material visible through wedge gaps at interior ceilings (`fix/ceiling-gaps`, docs/reports/ceiling-gaps.md): it was the ceiling underside drawn with the exterior finish (shader shelter-map probes), not a geometry gap; slabs marked in instance data, regression test on the real core
 - TODO [low, small] window / door head soffits (lintel undersides) show the exterior finish across the whole reveal, a thin dark band above the window trim seen from inside (`game/materials/building.gdshader`, same shelter-map rule)
-- TODO [medium, small] hard sun shadows at full overcast: fade `sun.shadow_opacity`, widen the angular size and move energy to ambient with cloud cover (`game/env/env_system.gd`, `game/env/astro.gd`)
+- DONE [medium, small] hard sun shadows at full overcast: direct beam fades with cloud cover (Kasten & Czeplak), sun source widens 0.53 -> 3 deg; `test_env` (2 new), before/after captures (`docs/reports/env-findings.md`)
 - TODO [medium, medium] frame rate at the default High preset (14-20 FPS windowed under load, process step 54-63 ms): quiet-machine run with people; add people and props to `test_sim_frametime`; reconsider the default preset
 - DONE [medium, small] create-world form defaults to "small" (128 m); default to the 1 km suburb (`fix/ui-robustness`, docs/reports/ui-robustness.md)
 - DONE [medium, small/medium] player-body leg IK went NaN once and stayed NaN: degenerate IK fixed, input sanitising + pose reset, player finite guard (`fix/ui-robustness`); the trigger itself was not found (fuzzing with finite inputs gives no NaN) - TODO if it recurs: the first non-finite input is now logged once per pose / player
 - DONE [low-medium, small] diagnostics overlay overflows the screen: fits from 1280x720 up (`fix/ui-robustness`)
-- TODO [low-medium, small] weather sliders snap back to the live value while the override blends for ~2 min: show target vs current or apply instantly (`game/ui/env_panel.gd`)
+- DONE [low-medium, small] weather sliders snap back to the live value while the override blends: sliders hold the target, a live column shows the blend, no slider is overwritten while dragged; core blend (90 s) unchanged (`test_controls_live`, `docs/reports/env-findings.md`)
 - TODO [low, medium] pushed prop restored 0.11 m off on one of two loads (milestone exact): keep restored props frozen until nearby colliders exist (`game/world/prop_system.gd`)
 - DONE [low, small] Load world list runs name and date together: two columns (`fix/ui-robustness`)
 - TODO [low, user] delete the tool/test worlds already in the player's saves (list in docs/reports/ui-robustness.md; user data, not deleted by agents)
-- TODO [low, small] wind direction: panel shows "towards" (105) while the HUD says "from 285°"; one convention
+- DONE [low, small] wind direction: panel and HUD both show the meteorological "from" bearing; protocol `wind_dir_deg` stays "toward" and the panel converts; clouds and cloud shadows now drift downwind (were upwind) (`test_controls_live`, `docs/reports/env-findings.md`)
 - TODO [low, medium] damage visuals read as white camouflage; cracks/spalling instead
 - DONE [low, small] config gravity does not reach Jolt props and debris (`fix/ui-robustness`, `test_world_gravity`)
 - TODO [low, small] night street under the lamps looks flat and evenly beige (verification-2, not addressed by PR #31's night changes)

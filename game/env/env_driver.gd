@@ -26,6 +26,9 @@ var paused: bool = false
 
 var state: EnvState = EnvState.new()
 var weather_target: Dictionary = {}
+## Per-quantity overrides (EnvControl `weather` object): they stay on top of
+## a preset chosen later, as on the core (docs/PROTOCOL.md).
+var quantity_overrides: Dictionary = {}
 var base_temperature_c: float = 14.0
 var _emit_accum: float = 0.0
 
@@ -139,7 +142,9 @@ func env_control(ctl: Dictionary) -> void:
 			var keep_dir: float = float(weather_target.get("wind_dir_deg", 70.0))
 			weather_target = WEATHER_PRESETS[w].duplicate()
 			weather_target["wind_dir_deg"] = keep_dir
+			weather_target.merge(quantity_overrides, true)
 		elif w is Dictionary:
+			quantity_overrides.merge(w, true)
 			weather_target.merge(w, true)
 	_recompute_sun()
 	state_changed.emit(state)

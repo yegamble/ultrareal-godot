@@ -153,7 +153,7 @@ static func env_text(s: EnvState) -> String:
 	var hh: int = int(s.time_of_day_h)
 	var mm: int = int((s.time_of_day_h - hh) * 60.0)
 	var wind_speed: float = Vector2(s.wind.x, s.wind.z).length()
-	var wind_from: float = fposmod(rad_to_deg(atan2(-s.wind.x, s.wind.z)), 360.0) # meteorological "from" bearing
+	var wind_from: float = EnvState.wind_from_deg(s.wind) # meteorological "from" bearing, as the F2 panel
 	var sky: String = "clear"
 	if s.cloud_cover > 0.85:
 		sky = "overcast"
@@ -172,4 +172,4 @@ static func env_text(s: EnvState) -> String:
 		precip += ", fog"
 	if s.lightning > 0.05:
 		precip += ", thunderstorm"
-	return "%02d:%02d  day %d   %.1f °C  RH %d%%\n%s%s   wind %.1f m/s from %03d°" % [hh, mm, int(s.day_of_year) + 1, s.temperature_c, int(s.humidity * 100.0), sky, precip, wind_speed, int(wind_from)]
+	return "%02d:%02d  day %d   %.1f °C  RH %d%%\n%s%s   wind %.1f m/s from %03d°" % [hh, mm, int(s.day_of_year) + 1, s.temperature_c, int(s.humidity * 100.0), sky, precip, wind_speed, posmod(roundi(wind_from), 360)]

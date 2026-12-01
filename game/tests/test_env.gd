@@ -44,6 +44,68 @@ func test_light_state_day_night_transitions() -> void:
 	check(float(overcast["sun_energy"]) < float(day["sun_energy"]) * 0.3, "overcast attenuates direct sun")
 
 
+## Verification-2 finding 3: under full overcast the sun kept 15 % of its
+## energy and full-opacity shadows, so crisp shadows lay under a grey sky.
+## Overcast daylight is diffuse: the direct beam must fall off smoothly with
+## cloud cover (Kasten & Czeplak) to ~0, the diffuse term must stay.
+func test_light_state_overcast_is_diffuse() -> void:
+	var sun: Vector3 = Astro.sun_direction(11.0, 172.0, 45.0)
+	var clear: float = float(Astro.light_state(sun, Vector3.DOWN, 0.5, 0.0, 1.0)["sun_energy"])
+	var t: Color = Astro.transmittance(sun, 1.0)
+	var lum: float = t.r * 0.2126 + t.g * 0.7152 + t.b * 0.0722
+	check_near(clear, 3.2 * lum, 1e-4, "clear sky: direct sun unchanged")
+	var full: Dictionary = Astro.light_state(sun, Vector3.DOWN, 0.5, 1.0, 1.0)
+	check(float(full["sun_energy"]) < clear * 0.02, "full overcast: no direct beam (%.3f of clear %.3f)" % [float(full["sun_energy"]), clear])
+	var half: float = float(Astro.light_state(sun, Vector3.DOWN, 0.5, 0.5, 1.0)["sun_energy"])
+	check(half > clear * 0.55 and half < clear * 0.85, "half cover: most of the beam still through (%.2f)" % (half / clear))
+	var prev: float = clear
+	var max_step: float = 0.0
+	for i: int in range(1, 21):
+		var e: float = float(Astro.light_state(sun, Vector3.DOWN, 0.5, i / 20.0, 1.0)["sun_energy"])
+		check(e <= prev + 1e-6, "direct beam never rises with more cloud (cover %.2f)" % (i / 20.0))
+		max_step = maxf(max_step, prev - e)
+		prev = e
+	check(max_step < clear * 0.15, "smooth through partial cloud (largest 5 %% step %.2f of clear)" % (max_step / clear))
+	# Diffuse light carries the scene: about 0.83 of the clear-sky diffuse
+	# under full overcast, more under broken cloud; total ~1/4 of clear.
+	check_near(Astro.cloud_diffuse(1.0), 0.833, 0.01, "overcast diffuse")
+	check(Astro.cloud_diffuse(0.6) > 1.0, "broken cloud brightens the diffuse term")
+	check_near(Astro.cloud_global(1.0), 0.25, 1e-6, "overcast global irradiance a quarter of clear")
+	# Moonlight goes the same way: no hard moon shadows under overcast.
+	var moon_up: Vector3 = Vector3(0.1, 0.9, 0.1).normalized()
+	var midnight: Vector3 = Astro.sun_direction(0.0, 172.0, 45.0)
+	var moon_clear: float = float(Astro.light_state(midnight, moon_up, 0.5, 0.0, 1.0)["moon_energy"])
+	var moon_over: float = float(Astro.light_state(midnight, moon_up, 0.5, 1.0, 1.0)["moon_energy"])
+	check(moon_over < moon_clear * 0.02, "overcast night: no direct moonlight")
+
+
+func test_env_system_overcast_softens_and_removes_sun_shadows() -> void:
+	var env := EnvSystem.new()
+	env.smoothing_s = 0.0
+	add(env)
+	var s := EnvState.new()
+	s.time_of_day_h = 11.0
+	s.day_of_year = 172.0
+	s.sun_dir = Astro.sun_direction(11.0, 172.0, 45.0)
+	s.humidity = 0.6
+	s.cloud_cover = 0.0
+	env.snap_state(s)
+	var clear_e: float = env.sun.light_energy
+	check(env.sun.visible and clear_e > 2.0, "clear noon: strong sun")
+	check_near(env.sun.light_angular_distance, EnvSystem.SUN_ANGULAR_DEG, 1e-4, "clear: penumbra of the solar disc")
+	s.cloud_cover = 0.5
+	env.snap_state(s)
+	var half_e: float = env.sun.light_energy
+	var half_ang: float = env.sun.light_angular_distance
+	check(half_e < clear_e and half_e > clear_e * 0.5, "half cover: dimmer, still direct")
+	check(half_ang > EnvSystem.SUN_ANGULAR_DEG and half_ang < EnvSystem.OVERCAST_ANGULAR_DEG, "half cover: softer shadows")
+	s.cloud_cover = 1.0
+	env.snap_state(s)
+	check(env.sun.light_energy < clear_e * 0.02, "overcast: direct sun ~0 (%.3f)" % env.sun.light_energy)
+	check_near(env.sun.light_angular_distance, EnvSystem.OVERCAST_ANGULAR_DEG, 1e-4, "overcast: widest penumbra")
+	check(env.environment.ambient_light_sky_contribution > 0.99 and env.environment.ambient_light_energy >= 1.0, "overcast: the sky ambient carries the scene")
+
+
 func test_env_system_applies_state() -> void:
 	var env := EnvSystem.new()
 	env.smoothing_s = 0.0
