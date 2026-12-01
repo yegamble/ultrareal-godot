@@ -24,13 +24,17 @@ func _open(transport: String, mode: int, dir: String, persistence: int = 2) -> S
 	return h
 
 
-func _save_and_quit(h: SimWorldHarness) -> bool:
+## [param after_bye] runs once the core has committed and every frame before
+## its Bye was applied (the world still exists): what the save holds.
+func _save_and_quit(h: SimWorldHarness, after_bye: Callable = Callable()) -> bool:
 	await h.world.get_tree().physics_frame   # flush pending events first
 	h.client.flush_events()
 	var m: Dictionary = await h.client.wait_reply(h.client.save(SimProto.SAVE_MANUAL), 20000)
 	var ok: bool = check(bool(m.get("ok", false)), "Save ok: %s" % str(m.get("error", "no reply")))
 	var bye: bool = await h.client.shutdown_and_close()
 	check(bye, "quit: Shutdown answered with Bye")
+	if after_bye.is_valid():
+		after_bye.call()
 	h.world.queue_free()
 	await tree.process_frame
 	return ok and bye
@@ -167,22 +171,25 @@ func _destruction_persists(transport: String) -> void:
 			if (u[1] as PackedByteArray)[k] == 2:
 				detached.append((u[0] as PackedInt32Array)[k])
 	check(detached.size() > 0, "core detached dependent components: %d" % detached.size())
-	# Debris falls and settles; every settled body reports DebrisSettled.
+	# Debris falls and comes to rest in Jolt by itself: every detached body is
+	# asleep (not frozen) and reported DebrisSettled. A forced freeze (25 s
+	# awake or the body cap) also sets reported_settled; it must not pass.
+	var forced0: int = w.debris.stat_forced
 	var all_settled: bool = await SimHarness.wait_until(self, func() -> bool:
 		for c: int in detached:
 			var body: SimBody = w.debris.get_debris(bid, c)
-			if body != null and not body.reported_settled:
+			if body != null and not _asleep_in_jolt(body):
 				return false
 		return true, 40000)
-	check(all_settled, "all debris settled and reported (%d reports, %d forced)" % [w.debris.stat_settled_reports, w.debris.stat_forced])
-	await _frames(60)   # core applies DebrisSettled and re-issues the chunk
-	var poses: Dictionary = {}
+	var awake: Array = []
 	for c: int in detached:
 		var body: SimBody = w.debris.get_debris(bid, c)
-		if body != null:
-			var xf: Transform3D = body.global_transform.orthonormalized()
-			poses[c] = [w.local_to_world(xf.origin), xf.basis.get_rotation_quaternion()]
-	# Quiet period: no more events (late impacts, re-settles) before recording.
+		if body != null and not _asleep_in_jolt(body):
+			awake.append("%d(sleeping %s freeze %s reported %s)" % [c, body.sleeping, body.freeze, body.reported_settled])
+	check(all_settled, "all debris asleep in Jolt (not frozen) and reported (%d reports, %d forced; not asleep: %s)" % [w.debris.stat_settled_reports, w.debris.stat_forced, str(awake)])
+	check_eq(w.debris.stat_forced - forced0, 0, "no debris body was force-settled")
+	await _frames(60)   # core applies DebrisSettled and re-issues the chunk
+	# Quiet period: no more events (late impacts, re-settles) before saving.
 	var quiet: int = 0
 	var last_ev: int = h.client.stat_events_sent
 	var qdeadline: int = Time.get_ticks_msec() + 20000
@@ -190,10 +197,24 @@ func _destruction_persists(transport: String) -> void:
 		await tree.process_frame
 		quiet = quiet + 1 if h.client.stat_events_sent == last_ev and w.buildings.pending_count() == 0 else 0
 		last_ev = h.client.stat_events_sent
-	var before: PackedByteArray = w.buildings.get_building(bid).states.duplicate()
+	# Record what the save holds after the core committed (Shutdown -> Bye;
+	# every StructuralUpdate before the Bye is applied): a late impact or
+	# re-settle between the quiet period and the commit is then included
+	# instead of making the comparison flaky. Poses: bodies still asleep
+	# since their last DebrisSettled report (that report is the saved pose).
+	var poses: Dictionary = {}
+	var rec: Dictionary = {}
+	await _save_and_quit(h, func() -> void:
+		rec["states"] = w.buildings.get_building(bid).states.duplicate()
+		rec["ev"] = "events quiet-end %d at-bye %d damaged %d quiet %d" % [last_ev, h.client.stat_events_sent, w.buildings.stat_events_damaged, quiet]
+		for c: int in detached:
+			var body: SimBody = w.debris.get_debris(bid, c)
+			if body != null and _asleep_in_jolt(body):
+				var xf: Transform3D = body.global_transform.orthonormalized()
+				poses[c] = [w.local_to_world(xf.origin), xf.basis.get_rotation_quaternion()])
+	var before: PackedByteArray = rec.get("states", PackedByteArray())
 	check(before.count(3) >= destroyed.size(), "authoritative data has the removed pieces (%d)" % before.count(3))
 	check(before.count(2) > 0, "authoritative data has detached pieces (%d)" % before.count(2))
-	await _save_and_quit(h)
 	var h2: SimWorldHarness = await _open(transport, SimProto.MODE_LOAD, dir)
 	if h2 == null:
 		SimHarness.remove_dir(dir)
@@ -205,7 +226,7 @@ func _destruction_persists(transport: String) -> void:
 		for i: int in mini(b2.states.size(), before.size()):
 			if b2.states[i] != before[i]:
 				diff.append("%d:%d->%d" % [i, before[i], b2.states[i]])
-		check(b2.states == before, "same component states after reload (removed %d, detached %d; diff %s)" % [b2.states.count(3), b2.states.count(2), str(diff)])
+		check(b2.states == before, "same component states after reload (removed %d, detached %d; diff %s; %s)" % [b2.states.count(3), b2.states.count(2), str(diff), rec.get("ev", "")])
 		var checked: int = 0
 		for c: int in poses:
 			var pw: Array = w2.buildings.debris_world_pose(bid, c)
@@ -224,6 +245,40 @@ func _destruction_persists(transport: String) -> void:
 			check(not w2.buildings.has_collision(bid, i), "removed piece %d has no collision" % i)
 	await h2.stop()
 	SimHarness.remove_dir(dir)
+
+
+## Real rest: Jolt put the body to sleep. A forced freeze (DebrisSystem
+## _force_settle) reports settled too, but is not rest.
+static func _asleep_in_jolt(b: SimBody) -> bool:
+	return b.sleeping and not b.freeze and b.reported_settled
+
+
+## The rest check used above rejects a forced freeze and accepts a body that
+## fell onto a floor and fell asleep (no core needed).
+func test_debris_rest_check_rejects_forced_freeze() -> void:
+	var root := Node3D.new()
+	add(root)
+	var floor_body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(40, 1, 40)
+	cs.shape = box
+	floor_body.add_child(cs)
+	floor_body.position = Vector3(0, -0.5, 0)
+	root.add_child(floor_body)
+	var d := DebrisSystem.new()
+	root.add_child(d)
+	var size := Vector3(1.0, 0.5, 1.0)
+	var fell: SimBody = d.spawn_component(1, 1, SimBuilding.KIND_WALL, 0, size, Transform3D(Basis.IDENTITY, Vector3(0, 2.0, 0)), 50.0)
+	var forced: SimBody = d.spawn_component(1, 2, SimBuilding.KIND_WALL, 0, size, Transform3D(Basis.IDENTITY, Vector3(5, 6.0, 0)), 50.0)
+	await physics_frames(2)
+	d._force_settle(forced)   # what the 25 s timeout / body cap does
+	check(forced.reported_settled and forced.freeze, "forced body reported settled and frozen")
+	check(not _asleep_in_jolt(forced), "a forced freeze does not count as rest (sleeping %s)" % forced.sleeping)
+	var slept: bool = await SimHarness.wait_until(self, func() -> bool: return _asleep_in_jolt(fell), 10000)
+	check(slept, "a falling body comes to rest in Jolt: sleeping %s freeze %s reported %s y %.2f" % [fell.sleeping, fell.freeze, fell.reported_settled, fell.global_position.y])
+	check_near(fell.global_position.y, size.y * d.shrink * 0.5, 0.05, "resting on the floor")
+	check(not _asleep_in_jolt(forced), "forced body still not counted as rest")
 
 
 func test_ipc_destruction_debris_persists_through_reload() -> void:
