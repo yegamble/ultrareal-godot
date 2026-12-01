@@ -1,54 +1,13 @@
 name: CI
 on:
   pull_request:
-  push:
-    branches: [main]
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
-  core:
-    name: core (go test)
+  native-bridge-exit-loop:
+    name: experiment - native proof exit codes (loop)
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: core
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: core/go.mod
-          cache-dependency-path: core/go.sum
-      - name: gofmt
-        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
-      - run: go vet ./...
-      - run: go test -race ./...
-  cross-build:
-    name: core (cross-build)
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        target: [linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64, windows/arm64]
-    defaults:
-      run:
-        working-directory: core
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: core/go.mod
-          cache-dependency-path: core/go.sum
-      - name: build
-        run: |
-          export GOOS="${{ matrix.target }}"; GOOS="${GOOS%/*}"
-          export GOARCH="${{ matrix.target }}"; GOARCH="${GOARCH#*/}"
-          CGO_ENABLED=0 go build ./...
-  native-bridge:
-    name: native bridge (linux build + headless Godot proof)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       GODOT_VERSION: 4.5.2-stable
     steps:
@@ -76,15 +35,14 @@ jobs:
           mv "Godot_v${GODOT_VERSION}_linux.x86_64" godot && chmod +x godot
       - name: build core/cabi c-archive + bridge + IPC server
         run: tools/build_native.sh
-      - name: headless proof (native + IPC, orphan checks)
-        run: GODOT=~/godot/godot bridge/proof/run_tests.sh
-  ci-ok:
-    name: ci-ok
-    if: always()
-    needs: [core, cross-build, native-bridge]
-    runs-on: ubuntu-latest
-    steps:
-      - run: |
-          test "${{ needs.core.result }}" = success
-          test "${{ needs.cross-build.result }}" = success
-          test "${{ needs.native-bridge.result }}" = success
+      - name: loop the native proof (main as is, no fix)
+        run: |
+          mkdir -p bridge/proof/.godot
+          echo "res://ultrareal_native.gdextension" > bridge/proof/.godot/extension_list.cfg
+          for i in $(seq 1 60); do
+            ~/godot/godot --headless --path bridge/proof --script res://tests/run_proof.gd -- --transport=native --mode=test > out.txt 2>&1
+            rc=$?
+            echo "rc=$rc"
+            if [ $rc -gt 1 ]; then echo "--- run $i rc=$rc tail:"; tail -15 out.txt; fi
+          done | tee rcs.txt
+          echo "== summary"; grep '^rc=' rcs.txt | sort | uniq -c
