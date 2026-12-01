@@ -86,4 +86,12 @@ func test_ipc_shelter_over_houses_not_streets() -> void:
 	check(over > c.y + 2.5, "house roof above its centre (%.2f vs pad %.2f)" % [over, c.y])
 	var street: float = w.shelter.height_at(sp.x, sp.z)
 	check(street < sp.y, "nothing over the spawn sidewalk (%.2f)" % street)
+	# horizon ring (bounded world): from the horizon plane up to eye height, inside the far plane
+	h.viewer.global_position = sp + Vector3(0, 300, 0)
+	await frames(3)
+	var ring: Array = w.horizon_ring_extent()
+	if check(ring.size() == 3, "horizon ring shown from a high viewpoint"):
+		check_near(float(ring[2]), h.viewer.global_position.y, 0.01, "ring reaches eye height")
+		check(float(ring[0]) < h.viewer.far, "ring inside the far plane")
+		check(float(ring[1]) < sp.y, "ring starts at the horizon plane")
 	await h.stop()

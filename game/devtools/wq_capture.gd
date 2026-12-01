@@ -124,6 +124,14 @@ func _run() -> void:
 		await _shot("clouds_aerial", sp + Vector3(-60, 70, 80), sp + Vector3(40, 0, -40))
 		await _shot("clouds_street", sp + Vector3(0, 1.7, 0), sp + Vector3(30, 8, -40))
 		RenderingServer.frame_pre_draw.disconnect(force)
+	if _want("season"):
+		for e: Array in [["season_spring", 120.0, "clear"], ["season_autumn", 288.0, "clear"], ["season_winter", 20.0, "snow"]]:
+			await _env({"weather": e[2], "set_day_of_year": e[1], "set_time_of_day_h": 12.0})
+			if e[2] == "snow":
+				for k: int in 600:
+					await process_frame   # let some snow settle
+			await _shot(str(e[0]), sp + Vector3(0, 1.7, 0), bo + Vector3(0, 4.0, 0))
+		await _env({"weather": "clear", "set_day_of_year": 172.0})
 	if _want("horizon"):
 		await _env({"weather": "clear", "set_time_of_day_h": 10.5})
 		await _shot("horizon_high", sp + Vector3(0, 320, 0), sp + Vector3(800, 250, 600))

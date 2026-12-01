@@ -21,6 +21,7 @@ render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_sc
 #include "res://materials/weather_inc.gdshaderinc"
 global uniform float ur_wetness;
 global uniform float ur_snow_cover;
+global uniform float ur_grass_dry;
 
 uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D detail_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
@@ -77,6 +78,8 @@ void fragment() {
 	w.rga *= 1.0 - steep;
 
 	vec3 grass = mix(vec3(0.055, 0.095, 0.025), vec3(0.12, 0.125, 0.05), smoothstep(0.45, 0.85, macro));
+	// Seasons: dormant / parched grass browns in patches.
+	grass = mix(grass, vec3(0.13, 0.11, 0.055), clamp(ur_grass_dry * (0.6 + 0.8 * m.g), 0.0, 1.0));
 	grass *= mix(0.62, 1.25, mix(0.5, d2.a, near)) * mix(0.8, 1.15, d1.r);
 	grass = mix(grass, vec3(0.2, 0.15, 0.09), smoothstep(0.55, 0.85, d1.g) * 0.35);
 	float grass_h = mix(0.5, d2.a, near) * 0.7 + d1.r * 0.3;

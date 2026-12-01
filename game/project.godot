@@ -125,3 +125,15 @@ ur_cloud_time={
 "type": "float",
 "value": 0.0
 }
+ur_leaf={
+"type": "float",
+"value": 1.0
+}
+ur_autumn={
+"type": "float",
+"value": 0.0
+}
+ur_grass_dry={
+"type": "float",
+"value": 0.0
+}
