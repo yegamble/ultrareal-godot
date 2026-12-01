@@ -12,6 +12,7 @@ var follow_off := Vector3.ZERO
 
 
 func _initialize() -> void:
+	_saves_dir = BenchUtil.isolate_saves()   # never the player's saves
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if args.size() > 0:
 		out_dir = args[0]
@@ -133,3 +134,11 @@ func _run(filter: String) -> void:
 	print("done")
 	await game._shutdown()
 	quit()
+
+
+## Temporary save root of this run (BenchUtil.isolate_saves), removed at exit.
+var _saves_dir: String = ""
+
+
+func _finalize() -> void:
+	BenchUtil.cleanup_saves(_saves_dir)

@@ -9,7 +9,7 @@ extends Node3D
 ##             PROPS      -> PropSystem
 ##             POINTS     -> StreetFurniture
 ##   ChunkDrop -> every system drops the chunk
-##   EnvState  -> EnvSystem (+ signal env_received: AudioSystem); StructuralUpdate -> BuildingSystem
+##   EnvState  -> EnvSystem (strike km -> EnvSystem.lightning_strike: flash + AudioSystem thunder); StructuralUpdate -> BuildingSystem
 ## AudioSystem (procedural ambience, thunder, footsteps, impacts) listens to
 ## the systems' signals.
 ## Non-terrain sections are applied from a queue within [member apply_budget_ms]
@@ -74,6 +74,10 @@ var core_stats_json: String = ""
 var core_stats: Dictionary = {}
 var stat_apply_ms: float = 0.0
 var stat_apply_ms_max: float = 0.0
+## Longest single apply per section kind (ms; profiling over-budget frames).
+var stat_apply_section_max_ms: Dictionary = {}
+## Queued chunks applied early to keep wire order with a StructuralUpdate.
+var stat_applied_for_order: int = 0
 var stat_chunks_applied: int = 0
 var stat_drops: int = 0
 var stat_rebases: int = 0
@@ -97,6 +101,7 @@ func _ready() -> void:
 	_settings = get_node_or_null("/root/Settings")
 	env = EnvSystem.new()
 	env.name = "EnvSystem"
+	env.strikes_from_state = true   # EnvState.lightning = km of a core strike
 	add_child(env)
 	terrain = TerrainRenderer.new()
 	terrain.name = "TerrainRenderer"
@@ -243,6 +248,7 @@ func _apply_settings() -> void:
 		return
 	terrain.budget_ms = _settings.get_f("mesh_budget_ms")
 	buildings.budget_ms = _settings.get_f("mesh_budget_ms")
+	buildings.spawn_budget_ms = _settings.get_f("mesh_budget_ms")
 	apply_budget_ms = maxf(1.0, _settings.get_f("mesh_budget_ms"))
 	load_radius = _settings.get_f("terrain_radius")
 	var vd: float = _settings.get_f("view_distance")
@@ -309,7 +315,7 @@ func setup(p_client: SimClient, world_info_json: Dictionary, config_json: Dictio
 	client.chunk_data.connect(_on_chunk)
 	client.chunk_drop.connect(_on_drop)
 	client.env_state.connect(_on_env)
-	client.structural_update.connect(buildings.apply_structural)
+	client.structural_update.connect(_on_structural)
 	client.stats_received.connect(_on_stats)
 	people.setup(self, client)
 	_apply_settings()
@@ -449,6 +455,8 @@ func _process(_delta: float) -> void:
 
 
 func _on_chunk(ch: SimChunkData) -> void:
+	if not ThreadGuard.main("SimWorld._on_chunk"):
+		return
 	var key: Vector2i = ch.key()
 	_known[key] = {"lod": ch.lod, "detail": ch.detail, "version": ch.version}
 	if ch.has_terrain and not _terrain_unchanged(ch.terrain):
@@ -464,6 +472,36 @@ func _on_chunk(ch: SimChunkData) -> void:
 	if old != null:
 		_merge_older(ch, old)
 	_queue[key] = ch
+
+
+## StructuralUpdate, in wire order with the queued chunk data: ChunkData
+## sections wait in the budgeted queue while updates arrive at once, so a
+## chunk received before this update (older content) is applied first; it
+## would otherwise overwrite the newer states when the queue reaches it.
+## That is also the case of a building whose first chunk is still queued
+## (the update used to be dropped as "unknown building").
+func _on_structural(building: int, comps: PackedInt32Array, states: PackedByteArray) -> void:
+	var known: Variant = buildings.chunk_key_of(building)
+	var key: Variant = null
+	if known != null:
+		if _queue.has(known) and (_queue[known] as SimChunkData).has_buildings:
+			key = known
+	else:
+		for k: Vector2i in _queue:
+			var q: SimChunkData = _queue[k]
+			if q.has_buildings:
+				for b: SimBuilding in q.buildings:
+					if b.id == building:
+						key = k
+						break
+			if key != null:
+				break
+	if key != null:
+		var ch: SimChunkData = _queue[key]
+		_queue.erase(key)
+		_apply(ch)
+		stat_applied_for_order += 1
+	buildings.apply_structural(building, comps, states)
 
 
 ## A re-issued chunk (version bump for a building / prop change) often carries
@@ -534,27 +572,46 @@ func _apply_pending(budget: float) -> void:
 
 
 func _apply(ch: SimChunkData) -> void:
+	if not ThreadGuard.main("SimWorld._apply"):
+		return
 	var key: Vector2i = ch.key()
+	var t: int = Time.get_ticks_usec()
 	if ch.has_vegetation:
 		vegetation.set_chunk(key.x, key.y, ch.vegetation)
+		t = _section_time("vegetation", t)
 	if ch.has_meshes:
 		roads.set_chunk(key, ch.meshes)
+		t = _section_time("meshes", t)
 	if ch.has_buildings or ch.has_debris:
 		buildings.set_chunk(ch)
+		t = _section_time("buildings", t)
 	if ch.has_points:
 		furniture.set_chunk(key, ch.point_kinds, ch.point_pos, ch.point_yaw)
+		t = _section_time("points", t)
 	if ch.has_water:
 		water.set_chunk(key, ch.water_n, ch.water_levels)
+		t = _section_time("water", t)
 	if ch.has_props:
 		props.set_chunk(key, ch)
+		t = _section_time("props", t)
 	stat_chunks_applied += 1
 	chunk_applied.emit(key)
+
+
+func _section_time(kind: String, t0: int) -> int:
+	var now: int = Time.get_ticks_usec()
+	var ms: float = (now - t0) * 0.001
+	if ms > float(stat_apply_section_max_ms.get(kind, 0.0)):
+		stat_apply_section_max_ms[kind] = ms
+	return now
 
 
 ## Applies everything queued now (tests, loading screen).
 func flush() -> void:
 	_apply_pending(1e9)
 	terrain.flush()
+	vegetation.flush()
+	water.flush()
 	buildings.flush()
 
 

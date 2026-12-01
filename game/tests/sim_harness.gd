@@ -62,8 +62,16 @@ static func wait_until(tc: TestCase, pred: Callable, timeout_ms: int) -> bool:
 	return true
 
 
+## Scratch directory of this test run: the runner points $ULTRAREAL_SAVE_ROOT
+## at a fresh directory under the OS temp dir and removes it at the end; the
+## player's user data (user://saves, ...) is never written by tests.
+static func scratch_root() -> String:
+	var env: String = OS.get_environment(WorldSaves.ENV_SAVE_ROOT)
+	return env if env != "" else OS.get_temp_dir().path_join("ultrareal-tests-%d" % OS.get_process_id())
+
+
 static func temp_dir(tag: String) -> String:
-	var d: String = OS.get_user_data_dir().path_join("test_saves").path_join("%s_%d_%d" % [tag, OS.get_process_id(), Time.get_ticks_usec()])
+	var d: String = scratch_root().path_join("test_saves").path_join("%s_%d_%d" % [tag, OS.get_process_id(), Time.get_ticks_usec()])
 	DirAccess.make_dir_recursive_absolute(d)
 	return d
 

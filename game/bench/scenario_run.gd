@@ -58,6 +58,7 @@ var npc_sum: int = 0
 
 
 func _initialize() -> void:
+	_saves_dir = BenchUtil.isolate_saves()   # never the player's saves
 	for a: String in OS.get_cmdline_user_args():
 		var k: String = a.get_slice("=", 0)
 		var v: String = a.substr(k.length() + 1)
@@ -167,6 +168,8 @@ func _run() -> void:
 	npc_max = 0
 	npc_sum = 0
 	var tw0: float = warmup_s
+	game.client.stat_dispatch_max_ms.clear()
+	w.stat_apply_section_max_ms.clear()
 	var start: int = Time.get_ticks_usec()
 	var last: int = start
 	while true:
@@ -237,6 +240,8 @@ func _run() -> void:
 		"load_avg": {"launch": load_start, "start": load0, "end": load1},
 		"frame": fs,
 		"drain_ms": _ms_summary(pump), "apply_ms": _ms_summary(apply),
+		"dispatch_max_ms_by_type": game.client.stat_dispatch_max_ms,
+		"apply_section_max_ms": w.stat_apply_section_max_ms,
 		"drain_budget_ms": drain_budget, "apply_budget_ms": apply_budget,
 		"drain_budget_use_avg": _avg(pump) / maxf(drain_budget, 1e-6), "apply_budget_use_avg": _avg(apply) / maxf(apply_budget, 1e-6),
 		"drain_over_budget_frames": pump_over, "apply_over_budget_frames": apply_over,
@@ -670,3 +675,11 @@ func _wait(pred: Callable, ms: int) -> bool:
 			return false
 		await process_frame
 	return true
+
+
+## Temporary save root of this run (BenchUtil.isolate_saves), removed at exit.
+var _saves_dir: String = ""
+
+
+func _finalize() -> void:
+	BenchUtil.cleanup_saves(_saves_dir)

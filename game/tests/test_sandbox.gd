@@ -59,7 +59,7 @@ func test_destroy_breaks_prop_and_place_remove() -> void:
 
 
 func test_save_load_reset_round_trip() -> void:
-	SaveStore.root_override = "user://test_saves_sandbox"
+	SaveStore.root_override = SimHarness.scratch_root().path_join("test_saves_sandbox")
 	var w: SandboxWorld = await _world()
 	var player := PlayerController.new()
 	add(player)

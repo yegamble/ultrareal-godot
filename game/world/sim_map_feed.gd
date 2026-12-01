@@ -108,7 +108,7 @@ func request_overview(timeout_ms: int = 60000) -> bool:
 	var out: Array = [null]
 	var nn: int = int(m["n"])
 	var cell: float = float(m["cell_m"])
-	_ov_task = WorkerThreadPool.add_task(func() -> void: out[0] = rasterize_overview(nn, cell, m["heights"], m["flags"], rects), false, "map overview")
+	_ov_task = ThreadGuard.task(SimMapFeed._overview_job.bind(out, nn, cell, m["heights"], m["flags"], rects), "map overview")
 	while not WorkerThreadPool.is_task_completed(_ov_task):
 		await get_tree().process_frame
 	WorkerThreadPool.wait_for_task_completion(_ov_task)
@@ -286,7 +286,7 @@ func pump() -> void:
 	var out: Array = []
 	out.resize(keys.size())
 	_job = [keys, out]
-	_task = WorkerThreadPool.add_task(_run_job.bind(inputs, out), false, "map tiles")
+	_task = ThreadGuard.task(SimMapFeed._run_job.bind(inputs, out), "map tiles")
 
 
 ## Rasterises everything pending now (tests, screenshots).
@@ -315,6 +315,10 @@ func _snapshot(k: Vector2i) -> Dictionary:
 	return d
 
 
+static func _overview_job(out: Array, nn: int, cell: float, heights: PackedFloat32Array, flags: PackedByteArray, rects: PackedFloat32Array) -> void:
+	out[0] = rasterize_overview(nn, cell, heights, flags, rects)
+
+
 static func _run_job(inputs: Array, out: Array) -> void:
 	for i: int in inputs.size():
 		var d: Dictionary = inputs[i]
@@ -322,6 +326,8 @@ static func _run_job(inputs: Array, out: Array) -> void:
 
 
 func _commit() -> void:
+	if not ThreadGuard.main("SimMapFeed._commit"):
+		return
 	var t0: int = Time.get_ticks_usec()
 	var keys: Array = _job[0]
 	var out: Array = _job[1]

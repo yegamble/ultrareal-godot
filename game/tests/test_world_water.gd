@@ -39,6 +39,9 @@ func test_level_at_bilinear_and_dry() -> void:
 	var n: int = 3   # cells of 32 m
 	var lv := PackedFloat32Array([10.0, 11.0, NAN, 12.0, 13.0, NAN, 14.0, 15.0, NAN])
 	ws.set_chunk(Vector2i(1, 0), n, lv)
+	# The mesh is built on a worker; levels are usable at once.
+	check_eq(ws.pending_count(), 1, "mesh build started off the main thread")
+	ws.flush()
 	check_eq(ws.cell_count(Vector2i(1, 0)), 2, "two wet cells (third column dry)")
 	check_near(ws.level_at(Vector3(64.0 + 16.0, 0, 16.0)), (10.0 + 11.0 + 12.0 + 13.0) / 4.0, 1e-4, "bilinear centre of a cell")
 	check_near(ws.level_at(Vector3(64.0 + 0.0, 0, 32.0)), 12.0, 1e-4, "on a sample")

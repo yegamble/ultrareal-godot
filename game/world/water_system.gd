@@ -5,6 +5,11 @@ extends Node3D
 ## (rivers slope with their valley, lakes are flat, the sea is at 0), drawn
 ## with the water material; the terrain hides the parts below the banks.
 ## [method level_at] gives the bilinear surface height for swimming.
+##
+## The mesh arrays (a GDScript loop over every cell, up to ~60 ms for a sea
+## chunk) are built on a worker; the levels are used at once ([method
+## level_at]); the previous mesh of a chunk stays drawn until the new one is
+## committed in _process.
 
 var material: Material
 var origin: Vector3 = Vector3.ZERO
@@ -17,13 +22,53 @@ class WChunk:
 	var mesh: RID
 	var instance: RID
 	var cells: int = 0
+	var task: int = -1
+	var out: Array = []          # worker result: [mesh arrays]
+	var old_mesh: RID            # drawn until the pending mesh replaces it
+	var old_instance: RID
 
 var _chunks: Dictionary = {}   # Vector2i -> WChunk
+var _orphans: PackedInt64Array = PackedInt64Array()   # tasks of dropped chunks
 
 
 func _exit_tree() -> void:
 	for k: Vector2i in _chunks.keys():
 		drop_chunk(k)
+	for t: int in _orphans:
+		WorkerThreadPool.wait_for_task_completion(t)
+	_orphans.clear()
+
+
+func _process(_delta: float) -> void:
+	for k: Vector2i in _chunks:
+		var c: WChunk = _chunks[k]
+		if c.task >= 0 and WorkerThreadPool.is_task_completed(c.task):
+			WorkerThreadPool.wait_for_task_completion(c.task)
+			c.task = -1
+			_commit(c)
+	for i: int in range(_orphans.size() - 1, -1, -1):
+		if WorkerThreadPool.is_task_completed(_orphans[i]):
+			WorkerThreadPool.wait_for_task_completion(_orphans[i])
+			_orphans.remove_at(i)
+
+
+## Chunks whose mesh is still being built.
+func pending_count() -> int:
+	var n: int = 0
+	for k: Vector2i in _chunks:
+		if (_chunks[k] as WChunk).task >= 0:
+			n += 1
+	return n
+
+
+## Builds every pending mesh now (tests).
+func flush() -> void:
+	for k: Vector2i in _chunks:
+		var c: WChunk = _chunks[k]
+		if c.task >= 0:
+			WorkerThreadPool.wait_for_task_completion(c.task)
+			c.task = -1
+			_commit(c)
 
 
 func chunk_count() -> int:
@@ -37,16 +82,49 @@ func cell_count(key: Vector2i) -> int:
 
 
 func set_chunk(key: Vector2i, n: int, levels: PackedFloat32Array) -> void:
+	var old_mesh := RID()
+	var old_instance := RID()
+	var prev: WChunk = _chunks.get(key)
+	if prev != null:
+		# keep the previous surface drawn until the new mesh is ready
+		old_mesh = prev.mesh
+		old_instance = prev.instance
+		prev.mesh = RID()
+		prev.instance = RID()
 	drop_chunk(key)
 	if n < 2 or levels.size() < n * n:
+		_free_rids(old_mesh, old_instance)
 		return
 	var c := WChunk.new()
 	c.key = key
 	c.n = n
 	c.levels = levels
-	var arr: Array = build_arrays(n, levels)
-	c.cells = (arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 6 if not arr.is_empty() else 0
+	c.old_mesh = old_mesh
+	c.old_instance = old_instance
 	_chunks[key] = c
+	c.out = []
+	c.task = ThreadGuard.task(WaterSystem._build_job.bind(c.out, n, levels), "water chunk")
+
+
+static func _build_job(out: Array, n: int, levels: PackedFloat32Array) -> void:
+	out.append(build_arrays(n, levels))
+
+
+static func _free_rids(mesh: RID, instance: RID) -> void:
+	if instance.is_valid():
+		RenderingServer.free_rid(instance)
+	if mesh.is_valid():
+		RenderingServer.free_rid(mesh)
+
+
+## The RenderingServer side of a finished mesh build (main thread).
+func _commit(c: WChunk) -> void:
+	var arr: Array = c.out[0] if not c.out.is_empty() else []
+	c.out = []
+	_free_rids(c.old_mesh, c.old_instance)
+	c.old_mesh = RID()
+	c.old_instance = RID()
+	c.cells = (arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 6 if not arr.is_empty() else 0
 	if c.cells == 0 or not is_inside_tree():
 		return
 	c.mesh = RenderingServer.mesh_create()
@@ -101,10 +179,11 @@ func drop_chunk(key: Vector2i) -> void:
 	var c: WChunk = _chunks.get(key)
 	if c == null:
 		return
-	if c.instance.is_valid():
-		RenderingServer.free_rid(c.instance)
-	if c.mesh.is_valid():
-		RenderingServer.free_rid(c.mesh)
+	if c.task >= 0:
+		_orphans.append(c.task)   # waited once done; result dropped
+		c.task = -1
+	_free_rids(c.mesh, c.instance)
+	_free_rids(c.old_mesh, c.old_instance)
 	_chunks.erase(key)
 
 
@@ -120,8 +199,11 @@ func set_origin(o: Vector3) -> void:
 
 
 func _place(c: WChunk) -> void:
+	var xf := Transform3D(Basis.IDENTITY, Vector3(c.key.x * 64.0, 0.0, c.key.y * 64.0) - origin)
 	if c.instance.is_valid():
-		RenderingServer.instance_set_transform(c.instance, Transform3D(Basis.IDENTITY, Vector3(c.key.x * 64.0, 0.0, c.key.y * 64.0) - origin))
+		RenderingServer.instance_set_transform(c.instance, xf)
+	if c.old_instance.is_valid():
+		RenderingServer.instance_set_transform(c.old_instance, xf)
 
 
 ## Water surface height (Godot local Y) at Godot-local (x, z): bilinear over

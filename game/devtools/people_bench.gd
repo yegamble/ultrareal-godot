@@ -11,6 +11,7 @@ var cam: Camera3D
 
 
 func _initialize() -> void:
+	_saves_dir = BenchUtil.isolate_saves()   # never the player's saves
 	BenchUtil.keep_window_drawable()
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var preset: int = int(args[1]) if args.size() > 1 else 1
@@ -145,3 +146,11 @@ static func _load_avg() -> String:
 	var out: Array = []
 	OS.execute("sysctl", PackedStringArray(["-n", "vm.loadavg"]), out)
 	return str(out[0]).strip_edges() if not out.is_empty() else ""
+
+
+## Temporary save root of this run (BenchUtil.isolate_saves), removed at exit.
+var _saves_dir: String = ""
+
+
+func _finalize() -> void:
+	BenchUtil.cleanup_saves(_saves_dir)

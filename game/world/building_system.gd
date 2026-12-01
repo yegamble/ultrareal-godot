@@ -114,6 +114,17 @@ var _chunks: Dictionary = {}          # Vector2i -> BChunk
 var _bld_chunk: Dictionary = {}       # building id -> Vector2i
 var _body_chunk: Dictionary = {}      # body RID -> Vector2i
 var _open_doors: Dictionary = {}      # "bid:comp" -> true
+## Detached components waiting to become rigid bodies ("bid:comp" -> impulse),
+## in arrival order: a StructuralUpdate can detach hundreds of components at
+## once; they turn into bodies within a per-frame time budget and only while
+## the debris cap has room, and stay drawn and solid as they were until then.
+var _detach_wait: Dictionary = {}
+var _spawn_frame: int = -1
+var _spawn_us: int = 0
+## Main-thread time per frame for turning detached components into bodies.
+var spawn_budget_ms: float = 2.0
+var stat_detach_waited: int = 0
+var stat_fragments_skipped: int = 0
 var _locally_destroyed: Dictionary = {}  # "bid:comp" -> true (fragments already spawned)
 var _box_shapes: Dictionary = {}      # Vector3i (mm) -> RID
 var _hull_shapes: Dictionary = {}     # "shape:sx:sy:sz" (cm) -> RID
@@ -165,6 +176,8 @@ func _exit_tree() -> void:
 # --- data in ---------------------------------------------------------------------------
 
 func set_chunk(ch: SimChunkData) -> void:
+	if not ThreadGuard.main("BuildingSystem.set_chunk"):
+		return
 	var key: Vector2i = ch.key()
 	var c: BChunk = _chunks.get(key)
 	if c == null:
@@ -207,6 +220,13 @@ func set_chunk(ch: SimChunkData) -> void:
 ## Bodies the authoritative data no longer calls detached go away (reset,
 ## snapshot restore, reload).
 func _reconcile_debris(c: BChunk) -> void:
+	# A component this client destroyed (reported ComponentDestroyed) stays
+	# destroyed when chunk data generated before the core applied the report
+	# still says detached: the core always accepts 2 -> 3 and echoes it.
+	for b: SimBuilding in c.buildings:
+		for i: int in b.count():
+			if b.states[i] == STATE_DETACHED and _locally_destroyed.has(dkey(b.id, i)):
+				b.states[i] = STATE_REMOVED
 	if debris == null:
 		return
 	for b: SimBuilding in c.buildings:
@@ -260,6 +280,11 @@ func pending_count() -> int:
 	return n
 
 
+## Key of the chunk that holds building [param id], null if not applied.
+func chunk_key_of(id: int) -> Variant:
+	return _bld_chunk.get(id)
+
+
 func get_building(id: int) -> SimBuilding:
 	var key: Variant = _bld_chunk.get(id)
 	if key == null:
@@ -286,6 +311,7 @@ func set_origin(o: Vector3) -> void:
 # --- frame work ----------------------------------------------------------------------
 
 func _process(_delta: float) -> void:
+	_spawn_waiting()
 	pump(budget_ms)
 	var now: int = Time.get_ticks_msec()
 	if now - _t_room_lights > 300:
@@ -327,9 +353,14 @@ func _update_room_lights() -> void:
 		var l := OmniLight3D.new()
 		l.light_color = Color(1.0, 0.74, 0.46)
 		l.omni_range = 5.0
-		# shadowed, or the light would leak through the walls onto the lawn
+		# Shadowed, or the light leaks through the walls onto the lawn. Cube
+		# shadows with a small bias: dual-paraboloid shadows with the default
+		# bias (0.2) let the thin walls (0.1-0.25 m) and the wall/slab joint
+		# pass light, a bright patch on the lawn wider than the window.
 		l.shadow_enabled = true
-		l.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
+		l.omni_shadow_mode = OmniLight3D.SHADOW_CUBE
+		l.shadow_bias = 0.03
+		l.shadow_normal_bias = 0.4
 		l.light_specular = 0.2
 		add_child(l)
 		_room_lights.append(l)
@@ -406,8 +437,8 @@ func _start(c: BChunk) -> void:
 	var j := BuildJob.new()
 	j.cx = c.key.x
 	j.cz = c.key.y
-	j.buildings = c.buildings
 	for b: SimBuilding in c.buildings:
+		j.buildings.append(b.snapshot())   # the live objects keep changing on this thread
 		j.states.append(b.states.duplicate())
 		if debris != null:
 			for i: int in b.count():
@@ -420,7 +451,7 @@ func _start(c: BChunk) -> void:
 	j.want_collision = c.lod <= collision_max_lod
 	c.job = j
 	c.dirty = false
-	c.task = WorkerThreadPool.add_task(_build_job.bind(j), false, "building chunk")
+	c.task = ThreadGuard.task(BuildingSystem._build_job.bind(j), "building chunk")
 
 
 ## Worker: instance buffers and collision lists from immutable snapshots.
@@ -643,6 +674,8 @@ static func door_open_frame(frame: Transform3D, size: Vector3) -> Transform3D:
 
 
 func _commit(c: BChunk) -> void:
+	if not ThreadGuard.main("BuildingSystem._commit"):
+		return
 	var j: BuildJob = c.job
 	c.job = null
 	if j == null:
@@ -720,7 +753,8 @@ func _commit(c: BChunk) -> void:
 				continue
 			var dk: String = dkey(b.id, i)
 			var has_body: bool = debris != null and debris.has_debris(b.id, i)
-			if s == STATE_REMOVED or has_body or (i < snap.size() and snap[i] < STATE_DETACHED and not c.debris_pose.has(dk)):
+			var falls_here: bool = s == STATE_DETACHED and not has_body and not c.debris_pose.has(dk) and j.want_collision
+			if s == STATE_REMOVED or has_body or (i < snap.size() and snap[i] < STATE_DETACHED and not c.debris_pose.has(dk) and not falls_here):
 				_hide(c, ckey(bi, i))
 			if s == STATE_DETACHED and not has_body and not c.debris_pose.has(dk) and j.want_collision:
 				_detach(c, bi, i, Vector3.ZERO, false)
@@ -819,12 +853,28 @@ func _detach(c: BChunk, bi: int, i: int, impulse: Vector3, shatter: bool = true)
 	var b: SimBuilding = c.buildings[bi]
 	var k: int = ckey(bi, i)
 	var xf: Transform3D = component_transform(c, b, i)
+	if c.lod > collision_max_lod or debris == null:
+		_hide(c, k)
+		return
+	if debris_bodies and b.material(i) != GLASS:
+		# A rigid body: now if the frame's spawn budget and the debris cap
+		# allow, else it waits (still drawn and solid) for _spawn_waiting.
+		var dk: String = dkey(b.id, i)
+		var t0: int = Time.get_ticks_usec()
+		if not _spawn_allowed() or not debris.reserve_slot():
+			_spawn_us += Time.get_ticks_usec() - t0
+			if not _detach_wait.has(dk):
+				stat_detach_waited += 1
+			_detach_wait[dk] = impulse
+			return
+		_detach_wait.erase(dk)
+		_hide(c, k)
+		component_broken.emit(xf.origin, b.material(i), impulse.length(), b.mass(i))
+		debris.spawn_component(b.id, i, b.kind(i), b.material(i), b.size(i), xf, b.mass(i), impulse, self)
+		_spawn_us += Time.get_ticks_usec() - t0
+		return
 	_hide(c, k)
-	if c.lod > collision_max_lod:
-		return
 	component_broken.emit(xf.origin, b.material(i), impulse.length(), b.mass(i))
-	if debris == null:
-		return
 	if not debris_bodies:
 		# Low destruction fidelity: the piece is gone (2 -> 3 is accepted by the core).
 		if b.states[i] != STATE_REMOVED and world != null and world.client != null:
@@ -845,7 +895,44 @@ func _detach(c: BChunk, bi: int, i: int, impulse: Vector3, shatter: bool = true)
 		_locally_destroyed[dk] = true
 		b.states[i] = STATE_REMOVED
 		return
-	debris.spawn_component(b.id, i, b.kind(i), b.material(i), b.size(i), xf, b.mass(i), impulse, self)
+
+
+func _spawn_allowed() -> bool:
+	var f: int = Engine.get_process_frames()
+	if f != _spawn_frame:
+		_spawn_frame = f
+		_spawn_us = 0
+	return float(_spawn_us) * 0.001 < spawn_budget_ms
+
+
+## Turns waiting detached components into bodies, oldest first, within the
+## frame's spawn budget and the debris cap.
+func _spawn_waiting() -> void:
+	if _detach_wait.is_empty() or debris == null:
+		return
+	for dk: String in _detach_wait.keys():
+		if not _spawn_allowed():
+			return
+		var bid: int = int(dk.get_slice(":", 0))
+		var i: int = int(dk.get_slice(":", 1))
+		var key: Variant = _bld_chunk.get(bid)
+		var c: BChunk = _chunks.get(key) if key != null else null
+		var bi: int = -1
+		if c != null:
+			for x: int in c.buildings.size():
+				if c.buildings[x].id == bid:
+					bi = x
+					break
+		if bi < 0 or c.buildings[bi].states[i] != STATE_DETACHED or debris.has_debris(bid, i) or c.debris_pose.has(dk):
+			_detach_wait.erase(dk)   # gone, settled meanwhile, or already a body
+			continue
+		_detach(c, bi, i, _detach_wait[dk])
+		if _detach_wait.has(dk):
+			return   # no slot (or budget) left this frame
+
+
+func waiting_detach_count() -> int:
+	return _detach_wait.size()
 
 
 ## Removed (state 3): hidden; near the viewer it breaks into temporary
@@ -867,11 +954,20 @@ func _destroy_local(c: BChunk, bi: int, i: int, impulse: Vector3, report: bool) 
 	if debris == null:
 		return
 	_locally_destroyed[dk] = true
+	# Fragments are cosmetic and temporary: none once this frame's spawn
+	# budget is used up (a burst of hundreds of removals in one frame).
+	if not _spawn_allowed():
+		stat_fragments_skipped += 1
+		return
+	var t0: int = Time.get_ticks_usec()
 	debris.spawn_fragments(xf, b.size(i), b.material(i), impulse, b.material(i) == GLASS, b.mass(i))
+	_spawn_us += Time.get_ticks_usec() - t0
 
 
 ## StructuralUpdate (0x85): apply immediately, rebuild in the background.
 func apply_structural(building: int, comps: PackedInt32Array, states: PackedByteArray) -> void:
+	if not ThreadGuard.main("BuildingSystem.apply_structural"):
+		return
 	var key: Variant = _bld_chunk.get(building)
 	if key == null:
 		return

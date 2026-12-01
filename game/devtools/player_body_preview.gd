@@ -7,6 +7,7 @@ var game: GameWorldScene
 
 
 func _initialize() -> void:
+	_saves_dir = BenchUtil.isolate_saves()   # never the player's saves
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var out_dir: String = args[0] if args.size() > 0 else "user://player_body_preview"
 	DirAccess.make_dir_recursive_absolute(out_dir)
@@ -55,3 +56,11 @@ func _run(out_dir: String) -> void:
 	await _shot(out_dir, "player_idle_front")
 	await game._shutdown()
 	quit()
+
+
+## Temporary save root of this run (BenchUtil.isolate_saves), removed at exit.
+var _saves_dir: String = ""
+
+
+func _finalize() -> void:
+	BenchUtil.cleanup_saves(_saves_dir)

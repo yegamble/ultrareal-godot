@@ -135,7 +135,7 @@ func test_preset_values_and_validation() -> void:
 
 
 func test_save_store_round_trip() -> void:
-	SaveStore.root_override = "user://test_saves"
+	SaveStore.root_override = SimHarness.scratch_root().path_join("test_saves")
 	var c := WorldConfig.from_preset("village", "123")
 	var st := {"player": {"pos": [1.0, 2.0, 3.0]}, "props": []}
 	check_eq(SaveStore.save("t1", c.to_json(), st), OK, "save ok")
@@ -203,12 +203,31 @@ func test_ipc_core_accepts_every_field() -> void:
 			fields.append(str(u.get("field", "")))
 			if str(u.get("field", "")) == "preset":
 				check(WorldConfig.PRESET_NOTES.has(str(u.get("value", ""))), "preset %s marked in the preset list" % str(u.get("value", "")))
+			elif str(u.get("field", "")) == "tech_era":
+				check(WorldConfig.ERA_GENERATED_AS.has(str(u.get("value", ""))), "era %s marked in the era list" % str(u.get("value", "")))
 			else:
 				check(WorldConfig.CORE_UNUSED.has(str(u.get("field", ""))), "%s (reported unsupported by the core) is disabled in the create screen" % str(u.get("field", "")))
 		check(fields.has("planet_radius_m"), "core reports planet_radius_m unsupported: %s" % str(fields))
 		for k: String in WorldConfig.CORE_UNUSED:
 			check(fields.has(k), "%s disabled in the UI is really unsupported by the core" % k)
 		check(i3.get("fidelity") is Dictionary, "WorldInfo carries fidelity budgets")
+	# tech_era: the eras the core generates like another one (WorldInfo
+	# `unsupported`, field tech_era) are exactly the ones the create screen marks.
+	for era: String in WorldConfig.TECH_ERAS:
+		var ec := WorldConfig.from_preset("suburb", "3")
+		ec.data["gen_version"] = int(cl3.hello.get("gen_version", WorldConfig.GEN_VERSION))
+		ec.data["persistence"] = 0
+		ec.data["tech_era"] = era
+		var me: Dictionary = await cl3.wait_reply(cl3.open_world(SimProto.MODE_CREATE, "", ec.to_json()), 120000)
+		if not check(bool(me.get("ok", false)), "%s world opens" % era):
+			continue
+		var ie: Dictionary = JSON.parse_string(str(me["info_json"]))
+		var reported: bool = false
+		for u: Dictionary in ie.get("unsupported", []):
+			if str(u.get("field", "")) == "tech_era":
+				reported = true
+		check_eq(reported, WorldConfig.ERA_GENERATED_AS.has(era), "era %s reported unsupported by the core iff marked in the UI" % era)
+		check(WorldConfig.era_effect(era).begins_with("not implemented") == WorldConfig.ERA_GENERATED_AS.has(era), "era %s label" % era)
 	await cl3.shutdown_and_close()
 	# A value outside the core's range is refused by the core too.
 	var cl2: SimClient = await SimHarness.connect_client(self, "ipc")
@@ -219,3 +238,13 @@ func test_ipc_core_accepts_every_field() -> void:
 	var m2: Dictionary = await cl2.wait_reply(cl2.open_world(SimProto.MODE_CREATE, "", bad.to_json()), 60000)
 	check(not bool(m2.get("ok", true)) and str(m2.get("error", "")).contains("max_active_npcs"), "core rejects max_active_npcs 5000: %s" % str(m2.get("error", "")))
 	await cl2.shutdown_and_close()
+
+
+## A save from an older generator: the core migrates it when it has steps
+## (3 -> 4 since core wave 3) and refuses with a reason otherwise, so the load
+## screen no longer says building changes are always refused.
+func test_older_generator_load_text() -> void:
+	var t: String = LoadWorldScreen.older_generator_text(3)
+	check(t.contains("v3") and t.contains("v%d" % WorldConfig.GEN_VERSION), "names both generator versions: " + t)
+	check(t.contains("upgrades"), "says the core upgrades it")
+	check(not t.contains("refused"), "no longer claims every changed save is refused")
