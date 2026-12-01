@@ -559,6 +559,49 @@ func TestCalmComplexity(t *testing.T) {
 	}
 }
 
+// TestComplexityTiers: env_complexity selects the weather model: 0 calm,
+// 1 synoptic only (fronts and rain, no convective storms, no lightning, no
+// gusts), 2 full (default), 3-4 full with finer gust turbulence. Tiers 2
+// and 3 share everything but the gusts.
+func TestComplexityTiers(t *testing.T) {
+	model := func(tier int) *Model {
+		cfg := testCfg(11)
+		cfg.Climate = 0.85 // warm and humid: frequent thunderstorms
+		cfg.EnvComplexity = tier
+		return New(cfg, 0)
+	}
+	m1, m2, m3, m4 := model(1), model(2), model(3), model(4)
+	var storm2, rain1, gustDiff float64
+	strikes1, strikes2 := 0, 0
+	for i := 1; i < 24*120; i++ {
+		ts := float64(i)*3600 + 1234
+		w1, w2, w3, w4 := m1.WeatherAt(ts), m2.WeatherAt(ts), m3.WeatherAt(ts), m4.WeatherAt(ts)
+		if w1.Storm != 0 || w1.GustMS != w1.WindMS || w1.GustDir != w1.WindDir {
+			t.Fatalf("tier 1 has convection or gusts: %+v", w1)
+		}
+		rain1 += w1.PrecipMMH
+		storm2 = max(storm2, w2.Storm)
+		if w3 != w4 {
+			t.Fatal("tiers 3 and 4 differ")
+		}
+		if w2.Cloud != w3.Cloud || w2.PrecipMMH != w3.PrecipMMH || w2.TempC != w3.TempC || w2.WindMS != w3.WindMS {
+			t.Fatal("tier 3 changes more than the gusts")
+		}
+		gustDiff = max(gustDiff, math.Abs(w2.GustMS-w3.GustMS))
+	}
+	for h := 0; h < 24*120; h++ { // Strikes scans at most an hour per call
+		m1.Strikes(float64(h)*3600, float64(h+1)*3600, func(_, _ float64) { strikes1++ })
+		m2.Strikes(float64(h)*3600, float64(h+1)*3600, func(_, _ float64) { strikes2++ })
+	}
+	t.Logf("120 days: tier 1 rain sum %.0f mm, strikes %d; tier 2 max storm %.2f, strikes %d; max gust difference 2/3 %.2f m/s", rain1, strikes1, storm2, strikes2, gustDiff)
+	if rain1 == 0 || strikes1 != 0 || storm2 == 0 || strikes2 == 0 || gustDiff == 0 {
+		t.Fatal("tiers do not differ as specified")
+	}
+	if def := New(testCfg(11), 0); testCfg(11).EnvComplexity != 2 || def.WeatherAt(5000) != New(testCfg(11), 0).WeatherAt(5000) {
+		t.Fatal("default tier")
+	}
+}
+
 func TestFactoryRejectsInvalidConfig(t *testing.T) {
 	cfg := testCfg(1)
 	cfg.Climate = 2

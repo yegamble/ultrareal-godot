@@ -73,7 +73,7 @@ func New(cfg world.Config, simTime float64) *Model {
 	cl := NewClimate(cfg)
 	m := &Model{
 		cl:        cl,
-		proc:      newProcess(cfg.Seed, cl, cfg.EnvComplexity == 0),
+		proc:      newProcess(cfg.Seed, cl, cfg.EnvComplexity),
 		moon0:     seed.Unit01(seed.Derive(cfg.Seed, seed.EnvEvents, kMoon)),
 		offset:    StartDayOfYear*DayS + StartHour*3600,
 		timeScale: 1,

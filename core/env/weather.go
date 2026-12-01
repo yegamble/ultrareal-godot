@@ -82,6 +82,7 @@ const (
 type process struct {
 	cl    Climate
 	calm  bool // EnvComplexity 0: weather disabled (clear, light wind)
+	tier  int  // EnvComplexity: 1 synoptic only (no convection, no gusts), 2 full, 3-4 full + finer turbulence
 	sPres uint64
 	sMois uint64
 	sFrnt uint64
@@ -95,9 +96,9 @@ type process struct {
 	sLgt  uint64
 }
 
-func newProcess(worldSeed uint64, cl Climate, calm bool) process {
+func newProcess(worldSeed uint64, cl Climate, tier int) process {
 	d := func(k int64) uint64 { return seed.Derive(worldSeed, seed.EnvEvents, k) }
-	return process{cl: cl, calm: calm,
+	return process{cl: cl, calm: tier <= 0, tier: tier,
 		sPres: d(kPressure), sMois: d(kMoisture), sFrnt: d(kFront), sBand: d(kBands),
 		sAir: d(kAirmass), sCell: d(kCells), sDir: d(kDir), sGust: d(kGust),
 		sGdir: d(kGustDir), sCld: d(kCloudDetail), sLgt: d(kLightning)}
@@ -127,7 +128,7 @@ func (p *process) pressureAnom(t float64) (a, rate float64) {
 
 // stormIntensity is the convective part only (cheap; used for lightning).
 func (p *process) convective(t, tc, moist, hour float64) float64 {
-	if p.calm {
+	if p.tier <= 1 { // calm, or synoptic-only weather: no convection, no lightning
 		return 0
 	}
 	heat := math.Pow(0.5+0.5*math.Cos(2*math.Pi*(hour-16)/24), 4) // afternoon heating
@@ -189,10 +190,14 @@ func (p *process) at(t, dayOfYear, hour float64, gusts bool) Weather {
 	w.WindMS = cl.WindBaseMS*(0.45+0.9*max(0, -a)+0.6*math.Abs(rate)+0.3*mix) + 7*storm
 	w.WindDir = cl.PrevailingDir + 1.1*fbm1(p.sDir, t/dirS, 2, 0.5) + 0.35*rate
 	w.GustMS, w.GustDir = w.WindMS, w.WindDir
-	if gusts {
-		g := fbm1(p.sGust, t/gustS, 3, 0.55)
+	if gusts && p.tier >= 2 {
+		oct, doct := 3, 2
+		if p.tier >= 3 { // finer turbulence: one more octave each
+			oct, doct = 4, 3
+		}
+		g := fbm1(p.sGust, t/gustS, oct, 0.55)
 		w.GustMS = w.WindMS * max(0.3, 1+(0.4+0.4*storm)*g)
-		w.GustDir = w.WindDir + 0.18*fbm1(p.sGdir, t/gustDirS, 2, 0.5)
+		w.GustDir = w.WindDir + 0.18*fbm1(p.sGdir, t/gustDirS, doct, 0.5)
 	}
 
 	// Radiation/advection fog: air near saturation, light wind, no heavy rain.
