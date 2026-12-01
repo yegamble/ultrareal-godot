@@ -57,7 +57,7 @@ func TestSoakFlyAround(t *testing.T) {
 		if wait := time.Duration(step)*frame - time.Since(start); wait > 0 {
 			time.Sleep(wait)
 		}
-		a := float64(step) * 0.0008 // ~15 m/s along the loop
+		a := float64(step) * 0.0008            // ~15 m/s along the loop
 		r := 150 + 250*math.Abs(math.Sin(a/7)) // loops of varying radius over the 1 km world
 		x, z := cx+r*math.Cos(a), cz+r*math.Sin(a)
 		x, z = math.Max(-480, math.Min(480, x)), math.Max(-480, math.Min(480, z))
