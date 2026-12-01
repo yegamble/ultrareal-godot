@@ -146,7 +146,29 @@ func (b *gbuilder) walkable(x, z float64) bool {
 // crossing, carriageway samples are allowed too; the second result tells
 // whether any sample lay on a carriageway.
 func (b *gbuilder) clear(a, c vec3, crossing bool) (ok, asphalt bool) {
-	return segmentWalkable(b.plan, b.bix, a, c, crossing)
+	// Check the pieces the edge will be split into (see subdivide), each
+	// exactly as it will be walked and tested.
+	pts := pieces(a, c)
+	for i := 1; i < len(pts); i++ {
+		ok, asph := segmentWalkable(b.plan, b.bix, pts[i-1], pts[i], crossing)
+		asphalt = asphalt || asph
+		if !ok {
+			return false, asphalt
+		}
+	}
+	return true, asphalt
+}
+
+// pieces returns the end points of the pieces an edge from a to c is
+// split into (at most maxEdge long).
+func pieces(a, c vec3) []vec3 {
+	n := max(1, int(math.Ceil(a.distXZ(c)/maxEdge)))
+	pts := make([]vec3, n+1)
+	for i := range pts {
+		pts[i] = a.lerp(c, float64(i)/float64(n))
+	}
+	pts[0], pts[n] = a, c
+	return pts
 }
 
 // segmentWalkable checks a straight walk from a to c every sampleStep:
@@ -174,9 +196,6 @@ func segmentWalkable(plan *settle.Plan, bix *buildingIndex, a, c vec3, crossing 
 			}
 			asphalt = true
 		default:
-			if i == 0 || i == n {
-				return false, asphalt
-			}
 			run += step
 			if run > maxStrip {
 				return false, asphalt
@@ -235,10 +254,10 @@ func buildGraph(plan *settle.Plan, ground func(x, z float64) float64, bix *build
 				if last >= 0 {
 					v := nodes[last]
 					gap := sl.s[i] - sl.s[last]
-					if ok, asph := b.clear(b.pos[v], b.pos[u], false); ok {
+					if ok, _ := b.clear(b.pos[v], b.pos[u], false); ok {
 						b.edge(v, u, EdgeSidewalk)
 					} else if gap <= maxMouthGap {
-						if ok, asph = b.clear(b.pos[v], b.pos[u], true); ok && asph {
+						if ok, asph := b.clear(b.pos[v], b.pos[u], true); ok && asph {
 							b.edge(v, u, EdgeCrossing)
 						}
 					}
@@ -356,6 +375,7 @@ func buildGraph(plan *settle.Plan, ground func(x, z float64) float64, bix *build
 			}
 		}
 	}
+	b.subdivide()
 	// Keep only the component holding the portal (or the largest one):
 	// everything a resident can reach is connected.
 	g.finish(b)
@@ -379,6 +399,54 @@ func nearestSample(s []float64, x float64) int {
 		return i - 1
 	}
 	return i
+}
+
+// maxEdge is the longest edge after subdivision: heights are interpolated
+// linearly between nodes, so long edges over graded ground (pads, kerbs,
+// cut and fill) are split to follow it.
+const maxEdge = 1.5
+
+// subdivide splits every edge longer than maxEdge into equal pieces with
+// intermediate nodes on the ground.
+func (b *gbuilder) subdivide() {
+	keys := make([][2]int32, 0, len(b.edges))
+	for e := range b.edges {
+		keys = append(keys, e)
+	}
+	slices.SortFunc(keys, func(a, c [2]int32) int { return cmp.Or(cmp.Compare(a[0], c[0]), cmp.Compare(a[1], c[1])) })
+	for _, e := range keys {
+		u, v := e[0], e[1]
+		k := b.edges[e]
+		// Edges were validated piece by piece (clear); re-check as a
+		// safety net: a sidewalk piece clipping a carriageway becomes a
+		// crossing, an invalid edge is dropped.
+		pts := pieces(b.pos[u], b.pos[v])
+		n := len(pts) - 1
+		for i := 1; i <= n && k != EdgeCrossing; i++ {
+			if ok, _ := b.clear(pts[i-1], pts[i], false); !ok {
+				k = EdgeCrossing
+			}
+		}
+		if k == EdgeCrossing {
+			for i := 1; i <= n; i++ {
+				if ok, _ := b.clear(pts[i-1], pts[i], true); !ok {
+					k = 255
+					break
+				}
+			}
+		}
+		delete(b.edges, e)
+		if k == 255 {
+			continue
+		}
+		prev := u
+		for i := 1; i < n; i++ {
+			w := b.node(pts[i][0], pts[i][2], -1)
+			b.edges[[2]int32{min(prev, w), max(prev, w)}] = k
+			prev = w
+		}
+		b.edges[[2]int32{min(prev, v), max(prev, v)}] = k
+	}
 }
 
 // joinDangling connects sidewalk polyline ends (degree <= 1) to the nearest

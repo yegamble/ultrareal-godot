@@ -89,6 +89,8 @@ type Model struct {
 
 	devMu sync.RWMutex
 	devs  []Displacement // sorted by (household, since)
+
+	planPool sync.Pool // *Plan scratch for StateAt
 }
 
 // Displacement is a persisted deviation: household H could not live in its
@@ -238,7 +240,7 @@ func (m *Model) legAt(lg *leg, s float64) (pos vec3, h float64, hok bool, bld in
 		if lg.ra != nil {
 			p, i := lg.ra.pl.at(s)
 			h, ok := lg.ra.pl.headingAt(i, false)
-			r := lg.ra.room[i-1+boolInt(i == 0)]
+			r := lg.ra.segRoom(i)
 			if r < 0 {
 				return p, h, ok, -1, -1
 			}
@@ -255,7 +257,7 @@ func (m *Model) legAt(lg *leg, s float64) (pos vec3, h float64, hok bool, bld in
 			sb := lg.rb.pl.length() - (s - lg.l2)
 			p, i := lg.rb.pl.at(sb)
 			h, ok := lg.rb.pl.headingAt(i, true)
-			r := lg.rb.room[i-1+boolInt(i == 0)]
+			r := lg.rb.segRoom(i)
 			if r < 0 {
 				return p, h, ok, -1, -1
 			}
@@ -553,12 +555,15 @@ func (m *Model) planDay(pi int, day int64, pl *Plan) error {
 		weekendShift = 3600
 	}
 	r := &b.r
-	b.wake = midnight + float64(p.Wake)*3600 + weekendShift + 900*r.Norm()
-	b.bed = midnight + float64(p.Bed)*3600 + 900*r.Norm()
+	b.wake = midnight + float64(p.Wake)*3600 + weekendShift + 900*clamp(r.Norm(), -2, 2)
+	b.bed = midnight + float64(p.Bed)*3600 + 900*clamp(r.Norm(), -2, 2)
 	if wd == 4 || wd == 5 {
 		b.bed += 2700
 	}
 	b.wake = math.Max(b.wake, dayStart+1800)
+	// Bedtime leaves at least ~7 h of sleep before the usual wake-up
+	// (wake-ups vary by at most 30 min; weekends start an hour later).
+	b.bed = math.Min(b.bed, midnight+(float64(p.Wake)+24-7)*3600+weekendShiftNext(wd, p))
 	b.bed = math.Min(math.Max(b.bed, b.wake+12*3600), dayStart+22*3600)
 	b.dinner = midnight + (18+0.5*r.Float64())*3600
 
@@ -711,6 +716,14 @@ func (m *Model) planDay(pi int, day int64, pl *Plan) error {
 	return b.finish()
 }
 
+// weekendShiftNext is the later wake-up on the morning after weekday wd.
+func weekendShiftNext(wd int, p *Person) float64 {
+	if (wd == 4 || wd == 5) && p.Age >= 13 {
+		return 3600
+	}
+	return 0
+}
+
 // finish drops zero-length segments and checks the plan covers the day.
 func (b *builder) finish() error {
 	if b.err != nil {
@@ -791,12 +804,16 @@ type State struct {
 
 // StateAt returns resident pi's state at sim time t in closed form.
 func (m *Model) StateAt(pi int, t float64) (State, error) {
-	var pl Plan
+	pl, _ := m.planPool.Get().(*Plan)
+	if pl == nil {
+		pl = new(Plan)
+	}
+	defer m.planPool.Put(pl)
 	cal := t + m.sky.CalendarOffset()
-	if err := m.planDay(pi, dayOf(cal), &pl); err != nil {
+	if err := m.planDay(pi, dayOf(cal), pl); err != nil {
 		return State{}, err
 	}
-	return m.stateIn(pi, &pl, cal)
+	return m.stateIn(pi, pl, cal)
 }
 
 // PlanFor computes resident pi's plan for the plan day containing sim time t.
@@ -830,7 +847,9 @@ func (m *Model) stateIn(pi int, pl *Plan, cal float64) (State, error) {
 		case anNode:
 			st.Pos, st.Heading = m.graph.pos[s.a.idx], s.heading
 		}
-		m.childOffset(pi, &st)
+		if m.census.people[pi].Carer >= 0 && s.a.kind != anSpot {
+			st.Pos = vec3(st.Pos).add(childShift)
+		}
 		return st, nil
 	}
 	lg, err := m.makeLeg(s.a, s.b)
@@ -850,19 +869,32 @@ func (m *Model) stateIn(pi int, pl *Plan, cal float64) (State, error) {
 		r := m.plan.Buildings()[bld].Rooms[room]
 		st.Storey, st.RoomType = int8(r.Storey), uint8(r.Type)
 	}
-	m.childOffset(pi, &st)
+	if m.census.people[pi].Carer >= 0 {
+		st.Pos = vec3(st.Pos).add(childShift.scale(childFade(&lg, d)))
+	}
 	return st, nil
 }
 
-// childOffset puts a young child half a metre beside their carer outdoors.
-func (m *Model) childOffset(pi int, st *State) {
-	if m.census.people[pi].Carer < 0 || st.Building >= 0 || st.Away {
-		return
+// childShift is where a young child walks or stands relative to their
+// carer outdoors (a fixed world offset of half a metre, so it never jumps
+// when the carer turns). Indoors the child shares the carer's spot.
+var childShift = vec3{0.42, 0, 0.27}
+
+// childFade is 0 indoors, 1 outdoors, ramping over lateralFadeIn metres
+// after leaving and before entering a building, so the child's offset is
+// continuous.
+func childFade(lg *leg, s float64) float64 {
+	if lg.inside {
+		return 0
 	}
-	s, c := math.Sincos(st.Heading)
-	// Godot: local +X = (cos, -sin); put the child on the carer's right (-X side).
-	st.Pos[0] -= 0.5 * c
-	st.Pos[2] += 0.5 * s
+	fa, fb := 1.0, 1.0
+	if lg.ra != nil {
+		fa = math.Max(0, math.Min(1, (s-lg.l1)/lateralFadeIn))
+	}
+	if lg.rb != nil {
+		fb = math.Max(0, math.Min(1, (lg.l2-s)/lateralFadeIn))
+	}
+	return math.Min(fa, fb)
 }
 
 // segAt returns the index of the segment containing cal (clamped).

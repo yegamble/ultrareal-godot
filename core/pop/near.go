@@ -207,10 +207,8 @@ func (p *Population) placeNear(n *near) {
 		fade := math.Min(along-lg.l1, lg.l2-along) / lateralFadeIn
 		n.outdoor = math.Max(0, math.Min(1, fade))
 	}
-	if p.m.census.people[n.res].Carer >= 0 && bld < 0 {
-		sn, cs := math.Sincos(n.heading)
-		pos[0] -= 0.5 * cs
-		pos[2] += 0.5 * sn
+	if p.m.census.people[n.res].Carer >= 0 {
+		pos = pos.add(childShift.scale(childFade(&lg, along)))
 	}
 	if n.outdoor > 0 {
 		sn, cs := math.Sincos(n.heading)

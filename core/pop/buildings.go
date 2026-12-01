@@ -157,8 +157,35 @@ type spot struct {
 // points, the room each point lies in (-1 outside) and lengths.
 type route struct {
 	pl   polyline
-	room []int16
+	room []int16 // room of each point (-1 outside)
+	seg  []int16 // room of the segment ending at each point (seg[0] unused)
 }
+
+// newRoute tags every segment with a room: the room both ends share, the
+// lower room on a stair flight, the inner room through a doorway.
+func newRoute(pts []vec3, rooms []int16) route {
+	seg := make([]int16, len(pts))
+	for i := 1; i < len(pts); i++ {
+		a, b := rooms[i-1], rooms[i]
+		switch {
+		case b < 0:
+			seg[i] = a
+		case a < 0:
+			seg[i] = b
+		case pts[i][1] < pts[i-1][1]-0.5:
+			seg[i] = b
+		default:
+			seg[i] = a
+		}
+	}
+	if len(pts) > 0 {
+		seg[0] = rooms[0]
+	}
+	return route{pl: newPolyline(pts), room: rooms, seg: seg}
+}
+
+// segRoom returns the room of the segment ending at point i.
+func (r *route) segRoom(i int) int16 { return r.seg[i] }
 
 // memberSpots are the spot indices a resident uses at home.
 type memberSpots struct {
@@ -361,7 +388,7 @@ func buildIndoor(b *settle.Building, doorOut vec3, nMembers int, couple bool) *i
 		}
 		pts = append(pts, w(e.inside), doorOut)
 		rooms = append(rooms, int16(e.room), -1)
-		in.routes[si] = route{pl: newPolyline(pts), room: rooms}
+		in.routes[si] = newRoute(pts, rooms)
 	}
 	// Assignments.
 	pick := func(list []int16, k int) int16 {
@@ -487,7 +514,7 @@ func (l *indoorLeg) at(s float64) (vec3, float64, bool, int16) {
 	case s <= la:
 		p, i := l.a.pl.at(s)
 		h, ok := l.a.pl.headingAt(i, false)
-		return p, h, ok, l.a.room[i-1+boolInt(i == 0)]
+		return p, h, ok, l.a.segRoom(i)
 	case s <= la+l.conn:
 		pa, pb := l.a.pl.pts[l.iA], l.b.pl.pts[l.iB]
 		t := 0.0
@@ -500,13 +527,6 @@ func (l *indoorLeg) at(s float64) (vec3, float64, bool, int16) {
 		sb := l.b.pl.cum[l.iB] - (s - la - l.conn)
 		p, i := l.b.pl.at(sb)
 		h, ok := l.b.pl.headingAt(i, true)
-		return p, h, ok, l.b.room[i-1+boolInt(i == 0)]
+		return p, h, ok, l.b.segRoom(i)
 	}
-}
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
 }
