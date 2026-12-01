@@ -636,9 +636,11 @@ func _body_release(p: Person) -> void:
 
 
 ## A body touched a person's capsule (player slide collisions, SimBody
-## contacts). Light touches stop the person briefly; hard hits make them
-## stumble. Client-side only: the core keeps its schedule, the person catches
-## up afterwards.
+## contacts). Hard hits make them stumble; light touches by props stop them
+## briefly. Client-side only: the core keeps its schedule, the person catches
+## up afterwards. The player walking into someone causes no client reaction:
+## the core makes residents walk around or wait for the player (Obstacles
+## 0x0E, sent by [SimObstacleFeed]), and a client stop fought that.
 func on_body_contact(rid: RID, by: Object, velocity: Vector3) -> void:
 	var p: Person = _body_person.get(rid)
 	if p == null or p.pose == null:
@@ -649,7 +651,7 @@ func on_body_contact(rid: RID, by: Object, velocity: Vector3) -> void:
 	var mass: float = (by as RigidBody3D).mass if by is RigidBody3D else 80.0
 	var impulse: float = mass * v
 	var kind: int = HumanPose.REACT_STUMBLE if (impulse > 12.0 and v > 2.0) or v > 4.0 else HumanPose.REACT_STOP
-	if kind == HumanPose.REACT_STOP and v < 0.3 and not (by is CharacterBody3D):
+	if kind == HumanPose.REACT_STOP and (v < 0.3 or by is CharacterBody3D):
 		return
 	if p.pose.reaction != HumanPose.REACT_NONE and p.pose.react_t > 0.35:
 		return

@@ -61,6 +61,12 @@ func _flow_body(transport: String) -> void:
 	await physics_frames(60)
 	var sp: Vector3 = w.world_to_local(w.spawn_world[0], w.spawn_world[1], w.spawn_world[2])
 	check(s.player.global_position.distance_to(sp) < 2.0, "player spawned at WorldInfo spawn")
+	# The game reports the player's body to the core (Obstacles) and the
+	# diagnostics show the core's resident counters.
+	check(s.obstacle_feed != null and s.obstacle_feed.stat_sent > 0 and s.obstacle_feed.last_count >= 1, "player reported as an obstacle")
+	await SimHarness.wait_until(self, func() -> bool: return int(w.core_stats.get("npc_obstacles", -1)) == s.obstacle_feed.last_count, 3000)
+	check_eq(int(w.core_stats.get("npc_obstacles", -1)), s.obstacle_feed.last_count, "core uses the game's obstacle set")
+	check(s._diag_lines().contains("residents: obstacles"), "diagnostics show the resident counters")
 	# Play: dig with the terrain interaction, damage a building, push a prop.
 	var dig: Vector3 = sp + Vector3(0, 0, 0)
 	var b: SimBuilding = w.buildings.nearest_building(sp)
