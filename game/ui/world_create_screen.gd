@@ -1,0 +1,236 @@
+class_name WorldCreateScreen
+extends Control
+## World creation: every field of core/world/types.go Config, presets,
+## seed entry / random / share-string copy+paste, live JSON preview.
+## Emits [signal create_requested] with the WorldConfig and a save name.
+
+signal create_requested(config: WorldConfig, world_name: String)
+signal back_requested
+
+var config: WorldConfig = WorldConfig.from_preset("small", WorldConfig.random_seed())
+var _updating: bool = false
+
+var preset_opt: OptionButton
+var seed_edit: LineEdit
+var share_edit: LineEdit
+var name_edit: LineEdit
+var size_spin: SpinBox
+var radius_spin: SpinBox
+var gravity_spin: SpinBox
+var density_sliders: Dictionary = {}
+var arch_opt: OptionButton
+var era_opt: OptionButton
+var fidelity_opts: Dictionary = {}
+var persist_opt: OptionButton
+var json_view: TextEdit
+var error_label: Label
+
+
+func _ready() -> void:
+	UIKit.full_rect(self)
+	theme = UIKit.theme()
+	var bg := ColorRect.new()
+	bg.color = Color(0.03, 0.035, 0.04, 0.92)
+	UIKit.full_rect(bg)
+	add_child(bg)
+	var margin := MarginContainer.new()
+	UIKit.full_rect(margin)
+	for side: String in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 32)
+	add_child(margin)
+	var root := UIKit.vbox(margin, 10)
+	UIKit.label(root, "Create world", 30, UIKit.ACCENT)
+	UIKit.label(root, "Produces the Config JSON the core expects (core/world/types.go). Without the core connected, the world opens in the presentation test scene seeded from this config.", 13, UIKit.TEXT_DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var cols := UIKit.hbox(root, 24)
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 8)
+	scroll.add_child(grid)
+
+	_row(grid, "World name")
+	name_edit = LineEdit.new()
+	name_edit.text = "world_%d" % (Time.get_unix_time_from_system() as int)
+	name_edit.custom_minimum_size.x = 320
+	grid.add_child(name_edit)
+
+	_row(grid, "Preset")
+	preset_opt = UIKit.option(grid, WorldConfig.PRESETS, 0, _on_preset)
+
+	_row(grid, "Seed")
+	var seed_row := UIKit.hbox(grid, 6)
+	seed_edit = LineEdit.new()
+	seed_edit.custom_minimum_size.x = 220
+	seed_edit.placeholder_text = "decimal 0..2^64-1, or any text"
+	seed_edit.text_changed.connect(_on_seed_text)
+	seed_row.add_child(seed_edit)
+	UIKit.button(seed_row, "Random", _on_random_seed)
+
+	_row(grid, "Share string")
+	var share_row := UIKit.hbox(grid, 6)
+	share_edit = LineEdit.new()
+	share_edit.custom_minimum_size.x = 220
+	share_edit.editable = true
+	share_edit.placeholder_text = "paste a UR1.… string here"
+	share_row.add_child(share_edit)
+	UIKit.button(share_row, "Copy", _on_copy_share)
+	UIKit.button(share_row, "Paste", _on_paste_share)
+	UIKit.button(share_row, "Apply", func() -> void: _apply_share(share_edit.text))
+
+	_row(grid, "Size (m, 0 = unbounded)")
+	size_spin = _spin(grid, 0.0, 40000000.0, 1.0, func(v: float) -> void: _set_field("size_m", v))
+	_row(grid, "Planetary radius (m, 0 = flat)")
+	radius_spin = _spin(grid, 0.0, 100000000.0, 1000.0, func(v: float) -> void: _set_field("planet_radius_m", v))
+	_row(grid, "Gravity (m/s²)")
+	gravity_spin = _spin(grid, 0.0, 100.0, 0.01, func(v: float) -> void: _set_field("gravity", v))
+
+	for k: String in WorldConfig.DENSITY_KEYS:
+		_row(grid, k.capitalize() + (" (polar..tropical)" if k == "climate" else ""))
+		var key: String = k
+		density_sliders[k] = UIKit.slider(grid, 0.0, 1.0, 0.01, float(config.data[k]), func(v: float) -> void: _set_field(key, v))
+
+	_row(grid, "Architectural style")
+	arch_opt = UIKit.option(grid, WorldConfig.ARCH_STYLES, 0, func(i: int) -> void: _set_field("arch_style", WorldConfig.ARCH_STYLES[i]))
+	_row(grid, "Tech era")
+	era_opt = UIKit.option(grid, WorldConfig.TECH_ERAS, 0, func(i: int) -> void: _set_field("tech_era", WorldConfig.TECH_ERAS[i]))
+	for k: String in ["env_complexity", "physics_complexity", "destruction_fidelity"]:
+		_row(grid, k.capitalize())
+		var key: String = k
+		fidelity_opts[k] = UIKit.option(grid, WorldConfig.FIDELITY_NAMES, 2, func(i: int) -> void: _set_field(key, i))
+	_row(grid, "Persistence")
+	persist_opt = UIKit.option(grid, WorldConfig.PERSISTENCE_NAMES, 2, func(i: int) -> void: _set_field("persistence", i))
+
+	var right := UIKit.vbox(cols, 6)
+	right.custom_minimum_size.x = 420
+	UIKit.label(right, "Config JSON", 16, UIKit.ACCENT)
+	json_view = TextEdit.new()
+	json_view.editable = false
+	json_view.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	json_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	json_view.custom_minimum_size.y = 300
+	right.add_child(json_view)
+	error_label = UIKit.label(right, "", 13, Color(1.0, 0.45, 0.4))
+	error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+	var buttons := UIKit.hbox(root, 12)
+	UIKit.button(buttons, "Back", func() -> void: back_requested.emit(), 120)
+	UIKit.button(buttons, "Create world", _on_create, 180)
+	_refresh()
+
+
+func _row(grid: GridContainer, text: String) -> void:
+	var l := UIKit.label(grid, text, 14, UIKit.TEXT_DIM)
+	l.custom_minimum_size.x = 260
+
+
+func _spin(parent: Node, lo: float, hi: float, step: float, cb: Callable) -> SpinBox:
+	var s := SpinBox.new()
+	s.min_value = lo
+	s.max_value = hi
+	s.step = step
+	s.custom_minimum_size.x = 180
+	s.value_changed.connect(cb)
+	parent.add_child(s)
+	return s
+
+
+func _set_field(key: String, value: Variant) -> void:
+	if _updating:
+		return
+	config.data[key] = value
+	if key != "seed" and key != "persistence" and str(config.data["preset"]) != "custom":
+		config.data["preset"] = "custom"
+	_refresh()
+
+
+func _on_preset(i: int) -> void:
+	if _updating:
+		return
+	config.apply_preset(WorldConfig.PRESETS[i])
+	_refresh()
+
+
+func _on_seed_text(t: String) -> void:
+	if _updating:
+		return
+	if t.strip_edges().is_empty():
+		return
+	config.data["seed"] = WorldConfig.seed_from_text(t.strip_edges())
+	_refresh(false)
+
+
+func _on_random_seed() -> void:
+	config.data["seed"] = WorldConfig.random_seed()
+	_refresh()
+
+
+func _on_copy_share() -> void:
+	DisplayServer.clipboard_set(config.to_share_string())
+
+
+func _on_paste_share() -> void:
+	var t: String = DisplayServer.clipboard_get()
+	share_edit.text = t
+	_apply_share(t)
+
+
+func _apply_share(t: String) -> void:
+	var c: WorldConfig = WorldConfig.from_share_string(t, config)
+	if c == null:
+		error_label.text = "Not a valid share string or seed."
+		return
+	config = c
+	_refresh()
+
+
+## Sets the whole form from a config (tests, load-as-template).
+func set_config(c: WorldConfig) -> void:
+	config = c
+	_refresh()
+
+
+func get_config() -> WorldConfig:
+	return config
+
+
+func world_name() -> String:
+	var n: String = name_edit.text.strip_edges().validate_filename()
+	return n if n != "" else "world"
+
+
+func _refresh(update_seed_field: bool = true) -> void:
+	_updating = true
+	var d: Dictionary = config.data
+	preset_opt.select(maxi(WorldConfig.PRESETS.find(str(d["preset"])), 0))
+	if update_seed_field:
+		seed_edit.text = str(d["seed"])
+	size_spin.value = float(d["size_m"])
+	radius_spin.value = float(d["planet_radius_m"])
+	gravity_spin.value = float(d["gravity"])
+	for k: String in density_sliders:
+		(density_sliders[k] as HSlider).value = float(d[k])
+	var ai: int = WorldConfig.ARCH_STYLES.find(str(d["arch_style"]))
+	if ai >= 0:
+		arch_opt.select(ai)
+	var ei: int = WorldConfig.TECH_ERAS.find(str(d["tech_era"]))
+	if ei >= 0:
+		era_opt.select(ei)
+	for k: String in fidelity_opts:
+		(fidelity_opts[k] as OptionButton).select(int(d[k]))
+	persist_opt.select(int(d["persistence"]))
+	share_edit.text = config.to_share_string()
+	json_view.text = JSON.stringify(config.to_dict(), "  ", false)
+	var errs: PackedStringArray = config.validate()
+	error_label.text = "\n".join(errs)
+	_updating = false
+
+
+func _on_create() -> void:
+	if not config.validate().is_empty():
+		return
+	create_requested.emit(config, world_name())

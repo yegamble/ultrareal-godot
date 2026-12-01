@@ -1,0 +1,204 @@
+class_name MapView
+extends Control
+## Top-down map: draws a heightmap image plus roads, building footprints,
+## water and the player marker from data handed to it; pan (drag / WASD /
+## stick), zoom (wheel / triggers), scale bar, north arrow, cursor coordinates.
+##
+## Data API (world-space meters on the XZ plane; +X east, -Z north = up on the map):
+##   set_heightmap(image, world_rect)    image covers world_rect (Rect2: x, z, w, d)
+##   set_roads(Array[PackedVector2Array], widths: PackedFloat32Array = [])
+##   set_buildings(Array[PackedVector2Array])   footprint polygons
+##   set_player(position: Vector2, heading_rad: float)
+##   add_marker(name, position, color)
+
+var map_texture: ImageTexture
+var map_rect: Rect2 = Rect2(-512, -512, 1024, 1024)
+var roads: Array[PackedVector2Array] = []
+var road_widths := PackedFloat32Array()
+var buildings: Array[PackedVector2Array] = []
+var markers: Array[Dictionary] = []
+var player_pos: Vector2 = Vector2.ZERO
+var player_heading: float = 0.0
+var follow_player: bool = true
+
+var center: Vector2 = Vector2.ZERO   # world point at the view centre
+var meters_per_px: float = 2.0
+var _dragging: bool = false
+var _cursor_world: Vector2 = Vector2.ZERO
+
+
+func _ready() -> void:
+	UIKit.full_rect(self)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	clip_contents = true
+
+
+func set_heightmap(img: Image, world_rect: Rect2) -> void:
+	map_texture = ImageTexture.create_from_image(img)
+	map_rect = world_rect
+	queue_redraw()
+
+
+func set_roads(polylines: Array[PackedVector2Array], widths: PackedFloat32Array = PackedFloat32Array()) -> void:
+	roads = polylines
+	road_widths = widths
+	queue_redraw()
+
+
+func set_buildings(polys: Array[PackedVector2Array]) -> void:
+	buildings = polys
+	queue_redraw()
+
+
+func set_player(pos: Vector2, heading: float) -> void:
+	player_pos = pos
+	player_heading = heading
+	if follow_player:
+		center = pos
+	if visible:
+		queue_redraw()
+
+
+func add_marker(marker_name: String, pos: Vector2, color: Color) -> void:
+	markers.append({"name": marker_name, "pos": pos, "color": color})
+	queue_redraw()
+
+
+func world_to_screen(w: Vector2) -> Vector2:
+	return size * 0.5 + (w - center) / meters_per_px
+
+
+func screen_to_world(s: Vector2) -> Vector2:
+	return center + (s - size * 0.5) * meters_per_px
+
+
+func zoom(factor: float, around_screen: Vector2) -> void:
+	var before: Vector2 = screen_to_world(around_screen)
+	meters_per_px = clampf(meters_per_px * factor, 0.05, 2000.0)
+	var after: Vector2 = screen_to_world(around_screen)
+	center += before - after
+	queue_redraw()
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+			zoom(1.0 / 1.2, mb.position)
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			zoom(1.2, mb.position)
+		elif mb.button_index == MOUSE_BUTTON_LEFT:
+			_dragging = mb.pressed
+			if mb.pressed:
+				follow_player = false
+		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+			follow_player = true
+			center = player_pos
+			queue_redraw()
+	elif event is InputEventMouseMotion:
+		var mm := event as InputEventMouseMotion
+		_cursor_world = screen_to_world(mm.position)
+		if _dragging:
+			center -= mm.relative * meters_per_px
+		queue_redraw()
+
+
+func _process(delta: float) -> void:
+	if not visible:
+		return
+	var pan := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if pan != Vector2.ZERO:
+		follow_player = false
+		center += pan * meters_per_px * 600.0 * delta
+		queue_redraw()
+	if Input.is_action_pressed("tool_primary") and Input.get_connected_joypads().size() > 0:
+		zoom(1.0 - delta, size * 0.5)
+
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.06, 0.07))
+	if map_texture != null:
+		var a: Vector2 = world_to_screen(map_rect.position)
+		var b: Vector2 = world_to_screen(map_rect.end)
+		draw_texture_rect(map_texture, Rect2(a, b - a), false)
+	for i: int in roads.size():
+		var w: float = road_widths[i] if i < road_widths.size() else 8.0
+		var pts := PackedVector2Array()
+		for p: Vector2 in roads[i]:
+			pts.append(world_to_screen(p))
+		draw_polyline(pts, Color(0.12, 0.12, 0.12), maxf(w / meters_per_px, 1.5) + 2.0, true)
+		draw_polyline(pts, Color(0.85, 0.8, 0.6), maxf(w / meters_per_px, 1.0), true)
+	for poly: PackedVector2Array in buildings:
+		var pts := PackedVector2Array()
+		for p: Vector2 in poly:
+			pts.append(world_to_screen(p))
+		if pts.size() >= 3:
+			draw_colored_polygon(pts, Color(0.72, 0.42, 0.35))
+			pts.append(pts[0])
+			draw_polyline(pts, Color(0.2, 0.1, 0.08), 1.0)
+	for m: Dictionary in markers:
+		var sp: Vector2 = world_to_screen(m["pos"])
+		draw_circle(sp, 5.0, m["color"])
+		draw_string(get_theme_default_font(), sp + Vector2(8, 4), m["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
+	# Player arrow (heading 0 = facing north/-Z, i.e. up).
+	var pp: Vector2 = world_to_screen(player_pos)
+	var fwd := Vector2(-sin(player_heading), -cos(player_heading))
+	var side := Vector2(-fwd.y, fwd.x)
+	var tri := PackedVector2Array([pp + fwd * 12.0, pp - fwd * 7.0 + side * 7.0, pp - fwd * 4.0, pp - fwd * 7.0 - side * 7.0])
+	draw_colored_polygon(tri, Color(1.0, 0.85, 0.2))
+	draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[3], tri[0]]), Color.BLACK, 1.5)
+	_draw_scale_bar()
+	# North arrow.
+	var n := Vector2(size.x - 40, 50)
+	draw_colored_polygon(PackedVector2Array([n + Vector2(0, -18), n + Vector2(8, 8), n + Vector2(0, 3), n + Vector2(-8, 8)]), Color(0.9, 0.9, 0.9))
+	draw_string(get_theme_default_font(), n + Vector2(-5, 28), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
+	draw_string(get_theme_default_font(), Vector2(16, size.y - 16), "x %.0f  z %.0f   (drag pan, wheel zoom, RMB recentre, M close)" % [_cursor_world.x, _cursor_world.y], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.85, 0.85, 0.85))
+
+
+func _draw_scale_bar() -> void:
+	var target_px: float = 140.0
+	var meters: float = target_px * meters_per_px
+	var p10: float = pow(10.0, floor(log(meters) / log(10.0)))
+	var nice: float = p10
+	for m: float in [1.0, 2.0, 5.0, 10.0]:
+		if m * p10 <= meters:
+			nice = m * p10
+	var px: float = nice / meters_per_px
+	var o := Vector2(16, size.y - 44)
+	draw_line(o, o + Vector2(px, 0), Color.WHITE, 3.0)
+	draw_line(o, o + Vector2(0, -6), Color.WHITE, 2.0)
+	draw_line(o + Vector2(px, 0), o + Vector2(px, -6), Color.WHITE, 2.0)
+	var txt: String = ("%.0f m" % nice) if nice < 1000.0 else ("%.1f km" % (nice / 1000.0))
+	draw_string(get_theme_default_font(), o + Vector2(0, -10), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
+
+
+## Builds a hillshaded, hypsometric-tinted map image from a height sampler
+## Callable(x, z) -> float over [param rect] (also used by the sandbox).
+static func render_heightmap(sampler: Callable, rect: Rect2, px: int, water_level: float = NAN) -> Image:
+	var img := Image.create(px, px, false, Image.FORMAT_RGB8)
+	var hs := PackedFloat32Array()
+	hs.resize(px * px)
+	var step: Vector2 = rect.size / float(px)
+	for j: int in px:
+		for i: int in px:
+			hs[j * px + i] = sampler.call(rect.position.x + (i + 0.5) * step.x, rect.position.y + (j + 0.5) * step.y)
+	var light := Vector3(-1.0, 1.4, -1.0).normalized()
+	for j: int in px:
+		for i: int in px:
+			var h: float = hs[j * px + i]
+			var hx: float = hs[j * px + mini(i + 1, px - 1)] - hs[j * px + maxi(i - 1, 0)]
+			var hz: float = hs[mini(j + 1, px - 1) * px + i] - hs[maxi(j - 1, 0) * px + i]
+			var n := Vector3(-hx / (2.0 * step.x), 1.0, -hz / (2.0 * step.y)).normalized()
+			var shade: float = clampf(n.dot(light) * 0.9 + 0.25, 0.25, 1.15)
+			var c: Color
+			if not is_nan(water_level) and h < water_level:
+				c = Color(0.18, 0.32, 0.45).lerp(Color(0.1, 0.2, 0.33), clampf((water_level - h) / 10.0, 0.0, 1.0))
+				shade = 1.0
+			elif h < 15.0:
+				c = Color(0.36, 0.48, 0.28)
+			elif h < 40.0:
+				c = Color(0.36, 0.48, 0.28).lerp(Color(0.55, 0.5, 0.36), (h - 15.0) / 25.0)
+			else:
+				c = Color(0.55, 0.5, 0.36).lerp(Color(0.85, 0.85, 0.85), clampf((h - 40.0) / 60.0, 0.0, 1.0))
+			img.set_pixel(i, j, c * shade)
+	return img

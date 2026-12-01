@@ -1,0 +1,370 @@
+class_name VegetationSystem
+extends Node3D
+## Renders per-chunk vegetation instances (protocol VEGETATION section) with
+## MultiMeshes on the RenderingServer and gives trees near the viewer simple
+## trunk collision (static capsules on the PhysicsServer3D). No nodes per
+## instance or per chunk.
+##
+## Instance data per chunk (see [method decode_section]):
+##   species: PackedInt32Array, state: PackedByteArray (0 alive, 1 destroyed),
+##   positions: PackedVector3Array (chunk-local), yaw: PackedFloat32Array (rad),
+##   scale: PackedFloat32Array. Index = stable per-chunk vegetation index.
+##
+## LOD: chunks near the viewer are split into 32 m cells with LOD0 / LOD1
+## multimeshes and visibility ranges; every chunk has a chunk-wide impostor
+## multimesh for distance. Ranges come from Settings (veg_lod0/1/far).
+
+signal instance_destroyed(cx: int, cz: int, index: int)
+
+const CELL: float = 32.0
+
+var species: Dictionary = {}   # int -> VegetationSpecies
+var lod0_range: float = 60.0
+var lod1_range: float = 200.0
+var far_range: float = 1000.0
+var density: float = 1.0       # 0..1 fraction of instances shown (quality)
+var collision_radius: float = 48.0
+var collision_layer: int = 2
+var origin: Vector3 = Vector3.ZERO
+var viewer: Vector3 = Vector3.ZERO
+## Distance within which a chunk gets per-cell LOD0/LOD1 multimeshes.
+var near_tier_radius: float = 260.0
+
+class ChunkVeg:
+	var cx: int
+	var cz: int
+	var species: PackedInt32Array
+	var state: PackedByteArray
+	var positions: PackedVector3Array
+	var yaw: PackedFloat32Array
+	var scale: PackedFloat32Array
+	var near: bool = false
+	var rids: Array[RID] = []       # multimeshes + instances to free
+	var body: RID
+	var shapes: Array[Shape3D] = []
+	var body_index: PackedInt32Array # shape idx -> instance idx
+
+var _chunks: Dictionary = {}       # Vector2i -> ChunkVeg
+var _body_lookup: Dictionary = {}  # RID -> Vector2i
+var _last_viewer_chunk := Vector2i(1 << 30, 0)
+var _settings: Node
+
+
+func _ready() -> void:
+	_settings = get_node_or_null("/root/Settings")
+	if _settings != null:
+		_settings.changed.connect(_apply_settings)
+		_apply_settings()
+
+
+func _exit_tree() -> void:
+	for key: Vector2i in _chunks.keys():
+		_free_chunk(_chunks[key])
+	_chunks.clear()
+
+
+func _apply_settings() -> void:
+	lod0_range = _settings.get_f("veg_lod0")
+	lod1_range = _settings.get_f("veg_lod1")
+	far_range = _settings.get_f("veg_far")
+	density = _settings.get_f("veg_density")
+	near_tier_radius = lod1_range + 64.0
+	rebuild_all()
+
+
+func register_species(s: VegetationSpecies) -> void:
+	species[s.id] = s
+
+
+# --- data in -------------------------------------------------------------------------
+
+## Parses a VEGETATION section body: u32 n, n x (u16 species, u8 state, u8 pad, f32 x,y,z, f32 yaw, f32 scale).
+static func decode_section(bytes: PackedByteArray) -> Dictionary:
+	var n: int = bytes.decode_u32(0)
+	var sp := PackedInt32Array()
+	var st := PackedByteArray()
+	var pos := PackedVector3Array()
+	var yw := PackedFloat32Array()
+	var sc := PackedFloat32Array()
+	sp.resize(n); st.resize(n); pos.resize(n); yw.resize(n); sc.resize(n)
+	var o: int = 4
+	for i: int in n:
+		sp[i] = bytes.decode_u16(o)
+		st[i] = bytes[o + 2]
+		pos[i] = Vector3(bytes.decode_float(o + 4), bytes.decode_float(o + 8), bytes.decode_float(o + 12))
+		yw[i] = bytes.decode_float(o + 16)
+		sc[i] = bytes.decode_float(o + 20)
+		o += 24
+	return {"species": sp, "state": st, "positions": pos, "yaw": yw, "scale": sc}
+
+
+static func encode_section(inst: Dictionary) -> PackedByteArray:
+	var sp: PackedInt32Array = inst["species"]
+	var n: int = sp.size()
+	var b := PackedByteArray()
+	b.resize(4 + n * 24)
+	b.encode_u32(0, n)
+	var o: int = 4
+	for i: int in n:
+		b.encode_u16(o, sp[i])
+		b[o + 2] = (inst["state"] as PackedByteArray)[i]
+		b[o + 3] = 0
+		var p: Vector3 = (inst["positions"] as PackedVector3Array)[i]
+		b.encode_float(o + 4, p.x); b.encode_float(o + 8, p.y); b.encode_float(o + 12, p.z)
+		b.encode_float(o + 16, (inst["yaw"] as PackedFloat32Array)[i])
+		b.encode_float(o + 20, (inst["scale"] as PackedFloat32Array)[i])
+		o += 24
+	return b
+
+
+func set_chunk(cx: int, cz: int, inst: Dictionary) -> void:
+	var key := Vector2i(cx, cz)
+	if _chunks.has(key):
+		_free_chunk(_chunks[key])
+	var c := ChunkVeg.new()
+	c.cx = cx
+	c.cz = cz
+	c.species = inst["species"]
+	c.state = inst["state"]
+	c.positions = inst["positions"]
+	c.yaw = inst["yaw"]
+	c.scale = inst["scale"]
+	_chunks[key] = c
+	c.near = _chunk_distance(c) < near_tier_radius
+	_build_chunk(c)
+	_update_collision(c)
+
+
+func drop_chunk(cx: int, cz: int) -> void:
+	var key := Vector2i(cx, cz)
+	if _chunks.has(key):
+		_free_chunk(_chunks[key])
+		_chunks.erase(key)
+
+
+## Marks an instance destroyed (VegetationDestroyed) and rebuilds its chunk.
+func destroy_instance(cx: int, cz: int, index: int) -> void:
+	var c: ChunkVeg = _chunks.get(Vector2i(cx, cz))
+	if c == null or index < 0 or index >= c.state.size():
+		return
+	c.state[index] = 1
+	_free_chunk(c)
+	_build_chunk(c)
+	_update_collision(c)
+	instance_destroyed.emit(cx, cz, index)
+
+
+## Resolves a physics body hit (from a raycast) to {cx, cz, index}, or {}.
+func lookup_hit(body_rid: RID, shape_index: int) -> Dictionary:
+	if not _body_lookup.has(body_rid):
+		return {}
+	var key: Vector2i = _body_lookup[body_rid]
+	var c: ChunkVeg = _chunks.get(key)
+	if c == null or shape_index < 0 or shape_index >= c.body_index.size():
+		return {}
+	return {"cx": key.x, "cz": key.y, "index": c.body_index[shape_index]}
+
+
+func instance_count() -> int:
+	var n: int = 0
+	for key: Vector2i in _chunks:
+		n += (_chunks[key] as ChunkVeg).species.size()
+	return n
+
+
+func set_origin(o: Vector3) -> void:
+	origin = o
+	rebuild_all()
+
+
+func rebuild_all() -> void:
+	for key: Vector2i in _chunks:
+		var c: ChunkVeg = _chunks[key]
+		_free_chunk(c)
+		c.near = _chunk_distance(c) < near_tier_radius
+		_build_chunk(c)
+		_update_collision(c)
+
+
+## Call every frame (or when the viewer moves) with the viewer's local position.
+func update_viewer(pos: Vector3) -> void:
+	viewer = pos
+	var vc := Vector2i(floori((pos.x + origin.x) / CELL), floori((pos.z + origin.z) / CELL))
+	if vc == _last_viewer_chunk:
+		return
+	_last_viewer_chunk = vc
+	for key: Vector2i in _chunks:
+		var c: ChunkVeg = _chunks[key]
+		var want_near: bool = _chunk_distance(c) < near_tier_radius
+		if want_near != c.near:
+			_free_chunk(c)
+			c.near = want_near
+			_build_chunk(c)
+		_update_collision(c)
+
+
+func _process(_delta: float) -> void:
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if cam != null:
+		update_viewer(cam.global_position)
+
+
+# --- building ------------------------------------------------------------------------
+
+func _chunk_origin(c: ChunkVeg) -> Vector3:
+	return Vector3(c.cx * TerrainChunkData.CHUNK_SIZE_M, 0.0, c.cz * TerrainChunkData.CHUNK_SIZE_M) - origin
+
+
+func _chunk_distance(c: ChunkVeg) -> float:
+	var center: Vector3 = _chunk_origin(c) + Vector3(32.0, 0.0, 32.0)
+	return maxf(Vector2(center.x - viewer.x, center.z - viewer.z).length() - 32.0, 0.0)
+
+
+## Deterministic thinning by quality: keeps a stable subset per index.
+func _visible(c: ChunkVeg, i: int) -> bool:
+	if c.state[i] != 0:
+		return false
+	if density >= 0.999:
+		return true
+	var h: int = hash(Vector3i(c.cx, c.cz, i))
+	return float(h & 0xffff) / 65535.0 < density
+
+
+func _build_chunk(c: ChunkVeg) -> void:
+	var scenario: RID = get_world_3d().scenario
+	var base: Vector3 = _chunk_origin(c)
+	# Group instance indices by species and (for near chunks) by 32 m cell.
+	var groups: Dictionary = {}        # species -> {cell(int) -> PackedInt32Array}
+	for i: int in c.species.size():
+		if not _visible(c, i):
+			continue
+		var sid: int = c.species[i]
+		if not species.has(sid):
+			continue
+		var p: Vector3 = c.positions[i]
+		var cell: int = (1 if p.x >= CELL else 0) + (2 if p.z >= CELL else 0)
+		if not groups.has(sid):
+			groups[sid] = {}
+		var g: Dictionary = groups[sid]
+		if not g.has(cell):
+			g[cell] = PackedInt32Array()
+		var arr: PackedInt32Array = g[cell]
+		arr.append(i)
+		g[cell] = arr
+	for sid: int in groups:
+		var s: VegetationSpecies = species[sid]
+		var all_idx := PackedInt32Array()
+		for cell: int in groups[sid]:
+			all_idx.append_array(groups[sid][cell])
+		# Impostor tier for the whole chunk.
+		if s.impostor != null:
+			var far_begin: float = lod1_range if c.near else 0.0
+			_add_mm(c, s.impostor, _buffer(c, all_idx), all_idx.size(), base, scenario, far_begin, far_range, false)
+		if s.kind == VegetationMeshGen.KIND_GRASS:
+			# Grass instances: single LOD, short range.
+			_add_mm(c, s.lods[0], _buffer(c, all_idx), all_idx.size(), base, scenario, 0.0, lod0_range, false)
+			continue
+		if not c.near:
+			continue
+		for cell: int in groups[sid]:
+			var idx: PackedInt32Array = groups[sid][cell]
+			var buf: PackedFloat32Array = _buffer(c, idx)
+			_add_mm(c, s.lods[0], buf, idx.size(), base, scenario, 0.0, lod0_range, true)
+			_add_mm(c, s.lods[1], buf, idx.size(), base, scenario, lod0_range, lod1_range, true)
+
+
+## MultiMesh buffer: 12 floats transform (row-major 3x4) + 4 floats custom.
+func _buffer(c: ChunkVeg, idx: PackedInt32Array) -> PackedFloat32Array:
+	var buf := PackedFloat32Array()
+	buf.resize(idx.size() * 16)
+	var o: int = 0
+	for i: int in idx:
+		var sp: VegetationSpecies = species.get(c.species[i])
+		var s: float = c.scale[i] * (sp.size_factor if sp != null else 1.0)
+		var b := Basis(Vector3.UP, c.yaw[i]).scaled(Vector3(s, s, s))
+		var p: Vector3 = c.positions[i]
+		buf[o] = b.x.x; buf[o + 1] = b.y.x; buf[o + 2] = b.z.x; buf[o + 3] = p.x
+		buf[o + 4] = b.x.y; buf[o + 5] = b.y.y; buf[o + 6] = b.z.y; buf[o + 7] = p.y
+		buf[o + 8] = b.x.z; buf[o + 9] = b.y.z; buf[o + 10] = b.z.z; buf[o + 11] = p.z
+		var h: int = hash(Vector3i(c.cx, c.cz, i))
+		buf[o + 12] = float(h & 0xff) / 255.0
+		buf[o + 13] = float((h >> 8) & 0xff) / 255.0
+		buf[o + 14] = s
+		buf[o + 15] = 0.0
+		o += 16
+	return buf
+
+
+func _add_mm(c: ChunkVeg, mesh: Mesh, buf: PackedFloat32Array, count: int, base: Vector3, scenario: RID, vmin: float, vmax: float, shadows: bool) -> void:
+	if count == 0 or mesh == null or vmax <= vmin:
+		return
+	var mm: RID = RenderingServer.multimesh_create()
+	RenderingServer.multimesh_set_mesh(mm, mesh.get_rid())
+	RenderingServer.multimesh_allocate_data(mm, count, RenderingServer.MULTIMESH_TRANSFORM_3D, false, true)
+	RenderingServer.multimesh_set_buffer(mm, buf)
+	var inst: RID = RenderingServer.instance_create2(mm, scenario)
+	RenderingServer.instance_set_transform(inst, Transform3D(Basis.IDENTITY, base))
+	var margin: float = maxf(vmax * 0.06, 4.0)
+	RenderingServer.instance_geometry_set_visibility_range(inst, vmin, vmax, margin if vmin > 0.0 else 0.0, margin, RenderingServer.VISIBILITY_RANGE_FADE_SELF)
+	RenderingServer.instance_geometry_set_cast_shadows_setting(inst, RenderingServer.SHADOW_CASTING_SETTING_ON if shadows else RenderingServer.SHADOW_CASTING_SETTING_OFF)
+	c.rids.append(inst)
+	c.rids.append(mm)
+
+
+func _free_chunk(c: ChunkVeg) -> void:
+	for rid: RID in c.rids:
+		RenderingServer.free_rid(rid)
+	c.rids.clear()
+	_clear_collision(c)
+
+
+# --- collision -----------------------------------------------------------------------
+
+func _clear_collision(c: ChunkVeg) -> void:
+	if c.body.is_valid():
+		_body_lookup.erase(c.body)
+		PhysicsServer3D.free_rid(c.body)
+		c.body = RID()
+	c.shapes.clear()
+	c.body_index = PackedInt32Array()
+
+
+func _update_collision(c: ChunkVeg) -> void:
+	var want: bool = _chunk_distance(c) < collision_radius
+	if not want:
+		if c.body.is_valid():
+			_clear_collision(c)
+		return
+	if c.body.is_valid():
+		return
+	c.body = PhysicsServer3D.body_create()
+	PhysicsServer3D.body_set_mode(c.body, PhysicsServer3D.BODY_MODE_STATIC)
+	PhysicsServer3D.body_set_collision_layer(c.body, collision_layer)
+	PhysicsServer3D.body_set_collision_mask(c.body, 0)
+	PhysicsServer3D.body_attach_object_instance_id(c.body, get_instance_id())
+	var base: Vector3 = _chunk_origin(c)
+	for i: int in c.species.size():
+		if c.state[i] != 0 or not species.has(c.species[i]):
+			continue
+		var s: VegetationSpecies = species[c.species[i]]
+		if not s.collides:
+			continue
+		var sc: float = c.scale[i] * s.size_factor
+		var cap := CapsuleShape3D.new()
+		cap.radius = s.trunk_radius * sc
+		cap.height = maxf(s.trunk_height * sc, cap.radius * 2.0 + 0.1)
+		var xf := Transform3D(Basis.IDENTITY, c.positions[i] + Vector3(0.0, cap.height * 0.5, 0.0))
+		PhysicsServer3D.body_add_shape(c.body, cap.get_rid(), xf)
+		c.shapes.append(cap)
+		c.body_index.append(i)
+	PhysicsServer3D.body_set_state(c.body, PhysicsServer3D.BODY_STATE_TRANSFORM, Transform3D(Basis.IDENTITY, base))
+	PhysicsServer3D.body_set_space(c.body, get_world_3d().space)
+	_body_lookup[c.body] = Vector2i(c.cx, c.cz)
+
+
+func collision_body_count() -> int:
+	var n: int = 0
+	for key: Vector2i in _chunks:
+		if (_chunks[key] as ChunkVeg).body.is_valid():
+			n += 1
+	return n

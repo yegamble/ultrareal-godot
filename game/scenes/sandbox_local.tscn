@@ -1,0 +1,7 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scenes/sandbox_local.gd" id="1"]
+
+[node name="SandboxLocal" type="Node3D"]
+script = ExtResource("1")
+editor_description = "PRESENTATION TEST SCENE: exercises environment, terrain, materials, vegetation, player tools, UI and Jolt physics with local stand-in data. No Go core. The real game scene comes with the sim client."

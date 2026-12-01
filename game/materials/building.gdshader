@@ -1,0 +1,219 @@
+// Procedural building materials for the protocol Material enum.
+//
+// Designed for box/prism components rendered through MultiMesh with a unit
+// mesh scaled by the instance transform: patterns are laid out in the
+// component's own (rotated, metric) frame, so bricks / boards / shingles align
+// with component edges and keep real-world size regardless of scale.
+// Weathering (dirt streaks, ground grime, stains, cracks, moss in damp and
+// north-facing places) is driven by a hash of the instance's world position,
+// so identical components differ. Bump detail uses surface-gradient bump
+// mapping from the analytic pattern height (no textures besides shared noise).
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+
+global uniform vec3 ur_origin;
+global uniform float ur_wetness;
+global uniform float ur_snow_cover;
+global uniform float ur_humidity;
+
+// Pattern ids (see MaterialLibrary.PATTERN_*).
+uniform int pattern = 0;
+uniform vec3 base_color : source_color = vec3(0.6);
+uniform vec3 alt_color : source_color = vec3(0.5);
+uniform vec3 joint_color : source_color = vec3(0.7);
+uniform float roughness = 0.8;
+uniform float metallic = 0.0;
+uniform float porosity = 0.5;      // how much water darkens it
+uniform float moss_affinity = 0.5;
+uniform float crack_amount = 0.3;
+uniform float dirt_amount = 0.5;
+uniform float bump_strength = 1.0;
+uniform vec2 module = vec2(0.225, 0.075); // brick / board / tile module (m)
+uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
+// Extents of the mesh in its own units (1 for the unit components of a
+// MultiMesh; set per instance for ordinary meshes such as sandbox props).
+instance uniform vec3 mesh_size = vec3(1.0);
+
+varying vec3 v_lp;      // position in the component frame (m), centred
+varying vec3 v_ln;      // normal in the component frame
+varying vec3 v_size;    // component extents (m)
+varying float v_hash;
+varying vec3 v_wpos;
+varying vec3 v_wn;
+
+float hash13(vec3 p) {
+	p = fract(p * 0.1031);
+	p += dot(p, p.zyx + 31.32);
+	return fract((p.x + p.y) * p.z);
+}
+float hash12(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+void vertex() {
+	vec3 sx = MODEL_MATRIX[0].xyz;
+	vec3 sy = MODEL_MATRIX[1].xyz;
+	vec3 sz = MODEL_MATRIX[2].xyz;
+	vec3 sc = vec3(length(sx), length(sy), length(sz));
+	v_size = sc * mesh_size;
+	v_lp = VERTEX * sc;
+	v_ln = NORMAL;
+	v_hash = hash13(floor(MODEL_MATRIX[3].xyz + ur_origin + 0.5));
+	v_wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz + ur_origin;
+	v_wn = normalize(mat3(MODEL_MATRIX) * NORMAL);
+}
+
+// Face-planar coordinates: u along the face's horizontal axis, v up the face.
+vec2 face_uv(vec3 lp, vec3 ln) {
+	vec3 a = abs(ln);
+	if (a.y > a.x && a.y > a.z) return lp.xz;
+	if (a.x > a.z) return vec2(lp.z, lp.y);
+	return vec2(lp.x, lp.y);
+}
+
+void fragment() {
+	vec3 lp = v_lp;
+	vec3 ln = normalize(v_ln);
+	vec2 uv = face_uv(lp, ln);
+	vec2 tuv = uv + v_hash * 17.0;
+	vec4 n1 = texture(detail_tex, tuv * 0.45);
+	vec4 n2 = texture(detail_tex, tuv * 2.3);
+	vec3 col = base_color;
+	float h = 0.0;          // pattern height (m, ~mm scale)
+	float rough = roughness;
+	float metal = metallic;
+
+	if (pattern == 1) {
+		// Masonry running bond (brick / stone ashlar): mortar joints recessed.
+		vec2 m = module + vec2(0.01);
+		float row = floor(uv.y / m.y);
+		float off = mod(row, 2.0) * 0.5;
+		vec2 cell = vec2(uv.x / m.x + off, uv.y / m.y);
+		vec2 id = floor(cell);
+		vec2 f = fract(cell);
+		vec2 jw = vec2(0.01) / m;
+		float mortar = 1.0 - (smoothstep(0.0, jw.x, f.x) * smoothstep(0.0, jw.x, 1.0 - f.x) * smoothstep(0.0, jw.y, f.y) * smoothstep(0.0, jw.y, 1.0 - f.y));
+		float bh = hash12(id + v_hash * 31.0);
+		vec3 brick = mix(base_color, alt_color, bh) * mix(0.85, 1.12, n2.a);
+		brick *= 1.0 - smoothstep(0.75, 0.95, hash12(id * 1.7 + 3.0)) * 0.3; // a few dark bricks
+		col = mix(brick, joint_color * mix(0.9, 1.05, n2.r), mortar);
+		h = (1.0 - mortar) * 0.008 + n2.a * 0.0015;
+		rough = mix(roughness, 0.95, mortar);
+	} else if (pattern == 2) {
+		// Horizontal boards / lap siding: shadow line at each lap.
+		float b = uv.y / module.y;
+		float f = fract(b);
+		float id = floor(b);
+		float lap = smoothstep(0.0, 0.12, f) * (0.7 + 0.3 * f);
+		float bh = hash12(vec2(id, v_hash * 13.0));
+		vec4 grain = texture(detail_tex, vec2(uv.x * 0.08, uv.y * 3.0 + id * 0.37));
+		col = mix(base_color, alt_color, bh * 0.6 + grain.r * 0.4);
+		col *= mix(0.88, 1.06, grain.b);
+		col *= mix(0.55, 1.0, smoothstep(0.0, 0.06, f));
+		h = lap * 0.012 + grain.r * 0.001;
+	} else if (pattern == 3) {
+		// Roof shingles: rows with staggered tabs and per-tab tone.
+		vec2 m = module;
+		float row = floor(uv.y / m.y);
+		float off = hash12(vec2(row, v_hash)) ;
+		vec2 cell = vec2(uv.x / m.x + off, uv.y / m.y);
+		vec2 id = floor(cell);
+		vec2 f = fract(cell);
+		float th = hash12(id + v_hash * 7.0);
+		col = mix(base_color, alt_color, th) * mix(0.75, 1.15, n2.a);
+		float gap = smoothstep(0.0, 0.02, f.x) * smoothstep(0.0, 0.02, 1.0 - f.x);
+		col *= mix(0.45, 1.0, gap);
+		col *= mix(0.6, 1.0, smoothstep(0.0, 0.15, f.y));
+		h = (f.y * 0.006) * gap + n2.a * 0.001;
+	} else if (pattern == 4) {
+		// Corrugated metal sheet.
+		float c = sin(uv.x / module.x * 6.2831);
+		col = base_color * mix(0.85, 1.05, n1.r);
+		h = c * 0.009;
+	} else if (pattern == 5) {
+		// Tiles (ceramic): square grid with grout.
+		vec2 f = fract(uv / module.x);
+		float grout = 1.0 - smoothstep(0.0, 0.03, f.x) * smoothstep(0.0, 0.03, 1.0 - f.x) * smoothstep(0.0, 0.03, f.y) * smoothstep(0.0, 0.03, 1.0 - f.y);
+		col = mix(base_color * mix(0.95, 1.03, hash12(floor(uv / module.x))), joint_color, grout);
+		rough = mix(roughness, 0.9, grout);
+		h = (1.0 - grout) * 0.003;
+	} else if (pattern == 6) {
+		// Cast concrete: formwork panels (2.4 x 1.2 m) with tie holes, speckle.
+		vec2 pf = fract(uv / vec2(2.4, 1.2));
+		float seam = 1.0 - smoothstep(0.0, 0.004, pf.x) * smoothstep(0.0, 0.004, 1.0 - pf.x) * smoothstep(0.0, 0.008, pf.y) * smoothstep(0.0, 0.008, 1.0 - pf.y);
+		vec2 tie = fract(uv / vec2(0.6, 0.6)) - 0.5;
+		float hole = 1.0 - smoothstep(0.012, 0.02, length(tie));
+		col = base_color * mix(0.86, 1.08, n1.r) * mix(0.94, 1.04, n2.a);
+		col *= 1.0 - seam * 0.2 - hole * 0.45;
+		h = -hole * 0.01 - seam * 0.002 + n2.a * 0.001;
+	} else if (pattern == 7) {
+		// Stucco / plaster: fine bumpy render.
+		col = base_color * mix(0.93, 1.04, n2.a);
+		h = n2.a * 0.003 + n2.r * 0.002;
+	} else {
+		// Plain (steel, gypsum, fabric, soil, asphalt...): subtle variation only.
+		col = base_color * mix(0.9, 1.06, n1.r * 0.5 + n2.a * 0.5);
+		h = n2.a * 0.0008;
+	}
+
+	// Per-instance tone variation.
+	col *= mix(0.92, 1.08, v_hash);
+
+	// --- weathering ---
+	vec3 wn = normalize(v_wn);
+	float top = v_size.y * 0.5 - lp.y;            // distance below the component top
+	float bottom = lp.y + v_size.y * 0.5;         // height above the component bottom
+	vec4 streak_n = texture(detail_tex, vec2(uv.x * 0.9 + v_hash * 5.0, uv.y * 0.04));
+	float vertical = 1.0 - abs(wn.y);
+	float streaks = smoothstep(0.45, 0.8, streak_n.r) * exp(-top * 0.25) * vertical;
+	float grime = (1.0 - smoothstep(0.0, 0.9, bottom)) * vertical * smoothstep(0.2, 0.7, n1.g + 0.3);
+	float stains = smoothstep(0.55, 0.85, texture(detail_tex, uv * 0.07 + v_hash).r);
+	float dirt = clamp((streaks * 0.7 + grime * 0.6 + stains * 0.15) * dirt_amount * (0.6 + 0.8 * v_hash), 0.0, 1.0);
+	col = mix(col, col * vec3(0.55, 0.52, 0.47), dirt);
+	// Cracks on brittle renders.
+	float crack = smoothstep(0.93, 0.98, texture(detail_tex, uv * 0.18 + v_hash * 3.0).b) * crack_amount;
+	col *= 1.0 - crack * 0.6;
+	h -= crack * 0.004;
+	// Moss: damp, shaded (north-facing, -Z), near the bottom or on up-facing ledges.
+	float shade = clamp(-wn.z * 0.6 + 0.4, 0.0, 1.0);
+	float damp = clamp(ur_humidity * 0.6 + ur_wetness * 0.4, 0.0, 1.0);
+	float near_bottom = 1.0 - smoothstep(0.0, 1.2, bottom);
+	float ledge = smoothstep(0.6, 0.9, wn.y);
+	float moss_m = smoothstep(0.72, 0.95, n1.r * 0.45 + n2.r * 0.15 + shade * 0.25 + damp * 0.2 + near_bottom * 0.4 + ledge * 0.35);
+	moss_m *= moss_affinity * (0.5 + v_hash);
+	vec3 moss = vec3(0.12, 0.17, 0.05) * mix(0.7, 1.2, n2.a);
+	col = mix(col, moss, clamp(moss_m, 0.0, 1.0));
+	rough = mix(rough, 0.95, moss_m);
+	h += moss_m * 0.002 * n2.a;
+
+	// Wetness: porous materials darken, everything gets glossier.
+	float wet = clamp(ur_wetness, 0.0, 1.0) * (0.4 + 0.6 * clamp(wn.y + vertical * 0.7, 0.0, 1.0));
+	col *= mix(1.0, 0.55, wet * porosity);
+	rough = mix(rough, mix(0.12, 0.35, porosity), wet);
+
+	// Snow on up-facing surfaces (roofs, ledges).
+	float snow = smoothstep(0.55, 0.85, wn.y) * clamp(ur_snow_cover * 1.6 - n1.r * 0.3, 0.0, 1.0);
+	col = mix(col, vec3(0.86, 0.88, 0.92), snow);
+	rough = mix(rough, 0.6, snow);
+	h *= 1.0 - snow;
+
+	// Surface-gradient bump mapping (view space).
+	vec3 dpdx = dFdx(VERTEX);
+	vec3 dpdy = dFdy(VERTEX);
+	float dhdx = dFdx(h);
+	float dhdy = dFdy(h);
+	vec3 r1 = cross(dpdy, NORMAL);
+	vec3 r2 = cross(NORMAL, dpdx);
+	float det = dot(dpdx, r1);
+	vec3 grad = sign(det) * (dhdx * r1 + dhdy * r2);
+	float fade = 1.0 - smoothstep(30.0, 80.0, length(VERTEX));
+	NORMAL = normalize(abs(det) * NORMAL - grad * bump_strength * 1.0 * fade);
+
+	ALBEDO = col;
+	ROUGHNESS = clamp(rough, 0.02, 1.0);
+	METALLIC = metal * (1.0 - moss_m) * (1.0 - snow);
+	SPECULAR = 0.5;
+	AO = 1.0 - (grime * 0.3 + crack * 0.4);
+}

@@ -1,0 +1,75 @@
+class_name LoadWorldScreen
+extends Control
+## Lists saved worlds (SaveStore) with their config summary; load or delete.
+
+signal load_requested(world_name: String)
+signal back_requested
+
+var _list: ItemList
+var _info: Label
+
+
+func _ready() -> void:
+	UIKit.full_rect(self)
+	theme = UIKit.theme()
+	var bg := ColorRect.new()
+	bg.color = Color(0.03, 0.035, 0.04, 0.92)
+	UIKit.full_rect(bg)
+	add_child(bg)
+	var center := CenterContainer.new()
+	UIKit.full_rect(center)
+	add_child(center)
+	var p := UIKit.panel(center)
+	p.custom_minimum_size = Vector2(720, 520)
+	var v := UIKit.vbox(p, 10)
+	UIKit.label(v, "Load world", 28, UIKit.ACCENT)
+	var h := UIKit.hbox(v, 12)
+	h.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_list = ItemList.new()
+	_list.custom_minimum_size = Vector2(320, 380)
+	_list.item_selected.connect(_on_select)
+	_list.item_activated.connect(func(_i: int) -> void: _on_load())
+	h.add_child(_list)
+	_info = UIKit.label(h, "", 13, UIKit.TEXT_DIM)
+	_info.custom_minimum_size.x = 340
+	_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var b := UIKit.hbox(v, 10)
+	UIKit.button(b, "Back", func() -> void: back_requested.emit(), 110)
+	UIKit.button(b, "Delete", _on_delete, 110)
+	UIKit.button(b, "Load", _on_load, 140)
+	refresh()
+
+
+func refresh() -> void:
+	_list.clear()
+	for s: Dictionary in SaveStore.list_saves():
+		_list.add_item("%s\n%s" % [s["name"], s["modified"]])
+		_list.set_item_metadata(_list.item_count - 1, s["name"])
+	_info.text = "No saved worlds yet." if _list.item_count == 0 else "Select a world."
+
+
+func _selected() -> String:
+	var sel: PackedInt32Array = _list.get_selected_items()
+	return "" if sel.is_empty() else str(_list.get_item_metadata(sel[0]))
+
+
+func _on_select(_i: int) -> void:
+	var d: Dictionary = SaveStore.load_save(_selected())
+	if d.is_empty():
+		_info.text = "Save is unreadable (corrupt or incompatible)."
+		return
+	var c: WorldConfig = d["config"]
+	_info.text = "preset %s\nseed %s\nsize %.0f m\narch %s, era %s\npersistence %s" % [c.data["preset"], c.data["seed"], float(c.data["size_m"]), c.data["arch_style"], c.data["tech_era"], WorldConfig.PERSISTENCE_NAMES[int(c.data["persistence"])]]
+
+
+func _on_load() -> void:
+	var n: String = _selected()
+	if n != "":
+		load_requested.emit(n)
+
+
+func _on_delete() -> void:
+	var n: String = _selected()
+	if n != "":
+		SaveStore.delete_save(n)
+		refresh()

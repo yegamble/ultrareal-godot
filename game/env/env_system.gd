@@ -1,0 +1,372 @@
+class_name EnvSystem
+extends Node3D
+## Presents an [EnvState]: sky, sun/moon lights, fog, precipitation, lightning
+## and the global shader parameters every material consumes.
+##
+## Feed it with [method apply_state] (from [EnvDriver] locally, from the sim
+## client's EnvState pushes later). Pushes may arrive at ~4 Hz: the system
+## smooths towards the latest target every frame and snaps on large jumps.
+
+signal lightning_flash(strength: float)
+
+const SKY_SHADER: Shader = preload("res://env/sky.gdshader")
+const PRECIP_SHADER: Shader = preload("res://env/precipitation.gdshader")
+const PRECIP_DRAW_SHADER: Shader = preload("res://env/precip_draw.gdshader")
+
+## Observer latitude; only used for the moon and the star field (the sun
+## direction comes from the EnvState itself).
+@export var latitude_deg: float = 45.0
+## Seconds for the smoothed state to cover ~63% of the distance to a new target.
+@export var smoothing_s: float = 0.35
+## Seed for lightning timing (deterministic flashes for tests/benchmarks).
+@export var lightning_seed: int = 1
+
+var target: EnvState = EnvState.new()
+var current: EnvState = EnvState.new()
+var light: Dictionary = {}
+var moon_dir: Vector3 = Vector3.DOWN
+
+var world_env: WorldEnvironment
+var environment: Environment
+var camera_attributes: CameraAttributesPractical
+var sky_material: ShaderMaterial
+var sun: DirectionalLight3D
+var moon: DirectionalLight3D
+var lightning_light: DirectionalLight3D
+var rain: GPUParticles3D
+var snow: GPUParticles3D
+
+var _wind_offset: Vector2 = Vector2.ZERO
+## Last values pushed to the global shader parameters (introspection / tests;
+## the dummy renderer used headless does not store globals).
+var last_globals: Dictionary = {}
+var _rng := RandomNumberGenerator.new()
+var _next_strike_s: float = 3.0
+var _flash_t: float = -1.0
+var _flash_strength: float = 0.0
+var _flash_value: float = 0.0
+var _has_state: bool = false
+var _settings: Node
+
+
+func _ready() -> void:
+	_rng.seed = lightning_seed
+	_build()
+	_settings = get_node_or_null("/root/Settings")
+	if _settings != null:
+		_settings.changed.connect(_on_settings_changed)
+		_on_settings_changed()
+	_apply_visuals(0.0)
+
+
+# --- public API ----------------------------------------------------------------
+
+## Sets the environment target. The struct is copied; callers may reuse theirs.
+func apply_state(state: EnvState) -> void:
+	var big_jump: bool = not _has_state \
+		or absf(state.sim_time_s - target.sim_time_s) > 600.0 \
+		or state.sun_dir.angle_to(current.sun_dir) > 0.35
+	target.copy_from(state)
+	if big_jump:
+		current.copy_from(state)
+	_has_state = true
+
+
+## Immediately snaps the presented state (no smoothing), e.g. after a load.
+func snap_state(state: EnvState) -> void:
+	target.copy_from(state)
+	current.copy_from(state)
+	_has_state = true
+	_apply_visuals(0.0)
+
+
+func get_sun() -> DirectionalLight3D:
+	return sun
+
+
+# --- internals -----------------------------------------------------------------
+
+func _build() -> void:
+	environment = Environment.new()
+	environment.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	sky_material = ShaderMaterial.new()
+	sky_material.shader = SKY_SHADER
+	sky_material.set_shader_parameter("weather_map", NoiseLib.weather())
+	sky_material.set_shader_parameter("cloud_noise", NoiseLib.volume())
+	sky.sky_material = sky_material
+	sky.radiance_size = Sky.RADIANCE_SIZE_256
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+	environment.sky = sky
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	environment.ambient_light_sky_contribution = 1.0
+	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
+	environment.tonemap_white = 6.0
+	environment.glow_enabled = true
+	environment.glow_intensity = 0.35
+	environment.glow_bloom = 0.04
+	environment.glow_hdr_threshold = 1.2
+	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	environment.ssao_radius = 1.2
+	environment.ssao_intensity = 1.6
+	environment.ssao_power = 1.5
+	environment.ssil_radius = 6.0
+	environment.ssil_intensity = 0.8
+	environment.ssr_fade_in = 0.15
+	environment.ssr_fade_out = 2.0
+	environment.ssr_depth_tolerance = 0.25
+	environment.sdfgi_use_occlusion = true
+	environment.sdfgi_cascades = 5
+	environment.sdfgi_min_cell_size = 0.2
+	environment.sdfgi_energy = 0.9
+	environment.fog_enabled = true
+	environment.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+	environment.fog_aerial_perspective = 0.85
+	environment.fog_sun_scatter = 0.15
+	environment.fog_sky_affect = 0.0
+	environment.volumetric_fog_anisotropy = 0.55
+	environment.volumetric_fog_length = 160.0
+	environment.volumetric_fog_ambient_inject = 0.35
+	environment.volumetric_fog_sky_affect = 0.0
+	environment.volumetric_fog_detail_spread = 1.6
+	environment.adjustment_enabled = true
+	environment.adjustment_saturation = 1.05
+
+	camera_attributes = CameraAttributesPractical.new()
+	camera_attributes.auto_exposure_enabled = true
+	camera_attributes.auto_exposure_scale = 0.3
+	camera_attributes.auto_exposure_speed = 1.2
+	camera_attributes.auto_exposure_min_sensitivity = 40.0
+	camera_attributes.auto_exposure_max_sensitivity = 1600.0
+
+	world_env = WorldEnvironment.new()
+	world_env.name = "WorldEnvironment"
+	world_env.environment = environment
+	world_env.camera_attributes = camera_attributes
+	add_child(world_env)
+
+	sun = _make_light("Sun", true)
+	sun.light_angular_distance = 0.53
+	sun.shadow_bias = 0.03
+	sun.shadow_normal_bias = 1.2
+	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_fade_start = 0.85
+	moon = _make_light("Moon", false)
+	moon.light_angular_distance = 0.52
+	lightning_light = _make_light("Lightning", false)
+	lightning_light.light_color = Color(0.78, 0.84, 1.0)
+	lightning_light.visible = false
+
+	rain = _make_precip("Rain", false)
+	snow = _make_precip("Snow", true)
+
+
+func _make_light(n: String, shadows: bool) -> DirectionalLight3D:
+	var l := DirectionalLight3D.new()
+	l.name = n
+	l.shadow_enabled = shadows
+	l.light_bake_mode = Light3D.BAKE_DYNAMIC
+	l.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY # the sky shader draws discs itself
+	add_child(l)
+	return l
+
+
+func _make_precip(n: String, is_snow: bool) -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.name = n
+	var pm := ShaderMaterial.new()
+	pm.shader = PRECIP_SHADER
+	pm.set_shader_parameter("fall_speed", 1.1 if is_snow else 8.5)
+	pm.set_shader_parameter("flutter", 0.45 if is_snow else 0.0)
+	pm.set_shader_parameter("wind_coupling", 0.9 if is_snow else 1.0)
+	pm.set_shader_parameter("box_extents", Vector3(16, 10, 16) if is_snow else Vector3(18, 12, 18))
+	p.process_material = pm
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.03, 0.03) if is_snow else Vector2(0.012, 0.5)
+	var dm := ShaderMaterial.new()
+	dm.shader = PRECIP_DRAW_SHADER
+	dm.set_shader_parameter("is_snow", is_snow)
+	quad.material = dm
+	p.draw_pass_1 = quad
+	p.local_coords = false
+	p.lifetime = 600.0
+	p.explosiveness = 1.0
+	p.one_shot = false
+	p.fixed_fps = 0
+	p.interpolate = false
+	p.visibility_aabb = AABB(Vector3(-40, -30, -40), Vector3(80, 60, 80))
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD if is_snow else GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
+	p.amount = 8000
+	p.emitting = false
+	p.visible = false
+	add_child(p)
+	return p
+
+
+func _on_settings_changed() -> void:
+	if _settings == null:
+		return
+	_settings.apply_to_environment(environment)
+	_settings.apply_to_camera_attributes(camera_attributes)
+	_settings.apply_to_sun(sun)
+	sky_material.set_shader_parameter("cloud_steps", int(_settings.get_i("cloud_steps")))
+	var n: int = int(_settings.get_i("precip_particles"))
+	if rain.amount != n:
+		rain.amount = n
+		snow.amount = n / 2
+	var vol: bool = _settings.get_b("volumetric_fog")
+	environment.volumetric_fog_length = 96.0 if _settings.get_i("fog_volume_size") <= 64 else 192.0
+	environment.volumetric_fog_enabled = vol
+
+
+func _process(delta: float) -> void:
+	if not _has_state:
+		return
+	_apply_visuals(delta)
+
+
+func _smooth_toward(delta: float) -> void:
+	var k: float = 1.0 if smoothing_s <= 0.0 else 1.0 - exp(-delta / smoothing_s)
+	var c := current
+	var t := target
+	c.sim_time_s = t.sim_time_s
+	c.time_of_day_h = t.time_of_day_h
+	c.day_of_year = t.day_of_year
+	c.sun_dir = c.sun_dir.slerp(t.sun_dir, k).normalized() if c.sun_dir.angle_to(t.sun_dir) > 1e-5 else t.sun_dir
+	c.wind = c.wind.lerp(t.wind, k)
+	c.temperature_c = lerpf(c.temperature_c, t.temperature_c, k)
+	c.humidity = lerpf(c.humidity, t.humidity, k)
+	c.cloud_cover = lerpf(c.cloud_cover, t.cloud_cover, k)
+	c.rain = lerpf(c.rain, t.rain, k)
+	c.snow = lerpf(c.snow, t.snow, k)
+	c.fog = lerpf(c.fog, t.fog, k)
+	c.wetness = lerpf(c.wetness, t.wetness, k)
+	c.snow_depth_m = lerpf(c.snow_depth_m, t.snow_depth_m, k)
+	c.lightning = t.lightning
+
+
+func _apply_visuals(delta: float) -> void:
+	_smooth_toward(delta)
+	var s := current
+	moon_dir = Astro.moon_direction(s.time_of_day_h, s.day_of_year, latitude_deg)
+	var phase: float = Astro.moon_phase(s.day_of_year, s.time_of_day_h)
+	var turbidity: float = 1.0 + 2.5 * s.humidity * s.humidity + 3.0 * s.fog
+	light = Astro.light_state(s.sun_dir, moon_dir, phase, s.cloud_cover, turbidity)
+
+	# Lights. DirectionalLight3D shines along its -Z.
+	_orient(sun, s.sun_dir)
+	_orient(moon, moon_dir)
+	sun.light_color = light["sun_color"]
+	sun.light_energy = light["sun_energy"]
+	sun.visible = light["sun_visible"]
+	moon.light_color = light["moon_color"]
+	moon.light_energy = light["moon_energy"]
+	moon.visible = light["moon_visible"]
+	moon.shadow_enabled = moon.visible and not sun.visible
+	_update_lightning(delta, s)
+
+	# Sky.
+	var t_sun: Color = Astro.transmittance(s.sun_dir, turbidity)
+	sky_material.set_shader_parameter("sun_dir", s.sun_dir)
+	sky_material.set_shader_parameter("moon_dir", moon_dir)
+	sky_material.set_shader_parameter("sun_tint", Vector3(t_sun.r, t_sun.g, t_sun.b))
+	sky_material.set_shader_parameter("moon_intensity", 0.06 * float(light["moon_illumination"]))
+	sky_material.set_shader_parameter("moon_phase", phase)
+	sky_material.set_shader_parameter("turbidity", turbidity)
+	sky_material.set_shader_parameter("star_rotation", Astro.sky_rotation(s.time_of_day_h, s.day_of_year, latitude_deg))
+	sky_material.set_shader_parameter("star_brightness", 1.0 - s.cloud_cover * 0.5)
+	sky_material.set_shader_parameter("time_s", float(Time.get_ticks_msec()) * 0.001)
+	sky_material.set_shader_parameter("ur_cloud_cover", s.cloud_cover)
+	sky_material.set_shader_parameter("ur_wind_offset", _wind_offset)
+	sky_material.set_shader_parameter("ur_lightning", _flash_value)
+	sky_material.set_shader_parameter("cloud_density", lerpf(0.02, 0.06, s.cloud_cover) * (1.0 + s.rain))
+
+	# Ambient: overcast skies are flatter; night keeps a tiny floor so the
+	# scene is not pitch black (auto exposure lifts it).
+	var night: float = light["night"]
+	environment.ambient_light_energy = lerpf(1.0, 1.25, s.cloud_cover)
+	environment.background_energy_multiplier = 1.0
+
+	# Fog: exponential haze for aerial perspective + volumetric fog for mist.
+	var haze: float = 0.00004 + 0.00012 * s.humidity * s.humidity + 0.00025 * s.rain
+	environment.fog_density = haze + 0.05 * s.fog * s.fog
+	environment.fog_sky_affect = clampf(s.fog * 1.2, 0.0, 1.0)
+	var fog_col: Color = Color(0.55, 0.62, 0.72).lerp(Color(0.7, 0.72, 0.75), s.cloud_cover)
+	var day: float = clampf(float(light["sun_energy"]) / 3.0 + float(light["twilight"]) * 0.2, 0.0, 1.0)
+	environment.fog_light_color = fog_col * maxf(day, 0.02)
+	environment.fog_light_energy = 1.0
+	environment.volumetric_fog_density = 0.0005 * s.humidity + 0.035 * s.fog + 0.006 * s.rain
+	environment.volumetric_fog_albedo = Color(0.9, 0.92, 0.95)
+
+	# Precipitation follows the active camera.
+	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	_update_precip(rain, s.rain, s, cam)
+	_update_precip(snow, s.snow, s, cam)
+
+	# Global shader parameters consumed by materials.
+	_wind_offset += Vector2(s.wind.x, s.wind.z) * delta
+	if _wind_offset.length() > 1.0e6:
+		_wind_offset = Vector2.ZERO
+	_set_global(&"ur_wind", s.wind)
+	_set_global(&"ur_wind_offset", _wind_offset)
+	_set_global(&"ur_wetness", clampf(s.wetness, 0.0, 1.0))
+	_set_global(&"ur_snow_cover", clampf(s.snow_depth_m / 0.08, 0.0, 1.0))
+	_set_global(&"ur_rain", s.rain)
+	_set_global(&"ur_temperature_c", s.temperature_c)
+	_set_global(&"ur_cloud_cover", s.cloud_cover)
+	_set_global(&"ur_humidity", s.humidity)
+	_set_global(&"ur_fog", s.fog)
+	_set_global(&"ur_lightning", _flash_value)
+	_set_global(&"ur_sun_dir", s.sun_dir)
+	_set_global(&"ur_daylight", clampf(day + (1.0 - night) * 0.05, 0.0, 1.0))
+
+
+func _set_global(n: StringName, v: Variant) -> void:
+	last_globals[n] = v
+	RenderingServer.global_shader_parameter_set(n, v)
+
+
+func _orient(l: DirectionalLight3D, towards: Vector3) -> void:
+	var d: Vector3 = -towards.normalized()
+	var up: Vector3 = Vector3.UP if absf(d.y) < 0.99 else Vector3.FORWARD
+	l.basis = Basis.looking_at(d, up)
+
+
+func _update_precip(p: GPUParticles3D, amount: float, s: EnvState, cam: Camera3D) -> void:
+	var on: bool = amount > 0.01
+	if p.visible != on:
+		p.visible = on
+		p.emitting = on
+	if not on:
+		return
+	if cam != null:
+		p.global_position = cam.global_position + Vector3(s.wind.x, 0.0, s.wind.z) * 0.6
+	var pm := p.process_material as ShaderMaterial
+	pm.set_shader_parameter("intensity", clampf(amount, 0.0, 1.0))
+
+
+func _update_lightning(delta: float, s: EnvState) -> void:
+	if s.lightning > 0.01:
+		_next_strike_s -= delta
+		if _next_strike_s <= 0.0:
+			_flash_t = 0.0
+			_flash_strength = _rng.randf_range(0.4, 1.0) * clampf(s.lightning * 1.5, 0.3, 1.0)
+			# Mean interval shrinks with activity: ~20 s at 0.1, ~3 s at 1.0.
+			_next_strike_s = _rng.randf_range(0.5, 1.5) * lerpf(20.0, 3.0, s.lightning)
+			var yaw: float = _rng.randf() * TAU
+			var dir := Vector3(cos(yaw) * 0.5, 1.0, sin(yaw) * 0.5).normalized()
+			_orient(lightning_light, dir)
+			lightning_flash.emit(_flash_strength)
+	_flash_value = 0.0
+	if _flash_t >= 0.0:
+		_flash_t += delta
+		# Return strokes: a few pulses over ~0.6 s.
+		var t: float = _flash_t
+		var env: float = exp(-t * 7.0) + 0.7 * exp(-pow((t - 0.18) * 30.0, 2.0)) + 0.5 * exp(-pow((t - 0.34) * 25.0, 2.0))
+		_flash_value = clampf(env * _flash_strength, 0.0, 1.0)
+		if _flash_t > 0.8:
+			_flash_t = -1.0
+	lightning_light.visible = _flash_value > 0.01
+	lightning_light.light_energy = _flash_value * 4.0
