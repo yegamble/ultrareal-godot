@@ -24,6 +24,10 @@ const PRECIP_DRAW_SHADER: Shader = preload("res://env/precip_draw.gdshader")
 ## Share of the ambient taken from [constant NIGHT_FLOOR_COLOR] at full night.
 const NIGHT_FLOOR: float = 0.03
 const NIGHT_FLOOR_COLOR := Color(0.30, 0.36, 0.50)
+## Angular diameter of the sun's disc (degrees): the shadow penumbra in a clear sky.
+const SUN_ANGULAR_DEG: float = 0.53
+## Effective source angle (degrees) behind thick broken cloud (the aureole).
+const OVERCAST_ANGULAR_DEG: float = 3.0
 ## Seed for lightning timing (deterministic flashes for tests/benchmarks).
 @export var lightning_seed: int = 1
 ## Lightning semantics of EnvState.lightning. true (the core, PROTOCOL
@@ -189,7 +193,7 @@ func _build() -> void:
 	add_child(world_env)
 
 	sun = _make_light("Sun", true)
-	sun.light_angular_distance = 0.53
+	sun.light_angular_distance = SUN_ANGULAR_DEG
 	sun.shadow_bias = 0.03
 	sun.shadow_normal_bias = 1.2
 	sun.directional_shadow_blend_splits = true
@@ -303,6 +307,11 @@ func _apply_visuals(delta: float) -> void:
 	sun.light_color = light["sun_color"]
 	sun.light_energy = light["sun_energy"]
 	sun.visible = light["sun_visible"]
+	# Thin and broken cloud forward-scatters the beam into a bright aureole
+	# around the disc, so the effective source widens and shadows soften
+	# (penumbra ~ source angle) as the direct beam fades out.
+	var soft: float = smoothstep(0.2, 0.9, s.cloud_cover)
+	sun.light_angular_distance = lerpf(SUN_ANGULAR_DEG, OVERCAST_ANGULAR_DEG, soft)
 	moon.light_color = light["moon_color"]
 	moon.light_energy = light["moon_energy"]
 	moon.visible = light["moon_visible"]

@@ -80,13 +80,42 @@ static func transmittance(dir: Vector3, turbidity: float = 1.0) -> Color:
 	return Color(t.x, t.y, t.z)
 
 
+## Global (direct + diffuse) horizontal irradiance under cloud cover
+## [param n] (0..1) relative to the clear sky: Kasten & Czeplak (1980),
+## G/G_clear = 1 - 0.75 n^3.4 (full overcast lets about a quarter through).
+static func cloud_global(n: float) -> float:
+	return 1.0 - 0.75 * pow(clampf(n, 0.0, 1.0), 3.4)
+
+
+## Diffuse share of the global irradiance under cloud cover [param n]:
+## Kasten & Czeplak (1980), D/G = 0.3 + 0.7 n^2 (0.3 clear, 1.0 overcast).
+static func cloud_diffuse_share(n: float) -> float:
+	var c: float = clampf(n, 0.0, 1.0)
+	return 0.3 + 0.7 * c * c
+
+
+## Direct-beam factor of a body under cloud cover [param n], relative to the
+## clear sky: B/B_clear = (G/G_clear) (1 - D/G) / (1 - 0.3). 1 when clear,
+## 0 under full overcast (an optically thick deck passes no direct beam).
+static func cloud_direct(n: float) -> float:
+	return cloud_global(n) * (1.0 - cloud_diffuse_share(n)) / 0.7
+
+
+## Diffuse (sky) irradiance under cloud cover [param n] relative to the clear
+## sky: D/D_clear = (G/G_clear) (D/G) / 0.3. Rises under broken cloud (bright
+## cloud sides) and falls to ~0.83 under full overcast.
+static func cloud_diffuse(n: float) -> float:
+	return cloud_global(n) * cloud_diffuse_share(n) / 0.3
+
+
 ## Light state for the directional lights. Physically motivated: the sun's colour
 ## and intensity come from [method transmittance]; the horizon fade covers the
-## finite solar disc; cloud attenuation is an empirical fit (artistic).
+## finite solar disc; clouds remove the direct beam per [method cloud_direct]
+## (Kasten & Czeplak), so an overcast sky casts no hard shadows.
 static func light_state(sun_dir: Vector3, moon_dir: Vector3, phase: float, cloud_cover: float, turbidity: float) -> Dictionary:
 	var t_sun: Color = transmittance(sun_dir, turbidity)
 	var sun_horizon: float = smoothstep(-0.0145, 0.02, sun_dir.y) # disc radius ~0.27 deg + refraction
-	var cloud_att: float = 1.0 - 0.85 * pow(clampf(cloud_cover, 0.0, 1.0), 1.6)
+	var cloud_att: float = cloud_direct(cloud_cover)
 	var lum: float = t_sun.r * 0.2126 + t_sun.g * 0.7152 + t_sun.b * 0.0722
 	var sun_color: Color = Color(t_sun.r, t_sun.g, t_sun.b) / maxf(lum, 1e-4)
 	# Single-scattering transmittance over-saturates low sun (no multiple
@@ -114,4 +143,5 @@ static func light_state(sun_dir: Vector3, moon_dir: Vector3, phase: float, cloud
 		"night": night,
 		"twilight": twilight,
 		"moon_illumination": illum,
+		"cloud_diffuse": cloud_diffuse(cloud_cover),
 	}
