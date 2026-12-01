@@ -134,7 +134,7 @@ new event kinds to a core whose HelloAck version supports them.
 | type | name | payload |
 |---|---|---|
 | 0x81 | HelloAck | `u32 proto_version, u32 gen_version, str core_version` |
-| 0x82 | WorldInfo | `u8 ok, str error, str config_json, str info_json` (info: `sim_time_s`, `spawn:[x,y,z]` (world position on dry ground; y = terrain height), `materials:[{id,name,density,friction,restitution,youngs_modulus,tensile_strength,compressive_strength,shear_strength,flexural_strength,fracture_toughness,yield_strain,ultimate_strain,brittle}]` (SI; `core/material`), `prop_kinds:[{id,name,shape ("box"/"cylinder"/"sphere"),size:[x,y,z],mass,material}]` (`settle.PropKinds`), `species`, `settlement` summary (`settle.Summary`, null without a neighbourhood; when present `spawn` is a sidewalk on the street nearest its centre), `persistence` (`"disabled"`, `"seed_only"`, `"persistent"`, `"historical"`), `viewer` (`{pos, load_radius_m, detail_radius_m}`: the last SetViewer of a loaded world), `corrupt` (`[{cx,cz,layer,error}]` stored deltas that could not be read: those chunks show generated content for that layer), `recovery` / `compaction` (what opening the save repaired / reclaimed)) |
+| 0x82 | WorldInfo | `u8 ok, str error, str config_json, str info_json` (info: `sim_time_s`, `spawn:[x,y,z]` (world position on dry ground; y = terrain height), `materials:[{id,name,density,friction,restitution,youngs_modulus,tensile_strength,compressive_strength,shear_strength,flexural_strength,fracture_toughness,yield_strain,ultimate_strain,brittle}]` (SI; `core/material`), `prop_kinds:[{id,name,shape ("box"/"cylinder"/"sphere"),size:[x,y,z],mass,material}]` (`settle.PropKinds`), `species`, `settlement` summary (`settle.Summary`, null without a neighbourhood; when present `spawn` is a sidewalk on the street nearest its centre), `persistence` (`"disabled"`, `"seed_only"`, `"persistent"`, `"historical"`), `viewer` (`{pos, load_radius_m, detail_radius_m}`: the last SetViewer of a loaded world), `fidelity` (client simulation budgets from the config: `physics {level, tick_hz, max_active_bodies, ccd_debris}`, `destruction {level, debris_bodies, fragments_per_component, fragment_lifetime_s, damaged_visuals}`, `environment {level, model}`), `unsupported` (`[{field, value, reason}]`: config values this core accepts but does not implement, e.g. `planet_radius_m`; empty for normal worlds), `migrated` / on failure `legacy_generation` (see Persistence), `corrupt` (`[{cx,cz,layer,error}]` stored deltas that could not be read: those chunks show generated content for that layer), `recovery` / `compaction` (what opening the save repaired / reclaimed)) |
 | 0x85 | StructuralUpdate | `u64 building, u32 n`, n x (`u32 component, u8 new_state`) - every component whose state the event changed: lost support / broke and must detach (2), damaged or highly utilised (1), destroyed by a ComponentDestroyed (3) |
 | 0x86 | SaveResult | `u8 ok, str error, u64 bytes_written, f32 ms` (also pushed unsolicited with `req` 0 after an autosave) |
 | 0x87 | Stats | `str json` |
@@ -177,9 +177,18 @@ Roads are those touching the square; buildings those whose origin lies in it.
 EnvControl JSON fields (all optional; invalid fields are ignored, valid ones in the same document still apply):
 `time_scale` (0..1e6, sim seconds per real second), `paused` (bool), `set_time_of_day_h` ([0, 24): jumps
 the clock within the current day), `set_day_of_year` ([0, 365): jumps to that day, keeping the time of day),
-`weather` (`"clear"`, `"overcast"`, `"rain"`, `"storm"`, `"snow"`, `"fog"`; `"auto"`, `""` or `null` release the
-override). Overrides fade in and out linearly over 90 sim seconds; switching presets moves every quantity at a
-bounded rate (no jumps). `rain`/`storm` hold the air at >= +3 C so it rains, `snow` at <= -3 C.
+`weather`: a preset name (`"clear"`, `"cloudy"`, `"overcast"`, `"rain"`, `"storm"`, `"snow"`, `"fog"`) or an object of
+per-quantity overrides, which may also carry `"preset"`. `"auto"`, `""`, `"none"` or `null` release the preset AND
+every quantity (automatic weather). In the object, a number sets a quantity and `null` or `"auto"` releases that one.
+Quantities, in EnvState units: `cloud_cover` 0..1, `rain` 0..1 (rate / 10 mm/h), `snow` 0..1 (liquid-equivalent rate /
+5 mm/h), `fog` 0..1, `humidity` 0..1, `lightning` 0..1 (thunderstorm intensity; strike rate ~ intensity^2),
+`wind_speed` 0..60 m/s (mean; gusts scale with it), `wind_dir_deg` [0, 360] (direction the wind blows toward,
+clockwise from north = -Z), `temperature_c` -60..60, `wetness` 0..1, `snow_depth_m` 0..5. Presets and overrides fade
+in and out over 90 sim seconds; a changed target moves at most its full range per 90 sim s (no jumps); overrides
+apply on top of the preset. Rain, snow and temperature also feed the surface integration; `wetness` and
+`snow_depth_m` override only the reported values. `rain`/`storm` hold the air at >= +3 C so it rains, `snow` at
+<= -3 C; `cloudy` (cloud 0.7, dry) and `overcast` (0.95) are distinct. Out-of-range values and unknown names are
+rejected; the valid fields of the same document still apply. Overrides are saved with the environment state.
 
 EnvState fields:
 - `time_of_day_h` local apparent solar time [0, 24) (12 = sun on the meridian); `day_of_year` fractional days since 1 January 00:00, [0, 365) (no leap years).
@@ -201,7 +210,8 @@ Everyone else is evaluated in closed form and never sent. While the client
 sends Tick, the core pushes, every 0.2 s of real time, in this order: one
 NpcIdentity for people that entered the active set (if any), one NpcPlace for
 entries and changes (if any), then one NpcBatch with **every** active person
-(nearest first as of the last selection, which runs at 2 Hz). An id missing
+(nearest first as of the last selection, which runs at 2 Hz; selection cost
+scales with the people near the viewer, not the population). An id missing
 from a batch has left the active set; the client drops it (and its identity,
 which is re-sent if it comes back). When the last person leaves, one empty
 NpcBatch is sent; nothing is pushed while nobody is active.
@@ -216,6 +226,10 @@ NpcBatch fields:
   lawns; indoors through doors and up the stair; never through walls. A young
   child (occupation 0) stays half a metre from their carer outdoors and shares
   the carer's spot indoors.
+  After a clock jump, weather override or displacement change, active people
+  do not jump: each finishes their current walk and then walks (activity 1 or
+  0) to where the new plan has them, joining it there. Outdoors `y` follows
+  terrain edits.
 - `heading` radians about +Y, Godot `Basis(UP, heading)`: the character's local
   +Z faces its walking (or facing) direction, i.e. `heading = atan2(dx, dz)`.
 - `speed` m/s along the path (0 when not walking); clients drive the walk cycle
@@ -381,6 +395,25 @@ render tumbled debris should use this section. A detached component without a
 DEBRIS entry has not settled yet: it is at its original pose and the client
 lets it fall.
 
+**8 WATER** - water surfaces (sea, lakes, rivers) on the TERRAIN sample grid; sent with every TERRAIN section of a complete chunk
+```
+u16 n              // 0 = no water surface anywhere in this chunk (arrays empty); otherwise = TERRAIN n
+f32 level[n*n]     // row-major, z outer, x inner; world Y of the water surface, NaN = no water body here
+u8  kind[n*n]      // 0 none (level NaN), 1 sea (level 0), 2 lake, 3 river
+```
+Water is present at a sample where `level` > TERRAIN `heights` there. A level is also given in a band around each
+water body where it lies below the ground, so a surface built from the samples reaches under the banks and the
+terrain hides the rest. Clients draw a cell whose four corners all have a level and clip it against the terrain;
+swimming = the player is below the level interpolated bilinearly at their (x, z). Levels and kinds depend only on
+world position (generated world: neither terrain edits nor the settlement change them, so terrain-edit updates do
+not resend WATER), so edge samples are bit-identical to the neighbour's at equal LOD, like TERRAIN. Lakes are flat
+inside (the lake's spill level). A river surface follows its valley downstream; at the centre line it lies 60 % of
+the carved channel depth above the bed. Where two bodies overlap (a river mouth), the highest surface wins. The
+TERRAIN `water_level` keeps its meaning (sea or the highest lake in the chunk; rivers are not included); the aux wet
+bit is set where the ground lies less than 0.15 m above `level` or in a stream bed. Sea at level 0 covers ground below sea level connected to the open sea; enclosed basins
+narrower than 512 m fill to their spill level like other depressions (gen_version 3). Older clients skip tag 8 by
+its length.
+
 ## Persistence
 
 `OpenWorld` with a non-empty `save_dir` honours `config.persistence`:
@@ -398,10 +431,13 @@ committed at once). If a step is incompatible (the older generator's content,
 which the deltas refer to, cannot be reproduced) and the save holds deltas, the
 load fails, the save is left untouched and WorldInfo carries `ok = 0`, an
 explanatory `error` and `info_json` = `{"legacy_generation": {gen_version,
-core_gen_version, status: "pinned_legacy_generation_unavailable", reason}}`; a
-save without deltas is regenerated by the current generator (`regenerated`:
-true; the stored viewer and population state are dropped). A save newer than
-the core fails with status `"newer_than_core"`. Step 1 -> 2 is incompatible. The core commits on Save, on
+core_gen_version, status: "pinned_legacy_generation_unavailable", reason}}`. A
+step may be incompatible for some delta layers only: steps 1 -> 2 and 2 -> 3
+are incompatible for building, prop and vegetation deltas (they refer to the
+old plan) but not for terrain edits, so a save holding only terrain edits (or
+nothing) is regenerated by the current generator with its edits kept
+(`regenerated`: true; the stored viewer and population state are dropped). A
+save newer than the core fails with status `"newer_than_core"`. The core commits on Save, on
 autosave (real-time interval, default 2 min, only with unsaved changes), before
 answering Shutdown and when the connection closes. `Reset` deletes the stored
 deltas of the reset chunks (world: all; seed, config and sim time stay).
