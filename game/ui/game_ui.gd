@@ -46,12 +46,7 @@ func _ready() -> void:
 	add_child(env_panel)
 	diagnostics = DiagnosticsOverlay.new()
 	diagnostics.visible = _settings != null and _settings.get_b("show_diagnostics")
-	diagnostics.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	diagnostics.position = Vector2(-400, 40)
-	add_child(diagnostics)
-	diagnostics.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	diagnostics.offset_left = -400
-	diagnostics.offset_top = 40
+	add_child(diagnostics)   # places itself top-right and fits the window
 	pause_menu = PauseMenu.new()
 	pause_menu.session = session
 	pause_menu.visible = false

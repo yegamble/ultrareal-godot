@@ -47,3 +47,54 @@ func test_load_list_separates_name_and_date() -> void:
 	for n: String in names:
 		WorldSaves.delete(n)
 	WorldSaves.root_override = ""
+
+
+## A core Stats document shaped like the real one (sim/stats.go: ~60 fields,
+## one nested object), numbers as JSON floats.
+static func _core_stats_json() -> String:
+	var d: Dictionary = {"world_open": true, "sim_time_s": 836.774268, "persistence": "persistent", "saves": 1.0, "autosaves": 1.0}
+	for k: String in ["chunks_generated", "chunk_updates", "chunk_updates_empty", "jobs_cancelled", "jobs_failed", "chunks_dropped", "queue_depth", "jobs_running", "chunks_loaded", "chunks_tracked", "workers", "worker_idle_wakeups", "outbox_control", "outbox_bulk", "frames_sent", "bytes_sent", "frames_received", "bytes_received", "frames_invalid", "save_errors", "last_save_bytes", "corrupt_records", "events_applied", "events_unhandled", "events_invalid", "events_noop", "obstacles_invalid", "chunks_invalidated", "npc_active", "npc_total", "npc_spawned", "npc_despawned", "npc_routes", "npc_route_fail", "npc_obstacles", "npc_avoiding", "npc_waiting", "npc_sleeping", "npc_working", "goroutines", "heap_bytes", "gc_cycles", "gc_pauses"]:
+		d[k] = 19126879.0
+	for k: String in ["gen_latency_p50_ms", "gen_latency_p95_ms", "gen_latency_max_ms", "last_save_ms", "gc_pause_total_s"]:
+		d[k] = 82.049291
+	d["erosion_regions"] = {"resident": 9.0, "capacity": 64.0, "computed": 12.0, "hits": 4031.0, "evicted": 0.0, "compute_ms_total": 5123.5}
+	return JSON.stringify(d)
+
+
+func _overlay_in(vp_size: Vector2i) -> DiagnosticsOverlay:
+	var vp := SubViewport.new()
+	vp.size = vp_size
+	vp.disable_3d = true
+	add(vp)
+	var ov := DiagnosticsOverlay.new()
+	vp.add_child(ov)
+	ov.extra_lines = func() -> String:
+		return "chunks 256 (build 0, queue 0)  buildings 60 (8706 instances, 412 pending sections)  props 318  debris 42  people 128 near / 900 far\ncore: native  pump 0.53 ms (max 98.1)  apply 0.00 ms  inbox 0  events 12\nresidents: obstacles 1  avoiding 0  waiting 0  (invalid 0, sent 1940)  core idle wakeups 6"
+	ov.set_core_stats(_core_stats_json())
+	return ov
+
+
+## Finding 7: the F3 overlay (1535x1300 px in a 1600x900 window) stays on
+## screen and readable from 1280x720 up; integers print as integers.
+func test_diagnostics_overlay_fits_the_window() -> void:
+	for sz: Vector2i in [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080)]:
+		var ov: DiagnosticsOverlay = _overlay_in(sz)
+		await frames(2)
+		ov._process(0.3)   # refresh the frame-stat lines now
+		await frames(3)
+		var r: Rect2 = ov.get_global_rect()
+		var screen := Rect2(Vector2.ZERO, Vector2(sz))
+		check(screen.encloses(r), "%s: overlay %s inside the window" % [sz, r])
+		check(r.end.y <= sz.y - DiagnosticsOverlay.BOTTOM_MARGIN + 1.0, "%s: clear of the tool bar (bottom %.0f)" % [sz, r.end.y])
+		check(r.size.x <= 0.4 * sz.x, "%s: overlay width %.0f px leaves the view usable" % [sz, r.size.x])
+		var text: String = ov._core_cols[0].text + "\n" + ov._core_cols[1].text
+		check(text.contains("saves 1\n") or text.ends_with("saves 1"), "%s: integers print as integers" % sz)
+		check(not text.contains("19126879.0"), "%s: no float formatting of counters" % sz)
+		check(text.contains("erosion_regions.hits 4031"), "%s: nested stats flattened" % sz)
+		check(text.contains("sim_time_s 836.77"), "%s: fractions with two decimals" % sz)
+		if sz.y >= 900:
+			check(ov.core_stats_fully_visible(), "%s: every core stat visible without scrolling" % sz)
+		else:
+			check(ov.core_stats_fully_visible() or ov._core_title.text.contains("scroll"), "%s: a clipped list says so" % sz)
+		ov.get_parent().queue_free()
+		await frames(1)

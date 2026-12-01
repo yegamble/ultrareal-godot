@@ -1,10 +1,13 @@
 extends SceneTree
 ## Dev tool: screenshots of the in-game map (streamed suburb), the Inspect
-## readout on a house wall, and the world creation screen.
-## Usage: Godot --path game -s res://devtools/ui_gaps_preview.gd -- <out_dir> [preset:seed]
+## readout on a house wall, the world creation screen, the F3 diagnostics
+## overlay and the Load world list.
+## Usage: Godot --path game [--resolution 1280x720] -s res://devtools/ui_gaps_preview.gd -- <out_dir> [preset:seed] [shots]
+##   shots: comma list of inspect, map, create, diag, load (default inspect,map,create)
 
 var out_dir: String = "user://ui_gaps_preview"
 var game: GameWorldScene
+var shots: PackedStringArray = ["inspect", "map", "create"]
 
 
 func _initialize() -> void:
@@ -13,6 +16,8 @@ func _initialize() -> void:
 	if args.size() > 0:
 		out_dir = args[0]
 	var spec: String = args[1] if args.size() > 1 else "suburb:7"
+	if args.size() > 2:
+		shots = args[2].split(",")
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	BenchUtil.keep_window_drawable()
 	var cfg := WorldConfig.from_preset(spec.get_slice(":", 0), spec.get_slice(":", 1))
@@ -39,10 +44,50 @@ func _shot(n: String) -> void:
 
 func _run() -> void:
 	await game.world_ready
-	var w: SimWorld = game.world
-	var p: PlayerController = game.player
 	game.env_controller.env_control({"set_time_of_day_h": 10.5, "weather": "clear"})
 	await _frames(120)
+	if shots.has("inspect") or shots.has("map"):
+		await _inspect_and_map()
+	if shots.has("create"):
+		await _create_screen()
+	if shots.has("diag"):
+		await _diagnostics()
+	if shots.has("load"):
+		await _load_list()
+	quit()
+
+
+## F3 overlay with live core stats, at the window's size.
+func _diagnostics() -> void:
+	game.ui.diagnostics.visible = true
+	var t0: int = Time.get_ticks_msec()
+	while game.world.core_stats.is_empty() and Time.get_ticks_msec() - t0 < 20000:
+		await process_frame
+	await _frames(60)
+	var r: Rect2 = game.ui.diagnostics.get_global_rect()
+	print("diagnostics rect %s in window %s" % [r, root.get_visible_rect().size])
+	await _shot("ui-diagnostics-%dx%d" % [int(root.get_visible_rect().size.x), int(root.get_visible_rect().size.y)])
+	game.ui.diagnostics.visible = false
+
+
+## Load world list with a few saves (in this run's isolated save root).
+func _load_list() -> void:
+	for n: String in ["verify2s_1796156344", "suburb-7", "a_neighbourhood_with_a_name_much_too_long_for_its_column", "town-424242"]:
+		DirAccess.make_dir_recursive_absolute(WorldSaves.dir_of(n).path_join("save"))
+		WorldSaves.write_meta(n, WorldConfig.from_preset(n.get_slice("-", 0) if n.contains("-") else "suburb", "7").to_json())
+	var layer := CanvasLayer.new()
+	layer.layer = 30
+	root.add_child(layer)
+	var screen := LoadWorldScreen.new()
+	layer.add_child(screen)
+	await _frames(5)
+	await _shot("ui-load-list")
+	layer.queue_free()
+
+
+func _inspect_and_map() -> void:
+	var w: SimWorld = game.world
+	var p: PlayerController = game.player
 	# Inspect: stand in front of a load-bearing wall of the nearest house.
 	var sp: Vector3 = w.world_to_local(w.spawn_world[0], w.spawn_world[1], w.spawn_world[2])
 	var b: SimBuilding = w.buildings.nearest_building(sp)
@@ -84,6 +129,9 @@ func _run() -> void:
 	game.ui.map_view.queue_redraw()
 	await _shot("ui-map-wide")
 	game.ui.map_view.visible = false
+
+
+func _create_screen() -> void:
 	# World creation screen on top.
 	var layer := CanvasLayer.new()
 	layer.layer = 30
@@ -98,7 +146,7 @@ func _run() -> void:
 	for sc: Node in screen.find_children("*", "ScrollContainer", true, false):
 		(sc as ScrollContainer).scroll_vertical = 100000
 	await _shot("ui-world-create")
-	quit()
+	layer.queue_free()
 
 
 ## Temporary save root of this run (BenchUtil.isolate_saves), removed at exit.

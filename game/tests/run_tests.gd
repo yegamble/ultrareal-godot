@@ -13,6 +13,9 @@ extends SceneTree
 
 ## Engine-managed entries of the user data dir that may change during a run.
 const USER_DIR_IGNORED: PackedStringArray = ["logs", "shader_cache", "vulkan"]
+## Engine-managed files: Godot 4.5 holds .recovery_mode_lock while any
+## instance of the project runs (another process's run can leave it present).
+const USER_FILES_IGNORED: PackedStringArray = [".recovery_mode_lock"]
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -185,6 +188,8 @@ static func list_user_dir() -> PackedStringArray:
 		return out
 	d.include_hidden = true
 	for f: String in d.get_files():
+		if USER_FILES_IGNORED.has(f):
+			continue
 		if not f.begins_with("godot") or not f.ends_with(".log"):
 			out.append(f)
 	for sub: String in d.get_directories():
