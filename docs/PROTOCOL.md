@@ -19,7 +19,7 @@ number arrays, a NaN float is the string `"NaN"`).
 ```
 u32 len      // number of bytes following this field (8 + payload)
 u16 type
-u16 flags    // 0
+u16 flags    // 0, except bit 0 (FlagPartial) on ChunkData updates (see ChunkData)
 u32 req      // request id chosen by the client; replies echo it; pushes use 0
 ...payload
 ```
@@ -30,6 +30,7 @@ Max frame 64 MiB (`len` <= 64 MiB). Unknown types are ignored (forward compatibi
 `ultrareal-sim --listen 127.0.0.1:0 --parent-pid <pid>`
 - prints exactly one line `ULTRAREAL_SIM_LISTEN 127.0.0.1:<port>` to stdout, then accepts one connection;
 - exits when the connection closes, on `Shutdown`, or when `<pid>` no longer exists (checked every second). On exit it commits pending save data unless persistence is disabled.
+- closes gracefully: after the last frame (e.g. Bye) it half-closes the socket (FIN), keeps reading and discarding until the client closes its side (at most 3 s), then closes. A client may keep sending until it has read Bye; it then sees a clean EOF (never a reset).
 - logs go to stderr; a client may drop that pipe (SIGPIPE is ignored). Flags: `--autosave <duration>` (default 2m, 0 disables), `--gomemlimit-mib <n>`, `--workers <n>`, `--pprof <addr>`, `-v`.
 
 ## Native ABI (C)
@@ -83,15 +84,28 @@ Each: `u8 kind` then
 - 6 ObjectRemoved: `u64 id`
 - 7 VegetationDestroyed: `i32 cx, i32 cz, u32 index`
 - 8 DebrisSettled: `u64 building, u32 component, f64 x,y,z, f32 qx,qy,qz,qw` (final resting pose of a detached component)
+- 9 DoorState: `u64 building, u32 component, u8 open` (1 = left open, 0 = closed; the component must be a door, kind 7)
 
 The core applies events to the world-state store. Godot/Jolt outcomes are
 authoritative: the core stores resulting states, it never re-simulates them.
 
-Event semantics (details: `docs/reports/core-integration.md`):
-- Every applied event bumps the `version` of the chunks it changed and the core
-  **re-issues those chunks** (ChunkData) if they are loaded, including changes the
-  client reported itself; the re-issued chunk is authoritative. Clients reconcile
+Event semantics (details: `docs/reports/core-integration.md`, `docs/reports/core-followups.md`):
+- Every event that **changes** something bumps the `version` of the chunks it
+  changed and the core re-issues those chunks if they are loaded, including
+  changes the client reported itself; the re-issued data is authoritative. A
+  chunk the client already holds at its current LOD/detail is re-issued as a
+  **partial update** (frame flag `FlagPartial`) carrying only the changed
+  sections: building events BUILDINGS (+ DEBRIS), prop events PROPS,
+  VegetationDestroyed VEGETATION, TerrainEdit TERRAIN + VEGETATION; Reset and
+  snapshot restore send complete chunks. Several changes of one chunk that
+  arrive before its regeneration starts become one update. Clients reconcile
   PROPS by `id` and BUILDINGS by (building id, component index).
+- Events that change nothing are accepted, counted in Stats `events_noop`, and
+  cause no version bump and no re-issue: duplicates (a second ComponentDestroyed,
+  the same DebrisSettled pose again, an ObjectMoved echoing the stored pose,
+  removing a removed generated prop, DoorState equal to the stored state) and
+  late or out-of-order reports (damage to a detached or removed component,
+  DebrisSettled or DoorState for a component that was destroyed meanwhile).
 - ObjectMoved: the object is now owned by the chunk containing its new position
   (it appears in that chunk's PROPS with flag 1 and is no longer generated at its
   origin). Unknown or removed ids are rejected.
@@ -102,6 +116,11 @@ Event semantics (details: `docs/reports/core-integration.md`):
 - ComponentDamaged / ComponentDestroyed (state 3, removed) / DebrisSettled
   (state 2 + resting pose, see DEBRIS): the core solves the building to a fixed
   point and sends one StructuralUpdate listing every component whose state changed.
+  ComponentDestroyed also applies to a detached component (2 -> 3, e.g. the
+  client shattered a piece of debris): its stored pose is dropped. Fragments of
+  destroyed components are not persistent (client-side only).
+- DoorState: persisted per door; BUILDINGS carries it as component flag 8.
+  Doors that detach or are destroyed lose the open state. No StructuralUpdate.
 - Rejected events (unknown ids, out-of-range indices, non-finite values,
   positions outside the world) are counted in Stats `events_invalid` and change
   nothing.
@@ -215,14 +234,24 @@ new config field.
 i32 cx, i32 cz
 u8  lod            // 0 full detail (1 m cells); 1 = 2 m; 2 = 4 m; 3 = 8 m
 u8  detail         // 1 = includes interiors/props/NPC-relevant detail (inside detail radius)
-u32 version        // increases whenever this chunk's content changes (edits, damage)
+u32 version        // increases whenever this chunk's content changes (edits, damage), and only then
 u16 nsections
 sections: u16 tag, u32 len, bytes[len]
 ```
 A ChunkData frame fully replaces the previous content of that chunk for the
 sections it contains (a section with zero entries clears it; an absent section
 leaves it as it was; if any MESH section is present, all meshes are replaced).
-Unknown section tags are skipped using their `len`. Section tags:
+DEBRIS belongs to BUILDINGS: a frame with BUILDINGS and without DEBRIS means
+the chunk has no settled debris. Unknown section tags are skipped using their
+`len`.
+
+**Updates (frame flag bit 0, `FlagPartial`)**: a ChunkData with this flag
+updates a chunk the client holds at the same `lod` and `detail`; it carries
+only the sections whose content changed (see Event semantics). Frames without
+the flag are complete chunks (first send, LOD/detail change, reset). Clients
+that apply sections as described above need no special handling.
+
+Section tags:
 
 **1 TERRAIN**
 ```
@@ -256,7 +285,7 @@ each:
     u8  kind          // enum ComponentKind
     u8  material      // enum Material
     u8  state         // 0 intact, 1 damaged, 2 detached (debris; pose below is its resting pose), 3 removed
-    u8  flags         // 1 load_bearing, 2 interior, 4 has_opening_parent
+    u8  flags         // 1 load_bearing, 2 interior, 4 has_opening_parent, 8 open (door left open, DoorState)
     f32 px,py,pz      // centre, building-local
     f32 yaw           // local rotation about Y
     f32 sx,sy,sz      // full extents of the oriented box (roof pitches: bounding box + kind decides the prism)
