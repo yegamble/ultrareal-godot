@@ -224,8 +224,14 @@ func _resident_line() -> String:
 	if cs.is_empty():
 		return ""
 	return "\nresidents: obstacles %s  avoiding %s  waiting %s  (invalid %s, sent %d)  core idle wakeups %s" % [
-		str(cs.get("npc_obstacles", "-")), str(cs.get("npc_avoiding", "-")), str(cs.get("npc_waiting", "-")),
-		str(cs.get("obstacles_invalid", "-")), obstacle_feed.stat_sent if obstacle_feed != null else 0, str(cs.get("worker_idle_wakeups", "-"))]
+		_count(cs, "npc_obstacles"), _count(cs, "npc_avoiding"), _count(cs, "npc_waiting"),
+		_count(cs, "obstacles_invalid"), obstacle_feed.stat_sent if obstacle_feed != null else 0, _count(cs, "worker_idle_wakeups")]
+
+
+## A counter from the core's Stats JSON (numbers arrive as floats) as an integer, "-" when absent.
+static func _count(cs: Dictionary, key: String) -> String:
+	var v: Variant = cs.get(key)
+	return str(int(v)) if v is float or v is int else "-"
 
 
 func _on_session_status(t: String) -> void:

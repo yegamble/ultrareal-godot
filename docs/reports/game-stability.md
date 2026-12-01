@@ -494,6 +494,16 @@ game (the core tests `pop.TestResidentsWalkAroundThePlayer` do that).
 
 ### Not done
 
+- Saves written before this PR can hold debris poses frozen in mid-air by
+  the old cap policy (verification-2 finding 1). New saves no longer get
+  them (section 2), but old ones are not repaired on load. A repair (treat a
+  DEBRIS pose equal to the built pose as unsettled) is a follow-up.
+- Night street lighting under the lamps looks flat (verification-2, "seen but
+  in PR #31's scope"). This pass changed only the ambient floor and the room
+  lights. The street lamps are unchanged.
+- The diagnostics overlay still runs off the screen (verification-2 finding
+  7). The new residents line prints integers.
+
 - GetRoute in the benchmark walker (`neighbourhood_walk`): not started. It is
   a benchmark change and does not affect stability. It stays in TASKS.
 - The client still applies a queued chunk before a StructuralUpdate

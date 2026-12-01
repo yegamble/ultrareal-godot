@@ -66,7 +66,7 @@ func _flow_body(transport: String) -> void:
 	check(s.obstacle_feed != null and s.obstacle_feed.stat_sent > 0 and s.obstacle_feed.last_count >= 1, "player reported as an obstacle")
 	await SimHarness.wait_until(self, func() -> bool: return int(w.core_stats.get("npc_obstacles", -1)) == s.obstacle_feed.last_count, 3000)
 	check_eq(int(w.core_stats.get("npc_obstacles", -1)), s.obstacle_feed.last_count, "core uses the game's obstacle set")
-	check(s._diag_lines().contains("residents: obstacles"), "diagnostics show the resident counters")
+	check(s._diag_lines().contains("residents: obstacles %d " % s.obstacle_feed.last_count), "diagnostics show the resident counters as integers: " + s._diag_lines().get_slice("residents", 1).left(80))
 	# Play: dig with the terrain interaction, damage a building, push a prop.
 	var dig: Vector3 = sp + Vector3(0, 0, 0)
 	var b: SimBuilding = w.buildings.nearest_building(sp)

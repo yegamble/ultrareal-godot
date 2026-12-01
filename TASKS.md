@@ -36,7 +36,7 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 - DONE fresh-eyes verification of the slice against the specification (verification-1, verification-2: `docs/reports/verification-2.md`)
 
 ## Open findings from verification-2 (main @ 90c474f; severity, size)
-- TODO [high, small after PR #31] debris frozen mid-air at its built pose keeps collapsed roofs standing and is saved that way: land PR #31's waiting-slot debris, then repair existing saves (treat a DEBRIS pose equal to the built pose as unsettled on load) (`game/world/debris_system.gd`)
+- TODO [high, small] debris frozen mid-air at its built pose keeps collapsed roofs standing and is saved that way: new saves fixed by PR #31 (debris waits for a slot instead of freezing; `test_debris`), still to do: repair existing saves (treat a DEBRIS pose equal to the built pose as unsettled on load) (`game/world/debris_system.gd`)
 - TODO [high, medium] roof material visible through wedge gaps at every interior ceiling / outer wall junction; find whether the roof render mesh or the ceiling strips leave the gap; add an upward-ray test from inside every room (`game/world/building_shapes.gd`, `core/settle/house_emit.go` roofs)
 - TODO [medium, small] hard sun shadows at full overcast: fade `sun.shadow_opacity`, widen the angular size and move energy to ambient with cloud cover (`game/env/env_system.gd`, `game/env/astro.gd`)
 - TODO [medium, medium] frame rate at the default High preset (14-20 FPS windowed under load, process step 54-63 ms): quiet-machine run with people; add people and props to `test_sim_frametime`; reconsider the default preset
@@ -49,3 +49,4 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 - TODO [low, small] wind direction: panel shows "towards" (105) while the HUD says "from 285°"; one convention
 - TODO [low, medium] damage visuals read as white camouflage; cracks/spalling instead
 - TODO [low, small] config gravity does not reach Jolt props and debris (V1, still open)
+- TODO [low, small] night street under the lamps looks flat and evenly beige (verification-2, not addressed by PR #31's night changes)
