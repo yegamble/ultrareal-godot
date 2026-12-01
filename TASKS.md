@@ -3,7 +3,7 @@
 Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with green CI).
 
 ## Wave 1 (parallel, in progress)
-- WIP core engine: seed, coords, proto, terrain, stream, sim.Engine, ultrareal-sim (`feat/core-engine`)
+- DONE core engine: seed, coords, proto, terrain, stream, sim.Engine, ultrareal-sim (`feat/core-engine`)
 - WIP settlement, materials, structural graph (`feat/core-settlement`)
 - WIP persistence store + engine evaluation benchmarks (`feat/core-store`)
 - WIP binding evaluation + native bridge and IPC proofs with measurements (`feat/native-bridge`)

@@ -1,0 +1,459 @@
+package stream
+
+import (
+	"context"
+	"math"
+	"runtime"
+	"sync"
+	"testing"
+	"time"
+
+	"ultrareal/core/proto"
+	"ultrareal/core/world"
+)
+
+// fakeGen encodes a tiny ChunkData carrying the key, optionally blocking.
+type fakeGen struct {
+	mu      sync.Mutex
+	order   []Key
+	gate    chan struct{} // if non-nil, each job waits for a token
+	started chan Key
+	ctxErrs int
+}
+
+func (f *fakeGen) gen(ctx context.Context, k Key, buf []byte) ([]byte, error) {
+	if f.started != nil {
+		select {
+		case f.started <- k:
+		case <-ctx.Done():
+			return buf, ctx.Err()
+		}
+	}
+	if f.gate != nil {
+		select {
+		case <-f.gate:
+		case <-ctx.Done():
+			f.mu.Lock()
+			f.ctxErrs++
+			f.mu.Unlock()
+			return buf, ctx.Err()
+		}
+	}
+	f.mu.Lock()
+	f.order = append(f.order, k)
+	f.mu.Unlock()
+	d := uint8(0)
+	if k.Detail {
+		d = 1
+	}
+	return proto.AppendMessage(buf, 0, &proto.ChunkData{CX: k.Coord.X, CZ: k.Coord.Z, LOD: k.LOD, Detail: d}), nil
+}
+
+func dropFrame(c world.ChunkCoord, buf []byte) []byte {
+	return proto.AppendMessage(buf, 0, &proto.ChunkDrop{CX: c.X, CZ: c.Z})
+}
+
+// client mirrors what a client would hold after applying frames in order.
+type client struct {
+	chunks map[world.ChunkCoord]Key
+	data   int
+	drops  int
+}
+
+func newClient() *client { return &client{chunks: map[world.ChunkCoord]Key{}} }
+
+func (c *client) apply(t *testing.T, f []byte) {
+	t.Helper()
+	fr, _, err := proto.ParseFrame(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := proto.Decode(fr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	switch m := m.(type) {
+	case *proto.ChunkData:
+		c.chunks[world.ChunkCoord{X: m.CX, Z: m.CZ}] = Key{Coord: world.ChunkCoord{X: m.CX, Z: m.CZ}, LOD: m.LOD, Detail: m.Detail == 1}
+		c.data++
+	case *proto.ChunkDrop:
+		k := world.ChunkCoord{X: m.CX, Z: m.CZ}
+		if _, ok := c.chunks[k]; !ok {
+			t.Fatalf("drop for chunk %v the client does not have", k)
+		}
+		delete(c.chunks, k)
+		c.drops++
+	}
+}
+
+func (c *client) drain(t *testing.T, o *Outbox) {
+	t.Helper()
+	for {
+		f, ok := o.TryNext()
+		if !ok {
+			return
+		}
+		c.apply(t, f)
+		o.Recycle(f)
+	}
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timeout waiting for %s", what)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// expectedSet returns the chunks within radius r of (x,z) (nearest-point
+// distance), as the streamer computes them.
+func expectedSet(x, z, r, size float64) map[world.ChunkCoord]bool {
+	m := map[world.ChunkCoord]bool{}
+	c0, c1 := world.ChunkOf(x-r, z-r), world.ChunkOf(x+r, z+r)
+	for cz := c0.Z; cz <= c1.Z; cz++ {
+		for cx := c0.X; cx <= c1.X; cx++ {
+			c := world.ChunkCoord{X: cx, Z: cz}
+			if chunkDist(c, x, z) <= r && c.InBounds(size) {
+				m[c] = true
+			}
+		}
+	}
+	return m
+}
+
+func TestNearestFirstAndComplete(t *testing.T) {
+	fg := &fakeGen{}
+	out := NewOutbox(1 << 12)
+	s := New(Config{Workers: 1}, fg.gen, dropFrame, out)
+	defer s.Close()
+	s.SetViewer(10, 20, 300, 64)
+	want := expectedSet(10, 20, 300, 0)
+	waitFor(t, "all chunks", func() bool { return s.Stats().Generated == int64(len(want)) && s.Idle() })
+	cl := newClient()
+	cl.drain(t, out)
+	if len(cl.chunks) != len(want) {
+		t.Fatalf("client has %d chunks, want %d", len(cl.chunks), len(want))
+	}
+	for c := range want {
+		if _, ok := cl.chunks[c]; !ok {
+			t.Fatalf("missing chunk %v", c)
+		}
+	}
+	// One worker: generation order is non-decreasing in distance.
+	prev := -1.0
+	for _, k := range fg.order {
+		d := chunkDist(k.Coord, 10, 20)
+		if d < prev {
+			t.Fatalf("chunk %v (d=%.1f) generated after d=%.1f", k.Coord, d, prev)
+		}
+		prev = d
+	}
+	// LOD rings and detail flag.
+	for c, k := range cl.chunks {
+		d := chunkDist(c, 10, 20)
+		wantLOD := uint8(3)
+		for i, lim := range [3]float64{192, 384, 768} {
+			if d <= lim {
+				wantLOD = uint8(i)
+				break
+			}
+		}
+		if k.LOD != wantLOD || k.Detail != (d <= 64) {
+			t.Fatalf("chunk %v d=%.1f got lod %d detail %v", c, d, k.LOD, k.Detail)
+		}
+	}
+	if st := s.Stats(); st.GenMaxMs < st.GenP50Ms || st.Loaded != len(want) {
+		t.Fatalf("stats inconsistent: %+v", st)
+	}
+}
+
+func TestReprioritiseOnMove(t *testing.T) {
+	fg := &fakeGen{gate: make(chan struct{}), started: make(chan Key, 1)}
+	out := NewOutbox(1 << 12)
+	s := New(Config{Workers: 1}, fg.gen, dropFrame, out)
+	defer s.Close()
+	s.SetViewer(0, 0, 640, 0)
+	first := <-fg.started // worker holds the nearest job
+	if chunkDist(first.Coord, 0, 0) != 0 {
+		t.Fatalf("first job %v not at viewer", first.Coord)
+	}
+	// Move within the load area; the queue must be reordered around the
+	// new position (the running job finishes, the next one is nearest the
+	// new viewer).
+	s.SetViewer(400, 400, 640, 0)
+	fg.gate <- struct{}{}
+	next := <-fg.started
+	if d := chunkDist(next.Coord, 400, 400); d != 0 {
+		t.Fatalf("after moving, next job %v at distance %.1f, want 0", next.Coord, d)
+	}
+	close(fg.gate)
+	go func() {
+		for range fg.started {
+		}
+	}()
+	waitFor(t, "idle", s.Idle)
+}
+
+func TestCancelObsoleteAndDrop(t *testing.T) {
+	fg := &fakeGen{}
+	out := NewOutbox(1 << 12)
+	s := New(Config{Workers: 3}, fg.gen, dropFrame, out)
+	defer s.Close()
+	cl := newClient()
+	s.SetViewer(0, 0, 200, 0)
+	waitFor(t, "first set", func() bool { return s.Idle() && s.Stats().Generated > 0 })
+	cl.drain(t, out)
+	first := len(cl.chunks)
+
+	// Gate generation, move far away: pending jobs for the new area queue up;
+	// moving again cancels them (running ones via ctx).
+	fg.gate = make(chan struct{})
+	s.SetViewer(5000, 0, 200, 0)
+	waitFor(t, "jobs running", func() bool { return s.Stats().Running > 0 })
+	s.SetViewer(-5000, 0, 200, 0)
+	close(fg.gate)
+	waitFor(t, "idle", s.Idle)
+	cl.drain(t, out)
+	if cl.drops != first {
+		t.Fatalf("drops %d, want %d (all chunks of the first area)", cl.drops, first)
+	}
+	want := expectedSet(-5000, 0, 200, 0)
+	if len(cl.chunks) != len(want) {
+		t.Fatalf("client holds %d chunks, want %d", len(cl.chunks), len(want))
+	}
+	for c := range cl.chunks {
+		if !want[c] {
+			t.Fatalf("stale chunk %v delivered", c)
+		}
+	}
+	st := s.Stats()
+	if st.Cancelled == 0 {
+		t.Fatal("no jobs cancelled")
+	}
+	fg.mu.Lock()
+	errs := fg.ctxErrs
+	fg.mu.Unlock()
+	if errs == 0 {
+		t.Fatal("running jobs were not cancelled through their context")
+	}
+}
+
+func TestBackpressure(t *testing.T) {
+	fg := &fakeGen{}
+	out := NewOutbox(4)
+	const workers = 2
+	s := New(Config{Workers: workers}, fg.gen, dropFrame, out)
+	defer s.Close()
+	s.SetViewer(0, 0, 600, 0)
+	want := expectedSet(0, 0, 600, 0)
+	// Without a consumer, generation stalls: at most 4 queued + one finished
+	// frame per worker waiting for a reservation.
+	waitFor(t, "stall", func() bool {
+		_, b := out.Depth()
+		return b == 4
+	})
+	time.Sleep(50 * time.Millisecond)
+	fg.mu.Lock()
+	n := len(fg.order)
+	fg.mu.Unlock()
+	if n > 4+workers {
+		t.Fatalf("generated %d frames with outbox bound 4 and %d workers", n, workers)
+	}
+	if _, b := out.Depth(); b > 4 {
+		t.Fatalf("bulk depth %d exceeds bound", b)
+	}
+	// Consuming lets it finish.
+	cl := newClient()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	for len(cl.chunks) < len(want) {
+		f, err := out.Next(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cl.apply(t, f)
+	}
+}
+
+func TestHysteresisNoChurn(t *testing.T) {
+	fg := &fakeGen{}
+	out := NewOutbox(1 << 12)
+	s := New(Config{Workers: 2, Hysteresis: 32}, fg.gen, dropFrame, out)
+	defer s.Close()
+	s.SetViewer(0, 0, 300, 50)
+	waitFor(t, "idle", func() bool { return s.Idle() && s.Stats().Generated > 0 })
+	base := s.Stats()
+	// Jitter by up to 15 m around the position (30 m span < 32 m hysteresis).
+	for i := 0; i < 200; i++ {
+		d := 15 * math.Sin(float64(i))
+		s.SetViewer(d, 0, 300, 50)
+	}
+	s.SetViewer(0, 0, 300, 50)
+	waitFor(t, "idle", s.Idle)
+	st := s.Stats()
+	if st.Dropped != base.Dropped {
+		t.Fatalf("jitter caused %d drops", st.Dropped-base.Dropped)
+	}
+	// Some chunks may need regeneration only if they crossed a ring by more
+	// than the hysteresis; with a 30 m span < 32 m hysteresis there are none
+	// except chunks newly entering the radius.
+	cl := newClient()
+	cl.drain(t, out)
+	if int(st.Generated) > len(cl.chunks)+40 {
+		t.Fatalf("jitter caused churn: generated %d for %d chunks", st.Generated, len(cl.chunks))
+	}
+}
+
+func TestInvalidateRegenerates(t *testing.T) {
+	fg := &fakeGen{}
+	out := NewOutbox(1 << 12)
+	s := New(Config{Workers: 2}, fg.gen, dropFrame, out)
+	defer s.Close()
+	s.SetViewer(0, 0, 100, 0)
+	waitFor(t, "idle", func() bool { return s.Idle() && s.Stats().Generated > 0 })
+	g0 := s.Stats().Generated
+	s.Invalidate([]world.ChunkCoord{{X: 0, Z: 0}, {X: 999, Z: 999}})
+	waitFor(t, "regen", func() bool { return s.Idle() && s.Stats().Generated == g0+1 })
+	fg.mu.Lock()
+	last := fg.order[len(fg.order)-1]
+	fg.mu.Unlock()
+	if last.Coord != (world.ChunkCoord{}) {
+		t.Fatalf("regenerated %v", last.Coord)
+	}
+}
+
+func TestWorldBounds(t *testing.T) {
+	fg := &fakeGen{}
+	out := NewOutbox(1 << 12)
+	s := New(Config{Workers: 2, WorldSize: 256}, fg.gen, dropFrame, out)
+	defer s.Close()
+	s.SetViewer(0, 0, 1000, 0)
+	waitFor(t, "idle", func() bool { return s.Idle() && s.Stats().Generated > 0 })
+	if n := len(s.Loaded()); n != 16 {
+		t.Fatalf("256 m world should stream 4x4 chunks, got %d", n)
+	}
+}
+
+func TestFailedGenerationNotRetriedEndlessly(t *testing.T) {
+	var calls int
+	var mu sync.Mutex
+	gen := func(ctx context.Context, k Key, buf []byte) ([]byte, error) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		return buf, context.DeadlineExceeded // any error
+	}
+	out := NewOutbox(8)
+	s := New(Config{Workers: 1}, gen, dropFrame, out)
+	defer s.Close()
+	s.SetViewer(32, 32, 10, 0) // one chunk; key stable while moving inside it
+	waitFor(t, "idle", func() bool { return s.Idle() && s.Stats().Failed > 0 })
+	for i := 0; i < 50; i++ {
+		s.SetViewer(32+0.1*float64(i), 32, 10, 0)
+	}
+	waitFor(t, "idle", s.Idle)
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("failed chunks retried %d times", calls)
+	}
+}
+
+func TestNoGoroutineLeak(t *testing.T) {
+	before := runtime.NumGoroutine()
+	for i := 0; i < 3; i++ {
+		fg := &fakeGen{gate: make(chan struct{})}
+		out := NewOutbox(2)
+		s := New(Config{Workers: 4}, fg.gen, dropFrame, out)
+		s.SetViewer(0, 0, 500, 0)
+		waitFor(t, "running", func() bool { return s.Stats().Running == 4 })
+		// Workers are blocked inside generation and (after the gate opens)
+		// on reservations; Close must still stop all of them.
+		go func() { time.Sleep(10 * time.Millisecond); close(fg.gate) }()
+		s.Close()
+		out.Close()
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for runtime.NumGoroutine() > before {
+		if time.Now().After(deadline) {
+			buf := make([]byte, 1<<16)
+			n := runtime.Stack(buf, true)
+			t.Fatalf("goroutines leaked: %d > %d\n%s", runtime.NumGoroutine(), before, buf[:n])
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestOutboxOrderingAndClose(t *testing.T) {
+	o := NewOutbox(1)
+	ctx := context.Background()
+	if err := o.Reserve(ctx); err != nil {
+		t.Fatal(err)
+	}
+	o.PushReserved([]byte("data1"))
+	o.PushDrop([]byte("drop1"))
+	o.PushControl([]byte("ctrl"))
+	tctx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	if err := o.Reserve(tctx); err == nil {
+		t.Fatal("reserve beyond bound succeeded")
+	}
+	cancel()
+	if o.PeekLen() != 4 {
+		t.Fatalf("peek %d", o.PeekLen())
+	}
+	for _, want := range []string{"ctrl", "data1", "drop1"} {
+		f, err := o.Next(ctx)
+		if err != nil || string(f) != want {
+			t.Fatalf("got %q %v want %q", f, err, want)
+		}
+	}
+	if err := o.Reserve(ctx); err != nil {
+		t.Fatal("slot not freed by consumption")
+	}
+	o.Unreserve()
+	done := make(chan error)
+	go func() { _, err := o.Next(ctx); done <- err }()
+	o.Close()
+	if err := <-done; err != ErrClosed {
+		t.Fatalf("Next after close: %v", err)
+	}
+	if f, b := o.Sent(); f != 3 || b != 14 {
+		t.Fatalf("sent %d frames %d bytes", f, b)
+	}
+}
+
+// BenchmarkStreamerThroughput measures scheduling overhead with a trivial
+// generator: chunks/s the pool can push through a consumed outbox.
+func BenchmarkStreamerThroughput(b *testing.B) {
+	fg := &fakeGen{}
+	out := NewOutbox(64)
+	s := New(Config{}, fg.gen, dropFrame, out)
+	defer s.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		for {
+			f, err := out.Next(ctx)
+			if err != nil {
+				return
+			}
+			out.Recycle(f)
+		}
+	}()
+	b.ReportAllocs()
+	b.ResetTimer()
+	total := 0
+	for i := 0; i < b.N; i++ {
+		x := float64(i%2) * 100000
+		s.SetViewer(x, 0, 512, 0)
+		total += len(expectedSet(x, 0, 512, 0))
+		for !s.Idle() {
+			time.Sleep(50 * time.Microsecond)
+		}
+	}
+	b.ReportMetric(float64(total)/b.Elapsed().Seconds(), "chunks/s")
+}

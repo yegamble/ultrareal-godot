@@ -1,0 +1,27 @@
+{
+ "name": "chunk_data_empty_sections",
+ "type": 144,
+ "type_name": "ChunkData",
+ "flags": 0,
+ "req": 0,
+ "size": 68,
+ "message": {
+  "cx": 1,
+  "cz": -1,
+  "lod": 0,
+  "detail": 1,
+  "version": 9,
+  "buildings": {
+   "buildings": []
+  },
+  "vegetation": {
+   "plants": []
+  },
+  "props": {
+   "props": []
+  },
+  "points": {
+   "points": []
+  }
+ }
+}

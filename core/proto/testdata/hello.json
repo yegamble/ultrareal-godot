@@ -1,0 +1,11 @@
+{
+ "name": "hello",
+ "type": 1,
+ "type_name": "Hello",
+ "flags": 0,
+ "req": 1,
+ "size": 16,
+ "message": {
+  "proto_version": 1
+ }
+}

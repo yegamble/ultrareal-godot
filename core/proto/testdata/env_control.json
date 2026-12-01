@@ -1,0 +1,11 @@
+{
+ "name": "env_control",
+ "type": 8,
+ "type_name": "EnvControl",
+ "flags": 0,
+ "req": 0,
+ "size": 46,
+ "message": {
+  "json": "{\"time_scale\":60,\"paused\":false}"
+ }
+}

@@ -1,0 +1,13 @@
+{
+ "name": "hello_ack",
+ "type": 129,
+ "type_name": "HelloAck",
+ "flags": 0,
+ "req": 1,
+ "size": 41,
+ "message": {
+  "proto_version": 1,
+  "gen_version": 1,
+  "core_version": "ultrareal-core test"
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "name": "tick",
+ "type": 11,
+ "type_name": "Tick",
+ "flags": 0,
+ "req": 0,
+ "size": 20,
+ "message": {
+  "dt_seconds": 0.0166015625
+ }
+}

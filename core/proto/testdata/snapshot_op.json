@@ -1,0 +1,12 @@
+{
+ "name": "snapshot_op",
+ "type": 12,
+ "type_name": "SnapshotOp",
+ "flags": 0,
+ "req": 8,
+ "size": 15,
+ "message": {
+  "op": 0,
+  "name_or_dir": ""
+ }
+}

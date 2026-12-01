@@ -1,0 +1,9 @@
+{
+ "name": "shutdown",
+ "type": 10,
+ "type_name": "Shutdown",
+ "flags": 0,
+ "req": 7,
+ "size": 12,
+ "message": {}
+}

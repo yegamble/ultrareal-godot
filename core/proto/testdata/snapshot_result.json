@@ -1,0 +1,13 @@
+{
+ "name": "snapshot_result",
+ "type": 140,
+ "type_name": "SnapshotResult",
+ "flags": 0,
+ "req": 8,
+ "size": 33,
+ "message": {
+  "ok": true,
+  "error": "",
+  "json": "{\"snapshots\":[]}"
+ }
+}

@@ -1,0 +1,21 @@
+{
+ "name": "structural_update",
+ "type": 133,
+ "type_name": "StructuralUpdate",
+ "flags": 0,
+ "req": 0,
+ "size": 34,
+ "message": {
+  "building": "77",
+  "changes": [
+   {
+    "component": 4,
+    "new_state": 2
+   },
+   {
+    "component": 5,
+    "new_state": 1
+   }
+  ]
+ }
+}

@@ -1,0 +1,17 @@
+{
+ "name": "set_viewer",
+ "type": 3,
+ "type_name": "SetViewer",
+ "flags": 0,
+ "req": 0,
+ "size": 44,
+ "message": {
+  "pos": [
+   10000000.5,
+   120.25,
+   -3.75
+  ],
+  "load_radius_m": 512,
+  "detail_radius_m": 96
+ }
+}
