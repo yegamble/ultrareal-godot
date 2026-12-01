@@ -130,7 +130,7 @@ func (s *Store) lastManifestIn(id uint32) (*manifest, error) {
 		if err != nil {
 			continue
 		}
-		s.recovery.TornTailBytes += size - int64(end)
+		s.recover(func(r *Recovery) { r.TornTailBytes += size - int64(end) })
 		s.note("data file %d: discarded %d bytes after the last valid commit", id, size-int64(end))
 		return m, nil
 	}
@@ -170,7 +170,8 @@ func readTrailerAt(f file, end uint64) (*trailer, error) {
 }
 
 func (s *Store) note(format string, args ...any) {
-	s.recovery.Notes = append(s.recovery.Notes, fmt.Sprintf(format, args...))
+	msg := fmt.Sprintf(format, args...)
+	s.recover(func(r *Recovery) { r.Notes = append(r.Notes, msg) })
 }
 
 // loadSnapshots reads every snapshot manifest. If one is unreadable, garbage
@@ -355,19 +356,21 @@ func (s *Store) fileEntries(f file, fr fileRef) ([]indexEntry, uint64, error) {
 		}
 		return out, chain[0].start, nil
 	}
-	s.recovery.FallbackScans++
+	s.recover(func(r *Recovery) { r.FallbackScans++ })
 	s.note("data file %d: trailer chain damaged, re-indexing by scan", fr.id)
 	b := make([]byte, fr.length)
 	if err := readFull(f, b, 0); err != nil {
 		return nil, 0, err
 	}
 	entries, regions, lastTrailer := scanRecords(b)
-	s.recovery.CorruptRegions += regions
-	for _, e := range entries {
-		if e.bad {
-			s.recovery.CorruptRecords = append(s.recovery.CorruptRecords, RecordRef{e.c, Kind(e.kind)})
+	s.recover(func(r *Recovery) {
+		r.CorruptRegions += regions
+		for _, e := range entries {
+			if e.bad {
+				r.CorruptRecords = append(r.CorruptRecords, RecordRef{e.c, Kind(e.kind)})
+			}
 		}
-	}
+	})
 	return entries, lastTrailer, nil
 }
 

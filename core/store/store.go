@@ -188,6 +188,8 @@ type Store struct {
 	snaps    map[string]*manifest
 	snapRefs map[uint32]int
 	gcUnsafe bool // a snapshot could not be read; never delete files
+
+	recMu    sync.Mutex // guards recovery (updated by Open, Restore and sealing)
 	recovery Recovery
 
 	// Uncommitted changes.
@@ -350,12 +352,18 @@ func (s *Store) CacheDir() string {
 
 // Recovery reports what Open repaired.
 func (s *Store) Recovery() Recovery {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.recMu.Lock()
+	defer s.recMu.Unlock()
 	r := s.recovery
 	r.CorruptRecords = slices.Clone(r.CorruptRecords)
 	r.Notes = slices.Clone(r.Notes)
 	return r
+}
+
+func (s *Store) recover(fn func(*Recovery)) {
+	s.recMu.Lock()
+	defer s.recMu.Unlock()
+	fn(&s.recovery)
 }
 
 // Close releases files and the lock. Uncommitted changes are discarded.

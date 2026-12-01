@@ -17,8 +17,12 @@ import (
 // file, followed by a trailer holding their index and the manifest, and the
 // file is fsynced once (twice more only when a new file is started or
 // events are written). After Commit returns nil, a crash leaves exactly the
-// committed state; a crash during Commit leaves the previous one. On error
-// the pending changes are kept and Commit may be retried.
+// committed state; a crash during Commit leaves the previous one (or the
+// new one, if it crashed after the commit point, the durable trailer).
+// On error the pending changes are kept and Commit may be retried. An
+// error from the very last step (a directory sync) can mean the commit did
+// become durable; retrying is then harmless for records and meta, but
+// pending events would be logged twice.
 func (s *Store) Commit() (Stats, error) {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
@@ -106,14 +110,13 @@ func (s *Store) pendingEntries() []pendingRec {
 
 // writeResult describes a successful data write, to be installed in memory.
 type writeResult struct {
-	id          uint32
-	newFile     file // non-nil when a new append file was created
-	entries     []indexEntry
-	trailer     uint64
-	sealed      bool
-	dropped     bool // files left the current state (reset): run gc
-	resetIndex  bool
-	sealedIndex bool
+	id         uint32
+	newFile    file // non-nil when a new append file was created
+	entries    []indexEntry
+	trailer    uint64
+	sealed     bool
+	dropped    bool // files left the current state (reset): run gc
+	resetIndex bool
 }
 
 // encodePayload picks the codec for a payload. Compressed output is kept
@@ -229,7 +232,6 @@ func (s *Store) writeData(next *manifest, st *Stats, recs []pendingRec, reset bo
 			return res, fmt.Errorf("seal data file %d: %w", res.id, err)
 		}
 		t.entries = dedupe(append(prior, res.entries...))
-		res.sealedIndex = true
 	default:
 		t.prev = s.cur.lastTrailer
 	}
