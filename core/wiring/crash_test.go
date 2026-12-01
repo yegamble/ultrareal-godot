@@ -19,8 +19,8 @@ import (
 )
 
 // The save-loop helper process: it opens the world in ULTRAREAL_SAVELOOP_DIR
-// and repeats { terrain edit; move prop P to x = px + i/100; destroy a
-// vegetation instance in 100 chunks; print "SAVING i"; Save; print
+// and repeats { terrain edit; move prop P to x = px + i/100; a small
+// terrain edit in ~250 other chunks; print "SAVING i"; Save; print
 // "SAVED i" } forever. The parent kills it while save i is in progress.
 const saveLoopEnv = "ULTRAREAL_SAVELOOP_DIR"
 
@@ -45,13 +45,16 @@ func TestHelperSaveLoop(t *testing.T) {
 			{Kind: proto.EvTerrainEdit, Pos: [3]float64{ox + 20, 0, oz + 20}, Radius: 2, Delta: 0.01},
 			{Kind: proto.EvObjectMoved, ID: p.ID, Pos: [3]float64{ox + 10 + float64(i)/100, p.Pos[1], oz + 10}, Rot: [4]float32{0, 0, 0, 1}},
 		}
-		// Make every save large (a growing record in each of the 256
-		// chunks), so the kill can land inside the commit.
-		for k := range 256 { // every chunk of the 1 km world, 16 new indices each
-			for n := range 16 {
-				evs = append(evs, proto.Event{Kind: proto.EvVegetationDestroyed, Chunk: [2]int32{int32(-8 + k%16), int32(-8 + k/16)},
-					Index: uint32((i*7919 + n*104729 + os.Getpid()) % (1 << 19))})
+		// Make every save large (a growing record in ~250 chunks), so
+		// the kill can land inside the commit.
+		ec := world.ChunkOf(ox+20, oz+20)
+		for k := range 256 { // a small edit at the centre of every other chunk of the 1 km world
+			c := world.ChunkCoord{X: int32(-8 + k%16), Z: int32(-8 + k/16)}
+			if abs32(c.X-ec.X) <= 1 && abs32(c.Z-ec.Z) <= 1 {
+				continue
 			}
+			cx, cz := c.Origin()
+			evs = append(evs, proto.Event{Kind: proto.EvTerrainEdit, Pos: [3]float64{cx + 32, 0, cz + 32}, Radius: 1, Delta: 0.001})
 		}
 		c.Send(&proto.ReportEvents{Events: evs})
 		c.Barrier() // events applied; next: flush + commit
@@ -90,6 +93,7 @@ func TestInterruptedSaveRecovery(t *testing.T) {
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() { cmd.Process.Kill() }) // never leave a helper behind
 		sc := bufio.NewScanner(out)
 		var propID uint64
 		var pc world.ChunkCoord

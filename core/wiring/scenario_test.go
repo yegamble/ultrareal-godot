@@ -32,6 +32,8 @@ type scenario struct {
 	remChunk  world.ChunkCoord // its chunk
 	spawned   world.ChunkCoord // chunk of the player-placed prop
 	edit      proto.Event      // terrain edit
+	vegChunk  world.ChunkCoord // chunk of the destroyed plant
+	vegIndex  uint32           // its index
 	modified  map[world.ChunkCoord]bool
 }
 
@@ -142,10 +144,18 @@ func runScenario(t *testing.T, c *simtest.Client, v view) *scenario {
 	sp := [3]float64{v.x + 1.25, 30, v.z - 2.5}
 	s.spawned = world.ChunkOf(sp[0], sp[2])
 	s.edit = proto.Event{Kind: proto.EvTerrainEdit, Pos: [3]float64{v.x + 24, 0, v.z + 24}, Radius: 5, Delta: -1.5}
+	// A plant (core/veg) the player cut down: the last plant of the first
+	// LOD-0 chunk with vegetation.
+	for _, k := range sortedKeys(c.Data) {
+		if d := c.Data[k]; d.LOD == 0 && d.Vegetation != nil && len(d.Vegetation.Plants) > 0 {
+			s.vegChunk, s.vegIndex = k, uint32(len(d.Vegetation.Plants)-1)
+			break
+		}
+	}
 	c.Send(&proto.ReportEvents{Events: []proto.Event{
 		{Kind: proto.EvObjectSpawned, ObjKind: 1, Pos: sp, Rot: [4]float32{0, 0, 0, 1}},
 		s.edit,
-		{Kind: proto.EvVegetationDestroyed, Chunk: [2]int32{s.spawned.X, s.spawned.Z}, Index: 3},
+		{Kind: proto.EvVegetationDestroyed, Chunk: [2]int32{s.vegChunk.X, s.vegChunk.Z}, Index: s.vegIndex},
 	}})
 	c.Settle()
 	for k, d := range c.Data {
@@ -153,7 +163,7 @@ func runScenario(t *testing.T, c *simtest.Client, v view) *scenario {
 			s.modified[k] = true
 		}
 	}
-	for _, k := range []world.ChunkCoord{s.bldChunk, s.from, s.to, s.remChunk, s.spawned, world.ChunkOf(s.edit.Pos[0], s.edit.Pos[2])} {
+	for _, k := range []world.ChunkCoord{s.bldChunk, s.from, s.to, s.remChunk, s.spawned, world.ChunkOf(s.edit.Pos[0], s.edit.Pos[2]), s.vegChunk} {
 		if !s.modified[k] {
 			t.Fatalf("chunk %v should have been re-issued (modified %v)", k, s.modified)
 		}
@@ -288,5 +298,8 @@ func checkScenario(t *testing.T, c *simtest.Client, s *scenario) {
 	}
 	if spawned == nil || spawned.ID&uint64(world.RuntimeIDBit) == 0 {
 		t.Errorf("player-placed prop: %+v", spawned)
+	}
+	if v := c.Data[s.vegChunk].Vegetation; v == nil || int(s.vegIndex) >= len(v.Plants) || v.Plants[s.vegIndex].State != 1 {
+		t.Errorf("destroyed plant %v/%d not destroyed", s.vegChunk, s.vegIndex)
 	}
 }
