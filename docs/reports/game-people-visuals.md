@@ -246,6 +246,19 @@ heavily damaged brick wall looks blocky; lit-window light leaks onto the
 lawn; snow cover needs a long snowfall to show; vegetation impostors are
 baked once (summer); glass reflections weak without a reflection probe.
 
+## 7. UI gaps (item 4; PR #16, `feat/game-ui-gaps`)
+
+| sub-item | state | evidence |
+|---|---|---|
+| world creation offers every Config field incl. `max_active_npcs` | done | fields and GenVersion (3) read from `core/world/types.go` by the test, so a new core field fails until the client offers it; IPC: non-default values in every field echoed by the core, `max_active_npcs` 5000 rejected; unsupported options (planet radius, planet preset) disabled with the core's reason. `test_world_config`, `test_controls_live`; `docs/screenshots/ui-world-create.jpg` |
+| map with terrain / roads / buildings, player and people | done | base layer from the core's Overview (GetOverview 0x0D -> 0x8B, ~2 m cells) + a 1 m/px tile per streamed chunk (asphalt, sidewalk, lawn, land cover with hillshade, water, footprints), both rasterised on WorkerThreadPool; player marker (world coordinates), people markers from `PeopleSystem.marker_positions`, world bounds, legend, pan/zoom. `test_map` (IPC + native), `test_people_ui`; `docs/screenshots/ui-map.jpg` |
+| inspect tool (person, building component) | done | hotbar 7 / `I`; components: building id, index, kind, material, state, health, mass, load-bearing, interior, size, storey; people: name, age, sex, occupation, activity, purpose, home, indoors, building, storey, room (from `PeopleSystem.pick` / `describe`). `test_inspect`, `test_people_ui` (real resident, e.g. "54 years, male, homemaker / carer, doing: sitting, purpose: at home, ground floor, living room"); `docs/screenshots/ui-inspect.jpg` |
+| audit: dead controls | done | every env-panel slider sends an EnvControl `weather` object, Auto releases overrides, Cloudy != Overcast; `test_controls_live` walks every settings / world-creation / env-panel control and requires an observable effect (engine state, config JSON, exact EnvControl bytes) or a disabled-with-reason state |
+| core adoption | done | gen_version 3 and `legacy_generation` shown in the load list; WorldInfo `fidelity` budgets applied (physics rate, active bodies, CCD, debris vs vanish, fragments, lifetime, damage shading) - `test_fidelity` (levels 0 and 4) |
+
+Open: the overview does not include player edits (core limit); the panel
+does not show which quantities are currently overridden.
+
 ## 8. Audio (item 5; PR #18, `feat/game-audio`)
 
 All synthesized in code (no samples): wind (level and brightness from wind
@@ -289,3 +302,25 @@ not synced to the strike push.
   load (fixed by detaching the push during the check). `test_sandbox`
   save/load round trip checked an airborne player's position two frames after
   load (fixed by freezing its physics).
+
+## 10. Not done / open
+
+- Photoreal humans (section 5): needs authored assets and tools absent here.
+- Medium / High frame times with people under a quiet machine: not obtained
+  (load 60-285 throughout); only the Low pair is clean.
+- Crowd gait could move into the vertex shader (CPU ~11 us per crowd person
+  today); not done.
+- One bench run aborted ("Caller thread can't call this function in this
+  node (/root)" then SIGSEGV through the Go signal forwarder); not reproduced,
+  cause not found.
+- `test_sim_frametime` (250 ms stall check) and the debris-reload e2e test
+  (`40:0->1` state after reload, core-side suspicion) fail intermittently under
+  load; `DebrisSystem.max_awake_ms` is wall-clock (slow machines freeze debris
+  mid-air).
+- Visual: moonless-night readability unverified; boxy furniture; damaged
+  brick blocky; lit-window light leaks onto lawns; glass reflections weak;
+  lightning flash not synced to the thunder's strike push; audio not
+  listened to.
+- People react client-side only; the core does not know about the player or
+  props (no protocol input), so residents walk into a standing player again
+  after their stop.
