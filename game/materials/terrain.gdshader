@@ -18,9 +18,10 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
-global uniform vec3 ur_origin;
+#include "res://materials/weather_inc.gdshaderinc"
 global uniform float ur_wetness;
 global uniform float ur_snow_cover;
+global uniform float ur_grass_dry;
 
 uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D detail_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
@@ -77,6 +78,8 @@ void fragment() {
 	w.rga *= 1.0 - steep;
 
 	vec3 grass = mix(vec3(0.055, 0.095, 0.025), vec3(0.12, 0.125, 0.05), smoothstep(0.45, 0.85, macro));
+	// Seasons: dormant / parched grass browns in patches.
+	grass = mix(grass, vec3(0.13, 0.11, 0.055), clamp(ur_grass_dry * (0.6 + 0.8 * m.g), 0.0, 1.0));
 	grass *= mix(0.62, 1.25, mix(0.5, d2.a, near)) * mix(0.8, 1.15, d1.r);
 	grass = mix(grass, vec3(0.2, 0.15, 0.09), smoothstep(0.55, 0.85, d1.g) * 0.35);
 	float grass_h = mix(0.5, d2.a, near) * 0.7 + d1.r * 0.3;
@@ -159,7 +162,9 @@ void fragment() {
 	}
 
 	// --- wetness and puddles ---
-	float wet = clamp(max(ur_wetness, v_aux.a), 0.0, 1.0);
+	// (not under roofs: eaves, carports)
+	float open_sky = 1.0 - ur_sheltered(p + vec3(0.0, 0.05, 0.0));
+	float wet = clamp(max(ur_wetness, v_aux.a), 0.0, 1.0) * open_sky;
 	if (wet > 0.0) {
 		albedo *= mix(1.0, 0.5, wet * porosity);
 		rough = mix(rough, 0.18, wet * (0.6 + 0.4 * (1.0 - porosity)));
@@ -173,7 +178,7 @@ void fragment() {
 	}
 
 	// --- snow on up-facing surfaces ---
-	if (ur_snow_cover > 0.001) {
+	if (ur_snow_cover > 0.001 && open_sky > 0.5) {
 		float up = wn.y;
 		float snow = smoothstep(0.0, 0.25, ur_snow_cover * 1.4 - (1.0 - up) * 2.2 + (d1.r - 0.5) * 0.35 - height * 0.15 * (1.0 - ur_snow_cover));
 		albedo = mix(albedo, vec3(0.82, 0.84, 0.88) * mix(0.92, 1.0, d2.a), snow);
@@ -182,7 +187,7 @@ void fragment() {
 		height = mix(height, 1.0, snow);
 	}
 
-	ALBEDO = albedo;
+	ALBEDO = albedo * ur_cloud_shadow(v_wpos, CAMERA_POSITION_WORLD);
 	ROUGHNESS = rough;
 	SPECULAR = 0.5;
 	AO = mix(1.0, 0.55 + 0.45 * height, 0.6);

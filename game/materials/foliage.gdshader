@@ -13,10 +13,13 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specular_schlick_ggx;
 
 global uniform vec3 ur_wind;
-global uniform vec2 ur_wind_offset;
-global uniform vec3 ur_origin;
+#include "res://materials/weather_inc.gdshaderinc"
 global uniform float ur_wetness;
 global uniform float ur_snow_cover;
+// Seasons (EnvSystem.seasons): deciduous leaf cover, autumn colour, grass browning.
+global uniform float ur_leaf;
+global uniform float ur_autumn;
+global uniform float ur_grass_dry;
 
 uniform int part = 0; // 0 bark, 1 leaves, 2 impostor, 3 grass
 uniform vec3 base_color : source_color = vec3(0.2, 0.3, 0.1);
@@ -30,6 +33,15 @@ uniform float fade_start = 1.0e6;   // grass distance fade
 uniform float fade_end = 1.0e6;
 uniform float alpha_cut = 0.45;
 uniform float translucency = 0.5;
+// 1 for broadleaf trees and bushes (seasonal), 0 for conifers / evergreens.
+uniform float deciduous = 0.0;
+
+// Autumn tint of a leaf colour: per-instance yellow / orange / red.
+vec3 autumn_tint(vec3 c, float tint, float amount) {
+	vec3 a = tint < 0.4 ? vec3(0.55, 0.42, 0.06) : (tint < 0.75 ? vec3(0.6, 0.25, 0.04) : vec3(0.45, 0.09, 0.04));
+	float l = dot(c, vec3(0.3, 0.6, 0.1));
+	return mix(c, a * (0.6 + l * 1.4), amount);
+}
 
 varying vec3 v_wpos;
 varying float v_tint;
@@ -95,6 +107,9 @@ void fragment() {
 		// Grass: darker base, lighter dry tips, per-instance tint.
 		col = mix(base_color * 0.55, mix(base_color, alt_color, v_tint), clamp(COLOR.r * 1.3, 0.0, 1.0));
 		col *= mix(0.85, 1.1, texture(detail_tex, v_wpos.xz * 0.05).r);
+		// Dormant / parched grass turns straw coloured (patchy).
+		float dry = clamp(ur_grass_dry * (0.7 + 0.6 * texture(detail_tex, v_wpos.xz * 0.02).g), 0.0, 1.0);
+		col = mix(col, vec3(0.3, 0.25, 0.13) * (0.7 + 0.5 * COLOR.r), dry);
 		vec4 gt = texture(albedo_tex, UV);
 		vec2 gpx = UV * 256.0;
 		float gmip = max(0.0, 0.5 * log2(max(dot(dFdx(gpx), dFdx(gpx)), dot(dFdy(gpx), dFdy(gpx)))));
@@ -111,6 +126,14 @@ void fragment() {
 		vec4 tex = texture(albedo_tex, UV);
 		alpha = tex.a;
 		col = tex.rgb * mix(0.9, 1.1, v_tint);
+		if (deciduous > 0.5) {
+			// Seasons on the baked card: autumn tint, bare crowns read as a thin grey-brown twig haze.
+			col = autumn_tint(col, v_tint, ur_autumn);
+			float bare = 1.0 - ur_leaf;
+			col = mix(col, vec3(0.2, 0.17, 0.14), bare);
+			float dith = fract(sin(dot(floor(FRAGCOORD.xy), vec2(12.9898, 78.233))) * 43758.5453);
+			alpha *= step(dith, mix(1.0, 0.3, bare));
+		}
 		rough = 0.7;
 		BACKLIGHT = col * translucency * 0.6;
 		AO = 0.85;
@@ -125,6 +148,13 @@ void fragment() {
 		alpha = tex.a * (1.0 + mip * 0.35);
 		vec3 leaf = mix(base_color, alt_color, clamp(v_tint + (tex.r - 0.5) * 0.6, 0.0, 1.0));
 		col = leaf * mix(0.7, 1.15, tex.g);
+		if (deciduous > 0.5) {
+			// Autumn colour (varying per tree and within the crown), then leaf
+			// fall: cards drop out in patches as ur_leaf goes to 0 (bare in winter).
+			float n = texture(detail_tex, v_wpos.xz * 0.35 + v_wpos.y * 0.21).r;
+			col = autumn_tint(col, fract(v_tint + n * 0.4), clamp(ur_autumn * (0.75 + n * 0.5), 0.0, 1.0));
+			alpha *= step(n * 0.98 + 0.01, ur_leaf);
+		}
 		rough = 0.62;
 		BACKLIGHT = col * translucency;
 		AO = v_ao;
@@ -138,7 +168,7 @@ void fragment() {
 	col = mix(col, vec3(0.85, 0.87, 0.9), snow * (part == 0 ? 0.6 : 0.85));
 	col *= mix(1.0, 0.65, wet * (part == 0 ? 0.9 : 0.4));
 	rough = mix(rough, 0.25, wet * 0.8);
-	ALBEDO = col;
+	ALBEDO = col * ur_cloud_shadow(v_wpos, CAMERA_POSITION_WORLD);
 	ROUGHNESS = rough;
 	SPECULAR = 0.4;
 	ALPHA = alpha;

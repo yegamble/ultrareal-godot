@@ -94,6 +94,9 @@ func _build() -> void:
 	sky_material.shader = SKY_SHADER
 	sky_material.set_shader_parameter("weather_map", NoiseLib.weather())
 	sky_material.set_shader_parameter("cloud_noise", NoiseLib.volume())
+	# the same textures for cloud shadows on the ground (weather_inc.gdshaderinc)
+	RenderingServer.global_shader_parameter_set(&"ur_weather_tex", NoiseLib.weather())
+	RenderingServer.global_shader_parameter_set(&"ur_cloud_noise", NoiseLib.volume())
 	sky.sky_material = sky_material
 	sky.radiance_size = Sky.RADIANCE_SIZE_256
 	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
@@ -135,10 +138,10 @@ func _build() -> void:
 
 	camera_attributes = CameraAttributesPractical.new()
 	camera_attributes.auto_exposure_enabled = true
-	camera_attributes.auto_exposure_scale = 0.3
+	camera_attributes.auto_exposure_scale = 0.26
 	camera_attributes.auto_exposure_speed = 1.2
 	camera_attributes.auto_exposure_min_sensitivity = 40.0
-	camera_attributes.auto_exposure_max_sensitivity = 1600.0
+	camera_attributes.auto_exposure_max_sensitivity = 1200.0
 
 	world_env = WorldEnvironment.new()
 	world_env.name = "WorldEnvironment"
@@ -277,7 +280,9 @@ func _apply_visuals(delta: float) -> void:
 	sky_material.set_shader_parameter("turbidity", turbidity)
 	sky_material.set_shader_parameter("star_rotation", Astro.sky_rotation(s.time_of_day_h, s.day_of_year, latitude_deg))
 	sky_material.set_shader_parameter("star_brightness", 1.0 - s.cloud_cover * 0.5)
-	sky_material.set_shader_parameter("time_s", float(Time.get_ticks_msec()) * 0.001)
+	var cloud_t: float = float(Time.get_ticks_msec()) * 0.001
+	sky_material.set_shader_parameter("time_s", cloud_t)
+	_set_global(&"ur_cloud_time", cloud_t)
 	sky_material.set_shader_parameter("ur_cloud_cover", s.cloud_cover)
 	sky_material.set_shader_parameter("ur_wind_offset", _wind_offset)
 	sky_material.set_shader_parameter("ur_lightning", _flash_value)
@@ -315,12 +320,41 @@ func _apply_visuals(delta: float) -> void:
 	_set_global(&"ur_snow_cover", clampf(s.snow_depth_m / 0.08, 0.0, 1.0))
 	_set_global(&"ur_rain", s.rain)
 	_set_global(&"ur_temperature_c", s.temperature_c)
+	var sea: Vector3 = seasons(s.day_of_year, s.temperature_c, s.humidity, latitude_deg)
+	_set_global(&"ur_leaf", sea.x)
+	_set_global(&"ur_autumn", sea.y)
+	_set_global(&"ur_grass_dry", sea.z)
 	_set_global(&"ur_cloud_cover", s.cloud_cover)
 	_set_global(&"ur_humidity", s.humidity)
 	_set_global(&"ur_fog", s.fog)
 	_set_global(&"ur_lightning", _flash_value)
 	_set_global(&"ur_sun_dir", s.sun_dir)
 	_set_global(&"ur_daylight", clampf(day + (1.0 - night) * 0.05, 0.0, 1.0))
+
+
+## Vegetation season state from the day of year (northern hemisphere,
+## phenology shifted ~1.5 days per degree of latitude from 45 N; the tropics
+## stay green), the air temperature and humidity:
+## x = deciduous leaf cover (1 full .. 0 bare: bud burst Apr-May, leaf fall
+## Oct-Nov), y = autumn colouring 0..1 (Sep-Nov), z = grass browning 0..1
+## (winter dormancy, hot dry spells). Conifers ignore it.
+static func seasons(doy: float, temp_c: float, humidity: float, lat_deg: float) -> Vector3:
+	var shift: float = (lat_deg - 45.0) * 1.5   # later spring / earlier autumn up north
+	var tropic: float = 1.0 - smoothstep(15.0, 28.0, lat_deg)
+	var d: float = fposmod(doy, 365.0)
+	var spring: float = smoothstep(100.0 + shift, 135.0 + shift, d)
+	var fall: float = 1.0 - smoothstep(292.0 - shift, 322.0 - shift, d)
+	var leaf: float = spring * fall
+	var autumn: float = smoothstep(248.0 - shift, 285.0 - shift, d) * (1.0 - smoothstep(322.0 - shift, 335.0 - shift, d))
+	# a hard frost colours early
+	autumn = maxf(autumn, (1.0 - smoothstep(-2.0, 4.0, temp_c)) * smoothstep(220.0, 260.0, d) * leaf)
+	var dormant: float = 1.0 - smoothstep(80.0 + shift, 125.0 + shift, d) + smoothstep(305.0 - shift, 340.0 - shift, d)
+	var drought: float = smoothstep(25.0, 33.0, temp_c) * (1.0 - smoothstep(0.35, 0.7, humidity))
+	var dry: float = clampf(maxf(dormant * 0.7, drought), 0.0, 1.0)
+	leaf = lerpf(leaf, 1.0, tropic)
+	autumn *= 1.0 - tropic
+	dry *= lerpf(1.0, 0.4, tropic)
+	return Vector3(clampf(leaf, 0.0, 1.0), clampf(autumn, 0.0, 1.0), dry)
 
 
 func _set_global(n: StringName, v: Variant) -> void:

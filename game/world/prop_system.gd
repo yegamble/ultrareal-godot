@@ -129,7 +129,7 @@ func _spawn(id: int, kind: int, xf: Transform3D) -> SimBody:
 		b.hit.connect(_on_body_hit)
 	else:
 		b = _pool.pop_back()
-	b.configure(SimBody.Role.PROP, _shape(kind, shape_name, size), _mesh(shape_name), size, MaterialLibrary.building_material(mat),
+	b.configure(SimBody.Role.PROP, _shape(kind, shape_name, size), _mesh_for(kd, shape_name), size, MaterialLibrary.render_material(MaterialLibrary.prop_material_id(mat)),
 		float(kd.get("mass", 10.0)), world.phys_material(mat))
 	b.entity_id = id
 	b.prop_kind = kind
@@ -292,6 +292,15 @@ func _shape(kind: int, shape_name: String, size: Vector3) -> Shape3D:
 			s = bx
 	_shapes[kind] = s
 	return s
+
+
+## Per-kind procedural mesh (DetailMeshes, authored in the kind's box and
+## scaled by its size like the collision shape), else a primitive.
+func _mesh_for(kd: Dictionary, shape_name: String) -> Mesh:
+	var v: int = DetailMeshes.prop_variant(str(kd.get("name", "")))
+	if v >= 0:
+		return BuildingShapes.mesh(v)
+	return _mesh(shape_name)
 
 
 func _mesh(shape_name: String) -> Mesh:

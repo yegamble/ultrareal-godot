@@ -5,13 +5,18 @@ extends Node3D
 ## detach; turns tool hits and hard contacts into ComponentDamaged /
 ## ComponentDestroyed events.
 ##
-## Rendering: per chunk, one MultiMesh per (material, shape variant, interior)
-## group with unit meshes scaled per instance (BuildingShapes; the building
-## shader keeps patterns metric through the instance scale). Window frames
-## render as four bars; glass uses the glass material without shadows;
+## Rendering: per chunk, one MultiMesh per (render material, shape variant,
+## interior) group with unit meshes scaled per instance (BuildingShapes; the
+## building shader keeps patterns metric through the instance scale). Doors,
+## furniture and fixtures use detailed unit meshes (DetailMeshes); doors add
+## handles and a casing, window frames a profiled frame, sash, sill and
+## window board, pitched roofs fascia / barge boards (extra box instances of
+## the same component). Glass uses the glass material without shadows;
 ## interiors (detail 1 only) get a short visibility range. Instance buffers are
 ## computed on WorkerThreadPool from immutable snapshots; the main thread only
 ## creates RIDs, within [member budget_ms].
+## Per-instance custom data (every group, see building.gdshader): x = damage
+## (from health / state 1), y = window light (glass), z = interior, w = 1.
 ## Collision (chunks with lod <= [member collision_max_lod]): one static
 ## PhysicsServer body per chunk holding a shape per intact component (boxes and
 ## convex hulls, shared by size), so a raycast hit (body RID + shape index)
@@ -26,6 +31,14 @@ const STATE_REMOVED: int = 3
 const GLASS: int = 5
 const DOOR_OPEN_ANGLE: float = PI * 0.5
 const INTERIOR_BIT: int = 1 << 20
+const FLOATS_PER_INSTANCE: int = 16   # 3x4 transform + custom vec4
+## Damage shown for state 1 (damaged / highly utilised) even at full health.
+const STATE1_DAMAGE: float = 0.35
+const STOREY_H: float = 2.85
+const GROUND_FLOOR: float = 0.15
+## Exterior wall thickness by facade (BUILDINGS style low byte: timber, brick, stone).
+const WALL_T: PackedFloat32Array = [0.2, 0.3, 0.45]
+const PARTITION_T: float = 0.1
 
 ## A component broke near the viewer (destroyed, detached or shattered glass):
 ## centre, material, the impulse that did it (0 for core-driven failures), mass.
@@ -54,6 +67,8 @@ class BChunk:
 	var rids: Array[RID] = []            # instances and multimeshes to free
 	var instances: Array[RID] = []
 	var groups: Array[RID] = []          # multimesh per group index
+	var group_keys: PackedInt32Array = PackedInt32Array()
+	var group_data: Array[GroupData] = []   # CPU copies of the instance buffers (custom data kept in sync)
 	var slots: Dictionary = {}           # ckey -> PackedInt32Array (group << 20 | instance)
 	var body: RID
 	var shape_owner: PackedInt32Array = PackedInt32Array()   # shape index -> ckey
@@ -74,16 +89,20 @@ class BuildJob:
 	var exclude: Dictionary = {}
 	var debris_pose: Dictionary = {}
 	var open_doors: Dictionary = {}
+	var lit: Dictionary = {}             # "bid:comp" -> window light 0..1
 	var want_collision: bool = false
 	# output
 	var group_keys: PackedInt32Array = PackedInt32Array()
-	var group_bufs: Array[PackedFloat32Array] = []
-	var group_slotkeys: Array[PackedInt32Array] = []
+	var groups: Array[GroupData] = []
 	var col_shape: PackedInt32Array = PackedInt32Array()
 	var col_size: PackedVector3Array = PackedVector3Array()
 	var col_xform: Array[Transform3D] = []
 	var col_owner: PackedInt32Array = PackedInt32Array()
 	var instance_count: int = 0
+
+class GroupData:
+	var buf: PackedFloat32Array = PackedFloat32Array()
+	var keys: PackedInt32Array = PackedInt32Array()
 
 var _chunks: Dictionary = {}          # Vector2i -> BChunk
 var _bld_chunk: Dictionary = {}       # building id -> Vector2i
@@ -92,12 +111,24 @@ var _open_doors: Dictionary = {}      # "bid:comp" -> true
 var _locally_destroyed: Dictionary = {}  # "bid:comp" -> true (fragments already spawned)
 var _box_shapes: Dictionary = {}      # Vector3i (mm) -> RID
 var _hull_shapes: Dictionary = {}     # "shape:sx:sy:sz" (cm) -> RID
+var _lit: Dictionary = {}             # "bid:comp" -> window light 0..1 (glass of occupied buildings)
+var _lit_comps: Dictionary = {}       # building id -> PackedInt32Array of lit glass components
+var _occupancy: Dictionary = {}       # building id -> Array of {storey, room, awake}
+## Daylight used for [method lit_window_count] / [method night_level];
+## < 0 reads the environment's ur_daylight (tests set it).
+var daylight_override: float = -1.0
+## Real room lights behind the nearest lit windows (pool size, range m).
+var room_light_pool: int = 6
+var room_light_range: float = 45.0
+var _room_lights: Array[OmniLight3D] = []
+var _t_room_lights: int = 0
 var stat_instances: int = 0
 var stat_shapes: int = 0
 var stat_builds: int = 0
 var stat_last_commit_ms: float = 0.0
 var stat_events_damaged: int = 0
 var stat_events_destroyed: int = 0
+var stat_events_door: int = 0
 
 
 static func ckey(bidx: int, comp: int) -> int:
@@ -152,6 +183,18 @@ func set_chunk(ch: SimChunkData) -> void:
 			var p := Vector3(float(ch.debris_pos[i * 3] - corner.x), float(ch.debris_pos[i * 3 + 1]), float(ch.debris_pos[i * 3 + 2] - corner.z))
 			c.debris_pose[dkey(ch.debris_building[i], ch.debris_component[i])] = Transform3D(Basis(q), p)
 	_reconcile_debris(c)
+	if ch.has_buildings:
+		# Doors: the core's persisted state (component flag 8) is authoritative.
+		for b: SimBuilding in c.buildings:
+			for i: int in b.count():
+				if b.kind(i) == SimBuilding.KIND_DOOR:
+					if (b.cflags(i) & SimBuilding.FLAG_DOOR_OPEN) != 0:
+						_open_doors[dkey(b.id, i)] = true
+					else:
+						_open_doors.erase(dkey(b.id, i))
+		for b: SimBuilding in c.buildings:
+			if _occupancy.has(b.id) or _lit_comps.has(b.id):
+				_update_lit(b.id)
 	c.dirty = true
 
 
@@ -238,6 +281,58 @@ func set_origin(o: Vector3) -> void:
 
 func _process(_delta: float) -> void:
 	pump(budget_ms)
+	var now: int = Time.get_ticks_msec()
+	if now - _t_room_lights > 300:
+		_t_room_lights = now
+		_update_room_lights()
+
+
+## A few real lights in the rooms behind the nearest lit windows at night,
+## so their interiors (and the ground in front) are lit, not only the glass.
+func _update_room_lights() -> void:
+	var night: float = night_level()
+	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	if night < 0.05 or cam == null or _lit_comps.is_empty():
+		for l: OmniLight3D in _room_lights:
+			l.visible = false
+		return
+	var eye: Vector3 = cam.global_position
+	var cands: Array = []   # [distance, position, light]
+	for bid: int in _lit_comps:
+		var key: Variant = _bld_chunk.get(bid)
+		if key == null:
+			continue
+		var c: BChunk = _chunks[key]
+		var b: SimBuilding = get_building(bid)
+		if b == null:
+			continue
+		var bo: Vector3 = b.to_relative(Vector3.ZERO, origin.x, origin.y, origin.z)
+		if bo.distance_to(eye) > room_light_range + 15.0:
+			continue
+		for i: int in (_lit_comps[bid] as PackedInt32Array):
+			var p: Vector3 = b.pos(i)
+			var inward: Vector3 = -Vector3(p.x, 0.0, p.z).normalized()
+			var wp: Vector3 = b.to_relative(p + inward * 1.4 + Vector3(0, 0.5, 0), origin.x, origin.y, origin.z)
+			var d: float = wp.distance_to(eye)
+			if d < room_light_range:
+				cands.append([d, wp, float(_lit.get(dkey(bid, i), 0.0))])
+	cands.sort_custom(func(a: Array, bb: Array) -> bool: return a[0] < bb[0])
+	while _room_lights.size() < mini(cands.size(), room_light_pool):
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.74, 0.46)
+		l.omni_range = 5.0
+		# shadowed, or the light would leak through the walls onto the lawn
+		l.shadow_enabled = true
+		l.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
+		l.light_specular = 0.2
+		add_child(l)
+		_room_lights.append(l)
+	for k: int in _room_lights.size():
+		var l: OmniLight3D = _room_lights[k]
+		l.visible = k < cands.size()
+		if l.visible:
+			l.global_position = cands[k][1]
+			l.light_energy = 1.2 * float(cands[k][2]) * night
 
 
 func pump(ms: float) -> void:
@@ -314,6 +409,7 @@ func _start(c: BChunk) -> void:
 					j.exclude[dkey(b.id, i)] = true
 	j.debris_pose = c.debris_pose.duplicate()
 	j.open_doors = _open_doors.duplicate()
+	j.lit = _lit.duplicate()
 	j.want_collision = c.lod <= collision_max_lod
 	c.job = j
 	c.dirty = false
@@ -329,6 +425,7 @@ static func _build_job(j: BuildJob) -> void:
 		var b: SimBuilding = j.buildings[bi]
 		var st: PackedByteArray = j.states[bi]
 		var bx := Transform3D(Basis(Vector3.UP, b.yaw), Vector3(float(b.ox - corner_x), float(b.oy), float(b.oz - corner_z)))
+		var wall_t: float = WALL_T[clampi(b.style & 0xFF, 0, WALL_T.size() - 1)]
 		for i: int in b.count():
 			var s: int = st[i]
 			if s == STATE_REMOVED:
@@ -347,50 +444,195 @@ static func _build_job(j: BuildJob) -> void:
 			else:
 				frame = bx * b.local_frame(i)
 			var kind: int = b.kind(i)
-			var mat: int = MaterialLibrary.component_material_id(kind, b.material(i))
-			var size: Vector3 = b.size(i)
-			if kind == SimBuilding.KIND_DOOR and j.open_doors.has(dk):
-				frame = door_open_frame(frame, size)
 			var interior: bool = b.is_interior(i)
+			var mat: int = MaterialLibrary.component_material_id(kind, b.material(i), interior)
+			var size: Vector3 = b.size(i)
 			var key: int = ckey(bi, i)
-			if kind == SimBuilding.KIND_WINDOW_FRAME:
-				for bar: Array in BuildingShapes.frame_bars(size):
-					var xf: Transform3D = frame * Transform3D(Basis.from_scale(bar[1]), bar[0])
-					_append(j, groups, mat * 1024 + BuildingShapes.SHAPE_BOX + (INTERIOR_BIT if interior else 0), xf, key)
+			var ibit: int = INTERIOR_BIT if interior else 0
+			var custom := Color(component_damage(s, b.health(i)), float(j.lit.get(dk, 0.0)), 1.0 if interior else 0.0, 1.0)
+			if _has_parts(kind, mat) and not (s == STATE_DETACHED and kind == SimBuilding.KIND_DOOR):
+				var parts: Array = render_parts(b, i, frame, s != STATE_DETACHED and j.open_doors.has(dk), wall_t)
+				for p: Array in parts:
+					_append(j, groups, int(p[0]) + ibit, p[1], key, custom)
 			else:
-				var shape: int = BuildingShapes.shape_for(kind, size)
-				_append(j, groups, mat * 1024 + shape + (INTERIOR_BIT if interior else 0), frame * Transform3D(Basis.from_scale(size), Vector3.ZERO), key)
+				var shape: int = BuildingShapes.render_shape(kind, size, b.material(i), b.mass(i))
+				var f: Transform3D = frame
+				var sz: Vector3 = size
+				if kind == SimBuilding.KIND_WINDOW_GLASS or kind == SimBuilding.KIND_DOOR:
+					var cf: Array = BuildingShapes.canonical(frame, size, _outward(b, i))
+					f = cf[0]
+					sz = cf[1]
+				_append(j, groups, mat * 1024 + shape + ibit, f * Transform3D(Basis.from_scale(sz), Vector3.ZERO), key, custom)
 			var collide: bool = j.want_collision and kind != SimBuilding.KIND_WINDOW_FRAME and (s != STATE_DETACHED or j.debris_pose.has(dk))
 			if collide:
+				var cframe: Transform3D = frame
+				if kind == SimBuilding.KIND_DOOR and j.open_doors.has(dk) and s != STATE_DETACHED:
+					cframe = door_open_frame(frame, size)
 				j.col_shape.append(BuildingShapes.shape_for(kind, size))
 				j.col_size.append(size)
-				j.col_xform.append(frame)
+				j.col_xform.append(cframe)
 				j.col_owner.append(key)
+	for gd: GroupData in j.groups:
+		j.instance_count += gd.keys.size()
 
 
-static func _append(j: BuildJob, groups: Dictionary, gkey: int, xf: Transform3D, key: int) -> void:
+## Damage shown by the shaders for a component in state [param s] with
+## [param health] (0 intact .. 1 destroyed).
+static func component_damage(s: int, health: float) -> float:
+	var d: float = clampf(1.0 - health, 0.0, 1.0)
+	if s == STATE_DAMAGED:
+		d = maxf(d, STATE1_DAMAGE)
+	return d
+
+
+static func _has_parts(kind: int, mat: int) -> bool:
+	if kind == SimBuilding.KIND_DOOR or kind == SimBuilding.KIND_WINDOW_FRAME:
+		return true
+	return (kind == SimBuilding.KIND_ROOF_PITCHED or kind == SimBuilding.KIND_ROOF_HIP) and _is_roof_material(mat)
+
+
+static func _is_roof_material(mat: int) -> bool:
+	return mat == MaterialLibrary.ROOF_TILE or mat == MaterialLibrary.Mat.ROOF_SHINGLE or mat == MaterialLibrary.Mat.METAL_SHEET
+
+
+## Building-local direction from the footprint centre toward a component
+## (outside of windows: the side away from the building centre).
+static func _outward(b: SimBuilding, i: int) -> Vector3:
+	var p: Vector3 = b.pos(i)
+	return Vector3(p.x, 0.0, p.z)
+
+
+## Render instances of a multi-part component: [[group key without the
+## interior bit, Transform3D (scaled)], ...] in a fixed order (slot order;
+## [method toggle_door] relies on it).
+static func render_parts(b: SimBuilding, i: int, frame: Transform3D, open: bool, wall_t: float) -> Array:
+	var kind: int = b.kind(i)
+	var size: Vector3 = b.size(i)
+	var interior: bool = b.is_interior(i)
+	var out: Array = []
+	var trim: int = MaterialLibrary.PAINTED_TRIM * 1024 + BuildingShapes.SHAPE_BOX
+	if kind == SimBuilding.KIND_WINDOW_FRAME:
+		var cf: Array = BuildingShapes.canonical(frame, size, _outward(b, i))
+		var f: Transform3D = cf[0]
+		var s: Vector3 = cf[1]
+		var tw: float = PARTITION_T if interior else wall_t
+		var w: float = s.x
+		var h: float = s.y
+		var t: float = s.z
+		var bw: float = minf(0.065, minf(w, h) * 0.2)
+		var sw: float = minf(0.04, minf(w, h) * 0.1)
+		var sd: float = minf(0.05, t)
+		_part(out, trim, f, Vector3(0, h * 0.5 - bw * 0.5, 0), Vector3(w, bw, t))
+		_part(out, trim, f, Vector3(0, -h * 0.5 + bw * 0.5, 0), Vector3(w, bw, t))
+		_part(out, trim, f, Vector3(-w * 0.5 + bw * 0.5, 0, 0), Vector3(bw, h - 2.0 * bw, t))
+		_part(out, trim, f, Vector3(w * 0.5 - bw * 0.5, 0, 0), Vector3(bw, h - 2.0 * bw, t))
+		var iw: float = w - 2.0 * bw
+		var ih: float = h - 2.0 * bw
+		_part(out, trim, f, Vector3(0, ih * 0.5 - sw * 0.5, 0.005), Vector3(iw, sw, sd))
+		_part(out, trim, f, Vector3(0, -ih * 0.5 + sw * 0.5, 0.005), Vector3(iw, sw, sd))
+		_part(out, trim, f, Vector3(-iw * 0.5 + sw * 0.5, 0, 0.005), Vector3(sw, ih - 2.0 * sw, sd))
+		_part(out, trim, f, Vector3(iw * 0.5 - sw * 0.5, 0, 0.005), Vector3(sw, ih - 2.0 * sw, sd))
+		if w > 1.25:
+			_part(out, trim, f, Vector3(0, 0, 0.005), Vector3(0.05, ih - 2.0 * sw, sd))
+		if h > 1.35:
+			_part(out, trim, f, Vector3(0, ih * 0.5 - ih * 0.3, 0.005), Vector3(iw - 2.0 * sw, 0.045, sd))
+		var bottom: float = b.pos(i).y - h * 0.5
+		var above_floor: float = fposmod(bottom - GROUND_FLOOR, STOREY_H)
+		if above_floor > 0.3 and above_floor < STOREY_H - 0.3:
+			var out_d: float = tw * 0.5 + 0.05
+			_part(out, trim, f, Vector3(0, -h * 0.5 - 0.03, out_d * 0.5), Vector3(w + 0.12, 0.06, out_d))
+			var in_d: float = tw * 0.5 + 0.03
+			_part(out, trim, f, Vector3(0, -h * 0.5 - 0.0125, -in_d * 0.5), Vector3(w + 0.06, 0.025, in_d))
+		return out
+	if kind == SimBuilding.KIND_DOOR:
+		var cf: Array = BuildingShapes.canonical(frame, size)
+		var f: Transform3D = cf[0]
+		var s: Vector3 = cf[1]
+		var leaf_f: Transform3D = _door_open_canonical(f, s) if open else f
+		var mat: int = MaterialLibrary.component_material_id(kind, b.material(i), interior)
+		var shape: int = BuildingShapes.render_shape(kind, s, b.material(i), b.mass(i))
+		out.append([mat * 1024 + shape, leaf_f * Transform3D(Basis.from_scale(s), Vector3.ZERO)])
+		var garage: bool = shape == DetailMeshes.GARAGE_DOOR
+		if not garage:
+			var steel: int = MaterialLibrary.Mat.STEEL * 1024 + BuildingShapes.SHAPE_BOX
+			var hx: float = s.x * 0.5 - 0.075
+			var hy: float = 1.0 - s.y * 0.5
+			for side: float in [-1.0, 1.0]:
+				_part(out, steel, leaf_f, Vector3(hx, hy, side * (s.z * 0.5 + 0.02)), Vector3(0.05, 0.06, 0.04))
+				_part(out, steel, leaf_f, Vector3(hx - 0.06, hy, side * (s.z * 0.5 + 0.045)), Vector3(0.14, 0.02, 0.02))
+		var tw: float = PARTITION_T if interior else wall_t
+		var w: float = s.x
+		var h: float = s.y
+		_part(out, trim, f, Vector3(-w * 0.5 + 0.0075, 0, 0), Vector3(0.015, h, tw))
+		_part(out, trim, f, Vector3(w * 0.5 - 0.0075, 0, 0), Vector3(0.015, h, tw))
+		_part(out, trim, f, Vector3(0, h * 0.5 - 0.0075, 0), Vector3(w, 0.015, tw))
+		for side: float in [-1.0, 1.0]:
+			var z: float = side * (tw * 0.5 + 0.01)
+			_part(out, trim, f, Vector3(-w * 0.5 - 0.035, 0.035, z), Vector3(0.07, h + 0.07, 0.02))
+			_part(out, trim, f, Vector3(w * 0.5 + 0.035, 0.035, z), Vector3(0.07, h + 0.07, 0.02))
+			_part(out, trim, f, Vector3(0, h * 0.5 + 0.035, z), Vector3(w + 0.14, 0.07, 0.02))
+		return out
+	# Pitched / hip roof: the roof itself, fascia boards under the eaves and
+	# barge boards along the gable verges.
+	var mat2: int = MaterialLibrary.component_material_id(kind, b.material(i), interior)
+	var shape2: int = BuildingShapes.shape_for(kind, size)
+	out.append([mat2 * 1024 + shape2, frame * Transform3D(Basis.from_scale(size), Vector3.ZERO)])
+	var fh: float = 0.2
+	var ft: float = 0.03
+	var y0: float = -size.y * 0.5
+	for side: float in [-1.0, 1.0]:
+		_part(out, trim, frame, Vector3(0, y0 - fh * 0.5 + 0.02, side * (size.z * 0.5 - ft * 0.5)), Vector3(size.x, fh, ft))
+	if kind == SimBuilding.KIND_ROOF_HIP:
+		for side: float in [-1.0, 1.0]:
+			_part(out, trim, frame, Vector3(side * (size.x * 0.5 - ft * 0.5), y0 - fh * 0.5 + 0.02, 0), Vector3(ft, fh, size.z - 2.0 * ft))
+		return out
+	var run: float = size.z * 0.5
+	var slope_len: float = sqrt(size.y * size.y + run * run)
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			# verge from the eave (z = sz * run, y = y0) up to the ridge (z = 0, y = -y0)
+			var d := Vector3(0.0, size.y, -sz * run) / slope_len
+			var up_out := Vector3(0.0, run, sz * size.y) / slope_len
+			var mid := Vector3(sx * (size.x * 0.5 - ft * 0.5), 0.0, sz * run * 0.5) - up_out * (fh * 0.5 - 0.02)
+			var zz: Vector3 = Vector3(1, 0, 0).cross(up_out)
+			var basis := Basis(Vector3(1, 0, 0), up_out, zz)
+			out.append([trim, frame * Transform3D(basis * Basis.from_scale(Vector3(ft, fh, slope_len)), mid)])
+	return out
+
+
+static func _part(out: Array, gkey: int, frame: Transform3D, center: Vector3, size: Vector3) -> void:
+	out.append([gkey, frame * Transform3D(Basis.from_scale(size), center)])
+
+
+static func _append(j: BuildJob, groups: Dictionary, gkey: int, xf: Transform3D, key: int, custom: Color) -> void:
 	var gi: int = groups.get(gkey, -1)
 	if gi < 0:
 		gi = j.group_keys.size()
 		groups[gkey] = gi
 		j.group_keys.append(gkey)
-		j.group_bufs.append(PackedFloat32Array())
-		j.group_slotkeys.append(PackedInt32Array())
-	var buf: PackedFloat32Array = j.group_bufs[gi]
+		j.groups.append(GroupData.new())
+	var gd: GroupData = j.groups[gi]
 	var b: Basis = xf.basis
 	var o: Vector3 = xf.origin
-	buf.append_array(PackedFloat32Array([b.x.x, b.y.x, b.z.x, o.x, b.x.y, b.y.y, b.z.y, o.y, b.x.z, b.y.z, b.z.z, o.z]))
-	j.group_bufs[gi] = buf
-	var sk: PackedInt32Array = j.group_slotkeys[gi]
-	sk.append(key)
-	j.group_slotkeys[gi] = sk
-	j.instance_count += 1
+	gd.buf.append_array(PackedFloat32Array([b.x.x, b.y.x, b.z.x, o.x, b.x.y, b.y.y, b.z.y, o.y, b.x.z, b.y.z, b.z.z, o.z, custom.r, custom.g, custom.b, custom.a]))
+	gd.keys.append(key)
 
 
-## Door leaf swung open about its hinge edge (local -X side).
+## Canonical door frame (width X, thickness Z) swung open about its hinge
+## edge (local -X side).
+static func _door_open_canonical(f: Transform3D, s: Vector3) -> Transform3D:
+	var hinge := Vector3(-s.x * 0.5, 0.0, 0.0)
+	return f * Transform3D(Basis.IDENTITY, hinge) * Transform3D(Basis(Vector3.UP, DOOR_OPEN_ANGLE), Vector3.ZERO) * Transform3D(Basis.IDENTITY, -hinge)
+
+
+## Door component frame (wire axes, for its collision box) swung open about
+## the hinge edge of its width.
 static func door_open_frame(frame: Transform3D, size: Vector3) -> Transform3D:
-	var hinge := Vector3(-size.x * 0.5, 0.0, 0.0)
-	return frame * Transform3D(Basis.IDENTITY, hinge) * Transform3D(Basis(Vector3.UP, DOOR_OPEN_ANGLE), Vector3.ZERO) * Transform3D(Basis.IDENTITY, -hinge)
+	var cf: Array = BuildingShapes.canonical(frame, size)
+	var opened: Transform3D = _door_open_canonical(cf[0], cf[1])
+	if size.x < size.z:
+		opened = opened * Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3.ZERO)
+	return opened
 
 
 func _commit(c: BChunk) -> void:
@@ -405,6 +647,8 @@ func _commit(c: BChunk) -> void:
 	c.rids = []
 	c.instances = []
 	c.groups = []
+	c.group_keys = j.group_keys
+	c.group_data = j.groups
 	c.slots = {}
 	var scenario: RID = get_world_3d().scenario
 	for gi: int in j.group_keys.size():
@@ -412,12 +656,12 @@ func _commit(c: BChunk) -> void:
 		var interior: bool = (gkey & INTERIOR_BIT) != 0
 		var shape: int = (gkey & (INTERIOR_BIT - 1)) % 1024
 		var mat: int = (gkey & (INTERIOR_BIT - 1)) / 1024
-		var buf: PackedFloat32Array = j.group_bufs[gi]
-		var n: int = buf.size() / 12
+		var gd: GroupData = j.groups[gi]
+		var n: int = gd.keys.size()
 		var mm: RID = RenderingServer.multimesh_create()
 		RenderingServer.multimesh_set_mesh(mm, BuildingShapes.mesh(shape).get_rid())
-		RenderingServer.multimesh_allocate_data(mm, n, RenderingServer.MULTIMESH_TRANSFORM_3D)
-		RenderingServer.multimesh_set_buffer(mm, buf)
+		RenderingServer.multimesh_allocate_data(mm, n, RenderingServer.MULTIMESH_TRANSFORM_3D, false, true)
+		RenderingServer.multimesh_set_buffer(mm, gd.buf)
 		var inst: RID = RenderingServer.instance_create2(mm, scenario)
 		RenderingServer.instance_geometry_set_material_override(inst, MaterialLibrary.render_material(mat).get_rid())
 		var vis: float = interior_range if interior else exterior_range
@@ -427,7 +671,7 @@ func _commit(c: BChunk) -> void:
 		c.rids.append(mm)
 		c.instances.append(inst)
 		c.groups.append(mm)
-		var sk: PackedInt32Array = j.group_slotkeys[gi]
+		var sk: PackedInt32Array = gd.keys
 		for ii: int in sk.size():
 			var k: int = sk[ii]
 			var cur: PackedInt32Array = c.slots.get(k, PackedInt32Array())
@@ -489,6 +733,8 @@ func _free_render(c: BChunk) -> void:
 	c.rids.clear()
 	c.instances.clear()
 	c.groups.clear()
+	c.group_keys = PackedInt32Array()
+	c.group_data = []
 	c.slots.clear()
 
 
@@ -573,14 +819,17 @@ func _detach(c: BChunk, bi: int, i: int, impulse: Vector3, shatter: bool = true)
 	if debris == null:
 		return
 	if b.material(i) == GLASS:
-		# Detached glass shatters: shards near the viewer, nothing persisted
-		# beyond the core's state 2 (no DebrisSettled). The core cannot remove a
-		# detached component, so no event is sent (it would only re-issue the
-		# chunk). Without a debris pose a detached pane is never rendered.
+		# Detached glass shatters: shards near the viewer, and the pane is
+		# reported destroyed (the core moves a detached component to state 3;
+		# a duplicate report is a no-op there).
 		var dk: String = dkey(b.id, i)
 		if shatter and not _locally_destroyed.has(dk) and debris != null:
 			debris.spawn_fragments(xf, b.size(i), b.material(i), impulse, true, b.mass(i))
+		if not _locally_destroyed.has(dk) and world != null and world.client != null:
+			world.client.events.component_destroyed(b.id, i, impulse.length())
+			stat_events_destroyed += 1
 		_locally_destroyed[dk] = true
+		b.states[i] = STATE_REMOVED
 		return
 	debris.spawn_component(b.id, i, b.kind(i), b.material(i), b.size(i), xf, b.mass(i), impulse, self)
 
@@ -638,6 +887,7 @@ func apply_structural(building: int, comps: PackedInt32Array, states: PackedByte
 				_destroy_local(c, bi, i, Vector3.ZERO, false)
 			_:
 				b.states[i] = s
+				_refresh_custom(c, bi, i)
 	c.dirty = true
 
 
@@ -712,6 +962,7 @@ func _hit(h: Dictionary, j: float, impulse: Vector3, from_tool: bool) -> String:
 		stat_events_damaged += 1
 	var k: int = i * SimProto.COMPONENT_FLOATS + 8
 	b.comp_f[k] = maxf(b.comp_f[k] - d, 0.0)
+	_refresh_custom(c, bi, i)
 	return "damaged"
 
 
@@ -730,14 +981,284 @@ func toggle_door(hit: Dictionary) -> bool:
 		_open_doors.erase(dk)
 	else:
 		_open_doors[dk] = true
+	# Persist it (DoorState): the core stores it and re-issues the chunk with
+	# component flag 8.
+	if world != null and world.client != null:
+		world.client.events.door_state(b.id, i, _open_doors.has(dk))
+		stat_events_door += 1
 	var corner: Vector3 = Vector3(c.key.x * 64.0, 0.0, c.key.y * 64.0) - origin
 	var local: Transform3D = Transform3D(Basis.IDENTITY, -corner) * component_transform(c, b, i)
+	var closed: Transform3D = Transform3D(Basis(Vector3.UP, b.yaw), Vector3(float(b.ox - c.key.x * 64.0), float(b.oy), float(b.oz - c.key.y * 64.0))) * b.local_frame(i)
+	var parts: Array = render_parts(b, i, closed, _open_doors.has(dk), WALL_T[clampi(b.style & 0xFF, 0, WALL_T.size() - 1)])
 	var k: int = ckey(int(h["bi"]), i)
-	for p: int in (c.slots.get(k, PackedInt32Array()) as PackedInt32Array):
-		RenderingServer.multimesh_instance_set_transform(c.groups[p >> 20], p & 0xFFFFF, local * Transform3D(Basis.from_scale(b.size(i)), Vector3.ZERO))
+	var sl: PackedInt32Array = c.slots.get(k, PackedInt32Array())
+	# Slots are ordered by group, parts by construction: match them per group.
+	var ibit: int = INTERIOR_BIT if b.is_interior(i) else 0
+	var used := PackedByteArray()
+	used.resize(sl.size())
+	for part: Array in parts:
+		var gk: int = int(part[0]) + ibit
+		for n: int in sl.size():
+			var p: int = sl[n]
+			if used[n] == 0 and (p >> 20) < c.group_keys.size() and c.group_keys[p >> 20] == gk:
+				RenderingServer.multimesh_instance_set_transform(c.groups[p >> 20], p & 0xFFFFF, part[1])
+				used[n] = 1
+				break
 	if c.body.is_valid() and c.shape_of.has(k):
 		PhysicsServer3D.body_set_shape_transform(c.body, int(c.shape_of[k]), local)
 	return true
+
+
+## Per-instance custom data of a component as the shaders get it.
+func component_custom(b: SimBuilding, i: int) -> Color:
+	return Color(component_damage(b.states[i], b.health(i)), float(_lit.get(dkey(b.id, i), 0.0)), 1.0 if b.is_interior(i) else 0.0, 1.0)
+
+
+## Pushes a component's custom data (damage, light) to its instances now.
+func _refresh_custom(c: BChunk, bi: int, i: int) -> void:
+	var b: SimBuilding = c.buildings[bi]
+	var k: int = ckey(bi, i)
+	if c.hidden.has(k):
+		return
+	var cd: Color = component_custom(b, i)
+	for p: int in (c.slots.get(k, PackedInt32Array()) as PackedInt32Array):
+		var gi: int = p >> 20
+		if gi < c.groups.size():
+			var ii: int = p & 0xFFFFF
+			RenderingServer.multimesh_instance_set_custom_data(c.groups[gi], ii, cd)
+			var o: int = ii * FLOATS_PER_INSTANCE + 12
+			c.group_data[gi].buf[o] = cd.r
+			c.group_data[gi].buf[o + 1] = cd.g
+			c.group_data[gi].buf[o + 2] = cd.b
+			c.group_data[gi].buf[o + 3] = cd.a
+
+
+## Custom data of a component's first visible instance as last written to
+## its MultiMesh (CPU copy of the buffer; tests), or null when it has none.
+func instance_custom(building: int, comp: int) -> Variant:
+	var key: Variant = _bld_chunk.get(building)
+	if key == null:
+		return null
+	var c: BChunk = _chunks[key]
+	for bi: int in c.buildings.size():
+		if c.buildings[bi].id != building:
+			continue
+		var sl: PackedInt32Array = c.slots.get(ckey(bi, comp), PackedInt32Array())
+		if sl.is_empty() or c.hidden.has(ckey(bi, comp)):
+			return null
+		var p: int = sl[0]
+		var o: int = (p & 0xFFFFF) * FLOATS_PER_INSTANCE + 12
+		var buf: PackedFloat32Array = c.group_data[p >> 20].buf
+		return Color(buf[o], buf[o + 1], buf[o + 2], buf[o + 3])
+	return null
+
+
+## Render group keys (material * 1024 + shape, + INTERIOR_BIT) of a
+## component's instances (tests).
+func instance_groups(building: int, comp: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var key: Variant = _bld_chunk.get(building)
+	if key == null:
+		return out
+	var c: BChunk = _chunks[key]
+	for bi: int in c.buildings.size():
+		if c.buildings[bi].id == building:
+			for p: int in (c.slots.get(ckey(bi, comp), PackedInt32Array()) as PackedInt32Array):
+				out.append(c.group_keys[p >> 20])
+	return out
+
+
+# --- occupancy and lit windows ----------------------------------------------------------
+
+## Room types (settle RoomType, NpcPlace.room).
+const ROOM_HALL: int = 0
+const ROOM_OUTDOORS: int = 255
+## Light of a hall / landing night light in a house where everyone sleeps.
+const DIM_LIGHT: float = 0.25
+
+
+## Who is in a building: one {"storey": int, "room": int, "awake": bool}
+## per person (room = settle RoomType 0 hall .. 11 garage, 255 outdoors;
+## storey 0 = ground). The people system calls it whenever NpcPlace or an
+## activity changes. When it is dark, buildings with someone awake light a
+## deterministic subset of their windows on the occupied storeys (the
+## windows nearest to furniture typical of each occupied room); houses where
+## everybody sleeps show at most a dim hall light; empty ones stay dark.
+func set_occupancy(building_id: int, occupants: Array) -> void:
+	if occupants.is_empty():
+		_occupancy.erase(building_id)
+	else:
+		_occupancy[building_id] = occupants.duplicate(true)
+	_update_lit(building_id)
+
+
+func occupancy(building_id: int) -> Array:
+	return _occupancy.get(building_id, [])
+
+
+## Number of windows of a building that are lit now (0 by day).
+func lit_window_count(building_id: int) -> int:
+	var night: float = night_level()
+	var n: int = 0
+	for i: int in (_lit_comps.get(building_id, PackedInt32Array()) as PackedInt32Array):
+		if float(_lit.get(dkey(building_id, i), 0.0)) * night > 0.02:
+			n += 1
+	return n
+
+
+## Glass components a building would light (comp -> intensity), independent of daylight (tests).
+func lit_windows(building_id: int) -> Dictionary:
+	var out: Dictionary = {}
+	for i: int in (_lit_comps.get(building_id, PackedInt32Array()) as PackedInt32Array):
+		out[i] = _lit.get(dkey(building_id, i), 0.0)
+	return out
+
+
+## 0 by day .. 1 at night, the same ramp the glass shader applies.
+func night_level() -> float:
+	var d: float = daylight_override
+	if d < 0.0:
+		d = 1.0
+		if world != null and world.env != null:
+			d = float(world.env.last_globals.get(&"ur_daylight", 1.0))
+	return 1.0 - smoothstep(0.08, 0.3, d)
+
+
+func _update_lit(bid: int) -> void:
+	var old: PackedInt32Array = _lit_comps.get(bid, PackedInt32Array())
+	for i: int in old:
+		_lit.erase(dkey(bid, i))
+	_lit_comps.erase(bid)
+	var b: SimBuilding = get_building(bid)
+	var touched: Dictionary = {}
+	for i: int in old:
+		touched[i] = true
+	if b != null and _occupancy.has(bid):
+		var pick: Dictionary = lit_choice(b, _occupancy[bid])
+		var comps := PackedInt32Array()
+		for i: int in pick:
+			_lit[dkey(bid, i)] = pick[i]
+			comps.append(i)
+			touched[i] = true
+		if not comps.is_empty():
+			_lit_comps[bid] = comps
+	if b == null:
+		return
+	var key: Vector2i = _bld_chunk[bid]
+	var c: BChunk = _chunks[key]
+	var bi: int = c.buildings.find(b)
+	for i: int in touched:
+		if i < b.count():
+			_refresh_custom(c, bi, i)
+
+
+## Storey of a building-local height (0 = ground floor).
+static func storey_of(y: float) -> int:
+	return maxi(floori((y - GROUND_FLOOR) / STOREY_H), 0)
+
+
+## Deterministic lit window choice: {glass component: light}.
+static func lit_choice(b: SimBuilding, occupants: Array) -> Dictionary:
+	var out: Dictionary = {}
+	var glass_by_storey: Dictionary = {}   # storey -> PackedInt32Array
+	for i: int in b.count():
+		if b.kind(i) == SimBuilding.KIND_WINDOW_GLASS and not b.is_interior(i) and b.states[i] < STATE_DETACHED:
+			var s: int = storey_of(b.pos(i).y)
+			var arr: PackedInt32Array = glass_by_storey.get(s, PackedInt32Array())
+			arr.append(i)
+			glass_by_storey[s] = arr
+	if glass_by_storey.is_empty():
+		return out
+	var rooms: Array = []        # distinct [storey, room] with someone awake
+	var awake: int = 0
+	var inside: int = 0
+	for o: Variant in occupants:
+		if not (o is Dictionary):
+			continue
+		var room: int = int((o as Dictionary).get("room", ROOM_OUTDOORS))
+		if room == ROOM_OUTDOORS:
+			continue
+		inside += 1
+		if not bool((o as Dictionary).get("awake", false)):
+			continue
+		awake += 1
+		var sr: Array = [int((o as Dictionary).get("storey", 0)), room]
+		if not rooms.has(sr):
+			rooms.append(sr)
+	rooms.sort()
+	if awake == 0:
+		# everyone asleep: some houses keep a dim hall / landing light on
+		if inside > 0 and _hash3(b.id, 0, 99) % 3 != 0:
+			var g: PackedInt32Array = glass_by_storey.get(0, glass_by_storey.values()[0])
+			out[g[_hash3(b.id, 0, ROOM_HALL) % g.size()]] = DIM_LIGHT
+		return out
+	for sr: Array in rooms:
+		var s: int = sr[0]
+		var room: int = sr[1]
+		var g: PackedInt32Array = glass_by_storey.get(s, PackedInt32Array())
+		if g.is_empty():
+			continue
+		var anchor: int = _room_anchor(b, s, room)
+		if anchor >= 0:
+			var ap: Vector3 = b.pos(anchor)
+			var best: int = -1
+			var bd: float = INF
+			for i: int in g:
+				var d: float = Vector2(b.pos(i).x - ap.x, b.pos(i).z - ap.z).length()
+				if d < bd:
+					bd = d
+					best = i
+			out[best] = 1.0
+			# a second window of the same room (close to the first)
+			for i: int in g:
+				if i != best and Vector2(b.pos(i).x - ap.x, b.pos(i).z - ap.z).length() < bd + 1.2 and b.pos(i).distance_to(b.pos(best)) < 4.5:
+					out[i] = 1.0
+					break
+		else:
+			out[g[_hash3(b.id, s, room) % g.size()]] = 1.0
+	if awake >= 3:
+		var g0: PackedInt32Array = glass_by_storey.get(0, glass_by_storey.values()[0])
+		var extra: int = g0[_hash3(b.id, 0, 77) % g0.size()]
+		if not out.has(extra):
+			out[extra] = 0.6
+	return out
+
+
+## Furniture typical of a room type on storey [param s] (deterministic pick), or -1.
+static func _room_anchor(b: SimBuilding, s: int, room: int) -> int:
+	var cands := PackedInt32Array()
+	for i: int in b.count():
+		if not b.is_interior(i) or storey_of(b.pos(i).y) != s:
+			continue
+		var k: int = b.kind(i)
+		var m: int = b.material(i)
+		var ok: bool = false
+		match room:
+			1, 10:
+				ok = k == SimBuilding.KIND_SOFA
+			2, 8:
+				ok = k == SimBuilding.KIND_FIXTURE and (m == MaterialLibrary.Mat.METAL_SHEET or m == MaterialLibrary.Mat.STEEL)
+			3:
+				ok = k == SimBuilding.KIND_TABLE and b.size(i).y > 0.6 and b.size(i).x >= 1.1
+			4, 5:
+				ok = k == SimBuilding.KIND_BED
+			6, 7:
+				ok = k == SimBuilding.KIND_FIXTURE and m == MaterialLibrary.Mat.CERAMIC
+			9:
+				ok = k == SimBuilding.KIND_TABLE and b.size(i).x < 1.3 and b.size(i).y > 0.6
+			11:
+				ok = k == SimBuilding.KIND_CABINET and m == MaterialLibrary.Mat.STEEL
+			ROOM_HALL:
+				ok = k == SimBuilding.KIND_STAIR
+		if ok:
+			cands.append(i)
+	if cands.is_empty():
+		return -1
+	return cands[_hash3(b.id, s, room) % cands.size()]
+
+
+static func _hash3(a: int, b: int, c: int) -> int:
+	return absi(hash([a, b, c]))
 
 
 func is_door_open(building: int, comp: int) -> bool:

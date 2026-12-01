@@ -34,6 +34,8 @@ const KIND_ROOF_HIP: int = 22
 const FLAG_LOAD_BEARING: int = 1
 const FLAG_INTERIOR: int = 2
 const FLAG_OPENING_CHILD: int = 4
+## Door left open (DoorState, persisted by the core).
+const FLAG_DOOR_OPEN: int = 8
 
 var id: int = 0
 var ox: float = 0.0   # f64 world origin

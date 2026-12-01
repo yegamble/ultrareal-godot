@@ -55,7 +55,10 @@ func set_chunk(key: Vector2i, meshes: Array[Dictionary]) -> void:
 		arr[Mesh.ARRAY_INDEX] = idx
 		RenderingServer.mesh_add_surface_from_arrays(c.mesh, RenderingServer.PRIMITIVE_TRIANGLES, arr)
 		var surf: int = RenderingServer.mesh_get_surface_count(c.mesh) - 1
-		var mat: Material = _vertex_color_material() if m.has("col") else MaterialLibrary.building_material(int(m["material"]))
+		var mid: int = int(m["material"])
+		if mid == MaterialLibrary.Mat.CONCRETE:
+			mid = MaterialLibrary.PAVING
+		var mat: Material = _vertex_color_material() if m.has("col") else MaterialLibrary.render_material(mid)
 		RenderingServer.mesh_surface_set_material(c.mesh, surf, mat.get_rid())
 		c.triangles += idx.size() / 3
 		if int(m["flags"]) & SimProto.MESH_COLLIDABLE:

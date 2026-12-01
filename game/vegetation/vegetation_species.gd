@@ -59,6 +59,11 @@ static func create(species_id: int, species_name: String, kind: int, seed: int, 
 		s.impostor_material.set_shader_parameter("base_color", Vector3(1, 1, 1))
 		s.impostor_material.set_shader_parameter("alt_color", Vector3(1, 1, 1))
 		s.impostor = _impostor_mesh(s.crown_radius * 1.08, s.height * 1.04, s.impostor_material)
+	# Broadleaf trees and bushes follow the seasons (EnvSystem.seasons); conifers stay green.
+	var seasonal: float = 1.0 if kind == VegetationMeshGen.KIND_BROADLEAF or kind == VegetationMeshGen.KIND_BUSH else 0.0
+	s.leaf_material.set_shader_parameter("deciduous", seasonal)
+	if s.impostor_material != null:
+		s.impostor_material.set_shader_parameter("deciduous", seasonal)
 	return s
 
 
@@ -144,6 +149,9 @@ func bake_impostor(tree: SceneTree, px: int = 256) -> void:
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	var mi := MeshInstance3D.new()
 	mi.mesh = lods[0]
+	# Bake the summer crown (the impostor shader applies the season itself).
+	var seasonal: Variant = leaf_material.get_shader_parameter("deciduous")
+	leaf_material.set_shader_parameter("deciduous", 0.0)
 	vp.add_child(mi)
 	var cam := Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -161,6 +169,7 @@ func bake_impostor(tree: SceneTree, px: int = 256) -> void:
 	for i: int in 3:
 		await RenderingServer.frame_post_draw
 	var img: Image = vp.get_texture().get_image()
+	leaf_material.set_shader_parameter("deciduous", seasonal)
 	vp.queue_free()
 	if img == null:
 		return

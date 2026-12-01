@@ -152,7 +152,10 @@ func spawn_component(building: int, component: int, kind: int, material_id: int,
 		return _debris[k]
 	var b: SimBody = _acquire()
 	var shape_id: int = BuildingShapes.shape_for(kind, size)
-	b.configure(SimBody.Role.DEBRIS, _shape(shape_id, size * shrink), BuildingShapes.mesh(shape_id), size, MaterialLibrary.render_material(MaterialLibrary.component_material_id(kind, material_id)),
+	# Furniture and fixtures keep their detailed mesh while they fall (planar
+	# doors would need their canonical frame: plain box).
+	var mesh_id: int = shape_id if kind == SimBuilding.KIND_DOOR else BuildingShapes.render_shape(kind, size, material_id, mass_kg)
+	b.configure(SimBody.Role.DEBRIS, _shape(shape_id, size * shrink), BuildingShapes.mesh(mesh_id), size, MaterialLibrary.render_material(MaterialLibrary.component_material_id(kind, material_id)),
 		mass_kg, world.phys_material(material_id) if world != null else null)
 	b.entity_id = building
 	b.component = component
