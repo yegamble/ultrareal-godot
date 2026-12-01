@@ -6,3 +6,8 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    # Actions are pinned by commit SHA (with the version in a comment); one grouped
+    # PR per week instead of one per action (they all touch the same workflow files).
+    groups:
+      actions:
+        patterns: ["*"]

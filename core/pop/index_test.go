@@ -114,7 +114,6 @@ func TestClockJumpDoesNotTeleport(t *testing.T) {
 		simT += dt
 		p.Advance(simT, dt, dt, v, emit)
 	}
-	prev := map[int32][3]float64{}
 	snapshot := func() map[int32][3]float64 {
 		out := map[int32][3]float64{}
 		for i := range p.active {
@@ -125,7 +124,7 @@ func TestClockJumpDoesNotTeleport(t *testing.T) {
 		}
 		return out
 	}
-	prev = snapshot()
+	prev := snapshot()
 	maxStep, worst := 0.0, int32(-1)
 	ticks := 60 * 150
 	if raceEnabled {

@@ -516,6 +516,9 @@ func TestComponentRouting(t *testing.T) {
 	}
 	c.send(&proto.SetViewer{Pos: [3]float64{16, 0, 16}, LoadRadiusM: 30})
 	c.waitChunks(16, 0, 16, 1000)
+	// waitChunks counts any chunk within the radius, so it can return before
+	// chunk (0,0) itself arrived (seen once in CI as a nil dereference).
+	c.pump("chunk 0,0", func() bool { return c.data[world.ChunkCoord{}] != nil })
 	cd := c.data[world.ChunkCoord{}]
 	if cd.Buildings == nil || len(cd.Buildings.Buildings) != 1 {
 		t.Fatal("settlement content missing")

@@ -1,0 +1,196 @@
+name: Release
+# Builds a runnable package per platform with tools/package.sh (exported game +
+# the core for that platform, native library where the runner can build it),
+# smoke-tests each package on its own runner with only the package contents
+# (milestone flow: create -> modify -> save -> quit -> relaunch -> load -> verify),
+# and attaches all packages + SHA256SUMS to a DRAFT GitHub release.
+#
+# Triggers: tag push v* (draft release for that tag); manual run (optional tag
+# input -> draft release); pull requests that change the packaging itself
+# (build + smoke test only, no release).
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Create a draft release for this tag (empty: build + smoke test only)'
+        required: false
+        default: ''
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - tools/package.sh
+      - tools/fetch_godot.sh
+      - tools/run_milestone.sh
+      - game/export_presets.cfg
+      - bridge/CMakeLists.txt
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+env:
+  GODOT_VERSION: 4.5.2-stable
+jobs:
+  package:
+    name: package ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-22.04        # glibc 2.35 baseline for the native .so
+            native: true
+            smoke: true
+          - platform: linux-arm64
+            runner: ubuntu-22.04-arm
+            native: true
+            smoke: true
+          - platform: macos
+            runner: macos-15            # arm64; builds the universal (arm64 + x86_64) package
+            native: true
+            smoke: true
+          - platform: windows-x86_64
+            runner: windows-2025
+            msystem: UCRT64
+            native: true
+            smoke: true
+          - platform: windows-arm64
+            runner: windows-11-arm
+            msystem: CLANGARM64
+            native: true
+            smoke: true
+    defaults:
+      run:
+        shell: ${{ matrix.msystem && 'msys2 {0}' || 'bash' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0              # git describe for the package version
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - name: MSYS2 toolchain (gcc/clang + cmake + ninja; Go c-archives need MinGW)
+        if: matrix.msystem
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: ${{ matrix.msystem }}
+          path-type: inherit          # keep setup-go's Go on PATH
+          update: false
+          pacboy: >-
+            ${{ matrix.msystem == 'UCRT64' && 'gcc:p' || 'clang:p' }}
+            cmake:p ninja:p
+          install: zip unzip
+      - name: Linux toolchain
+        if: runner.os == 'Linux'
+        run: cmake --version && gcc --version | head -1
+      - name: cache Godot editor + export templates
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: godot-cache
+          key: godot-${{ env.GODOT_VERSION }}-${{ matrix.runner }}-${{ matrix.platform }}-v1
+      - name: fetch Godot (verified against SHA512-SUMS)
+        id: godot
+        run: |
+          tools/fetch_godot.sh godot-cache "${{ matrix.platform }}" | tee fetch.out
+          echo "godot=$(sed -n 's/^GODOT=//p' fetch.out | tail -1)" >> "$GITHUB_OUTPUT"
+      - name: version
+        id: ver
+        run: |
+          v="${GITHUB_REF_NAME}"
+          [ "${{ github.event_name }}" = push ] || v="$(git describe --tags --always)"
+          [ -n "${{ inputs.tag }}" ] && v="${{ inputs.tag }}"
+          v="${v//\//-}"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: package
+        run: |
+          flags=()
+          [ "${{ matrix.native }}" = true ] || flags+=(--no-native)
+          [ "${{ matrix.msystem }}" = CLANGARM64 ] && export CC=clang
+          GODOT="${{ steps.godot.outputs.godot }}" tools/package.sh "${{ matrix.platform }}" --version="${{ steps.ver.outputs.version }}" --out=dist "${flags[@]}" | tee package.out
+          cat build/package/${{ matrix.platform }}/stage/*/PACKAGE.txt build/package/${{ matrix.platform }}/stage/PACKAGE.txt 2>/dev/null || true
+      - name: dependencies of the packaged binaries
+        run: |
+          s="build/package/${{ matrix.platform }}/stage"
+          case "${{ runner.os }}" in
+            Linux) for f in "$s"/Ultrareal/Ultrareal.* "$s"/Ultrareal/*.so "$s"/Ultrareal/ultrareal-sim; do [ -e "$f" ] || continue; echo "## $f"; file "$f"; ldd "$f" || true; done ;;
+            macOS) for f in "$s"/Ultrareal.app/Contents/MacOS/* "$s"/Ultrareal.app/Contents/Frameworks/*; do echo "## $f"; lipo -info "$f"; otool -L "$f"; done ;;
+            Windows) for f in "$s"/Ultrareal/*.exe "$s"/Ultrareal/*.dll; do [ -e "$f" ] || continue; echo "## $f"; objdump -p "$f" | grep -E "DLL Name|^Magic|Machine" || true; done ;;
+          esac
+      - name: smoke test from the archive only (native, then IPC)
+        if: matrix.smoke
+        run: |
+          set -o pipefail
+          a="$(sed -n 's/^PACKAGE_ARCHIVE=//p' package.out)"
+          T="$RUNNER_TEMP"; command -v cygpath >/dev/null 2>&1 && T="$(cygpath -u "$RUNNER_TEMP")"
+          t="$T/pkg"; rm -rf "$t"; mkdir -p "$t"
+          case "$a" in
+            *.tar.gz) tar -C "$t" -xzf "$a"; exe="$t/Ultrareal/Ultrareal.x86_64"; [ -e "$exe" ] || exe="$t/Ultrareal/Ultrareal.arm64" ;;
+            *) unzip -q "$a" -d "$t"
+               if [ -d "$t/Ultrareal.app" ]; then exe="$t/Ultrareal.app/Contents/MacOS/Ultrareal"; else exe="$t/Ultrareal/Ultrareal.console.exe"; fi ;;
+          esac
+          ls -la "$(dirname "$exe")"
+          native_ok=$(grep -q "^== native + IPC" package.out && echo 1 || echo 0)
+          rc=0
+          if [ "$native_ok" = 1 ]; then
+            tools/run_milestone.sh "$T/ms-native" --exe="$exe" --headless --clean-env --transport=native --expect-transport=native || rc=1
+          fi
+          tools/run_milestone.sh "$T/ms-ipc" --exe="$exe" --headless --clean-env --transport=ipc --expect-transport=ipc || rc=1
+          exit $rc
+      - name: upload smoke logs
+        if: always() && matrix.smoke
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-logs-${{ matrix.platform }}
+          path: |
+            ${{ runner.temp }}/ms-*/*.log
+            ${{ runner.temp }}/ms-*/*.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: upload package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.platform }}
+          path: |
+            dist/*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0        # archives are already compressed
+
+  release:
+    name: draft release
+    needs: package
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write                 # create the draft release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      - name: checksums
+        working-directory: dist
+        run: |
+          ls -la
+          sha256sum ultrareal-* | grep -v '\.sha256$' | grep -v PACKAGE.txt > SHA256SUMS.txt || true
+          sha256sum -c SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+        run: |
+          notes="Automated build of ${GITHUB_SHA::12} (run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}).
+          Packages are unsigned (Windows/Linux) or ad-hoc signed (macOS, not notarized): see README.md#releases.
+          Each package was smoke-tested on its own runner (see the run)."
+          pre=()
+          case "$TAG" in *-*) pre=(--prerelease) ;; esac
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft "${pre[@]}" \
+            --target "$GITHUB_SHA" --title "Ultrareal $TAG" --notes "$notes" dist/*
