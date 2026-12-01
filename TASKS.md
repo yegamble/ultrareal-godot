@@ -11,7 +11,7 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 
 ## Wave 2 (integration)
 - TODO plug settle/structure/material/store into sim.Engine; BUILDINGS/PROPS/point-feature sections; event handling for damage, displacement, debris; autosave
-- TODO core/veg (forest + yard vegetation), core/env (time, seasons, weather), wired to VEGETATION / EnvState
+- DONE core/veg (forest + yard vegetation), core/env (time, seasons, weather), wired to VEGETATION / EnvState (`feat/core-veg-env`); follow-ups: settlement adapter must implement `VegetationFactor`, spatial weather, per-chunk wetness/snow maps
 - TODO Godot sim client: transports (IPC + native), codec tested against golden vectors, chunk renderer, building renderer + collision, destruction → rigid bodies → DebrisSettled, props sync
 - TODO real game scene + world creation → OpenWorld; save / quit / reload round trip
 - TODO end-to-end Godot tests against the real core in CI
