@@ -82,6 +82,14 @@ type Building struct {
 	Links      [][2]uint32 `json:"links"`
 }
 
+// Component flags (BUILDINGS section).
+const (
+	CompLoadBearing   uint8 = 1
+	CompInterior      uint8 = 2
+	CompOpeningParent uint8 = 4
+	CompOpen          uint8 = 8 // door (kind 7) left open (DoorState)
+)
+
 // Component is one building component (building-local box).
 type Component struct {
 	Kind     uint8      `json:"kind"`
@@ -492,3 +500,80 @@ func (b *Buildings) decode(r *rd) {
 
 // NoWater returns the terrain water level meaning "no standing water" (NaN).
 func NoWater() F32 { return F32(math.NaN()) }
+
+// FlagPartial is the frame flag (Frame.Flags bit 0) of a ChunkData that
+// updates a chunk the client already holds: it carries only the sections
+// whose content changed, at the LOD and detail of the previous frame of
+// that chunk. Frames without it are complete.
+const FlagPartial uint16 = 1
+
+// AppendMessageFlags appends a complete frame carrying m with the given
+// frame flags.
+func AppendMessageFlags(dst []byte, req uint32, flags uint16, m Message) []byte {
+	start := len(dst)
+	dst = AppendMessage(dst, req, m)
+	dst[start+6] = byte(flags)
+	dst[start+7] = byte(flags >> 8)
+	return dst
+}
+
+// MergeChunk applies an update to a chunk as a client does: sections
+// present in upd replace those of old (any MESH replaces all meshes),
+// absent ones are kept, except that DEBRIS belongs to BUILDINGS (BUILDINGS
+// without DEBRIS means no settled debris); position, LOD, detail and
+// version come from upd.
+// The result shares section data with both inputs.
+func MergeChunk(old, upd *ChunkData) *ChunkData {
+	m := *old
+	m.CX, m.CZ, m.LOD, m.Detail, m.Version = upd.CX, upd.CZ, upd.LOD, upd.Detail, upd.Version
+	if upd.Terrain != nil {
+		m.Terrain = upd.Terrain
+	}
+	if len(upd.Meshes) > 0 {
+		m.Meshes = upd.Meshes
+	}
+	if upd.Buildings != nil {
+		m.Buildings = upd.Buildings
+		m.Debris = upd.Debris
+	}
+	if upd.Vegetation != nil {
+		m.Vegetation = upd.Vegetation
+	}
+	if upd.Props != nil {
+		m.Props = upd.Props
+	}
+	if upd.Points != nil {
+		m.Points = upd.Points
+	}
+	if upd.Debris != nil {
+		m.Debris = upd.Debris
+	}
+	return &m
+}
+
+// SectionTags lists the tags of the sections present in c (MESH once).
+func (c *ChunkData) SectionTags() []uint16 {
+	var t []uint16
+	if c.Terrain != nil {
+		t = append(t, SecTerrain)
+	}
+	if len(c.Meshes) > 0 {
+		t = append(t, SecMesh)
+	}
+	if c.Buildings != nil {
+		t = append(t, SecBuildings)
+	}
+	if c.Vegetation != nil {
+		t = append(t, SecVegetation)
+	}
+	if c.Props != nil {
+		t = append(t, SecProps)
+	}
+	if c.Points != nil {
+		t = append(t, SecPoints)
+	}
+	if c.Debris != nil {
+		t = append(t, SecDebris)
+	}
+	return t
+}

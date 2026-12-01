@@ -121,22 +121,40 @@ func goldenCases() []goldenCase {
 				{Building: 77, Component: 40, Pos: [3]float64{262, 0.125, -305.75}, Rot: [4]float32{0, 0, 0, 1}},
 			}}}},
 		{"chunk_drop", 0, &ChunkDrop{CX: -2, CZ: 3}},
+		{"report_events_door", 9, &ReportEvents{Events: []Event{
+			{Kind: EvDoorState, Building: 77, Component: 5, Open: 1},
+			{Kind: EvDoorState, Building: 77, Component: 6, Open: 0},
+		}}},
+		{"chunk_data_partial", 0, &ChunkData{CX: 4, CZ: -5, LOD: 0, Detail: 1, Version: 13,
+			Buildings: &Buildings{Buildings: []Building{{
+				ID: 77, Origin: [3]float64{260, 3, -300}, Yaw: 0, Style: 1, Floors: 1, Flags: 0,
+				Components: []Component{
+					{Kind: 7, Material: 3, State: 0, Flags: CompOpen, Pos: [3]float32{0, 1, 4}, Yaw: 0, Size: [3]float32{0.875, 2, 0.0625}, Health: 1, MassKg: 30},
+					{Kind: 6, Material: 5, State: 3, Flags: CompOpeningParent, Pos: [3]float32{2, 1.5, 4}, Yaw: 0, Size: [3]float32{1, 1, 0.0078125}, Health: 0, MassKg: 20},
+				},
+				Links: [][2]uint32{},
+			}}},
+			Props: &Props{Props: []Prop{}}}},
 	}
 }
+
+// goldenFlags are the frame flags of golden vectors that set any.
+var goldenFlags = map[string]uint16{"chunk_data_partial": FlagPartial}
 
 func TestGolden(t *testing.T) {
 	seen := map[Type]bool{}
 	for _, gc := range goldenCases() {
 		t.Run(gc.name, func(t *testing.T) {
 			seen[gc.msg.MsgType()] = true
-			frame := AppendMessage(nil, gc.req, gc.msg)
+			flags := goldenFlags[gc.name]
+			frame := AppendMessageFlags(nil, gc.req, flags, gc.msg)
 			js, err := json.MarshalIndent(gc.msg, "", " ")
 			if err != nil {
 				t.Fatal(err)
 			}
 			desc, err := json.MarshalIndent(goldenFile{
 				Name: gc.name, Type: uint16(gc.msg.MsgType()), TypeName: gc.msg.MsgType().String(),
-				Req: gc.req, Size: len(frame), Message: js,
+				Flags: flags, Req: gc.req, Size: len(frame), Message: js,
 			}, "", " ")
 			if err != nil {
 				t.Fatal(err)
@@ -172,7 +190,7 @@ func TestGolden(t *testing.T) {
 			if err != nil || n != len(want) {
 				t.Fatalf("ParseFrame: n=%d err=%v", n, err)
 			}
-			if f.Type != gc.msg.MsgType() || f.Req != gc.req || f.Flags != 0 {
+			if f.Type != gc.msg.MsgType() || f.Req != gc.req || f.Flags != flags {
 				t.Fatalf("header mismatch: %+v", f)
 			}
 			got, err := Decode(f)
@@ -191,7 +209,7 @@ func TestGolden(t *testing.T) {
 			if err := json.Unmarshal(gf.Message, fromJSON); err != nil {
 				t.Fatal(err)
 			}
-			if !bytes.Equal(AppendMessage(nil, gc.req, fromJSON), want) {
+			if !bytes.Equal(AppendMessageFlags(nil, gc.req, gf.Flags, fromJSON), want) {
 				t.Fatal("JSON description does not re-encode to the golden bytes")
 			}
 		})

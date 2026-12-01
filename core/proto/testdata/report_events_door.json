@@ -1,0 +1,68 @@
+{
+ "name": "report_events_door",
+ "type": 5,
+ "type_name": "ReportEvents",
+ "flags": 0,
+ "req": 9,
+ "size": 44,
+ "message": {
+  "events": [
+   {
+    "kind": 9,
+    "id": "0",
+    "building": "77",
+    "component": 5,
+    "value": 0,
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "sleeping": 0,
+    "radius_m": 0,
+    "delta_m": 0,
+    "obj_kind": 0,
+    "chunk": [
+     0,
+     0
+    ],
+    "index": 0,
+    "open": 1
+   },
+   {
+    "kind": 9,
+    "id": "0",
+    "building": "77",
+    "component": 6,
+    "value": 0,
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "sleeping": 0,
+    "radius_m": 0,
+    "delta_m": 0,
+    "obj_kind": 0,
+    "chunk": [
+     0,
+     0
+    ],
+    "index": 0,
+    "open": 0
+   }
+  ]
+ }
+}

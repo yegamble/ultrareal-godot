@@ -72,6 +72,11 @@ func (l *Layer) fillBuildings(c world.ChunkCoord, detail bool, cd *proto.ChunkDa
 					comps[k].Health = float32(1 - st.st.Damage[k])
 				}
 			}
+			for k := range st.open {
+				if int(k) < len(comps) {
+					comps[k].Flags |= proto.CompOpen
+				}
+			}
 			first := len(pieces)
 			for k, p := range st.debris {
 				if int(k) >= len(comps) {

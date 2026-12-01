@@ -8,6 +8,7 @@ import (
 
 	"ultrareal/core/proto"
 	"ultrareal/core/sim"
+	"ultrareal/core/stream"
 	"ultrareal/core/structure"
 	"ultrareal/core/world"
 )
@@ -23,12 +24,18 @@ import (
 //   - ObjectRemoved: generated props get a tombstone at their origin,
 //     moved and spawned ones lose their entry.
 //   - ComponentDamaged (damage 0..1 added) / ComponentDestroyed (removed,
-//     state 3) / DebrisSettled (detached, resting pose stored): the building
-//     state is updated, core/structure solves it to a fixed point and a
-//     StructuralUpdate lists every component whose state changed (2 =
-//     detached, 1 = damaged, 3 = removed, 0 never).
+//     state 3, also from detached: the client shattered a piece of debris;
+//     its resting pose is dropped) / DebrisSettled (detached, resting pose
+//     stored): the building state is updated, core/structure solves it to
+//     a fixed point and a StructuralUpdate lists every component whose
+//     state changed (2 = detached, 1 = damaged, 3 = removed, 0 never).
 //
-// Every event re-issues the chunks it changed.
+// Every event that changes something re-issues the sections it changed of
+// the chunks it changed (BUILDINGS + DEBRIS, or PROPS). Reports that change
+// nothing - duplicates, damage to a piece that is already gone, a debris
+// pose equal to the stored one, a pose for a component that was destroyed
+// meanwhile (fragments are not persistent) - are accepted and return the
+// zero Effect.
 func (l *Layer) ApplyEvent(ev *proto.Event) (sim.Effect, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -41,6 +48,8 @@ func (l *Layer) ApplyEvent(ev *proto.Event) (sim.Effect, error) {
 		return l.removeProp(world.EntityID(ev.ID))
 	case proto.EvComponentDamaged, proto.EvComponentDestroyed, proto.EvDebrisSettled:
 		return l.buildingEvent(ev)
+	case proto.EvDoorState:
+		return l.doorEvent(ev)
 	}
 	return sim.Effect{}, fmt.Errorf("settlement: event kind %v not handled here", ev.Kind)
 }
@@ -95,10 +104,21 @@ func (l *Layer) putEntry(c world.ChunkCoord, e propEntry) {
 	l.owner[e.ID] = c
 }
 
+// Sections changed by settlement events.
+var (
+	propSections     = stream.SectionsOf(proto.SecProps)
+	buildingSections = stream.SectionsOf(proto.SecBuildings, proto.SecDebris)
+)
+
 func (l *Layer) moveProp(id world.EntityID, p pose) (sim.Effect, error) {
 	nc, err := l.checkPose(p)
 	if err != nil {
 		return sim.Effect{}, err
+	}
+	if oc, ok := l.owner[id]; ok && oc == nc {
+		if e := l.entry(oc, id); e.Flags&flagMoved != 0 && e.pose == p {
+			return sim.Effect{}, nil // the stored pose (an echo of the last report)
+		}
 	}
 	var changed []world.ChunkCoord
 	e, oc, ok := l.takeEntry(id)
@@ -120,7 +140,14 @@ func (l *Layer) moveProp(id world.EntityID, p pose) (sim.Effect, error) {
 	e.Flags |= flagMoved
 	e.pose = p
 	l.putEntry(nc, e)
-	return sim.Effect{Chunks: l.touch(append(changed, nc)...)}, nil
+	return sim.Effect{Chunks: l.touch(append(changed, nc)...), Sections: propSections}, nil
+}
+
+// entry returns the entry of id in chunk c (it must be there).
+func (l *Layer) entry(c world.ChunkCoord, id world.EntityID) propEntry {
+	ps := l.props[c]
+	i, _ := slices.BinarySearchFunc(ps, id, func(p propEntry, id world.EntityID) int { return cmp.Compare(p.ID, id) })
+	return ps[i]
 }
 
 func (l *Layer) spawnProp(id world.EntityID, kind uint16, p pose) (sim.Effect, error) {
@@ -138,7 +165,7 @@ func (l *Layer) spawnProp(id world.EntityID, kind uint16, p pose) (sim.Effect, e
 		return sim.Effect{}, fmt.Errorf("settlement: object %#x already exists", uint64(id))
 	}
 	l.putEntry(c, propEntry{ID: id, Kind: kind, Flags: flagPlayerPlaced, pose: p})
-	return sim.Effect{Chunks: l.touch(c)}, nil
+	return sim.Effect{Chunks: l.touch(c), Sections: propSections}, nil
 }
 
 func (l *Layer) removeProp(id world.EntityID) (sim.Effect, error) {
@@ -149,14 +176,14 @@ func (l *Layer) removeProp(id world.EntityID) (sim.Effect, error) {
 	}
 	if gi, gen := l.genIdx[id]; gen {
 		if _, removed := l.gone[id]; removed && !had {
-			return sim.Effect{}, fmt.Errorf("settlement: object %#x was already removed", uint64(id))
+			return sim.Effect{}, nil // already removed: a duplicate report
 		}
 		l.gone[id] = struct{}{}
 		changed = append(changed, l.originOf(gi))
 	} else if !had {
 		return sim.Effect{}, fmt.Errorf("settlement: unknown object %#x", uint64(id))
 	}
-	return sim.Effect{Chunks: l.touch(changed...)}, nil
+	return sim.Effect{Chunks: l.touch(changed...), Sections: propSections}, nil
 }
 
 func (l *Layer) buildingEvent(ev *proto.Event) (sim.Effect, error) {
@@ -173,33 +200,35 @@ func (l *Layer) buildingEvent(ev *proto.Event) (sim.Effect, error) {
 		return sim.Effect{}, fmt.Errorf("settlement: building %#x has no component %d", ev.Building, ev.Component)
 	}
 	st := bs.st
+	l.before = append(l.before[:0], st.Status...)
+	oldDamage := st.Damage[i]
+	oldPose, hadPose := bs.debris[uint32(i)]
 	switch ev.Kind {
 	case proto.EvComponentDamaged:
 		d := float64(ev.Value)
 		if math.IsNaN(d) || d < 0 {
 			return sim.Effect{}, fmt.Errorf("settlement: damage %v", ev.Value)
 		}
-		if !st.Status[i].Alive() {
-			return sim.Effect{}, nil // already detached or removed: nothing to damage
-		}
-		l.before = append(l.before[:0], st.Status...)
-		st.AddDamage(i, math.Min(d, 1))
+		st.AddDamage(i, math.Min(d, 1)) // no-op for detached or removed pieces
 	case proto.EvComponentDestroyed:
-		l.before = append(l.before[:0], st.Status...)
 		st.Remove(i)
+		delete(bs.debris, uint32(i)) // fragments of a destroyed piece are not persistent
 	case proto.EvDebrisSettled:
 		p := pose{ev.Pos, ev.Rot}
 		if !finitePose(p) {
 			return sim.Effect{}, fmt.Errorf("settlement: invalid debris pose %v %v", p.Pos, p.Rot)
 		}
 		if st.Status[i] == structure.Removed {
-			return sim.Effect{}, fmt.Errorf("settlement: component %d of building %#x was destroyed, it leaves no debris", i, ev.Building)
+			break // destroyed meanwhile (late report): it leaves no debris
 		}
-		l.before = append(l.before[:0], st.Status...)
 		if st.Status[i].Alive() { // Godot saw it fall: it is detached
 			st.Status[i] = structure.Detached
 		}
 		bs.debris[uint32(i)] = p
+	}
+	newPose, hasPose := bs.debris[uint32(i)]
+	if st.Status[i] == l.before[i] && st.Damage[i] == oldDamage && hasPose == hadPose && newPose == oldPose {
+		return sim.Effect{}, nil // nothing changed: duplicate or late report
 	}
 	l.sv.Solve(bs.model, st)
 	l.ver.Add(1)
@@ -207,13 +236,45 @@ func (l *Layer) buildingEvent(ev *proto.Event) (sim.Effect, error) {
 	for k, s := range st.Status {
 		if s != l.before[k] {
 			changes = append(changes, proto.ComponentChange{Component: uint32(k), NewState: uint8(s)})
+			if !s.Alive() {
+				delete(bs.open, uint32(k)) // a fallen or destroyed door is neither open nor closed
+			}
 		}
 	}
-	eff := sim.Effect{Chunks: l.touch(world.ChunkOf(b.Origin[0], b.Origin[2]))}
+	eff := sim.Effect{Chunks: l.touch(world.ChunkOf(b.Origin[0], b.Origin[2])), Sections: buildingSections}
 	if len(changes) > 0 {
 		eff.Structural = []proto.StructuralUpdate{{Building: ev.Building, Changes: changes}}
 	}
 	return eff, nil
+}
+
+// doorEvent applies DoorState: a door (kind 7) that is still in place is
+// left open (1) or closed (0). It changes no structure; the BUILDINGS
+// record carries the state as component flag proto.CompOpen.
+func (l *Layer) doorEvent(ev *proto.Event) (sim.Effect, error) {
+	b, bi := l.building(world.EntityID(ev.Building))
+	if b == nil {
+		return sim.Effect{}, fmt.Errorf("settlement: unknown building %#x", ev.Building)
+	}
+	if !l.isDoor(bi, ev.Component) {
+		return sim.Effect{}, fmt.Errorf("settlement: component %d of building %#x is not a door", ev.Component, ev.Building)
+	}
+	if ev.Open > 1 {
+		return sim.Effect{}, fmt.Errorf("settlement: door state %d", ev.Open)
+	}
+	bs, err := l.stateFor(b)
+	if err != nil {
+		return sim.Effect{}, err
+	}
+	k := ev.Component
+	if open := ev.Open == 1; !bs.st.Status[k].Alive() || bs.open[k] == open {
+		return sim.Effect{}, nil // unchanged, or the door is gone
+	} else if open {
+		bs.open[k] = true
+	} else {
+		delete(bs.open, k)
+	}
+	return sim.Effect{Chunks: l.touch(world.ChunkOf(b.Origin[0], b.Origin[2])), Sections: buildingSections}, nil
 }
 
 // ResetChunks implements sim.Settlement. Resetting chunk c restores the

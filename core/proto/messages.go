@@ -237,6 +237,7 @@ const (
 	EvObjectRemoved       EventKind = 6
 	EvVegetationDestroyed EventKind = 7
 	EvDebrisSettled       EventKind = 8
+	EvDoorState           EventKind = 9
 )
 
 func (k EventKind) String() string {
@@ -257,6 +258,8 @@ func (k EventKind) String() string {
 		return "VegetationDestroyed"
 	case EvDebrisSettled:
 		return "DebrisSettled"
+	case EvDoorState:
+		return "DoorState"
 	}
 	return fmt.Sprintf("EventKind(%d)", uint8(k))
 }
@@ -275,6 +278,7 @@ var ErrUnknownEvent = fmt.Errorf("%w: unknown event kind", ErrMalformed)
 //	ObjectRemoved:        ID
 //	VegetationDestroyed:  Chunk, Index
 //	DebrisSettled:        Building, Component, Pos, Rot
+//	DoorState:            Building, Component, Open (0 closed, 1 open)
 type Event struct {
 	Kind      EventKind  `json:"kind"`
 	ID        uint64     `json:"id,string"`
@@ -289,6 +293,7 @@ type Event struct {
 	ObjKind   uint16     `json:"obj_kind"`
 	Chunk     [2]int32   `json:"chunk"`
 	Index     uint32     `json:"index"`
+	Open      uint8      `json:"open"`
 }
 
 func appendPos(d []byte, p [3]float64) []byte {
@@ -338,6 +343,10 @@ func (e *Event) appendTo(d []byte) []byte {
 		d = appendU32(d, e.Component)
 		d = appendPos(d, e.Pos)
 		d = appendQuat(d, e.Rot)
+	case EvDoorState:
+		d = appendU64(d, e.Building)
+		d = appendU32(d, e.Component)
+		d = appendU8(d, e.Open)
 	}
 	return d
 }
@@ -373,6 +382,10 @@ func (e *Event) decode(r *rd) error {
 		e.Component = r.u32()
 		e.Pos = r.pos()
 		e.Rot = r.quat()
+	case EvDoorState:
+		e.Building = r.u64()
+		e.Component = r.u32()
+		e.Open = r.u8()
 	default:
 		if r.err == nil {
 			return fmt.Errorf("%w %d", ErrUnknownEvent, uint8(e.Kind))

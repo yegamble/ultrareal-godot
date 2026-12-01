@@ -40,6 +40,15 @@ type Client struct {
 	Drops  int
 	Others []proto.Message // every other message, in arrival order
 
+	// ChunkFrames / ChunkBytes count every ChunkData frame received (whole
+	// frames incl. the length prefix); PartialFrames those flagged
+	// proto.FlagPartial.
+	ChunkFrames, PartialFrames int
+	ChunkBytes                 int64
+	// PartialSections counts, per section tag, the partial frames that
+	// carried that section.
+	PartialSections map[uint16]int
+
 	// Idle reports whether the core has no generation work left; Settle
 	// polls it. Optional.
 	Idle func() bool
@@ -96,6 +105,30 @@ func (c *Client) Apply(f []byte) {
 	switch m := m.(type) {
 	case *proto.ChunkData:
 		k := world.ChunkCoord{X: m.CX, Z: m.CZ}
+		c.ChunkFrames++
+		c.ChunkBytes += int64(len(f))
+		if fr.Flags&proto.FlagPartial != 0 {
+			// An update carries only the changed sections: merge them
+			// into the chunk as the protocol says (present sections
+			// replace, absent ones are kept) and keep the merged chunk as
+			// a complete frame, so tests compare whole chunks.
+			c.PartialFrames++
+			if c.PartialSections == nil {
+				c.PartialSections = map[uint16]int{}
+			}
+			for _, tag := range m.SectionTags() {
+				c.PartialSections[tag]++
+			}
+			old := c.Data[k]
+			if old == nil {
+				c.T.Fatalf("partial ChunkData for chunk %v that was never sent", k)
+			}
+			if old.LOD != m.LOD || old.Detail != m.Detail {
+				c.T.Fatalf("partial ChunkData for %v changes lod/detail %d/%d -> %d/%d", k, old.LOD, old.Detail, m.LOD, m.Detail)
+			}
+			m = proto.MergeChunk(old, m)
+			f = proto.AppendMessage(nil, fr.Req, m)
+		}
 		c.Chunks[k] = bytes.Clone(f)
 		c.Data[k] = m
 	case *proto.ChunkDrop:

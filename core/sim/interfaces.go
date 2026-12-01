@@ -119,7 +119,9 @@ type VegetationFactorer interface {
 	VegetationFactor(x, z float64) float64
 }
 
-// Effect reports what an applied event changed.
+// Effect reports what an applied event changed. An event that changed
+// nothing (a duplicate or late report) returns the zero Effect: no version
+// bump, no re-issue.
 type Effect struct {
 	// Chunks whose content changed; the engine bumps their version,
 	// persists them at the next commit and re-issues them to the client
@@ -127,6 +129,10 @@ type Effect struct {
 	// chunk is authoritative and supersedes any frame generated before the
 	// change that may still be in flight).
 	Chunks []world.ChunkCoord
+	// Sections names the ChunkData sections of Chunks that changed (bit
+	// 1<<tag, stream.SectionsOf); chunks the client already holds are
+	// re-issued as partial updates carrying only these. 0 = all sections.
+	Sections stream.Sections
 	// Structural updates to push (components that detached or were damaged).
 	Structural []proto.StructuralUpdate
 }

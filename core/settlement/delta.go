@@ -12,17 +12,21 @@ import (
 // Chunk delta format (store layer sim.LayerSettlement), little-endian, all
 // lists strictly increasing by id / index:
 //
-//	u8  format (1)
+//	u8  format (1, or 2 when any building has an open door)
 //	u32 nbuildings                     buildings whose origin lies in the chunk and differ from generation
 //	  u64 id
 //	  u32 n, n x (u32 component, u8 status, f64 damage)      components not intact or with damage
 //	  u32 m, m x (u32 component, f64 x,y,z, f32 qx,qy,qz,qw) settled debris poses (world)
+//	  format 2 only: u32 k, k x u32 component                doors left open
 //	u32 ngone, ngone x u64 id         generated props of this chunk that are no longer here (moved away or removed)
 //	u32 nprops                         props now owned by this chunk that differ from generation
 //	  u64 id, u16 kind, u16 flags, f64 x,y,z, f32 qx,qy,qz,qw
 //
 // Only differences from the generated world are stored, never whole chunks.
-const deltaFormat = 1
+const (
+	deltaFormat      = 1
+	deltaFormatDoors = 2 // adds the open-door list per building
+)
 
 var errDelta = errors.New("settlement: corrupt chunk delta")
 
@@ -48,6 +52,7 @@ type buildingRec struct {
 	id     world.EntityID
 	comps  []compState
 	debris []debrisRec
+	open   []uint32 // doors left open, increasing
 }
 
 // propEntry is a prop owned by a chunk whose pose (or existence) differs
@@ -93,7 +98,13 @@ func appendPose(b []byte, p pose) []byte {
 
 func (r chunkRec) encode(b []byte) []byte {
 	le := binary.LittleEndian
-	b = append(b, deltaFormat)
+	format := byte(deltaFormat)
+	for _, br := range r.buildings {
+		if len(br.open) > 0 {
+			format = deltaFormatDoors
+		}
+	}
+	b = append(b, format)
 	b = le.AppendUint32(b, uint32(len(r.buildings)))
 	for _, br := range r.buildings {
 		b = le.AppendUint64(b, uint64(br.id))
@@ -107,6 +118,12 @@ func (r chunkRec) encode(b []byte) []byte {
 		for _, d := range br.debris {
 			b = le.AppendUint32(b, d.index)
 			b = appendPose(b, d.pose)
+		}
+		if format == deltaFormatDoors {
+			b = le.AppendUint32(b, uint32(len(br.open)))
+			for _, c := range br.open {
+				b = le.AppendUint32(b, c)
+			}
 		}
 	}
 	b = le.AppendUint32(b, uint32(len(r.gone)))
@@ -217,9 +234,11 @@ func finitePose(p pose) bool {
 func decodeRec(b []byte) (chunkRec, error) {
 	var rec chunkRec
 	r := reader{b: b}
-	if r.u8() != deltaFormat {
+	format := r.u8()
+	if format != deltaFormat && format != deltaFormatDoors {
 		return rec, fmt.Errorf("%w: unknown format", errDelta)
 	}
+	doors := false
 	nb := r.count(8 + 4 + 4)
 	for i := 0; i < nb && r.err == nil; i++ {
 		br := buildingRec{id: world.EntityID(r.u64())}
@@ -242,7 +261,21 @@ func decodeRec(b []byte) (chunkRec, error) {
 			}
 			br.debris = append(br.debris, d)
 		}
+		if format == deltaFormatDoors {
+			no := r.count(4)
+			for j := 0; j < no && r.err == nil; j++ {
+				c := r.u32()
+				if j > 0 && c <= br.open[j-1] {
+					return rec, fmt.Errorf("%w: open doors out of order", errDelta)
+				}
+				br.open = append(br.open, c)
+			}
+			doors = doors || no > 0
+		}
 		rec.buildings = append(rec.buildings, br)
+	}
+	if format == deltaFormatDoors && !doors && r.err == nil {
+		return rec, fmt.Errorf("%w: format 2 without open doors", errDelta) // canonical: that is format 1
 	}
 	ng := r.count(8)
 	for i := 0; i < ng && r.err == nil; i++ {

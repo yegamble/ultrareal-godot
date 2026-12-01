@@ -1,0 +1,75 @@
+{
+ "name": "chunk_data_partial",
+ "type": 144,
+ "type_name": "ChunkData",
+ "flags": 1,
+ "req": 0,
+ "size": 176,
+ "message": {
+  "cx": 4,
+  "cz": -5,
+  "lod": 0,
+  "detail": 1,
+  "version": 13,
+  "buildings": {
+   "buildings": [
+    {
+     "id": "77",
+     "origin": [
+      260,
+      3,
+      -300
+     ],
+     "yaw": 0,
+     "style": 1,
+     "floors": 1,
+     "flags": 0,
+     "components": [
+      {
+       "kind": 7,
+       "material": 3,
+       "state": 0,
+       "flags": 8,
+       "pos": [
+        0,
+        1,
+        4
+       ],
+       "yaw": 0,
+       "size": [
+        0.875,
+        2,
+        0.0625
+       ],
+       "health": 1,
+       "mass_kg": 30
+      },
+      {
+       "kind": 6,
+       "material": 5,
+       "state": 3,
+       "flags": 4,
+       "pos": [
+        2,
+        1.5,
+        4
+       ],
+       "yaw": 0,
+       "size": [
+        1,
+        1,
+        0.0078125
+       ],
+       "health": 0,
+       "mass_kg": 20
+      }
+     ],
+     "links": []
+    }
+   ]
+  },
+  "props": {
+   "props": []
+  }
+ }
+}
