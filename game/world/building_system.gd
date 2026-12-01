@@ -5,13 +5,18 @@ extends Node3D
 ## detach; turns tool hits and hard contacts into ComponentDamaged /
 ## ComponentDestroyed events.
 ##
-## Rendering: per chunk, one MultiMesh per (material, shape variant, interior)
-## group with unit meshes scaled per instance (BuildingShapes; the building
-## shader keeps patterns metric through the instance scale). Window frames
-## render as four bars; glass uses the glass material without shadows;
+## Rendering: per chunk, one MultiMesh per (render material, shape variant,
+## interior) group with unit meshes scaled per instance (BuildingShapes; the
+## building shader keeps patterns metric through the instance scale). Doors,
+## furniture and fixtures use detailed unit meshes (DetailMeshes); doors add
+## handles and a casing, window frames a profiled frame, sash, sill and
+## window board, pitched roofs fascia / barge boards (extra box instances of
+## the same component). Glass uses the glass material without shadows;
 ## interiors (detail 1 only) get a short visibility range. Instance buffers are
 ## computed on WorkerThreadPool from immutable snapshots; the main thread only
 ## creates RIDs, within [member budget_ms].
+## Per-instance custom data (every group, see building.gdshader): x = damage
+## (from health / state 1), y = window light (glass), z = interior, w = 1.
 ## Collision (chunks with lod <= [member collision_max_lod]): one static
 ## PhysicsServer body per chunk holding a shape per intact component (boxes and
 ## convex hulls, shared by size), so a raycast hit (body RID + shape index)
@@ -26,6 +31,14 @@ const STATE_REMOVED: int = 3
 const GLASS: int = 5
 const DOOR_OPEN_ANGLE: float = PI * 0.5
 const INTERIOR_BIT: int = 1 << 20
+const FLOATS_PER_INSTANCE: int = 16   # 3x4 transform + custom vec4
+## Damage shown for state 1 (damaged / highly utilised) even at full health.
+const STATE1_DAMAGE: float = 0.35
+const STOREY_H: float = 2.85
+const GROUND_FLOOR: float = 0.15
+## Exterior wall thickness by facade (BUILDINGS style low byte: timber, brick, stone).
+const WALL_T: PackedFloat32Array = [0.2, 0.3, 0.45]
+const PARTITION_T: float = 0.1
 
 ## A component broke near the viewer (destroyed, detached or shattered glass):
 ## centre, material, the impulse that did it (0 for core-driven failures), mass.
@@ -54,6 +67,8 @@ class BChunk:
 	var rids: Array[RID] = []            # instances and multimeshes to free
 	var instances: Array[RID] = []
 	var groups: Array[RID] = []          # multimesh per group index
+	var group_keys: PackedInt32Array = PackedInt32Array()
+	var group_data: Array[GroupData] = []   # CPU copies of the instance buffers (custom data kept in sync)
 	var slots: Dictionary = {}           # ckey -> PackedInt32Array (group << 20 | instance)
 	var body: RID
 	var shape_owner: PackedInt32Array = PackedInt32Array()   # shape index -> ckey
@@ -74,16 +89,20 @@ class BuildJob:
 	var exclude: Dictionary = {}
 	var debris_pose: Dictionary = {}
 	var open_doors: Dictionary = {}
+	var lit: Dictionary = {}             # "bid:comp" -> window light 0..1
 	var want_collision: bool = false
 	# output
 	var group_keys: PackedInt32Array = PackedInt32Array()
-	var group_bufs: Array[PackedFloat32Array] = []
-	var group_slotkeys: Array[PackedInt32Array] = []
+	var groups: Array[GroupData] = []
 	var col_shape: PackedInt32Array = PackedInt32Array()
 	var col_size: PackedVector3Array = PackedVector3Array()
 	var col_xform: Array[Transform3D] = []
 	var col_owner: PackedInt32Array = PackedInt32Array()
 	var instance_count: int = 0
+
+class GroupData:
+	var buf: PackedFloat32Array = PackedFloat32Array()
+	var keys: PackedInt32Array = PackedInt32Array()
 
 var _chunks: Dictionary = {}          # Vector2i -> BChunk
 var _bld_chunk: Dictionary = {}       # building id -> Vector2i
@@ -92,6 +111,7 @@ var _open_doors: Dictionary = {}      # "bid:comp" -> true
 var _locally_destroyed: Dictionary = {}  # "bid:comp" -> true (fragments already spawned)
 var _box_shapes: Dictionary = {}      # Vector3i (mm) -> RID
 var _hull_shapes: Dictionary = {}     # "shape:sx:sy:sz" (cm) -> RID
+var _lit: Dictionary = {}             # "bid:comp" -> window light 0..1 (glass of occupied buildings)
 var stat_instances: int = 0
 var stat_shapes: int = 0
 var stat_builds: int = 0
@@ -314,6 +334,7 @@ func _start(c: BChunk) -> void:
 					j.exclude[dkey(b.id, i)] = true
 	j.debris_pose = c.debris_pose.duplicate()
 	j.open_doors = _open_doors.duplicate()
+	j.lit = _lit.duplicate()
 	j.want_collision = c.lod <= collision_max_lod
 	c.job = j
 	c.dirty = false
@@ -329,6 +350,7 @@ static func _build_job(j: BuildJob) -> void:
 		var b: SimBuilding = j.buildings[bi]
 		var st: PackedByteArray = j.states[bi]
 		var bx := Transform3D(Basis(Vector3.UP, b.yaw), Vector3(float(b.ox - corner_x), float(b.oy), float(b.oz - corner_z)))
+		var wall_t: float = WALL_T[clampi(b.style & 0xFF, 0, WALL_T.size() - 1)]
 		for i: int in b.count():
 			var s: int = st[i]
 			if s == STATE_REMOVED:
@@ -347,50 +369,195 @@ static func _build_job(j: BuildJob) -> void:
 			else:
 				frame = bx * b.local_frame(i)
 			var kind: int = b.kind(i)
-			var mat: int = MaterialLibrary.component_material_id(kind, b.material(i))
-			var size: Vector3 = b.size(i)
-			if kind == SimBuilding.KIND_DOOR and j.open_doors.has(dk):
-				frame = door_open_frame(frame, size)
 			var interior: bool = b.is_interior(i)
+			var mat: int = MaterialLibrary.component_material_id(kind, b.material(i), interior)
+			var size: Vector3 = b.size(i)
 			var key: int = ckey(bi, i)
-			if kind == SimBuilding.KIND_WINDOW_FRAME:
-				for bar: Array in BuildingShapes.frame_bars(size):
-					var xf: Transform3D = frame * Transform3D(Basis.from_scale(bar[1]), bar[0])
-					_append(j, groups, mat * 1024 + BuildingShapes.SHAPE_BOX + (INTERIOR_BIT if interior else 0), xf, key)
+			var ibit: int = INTERIOR_BIT if interior else 0
+			var custom := Color(component_damage(s, b.health(i)), float(j.lit.get(dk, 0.0)), 1.0 if interior else 0.0, 1.0)
+			if _has_parts(kind, mat) and not (s == STATE_DETACHED and kind == SimBuilding.KIND_DOOR):
+				var parts: Array = render_parts(b, i, frame, s != STATE_DETACHED and j.open_doors.has(dk), wall_t)
+				for p: Array in parts:
+					_append(j, groups, int(p[0]) + ibit, p[1], key, custom)
 			else:
-				var shape: int = BuildingShapes.shape_for(kind, size)
-				_append(j, groups, mat * 1024 + shape + (INTERIOR_BIT if interior else 0), frame * Transform3D(Basis.from_scale(size), Vector3.ZERO), key)
+				var shape: int = BuildingShapes.render_shape(kind, size, b.material(i), b.mass(i))
+				var f: Transform3D = frame
+				var sz: Vector3 = size
+				if kind == SimBuilding.KIND_WINDOW_GLASS or kind == SimBuilding.KIND_DOOR:
+					var cf: Array = BuildingShapes.canonical(frame, size, _outward(b, i))
+					f = cf[0]
+					sz = cf[1]
+				_append(j, groups, mat * 1024 + shape + ibit, f * Transform3D(Basis.from_scale(sz), Vector3.ZERO), key, custom)
 			var collide: bool = j.want_collision and kind != SimBuilding.KIND_WINDOW_FRAME and (s != STATE_DETACHED or j.debris_pose.has(dk))
 			if collide:
+				var cframe: Transform3D = frame
+				if kind == SimBuilding.KIND_DOOR and j.open_doors.has(dk) and s != STATE_DETACHED:
+					cframe = door_open_frame(frame, size)
 				j.col_shape.append(BuildingShapes.shape_for(kind, size))
 				j.col_size.append(size)
-				j.col_xform.append(frame)
+				j.col_xform.append(cframe)
 				j.col_owner.append(key)
+	for gd: GroupData in j.groups:
+		j.instance_count += gd.keys.size()
 
 
-static func _append(j: BuildJob, groups: Dictionary, gkey: int, xf: Transform3D, key: int) -> void:
+## Damage shown by the shaders for a component in state [param s] with
+## [param health] (0 intact .. 1 destroyed).
+static func component_damage(s: int, health: float) -> float:
+	var d: float = clampf(1.0 - health, 0.0, 1.0)
+	if s == STATE_DAMAGED:
+		d = maxf(d, STATE1_DAMAGE)
+	return d
+
+
+static func _has_parts(kind: int, mat: int) -> bool:
+	if kind == SimBuilding.KIND_DOOR or kind == SimBuilding.KIND_WINDOW_FRAME:
+		return true
+	return (kind == SimBuilding.KIND_ROOF_PITCHED or kind == SimBuilding.KIND_ROOF_HIP) and _is_roof_material(mat)
+
+
+static func _is_roof_material(mat: int) -> bool:
+	return mat == MaterialLibrary.ROOF_TILE or mat == MaterialLibrary.Mat.ROOF_SHINGLE or mat == MaterialLibrary.Mat.METAL_SHEET
+
+
+## Building-local direction from the footprint centre toward a component
+## (outside of windows: the side away from the building centre).
+static func _outward(b: SimBuilding, i: int) -> Vector3:
+	var p: Vector3 = b.pos(i)
+	return Vector3(p.x, 0.0, p.z)
+
+
+## Render instances of a multi-part component: [[group key without the
+## interior bit, Transform3D (scaled)], ...] in a fixed order (slot order;
+## [method toggle_door] relies on it).
+static func render_parts(b: SimBuilding, i: int, frame: Transform3D, open: bool, wall_t: float) -> Array:
+	var kind: int = b.kind(i)
+	var size: Vector3 = b.size(i)
+	var interior: bool = b.is_interior(i)
+	var out: Array = []
+	var trim: int = MaterialLibrary.PAINTED_TRIM * 1024 + BuildingShapes.SHAPE_BOX
+	if kind == SimBuilding.KIND_WINDOW_FRAME:
+		var cf: Array = BuildingShapes.canonical(frame, size, _outward(b, i))
+		var f: Transform3D = cf[0]
+		var s: Vector3 = cf[1]
+		var tw: float = PARTITION_T if interior else wall_t
+		var w: float = s.x
+		var h: float = s.y
+		var t: float = s.z
+		var bw: float = minf(0.065, minf(w, h) * 0.2)
+		var sw: float = minf(0.04, minf(w, h) * 0.1)
+		var sd: float = minf(0.05, t)
+		_part(out, trim, f, Vector3(0, h * 0.5 - bw * 0.5, 0), Vector3(w, bw, t))
+		_part(out, trim, f, Vector3(0, -h * 0.5 + bw * 0.5, 0), Vector3(w, bw, t))
+		_part(out, trim, f, Vector3(-w * 0.5 + bw * 0.5, 0, 0), Vector3(bw, h - 2.0 * bw, t))
+		_part(out, trim, f, Vector3(w * 0.5 - bw * 0.5, 0, 0), Vector3(bw, h - 2.0 * bw, t))
+		var iw: float = w - 2.0 * bw
+		var ih: float = h - 2.0 * bw
+		_part(out, trim, f, Vector3(0, ih * 0.5 - sw * 0.5, 0.005), Vector3(iw, sw, sd))
+		_part(out, trim, f, Vector3(0, -ih * 0.5 + sw * 0.5, 0.005), Vector3(iw, sw, sd))
+		_part(out, trim, f, Vector3(-iw * 0.5 + sw * 0.5, 0, 0.005), Vector3(sw, ih - 2.0 * sw, sd))
+		_part(out, trim, f, Vector3(iw * 0.5 - sw * 0.5, 0, 0.005), Vector3(sw, ih - 2.0 * sw, sd))
+		if w > 1.25:
+			_part(out, trim, f, Vector3(0, 0, 0.005), Vector3(0.05, ih - 2.0 * sw, sd))
+		if h > 1.35:
+			_part(out, trim, f, Vector3(0, ih * 0.5 - ih * 0.3, 0.005), Vector3(iw - 2.0 * sw, 0.045, sd))
+		var bottom: float = b.pos(i).y - h * 0.5
+		var above_floor: float = fposmod(bottom - GROUND_FLOOR, STOREY_H)
+		if above_floor > 0.3 and above_floor < STOREY_H - 0.3:
+			var out_d: float = tw * 0.5 + 0.05
+			_part(out, trim, f, Vector3(0, -h * 0.5 - 0.03, out_d * 0.5), Vector3(w + 0.12, 0.06, out_d))
+			var in_d: float = tw * 0.5 + 0.03
+			_part(out, trim, f, Vector3(0, -h * 0.5 - 0.0125, -in_d * 0.5), Vector3(w + 0.06, 0.025, in_d))
+		return out
+	if kind == SimBuilding.KIND_DOOR:
+		var cf: Array = BuildingShapes.canonical(frame, size)
+		var f: Transform3D = cf[0]
+		var s: Vector3 = cf[1]
+		var leaf_f: Transform3D = _door_open_canonical(f, s) if open else f
+		var mat: int = MaterialLibrary.component_material_id(kind, b.material(i), interior)
+		var shape: int = BuildingShapes.render_shape(kind, s, b.material(i), b.mass(i))
+		out.append([mat * 1024 + shape, leaf_f * Transform3D(Basis.from_scale(s), Vector3.ZERO)])
+		var garage: bool = shape == DetailMeshes.GARAGE_DOOR
+		if not garage:
+			var steel: int = MaterialLibrary.Mat.STEEL * 1024 + BuildingShapes.SHAPE_BOX
+			var hx: float = s.x * 0.5 - 0.075
+			var hy: float = 1.0 - s.y * 0.5
+			for side: float in [-1.0, 1.0]:
+				_part(out, steel, leaf_f, Vector3(hx, hy, side * (s.z * 0.5 + 0.02)), Vector3(0.05, 0.06, 0.04))
+				_part(out, steel, leaf_f, Vector3(hx - 0.06, hy, side * (s.z * 0.5 + 0.045)), Vector3(0.14, 0.02, 0.02))
+		var tw: float = PARTITION_T if interior else wall_t
+		var w: float = s.x
+		var h: float = s.y
+		_part(out, trim, f, Vector3(-w * 0.5 + 0.0075, 0, 0), Vector3(0.015, h, tw))
+		_part(out, trim, f, Vector3(w * 0.5 - 0.0075, 0, 0), Vector3(0.015, h, tw))
+		_part(out, trim, f, Vector3(0, h * 0.5 - 0.0075, 0), Vector3(w, 0.015, tw))
+		for side: float in [-1.0, 1.0]:
+			var z: float = side * (tw * 0.5 + 0.01)
+			_part(out, trim, f, Vector3(-w * 0.5 - 0.035, 0.035, z), Vector3(0.07, h + 0.07, 0.02))
+			_part(out, trim, f, Vector3(w * 0.5 + 0.035, 0.035, z), Vector3(0.07, h + 0.07, 0.02))
+			_part(out, trim, f, Vector3(0, h * 0.5 + 0.035, z), Vector3(w + 0.14, 0.07, 0.02))
+		return out
+	# Pitched / hip roof: the roof itself, fascia boards under the eaves and
+	# barge boards along the gable verges.
+	var mat2: int = MaterialLibrary.component_material_id(kind, b.material(i), interior)
+	var shape2: int = BuildingShapes.shape_for(kind, size)
+	out.append([mat2 * 1024 + shape2, frame * Transform3D(Basis.from_scale(size), Vector3.ZERO)])
+	var fh: float = 0.2
+	var ft: float = 0.03
+	var y0: float = -size.y * 0.5
+	for side: float in [-1.0, 1.0]:
+		_part(out, trim, frame, Vector3(0, y0 - fh * 0.5 + 0.02, side * (size.z * 0.5 - ft * 0.5)), Vector3(size.x, fh, ft))
+	if kind == SimBuilding.KIND_ROOF_HIP:
+		for side: float in [-1.0, 1.0]:
+			_part(out, trim, frame, Vector3(side * (size.x * 0.5 - ft * 0.5), y0 - fh * 0.5 + 0.02, 0), Vector3(ft, fh, size.z - 2.0 * ft))
+		return out
+	var run: float = size.z * 0.5
+	var slope_len: float = sqrt(size.y * size.y + run * run)
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			# verge from the eave (z = sz * run, y = y0) up to the ridge (z = 0, y = -y0)
+			var d := Vector3(0.0, size.y, -sz * run) / slope_len
+			var up_out := Vector3(0.0, run, sz * size.y) / slope_len
+			var mid := Vector3(sx * (size.x * 0.5 - ft * 0.5), 0.0, sz * run * 0.5) - up_out * (fh * 0.5 - 0.02)
+			var zz: Vector3 = Vector3(1, 0, 0).cross(up_out)
+			var basis := Basis(Vector3(1, 0, 0), up_out, zz)
+			out.append([trim, frame * Transform3D(basis * Basis.from_scale(Vector3(ft, fh, slope_len)), mid)])
+	return out
+
+
+static func _part(out: Array, gkey: int, frame: Transform3D, center: Vector3, size: Vector3) -> void:
+	out.append([gkey, frame * Transform3D(Basis.from_scale(size), center)])
+
+
+static func _append(j: BuildJob, groups: Dictionary, gkey: int, xf: Transform3D, key: int, custom: Color) -> void:
 	var gi: int = groups.get(gkey, -1)
 	if gi < 0:
 		gi = j.group_keys.size()
 		groups[gkey] = gi
 		j.group_keys.append(gkey)
-		j.group_bufs.append(PackedFloat32Array())
-		j.group_slotkeys.append(PackedInt32Array())
-	var buf: PackedFloat32Array = j.group_bufs[gi]
+		j.groups.append(GroupData.new())
+	var gd: GroupData = j.groups[gi]
 	var b: Basis = xf.basis
 	var o: Vector3 = xf.origin
-	buf.append_array(PackedFloat32Array([b.x.x, b.y.x, b.z.x, o.x, b.x.y, b.y.y, b.z.y, o.y, b.x.z, b.y.z, b.z.z, o.z]))
-	j.group_bufs[gi] = buf
-	var sk: PackedInt32Array = j.group_slotkeys[gi]
-	sk.append(key)
-	j.group_slotkeys[gi] = sk
-	j.instance_count += 1
+	gd.buf.append_array(PackedFloat32Array([b.x.x, b.y.x, b.z.x, o.x, b.x.y, b.y.y, b.z.y, o.y, b.x.z, b.y.z, b.z.z, o.z, custom.r, custom.g, custom.b, custom.a]))
+	gd.keys.append(key)
 
 
-## Door leaf swung open about its hinge edge (local -X side).
+## Canonical door frame (width X, thickness Z) swung open about its hinge
+## edge (local -X side).
+static func _door_open_canonical(f: Transform3D, s: Vector3) -> Transform3D:
+	var hinge := Vector3(-s.x * 0.5, 0.0, 0.0)
+	return f * Transform3D(Basis.IDENTITY, hinge) * Transform3D(Basis(Vector3.UP, DOOR_OPEN_ANGLE), Vector3.ZERO) * Transform3D(Basis.IDENTITY, -hinge)
+
+
+## Door component frame (wire axes, for its collision box) swung open about
+## the hinge edge of its width.
 static func door_open_frame(frame: Transform3D, size: Vector3) -> Transform3D:
-	var hinge := Vector3(-size.x * 0.5, 0.0, 0.0)
-	return frame * Transform3D(Basis.IDENTITY, hinge) * Transform3D(Basis(Vector3.UP, DOOR_OPEN_ANGLE), Vector3.ZERO) * Transform3D(Basis.IDENTITY, -hinge)
+	var cf: Array = BuildingShapes.canonical(frame, size)
+	var opened: Transform3D = _door_open_canonical(cf[0], cf[1])
+	if size.x < size.z:
+		opened = opened * Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3.ZERO)
+	return opened
 
 
 func _commit(c: BChunk) -> void:
@@ -405,6 +572,8 @@ func _commit(c: BChunk) -> void:
 	c.rids = []
 	c.instances = []
 	c.groups = []
+	c.group_keys = j.group_keys
+	c.group_data = j.groups
 	c.slots = {}
 	var scenario: RID = get_world_3d().scenario
 	for gi: int in j.group_keys.size():
@@ -412,12 +581,12 @@ func _commit(c: BChunk) -> void:
 		var interior: bool = (gkey & INTERIOR_BIT) != 0
 		var shape: int = (gkey & (INTERIOR_BIT - 1)) % 1024
 		var mat: int = (gkey & (INTERIOR_BIT - 1)) / 1024
-		var buf: PackedFloat32Array = j.group_bufs[gi]
-		var n: int = buf.size() / 12
+		var gd: GroupData = j.groups[gi]
+		var n: int = gd.keys.size()
 		var mm: RID = RenderingServer.multimesh_create()
 		RenderingServer.multimesh_set_mesh(mm, BuildingShapes.mesh(shape).get_rid())
-		RenderingServer.multimesh_allocate_data(mm, n, RenderingServer.MULTIMESH_TRANSFORM_3D)
-		RenderingServer.multimesh_set_buffer(mm, buf)
+		RenderingServer.multimesh_allocate_data(mm, n, RenderingServer.MULTIMESH_TRANSFORM_3D, false, true)
+		RenderingServer.multimesh_set_buffer(mm, gd.buf)
 		var inst: RID = RenderingServer.instance_create2(mm, scenario)
 		RenderingServer.instance_geometry_set_material_override(inst, MaterialLibrary.render_material(mat).get_rid())
 		var vis: float = interior_range if interior else exterior_range
@@ -427,7 +596,7 @@ func _commit(c: BChunk) -> void:
 		c.rids.append(mm)
 		c.instances.append(inst)
 		c.groups.append(mm)
-		var sk: PackedInt32Array = j.group_slotkeys[gi]
+		var sk: PackedInt32Array = gd.keys
 		for ii: int in sk.size():
 			var k: int = sk[ii]
 			var cur: PackedInt32Array = c.slots.get(k, PackedInt32Array())
@@ -489,6 +658,8 @@ func _free_render(c: BChunk) -> void:
 	c.rids.clear()
 	c.instances.clear()
 	c.groups.clear()
+	c.group_keys = PackedInt32Array()
+	c.group_data = []
 	c.slots.clear()
 
 
@@ -638,6 +809,7 @@ func apply_structural(building: int, comps: PackedInt32Array, states: PackedByte
 				_destroy_local(c, bi, i, Vector3.ZERO, false)
 			_:
 				b.states[i] = s
+				_refresh_custom(c, bi, i)
 	c.dirty = true
 
 
@@ -712,6 +884,7 @@ func _hit(h: Dictionary, j: float, impulse: Vector3, from_tool: bool) -> String:
 		stat_events_damaged += 1
 	var k: int = i * SimProto.COMPONENT_FLOATS + 8
 	b.comp_f[k] = maxf(b.comp_f[k] - d, 0.0)
+	_refresh_custom(c, bi, i)
 	return "damaged"
 
 
@@ -732,12 +905,84 @@ func toggle_door(hit: Dictionary) -> bool:
 		_open_doors[dk] = true
 	var corner: Vector3 = Vector3(c.key.x * 64.0, 0.0, c.key.y * 64.0) - origin
 	var local: Transform3D = Transform3D(Basis.IDENTITY, -corner) * component_transform(c, b, i)
+	var closed: Transform3D = Transform3D(Basis(Vector3.UP, b.yaw), Vector3(float(b.ox - c.key.x * 64.0), float(b.oy), float(b.oz - c.key.y * 64.0))) * b.local_frame(i)
+	var parts: Array = render_parts(b, i, closed, _open_doors.has(dk), WALL_T[clampi(b.style & 0xFF, 0, WALL_T.size() - 1)])
 	var k: int = ckey(int(h["bi"]), i)
-	for p: int in (c.slots.get(k, PackedInt32Array()) as PackedInt32Array):
-		RenderingServer.multimesh_instance_set_transform(c.groups[p >> 20], p & 0xFFFFF, local * Transform3D(Basis.from_scale(b.size(i)), Vector3.ZERO))
+	var sl: PackedInt32Array = c.slots.get(k, PackedInt32Array())
+	# Slots are ordered by group, parts by construction: match them per group.
+	var ibit: int = INTERIOR_BIT if b.is_interior(i) else 0
+	var used := PackedByteArray()
+	used.resize(sl.size())
+	for part: Array in parts:
+		var gk: int = int(part[0]) + ibit
+		for n: int in sl.size():
+			var p: int = sl[n]
+			if used[n] == 0 and (p >> 20) < c.group_keys.size() and c.group_keys[p >> 20] == gk:
+				RenderingServer.multimesh_instance_set_transform(c.groups[p >> 20], p & 0xFFFFF, part[1])
+				used[n] = 1
+				break
 	if c.body.is_valid() and c.shape_of.has(k):
 		PhysicsServer3D.body_set_shape_transform(c.body, int(c.shape_of[k]), local)
 	return true
+
+
+## Per-instance custom data of a component as the shaders get it.
+func component_custom(b: SimBuilding, i: int) -> Color:
+	return Color(component_damage(b.states[i], b.health(i)), float(_lit.get(dkey(b.id, i), 0.0)), 1.0 if b.is_interior(i) else 0.0, 1.0)
+
+
+## Pushes a component's custom data (damage, light) to its instances now.
+func _refresh_custom(c: BChunk, bi: int, i: int) -> void:
+	var b: SimBuilding = c.buildings[bi]
+	var k: int = ckey(bi, i)
+	if c.hidden.has(k):
+		return
+	var cd: Color = component_custom(b, i)
+	for p: int in (c.slots.get(k, PackedInt32Array()) as PackedInt32Array):
+		var gi: int = p >> 20
+		if gi < c.groups.size():
+			var ii: int = p & 0xFFFFF
+			RenderingServer.multimesh_instance_set_custom_data(c.groups[gi], ii, cd)
+			var o: int = ii * FLOATS_PER_INSTANCE + 12
+			c.group_data[gi].buf[o] = cd.r
+			c.group_data[gi].buf[o + 1] = cd.g
+			c.group_data[gi].buf[o + 2] = cd.b
+			c.group_data[gi].buf[o + 3] = cd.a
+
+
+## Custom data of a component's first visible instance as last written to
+## its MultiMesh (CPU copy of the buffer; tests), or null when it has none.
+func instance_custom(building: int, comp: int) -> Variant:
+	var key: Variant = _bld_chunk.get(building)
+	if key == null:
+		return null
+	var c: BChunk = _chunks[key]
+	for bi: int in c.buildings.size():
+		if c.buildings[bi].id != building:
+			continue
+		var sl: PackedInt32Array = c.slots.get(ckey(bi, comp), PackedInt32Array())
+		if sl.is_empty() or c.hidden.has(ckey(bi, comp)):
+			return null
+		var p: int = sl[0]
+		var o: int = (p & 0xFFFFF) * FLOATS_PER_INSTANCE + 12
+		var buf: PackedFloat32Array = c.group_data[p >> 20].buf
+		return Color(buf[o], buf[o + 1], buf[o + 2], buf[o + 3])
+	return null
+
+
+## Render group keys (material * 1024 + shape, + INTERIOR_BIT) of a
+## component's instances (tests).
+func instance_groups(building: int, comp: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var key: Variant = _bld_chunk.get(building)
+	if key == null:
+		return out
+	var c: BChunk = _chunks[key]
+	for bi: int in c.buildings.size():
+		if c.buildings[bi].id == building:
+			for p: int in (c.slots.get(ckey(bi, comp), PackedInt32Array()) as PackedInt32Array):
+				out.append(c.group_keys[p >> 20])
+	return out
 
 
 func is_door_open(building: int, comp: int) -> bool:

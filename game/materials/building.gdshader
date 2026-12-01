@@ -8,8 +8,22 @@
 // north-facing places) is driven by a hash of the instance's world position,
 // so identical components differ. Bump detail uses surface-gradient bump
 // mapping from the analytic pattern height (no textures besides shared noise).
+//
+// Per-instance data (BuildingSystem MultiMesh custom data, INSTANCE_CUSTOM):
+//   x = damage 0..1 (1 - health, at least 0.35 for state 1): cracks,
+//       darkening, spalled render / broken bricks
+//   y = window light (glass only, read by glass.gdshader)
+//   z = 1 for interior components (no weather: wetness, moss, streaks, snow)
+//   w = 1 marks MultiMesh instances (their unit meshes are scaled per
+//       instance; normals are corrected here). Ordinary MeshInstance3D
+//       (props, debris) leave it 0 and the engine corrects their normals.
+// Vertex colour (detailed meshes, BuildingShapes): rgb tints the material /
+// is the albedo of an override part; alpha picks the part type: 1 base
+// material, 0.75 paint/plastic, 0.5 fabric, 0.25 metal, 0 glossy dark.
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+
+#include "res://materials/weather_inc.gdshaderinc"
 
 global uniform vec3 ur_origin;
 global uniform float ur_wetness;
@@ -29,6 +43,8 @@ uniform float crack_amount = 0.3;
 uniform float dirt_amount = 0.5;
 uniform float bump_strength = 1.0;
 uniform vec2 module = vec2(0.225, 0.075); // brick / board / tile module (m)
+// What shows where damaged render falls off (0 grey blockwork, 1 brick, 2 laths/studs).
+uniform int substrate = 0;
 uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
 // Extents of the mesh in its own units (1 for the unit components of a
 // MultiMesh; set per instance for ordinary meshes such as sandbox props).
@@ -40,6 +56,8 @@ varying vec3 v_size;    // component extents (m)
 varying float v_hash;
 varying vec3 v_wpos;
 varying vec3 v_wn;
+varying vec4 v_col;
+varying vec4 v_custom;
 
 float hash13(vec3 p) {
 	p = fract(p * 0.1031);
@@ -57,12 +75,20 @@ void vertex() {
 	vec3 sy = MODEL_MATRIX[1].xyz;
 	vec3 sz = MODEL_MATRIX[2].xyz;
 	vec3 sc = vec3(length(sx), length(sy), length(sz));
+	v_custom = INSTANCE_CUSTOM;
+	if (INSTANCE_CUSTOM.w > 0.5) {
+		// MultiMesh: the engine transforms normals with the instance matrix
+		// itself; dividing by the squared scale makes that the inverse
+		// transpose (correct slopes on stretched prisms and detailed meshes).
+		NORMAL = normalize(NORMAL / max(sc * sc, vec3(1e-8)));
+	}
 	v_size = sc * mesh_size;
 	v_lp = VERTEX * sc;
-	v_ln = NORMAL;
+	v_ln = NORMAL * sc;
 	v_hash = hash13(floor(MODEL_MATRIX[3].xyz + ur_origin + 0.5));
 	v_wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz + ur_origin;
 	v_wn = normalize(mat3(MODEL_MATRIX) * NORMAL);
+	v_col = COLOR;
 }
 
 // Face-planar coordinates: u along the face's horizontal axis, v up the face.
@@ -71,6 +97,16 @@ vec2 face_uv(vec3 lp, vec3 ln) {
 	if (a.y > a.x && a.y > a.z) return lp.xz;
 	if (a.x > a.z) return vec2(lp.z, lp.y);
 	return vec2(lp.x, lp.y);
+}
+
+vec3 fabric_palette(float h) {
+	// Upholstery and bedding colours (linear-ish albedo).
+	if (h < 0.17) return vec3(0.28, 0.29, 0.31);   // grey
+	if (h < 0.33) return vec3(0.09, 0.13, 0.25);   // navy
+	if (h < 0.5) return vec3(0.42, 0.37, 0.29);    // oatmeal
+	if (h < 0.66) return vec3(0.2, 0.25, 0.14);    // olive
+	if (h < 0.83) return vec3(0.38, 0.14, 0.09);   // rust
+	return vec3(0.6, 0.58, 0.54);                  // off-white
 }
 
 void fragment() {
@@ -84,8 +120,32 @@ void fragment() {
 	float h = 0.0;          // pattern height (m, ~mm scale)
 	float rough = roughness;
 	float metal = metallic;
+	float spec = 0.5;
+	float part = v_col.a;
+	float outdoor = 1.0 - clamp(v_custom.z, 0.0, 1.0);
+	float dmg = clamp(v_custom.x, 0.0, 1.0);
+	// Damage clusters in patches (more of the face as damage grows).
+	float dregion = dmg > 0.001 ? smoothstep(1.0 - dmg * 1.3, 1.15 - dmg * 1.3, texture(detail_tex, uv * 0.11 + v_hash * 9.0).r + 0.1) : 0.0;
 
-	if (pattern == 1) {
+	if (part < 0.875) {
+		// Override parts of detailed meshes: plain albedo from the vertex colour.
+		col = v_col.rgb * mix(0.94, 1.04, n2.a);
+		h = n2.a * 0.0005;
+		if (part > 0.625) {
+			rough = 0.5;                       // paint / plastic
+		} else if (part > 0.375) {
+			rough = 0.95;                      // fabric
+			col *= mix(0.9, 1.05, texture(detail_tex, uv * 9.0).a);
+			h = texture(detail_tex, uv * 9.0).a * 0.0006;
+		} else if (part > 0.125) {
+			rough = 0.28;                      // metal
+			metal = 1.0;
+		} else {
+			rough = 0.06;                      // glossy dark (glass, hob)
+			spec = 0.6;
+			h = 0.0;
+		}
+	} else if (pattern == 1) {
 		// Masonry running bond (brick / stone ashlar): mortar joints recessed.
 		vec2 m = module + vec2(0.01);
 		float row = floor(uv.y / m.y);
@@ -98,8 +158,11 @@ void fragment() {
 		float bh = hash12(id + v_hash * 31.0);
 		vec3 brick = mix(base_color, alt_color, bh) * mix(0.85, 1.12, n2.a);
 		brick *= 1.0 - smoothstep(0.75, 0.95, hash12(id * 1.7 + 3.0)) * 0.3; // a few dark bricks
-		col = mix(brick, joint_color * mix(0.9, 1.05, n2.r), mortar);
-		h = (1.0 - mortar) * 0.008 + n2.a * 0.0015;
+		// Damage: broken / missing bricks (dark voids) in damaged areas.
+		float gone = step(1.0 - dmg * 0.3, hash12(id * 2.3 + v_hash * 5.0)) * step(0.2, dmg) * step(0.65, dregion);
+		brick = mix(brick, vec3(0.13, 0.12, 0.11) * mix(0.6, 1.2, n2.r), gone);
+		col = mix(brick, joint_color * mix(0.9, 1.05, n2.r), mortar * (1.0 - gone));
+		h = (1.0 - mortar) * 0.008 * (1.0 - gone) - gone * 0.03 + n2.a * 0.0015;
 		rough = mix(roughness, 0.95, mortar);
 	} else if (pattern == 2) {
 		// Horizontal boards / lap siding: shadow line at each lap.
@@ -126,7 +189,10 @@ void fragment() {
 		float gap = smoothstep(0.0, 0.02, f.x) * smoothstep(0.0, 0.02, 1.0 - f.x);
 		col *= mix(0.45, 1.0, gap);
 		col *= mix(0.6, 1.0, smoothstep(0.0, 0.15, f.y));
-		h = (f.y * 0.006) * gap + n2.a * 0.001;
+		// Damage: missing / slipped tiles.
+		float gone = step(1.0 - dmg * 0.5, hash12(id * 3.1 + v_hash)) * step(0.2, dmg) * step(0.5, dregion);
+		col = mix(col, vec3(0.05, 0.04, 0.035), gone);
+		h = (f.y * 0.006) * gap * (1.0 - gone) - gone * 0.02 + n2.a * 0.001;
 	} else if (pattern == 4) {
 		// Corrugated metal sheet.
 		float c = sin(uv.x / module.x * 6.2831);
@@ -152,16 +218,34 @@ void fragment() {
 		// Stucco / plaster: fine bumpy render.
 		col = base_color * mix(0.93, 1.04, n2.a);
 		h = n2.a * 0.003 + n2.r * 0.002;
+	} else if (pattern == 8) {
+		// Upholstery / bedding: per-instance colour from a palette, fine weave.
+		vec3 fc = fabric_palette(fract(v_hash * 7.31));
+		float weave = texture(detail_tex, uv * 11.0).a;
+		col = fc * mix(0.85, 1.08, weave) * mix(0.93, 1.05, n1.r);
+		h = weave * 0.0008;
+	} else if (pattern == 9) {
+		// Furniture / joinery wood: long grain along the face's u axis, per-instance stain.
+		vec4 g1 = texture(detail_tex, vec2(uv.x * 0.06, uv.y * 2.4) + v_hash * 3.0);
+		vec4 g2 = texture(detail_tex, vec2(uv.x * 0.25, uv.y * 9.0) + v_hash * 7.0);
+		float stain = fract(v_hash * 3.7);
+		vec3 wb = mix(base_color, alt_color, stain);
+		col = wb * mix(0.78, 1.12, g1.r) * mix(0.9, 1.06, g2.a);
+		col = mix(col, wb * 0.6, smoothstep(0.6, 0.9, g2.b) * 0.5);
+		h = g2.a * 0.0006;
 	} else {
 		// Plain (steel, gypsum, fabric, soil, asphalt...): subtle variation only.
 		col = base_color * mix(0.9, 1.06, n1.r * 0.5 + n2.a * 0.5);
 		h = n2.a * 0.0008;
 	}
+	if (part >= 0.875) {
+		col *= v_col.rgb;
+	}
 
 	// Per-instance tone variation.
 	col *= mix(0.92, 1.08, v_hash);
 
-	// --- weathering ---
+	// --- weathering (outdoors only) ---
 	vec3 wn = normalize(v_wn);
 	float top = v_size.y * 0.5 - lp.y;            // distance below the component top
 	float bottom = lp.y + v_size.y * 0.5;         // height above the component bottom
@@ -170,31 +254,69 @@ void fragment() {
 	float streaks = smoothstep(0.45, 0.8, streak_n.r) * exp(-top * 0.25) * vertical;
 	float grime = (1.0 - smoothstep(0.0, 0.9, bottom)) * vertical * smoothstep(0.2, 0.7, n1.g + 0.3);
 	float stains = smoothstep(0.55, 0.85, texture(detail_tex, uv * 0.07 + v_hash).r);
-	float dirt = clamp((streaks * 0.7 + grime * 0.6 + stains * 0.15) * dirt_amount * (0.6 + 0.8 * v_hash), 0.0, 1.0);
+	float dirt = clamp((streaks * 0.7 * outdoor + grime * 0.6 + stains * 0.15) * dirt_amount * (0.6 + 0.8 * v_hash), 0.0, 1.0);
+	dirt *= mix(0.35, 1.0, outdoor);
 	col = mix(col, col * vec3(0.55, 0.52, 0.47), dirt);
 	// Cracks on brittle renders.
 	float crack = smoothstep(0.93, 0.98, texture(detail_tex, uv * 0.18 + v_hash * 3.0).b) * crack_amount;
-	col *= 1.0 - crack * 0.6;
-	h -= crack * 0.004;
+
+	// --- damage: crack network, spalled render, dust/soot darkening ---
+	float spall = 0.0;
+	if (dmg > 0.001) {
+		float region = dregion;
+		float c1 = smoothstep(0.9 - dmg * 0.12, 0.97 - dmg * 0.08, texture(detail_tex, uv * 0.3 + v_hash * 4.0).b);
+		float c2 = smoothstep(0.92 - dmg * 0.1, 0.975 - dmg * 0.06, texture(detail_tex, uv * 0.9 + 1.7).b) * region;
+		crack = max(crack, max(c1 * max(region, 0.35), c2) * smoothstep(0.0, 0.25, dmg));
+		// Render / plaster / board faces lose patches above ~20 % damage.
+		float pn = texture(detail_tex, uv * 0.22 + v_hash * 2.0 + 0.37).r;
+		spall = smoothstep(0.66 - dmg * 0.32, 0.69 - dmg * 0.32, pn) * smoothstep(0.15, 0.3, dmg) * step(0.875, part) * max(region, 0.3);
+		if (pattern == 1 || pattern == 3) {
+			spall = 0.0;   // masonry / tiles break bricks instead (above)
+		}
+		vec3 sub;
+		if (substrate == 1) {
+			vec2 bc = vec2(uv.x / 0.225 + mod(floor(uv.y / 0.075), 2.0) * 0.5, uv.y / 0.075);
+			float bm = step(0.08, fract(bc.x)) * step(0.12, fract(bc.y));
+			sub = mix(vec3(0.45, 0.43, 0.4), vec3(0.4, 0.17, 0.11) * mix(0.8, 1.1, hash12(floor(bc))), bm);
+		} else if (substrate == 2) {
+			float stud = step(0.85, fract(uv.x / 0.4));
+			sub = mix(vec3(0.33, 0.24, 0.15) * mix(0.8, 1.1, n2.r), vec3(0.22, 0.15, 0.09), stud) * mix(0.6, 1.0, step(0.3, fract(uv.y / 0.05)));
+		} else {
+			vec2 bc = vec2(uv.x / 0.44 + mod(floor(uv.y / 0.215), 2.0) * 0.5, uv.y / 0.215);
+			float bm = step(0.03, fract(bc.x)) * step(0.05, fract(bc.y));
+			sub = mix(vec3(0.3), vec3(0.47, 0.46, 0.44) * mix(0.85, 1.1, hash12(floor(bc))), bm);
+		}
+		col = mix(col, sub * mix(0.8, 1.05, n2.a), spall);
+		h -= spall * 0.008;
+		// Dust and soot: darker, duller overall; edges of spalls darkest.
+		col *= 1.0 - dmg * 0.18 - region * dmg * 0.15;
+		col = mix(col, vec3(0.16, 0.15, 0.14), clamp(dmg * region * 0.35 * (n1.g + 0.3), 0.0, 0.35));
+		rough = mix(rough, 1.0, dmg * 0.6);
+	}
+	col *= 1.0 - crack * 0.75;
+	h -= crack * 0.006;
+
 	// Moss: damp, shaded (north-facing, -Z), near the bottom or on up-facing ledges.
 	float shade = clamp(-wn.z * 0.6 + 0.4, 0.0, 1.0);
 	float damp = clamp(ur_humidity * 0.6 + ur_wetness * 0.4, 0.0, 1.0);
 	float near_bottom = 1.0 - smoothstep(0.0, 1.2, bottom);
 	float ledge = smoothstep(0.6, 0.9, wn.y);
 	float moss_m = smoothstep(0.72, 0.95, n1.r * 0.45 + n2.r * 0.15 + shade * 0.25 + damp * 0.2 + near_bottom * 0.4 + ledge * 0.35);
-	moss_m *= moss_affinity * (0.5 + v_hash);
+	moss_m *= moss_affinity * (0.5 + v_hash) * outdoor * step(0.875, part);
 	vec3 moss = vec3(0.12, 0.17, 0.05) * mix(0.7, 1.2, n2.a);
 	col = mix(col, moss, clamp(moss_m, 0.0, 1.0));
 	rough = mix(rough, 0.95, moss_m);
 	h += moss_m * 0.002 * n2.a;
 
-	// Wetness: porous materials darken, everything gets glossier.
-	float wet = clamp(ur_wetness, 0.0, 1.0) * (0.4 + 0.6 * clamp(wn.y + vertical * 0.7, 0.0, 1.0));
+	// Wetness: porous materials darken, everything gets glossier (not indoors,
+	// not under a roof).
+	float exposed = outdoor * (1.0 - ur_sheltered(v_wpos + wn * 0.05));
+	float wet = clamp(ur_wetness, 0.0, 1.0) * (0.4 + 0.6 * clamp(wn.y + vertical * 0.7, 0.0, 1.0)) * exposed;
 	col *= mix(1.0, 0.55, wet * porosity);
 	rough = mix(rough, mix(0.12, 0.35, porosity), wet);
 
 	// Snow on up-facing surfaces (roofs, ledges).
-	float snow = smoothstep(0.55, 0.85, wn.y) * clamp(ur_snow_cover * 1.6 - n1.r * 0.3, 0.0, 1.0);
+	float snow = smoothstep(0.55, 0.85, wn.y) * clamp(ur_snow_cover * 1.6 - n1.r * 0.3, 0.0, 1.0) * exposed;
 	col = mix(col, vec3(0.86, 0.88, 0.92), snow);
 	rough = mix(rough, 0.6, snow);
 	h *= 1.0 - snow;
@@ -211,9 +333,9 @@ void fragment() {
 	float fade = 1.0 - smoothstep(30.0, 80.0, length(VERTEX));
 	NORMAL = normalize(abs(det) * NORMAL - grad * bump_strength * 1.0 * fade);
 
-	ALBEDO = col;
+	ALBEDO = col * ur_cloud_shadow(v_wpos) ;
 	ROUGHNESS = clamp(rough, 0.02, 1.0);
 	METALLIC = metal * (1.0 - moss_m) * (1.0 - snow);
-	SPECULAR = 0.5;
-	AO = 1.0 - (grime * 0.3 + crack * 0.4);
+	SPECULAR = spec;
+	AO = 1.0 - (grime * 0.3 + crack * 0.4 + spall * 0.3);
 }
