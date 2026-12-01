@@ -12,8 +12,10 @@ extends RefCounted
 ##                            each n vertices dropped by skirt_depth
 ##   ARRAY_COLOR   = splat weights (grass, soil, rock, sand)
 ##   ARRAY_CUSTOM0 = RGBA8 one-hot surface kind (road, sidewalk, lawn) + wet bit
-## Triangles split each cell along the (x,z)->(x+1,z+1) diagonal, the same
-## diagonal as Jolt's height field and [method TerrainChunkData.height_at_local].
+## Triangles split each cell along the (x+1,z)->(x,z+1) diagonal, the same
+## split as Jolt's height field (verified by tests/test_terrain.gd) and
+## [method TerrainChunkData.height_at_local], so render, collision and
+## gameplay queries agree.
 
 const CUSTOM0_FORMAT: int = Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 
@@ -87,9 +89,10 @@ static func build_arrays(data: TerrainChunkData, skirt_depth: float = -1.0) -> D
 			var v10: int = v00 + 1
 			var v01: int = v00 + n
 			var v11: int = v01 + 1
-			# Clockwise front faces (Godot convention) seen from above.
-			idx[w] = v00; idx[w + 1] = v10; idx[w + 2] = v11
-			idx[w + 3] = v00; idx[w + 4] = v11; idx[w + 5] = v01
+			# Clockwise front faces (Godot convention) seen from above, split
+			# along the (x+1,z)-(x,z+1) diagonal like Jolt's height field.
+			idx[w] = v00; idx[w + 1] = v10; idx[w + 2] = v01
+			idx[w + 3] = v10; idx[w + 4] = v11; idx[w + 5] = v01
 			w += 6
 	var outward: Array[Vector3] = [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT]
 	for e: int in 4:

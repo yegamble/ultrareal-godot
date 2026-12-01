@@ -89,6 +89,11 @@ static func light_state(sun_dir: Vector3, moon_dir: Vector3, phase: float, cloud
 	var cloud_att: float = 1.0 - 0.85 * pow(clampf(cloud_cover, 0.0, 1.0), 1.6)
 	var lum: float = t_sun.r * 0.2126 + t_sun.g * 0.7152 + t_sun.b * 0.0722
 	var sun_color: Color = Color(t_sun.r, t_sun.g, t_sun.b) / maxf(lum, 1e-4)
+	# Single-scattering transmittance over-saturates low sun (no multiple
+	# scattering / forward-scattered skylight in the beam): compress chroma by
+	# 35% (artistic) and keep channels <= 2.
+	sun_color = Color(1, 1, 1).lerp(sun_color, 0.65)
+	sun_color = Color(minf(sun_color.r, 2.0), minf(sun_color.g, 2.0), minf(sun_color.b, 2.0))
 	var sun_energy: float = 3.2 * lum * sun_horizon * cloud_att
 	# Moon: reflected sunlight, ~1/400000 of the sun in reality; scaled up for
 	# perception (artistic), and by illuminated fraction.

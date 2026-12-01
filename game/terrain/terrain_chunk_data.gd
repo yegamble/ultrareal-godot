@@ -67,11 +67,11 @@ func height_at_local(x: float, z: float) -> float:
 	var h10: float = heights[iz * n + ix + 1]
 	var h01: float = heights[(iz + 1) * n + ix]
 	var h11: float = heights[(iz + 1) * n + ix + 1]
-	# Same triangle split as the mesh (diagonal from (0,0) to (1,1)) so queries
-	# match the rendered and collision surface exactly.
-	if tx >= tz:
-		return h00 + (h10 - h00) * tx + (h11 - h10) * tz
-	return h00 + (h11 - h01) * tx + (h01 - h00) * tz
+	# Same triangle split as the mesh and Jolt (diagonal (1,0)-(0,1)) so
+	# queries match the rendered and collision surface exactly.
+	if tx + tz <= 1.0:
+		return h00 + (h10 - h00) * tx + (h01 - h00) * tz
+	return h11 + (h01 - h11) * (1.0 - tx) + (h10 - h11) * (1.0 - tz)
 
 
 ## Splat weights (0..1) at the nearest sample.

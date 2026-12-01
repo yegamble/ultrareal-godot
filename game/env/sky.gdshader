@@ -153,9 +153,11 @@ vec4 clouds(vec3 rd, vec3 sky_horizon, vec3 zenith_ambient, int steps, float lod
 	vec3 ro = vec3(0.0, R_PLANET + 2.0, 0.0);
 	float t0 = ray_sphere(ro, rd, R_PLANET + cloud_bottom).y;
 	float t1 = ray_sphere(ro, rd, R_PLANET + cloud_top).y;
-	t1 = min(t1, t0 + 12000.0);
+	t1 = min(t1, t0 + 9000.0);
 	if (t0 > 70000.0) return vec4(0.0);
-	float ds = (t1 - t0) / float(steps);
+	// Grazing rays cross much more cloud: spend up to 2x the steps there.
+	steps = int(float(steps) * mix(2.0, 1.0, clamp(rd.y * 4.0, 0.0, 1.0)));
+	float ds = (t1 - t0) / float(max(steps, 1));
 	float trans = 1.0;
 	vec3 col = vec3(0.0);
 	float mu = dot(rd, sun_dir);

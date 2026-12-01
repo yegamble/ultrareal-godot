@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Runs the Godot presentation-layer tests headless. Exits non-zero on failure.
+# Usage: tools/test_godot.sh [name-filter]
+#   GODOT=/path/to/godot overrides the binary (default: macOS app path, then `godot` on PATH).
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+game="$root/game"
+
+godot="${GODOT:-}"
+if [ -z "$godot" ]; then
+	if [ -x /Applications/Godot.app/Contents/MacOS/Godot ]; then
+		godot=/Applications/Godot.app/Contents/MacOS/Godot
+	elif command -v godot >/dev/null 2>&1; then
+		godot="$(command -v godot)"
+	else
+		echo "test_godot.sh: Godot 4.5 not found (set GODOT=...)" >&2
+		exit 2
+	fi
+fi
+"$godot" --version
+
+# First run (fresh checkout / CI): import resources and build the global class
+# cache, otherwise class_name lookups fail. --import exits when done. It may
+# print errors about resources it cannot load yet; the test run is the judge.
+if [ ! -f "$game/.godot/global_script_class_cache.cfg" ] || [ "${GODOT_FORCE_IMPORT:-0}" = 1 ]; then
+	echo "== importing project (first run)"
+	"$godot" --headless --path "$game" --import >/dev/null 2>&1 || true
+fi
+# Always refresh the class cache cheaply (new scripts since the last import).
+"$godot" --headless --path "$game" --import >/dev/null 2>&1 || true
+
+echo "== running tests"
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+set +e
+# Output is capped (a runaway error loop must not fill the disk) and the run is time-limited.
+tmo=()
+if command -v timeout >/dev/null 2>&1; then tmo=(timeout "${GODOT_TEST_TIMEOUT:-900}"); fi
+"${tmo[@]}" "$godot" --headless --path "$game" -s res://tests/run_tests.gd -- "${1:-}" 2>&1 | head -n 20000 | tee "$log"
+status=${PIPESTATUS[0]}
+set -e
+# Script parse errors do not always change the exit code: treat them as failures.
+if grep -q "SCRIPT ERROR\|Parse Error" "$log"; then
+	echo "test_godot.sh: script errors detected" >&2
+	exit 1
+fi
+if ! grep -q "passed, 0 failed" "$log"; then
+	echo "test_godot.sh: tests failed or did not complete (exit $status)" >&2
+	exit 1
+fi
+exit "$status"

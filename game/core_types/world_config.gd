@@ -1,0 +1,218 @@
+class_name WorldConfig
+extends RefCounted
+## Client-side model of core/world/types.go `Config`, serialised to the exact
+## JSON the core expects (seed as a decimal string, uint64 range).
+## Also: preset defaults, random seeds and a shareable seed string.
+
+const GEN_VERSION: int = 1
+const PRESETS: PackedStringArray = ["small", "forest", "village", "town", "suburb", "small_city", "metropolis", "region", "continent", "planet", "custom"]
+## Free-form in the core (keyword matched by core/settle); these are the
+## values the UI offers.
+const ARCH_STYLES: PackedStringArray = ["suburban_mix", "north_american_timber", "european_brick", "victorian_brick", "nordic_timber", "colonial", "medieval_rustic", "modernist"]
+const TECH_ERAS: PackedStringArray = ["medieval", "industrial", "postwar", "contemporary", "near_future"]
+const FIDELITY_NAMES: PackedStringArray = ["Low", "Medium", "High", "Ultra", "Experimental"]
+const PERSISTENCE_NAMES: PackedStringArray = ["Disabled (in-memory)", "Seed only", "Persistent (deltas)", "Historical (deltas + events + snapshots)"]
+const DENSITY_KEYS: PackedStringArray = ["population_density", "urban_density", "building_density", "water_coverage", "terrain_elevation", "climate", "geological_age", "vegetation_density", "infrastructure_density"]
+const SHARE_PREFIX: String = "UR1."
+
+## Values per preset (only keys that differ from BASE).
+const BASE: Dictionary = {
+	"seed": "1", "gen_version": GEN_VERSION, "preset": "small",
+	"size_m": 1024.0, "planet_radius_m": 0.0, "gravity": 9.80665,
+	"population_density": 0.3, "urban_density": 0.3, "building_density": 0.4, "water_coverage": 0.15,
+	"terrain_elevation": 0.4, "climate": 0.5, "geological_age": 0.5, "vegetation_density": 0.6,
+	"infrastructure_density": 0.4, "arch_style": "suburban_mix", "tech_era": "contemporary",
+	"env_complexity": 2, "physics_complexity": 2, "destruction_fidelity": 2, "persistence": 2,
+}
+const PRESET_VALUES: Dictionary = {
+	"small": {},
+	"forest": {"size_m": 2048.0, "population_density": 0.02, "urban_density": 0.0, "building_density": 0.05, "vegetation_density": 0.95, "infrastructure_density": 0.05, "terrain_elevation": 0.55},
+	"village": {"size_m": 2048.0, "population_density": 0.15, "urban_density": 0.12, "building_density": 0.3, "infrastructure_density": 0.25, "arch_style": "european_brick"},
+	"town": {"size_m": 4096.0, "population_density": 0.35, "urban_density": 0.35, "building_density": 0.5, "infrastructure_density": 0.5},
+	"suburb": {"size_m": 4096.0, "population_density": 0.45, "urban_density": 0.5, "building_density": 0.65, "infrastructure_density": 0.6, "arch_style": "north_american_timber"},
+	"small_city": {"size_m": 8192.0, "population_density": 0.65, "urban_density": 0.7, "building_density": 0.8, "infrastructure_density": 0.75},
+	"metropolis": {"size_m": 16384.0, "population_density": 0.95, "urban_density": 0.95, "building_density": 0.95, "infrastructure_density": 0.95, "vegetation_density": 0.3, "arch_style": "modernist"},
+	"region": {"size_m": 65536.0, "population_density": 0.2, "urban_density": 0.2, "terrain_elevation": 0.6},
+	"continent": {"size_m": 0.0, "population_density": 0.2, "urban_density": 0.2, "terrain_elevation": 0.6, "water_coverage": 0.35},
+	"planet": {"size_m": 0.0, "planet_radius_m": 6371000.0, "water_coverage": 0.7, "terrain_elevation": 0.6},
+	"custom": {},
+}
+
+var data: Dictionary = BASE.duplicate()
+
+
+static func from_preset(preset: String, seed_dec: String = "1") -> WorldConfig:
+	var c := WorldConfig.new()
+	c.apply_preset(preset)
+	c.data["seed"] = seed_dec
+	return c
+
+
+func apply_preset(preset: String) -> void:
+	if not PRESET_VALUES.has(preset):
+		preset = "custom"
+	if preset != "custom":
+		var keep_seed: String = data.get("seed", "1")
+		var keep_persist: int = int(data.get("persistence", 2))
+		data = BASE.duplicate()
+		data.merge(PRESET_VALUES[preset], true)
+		data["seed"] = keep_seed
+		data["persistence"] = keep_persist
+	data["preset"] = preset
+
+
+## JSON in the core's field order and types (ints stay ints, seed a string).
+func to_json() -> String:
+	return JSON.stringify(to_dict(), "", false)
+
+
+func to_dict() -> Dictionary:
+	var out: Dictionary = {}
+	for k: String in BASE:
+		var v: Variant = data.get(k, BASE[k])
+		if typeof(BASE[k]) == TYPE_INT:
+			out[k] = int(v)
+		elif typeof(BASE[k]) == TYPE_FLOAT:
+			out[k] = float(v)
+		else:
+			out[k] = str(v)
+	return out
+
+
+## Parses core JSON. Returns null on invalid input.
+static func from_json(text: String) -> WorldConfig:
+	var parsed: Variant = JSON.parse_string(text)
+	if not parsed is Dictionary:
+		return null
+	var d: Dictionary = parsed
+	var c := WorldConfig.new()
+	for k: String in BASE:
+		if not d.has(k):
+			continue
+		match typeof(BASE[k]):
+			TYPE_INT:
+				c.data[k] = int(d[k])
+			TYPE_FLOAT:
+				c.data[k] = float(d[k])
+			_:
+				c.data[k] = str(d[k])
+	if not is_valid_seed(str(c.data["seed"])):
+		return null
+	return c
+
+
+func validate() -> PackedStringArray:
+	var errs := PackedStringArray()
+	if not is_valid_seed(str(data["seed"])):
+		errs.append("seed must be a decimal number between 0 and 18446744073709551615")
+	if float(data["size_m"]) < 0.0:
+		errs.append("size must be >= 0")
+	if float(data["gravity"]) <= 0.0 or float(data["gravity"]) > 100.0:
+		errs.append("gravity must be in (0, 100] m/s^2")
+	for k: String in DENSITY_KEYS:
+		var v: float = float(data[k])
+		if v < 0.0 or v > 1.0:
+			errs.append("%s must be in 0..1" % k)
+	for k: String in ["env_complexity", "physics_complexity", "destruction_fidelity"]:
+		if int(data[k]) < 0 or int(data[k]) > 4:
+			errs.append("%s must be 0..4" % k)
+	if int(data["persistence"]) < 0 or int(data["persistence"]) > 3:
+		errs.append("persistence must be 0..3")
+	return errs
+
+
+# --- seeds -------------------------------------------------------------------------
+
+static func is_valid_seed(s: String) -> bool:
+	if s.is_empty() or s.length() > 20 or not s.is_valid_int() or s.begins_with("-") or s.begins_with("+"):
+		return false
+	if s.length() < 20:
+		return true
+	return s <= "18446744073709551615"
+
+
+## uint64 decimal -> int64 bit pattern (values >= 2^63 become negative).
+static func u64_from_dec(s: String) -> int:
+	var hi: int = 0
+	var lo: int = 0
+	for ch: String in s:
+		var dgt: int = ch.unicode_at(0) - 48
+		lo = lo * 10 + dgt
+		var carry: int = lo >> 32
+		lo &= 0xFFFFFFFF
+		hi = (hi * 10 + carry) & 0xFFFFFFFF
+	return (hi << 32) | lo
+
+
+## int64 bit pattern -> uint64 decimal string.
+static func u64_to_dec(v: int) -> String:
+	if v >= 0:
+		return str(v)
+	var hi: int = (v >> 32) & 0xFFFFFFFF
+	var lo: int = v & 0xFFFFFFFF
+	var digits: String = ""
+	while hi != 0 or lo != 0:
+		# Long division of the 64-bit value (hi:lo) by 10 using 32-bit limbs.
+		var r_hi: int = hi % 10
+		hi = hi / 10
+		var cur: int = (r_hi << 32) | lo
+		lo = cur / 10
+		var rem: int = cur % 10
+		digits = str(rem) + digits
+	return digits if digits != "" else "0"
+
+
+static func random_seed() -> String:
+	var r := RandomNumberGenerator.new()
+	r.randomize()
+	var v: int = (int(r.randi()) << 32) | int(r.randi())
+	return u64_to_dec(v)
+
+
+## Arbitrary text -> deterministic seed (FNV-1a 64), for "type a word" seeds.
+static func seed_from_text(t: String) -> String:
+	if is_valid_seed(t):
+		return t
+	var h: int = -3750763034362895579 # 0xcbf29ce484222325 as int64
+	for b: int in t.to_utf8_buffer():
+		h = h ^ b
+		h = h * 1099511628211
+	return u64_to_dec(h)
+
+
+# --- shareable string ------------------------------------------------------------------
+
+## "UR1.<base64url(deflate(json))>": the full config, pasteable.
+func to_share_string() -> String:
+	var raw: PackedByteArray = to_json().to_utf8_buffer()
+	var packed: PackedByteArray = raw.compress(FileAccess.COMPRESSION_DEFLATE)
+	var header := PackedByteArray()
+	header.resize(4)
+	header.encode_u32(0, raw.size())
+	header.append_array(packed)
+	var b64: String = Marshalls.raw_to_base64(header)
+	return SHARE_PREFIX + b64.replace("+", "-").replace("/", "_").replace("=", "")
+
+
+## Accepts a share string, a bare decimal seed, or any text (hashed). Null if empty.
+static func from_share_string(s: String, fallback: WorldConfig = null) -> WorldConfig:
+	s = s.strip_edges()
+	if s.is_empty():
+		return null
+	if s.begins_with(SHARE_PREFIX):
+		var b64: String = s.substr(SHARE_PREFIX.length()).replace("-", "+").replace("_", "/")
+		while b64.length() % 4 != 0:
+			b64 += "="
+		var bytes: PackedByteArray = Marshalls.base64_to_raw(b64)
+		if bytes.size() < 5:
+			return null
+		var size: int = bytes.decode_u32(0)
+		if size <= 0 or size > 65536:
+			return null
+		var raw: PackedByteArray = bytes.slice(4).decompress(size, FileAccess.COMPRESSION_DEFLATE)
+		return from_json(raw.get_string_from_utf8())
+	var c := WorldConfig.new()
+	if fallback != null:
+		c.data = fallback.data.duplicate()
+	c.data["seed"] = seed_from_text(s)
+	return c

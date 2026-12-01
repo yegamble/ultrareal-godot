@@ -37,6 +37,9 @@ var rain: GPUParticles3D
 var snow: GPUParticles3D
 
 var _wind_offset: Vector2 = Vector2.ZERO
+## Last values pushed to the global shader parameters (introspection / tests;
+## the dummy renderer used headless does not store globals).
+var last_globals: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
 var _next_strike_s: float = 3.0
 var _flash_t: float = -1.0
@@ -306,18 +309,23 @@ func _apply_visuals(delta: float) -> void:
 	_wind_offset += Vector2(s.wind.x, s.wind.z) * delta
 	if _wind_offset.length() > 1.0e6:
 		_wind_offset = Vector2.ZERO
-	RenderingServer.global_shader_parameter_set(&"ur_wind", s.wind)
-	RenderingServer.global_shader_parameter_set(&"ur_wind_offset", _wind_offset)
-	RenderingServer.global_shader_parameter_set(&"ur_wetness", clampf(s.wetness, 0.0, 1.0))
-	RenderingServer.global_shader_parameter_set(&"ur_snow_cover", clampf(s.snow_depth_m / 0.08, 0.0, 1.0))
-	RenderingServer.global_shader_parameter_set(&"ur_rain", s.rain)
-	RenderingServer.global_shader_parameter_set(&"ur_temperature_c", s.temperature_c)
-	RenderingServer.global_shader_parameter_set(&"ur_cloud_cover", s.cloud_cover)
-	RenderingServer.global_shader_parameter_set(&"ur_humidity", s.humidity)
-	RenderingServer.global_shader_parameter_set(&"ur_fog", s.fog)
-	RenderingServer.global_shader_parameter_set(&"ur_lightning", _flash_value)
-	RenderingServer.global_shader_parameter_set(&"ur_sun_dir", s.sun_dir)
-	RenderingServer.global_shader_parameter_set(&"ur_daylight", clampf(day + (1.0 - night) * 0.05, 0.0, 1.0))
+	_set_global(&"ur_wind", s.wind)
+	_set_global(&"ur_wind_offset", _wind_offset)
+	_set_global(&"ur_wetness", clampf(s.wetness, 0.0, 1.0))
+	_set_global(&"ur_snow_cover", clampf(s.snow_depth_m / 0.08, 0.0, 1.0))
+	_set_global(&"ur_rain", s.rain)
+	_set_global(&"ur_temperature_c", s.temperature_c)
+	_set_global(&"ur_cloud_cover", s.cloud_cover)
+	_set_global(&"ur_humidity", s.humidity)
+	_set_global(&"ur_fog", s.fog)
+	_set_global(&"ur_lightning", _flash_value)
+	_set_global(&"ur_sun_dir", s.sun_dir)
+	_set_global(&"ur_daylight", clampf(day + (1.0 - night) * 0.05, 0.0, 1.0))
+
+
+func _set_global(n: StringName, v: Variant) -> void:
+	last_globals[n] = v
+	RenderingServer.global_shader_parameter_set(n, v)
 
 
 func _orient(l: DirectionalLight3D, towards: Vector3) -> void:
