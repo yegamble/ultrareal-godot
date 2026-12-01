@@ -55,6 +55,12 @@ func _init() -> void:
 
 
 func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"env_driver.proc", t0)
+
+
+func _process_body(delta: float) -> void:
 	advance(delta)
 	if emit_hz <= 0.0:
 		state_changed.emit(state)

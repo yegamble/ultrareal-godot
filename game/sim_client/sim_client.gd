@@ -230,6 +230,15 @@ func get_stats() -> int:
 	return req
 
 
+## GetRoute: a walkable route on the settlement's walkways between two world
+## positions; the reply (Route: ok, error, length_m, points, kinds) arrives
+## through [method wait_reply].
+func get_route(from_x: float, from_z: float, to_x: float, to_z: float) -> int:
+	var req: int = next_req()
+	send_frame(SimProto.encode_get_route(req, from_x, from_z, to_x, to_z))
+	return req
+
+
 func env_control(ctl: Dictionary) -> void:
 	send_frame(SimProto.encode_env_control(0, JSON.stringify(ctl)))
 
@@ -331,6 +340,12 @@ func _exit_tree() -> void:
 # --- frame loop ------------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"sim_client.proc", t0)
+
+
+func _process_body(delta: float) -> void:
 	if transport == null:
 		return
 	transport.update()
@@ -366,7 +381,13 @@ func _process(delta: float) -> void:
 		send_frame(SimProto.encode_tick(0, clampf(real_dt, 0.0, 1.0)))
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_physics_process_body(delta)
+	FrameProbe.end(&"sim_client.phys", t0)
+
+
+func _physics_process_body(_delta: float) -> void:
 	flush_events()
 
 

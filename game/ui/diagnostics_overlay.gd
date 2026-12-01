@@ -188,6 +188,12 @@ func stats() -> Dictionary:
 
 
 func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"diagnostics_overlay.proc", t0)
+
+
+func _process_body(delta: float) -> void:
 	var now: int = Time.get_ticks_usec()
 	record_frame(float(now - _last_us) / 1000.0)
 	_last_us = now

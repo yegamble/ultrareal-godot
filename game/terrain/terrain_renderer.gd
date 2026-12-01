@@ -109,7 +109,13 @@ func set_origin(new_origin: Vector3) -> void:
 
 # --- frame work --------------------------------------------------------------------
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"terrain_renderer.proc", t0)
+
+
+func _process_body(_delta: float) -> void:
 	pump(budget_ms)
 
 

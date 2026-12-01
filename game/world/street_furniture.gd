@@ -157,6 +157,12 @@ func _free(c: PChunk) -> void:
 
 
 func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"street_furniture.proc", t0)
+
+
+func _process_body(delta: float) -> void:
 	_t_lights += delta
 	if _t_lights < 0.5:
 		return

@@ -227,10 +227,18 @@ func _on_batch(m: Dictionary) -> void:
 # --- frame ----------------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"people_system.proc", t0)
+
+
+func _process_body(delta: float) -> void:
 	var t0: int = Time.get_ticks_usec()
 	_now = float(t0) * 1e-6
 	_frame += 1
+	var tc: int = FrameProbe.begin()
 	_collect_meshes()
+	FrameProbe.end(&"people.collect", tc)
 	var cam: Node3D = camera if camera != null else (get_viewport().get_camera_3d() if is_inside_tree() else null)
 	var cp: Vector3 = cam.global_position if cam != null else Vector3.ZERO
 	# Interpolate everyone, then rank by distance for the near slots.
@@ -284,7 +292,9 @@ func _process(delta: float) -> void:
 		_drive_pose(p)
 		if want_near:
 			near_used += 1
+			var tn: int = FrameProbe.begin()
 			_to_near(p)
+			FrameProbe.end(&"people.to_near", tn)
 			p.pose.update(delta)
 			p.rig.global_transform = p.pose.root
 			p.rig.apply_pose(p.pose)
@@ -320,18 +330,28 @@ func _process(delta: float) -> void:
 				_rig_release(p)
 			p.tier = 0
 			stat_hidden += 1
+	var tcc: int = FrameProbe.begin()
 	crowd.commit()
+	FrameProbe.end(&"people.crowd_commit", tcc)
 	stat_near_ms = float(near_us) * 0.001
 	stat_crowd_ms = float(crowd_us) * 0.001
 	_t_occ -= delta
 	if _t_occ <= 0.0 and not _occ_dirty.is_empty():
 		_t_occ = 0.5
+		var to: int = FrameProbe.begin()
 		_flush_occupancy()
+		FrameProbe.end(&"people.occupancy", to)
 	stat_update_ms = float(Time.get_ticks_usec() - t0) * 0.001
 	stat_update_ms_max = maxf(stat_update_ms_max, stat_update_ms)
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_physics_process_body(delta)
+	FrameProbe.end(&"people_system.phys", t0)
+
+
+func _physics_process_body(_delta: float) -> void:
 	var space: RID = get_world_3d().space
 	var cam: Node3D = camera if camera != null else (get_viewport().get_camera_3d() if is_inside_tree() else null)
 	var cp: Vector3 = cam.global_position if cam != null else Vector3.ZERO

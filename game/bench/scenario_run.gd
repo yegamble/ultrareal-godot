@@ -19,6 +19,9 @@ const PRESETS: PackedStringArray = ["low", "medium", "high", "ultra"]
 const SEED: String = "7"
 ## Buildings collapsed by destruction_stress.
 const DESTROY_BUILDINGS: int = 6
+## neighbourhood_walk: eye height above the walkway and the side of the square walked around the settlement centre.
+const WALK_EYE_M: float = 1.65
+const WALK_SQUARE_M: float = 240.0
 ## Debris/physics timeline sample interval (destruction_stress), seconds.
 const TIMELINE_DT: float = 0.5
 
@@ -33,6 +36,12 @@ var pprof_out: String = ""
 ## A run is "contended" (not representative) when the 1-minute load average
 ## at window start or end exceeds this (8-core M2: other jobs compete).
 var contended_load: float = 12.0
+## Optional per-frame CSV (diagnosis only; not written by default).
+var frames_out: String = ""
+## Ablation (diagnosis): Settings overrides after the preset, "key:value;key:value"
+## (values parsed as JSON), and systems to hide/stop, "people;grass;vegetation;...".
+var overrides: String = ""
+var hide: String = ""
 
 var game: GameWorldScene
 var settings: Node
@@ -45,12 +54,7 @@ var route: Array[Vector3] = []          # anchor-relative waypoints
 var route_len: float = 0.0
 var speed: float = 30.0
 var alt_smooth: float = NAN
-var walk_idx: int = 0
-var walk_skips: int = 0
-var walk_dist: float = 0.0
-var walk_last := Vector3.ZERO
-var walk_progress_t: float = 0.0
-var walk_progress_pos := Vector3.ZERO
+var walk_route_m: float = 0.0
 var ground_missing_frames: int = 0
 var npc_batches: int = 0
 var npc_max: int = 0
@@ -72,6 +76,9 @@ func _initialize() -> void:
 			"pprof": pprof_addr = v
 			"pprof_out": pprof_out = v
 			"contended_load": contended_load = float(v)
+			"frames_out": frames_out = v
+			"set": overrides = v
+			"hide": hide = v
 	t_launch_ms = Time.get_ticks_msec()
 	BenchUtil.keep_window_drawable()
 	_run.call_deferred()
@@ -100,6 +107,10 @@ func _run() -> void:
 	settings.values["vsync"] = false
 	settings.values["max_fps"] = 0
 	settings.values["show_diagnostics"] = false
+	for kv: String in overrides.split(";", false):
+		var parsed: Variant = JSON.parse_string(kv.get_slice(":", 1))
+		settings.values[kv.get_slice(":", 0)] = parsed if parsed != null else kv.get_slice(":", 1)
+		notes.append("override %s" % kv)
 	settings.apply()
 	if DisplayServer.get_name() != "headless":
 		DisplayServer.window_set_size(Vector2i(1600, 900))
@@ -121,6 +132,15 @@ func _run() -> void:
 	var w: SimWorld = game.world
 	var p: PlayerController = game.player
 	game.ui.hud.visible = false
+	for n: String in hide.split(";", false):
+		var node: Node = w.get_node_or_null(n)
+		if node == null:
+			notes.append("hide: no SimWorld child %s" % n)
+			continue
+		if node is Node3D:
+			(node as Node3D).visible = false
+		node.process_mode = Node.PROCESS_MODE_DISABLED
+		notes.append("hidden %s" % n)
 	game.client.npc_batch.connect(_on_npc)
 	await _setup_scenario(w, p)
 	# Warm-up: follow the scenario's path (streaming, shader compiles).
@@ -170,6 +190,20 @@ func _run() -> void:
 	var tw0: float = warmup_s
 	game.client.stat_dispatch_max_ms.clear()
 	w.stat_apply_section_max_ms.clear()
+	# Main-thread time per system (FrameProbe), engine process / physics time,
+	# viewport render CPU / GPU time and people counts, per frame.
+	var vp_rid: RID = root.get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp_rid, true)
+	FrameProbe.set_enabled(true)
+	var probe: Dictionary = {}      # label -> PackedFloat32Array (ms per frame)
+	var probe_counts: Dictionary = {}   # label -> PackedFloat32Array
+	var t_proc := PackedFloat32Array()
+	var t_phys := PackedFloat32Array()
+	var r_cpu := PackedFloat32Array()
+	var r_gpu := PackedFloat32Array()
+	var ppl := PackedFloat32Array()
+	var ppl_near := PackedFloat32Array()
+	var ppl_crowd := PackedFloat32Array()
 	var start: int = Time.get_ticks_usec()
 	var last: int = start
 	while true:
@@ -183,6 +217,16 @@ func _run() -> void:
 			return
 		frame_ms.append(float(now - last) * 0.001)
 		last = now
+		var nf: int = frame_ms.size()
+		_probe_append(probe, FrameProbe.take(), nf, 0.001)
+		_probe_append(probe_counts, FrameProbe.take_counts(), nf, 1.0)
+		t_proc.append(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)
+		t_phys.append(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0)
+		r_cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(vp_rid) + RenderingServer.get_frame_setup_time_cpu())
+		r_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(vp_rid))
+		ppl.append(w.people.count())
+		ppl_near.append(w.people.stat_near)
+		ppl_crowd.append(w.people.stat_crowd)
 		_drive(w, p, tw0 + t, t)
 		pump.append(game.client.stat_pump_ms)
 		apply.append(w.stat_apply_ms)
@@ -204,6 +248,10 @@ func _run() -> void:
 			bodies_awake_max = maxi(bodies_awake_max, int(e["awake_total"]))
 			timeline.append(e)
 	var dur: float = float(last - start) / 1e6
+	if frames_out != "":
+		_write_frames_csv(frames_out, frame_ms, t_proc, t_phys, r_cpu, ppl, ppl_near, ppl_crowd, probe)
+	FrameProbe.set_enabled(false)
+	RenderingServer.viewport_set_measure_render_time(vp_rid, false)
 	# After the window: snapshot again.
 	var rss1: Dictionary = _rss()
 	var load1: String = _load_avg()
@@ -271,7 +319,13 @@ func _run() -> void:
 		},
 		"world": w.summary(),
 		"npc": {"batches": npc_batches, "max_people_in_batch": npc_max, "avg_people_per_batch": float(npc_sum) / maxf(npc_batches, 1),
-			"rendered": false},
+			"rendered": true, "people_avg": _avg(ppl), "people_max": _maxf(ppl), "near_rigs_avg": _avg(ppl_near), "near_rigs_max": _maxf(ppl_near),
+			"crowd_avg": _avg(ppl_crowd), "crowd_max": _maxf(ppl_crowd)},
+		# Main thread per frame: engine totals (Godot's own monitors, ms) and the
+		# game's systems (FrameProbe labels "<script>.proc" / ".phys", ms).
+		"main_thread": {"process_ms": _ms_summary(t_proc), "physics_process_ms": _ms_summary(t_phys),
+			"render_cpu_ms": _ms_summary(r_cpu), "render_gpu_ms": _ms_summary(r_gpu),
+			"systems_ms": _probe_summary(probe), "counts": _probe_summary(probe_counts)},
 		"timeline": timeline,
 		"notes": notes,
 	}
@@ -282,7 +336,7 @@ func _run() -> void:
 		res["destruction"]["debris_forced_settles"] = w.debris.stat_forced
 		res["destruction"]["debris_cap"] = w.debris.max_active
 	if scenario == "neighbourhood_walk":
-		res["walk"] = {"distance_m": walk_dist, "waypoints": route.size(), "waypoints_skipped_stuck": walk_skips, "reached_index": walk_idx}
+		res["walk"] = {"distance_in_window_m": dur * speed, "route_points": route.size(), "route_length_m": walk_route_m, "path_length_m": route_len}
 	if scenario == "weather_night" and w.last_env != null:
 		res["env"] = {"time_of_day_h": w.last_env.time_of_day_h, "sun_dir_y": w.last_env.sun_dir.y, "rain": w.last_env.rain, "cloud_cover": w.last_env.cloud_cover,
 			"lightning": w.last_env.lightning, "streetlights_on": w.furniture.lights_on}
@@ -349,17 +403,16 @@ func _setup_scenario(w: SimWorld, p: PlayerController) -> void:
 			var cw: PackedFloat64Array = w.local_to_world(c)
 			route = [Vector3(cw[0] - anchor[0], cw[1] - anchor[1], cw[2] - anchor[2])]
 		"neighbourhood_walk":
-			# Jog (sprint, 5.5 m/s) at ground level along the streetlights near the spawn.
+			# First-person eye height along walkway routes from the core (GetRoute):
+			# spawn -> the corners of a 240 m square around the settlement centre and
+			# around it, jogging pace. Kinematic (position = f(time)), so every run
+			# and every preset sees the same camera path.
 			speed = p.run_speed
-			p.set_mode(PlayerController.CameraMode.FIRST_PERSON)
-			route = _lamp_route(w, 300.0)
-			walk_last = p.global_position
-			walk_progress_pos = p.global_position
-			if route.size() < 3:
-				notes.append("few streetlights near the spawn (%d): square route used" % route.size())
-				route = [Vector3(60, 0, 0), Vector3(60, 0, 60), Vector3(0, 0, 60), Vector3(0, 0, 0)]
-			Input.action_press("move_forward")
-			Input.action_press("sprint")
+			p.set_mode(PlayerController.CameraMode.FREE_FLIGHT)
+			route = await _walk_route(w, sp, town)
+			if route.size() < 2:
+				await _fail("no walkway route from the core (GetRoute)")
+				return
 	route_len = 0.0
 	for i: int in route.size() - 1:
 		route_len += route[i].distance_to(route[i + 1])
@@ -403,65 +456,57 @@ func _drive(w: SimWorld, p: PlayerController, t: float, _tm: float) -> void:
 
 
 func _drive_walk(w: SimWorld, p: PlayerController, t: float) -> void:
-	var pos: Vector3 = p.global_position
-	walk_dist += Vector2(pos.x - walk_last.x, pos.z - walk_last.z).length()
-	walk_last = pos
-	if route.is_empty():
-		return
-	var target: Vector3 = _local(w, route[walk_idx % route.size()])
-	var to: Vector2 = Vector2(target.x - pos.x, target.z - pos.z)
-	if to.length() < 2.5:
-		walk_idx += 1
-		walk_progress_t = t
-		walk_progress_pos = pos
-		return
-	p.yaw = atan2(-to.x, -to.y)
-	p.pitch = -0.05
-	# Stuck (house, fence, steep bank): jump once, then skip the waypoint.
-	if pos.distance_to(walk_progress_pos) > 1.0:
-		walk_progress_t = t
-		walk_progress_pos = pos
-	elif t - walk_progress_t > 1.2 and t - walk_progress_t < 1.3:
-		Input.action_press("jump")
-	elif t - walk_progress_t > 3.0:
-		walk_idx += 1
-		walk_skips += 1
-		walk_progress_t = t
-		walk_progress_pos = pos
-	if Input.is_action_pressed("jump") and t - walk_progress_t > 1.4:
-		Input.action_release("jump")
-	if is_nan(w.terrain.height_at(pos.x, pos.z)):
+	var d: float = fmod(t * speed, route_len)
+	var eye: Vector3 = _local(w, _path_at(d) + Vector3(0, WALK_EYE_M, 0))
+	var ahead: Vector3 = _local(w, _path_at(fmod(d + 6.0, route_len)) + Vector3(0, WALK_EYE_M, 0))
+	var look: Vector3 = Vector3(ahead.x - eye.x, 0.0, ahead.z - eye.z)
+	if look.length() < 0.01:
+		look = Vector3(0, 0, -1)
+	look = (look.normalized() + Vector3(0, -0.06, 0)).normalized()
+	_place(w, p, eye, look)
+	if is_nan(w.terrain.height_at(eye.x, eye.z)):
 		ground_missing_frames += 1
 
 
-## Streetlights within [param radius] m of the player, ordered as a greedy
-## nearest-neighbour walk from the player (anchor-relative world offsets).
-func _lamp_route(w: SimWorld, radius: float) -> Array[Vector3]:
-	var pts: Array[Vector3] = []
-	for key: Vector2i in w.furniture._chunks:
-		var c: Variant = w.furniture._chunks[key]
-		var kinds: PackedInt32Array = c.kinds
-		var pos: PackedVector3Array = c.pos
-		for i: int in kinds.size():
-			if kinds[i] != StreetFurniture.KIND_STREETLIGHT:
-				continue
-			var o := Vector3(key.x * 64.0 + pos[i].x - anchor[0], 0.0, key.y * 64.0 + pos[i].z - anchor[2])
-			if Vector2(o.x, o.z).length() <= radius:
-				pts.append(o)
-	pts.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.x < b.x or (a.x == b.x and a.z < b.z))
+## Anchor-relative point at path distance [param d] along [member route].
+func _path_at(d: float) -> Vector3:
+	var seg: int = 0
+	while seg < route.size() - 2 and d > route[seg].distance_to(route[seg + 1]):
+		d -= route[seg].distance_to(route[seg + 1])
+		seg += 1
+	var l: float = route[seg].distance_to(route[seg + 1])
+	return route[seg].lerp(route[seg + 1], clampf(d / maxf(l, 1e-6), 0.0, 1.0))
+
+
+## Walk loop from the core's walkway network: spawn, then the corners of a
+## square (WALK_SQUARE_M) around the settlement centre and back to the first
+## corner. A corner the core cannot reach (no walkway within 50 m) is pulled
+## towards the centre; legs that still fail are skipped (noted).
+func _walk_route(_w: SimWorld, sp: PackedFloat64Array, town: Array) -> Array[Vector3]:
+	var cx: float = float(town[0])
+	var cz: float = float(town[1])
+	var h: float = WALK_SQUARE_M * 0.5
+	var corners: Array[Vector2] = [Vector2(-h, -h), Vector2(h, -h), Vector2(h, h), Vector2(-h, h), Vector2(-h, -h)]
 	var out: Array[Vector3] = []
-	var cur := Vector3.ZERO
-	while not pts.is_empty() and out.size() < 60:
-		var best: int = 0
-		var bd: float = INF
-		for i: int in pts.size():
-			var d: float = Vector2(pts[i].x - cur.x, pts[i].z - cur.z).length()
-			if d < bd:
-				bd = d
-				best = i
-		cur = pts[best]
-		out.append(cur)
-		pts.remove_at(best)
+	var cur := Vector2(sp[0], sp[2])
+	for c: Vector2 in corners:
+		var got: Dictionary = {}
+		for f: float in [1.0, 0.75, 0.5]:
+			var to := Vector2(cx + c.x * f, cz + c.y * f)
+			var m: Dictionary = await game.client.wait_reply(game.client.get_route(cur.x, cur.y, to.x, to.y), 10000)
+			if bool(m.get("ok", false)):
+				got = m
+				break
+		if got.is_empty():
+			notes.append("walk: no route to corner %s" % c)
+			continue
+		var pts: PackedFloat64Array = got["points"]
+		for i: int in pts.size() / 3:
+			var o := Vector3(pts[i * 3] - anchor[0], pts[i * 3 + 1] - anchor[1], pts[i * 3 + 2] - anchor[2])
+			if out.is_empty() or out[out.size() - 1].distance_to(o) > 0.05:
+				out.append(o)
+		cur = Vector2(pts[pts.size() - 3], pts[pts.size() - 1])
+		walk_route_m += float(got.get("length_m", 0.0))
 	return out
 
 
@@ -631,6 +676,51 @@ static func _ms_summary(a: PackedFloat32Array) -> Dictionary:
 	for k: String in ["avg_fps", "min_fps", "fps_1pct_low"]:
 		d.erase(k)
 	return d
+
+
+static func _write_frames_csv(path: String, frame_ms: PackedFloat32Array, t_proc: PackedFloat32Array, t_phys: PackedFloat32Array,
+		r_cpu: PackedFloat32Array, ppl: PackedFloat32Array, near: PackedFloat32Array, crowd: PackedFloat32Array, probe: Dictionary) -> void:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return
+	var keys: Array = probe.keys()
+	keys.sort()
+	var head: PackedStringArray = ["frame_ms", "process_ms", "physics_ms", "render_cpu_ms", "people", "near", "crowd"]
+	for k: Variant in keys:
+		head.append(str(k))
+	f.store_line(",".join(head))
+	for i: int in frame_ms.size():
+		var row: PackedStringArray = ["%.2f" % frame_ms[i], "%.2f" % t_proc[i], "%.2f" % t_phys[i], "%.2f" % r_cpu[i], str(int(ppl[i])), str(int(near[i])), str(int(crowd[i]))]
+		for k: Variant in keys:
+			row.append("%.2f" % (probe[k] as PackedFloat32Array)[i])
+		f.store_line(",".join(row))
+	f.close()
+
+
+## Appends this frame's FrameProbe values (scaled) to per-label series of
+## [param n] frames (labels absent in a frame read 0).
+static func _probe_append(acc: Dictionary, frame: Dictionary, n: int, scale: float) -> void:
+	for k: Variant in frame:
+		if not acc.has(k):
+			var a := PackedFloat32Array()
+			a.resize(n - 1)
+			acc[k] = a
+	for k: Variant in acc:
+		var a: PackedFloat32Array = acc[k]
+		a.append(float(frame.get(k, 0)) * scale)
+		acc[k] = a
+
+
+## {label: {avg_ms, p50_ms, p95_ms, p99_ms, max_ms}} sorted by label.
+static func _probe_summary(acc: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	var keys: Array = acc.keys()
+	keys.sort()
+	for k: Variant in keys:
+		var d: Dictionary = _ms_summary(acc[k])
+		d.erase("frames")
+		out[str(k)] = d
+	return out
 
 
 static func _avg(a: PackedFloat32Array) -> float:

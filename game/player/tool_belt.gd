@@ -96,12 +96,24 @@ func select_from_event(event: InputEvent) -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_physics_process_body(delta)
+	FrameProbe.end(&"tool_belt.phys", t0)
+
+
+func _physics_process_body(delta: float) -> void:
 	var t: PlayerTool = current()
 	if t != null:
 		t.physics_step(delta)
 
 
 func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"tool_belt.proc", t0)
+
+
+func _process_body(delta: float) -> void:
 	var t: PlayerTool = current()
 	if t != null:
 		t.frame_step(delta)

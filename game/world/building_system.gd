@@ -314,7 +314,13 @@ func set_origin(o: Vector3) -> void:
 
 # --- frame work ----------------------------------------------------------------------
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"building_system.proc", t0)
+
+
+func _process_body(_delta: float) -> void:
 	_spawn_waiting()
 	pump(budget_ms)
 	var now: int = Time.get_ticks_msec()

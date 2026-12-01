@@ -189,6 +189,12 @@ func _guard_finite() -> void:
 
 
 func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"player_controller.proc", t0)
+
+
+func _process_body(delta: float) -> void:
 	_guard_finite()
 	# Gamepad look (frame rate independent).
 	var look := Input.get_vector("look_left", "look_right", "look_up", "look_down")
@@ -205,6 +211,12 @@ func _move_input() -> Vector2:
 
 
 func _physics_process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_physics_process_body(delta)
+	FrameProbe.end(&"player_controller.phys", t0)
+
+
+func _physics_process_body(delta: float) -> void:
 	_guard_finite()
 	match mode:
 		CameraMode.FREE_FLIGHT:

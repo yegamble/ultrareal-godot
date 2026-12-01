@@ -384,6 +384,12 @@ static func _shift(b: SimBody, shift: Vector3) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_physics_process_body(delta)
+	FrameProbe.end(&"debris_system.phys", t0)
+
+
+func _physics_process_body(delta: float) -> void:
 	_fragments_this_frame = 0
 	_awake = _count_awake()
 	_trim_settled()

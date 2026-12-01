@@ -175,6 +175,12 @@ func _send(ctl: Dictionary) -> void:
 
 
 func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"env_panel.proc", t0)
+
+
+func _process_body(delta: float) -> void:
 	if not visible or controller == null:
 		return
 	_accum += delta

@@ -61,7 +61,13 @@ func invalidate_around(local_pos: Vector3, r: float) -> void:
 			_queue.push_front(k)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"grass_field.proc", t0)
+
+
+func _process_body(_delta: float) -> void:
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam == null or terrain == null or tuft == null:
 		return

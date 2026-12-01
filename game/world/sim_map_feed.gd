@@ -247,7 +247,13 @@ static func _rect_tiles(rects: PackedFloat64Array) -> Array[Vector2i]:
 
 # --- frame work --------------------------------------------------------------------
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"sim_map_feed.proc", t0)
+
+
+func _process_body(_delta: float) -> void:
 	if world == null or view == null:
 		return
 	pump()

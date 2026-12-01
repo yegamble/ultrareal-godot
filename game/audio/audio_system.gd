@@ -161,6 +161,12 @@ func _exit_tree() -> void:
 # --- per frame ---------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"audio_system.proc", t0)
+
+
+func _process_body(delta: float) -> void:
 	if world != null:
 		var s: EnvState = world.last_env
 		if s != null:
@@ -224,7 +230,13 @@ func update_ambience(delta: float) -> void:
 	stat_ambience_ms_avg = lerpf(stat_ambience_ms_avg, stat_ambience_ms, 0.05)
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_physics_process_body(delta)
+	FrameProbe.end(&"audio_system.phys", t0)
+
+
+func _physics_process_body(_delta: float) -> void:
 	var p: PlayerController = _player()
 	if p == null or p.mode == PlayerController.CameraMode.FREE_FLIGHT or p.mode == PlayerController.CameraMode.SPECTATOR:
 		tracker.reset()

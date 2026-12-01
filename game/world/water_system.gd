@@ -39,7 +39,13 @@ func _exit_tree() -> void:
 	_orphans.clear()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"water_system.proc", t0)
+
+
+func _process_body(_delta: float) -> void:
 	for k: Vector2i in _chunks:
 		var c: WChunk = _chunks[k]
 		if c.task >= 0 and WorkerThreadPool.is_task_completed(c.task):

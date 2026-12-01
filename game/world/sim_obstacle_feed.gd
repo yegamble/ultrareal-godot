@@ -52,7 +52,13 @@ var _prop_radius := PackedFloat32Array()
 var _prop_height := PackedFloat32Array()
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_physics_process_body(delta)
+	FrameProbe.end(&"sim_obstacle_feed.phys", t0)
+
+
+func _physics_process_body(_delta: float) -> void:
 	if client == null or world == null or player == null or not client.is_ready():
 		return
 	var now: float = Time.get_ticks_msec() * 0.001
