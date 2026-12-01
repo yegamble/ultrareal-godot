@@ -338,7 +338,7 @@ static func _build_job(j: BuildJob) -> void:
 			else:
 				frame = bx * b.local_frame(i)
 			var kind: int = b.kind(i)
-			var mat: int = b.material(i)
+			var mat: int = MaterialLibrary.component_material_id(kind, b.material(i))
 			var size: Vector3 = b.size(i)
 			if kind == SimBuilding.KIND_DOOR and j.open_doors.has(dk):
 				frame = door_open_frame(frame, size)
@@ -410,7 +410,7 @@ func _commit(c: BChunk) -> void:
 		RenderingServer.multimesh_allocate_data(mm, n, RenderingServer.MULTIMESH_TRANSFORM_3D)
 		RenderingServer.multimesh_set_buffer(mm, buf)
 		var inst: RID = RenderingServer.instance_create2(mm, scenario)
-		RenderingServer.instance_geometry_set_material_override(inst, MaterialLibrary.building_material(mat).get_rid())
+		RenderingServer.instance_geometry_set_material_override(inst, MaterialLibrary.render_material(mat).get_rid())
 		var vis: float = interior_range if interior else exterior_range
 		RenderingServer.instance_geometry_set_visibility_range(inst, 0.0, vis, 0.0, vis * 0.08, RenderingServer.VISIBILITY_RANGE_FADE_DISABLED)
 		RenderingServer.instance_geometry_set_cast_shadows_setting(inst, RenderingServer.SHADOW_CASTING_SETTING_OFF if mat == GLASS else RenderingServer.SHADOW_CASTING_SETTING_ON)
@@ -770,3 +770,31 @@ func has_collision(building: int, comp: int) -> bool:
 			var k: int = ckey(bi, comp)
 			return c.body.is_valid() and c.shape_of.has(k) and not c.disabled.has(k)
 	return false
+
+
+## Destroys one component as a decisive tool hit would (tests, tools without a ray).
+func destroy_component(building: int, comp: int, impulse: Vector3 = Vector3.ZERO) -> bool:
+	var key: Variant = _bld_chunk.get(building)
+	if key == null:
+		return false
+	var c: BChunk = _chunks[key]
+	for bi: int in c.buildings.size():
+		if c.buildings[bi].id == building:
+			if comp < 0 or comp >= c.buildings[bi].count() or c.buildings[bi].states[comp] >= STATE_DETACHED:
+				return false
+			_destroy_local(c, bi, comp, impulse, true)
+			return true
+	return false
+
+
+## Nearest loaded building to a local position (by origin), or null.
+func nearest_building(local_pos: Vector3) -> SimBuilding:
+	var best: SimBuilding = null
+	var bd: float = INF
+	for b: SimBuilding in buildings():
+		var p: Vector3 = b.to_relative(Vector3.ZERO, origin.x, origin.y, origin.z)
+		var d: float = Vector2(p.x - local_pos.x, p.z - local_pos.z).length()
+		if d < bd:
+			bd = d
+			best = b
+	return best

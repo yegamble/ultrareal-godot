@@ -63,6 +63,10 @@ var _phys: Dictionary = {}         # material id -> PhysicsMaterial
 var _t_stats: int = 0
 var _settings: Node
 var _species_ready: bool = false
+var _horizon: MeshInstance3D
+var _min_height: float = INF
+var _interior_light: OmniLight3D
+var _t_interior: int = 0
 
 
 func _ready() -> void:
@@ -106,9 +110,45 @@ func _ready() -> void:
 	furniture.name = "StreetFurniture"
 	furniture.env = env
 	add_child(furniture)
+	_interior_light = OmniLight3D.new()
+	_interior_light.name = "InteriorBounce"
+	_interior_light.omni_range = 7.0
+	_interior_light.light_energy = 0.6
+	_interior_light.light_color = Color(1.0, 0.93, 0.82)
+	_interior_light.shadow_enabled = false
+	_interior_light.visible = false
+	add_child(_interior_light)
 	if _settings != null:
 		_settings.changed.connect(_apply_settings)
 	_apply_settings()
+
+
+## Bounded worlds end at size_m: a far ground plane (canopy-coloured) keeps
+## the horizon from showing the empty sky below it. Its height follows the
+## lowest terrain seen so it never covers the world's own ground.
+func _build_horizon() -> void:
+	var size_m: float = float(config.get("size_m", info.get("size_m", 0.0)))
+	if size_m <= 0.0 or _horizon != null:
+		return
+	_horizon = MeshInstance3D.new()
+	_horizon.name = "HorizonGround"
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(60000.0, 60000.0)
+	_horizon.mesh = pm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.13, 0.17, 0.09)
+	m.roughness = 1.0
+	_horizon.material_override = m
+	_horizon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_horizon)
+	_place_horizon()
+
+
+func _place_horizon() -> void:
+	if _horizon == null:
+		return
+	var h: float = (_min_height - 3.0) if _min_height < INF else float(spawn_world[1]) - 30.0
+	_horizon.position = Vector3(-origin.x, h, -origin.z)
 
 
 func _apply_settings() -> void:
@@ -139,6 +179,7 @@ func setup(p_client: SimClient, world_info_json: Dictionary, config_json: Dictio
 	var sp: Array = info.get("spawn", [0.0, 0.0, 0.0])
 	spawn_world = PackedFloat64Array([float(sp[0]), float(sp[1]), float(sp[2])])
 	_register_species(info.get("species", []))
+	_build_horizon()
 	# Start near the spawn (or the saved viewer) so float32 stays small.
 	var start: PackedFloat64Array = start_position()
 	set_origin_world(start[0], start[2])
@@ -216,6 +257,7 @@ func _shift_origin(shift: Vector3) -> void:
 	furniture.set_origin(origin)
 	debris.rebase(shift)
 	props.rebase(shift)
+	_place_horizon()
 	if viewer != null:
 		if viewer.has_method("rebase"):
 			viewer.call("rebase", shift)
@@ -267,6 +309,9 @@ func _process(_delta: float) -> void:
 		terrain.focus = viewer.global_position
 	_apply_pending(apply_budget_ms)
 	var now: int = Time.get_ticks_msec()
+	if viewer != null and now - _t_interior > 200:
+		_t_interior = now
+		_update_interior_light()
 	if now - _t_stats >= stats_interval_ms and client.is_ready():
 		_t_stats = now
 		client.get_stats()
@@ -277,6 +322,13 @@ func _on_chunk(ch: SimChunkData) -> void:
 	_known[key] = {"lod": ch.lod, "detail": ch.detail, "version": ch.version}
 	if ch.has_terrain:
 		terrain.submit_chunk(ch.terrain)
+		var lo: float = INF
+		var hs: PackedFloat32Array = ch.terrain.heights
+		for hi: int in range(0, hs.size(), 13):
+			lo = minf(lo, hs[hi])
+		if lo < _min_height:
+			_min_height = lo
+			_place_horizon()
 	var old: SimChunkData = _queue.get(key)
 	if old != null:
 		_merge_older(ch, old)
@@ -353,6 +405,19 @@ func flush() -> void:
 	_apply_pending(1e9)
 	terrain.flush()
 	buildings.flush()
+
+
+## Inside a building (a building component above the viewer) a soft light
+## follows the viewer: interiors have no lamps and would otherwise only get
+## blue sky ambient through the windows.
+func _update_interior_light() -> void:
+	var p: Vector3 = viewer.global_position
+	var q := PhysicsRayQueryParameters3D.create(p, p + Vector3(0, 6.0, 0), 1)
+	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(q)
+	var inside: bool = not hit.is_empty() and hit.get("collider") == buildings
+	_interior_light.visible = inside
+	if inside:
+		_interior_light.global_position = (p + (hit["position"] as Vector3)) * 0.5
 
 
 func _on_drop(cx: int, cz: int) -> void:
