@@ -45,6 +45,8 @@ func test_game_world_uses_config_gravity() -> void:
 	var sp: Vector3 = s.player.global_position
 	# A prop: lifted 40 m, released at rest (no damping: this measures gravity).
 	var w: SimWorld = s.world
+	# Props arrive with their chunks and wait for ground collision first.
+	await SimHarness.wait_until(self, func() -> bool: return w.props.find_pushable(sp, sp + Vector3(1000, 0, 0), 0.0) != null, 30000)
 	var prop: SimBody = w.props.find_pushable(sp, sp + Vector3(1000, 0, 0), 0.0)
 	if check(prop != null, "a prop in the world"):
 		prop.linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
@@ -70,9 +72,11 @@ func test_game_world_uses_config_gravity() -> void:
 	s.add_child(deb)
 	deb.global_position = sp + Vector3(3, 60, 3)
 	await tree.physics_frame
-	check_near(deb.get_gravity().y, -G_TEST, 1e-3, "debris body gravity")
 	var nd: int = await _frames_to_fall(func() -> Vector3: return deb.global_position, DROP_M, 600)
 	check_near(nd / hz, expect, expect * 0.03, "debris body: fall time")
+	# (get_gravity() reads 0 until the body's first integrated step; read it
+	# once it is falling.)
+	check_near(deb.get_gravity().y, -G_TEST, 1e-3, "debris body gravity")
 	deb.queue_free()
 	# The player.
 	var p: PlayerController = s.player
