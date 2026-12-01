@@ -104,7 +104,21 @@ them (see the reproduction table).
 - `tools/stress.sh [runs] [seconds]` repeats it as a soak and counts passes,
   failures and crashes.
 
-Stress runs after the fix: STRESS_RESULTS.
+Stress runs after the fix: `tools/stress.sh 10 30` (10 Godot processes,
+30 s each, native, on a shared machine; load 9-42): **0 crashes, 0
+thread-guard violations or engine thread errors, the stress test passed in
+10 of 10 runs** (598-620 chunks, about 2,470 worker jobs and 96 destroyed
+components per run). The script counted 2 runs as failed. In both, the
+test itself passed, and the runner's user-data leak check then flagged
+`test_saves/autosave_ipc_16747_...` and `test_saves/door_native_16747_...`.
+Those names come from tests that are not part of the stress run. Process
+16747 was another agent's test suite running from an older checkout
+(before save isolation) at the same time. They are not leaks from this
+branch. The leak check compares the whole user data dir, so another Godot
+process writing there at the same time makes it fail. It was left strict.
+With the 2-in-10 crash rate the benchmark saw before the fix, about 2 crashes would be expected in 10 runs,
+but the original crash also did not reproduce in 49 runs before the fix,
+so this does not prove the crash is gone (section 1).
 
 ## 2. Debris freeze timer (FIXED)
 
