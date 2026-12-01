@@ -25,7 +25,6 @@ render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_sc
 
 #include "res://materials/weather_inc.gdshaderinc"
 
-global uniform vec3 ur_origin;
 global uniform float ur_wetness;
 global uniform float ur_snow_cover;
 global uniform float ur_humidity;
@@ -240,6 +239,38 @@ void fragment() {
 	}
 	if (part >= 0.875) {
 		col *= v_col.rgb;
+	}
+
+	// Inside faces of exterior components (walls, slabs): a face whose
+	// surroundings lie under a roof (ShelterMap) is inside the house:
+	// painted plaster walls / ceilings, timber floor boards, no weather.
+	vec3 wn0 = normalize(v_wn);
+	if (outdoor > 0.5 && part >= 0.875 && (pattern == 1 || pattern == 2 || pattern == 4 || pattern == 6 || pattern == 7)) {
+		float inner = 0.0;
+		if (abs(wn0.y) < 0.5) {
+			inner = ur_sheltered(v_wpos + wn0 * 0.6 + vec3(0.0, 0.2, 0.0));
+		} else {
+			// floors / ceilings: covered all around (not just under an eave)
+			vec3 q = v_wpos + vec3(0.0, wn0.y > 0.0 ? 0.3 : -0.3, 0.0);
+			inner = ur_sheltered(q + vec3(0.7, 0.0, 0.0)) * ur_sheltered(q - vec3(0.7, 0.0, 0.0)) * ur_sheltered(q + vec3(0.0, 0.0, 0.7)) * ur_sheltered(q - vec3(0.0, 0.0, 0.7));
+		}
+		if (inner > 0.5) {
+			outdoor = 0.0;
+			if (wn0.y > 0.5) {
+				float bw = 0.14;
+				float row = floor(uv.y / bw);
+				vec4 g = texture(detail_tex, vec2(uv.x * 0.08 + row * 0.37, uv.y * 3.0));
+				float seam = smoothstep(0.0, 0.03, fract(uv.y / bw)) * smoothstep(0.0, 0.03, 1.0 - fract(uv.y / bw));
+				col = mix(vec3(0.34, 0.22, 0.12), vec3(0.48, 0.34, 0.2), hash12(vec2(row, v_hash * 9.0))) * mix(0.85, 1.1, g.r) * mix(0.6, 1.0, seam);
+				rough = 0.45;
+				h = seam * 0.001;
+			} else {
+				col = mix(vec3(0.8, 0.78, 0.73), vec3(0.74, 0.76, 0.74), step(0.5, fract(v_hash * 3.1))) * mix(0.96, 1.02, n2.a);
+				rough = 0.9;
+				h = n2.a * 0.0004;
+			}
+			metal = 0.0;
+		}
 	}
 
 	// Per-instance tone variation.

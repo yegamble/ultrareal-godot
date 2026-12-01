@@ -53,6 +53,7 @@ var furniture: StreetFurniture
 var audio: AudioSystem
 ## The viewer is under a building component (interior check, every 200 ms).
 var viewer_inside: bool = false
+var shelter: ShelterMap
 
 var last_env: EnvState
 var core_stats_json: String = ""
@@ -114,6 +115,10 @@ func _ready() -> void:
 	props.name = "Props"
 	props.world = self
 	add_child(props)
+	shelter = ShelterMap.new()
+	shelter.name = "ShelterMap"
+	shelter.buildings = buildings
+	add_child(shelter)
 	furniture = StreetFurniture.new()
 	furniture.name = "StreetFurniture"
 	furniture.env = env
@@ -267,6 +272,7 @@ func _shift_origin(shift: Vector3) -> void:
 	roads.set_origin(origin)
 	buildings.set_origin(origin)
 	furniture.set_origin(origin)
+	shelter.rebase()
 	debris.rebase(shift)
 	props.rebase(shift)
 	_place_horizon()
@@ -315,6 +321,7 @@ func _process(_delta: float) -> void:
 	if client == null:
 		return
 	_check_rebase()
+	shelter.viewer = viewer
 	if viewer != null:
 		var w: PackedFloat64Array = local_to_world(viewer.global_position)
 		client.set_viewer(w[0], w[1], w[2], load_radius, detail_radius)

@@ -6,6 +6,10 @@ shader_type particles;
 render_mode disable_velocity;
 
 global uniform vec3 ur_wind;
+// Roof / slab height map around the viewer (ShelterMap): drops below it are
+// inside a building and hidden (no rain or snow indoors).
+global uniform sampler2D ur_shelter_tex;
+global uniform vec4 ur_shelter_rect;
 
 uniform vec3 box_extents = vec3(18.0, 12.0, 18.0);
 uniform float fall_speed = 9.0;      // m/s terminal velocity (rain ~6-9, snow ~1)
@@ -18,6 +22,18 @@ float hash(uint n) {
 	n = (n << 13u) ^ n;
 	n = n * (n * n * 15731u + 789221u) + 1376312589u;
 	return float(n & 0x7fffffffu) / float(0x7fffffff);
+}
+
+float shelter_height(vec3 p) {
+	if (ur_shelter_rect.z <= 0.0) {
+		return -100000.0;
+	}
+	vec2 uv = (p.xz - ur_shelter_rect.xy) * ur_shelter_rect.w;
+	if (uv.x < 0.0 || uv.y < 0.0 || uv.x >= 1.0 || uv.y >= 1.0) {
+		return -100000.0;
+	}
+	ivec2 sz = textureSize(ur_shelter_tex, 0);
+	return texelFetch(ur_shelter_tex, ivec2(uv * vec2(sz)), 0).r;
 }
 
 void start() {
@@ -40,7 +56,7 @@ void process() {
 	vec3 rel = pos - c;
 	rel = mod(rel + box_extents, box_extents * 2.0) - box_extents;
 	pos = c + rel;
-	float vis = step(id, intensity) * particle_scale;
+	float vis = step(id, intensity) * particle_scale * step(shelter_height(pos), pos.y);
 	TRANSFORM = mat4(1.0);
 	TRANSFORM[0].x = vis;
 	TRANSFORM[1].y = vis;

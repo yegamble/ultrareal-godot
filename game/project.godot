@@ -105,3 +105,11 @@ ur_humidity={
 "type": "float",
 "value": 0.5
 }
+ur_shelter_tex={
+"type": "sampler2D",
+"value": ""
+}
+ur_shelter_rect={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}

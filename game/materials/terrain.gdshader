@@ -18,7 +18,7 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
-global uniform vec3 ur_origin;
+#include "res://materials/weather_inc.gdshaderinc"
 global uniform float ur_wetness;
 global uniform float ur_snow_cover;
 
@@ -159,7 +159,9 @@ void fragment() {
 	}
 
 	// --- wetness and puddles ---
-	float wet = clamp(max(ur_wetness, v_aux.a), 0.0, 1.0);
+	// (not under roofs: eaves, carports)
+	float open_sky = 1.0 - ur_sheltered(p + vec3(0.0, 0.05, 0.0));
+	float wet = clamp(max(ur_wetness, v_aux.a), 0.0, 1.0) * open_sky;
 	if (wet > 0.0) {
 		albedo *= mix(1.0, 0.5, wet * porosity);
 		rough = mix(rough, 0.18, wet * (0.6 + 0.4 * (1.0 - porosity)));
@@ -173,7 +175,7 @@ void fragment() {
 	}
 
 	// --- snow on up-facing surfaces ---
-	if (ur_snow_cover > 0.001) {
+	if (ur_snow_cover > 0.001 && open_sky > 0.5) {
 		float up = wn.y;
 		float snow = smoothstep(0.0, 0.25, ur_snow_cover * 1.4 - (1.0 - up) * 2.2 + (d1.r - 0.5) * 0.35 - height * 0.15 * (1.0 - ur_snow_cover));
 		albedo = mix(albedo, vec3(0.82, 0.84, 0.88) * mix(0.92, 1.0, d2.a), snow);
