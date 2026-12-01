@@ -5,7 +5,7 @@ extends TestCase
 ## field. A vector without a check here fails test_every_vector_is_covered.
 
 const ENCODED: PackedStringArray = ["hello", "open_world", "set_viewer", "report_events", "report_events_door", "save", "get_stats",
-	"env_control", "reset", "shutdown", "tick", "snapshot_op"]
+	"env_control", "reset", "shutdown", "tick", "snapshot_op", "get_overview"]
 
 
 static func testdata_dir() -> String:
@@ -85,6 +85,7 @@ func _encode(n: String) -> PackedByteArray:
 		"shutdown": return SimProto.encode_shutdown(req)
 		"tick": return SimProto.encode_tick(req, f(m["dt_seconds"]))
 		"snapshot_op": return SimProto.encode_snapshot_op(req, int(m["op"]), m["name_or_dir"])
+		"get_overview": return SimProto.encode_get_overview(req, f(m["x0"]), f(m["z0"]), f(m["size_m"]), int(m["n"]))
 	check(false, "no encoder for " + n)
 	return PackedByteArray()
 
@@ -178,6 +179,17 @@ func test_decode_small_replies() -> void:
 	m = _json("snapshot_result")["message"]
 	check_eq(d["ok"], m["ok"], "snapshot ok")
 	check_eq(d["json"], m["json"], "snapshot json")
+	d = SimProto.decode(_bin("overview"))
+	m = _json("overview")["message"]
+	check(not d.has("decode_error"), "overview decodes")
+	check_eq(int(d["n"]), int(m["n"]), "overview n")
+	check_near(float(d["x0"]), f(m["x0"]), 1e-9, "overview x0")
+	var oh: PackedFloat32Array = d["heights"]
+	check_eq(oh.size(), (m["heights"] as Array).size(), "overview heights")
+	check_near(oh[1], f(m["heights"][1]), 1e-6, "overview height 1")
+	check_eq((d["roads"] as Array).size(), (m["roads"] as Array).size(), "overview roads")
+	check_eq((d["buildings"] as Array).size(), (m["buildings"] as Array).size(), "overview buildings")
+	check_eq(int(d["buildings"][0]["id"]), u64(m["buildings"][0]["id"]), "overview building id")
 	d = SimProto.decode(_bin("bye"))
 	check_eq(int(d["type"]), SimProto.BYE, "bye")
 	d = SimProto.decode(_bin("chunk_drop"))
@@ -342,6 +354,23 @@ func test_decode_debris_section() -> void:
 			check_near(c.debris_pos[i * 3 + a], f(w["pos"][a]), 1e-12, "pos f64")
 		for a: int in 4:
 			check_near(c.debris_rot[i * 4 + a], f(w["rot"][a]), 1e-7, "rot")
+
+
+func test_decode_water_section() -> void:
+	var c: SimChunkData = SimProto.decode(_bin("chunk_data_water"))["chunk"]
+	var w: Dictionary = _json("chunk_data_water")["message"]["water"]
+	check(c.has_water, "WATER present")
+	check_eq(c.water_n, int(w["n"]), "water n")
+	check_eq(c.water_levels.size(), w["levels"].size(), "levels")
+	for i: int in mini(c.water_levels.size(), w["levels"].size()):
+		var want: float = f(w["levels"][i])
+		if is_nan(want):
+			check(is_nan(c.water_levels[i]), "NaN level")
+		else:
+			check_near(c.water_levels[i], want, 1e-7, "level")
+		check_eq(int(c.water_kinds[i]), int(w["kinds"][i]), "kind")
+	var none: SimChunkData = SimProto.decode(_bin("chunk_data_water_none"))["chunk"]
+	check(none.has_water and none.water_n == 0 and none.water_levels.is_empty(), "empty WATER = no water")
 
 
 func test_decode_population() -> void:

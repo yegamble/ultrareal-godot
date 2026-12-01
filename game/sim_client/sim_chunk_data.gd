@@ -48,6 +48,13 @@ var debris_component: PackedInt32Array = PackedInt32Array()
 var debris_pos: PackedFloat64Array = PackedFloat64Array()
 var debris_rot: PackedFloat32Array = PackedFloat32Array()
 
+## WATER (tag 8): water surface per TERRAIN sample (n = 0: none in this
+## chunk); level NaN = no water body; kind 0 none, 1 sea, 2 lake, 3 river.
+var has_water: bool = false
+var water_n: int = 0
+var water_levels: PackedFloat32Array = PackedFloat32Array()
+var water_kinds: PackedByteArray = PackedByteArray()
+
 ## Tags of sections this client does not know (skipped by length).
 var unknown_tags: PackedInt32Array = PackedInt32Array()
 
@@ -116,6 +123,16 @@ func _section(tag: int, f: PackedByteArray, o: int, length: int) -> String:
 		SimProto.SEC_DEBRIS:
 			has_debris = true
 			return _debris(f, o, length)
+		SimProto.SEC_WATER:
+			if length < 2:
+				return "short WATER"
+			var wn: int = f.decode_u16(o)
+			if length < 2 + wn * wn * 5:
+				return "truncated WATER"
+			has_water = true
+			water_n = wn
+			water_levels = f.slice(o + 2, o + 2 + wn * wn * 4).to_float32_array()
+			water_kinds = f.slice(o + 2 + wn * wn * 4, o + 2 + wn * wn * 5)
 		_:
 			unknown_tags.append(tag)
 	return ""

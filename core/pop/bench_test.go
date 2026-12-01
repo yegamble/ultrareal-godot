@@ -48,10 +48,12 @@ func BenchmarkTick(b *testing.B) {
 			}
 			b.ReportAllocs()
 			b.ResetTimer()
+			cpu0 := processCPU()
 			for range b.N {
 				simT += 1.0 / 60
 				p.Advance(simT, 1.0/60, 1.0/60, v, emit)
 			}
+			b.ReportMetric(float64(processCPU()-cpu0)/float64(b.N), "cpu-ns/op")
 			b.ReportMetric(float64(p.Stats().Active), "active")
 		})
 	}

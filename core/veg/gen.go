@@ -62,6 +62,9 @@ var lodRank = [4]float32{2, 0.3, 0.06, -1}
 // by *terrain.Generator).
 type TerrainSampler interface {
 	Sample(ctx context.Context, x, z float64) (terrain.Sample, error)
+	// SampleRect samples a regular grid in one batch, bit-identical to
+	// Sample at every grid position.
+	SampleRect(ctx context.Context, r terrain.Rect, dst []terrain.Sample) ([]terrain.Sample, error)
 }
 
 // Options configure a Generator.
@@ -87,6 +90,10 @@ type Generator struct {
 
 	density float64 // VegetationDensity
 	theta   float64 // stand threshold from the density knob
+
+	// pointSampling selects the original per-point terrain sampling of the
+	// habitat lattice (tests prove the batched path bit-identical to it).
+	pointSampling bool
 
 	sLayer  [numLayers]uint64
 	sCover  uint64
@@ -125,11 +132,24 @@ func NewGenerator(cfg world.Config, terr TerrainSampler, hasSea bool, opts Optio
 func (g *Generator) Species() []Species { return g.species }
 
 // site is the habitat at one position (interpolated from the lattice).
+// Species patch values are interpolated on demand (patchAt): a candidate
+// usually needs only a few of them.
 type site struct {
 	h, moist, ch, dry, cover float64
 	gx, gz                   float64 // height gradient
-	patch                    [numSpecies]float64
+	a, b, c, d               *latNode
+	w00, w10, w01, w11       float64
 }
+
+// patchAt is the species patch noise of species k at the site (bilinear,
+// like every other site field).
+func (st *site) patchAt(k uint16) float64 {
+	return st.w00*st.a.patch[k] + st.w10*st.b.patch[k] + st.w01*st.c.patch[k] + st.w11*st.d.patch[k]
+}
+
+// usesPatch reports whether species k reads its patch noise (trees, shrubs
+// and ferns); the lattice skips the noise for the others.
+func usesPatch(k uint16) bool { return k < MeadowGrass || k == Fern }
 
 // latNode holds per-node habitat data.
 type latNode struct {
@@ -165,6 +185,7 @@ func (gr *grid) at(ix, iz int64) *cand {
 
 // scratch is the reusable per-call working set.
 type scratch struct {
+	samp   [latN * latN]terrain.Sample
 	lat    [latN * latN]latNode
 	set    [setN * setN]float64
 	blur   [setN * setN]float64
@@ -361,16 +382,28 @@ func (g *Generator) place(ctx context.Context, c world.ChunkCoord, s *scratch, l
 }
 
 // fillLattice samples the unmodified terrain and the stand noises on the
-// world-aligned habitat lattice around the chunk.
+// world-aligned habitat lattice around the chunk. The terrain is sampled in
+// one batch (terrain.Generator.SampleRect: one region lookup for the whole
+// lattice, bit-identical to per-point Sample calls).
 func (g *Generator) fillLattice(ctx context.Context, x0, z0 float64, s *scratch) error {
 	lx0, lz0 := x0-latMargin, z0-latMargin
+	if g.pointSampling {
+		for j := 0; j < latN; j++ {
+			for i := 0; i < latN; i++ {
+				sm, err := g.terr.Sample(ctx, lx0+float64(i)*latStep, lz0+float64(j)*latStep)
+				if err != nil {
+					return fmt.Errorf("veg: terrain sample: %w", err)
+				}
+				s.samp[j*latN+i] = sm
+			}
+		}
+	} else if _, err := g.terr.SampleRect(ctx, terrain.Rect{X0: lx0, Z0: lz0, Step: latStep, NX: latN, NZ: latN}, s.samp[:]); err != nil {
+		return fmt.Errorf("veg: terrain sample: %w", err)
+	}
 	for j := 0; j < latN; j++ {
 		for i := 0; i < latN; i++ {
 			x, z := lx0+float64(i)*latStep, lz0+float64(j)*latStep
-			sm, err := g.terr.Sample(ctx, x, z)
-			if err != nil {
-				return fmt.Errorf("veg: terrain sample: %w", err)
-			}
+			sm := &s.samp[j*latN+i]
 			n := &s.lat[j*latN+i]
 			n.h, n.moist, n.ch = sm.Height, sm.Moisture, sm.Channel
 			dry := 10.0 // height above standing water (clamped)
@@ -384,6 +417,9 @@ func (g *Generator) fillLattice(ctx context.Context, x0, z0 float64, s *scratch)
 			// Stand structure: large stands and glades plus smaller gaps.
 			n.cover = 1.6 * (0.7*fbm(g.sCover, x/280, z/280, 3, 0.5) + 0.3*fbm(g.sCover+1, x/70, z/70, 2, 0.5))
 			for k := range n.patch {
+				if !usesPatch(uint16(k)) {
+					continue
+				}
 				n.patch[k] = gnoise(g.sPatch+uint64(k)*0x9e3779b97f4a7c15, x/160, z/160)
 			}
 		}
@@ -461,9 +497,8 @@ func (s *scratch) siteAt(x0, z0, x, z float64) site {
 	st.ch = w00*a.ch + w10*b.ch + w01*c.ch + w11*d.ch
 	st.dry = w00*a.dry + w10*b.dry + w01*c.dry + w11*d.dry
 	st.cover = w00*a.cover + w10*b.cover + w01*c.cover + w11*d.cover
-	for k := range st.patch {
-		st.patch[k] = w00*a.patch[k] + w10*b.patch[k] + w01*c.patch[k] + w11*d.patch[k]
-	}
+	st.a, st.b, st.c, st.d = a, b, c, d
+	st.w00, st.w10, st.w01, st.w11 = w00, w10, w01, w11
 	st.gx = ((b.h-a.h)*(1-tz) + (d.h-c.h)*tz) / latStep
 	st.gz = ((c.h-a.h)*(1-tx) + (d.h-b.h)*tx) / latStep
 	return st
@@ -530,8 +565,9 @@ type habitat struct {
 	cover    float64 // forest stand cover 0..1
 }
 
-func (g *Generator) habitatAt(s *scratch, x0, z0, x, z float64) habitat {
-	st := s.siteAt(x0, z0, x, z)
+// habitatOf derives the habitat terms from an interpolated site (callers
+// test the cheap site-only rejections first; habitat has no side effects).
+func (g *Generator) habitatOf(st site) habitat {
 	var hb habitat
 	hb.st = st
 	hb.slope = math.Hypot(st.gx, st.gz)
@@ -548,17 +584,20 @@ func (g *Generator) treeCandidate(x0, z0 float64, s *scratch, cd *cand) {
 	if g.density <= 0 {
 		return
 	}
-	hb := g.habitatAt(s, x0, z0, cd.x, cd.z)
-	st := &hb.st
-	if st.dry < 0.6 || st.ch > 0.35 {
+	// Site-only rejections first (habitatOf has no side effects, so the
+	// order of rejections does not change the result).
+	site := s.siteAt(x0, z0, cd.x, cd.z)
+	if site.dry < 0.6 || site.ch > 0.35 {
 		return // under water, shoreline or stream bed
 	}
-	r := seed.New(cd.prio ^ 0x5bd1e995)
-	uExist, uSpecies := r.Float64(), r.Float64()
-	treeLine := 1 - smoothstep(g.treeLine-300, g.treeLine, st.h)
+	treeLine := 1 - smoothstep(g.treeLine-300, g.treeLine, site.h)
 	if treeLine <= 0 {
 		return
 	}
+	hb := g.habitatOf(site)
+	st := &hb.st
+	r := seed.New(cd.prio ^ 0x5bd1e995)
+	uExist, uSpecies := r.Float64(), r.Float64()
 	// Species weights (stand composition): suitability x abundance x
 	// low-frequency patches (one species dominating a stand) x riparian
 	// affinity; birch as a pioneer prefers open ground and edges.
@@ -571,7 +610,7 @@ func (g *Generator) treeCandidate(x0, z0 float64, s *scratch, cd *cand) {
 			continue
 		}
 		best = max(best, su)
-		wk := su * sp.Abundance * math.Exp(1.6*st.patch[k]) * (1 + 3*hb.riparian*sp.Riparian)
+		wk := su * sp.Abundance * math.Exp(1.6*st.patchAt(k)) * (1 + 3*hb.riparian*sp.Riparian)
 		if k == Birch {
 			wk *= 1 + 1.5*(1-hb.cover)
 		}
@@ -606,17 +645,18 @@ func (g *Generator) shrubCandidate(x0, z0 float64, s *scratch, cd *cand, trees *
 	if g.density <= 0 {
 		return
 	}
-	hb := g.habitatAt(s, x0, z0, cd.x, cd.z)
-	st := &hb.st
-	if st.dry < 0.4 || st.ch > 0.4 {
+	site := s.siteAt(x0, z0, cd.x, cd.z)
+	if site.dry < 0.4 || site.ch > 0.4 {
 		return
 	}
-	r := seed.New(cd.prio ^ 0x5bd1e995)
-	uExist, uSpecies := r.Float64(), r.Float64()
-	alpine := 1 - smoothstep(g.shrubLine-300, g.shrubLine, st.h)
+	alpine := 1 - smoothstep(g.shrubLine-300, g.shrubLine, site.h)
 	if alpine <= 0 {
 		return
 	}
+	hb := g.habitatOf(site)
+	st := &hb.st
+	r := seed.New(cd.prio ^ 0x5bd1e995)
+	uExist, uSpecies := r.Float64(), r.Float64()
 	var w [numSpecies]float64
 	sum, best := 0.0, 0.0
 	for k := Hazel; k <= TropicalShrub; k++ {
@@ -626,7 +666,7 @@ func (g *Generator) shrubCandidate(x0, z0 float64, s *scratch, cd *cand, trees *
 			continue
 		}
 		best = max(best, su)
-		w[k] = su * sp.Abundance * math.Exp(1.2*st.patch[k])
+		w[k] = su * sp.Abundance * math.Exp(1.2*st.patchAt(k))
 		sum += w[k]
 	}
 	if sum <= 0 {
@@ -654,21 +694,22 @@ func (g *Generator) groundCandidate(x0, z0 float64, s *scratch, cd *cand, trees,
 	if g.density <= 0 {
 		return
 	}
-	hb := g.habitatAt(s, x0, z0, cd.x, cd.z)
-	st := &hb.st
-	if st.dry < 0.05 || st.ch > 0.6 {
+	site := s.siteAt(x0, z0, cd.x, cd.z)
+	if site.dry < 0.05 || site.ch > 0.6 {
 		return
 	}
-	r := seed.New(cd.prio ^ 0x5bd1e995)
-	uExist, uSpecies := r.Float64(), r.Float64()
-	alpine := 1 - smoothstep(g.plantLine-300, g.plantLine, st.h)
+	alpine := 1 - smoothstep(g.plantLine-300, g.plantLine, site.h)
 	if alpine <= 0 {
 		return
 	}
+	hb := g.habitatOf(site)
+	st := &hb.st
+	r := seed.New(cd.prio ^ 0x5bd1e995)
+	uExist, uSpecies := r.Float64(), r.Float64()
 	dryLand := smoothstep(0.3, 1.0, st.dry) * (1 - smoothstep(0.2, 0.35, st.ch))
 	var w [numSpecies]float64
 	w[MeadowGrass] = g.suit(&g.species[MeadowGrass], st, hb.moist, hb.slope) * 0.6 * (1 - 0.8*hb.cover) * dryLand
-	w[Fern] = g.suit(&g.species[Fern], st, hb.moist, hb.slope) * 0.45 * hb.cover * dryLand * smoothstep(-0.1, 0.4, st.patch[Fern]) // patchy
+	w[Fern] = g.suit(&g.species[Fern], st, hb.moist, hb.slope) * 0.45 * hb.cover * dryLand * smoothstep(-0.1, 0.4, st.patchAt(Fern)) // patchy
 	w[Reed] = g.suit(&g.species[Reed], st, hb.moist, hb.slope) * 0.9 * hb.wetEdge
 	sum := w[MeadowGrass] + w[Fern] + w[Reed]
 	if sum <= 0 {

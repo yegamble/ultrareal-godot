@@ -59,10 +59,26 @@ type Population struct {
 	src StructureSource
 	cap int
 
-	epoch     uint32 // bumps when cached plans become stale
+	epoch     uint32  // bumps when cached plans become stale
+	trEpoch   uint32  // epoch the active people's transitions were checked at
+	now       float64 // sim time of the current Advance
 	structVer uint64
-	plans     []cachedPlan
 	planErrs  int
+
+	// Plan cache: only people evaluated at the last selection (around the
+	// viewer) and active people keep a cached day plan.
+	pidx    []int32 // resident -> index in pc, -1
+	pc      []*cachedPlan
+	pcRes   []int32 // pc index -> resident
+	pcFree  []*cachedPlan
+	mark    []uint32 // resident -> selection generation that last evaluated it
+	selGen  uint32
+	scratch Plan
+	idx     resIndex
+
+	// editOff is the height change of the ground by terrain edits at a
+	// world position (nil: none); outdoor people follow it.
+	editOff func(x, z float64) float64
 
 	slot     []int32 // resident -> index in active, -1
 	active   []near
@@ -108,11 +124,13 @@ func New(m *Model, src StructureSource, maxActive int) *Population {
 		return p
 	}
 	n := m.census.Residents()
-	p.plans = make([]cachedPlan, n)
 	p.slot = make([]int32, n)
+	p.pidx = make([]int32, n)
+	p.mark = make([]uint32, n)
 	for i := range p.slot {
-		p.slot[i] = -1
+		p.slot[i], p.pidx[i] = -1, -1
 	}
+	p.idx = newResIndex(n)
 	p.active = make([]near, 0, p.cap)
 	p.next = make([]near, 0, p.cap)
 	p.cand = make([]cand, 0, n)
@@ -152,7 +170,9 @@ func Factory(ctx context.Context, w sim.WorldContext) (sim.Population, error) {
 		return nil, fmt.Errorf("population ground: %w", gerr)
 	}
 	src, _ := w.Settlement.(StructureSource)
-	return New(m, src, cap), nil
+	p := New(m, src, cap)
+	p.editOff = w.TerrainEditOffset
+	return p, nil
 }
 
 // EnvSky adapts the environment model (calendar, precipitation).
@@ -182,7 +202,21 @@ func (p *Population) EnvChanged() { p.epoch++ }
 func (p *Population) stateCached(res int, t float64) (State, error) {
 	cal := t + p.m.sky.CalendarOffset()
 	day := dayOf(cal)
-	c := &p.plans[res]
+	k := p.pidx[res]
+	if k < 0 {
+		var c *cachedPlan
+		if n := len(p.pcFree); n > 0 {
+			c, p.pcFree = p.pcFree[n-1], p.pcFree[:n-1]
+			c.ok = false
+		} else {
+			c = new(cachedPlan)
+		}
+		k = int32(len(p.pc))
+		p.pidx[res] = k
+		p.pc = append(p.pc, c)
+		p.pcRes = append(p.pcRes, int32(res))
+	}
+	c := p.pc[k]
 	if !c.ok || c.day != day || c.epoch != p.epoch {
 		if err := p.m.planDay(res, day, &c.plan); err != nil {
 			c.ok = false
@@ -193,7 +227,35 @@ func (p *Population) stateCached(res int, t float64) (State, error) {
 	return p.m.stateIn(res, &c.plan, cal)
 }
 
-func (p *Population) planOf(res int) *Plan { return &p.plans[res].plan }
+func (p *Population) planOf(res int) *Plan { return &p.pc[p.pidx[res]].plan }
+
+// cachedOf returns resident res's cached plan or nil.
+func (p *Population) cachedOf(res int) *cachedPlan {
+	if k := p.pidx[res]; k >= 0 {
+		return p.pc[k]
+	}
+	return nil
+}
+
+// evictPlans drops the cached plans of people neither evaluated by the
+// last selection nor active.
+func (p *Population) evictPlans() {
+	for k := 0; k < len(p.pc); {
+		r := p.pcRes[k]
+		if p.mark[r] == p.selGen || p.slot[r] >= 0 {
+			k++
+			continue
+		}
+		p.pidx[r] = -1
+		p.pcFree = append(p.pcFree, p.pc[k])
+		last := len(p.pc) - 1
+		if k != last {
+			p.pc[k], p.pcRes[k] = p.pc[last], p.pcRes[last]
+			p.pidx[p.pcRes[k]] = int32(k)
+		}
+		p.pc, p.pcRes = p.pc[:last], p.pcRes[:last]
+	}
+}
 
 // Advance implements sim.Population.
 func (p *Population) Advance(simTime, simDT, realDT float64, v sim.ViewerState, emit func(proto.Message)) bool {
@@ -201,7 +263,14 @@ func (p *Population) Advance(simTime, simDT, realDT float64, v sim.ViewerState, 
 		return false
 	}
 	start := time.Now()
+	p.now = simTime
 	changed := p.checkStructures(simTime + p.m.sky.CalendarOffset())
+	if p.trEpoch != p.epoch {
+		// Plans changed (clock jump, weather override, displacement):
+		// visible people walk over to their new plans instead of jumping.
+		p.trEpoch = p.epoch
+		p.beginTransitions(simDT)
+	}
 	p.sinceSelect += realDT
 	p.sincePush += realDT
 	if !v.Valid || v.DetailRadiusM <= 0 || p.cap == 0 {
@@ -228,6 +297,9 @@ func (p *Population) Advance(simTime, simDT, realDT float64, v sim.ViewerState, 
 			st = State{Away: true, Building: -1, Room: -1, Seg: -1}
 		}
 		n.far = st
+		if n.tr.on {
+			p.stepTransition(n, simTime)
+		}
 	}
 	p.updateNear(simDT)
 	if p.sincePush >= pushInterval {
@@ -238,35 +310,23 @@ func (p *Population) Advance(simTime, simDT, realDT float64, v sim.ViewerState, 
 	return changed
 }
 
+// viewerPos is the selection focus.
+type viewerPos struct{ x, z, r float64 }
+
 // selectActive picks the people inside the detail radius, nearest first,
 // up to the cap (ties by id). Active people stay active up to the radius
-// plus hysteresis.
+// plus hysteresis. Only people the resident index places near the viewer
+// (and the active people) are evaluated.
 func (p *Population) selectActive(simTime float64, v sim.ViewerState) {
 	p.selected, p.sinceSelect, p.selPos, p.selR, p.selEpoch = true, 0, v.Pos, v.DetailRadiusM, p.epoch
+	p.selGen++
+	p.refreshIndex(simTime)
 	p.cand = p.cand[:0]
-	p.inRadius, p.away = 0, 0
-	r := v.DetailRadiusM
-	for i := range p.m.census.people {
-		st, err := p.stateCached(i, simTime)
-		if err != nil {
-			p.planErrs++
-			continue
-		}
-		if st.Away {
-			p.away++
-			continue
-		}
-		d := math.Hypot(st.Pos[0]-v.Pos[0], st.Pos[2]-v.Pos[2])
-		if d <= r {
-			p.inRadius++
-		}
-		lim := r
-		if p.slot[i] >= 0 {
-			lim += hysteresis
-		}
-		if d <= lim {
-			p.cand = append(p.cand, cand{d: d, id: p.m.census.people[i].ID, res: int32(i)})
-		}
+	p.inRadius, p.away = 0, p.idx.away
+	vp := viewerPos{v.Pos[0], v.Pos[2], v.DetailRadiusM}
+	p.selectNear(simTime, vp, vp.r+hysteresis)
+	for k := range p.active {
+		p.consider(int(p.active[k].res), simTime, vp)
 	}
 	slices.SortFunc(p.cand, func(a, b cand) int { return cmp.Or(cmp.Compare(a.d, b.d), cmp.Compare(a.id, b.id)) })
 	keep := p.cand[:min(len(p.cand), p.cap)]
@@ -279,6 +339,82 @@ func (p *Population) selectActive(simTime float64, v sim.ViewerState) {
 		}
 	}
 	p.setActive(next)
+	p.evictPlans()
+}
+
+// selectPos returns where selection sees resident i at sim time t: the plan
+// position, or the rendered one while an active person is walking over to
+// a changed plan (transition). visible is false for people off the map.
+func (p *Population) selectPos(i int, t float64) (pos [3]float64, visible, ok bool) {
+	st, err := p.stateCached(i, t)
+	if err != nil {
+		p.planErrs++
+		return pos, false, false
+	}
+	if s := p.slot[i]; s >= 0 && p.active[s].tr.on {
+		return p.active[s].pos, true, true
+	}
+	return st.Pos, !st.Away, true
+}
+
+// consider evaluates resident i once per selection and adds it to the
+// candidates if it is within reach.
+func (p *Population) consider(i int, t float64, v viewerPos) {
+	if p.mark[i] == p.selGen {
+		return
+	}
+	p.mark[i] = p.selGen
+	pos, visible, ok := p.selectPos(i, t)
+	if !ok || !visible {
+		return
+	}
+	d := math.Hypot(pos[0]-v.x, pos[2]-v.z)
+	if d <= v.r {
+		p.inRadius++
+	}
+	lim := v.r
+	if p.slot[i] >= 0 {
+		lim += hysteresis
+	}
+	if d <= lim {
+		p.cand = append(p.cand, cand{d: d, id: p.m.census.people[i].ID, res: int32(i)})
+	}
+}
+
+// bruteCandidates is the reference selection (every resident evaluated):
+// the sorted candidates, the in-radius and away counts selectActive must
+// reproduce. Tests only.
+func (p *Population) bruteCandidates(simTime float64, v sim.ViewerState) (cs []cand, inRadius, away int) {
+	vp := viewerPos{v.Pos[0], v.Pos[2], v.DetailRadiusM}
+	for i := range p.m.census.people {
+		st, err := p.m.StateAt(i, simTime)
+		if err != nil {
+			continue
+		}
+		if st.Away {
+			away++
+		}
+		pos, visible := st.Pos, !st.Away
+		if s := p.slot[i]; s >= 0 && p.active[s].tr.on {
+			pos, visible = p.active[s].pos, true
+		}
+		if !visible {
+			continue
+		}
+		d := math.Hypot(pos[0]-vp.x, pos[2]-vp.z)
+		if d <= vp.r {
+			inRadius++
+		}
+		lim := vp.r
+		if p.slot[i] >= 0 {
+			lim += hysteresis
+		}
+		if d <= lim {
+			cs = append(cs, cand{d: d, id: p.m.census.people[i].ID, res: int32(i)})
+		}
+	}
+	slices.SortFunc(cs, func(a, b cand) int { return cmp.Or(cmp.Compare(a.d, b.d), cmp.Compare(a.id, b.id)) })
+	return cs, inRadius, away
 }
 
 // setActive installs next as the active list (swapping buffers).

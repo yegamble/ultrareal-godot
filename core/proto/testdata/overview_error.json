@@ -1,0 +1,20 @@
+{
+ "name": "overview_error",
+ "type": 139,
+ "type_name": "Overview",
+ "flags": 0,
+ "req": 11,
+ "size": 58,
+ "message": {
+  "ok": false,
+  "error": "no world open",
+  "x0": 0,
+  "z0": 0,
+  "cell_m": 0,
+  "n": 0,
+  "heights": [],
+  "flags": [],
+  "roads": [],
+  "buildings": []
+ }
+}

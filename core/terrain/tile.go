@@ -49,6 +49,10 @@ type Tile struct {
 	Splat      []uint8   // N*N*4 grass, soil, rock, sand; sums to 255
 	Aux        []uint8   // N*N
 	WaterLevel float32   // NaN if no standing water
+	// Water surface per sample (N*N; NaN = none) and its kind (proto
+	// Water* values); both empty when no sample has a water surface.
+	Water      []float32
+	WaterKinds []uint8
 
 	// padded scratch, (N+2)^2
 	h     []float64
@@ -56,6 +60,22 @@ type Tile struct {
 	lake  []float32
 	moist []float32
 	surf  []uint8
+	wl    []float32
+	wk    []uint8
+	sea   []bool
+
+	water   []float32 // backing arrays of Water / WaterKinds
+	waterKs []uint8
+}
+
+// WaterSection returns the tile's water surfaces as a wire WATER section
+// (n = 0 when the chunk has none). The slices alias the tile's buffers:
+// encode before reusing the tile.
+func (t *Tile) WaterSection() *proto.Water {
+	if len(t.Water) == 0 {
+		return &proto.Water{Levels: proto.F32s{}, Kinds: proto.U8s{}}
+	}
+	return &proto.Water{N: uint16(t.N), Levels: t.Water, Kinds: t.WaterKinds}
 }
 
 // Section returns the tile as a wire TERRAIN section. The slices alias the
@@ -96,6 +116,9 @@ func (g *Generator) GenerateTile(ctx context.Context, c world.ChunkCoord, lod ui
 	t.lake = resize(t.lake, np*np)
 	t.moist = resize(t.moist, np*np)
 	t.surf = resize(t.surf, np*np)
+	t.wl = resize(t.wl, np*np)
+	t.wk = resize(t.wk, np*np)
+	t.sea = resize(t.sea, np*np)
 	clear(t.surf)
 
 	for j := 0; j < np; j++ {
@@ -110,6 +133,9 @@ func (g *Generator) GenerateTile(ctx context.Context, c world.ChunkCoord, lod ui
 			t.ch[k] = float32(s.Channel)
 			t.lake[k] = float32(s.Lake)
 			t.moist[k] = float32(s.Moisture)
+			t.wl[k] = float32(s.Water)
+			t.wk[k] = s.WaterKind
+			t.sea[k] = s.Sea
 		}
 	}
 	if mod != nil {
@@ -140,6 +166,9 @@ func (g *Generator) finishTile(t *Tile, np int, step float64) {
 	t.Normals = resize(t.Normals, 3*n*n)
 	t.Splat = resize(t.Splat, 4*n*n)
 	t.Aux = resize(t.Aux, n*n)
+	t.water = resize(t.water, n*n)
+	t.waterKs = resize(t.waterKs, n*n)
+	anyWater := false
 
 	// Standing water: the sea (level 0) if any sample is below it, else the
 	// highest lake surface that some sample lies below.
@@ -162,24 +191,23 @@ func (g *Generator) finishTile(t *Tile, np int, step float64) {
 
 			lake := float64(t.lake[k])
 			ch := float64(t.ch[k])
-			wet := ch > 0.5
-			if p.hasSea && h < 0.15 {
-				wet = true
-				if h < 0 {
-					seaHit = true
-				}
-			}
-			if !math.IsNaN(lake) && h < lake+0.15 {
-				wet = true
-				if h < lake && !(lakeMax >= lake) {
-					lakeMax = lake
-				}
+			wl, wk := t.wl[k], t.wk[k]
+			wet := isWet(h, ch, wl)
+			switch {
+			case wk == waterSea && h < 0:
+				seaHit = true
+			case wk == waterLake && h < float64(wl) && !(lakeMax >= float64(wl)):
+				lakeMax = float64(wl)
 			}
 			aux := t.surf[k] & 3
 			if wet {
 				aux |= AuxWet
 			}
 			t.Aux[o] = aux
+			t.water[o], t.waterKs[o] = t.wl[k], t.wk[k]
+			if t.wk[k] != 0 {
+				anyWater = true
+			}
 
 			// Splat weights.
 			slope := 1 - ny
@@ -189,7 +217,7 @@ func (g *Generator) finishTile(t *Tile, np int, step float64) {
 			soil := 0.12 + 0.55*(1-m) + 0.5*smoothstep(0.1, 0.3, slope)
 			grass := 1.4 * m * (1 - smoothstep(0.18, 0.36, slope)) * (1 - alpine)
 			sand := 1.6 * ch
-			if p.hasSea {
+			if t.sea[k] {
 				sand += 2.2 * (1 - smoothstep(0.4, 2.5, h))
 			}
 			if !math.IsNaN(lake) {
@@ -200,6 +228,10 @@ func (g *Generator) finishTile(t *Tile, np int, step float64) {
 			}
 			quantizeSplat(t.Splat[4*o:4*o+4:4*o+4], grass, soil, rock, sand)
 		}
+	}
+	t.Water, t.WaterKinds = t.water[:0], t.waterKs[:0]
+	if anyWater {
+		t.Water, t.WaterKinds = t.water, t.waterKs
 	}
 	if seaHit {
 		t.WaterLevel = 0
@@ -292,7 +324,7 @@ func (g *Generator) Spawn(ctx context.Context, x, z, maxDist float64) ([3]float6
 			if err != nil {
 				return best, err
 			}
-			if s.Height < 1.5 && g.p.hasSea || s.Channel > 0.2 || (!math.IsNaN(s.Lake) && s.Height < s.Lake+1) {
+			if s.Height < s.Water+1.5 || s.Channel > 0.2 || (!math.IsNaN(s.Lake) && s.Height < s.Lake+1) {
 				continue
 			}
 			hx, err := g.Height(ctx, c.x+2, c.z)

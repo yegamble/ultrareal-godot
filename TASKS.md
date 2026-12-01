@@ -11,17 +11,18 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 
 ## Wave 2 (integration)
 - DONE plug settle/structure/material/store into sim.Engine; BUILDINGS/PROPS/MESH/POINTS/DEBRIS sections; damage, displacement, debris, vegetation, terrain events persisted; persistence modes, autosave, snapshots; native host serves the real engine (`feat/core-integration`)
-- TODO follow-ups from core-integration: batched per-chunk terrain sampling shared by vegetation and settlement planning; generation-version migration of saves; Windows runtime verification of the pinned library and SIGPIPE handling; multi-neighbourhood towns
+- DONE core follow-ups (`feat/core-followups`, `feat/core-followups-2`): partial chunk updates and no-op events, component lifecycle + door state, graceful IPC shutdown, batched terrain sampling, overview message, population spatial index + walk-over transitions, water surfaces (GenVersion 3), generation-version migration, verification-1 core findings (docs/reports/core-followups.md)
+- TODO follow-ups from core-followups: vegetation placement cache (sampling is no longer the cost), partial re-plan after displacement changes, sea connectivity for enclosed basins wider than 512 m, partial (not all-or-nothing) ceiling/roof failure, overview of terrain edits; Windows runtime verification of the pinned library and SIGPIPE handling; multi-neighbourhood towns
 - DONE core/veg (forest + yard vegetation), core/env (time, seasons, weather), wired to VEGETATION / EnvState (`feat/core-veg-env`); follow-ups: settlement adapter must implement `VegetationFactor`, spatial weather, per-chunk wetness/snow maps
 - DONE Godot sim client: transports (IPC + native), codec tested against golden vectors, chunk renderer, building renderer + collision, destruction → rigid bodies → DebrisSettled, props sync (`feat/game-sim-client`)
 - DONE real game scene + world creation → OpenWorld; save / quit / reload round trip (`feat/game-sim-client`)
 - DONE end-to-end Godot tests against the real core in CI, both transports (`feat/game-sim-client`)
-- TODO game follow-ups: map view from core data, damaged-state visuals, proper meshes for doors/furniture/props, persisted door state (protocol), frame-time runs at Medium+ with streaming, long-session memory on the Godot side
+- TODO game follow-ups: map view from core data, damaged-state visuals, proper meshes for doors/furniture/props, persisted door state (core done: event 9 + component flag 8; client must send/apply it), map view from Overview 0x8B, WATER rendering and swimming, partial chunk updates (`FlagPartial`), EnvControl sliders and `cloudy`, WorldInfo `fidelity` budgets, frame-time runs at Medium+ with streaming, long-session memory on the Godot side
 
 ## Wave 3
 - DONE core/pop: residents, routines, pedestrian graph, near/far tiers, NpcIdentity/NpcPlace/NpcBatch, displacement persistence (`feat/core-pop`)
 - TODO NPC rendering/animation in Godot from NpcIdentity/NpcPlace/NpcBatch (`docs/reports/core-pop.md` section 3)
-- TODO follow-ups from core-pop: vehicles/buses instead of walking to the portal; avoidance of the player and props; statistical aggregate tier for city scale; walkways after terrain edits
+- TODO follow-ups from core-pop: vehicles/buses instead of walking to the portal; avoidance of the player and props; statistical aggregate tier for city scale (selection now scales with the neighbourhood; walkways follow terrain edits)
 - TODO benchmark scenes + BENCHMARKS.md report
 - TODO export packaging with bundled core; release workflow
 - TODO fresh-eyes verification of the slice against the specification

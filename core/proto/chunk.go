@@ -35,6 +35,7 @@ type ChunkData struct {
 	Props      *Props      `json:"props,omitempty"`
 	Points     *Points     `json:"points,omitempty"`
 	Debris     *Debris     `json:"debris,omitempty"`
+	Water      *Water      `json:"water,omitempty"`
 }
 
 // Terrain is section 1. Arrays are row-major (z outer, x inner), N*N samples.
@@ -198,6 +199,13 @@ func (m *ChunkData) Validate() error {
 			}
 		}
 	}
+	if w := m.Water; w != nil {
+		if err := w.validate(); err != nil {
+			errs = append(errs, err)
+		} else if w.N != 0 && m.Terrain != nil && m.Terrain.N != w.N {
+			errs = append(errs, fmt.Errorf("water n=%d differs from terrain n=%d", w.N, m.Terrain.N))
+		}
+	}
 	if m.Buildings != nil {
 		for i, b := range m.Buildings.Buildings {
 			for _, l := range b.Links {
@@ -221,7 +229,7 @@ func (m *ChunkData) AppendPayload(d []byte) []byte {
 	d = appendU8(d, m.Detail)
 	d = appendU32(d, m.Version)
 	nsec := len(m.Meshes)
-	for _, present := range [...]bool{m.Terrain != nil, m.Buildings != nil, m.Vegetation != nil, m.Props != nil, m.Points != nil, m.Debris != nil} {
+	for _, present := range [...]bool{m.Terrain != nil, m.Buildings != nil, m.Vegetation != nil, m.Props != nil, m.Points != nil, m.Debris != nil, m.Water != nil} {
 		if present {
 			nsec++
 		}
@@ -289,6 +297,11 @@ func (m *ChunkData) AppendPayload(d []byte) []byte {
 			d = appendPos(d, pc.Pos)
 			d = appendQuat(d, pc.Rot)
 		}
+		d = endSection(d, at)
+	}
+	if w := m.Water; w != nil {
+		d, at = beginSection(d, SecWater)
+		d = w.appendTo(d)
 		d = endSection(d, at)
 	}
 	return d
@@ -424,6 +437,9 @@ func (m *ChunkData) DecodePayload(p []byte) error {
 				db.Pieces = append(db.Pieces, DebrisPiece{Building: s.u64(), Component: s.u32(), Pos: s.pos(), Rot: s.quat()})
 			}
 			m.Debris = db
+		case SecWater:
+			m.Water = &Water{}
+			m.Water.decode(&s)
 		default:
 			continue // unknown section: skip (forward compatibility)
 		}
@@ -548,6 +564,9 @@ func MergeChunk(old, upd *ChunkData) *ChunkData {
 	if upd.Debris != nil {
 		m.Debris = upd.Debris
 	}
+	if upd.Water != nil {
+		m.Water = upd.Water
+	}
 	return &m
 }
 
@@ -574,6 +593,9 @@ func (c *ChunkData) SectionTags() []uint16 {
 	}
 	if c.Debris != nil {
 		t = append(t, SecDebris)
+	}
+	if c.Water != nil {
+		t = append(t, SecWater)
 	}
 	return t
 }

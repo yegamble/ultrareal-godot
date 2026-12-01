@@ -211,6 +211,16 @@ type Sample struct {
 	FlowLog2 float64 // log2 of upstream area in 16 m cells
 	Lake     float64 // lake surface height, NaN if no lake here
 	Moisture float64 // 0..1
+	// Water is the surface height of the water body at this position (sea
+	// 0, lake surface, river surface), NaN where there is none. It is also
+	// defined in a band around the shore where it lies below the ground, so
+	// a surface built from samples reaches under the banks; water is
+	// present where Water > Height. WaterKind is a proto.Water* kind.
+	Water     float64
+	WaterKind uint8
+	// Sea is false where the world has no sea or the position lies in an
+	// enclosed basin below sea level (not connected to the open sea).
+	Sea bool
 }
 
 // Height returns the generated height at (x, z), without edits or
@@ -221,15 +231,21 @@ func (g *Generator) Height(ctx context.Context, x, z float64) (float64, error) {
 }
 
 // IsWater reports whether the generated ground at (x, z) is wet: a river or
-// stream bed, the sea shore below 0.15 m, or within 0.15 m of a lake
-// surface. It is the test that sets the TERRAIN wet bit, without edits or
-// settlement modifications, so a settlement planner can keep off water.
+// stream bed, or less than 0.15 m above the water surface of the sea, a
+// lake or a river (Sample.Water, rounded to float32 like the tile). It is
+// the test that sets the TERRAIN wet bit, without edits or settlement
+// modifications, so a settlement planner can keep off water.
 func (g *Generator) IsWater(ctx context.Context, x, z float64) (bool, error) {
 	s, err := g.Sample(ctx, x, z)
 	if err != nil {
 		return false, err
 	}
-	return s.Channel > 0.5 || (g.p.hasSea && s.Height < 0.15) || (!math.IsNaN(s.Lake) && s.Height < s.Lake+0.15), nil
+	return isWet(s.Height, s.Channel, float32(s.Water)), nil
+}
+
+// isWet is the wet test shared by IsWater and the tile wet bit.
+func isWet(h, ch float64, water float32) bool {
+	return ch > 0.5 || h < float64(water)+0.15 // false for a NaN water level
 }
 
 // Sample evaluates the generator at one point. It may compute erosion
@@ -289,7 +305,7 @@ func (g *Generator) sampleWith(rs *regionSet, x, z float64) Sample {
 	tx, tz := blendW(fx-ix), blendW(fz-iz)
 	ox, oz := int(int64(ix)-rs.rx0), int(int64(iz)-rs.rz0)
 
-	var height, flow, fill float64
+	var height, flow, fill, inland float64
 	for j := 0; j < 2; j++ {
 		wz := tz
 		if j == 0 {
@@ -308,10 +324,11 @@ func (g *Generator) sampleWith(rs *regionSet, x, z float64) Sample {
 				continue
 			}
 			r := rs.r[oz+j][ox+i]
-			d, f, l := r.interp(x, z)
+			d, f, l, m := r.interp(x, z)
 			height += w * d
 			flow += w * f
 			fill += w * l
+			inland += w * m
 		}
 	}
 	// The large-scale shape comes from the (blended) erosion grids, which
@@ -332,12 +349,79 @@ func (g *Generator) sampleWith(rs *regionSet, x, z float64) Sample {
 		h -= ch * depth
 	}
 	h += p.detail(x, z) * (1 - 0.8*ch) * (1 - 0.7*inLake)
+	// Sea applies unless the position lies in an enclosed basin below sea
+	// level (see region.inland).
+	sea := p.hasSea && inland < 0.5
 	moist := p.baseMoist + 0.07*(flow-4) + 0.4*ch
 	if !math.IsNaN(lake) && h < lake+1 {
 		moist += 0.3
 	}
-	if p.hasSea && h < 2 {
+	if sea && h < 2 {
 		moist += 0.2
 	}
-	return Sample{Height: h, Channel: ch, FlowLog2: flow, Lake: lake, Moisture: clamp01(moist)}
+	wl, wk := p.waterSurface(height, flow, fill, ch, h, sea)
+	return Sample{Height: h, Channel: ch, FlowLog2: flow, Lake: lake, Moisture: clamp01(moist), Water: wl, WaterKind: wk, Sea: sea}
 }
+
+// Water surface constants.
+const (
+	// riverFreeboard is the fraction of a channel's full carved depth
+	// between the river surface and the un-carved valley floor: the water
+	// is (1 - riverFreeboard) of the carved depth deep at the centre line.
+	riverFreeboard = 0.4
+	// lakeBand: the lake surface is defined where the blended depression
+	// depth exceeds this (m); it then equals the ground at the shore.
+	lakeBand = 0.05
+	// seaBand: the sea surface (0) is defined where the ground is below
+	// this height (m), so it reaches under the beach.
+	seaBand = 1.5
+)
+
+// waterSurface returns the water surface height and kind at a sample from
+// the blended region fields (smooth eroded height, flow, depression depth),
+// the channel intensity and the final generated ground height h. It is a
+// pure function of position, so shared chunk edges agree bit-exactly. The
+// highest of the sea, lake and river surfaces defined here wins.
+//
+// Lake and river surfaces are defined in a band reaching beyond the water's
+// edge; toward the outer rim of that band (t -> 0) the surface is pulled
+// below the local ground (edgeClamp), so a surface clipped where samples
+// have no level never ends in a visible step above small-scale ground
+// roughness. Where t = 1 (open water) the surface is the exact level.
+func (p *params) waterSurface(smooth, flow, fill, ch, h float64, sea bool) (float64, uint8) {
+	level, kind := math.NaN(), uint8(0)
+	if sea && h < seaBand {
+		level, kind = 0, waterSea
+	}
+	if fill > lakeBand {
+		l := edgeClamp(smooth+fill, h, smoothstep(lakeBand, lakeMinDepth, fill))
+		if !(level >= l) {
+			level, kind = l, waterLake
+		}
+	}
+	if ch > 0 {
+		depth := clamp((flow-p.channelStart+1)*0.5, 0, 1) * p.channelDepth
+		l := edgeClamp(smooth-riverFreeboard*depth, h, smoothstep(0, 0.5, ch))
+		if !(level >= l) {
+			level, kind = l, waterRiver
+		}
+	}
+	return level, kind
+}
+
+// edgeClamp blends level toward at most 0.1 m below the ground h as t goes
+// from 1 (open water: level unchanged) to 0 (outer rim of the band).
+func edgeClamp(level, h, t float64) float64 {
+	if over := level - (h - 0.1); over > 0 {
+		level -= (1 - t) * over
+	}
+	return level
+}
+
+// Water kinds (proto.Water* values; repeated here to keep the generator
+// free of wire concerns in its hot path).
+const (
+	waterSea   uint8 = 1
+	waterLake  uint8 = 2
+	waterRiver uint8 = 3
+)

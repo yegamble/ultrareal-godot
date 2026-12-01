@@ -83,10 +83,19 @@ func renderArea(t *testing.T, g *Generator, size float64, lod uint8) *image.RGBA
 					r := (float64(s[0])*70 + float64(s[1])*120 + float64(s[2])*130 + float64(s[3])*210) / 255
 					gg := (float64(s[0])*120 + float64(s[1])*95 + float64(s[2])*125 + float64(s[3])*190) / 255
 					b := (float64(s[0])*50 + float64(s[1])*60 + float64(s[2])*120 + float64(s[3])*140) / 255
-					wl := float64(tile.WaterLevel)
+					wl := math.NaN()
+					var wk uint8
+					if len(tile.Water) > 0 {
+						wl, wk = float64(tile.Water[o]), tile.WaterKinds[o]
+					}
 					if !math.IsNaN(wl) && h < wl {
 						d := clamp01((wl - h) / 30)
 						r, gg, b = 40*(1-d)+10*d, 90*(1-d)+40*d, 140*(1-d)+90*d
+						if wk == waterRiver {
+							r, gg, b = 30, 150, 200
+						} else if wk == waterLake {
+							r, gg = r+10, gg+30
+						}
 						light = 1
 					} else if tile.Aux[o]&AuxWet != 0 {
 						r, gg, b = r*0.6, gg*0.7, b*0.9+40

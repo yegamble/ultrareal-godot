@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"ultrareal/core/proto"
 	"ultrareal/core/seed"
@@ -51,6 +52,7 @@ type Model struct {
 
 	offset float64 // calendar seconds = sim time + offset
 	ov     override
+	qs     quantities // per-quantity overrides
 
 	surf  surface // committed at gridT
 	gridT float64 // sim time of the committed surface state (multiple of gridS)
@@ -71,7 +73,7 @@ func New(cfg world.Config, simTime float64) *Model {
 	cl := NewClimate(cfg)
 	m := &Model{
 		cl:        cl,
-		proc:      newProcess(cfg.Seed, cl, cfg.EnvComplexity == 0),
+		proc:      newProcess(cfg.Seed, cl, cfg.EnvComplexity),
 		moon0:     seed.Unit01(seed.Derive(cfg.Seed, seed.EnvEvents, kMoon)),
 		offset:    StartDayOfYear*DayS + StartHour*3600,
 		timeScale: 1,
@@ -132,6 +134,7 @@ func (m *Model) weather(t float64, gusts bool) Weather {
 	d, h := m.Calendar(t)
 	w := m.proc.at(t, d, h, gusts)
 	m.ov.apply(&w, t)
+	m.qs.apply(&w, t)
 	return w
 }
 
@@ -254,6 +257,7 @@ func (m *Model) State(t float64) proto.EnvState {
 	d, h := m.Calendar(t)
 	sun := SunDirection(m.cl.LatitudeDeg, d, h)
 	snowRate := w.PrecipMMH * w.SnowFrac
+	wet, depth := m.qs.surface(s.Wetness(), s.DepthM, t)
 	return proto.EnvState{
 		SimTimeS:     t,
 		TimeOfDayH:   float32(h),
@@ -266,8 +270,8 @@ func (m *Model) State(t float64) proto.EnvState {
 		Rain:         float32(clamp01((w.PrecipMMH - snowRate) / RainFullMMH)),
 		Snow:         float32(clamp01(snowRate / SnowFullMMH)),
 		Fog:          float32(w.Fog),
-		Wetness:      float32(s.Wetness()),
-		SnowDepthM:   float32(s.DepthM),
+		Wetness:      float32(wet),
+		SnowDepthM:   float32(depth),
 	}
 }
 
@@ -279,14 +283,16 @@ const (
 	SnowFullMMH = 5.0
 )
 
-// control is the EnvControl JSON document.
+// control is the EnvControl JSON document. "weather" is a preset name
+// ("auto", "" or null release every override), or an object of
+// per-quantity overrides (QuantityNames; a number sets, null or "auto"
+// releases one) that may also carry "preset".
 type control struct {
-	TimeScale    *float64 `json:"time_scale"`
-	Paused       *bool    `json:"paused"`
-	TimeOfDayH   *float64 `json:"set_time_of_day_h"`
-	DayOfYear    *float64 `json:"set_day_of_year"`
-	Weather      *string  `json:"weather"`
-	weatherIsNil bool
+	TimeScale  *float64        `json:"time_scale"`
+	Paused     *bool           `json:"paused"`
+	TimeOfDayH *float64        `json:"set_time_of_day_h"`
+	DayOfYear  *float64        `json:"set_day_of_year"`
+	Weather    json.RawMessage `json:"weather"`
 }
 
 // Control applies an EnvControl document at the current sim time
@@ -301,8 +307,8 @@ func (m *Model) Control(doc []byte) error {
 	if err := json.Unmarshal(doc, &c); err != nil {
 		return fmt.Errorf("env control: %w", err)
 	}
-	if v, ok := raw["weather"]; ok && string(v) == "null" {
-		c.weatherIsNil = true
+	if v, ok := raw["weather"]; ok && len(c.Weather) == 0 {
+		c.Weather = v // explicit null
 	}
 	t := m.lastT
 	m.integrate(t)
@@ -336,17 +342,77 @@ func (m *Model) Control(doc []byte) error {
 			m.offset = dayStart + v*3600 - t
 		}
 	}
-	if c.Weather != nil || c.weatherIsNil {
-		name := ""
-		if c.Weather != nil {
-			name = *c.Weather
-		}
-		if err := m.ov.set(name, t); err != nil {
-			errs = append(errs, err)
-		}
+	if len(c.Weather) > 0 {
+		errs = append(errs, m.controlWeather(c.Weather, t)...)
 	}
 	m.dirty = true
 	return errors.Join(errs...)
+}
+
+// isAuto reports whether a JSON value releases an override.
+func isAuto(v json.RawMessage) bool {
+	var s *string
+	if json.Unmarshal(v, &s) != nil {
+		return false
+	}
+	return s == nil || *s == "" || *s == "auto" || *s == "none"
+}
+
+// controlWeather applies the "weather" field at sim time t.
+func (m *Model) controlWeather(v json.RawMessage, t float64) []error {
+	if isAuto(v) { // automatic weather: release the preset and every quantity
+		m.ov.set("", t)
+		m.qs.releaseAll(t)
+		return nil
+	}
+	var name string
+	if json.Unmarshal(v, &name) == nil {
+		if err := m.ov.set(name, t); err != nil {
+			return []error{err}
+		}
+		return nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(v, &fields); err != nil {
+		return []error{fmt.Errorf("weather: want a preset name or an object of quantities: %w", err)}
+	}
+	var errs []error
+	keys := make([]string, 0, len(fields))
+	for k := range fields {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys) // deterministic error order
+	for _, k := range keys {
+		fv := fields[k]
+		if k == "preset" {
+			if isAuto(fv) {
+				m.ov.set("", t)
+			} else if err := json.Unmarshal(fv, &name); err != nil {
+				errs = append(errs, fmt.Errorf("weather.preset: %w", err))
+			} else if err := m.ov.set(name, t); err != nil {
+				errs = append(errs, err)
+			}
+			continue
+		}
+		i := quantityIndex(k)
+		if i < 0 {
+			errs = append(errs, fmt.Errorf("weather.%s: unknown quantity (want one of %v or preset)", k, QuantityNames()))
+			continue
+		}
+		if isAuto(fv) {
+			m.qs.release(i, t)
+			continue
+		}
+		var x float64
+		if err := json.Unmarshal(fv, &x); err != nil {
+			errs = append(errs, fmt.Errorf("weather.%s: %w", k, err))
+			continue
+		}
+		if err := m.qs.set(i, x, t); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errs
 }
 
 // TimeScale and Paused mirror the engine's clock settings (informational).
@@ -359,17 +425,18 @@ func (m *Model) Paused() bool { return m.paused }
 
 // persisted is the environment's part of the world meta.
 type persisted struct {
-	Version  int      `json:"v"`
-	OffsetS  float64  `json:"calendar_offset_s"`
-	Override override `json:"override"`
-	GridT    float64  `json:"grid_t"`
-	Surface  surface  `json:"surface"`
+	Version    int                  `json:"v"`
+	OffsetS    float64              `json:"calendar_offset_s"`
+	Override   override             `json:"override"`
+	Quantities map[string]qOverride `json:"quantities,omitempty"` // absent in states saved before per-quantity overrides
+	GridT      float64              `json:"grid_t"`
+	Surface    surface              `json:"surface"`
 }
 
 // MarshalState returns the environment state to store in the world meta:
 // calendar offset, weather override, and the surface state.
 func (m *Model) MarshalState() ([]byte, error) {
-	return json.Marshal(persisted{Version: 1, OffsetS: m.offset, Override: m.ov, GridT: m.gridT, Surface: m.surf})
+	return json.Marshal(persisted{Version: 1, OffsetS: m.offset, Override: m.ov, Quantities: m.qs.marshal(), GridT: m.gridT, Surface: m.surf})
 }
 
 // RestoreState loads a state written by MarshalState. It must be called
@@ -386,7 +453,11 @@ func (m *Model) RestoreState(b []byte) error {
 	if !finite(p.OffsetS) || !finite(p.GridT) || !p.Surface.sane() || p.GridT > m.lastT+gridS || !p.Override.valid() {
 		return errors.New("env state: invalid values")
 	}
-	m.offset, m.ov, m.gridT, m.surf = p.OffsetS, p.Override, p.GridT, p.Surface
+	var qs quantities
+	if err := qs.restore(p.Quantities); err != nil {
+		return fmt.Errorf("env state: %w", err)
+	}
+	m.offset, m.ov, m.qs, m.gridT, m.surf = p.OffsetS, p.Override, qs, p.GridT, p.Surface
 	m.integrate(m.lastT)
 	m.dirty = true
 	return nil

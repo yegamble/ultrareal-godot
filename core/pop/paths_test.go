@@ -143,7 +143,16 @@ func TestDoorToDoorPathsValid(t *testing.T) {
 				}
 			}
 		}
-		t.Logf("seed %d: %d legs checked", s, legs)
+		// Every household walked home <-> portal, own bed, own sofa and
+		// every park bench (both directions), plus its friends' homes.
+		nh := len(m.census.households)
+		if nh == 0 {
+			t.Fatalf("seed %d: no households", s)
+		}
+		if minLegs := 2 * (3 + len(g.parks)) * nh; legs < minLegs {
+			t.Fatalf("seed %d: %d legs checked, want >= %d (%d households, %d parks)", s, legs, minLegs, nh, len(g.parks))
+		}
+		t.Logf("seed %d: %d legs checked (%d households, %d parks)", s, legs, nh, len(g.parks))
 	}
 }
 
