@@ -9,7 +9,9 @@ extends Node3D
 ##             PROPS      -> PropSystem
 ##             POINTS     -> StreetFurniture
 ##   ChunkDrop -> every system drops the chunk
-##   EnvState  -> EnvSystem; StructuralUpdate -> BuildingSystem
+##   EnvState  -> EnvSystem (+ signal env_received: AudioSystem); StructuralUpdate -> BuildingSystem
+## AudioSystem (procedural ambience, thunder, footsteps, impacts) listens to
+## the systems' signals.
 ## Non-terrain sections are applied from a queue within [member apply_budget_ms]
 ## per frame, nearest chunk first; a newer frame for a queued chunk merges into
 ## it (newer sections win, absent sections keep the older ones).
@@ -22,6 +24,7 @@ extends Node3D
 
 signal origin_shifted(shift: Vector3)
 signal chunk_applied(key: Vector2i)
+signal env_received(state: EnvState)
 
 var client: SimClient
 ## Node whose position drives SetViewer and rebasing (player or a camera).
@@ -47,6 +50,9 @@ var buildings: BuildingSystem
 var debris: DebrisSystem
 var props: PropSystem
 var furniture: StreetFurniture
+var audio: AudioSystem
+## The viewer is under a building component (interior check, every 200 ms).
+var viewer_inside: bool = false
 
 var last_env: EnvState
 var core_stats_json: String = ""
@@ -120,6 +126,10 @@ func _ready() -> void:
 	_interior_light.shadow_enabled = false
 	_interior_light.visible = false
 	add_child(_interior_light)
+	audio = AudioSystem.new()
+	audio.name = "Audio"
+	audio.world = self
+	add_child(audio)
 	if _settings != null:
 		_settings.changed.connect(_apply_settings)
 	_apply_settings()
@@ -430,6 +440,7 @@ func _update_interior_light() -> void:
 	var q := PhysicsRayQueryParameters3D.create(p, p + Vector3(0, 6.0, 0), 1)
 	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(q)
 	var inside: bool = not hit.is_empty() and hit.get("collider") == buildings
+	viewer_inside = inside
 	_interior_light.visible = inside
 	if inside:
 		_interior_light.global_position = (p + (hit["position"] as Vector3)) * 0.5
@@ -468,6 +479,7 @@ func _on_env(s: EnvState) -> void:
 		env.snap_state(s)
 	else:
 		env.apply_state(s)
+	env_received.emit(s)
 
 
 func _on_stats(json_text: String) -> void:

@@ -13,6 +13,9 @@ extends Node3D
 ## into one ReportEvents per physics tick).
 ## Bodies wait (frozen) until terrain collision exists below them.
 
+## A hard contact of a prop (audio).
+signal body_hit(pos: Vector3, impulse_ns: float, material_id: int, role: int)
+
 var world: SimWorld
 var origin: Vector3 = Vector3.ZERO
 var kinds: Array = []
@@ -122,6 +125,8 @@ func _spawn(id: int, kind: int, xf: Transform3D) -> SimBody:
 		b.name = "Prop%d" % get_child_count()
 		add_child(b)
 		b.sleeping_state_changed.connect(_on_sleep.bind(b))
+		b.emit_hits = true
+		b.hit.connect(_on_body_hit)
 	else:
 		b = _pool.pop_back()
 	b.configure(SimBody.Role.PROP, _shape(kind, shape_name, size), _mesh(shape_name), size, MaterialLibrary.building_material(mat),
@@ -143,6 +148,11 @@ func _spawn(id: int, kind: int, xf: Transform3D) -> SimBody:
 		b.freeze = true
 	_props[id] = b
 	return b
+
+
+func _on_body_hit(b: SimBody, pos: Vector3, impulse_ns: float) -> void:
+	if b.role != SimBody.Role.NONE:
+		body_hit.emit(pos, impulse_ns, b.material_id, b.role)
 
 
 func _release(id: int) -> void:
