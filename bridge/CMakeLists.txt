@@ -40,6 +40,8 @@ if(APPLE)
 elseif(WIN32)
   # Go c-archives on Windows need a MinGW-w64 toolchain (gcc or llvm-mingw clang).
   target_link_libraries(ultrareal_native PRIVATE ws2_32 winmm ntdll)
+  # Self-contained DLL: no libgcc / libwinpthread DLLs needed on the player's machine.
+  target_link_options(ultrareal_native PRIVATE -static)
 else()
   # Hide the Go runtime's symbols (avoids clashes with other Go libraries in the process).
   target_link_options(ultrareal_native PRIVATE "-Wl,--exclude-libs,ALL" "-Wl,-Bsymbolic")

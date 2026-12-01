@@ -47,6 +47,9 @@ if [ "$clean" = 1 ]; then
 		[ -n "${!v:-}" ] && launcher+=("$v=${!v}")
 	done
 fi
+# Hard time limit per phase where coreutils `timeout` exists (CI); a hung game must not hang the job.
+tmo=()
+command -v timeout >/dev/null 2>&1 && tmo=(timeout "${MILESTONE_TIMEOUT:-600}")
 user_args=()
 [ -n "$transport" ] && user_args+=("--sim-transport=$transport")
 for phase in play verify; do
@@ -56,7 +59,7 @@ for phase in play verify; do
 	else
 		cmd=("$godot" ${extra[@]+"${extra[@]}"} --path "$root/game" -s res://bench/milestone_run.gd -- "$phase" "$out" "$world" ${user_args[@]+"${user_args[@]}"})
 	fi
-	${launcher[@]+"${launcher[@]}"} "${cmd[@]}" >"$out/$phase.full.log" 2>&1
+	${tmo[@]+"${tmo[@]}"} ${launcher[@]+"${launcher[@]}"} "${cmd[@]}" >"$out/$phase.full.log" 2>&1
 	rc=$?
 	grep -E "MILESTONE|SCRIPT ERROR|Parse Error|SimClient" "$out/$phase.full.log" | tee "$out/$phase.log"
 	if [ "$rc" -ne 0 ] || grep -q "FAIL\|SCRIPT ERROR\|Parse Error" "$out/$phase.log" || ! grep -q "MILESTONE $phase done: 0 failures" "$out/$phase.log"; then

@@ -69,6 +69,7 @@ proj="$work/project"
 stage="$work/stage"
 rm -rf "$work"
 mkdir -p "$proj" "$stage" "$out"
+out="$(cd "$out" && pwd)"
 echo "== package $platform ($version) with $("$godot" --version 2>/dev/null | head -1)"
 
 # 1. A clean copy of the Godot project (the developer's game/bin and .godot stay untouched).
@@ -103,7 +104,7 @@ build_native_arch() { # <arch x86_64|arm64> <outdir>
 	(cd "$root/core" && env ${cc_env[@]+"${cc_env[@]}"} CGO_ENABLED=1 GOARCH=$goarch \
 		go build -buildmode=c-archive -trimpath -o "$b/libur_core.a" ./cabi)
 	local gen=()
-	[ "$host" = windows ] && gen=(-G "MinGW Makefiles")
+	[ "$host" = windows ] && gen=(-G Ninja)   # MSYS2 UCRT64/CLANGARM64 toolchain (Go c-archives need MinGW, not MSVC)
 	env ${cc_env[@]+"${cc_env[@]}"} cmake -S "$root/bridge" -B "$b/cmake" ${gen[@]+"${gen[@]}"} -DCMAKE_BUILD_TYPE=Release \
 		-DUR_CORE_ARCHIVE="$b/libur_core.a" -DUR_OUTPUT_NAME="ultrareal_native.$os.$arch" \
 		-DUR_OUTPUT_DIR="$dir" ${cmake_extra[@]+"${cmake_extra[@]}"} >/dev/null
