@@ -191,3 +191,25 @@ func TestCompactReclaimsSpace(t *testing.T) {
 		t.Fatalf("second compaction did work: %+v", st)
 	}
 }
+
+// TestCompactSkipsCleanWorld: sealed files without garbage are not
+// rewritten just because there are many of them.
+func TestCompactSkipsCleanWorld(t *testing.T) {
+	s := mustOpen(t, t.TempDir(), Options{RollSize: 4 << 10})
+	defer s.Close()
+	rng := rand.New(rand.NewPCG(4, 4))
+	for i := range 12 {
+		for j := range 8 {
+			must(t, s.Put(world.ChunkCoord{X: int32(i), Z: int32(j)}, KindTerrain, payload(rng, 1500)))
+		}
+		mustCommit(t, s)
+	}
+	if n := len(s.cur.m.files); n < 10 {
+		t.Fatalf("expected many sealed files, got %d", n)
+	}
+	st, err := s.Compact()
+	must(t, err)
+	if st.FilesIn != 0 {
+		t.Fatalf("clean world was rewritten: %+v", st)
+	}
+}

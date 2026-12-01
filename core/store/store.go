@@ -731,7 +731,9 @@ func (s *Store) Len() int {
 }
 
 // Events iterates over events with from <= SimTime < to, in log order,
-// including uncommitted ones. Iteration stops at the first error.
+// including uncommitted ones. Iteration stops at the first error. The set
+// of event files is captured when iteration starts; a ResetWorld or
+// Restore committed during the iteration may end it with an error.
 func (s *Store) Events(from, to float64) iter.Seq2[Event, error] {
 	return func(yield func(Event, error) bool) {
 		s.mu.RLock()

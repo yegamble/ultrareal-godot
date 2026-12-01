@@ -34,7 +34,7 @@ Status tags:
   - a cache/save directory split;
   - a single-writer lock (flock / Windows share mode);
   - in-memory mode on the same code path.
-- **Tests:** 36 tests, all PASS (one helper is skipped by design), clean under `-race`. There are two fuzz targets, run 45–60 s each here.
+- **Tests:** 35 tests and 2 fuzz targets (seed corpus) all PASS, clean under `-race`. One helper process test is skipped by design. Each fuzz target also ran for 45–60 s here.
 
 ---
 
@@ -401,6 +401,7 @@ How the pieces work together:
 | TestSnapshotsAreCheapAndPinFiles | snapshot of a 2000-chunk world < 512 B; pins files through reset; DeleteSnapshot frees them | PASS |
 | TestClone, TestCloneFromMemory | clone shares files by hard link; both saves evolve independently, including the shared append file | PASS |
 | TestCompactReclaimsSpace | 30× overwrite → compaction halves (or better) the bytes; data intact; second Compact is a no-op | PASS |
+| TestCompactSkipsCleanWorld | many sealed files without garbage are not rewritten (regression test for the file-count trigger) | PASS |
 | TestCrashAtEveryStep | 3 crash models × 5 operations (commit, commit-seal, commit-reset, compact, restore), every FS op (5–25 crash points each) | PASS |
 | TestCrashDuringRecovery | crash again while Open repairs a torn commit (49 points), then keep writing | PASS |
 | TestTruncatedTail (table: 1, 8, 24, 25, 100, 1000 B) | truncated last commit → previous state, reported, next commit OK | PASS |
@@ -455,7 +456,7 @@ Notes on these numbers:
 ## 8. Limitations and open items
 
 - **The index is in RAM:** 81–128 B per record (measured), so ~100 MB for 10^6 records. Open time is O(records): 55 ms at 2×10^5 records under load, and 0.24 s (quieter) to 0.48 s (load 70–120) at 10^6. A paged on-disk index would be the next step if worlds of 10^7 records become real.
-- **Compaction is explicit** (`Compact()`). Space grows by the size of each save until it runs; in the benchmark, +7 MB over 90 saves at 10^5 chunks. The policy: rewrite sealed files when ≥ 25% of them is reclaimable or there are more than 8. A compaction rewrites all sealed files (their live records), so it costs about the world's size. Files pinned by snapshots cannot be reclaimed.
+- **Compaction is explicit** (`Compact()`). Space grows by the size of each save until it runs; in the benchmark, +7 MB over 90 saves at 10^5 chunks. The policy: rewrite sealed files when ≥ 25% of them is reclaimable, or when there are more than 8 and merging would at least halve their number. A compaction rewrites all sealed files (their live records), so it costs about the world's size. Files pinned by snapshots cannot be reclaimed.
 - **Meta is rewritten in every commit.** Keep it small (config, seed, counters); bulk data belongs in records.
 - **Windows:**
   - The code compiles for windows/amd64 and windows/arm64 (VERIFIED (CI) cross-build).

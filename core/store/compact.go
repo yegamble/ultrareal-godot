@@ -19,7 +19,8 @@ type CompactStats struct {
 }
 
 // Compaction policy: rewrite the sealed files when at least this fraction of
-// their bytes is reclaimable, or when there are more than compactMaxFiles.
+// their bytes is reclaimable, or when there are more than compactMaxFiles
+// and merging would at least halve their number.
 const (
 	compactMinGarbage = 0.25
 	compactMaxFiles   = 8
@@ -75,7 +76,12 @@ func (s *Store) compact(force bool) (CompactStats, error) {
 		}
 	}
 	freed -= liveBytes
-	if !force && float64(freed) < compactMinGarbage*float64(total) && len(sealed) <= compactMaxFiles {
+	// Many small files are merged even with little garbage, but only if
+	// that actually reduces the file count (a large world is split into
+	// RollSize outputs anyway).
+	outputs := int(liveBytes/s.opts.RollSize) + 1
+	manySmall := len(sealed) > compactMaxFiles && len(sealed) > 2*outputs
+	if !force && float64(freed) < compactMinGarbage*float64(total) && !manySmall {
 		return CompactStats{}, nil
 	}
 	if !force && freed <= 0 {
