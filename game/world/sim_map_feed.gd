@@ -1,0 +1,382 @@
+class_name SimMapFeed
+extends Node
+## Builds the map from what the client has streamed and feeds [MapView]:
+## one 64x64 px tile (1 m/px) per terrain chunk, coloured from the TERRAIN
+## section (aux surface kind per sample: asphalt road, concrete sidewalk,
+## lawn; otherwise land cover from the splat weights; standing water) with
+## hillshading from the sent normals, and building footprints (foundation
+## boxes, or walls when a building has no foundation) stamped on top. Tiles
+## stay after ChunkDrop (explored area) up to [member max_tiles].
+## Also sends the player marker (world position + heading) and nearby people
+## (SimWorld.people, when present) while the map is visible.
+##
+## Threading: tiles are rasterised on WorkerThreadPool from immutable
+## snapshots (packed arrays copied by value); the main thread only uploads
+## finished tiles (Image + ImageTexture.update), at most
+## [member max_tiles_per_job] per job and one job in flight.
+
+const TILE_PX: int = 64
+const ROAD := Color8(52, 53, 58)
+const SIDEWALK := Color8(184, 181, 172)
+const LAWN := Color8(108, 150, 80)
+const WATER := Color8(52, 92, 132)
+const BUILDING := Color8(196, 112, 88)
+const BUILDING_EDGE := Color8(96, 48, 38)
+const COVER: Array[Color] = [Color(0.36, 0.48, 0.28), Color(0.5, 0.42, 0.3), Color(0.56, 0.54, 0.5), Color(0.76, 0.7, 0.52)]
+## Footprint record: centre x, z (chunk-local of the owning tile), half x, half z, cos, sin.
+const RECT_STRIDE: int = 6
+
+var world: SimWorld
+var view: MapView
+## Node whose position / `yaw` is the player marker (defaults to world.viewer).
+var player: Node3D
+var max_tiles: int = 2048
+var max_tiles_per_job: int = 8
+var marker_interval_ms: int = 100
+
+var stat_tiles_built: int = 0
+var stat_commit_ms_max: float = 0.0
+
+var _terrain: Dictionary = {}       # Vector2i -> TerrainChunkData (latest of each loaded chunk; shared with the renderer)
+var _tiles: Dictionary = {}         # Vector2i -> {"img": Image, "tex": ImageTexture}
+var _dirty: Dictionary = {}         # Vector2i -> true
+var _bld_rects: Dictionary = {}     # building id -> PackedFloat64Array (world: cx, cz, hx, hz, cos, sin)
+var _chunk_blds: Dictionary = {}    # origin chunk -> PackedInt64Array building ids
+var _tile_blds: Dictionary = {}     # tile key -> {building id: true} (footprints overlapping the tile)
+var _task: int = -1
+var _job: Array = []                # [keys: Array[Vector2i], out: Array[PackedByteArray]]
+var _t_marker: int = 0
+var _people_pos := PackedVector3Array()
+var _people_heading := PackedFloat32Array()
+var _people_2d := PackedVector2Array()
+
+
+func setup(p_world: SimWorld, p_view: MapView) -> void:
+	world = p_world
+	view = p_view
+	world.client.chunk_data.connect(_on_chunk)
+	world.client.chunk_drop.connect(_on_drop)
+	var size_m: float = float(world.config.get("size_m", 0.0))
+	view.set_world_bounds(size_m)
+	view.follow_player = true
+
+
+func _exit_tree() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+
+
+func _on_chunk(ch: SimChunkData) -> void:
+	var key: Vector2i = ch.key()
+	if ch.has_terrain:
+		_terrain[key] = ch.terrain
+		_dirty[key] = true
+	if ch.has_buildings:
+		_set_buildings(key, ch.buildings)
+
+
+## The tile stays (explored area); its terrain reference goes with the chunk.
+func _on_drop(cx: int, cz: int) -> void:
+	var k := Vector2i(cx, cz)
+	_terrain.erase(k)
+	_dirty.erase(k)
+
+
+## Footprints of the buildings whose origin lies in chunk [param key].
+func _set_buildings(key: Vector2i, blds: Array[SimBuilding]) -> void:
+	var old: PackedInt64Array = _chunk_blds.get(key, PackedInt64Array())
+	for id: int in old:
+		_unregister(id)
+	var ids := PackedInt64Array()
+	for b: SimBuilding in blds:
+		var rects: PackedFloat64Array = footprint(b)
+		if rects.is_empty():
+			continue
+		_bld_rects[b.id] = rects
+		ids.append(b.id)
+		for t: Vector2i in _rect_tiles(rects):
+			var d: Dictionary = _tile_blds.get(t, {})
+			d[b.id] = true
+			_tile_blds[t] = d
+			if _terrain.has(t):
+				_dirty[t] = true
+	_chunk_blds[key] = ids
+
+
+func _unregister(id: int) -> void:
+	var rects: PackedFloat64Array = _bld_rects.get(id, PackedFloat64Array())
+	for t: Vector2i in _rect_tiles(rects):
+		var d: Dictionary = _tile_blds.get(t, {})
+		d.erase(id)
+		if d.is_empty():
+			_tile_blds.erase(t)
+		if _terrain.has(t):
+			_dirty[t] = true
+	_bld_rects.erase(id)
+
+
+## Oriented footprint boxes of a building in world XZ: foundations that are
+## not removed; walls when it has no foundation.
+static func footprint(b: SimBuilding) -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	for pass_kind: int in [SimBuilding.KIND_FOUNDATION, SimBuilding.KIND_WALL]:
+		for i: int in b.count():
+			if b.kind(i) != pass_kind or b.is_interior(i) or b.states[i] == BuildingSystem.STATE_REMOVED:
+				continue
+			var p: Vector3 = b.basis() * b.pos(i)
+			var a: float = b.yaw + b.cyaw(i)
+			var s: Vector3 = b.size(i)
+			out.append_array(PackedFloat64Array([b.ox + p.x, b.oz + p.z, s.x * 0.5, s.z * 0.5, cos(a), sin(a)]))
+		if not out.is_empty():
+			break
+	return out
+
+
+static func _rect_tiles(rects: PackedFloat64Array) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for r: int in range(0, rects.size(), RECT_STRIDE):
+		var ext: float = absf(rects[r + 2] * rects[r + 4]) + absf(rects[r + 3] * rects[r + 5])
+		var ext_z: float = absf(rects[r + 2] * rects[r + 5]) + absf(rects[r + 3] * rects[r + 4])
+		for tx: int in range(floori((rects[r] - ext) / 64.0), floori((rects[r] + ext) / 64.0) + 1):
+			for tz: int in range(floori((rects[r + 1] - ext_z) / 64.0), floori((rects[r + 1] + ext_z) / 64.0) + 1):
+				var k := Vector2i(tx, tz)
+				if not out.has(k):
+					out.append(k)
+	return out
+
+
+# --- frame work --------------------------------------------------------------------
+
+func _process(_delta: float) -> void:
+	if world == null or view == null:
+		return
+	pump()
+	if view.visible:
+		var now: int = Time.get_ticks_msec()
+		if now - _t_marker >= marker_interval_ms:
+			_t_marker = now
+			update_markers()
+
+
+## Commits a finished job and starts the next one (nearest dirty tiles first).
+func pump() -> void:
+	if _task >= 0:
+		if not WorkerThreadPool.is_task_completed(_task):
+			return
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+		_commit()
+	if _dirty.is_empty():
+		return
+	var keys: Array = []
+	for k: Vector2i in _dirty.keys():
+		if _terrain.has(k):
+			keys.append(k)
+		else:
+			_dirty.erase(k)
+	if keys.is_empty():
+		return
+	var c: Vector2 = _player_world_2d() / 64.0
+	keys.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return (Vector2(a) - c).length_squared() < (Vector2(b) - c).length_squared())
+	keys.resize(mini(keys.size(), max_tiles_per_job))
+	var inputs: Array = []
+	for k: Vector2i in keys:
+		_dirty.erase(k)
+		inputs.append(_snapshot(k))
+	var out: Array = []
+	out.resize(keys.size())
+	_job = [keys, out]
+	_task = WorkerThreadPool.add_task(_run_job.bind(inputs, out), false, "map tiles")
+
+
+## Rasterises everything pending now (tests, screenshots).
+func flush() -> void:
+	for i: int in 10000:
+		if _task >= 0:
+			WorkerThreadPool.wait_for_task_completion(_task)
+			_task = -1
+			_commit()
+		pump()
+		if _task < 0 and _dirty.is_empty():
+			return
+
+
+## Immutable input of one tile: terrain arrays (by value) + footprints in tile-local metres.
+func _snapshot(k: Vector2i) -> Dictionary:
+	var t: TerrainChunkData = _terrain[k]
+	var d: Dictionary = {"key": k, "n": t.n, "heights": t.heights, "normals": t.normals, "splat": t.splat, "aux": t.aux, "water": t.water_level}
+	var rects := PackedFloat32Array()
+	var ids: Dictionary = _tile_blds.get(k, {})
+	for id: int in ids:
+		var r: PackedFloat64Array = _bld_rects.get(id, PackedFloat64Array())
+		for j: int in range(0, r.size(), RECT_STRIDE):
+			rects.append_array(PackedFloat32Array([float(r[j] - k.x * 64.0), float(r[j + 1] - k.y * 64.0), r[j + 2], r[j + 3], r[j + 4], r[j + 5]]))
+	d["rects"] = rects
+	return d
+
+
+static func _run_job(inputs: Array, out: Array) -> void:
+	for i: int in inputs.size():
+		var d: Dictionary = inputs[i]
+		out[i] = rasterize(d["n"], d["heights"], d["normals"], d["splat"], d["aux"], d["water"], d["rects"])
+
+
+func _commit() -> void:
+	var t0: int = Time.get_ticks_usec()
+	var keys: Array = _job[0]
+	var out: Array = _job[1]
+	_job = []
+	for i: int in keys.size():
+		var k: Vector2i = keys[i]
+		var px: PackedByteArray = out[i]
+		var tile: Dictionary = _tiles.get(k, {})
+		var img: Image = Image.create_from_data(TILE_PX, TILE_PX, false, Image.FORMAT_RGB8, px)
+		if tile.is_empty():
+			var tex: ImageTexture = ImageTexture.create_from_image(img)
+			tile = {"img": img, "tex": tex}
+			_tiles[k] = tile
+			view.set_tile(k, tex)
+		else:
+			tile["img"] = img
+			(tile["tex"] as ImageTexture).update(img)
+			view.queue_redraw()
+		stat_tiles_built += 1
+	_evict()
+	stat_commit_ms_max = maxf(stat_commit_ms_max, float(Time.get_ticks_usec() - t0) * 0.001)
+
+
+## Keeps at most [member max_tiles]: the farthest from the player go first.
+func _evict() -> void:
+	if _tiles.size() <= max_tiles:
+		return
+	var c: Vector2 = _player_world_2d() / 64.0
+	var keys: Array = _tiles.keys()
+	keys.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return (Vector2(a) - c).length_squared() > (Vector2(b) - c).length_squared())
+	for i: int in keys.size() - max_tiles:
+		_tiles.erase(keys[i])
+		view.remove_tile(keys[i])
+
+
+## One tile, RGB8 64x64 (1 m/px; pixel (x, z) covers chunk-local [x, x+1) x [z, z+1)).
+## Samples the nearest TERRAIN sample at or before the pixel (any LOD).
+static func rasterize(n: int, heights: PackedFloat32Array, normals: PackedByteArray, splat: PackedByteArray, aux: PackedByteArray, water_level: float, rects: PackedFloat32Array) -> PackedByteArray:
+	var px := PackedByteArray()
+	px.resize(TILE_PX * TILE_PX * 3)
+	var cell: float = 64.0 / float(n - 1)
+	var light := Vector3(-1.0, 1.4, -1.0).normalized()
+	var has_water: bool = not is_nan(water_level)
+	var nr: int = rects.size() / RECT_STRIDE
+	for z: int in TILE_PX:
+		var iz: int = mini(int((z + 0.5) / cell), n - 1)
+		for x: int in TILE_PX:
+			var ix: int = mini(int((x + 0.5) / cell), n - 1)
+			var s: int = iz * n + ix
+			var c: Color
+			var b: int = -1
+			# Building footprints win over the ground.
+			for r: int in nr:
+				var o: int = r * RECT_STRIDE
+				var dx: float = x + 0.5 - rects[o]
+				var dz: float = z + 0.5 - rects[o + 1]
+				var lx: float = absf(dx * rects[o + 4] - dz * rects[o + 5])
+				var lz: float = absf(dx * rects[o + 5] + dz * rects[o + 4])
+				if lx <= rects[o + 2] and lz <= rects[o + 3]:
+					b = 1 if (lx > rects[o + 2] - 0.75 or lz > rects[o + 3] - 0.75) else 0
+					if b == 0:
+						break
+			if b == 0:
+				c = BUILDING
+			elif b == 1:
+				c = BUILDING_EDGE
+			else:
+				var kind: int = aux[s] & 3
+				if kind == TerrainChunkData.AUX_ROAD:
+					c = ROAD
+				elif kind == TerrainChunkData.AUX_SIDEWALK:
+					c = SIDEWALK
+				elif has_water and heights[s] < water_level:
+					c = WATER
+				else:
+					var no: int = s * 3
+					var nv := Vector3(_snorm(normals[no]), _snorm(normals[no + 1]), _snorm(normals[no + 2]))
+					var shade: float = clampf(nv.dot(light) * 0.9 + 0.25, 0.4, 1.15)
+					if kind == TerrainChunkData.AUX_LAWN:
+						c = LAWN * shade
+					else:
+						var so: int = s * 4
+						var w0: float = splat[so]
+						var w1: float = splat[so + 1]
+						var w2: float = splat[so + 2]
+						var w3: float = splat[so + 3]
+						var sum: float = maxf(w0 + w1 + w2 + w3, 1.0)
+						c = (COVER[0] * w0 + COVER[1] * w1 + COVER[2] * w2 + COVER[3] * w3) * (shade / sum)
+			var p: int = (z * TILE_PX + x) * 3
+			px[p] = clampi(roundi(c.r * 255.0), 0, 255)
+			px[p + 1] = clampi(roundi(c.g * 255.0), 0, 255)
+			px[p + 2] = clampi(roundi(c.b * 255.0), 0, 255)
+	return px
+
+
+static func _snorm(b: int) -> float:
+	return float(b - 256 if b > 127 else b) / 127.0
+
+
+# --- markers -------------------------------------------------------------------------
+
+func _player_node() -> Node3D:
+	return player if player != null else world.viewer
+
+
+func _player_world_2d() -> Vector2:
+	var p: Node3D = _player_node()
+	if p == null:
+		return Vector2.ZERO
+	var w: PackedFloat64Array = world.local_to_world(p.global_position)
+	return Vector2(w[0], w[2])
+
+
+## Player position (world XZ) + heading, and the people near the viewer.
+func update_markers() -> void:
+	var p: Node3D = _player_node()
+	if p != null:
+		var yaw: Variant = p.get("yaw")
+		var heading: float = float(yaw) if yaw != null else p.global_rotation.y
+		view.set_player(_player_world_2d(), heading)
+	var people: Variant = world.get("people")
+	_people_2d.resize(0)
+	if people != null and (people as Object).has_method("marker_positions"):
+		(people as Object).call("marker_positions", _people_pos, _people_heading)
+		_people_2d.resize(_people_pos.size())
+		for i: int in _people_pos.size():
+			var q: Vector3 = _people_pos[i]
+			_people_2d[i] = Vector2(float(q.x) + world.origin.x, float(q.z) + world.origin.z)
+	view.set_people(_people_2d, _people_heading)
+
+
+# --- queries (tests, tools) ------------------------------------------------------------
+
+func has_tile(k: Vector2i) -> bool:
+	return _tiles.has(k)
+
+
+func tile_count() -> int:
+	return _tiles.size()
+
+
+func tile_image(k: Vector2i) -> Image:
+	var t: Dictionary = _tiles.get(k, {})
+	return t.get("img")
+
+
+func pending_count() -> int:
+	return _dirty.size() + (1 if _task >= 0 else 0)
+
+
+## Map colour at a world position (x, z), or transparent when not mapped.
+func color_at_world(x: float, z: float) -> Color:
+	var k := Vector2i(floori(x / 64.0), floori(z / 64.0))
+	var img: Image = tile_image(k)
+	if img == null:
+		return Color(0, 0, 0, 0)
+	return img.get_pixel(clampi(floori(x - k.x * 64.0), 0, TILE_PX - 1), clampi(floori(z - k.y * 64.0), 0, TILE_PX - 1))

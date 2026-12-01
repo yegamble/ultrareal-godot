@@ -22,6 +22,7 @@ var ui: GameUI
 var session: SimSession
 var interaction: SimInteraction
 var env_controller: SimEnvController
+var map_feed: SimMapFeed
 var config: WorldConfig
 var world_name: String = ""
 var loading: bool = true
@@ -136,6 +137,12 @@ func _setup_world(info: Dictionary, cfg_d: Dictionary) -> void:
 	ui.quit_to_desktop.connect(func() -> void: _quit(true))
 	add_child(ui)
 	ui.diagnostics.extra_lines = _diag_lines
+	map_feed = SimMapFeed.new()
+	map_feed.name = "MapFeed"
+	map_feed.player = player
+	add_child(map_feed)
+	map_feed.setup(world, ui.map_view)
+	ui.map_feed = map_feed
 	client.stats_received.connect(ui.diagnostics.set_core_stats)
 
 

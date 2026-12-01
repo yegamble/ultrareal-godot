@@ -10,6 +10,12 @@ extends Control
 ##   set_buildings(Array[PackedVector2Array])   footprint polygons
 ##   set_player(position: Vector2, heading_rad: float)
 ##   add_marker(name, position, color)
+##   set_tile(chunk_key, texture) / remove_tile(chunk_key)   64 m tiles (SimMapFeed)
+##   set_world_bounds(size_m)    bounded worlds: square of side size_m centred on 0
+##   set_people(positions, headings)   people markers (heading: atan2(dx, dz))
+
+const PERSON_COLOR := Color(0.35, 0.85, 1.0)
+const PLAYER_COLOR := Color(1.0, 0.85, 0.2)
 
 var map_texture: ImageTexture
 var map_rect: Rect2 = Rect2(-512, -512, 1024, 1024)
@@ -20,6 +26,12 @@ var markers: Array[Dictionary] = []
 var player_pos: Vector2 = Vector2.ZERO
 var player_heading: float = 0.0
 var follow_player: bool = true
+var tiles: Dictionary = {}           # Vector2i chunk -> Texture2D (64 m square)
+var tile_m: float = 64.0
+var world_size_m: float = 0.0
+var people_pos := PackedVector2Array()
+var people_heading := PackedFloat32Array()
+var show_legend: bool = true
 
 var center: Vector2 = Vector2.ZERO   # world point at the view centre
 var meters_per_px: float = 2.0
@@ -48,6 +60,30 @@ func set_roads(polylines: Array[PackedVector2Array], widths: PackedFloat32Array 
 func set_buildings(polys: Array[PackedVector2Array]) -> void:
 	buildings = polys
 	queue_redraw()
+
+
+func set_tile(key: Vector2i, tex: Texture2D) -> void:
+	tiles[key] = tex
+	if visible:
+		queue_redraw()
+
+
+func remove_tile(key: Vector2i) -> void:
+	tiles.erase(key)
+	if visible:
+		queue_redraw()
+
+
+func set_world_bounds(size_m: float) -> void:
+	world_size_m = maxf(size_m, 0.0)
+	queue_redraw()
+
+
+func set_people(pos: PackedVector2Array, headings: PackedFloat32Array) -> void:
+	people_pos = pos
+	people_heading = headings
+	if visible:
+		queue_redraw()
 
 
 func set_player(pos: Vector2, heading: float) -> void:
@@ -121,6 +157,12 @@ func _draw() -> void:
 		var a: Vector2 = world_to_screen(map_rect.position)
 		var b: Vector2 = world_to_screen(map_rect.end)
 		draw_texture_rect(map_texture, Rect2(a, b - a), false)
+	_draw_tiles()
+	if world_size_m > 0.0:
+		var h: float = world_size_m * 0.5
+		var a: Vector2 = world_to_screen(Vector2(-h, -h))
+		var b: Vector2 = world_to_screen(Vector2(h, h))
+		draw_rect(Rect2(a, b - a), Color(1.0, 0.85, 0.3, 0.9), false, 2.0)
 	for i: int in roads.size():
 		var w: float = road_widths[i] if i < road_widths.size() else 8.0
 		var pts := PackedVector2Array()
@@ -140,12 +182,13 @@ func _draw() -> void:
 		var sp: Vector2 = world_to_screen(m["pos"])
 		draw_circle(sp, 5.0, m["color"])
 		draw_string(get_theme_default_font(), sp + Vector2(8, 4), m["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
+	_draw_people()
 	# Player arrow (heading 0 = facing north/-Z, i.e. up).
 	var pp: Vector2 = world_to_screen(player_pos)
 	var fwd := Vector2(-sin(player_heading), -cos(player_heading))
 	var side := Vector2(-fwd.y, fwd.x)
 	var tri := PackedVector2Array([pp + fwd * 12.0, pp - fwd * 7.0 + side * 7.0, pp - fwd * 4.0, pp - fwd * 7.0 - side * 7.0])
-	draw_colored_polygon(tri, Color(1.0, 0.85, 0.2))
+	draw_colored_polygon(tri, PLAYER_COLOR)
 	draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[3], tri[0]]), Color.BLACK, 1.5)
 	_draw_scale_bar()
 	# North arrow.
@@ -153,6 +196,47 @@ func _draw() -> void:
 	draw_colored_polygon(PackedVector2Array([n + Vector2(0, -18), n + Vector2(8, 8), n + Vector2(0, 3), n + Vector2(-8, 8)]), Color(0.9, 0.9, 0.9))
 	draw_string(get_theme_default_font(), n + Vector2(-5, 28), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
 	draw_string(get_theme_default_font(), Vector2(16, size.y - 16), "x %.0f  z %.0f   (drag pan, wheel zoom, RMB recentre, M close)" % [_cursor_world.x, _cursor_world.y], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.85, 0.85, 0.85))
+	if show_legend and not tiles.is_empty():
+		_draw_legend()
+
+
+func _draw_tiles() -> void:
+	if tiles.is_empty():
+		return
+	var lo: Vector2 = screen_to_world(Vector2.ZERO) / tile_m
+	var hi: Vector2 = screen_to_world(size) / tile_m
+	for k: Vector2i in tiles:
+		if k.x + 1 < lo.x or k.x > hi.x or k.y + 1 < lo.y or k.y > hi.y:
+			continue
+		# Snap to whole pixels so neighbouring tiles never leave a seam.
+		var a: Vector2 = world_to_screen(Vector2(k) * tile_m).floor()
+		var b: Vector2 = world_to_screen(Vector2(k + Vector2i.ONE) * tile_m).floor()
+		draw_texture_rect(tiles[k], Rect2(a, b - a), false)
+
+
+func _draw_people() -> void:
+	var r: float = clampf(1.2 / meters_per_px, 3.0, 6.0)
+	for i: int in people_pos.size():
+		var sp: Vector2 = world_to_screen(people_pos[i])
+		if sp.x < -10 or sp.y < -10 or sp.x > size.x + 10 or sp.y > size.y + 10:
+			continue
+		draw_circle(sp, r + 1.0, Color(0.05, 0.05, 0.08))
+		draw_circle(sp, r, PERSON_COLOR)
+		if i < people_heading.size():
+			var h: float = people_heading[i]
+			draw_line(sp, sp + Vector2(sin(h), cos(h)) * (r + 5.0), PERSON_COLOR, 2.0)
+
+
+func _draw_legend() -> void:
+	var legend: Array = [["road", SimMapFeed.ROAD], ["sidewalk", SimMapFeed.SIDEWALK], ["lawn", SimMapFeed.LAWN],
+		["building", SimMapFeed.BUILDING], ["water", SimMapFeed.WATER], ["person", PERSON_COLOR], ["you", PLAYER_COLOR]]
+	var font: Font = get_theme_default_font()
+	var o := Vector2(16, 16)
+	draw_rect(Rect2(o, Vector2(120, 16 + legend.size() * 20)), Color(0.04, 0.05, 0.06, 0.8))
+	for i: int in legend.size():
+		var p: Vector2 = o + Vector2(10, 10 + i * 20)
+		draw_rect(Rect2(p, Vector2(14, 14)), legend[i][1])
+		draw_string(font, p + Vector2(22, 12), legend[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.9, 0.9, 0.9))
 
 
 func _draw_scale_bar() -> void:
