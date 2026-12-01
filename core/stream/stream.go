@@ -92,6 +92,7 @@ type chunkState struct {
 	dirty   bool // content changed since sent
 	failed  *Key // key whose generation failed; not retried until it changes
 	job     *job
+	seen    uint64 // refresh epoch that last found it wanted
 	// changed accumulates the sections changed (Invalidate) since the
 	// last job for this chunk started; a job for the sent key regenerates
 	// only those.
@@ -124,6 +125,8 @@ type Stats struct {
 	GenP50Ms   float64 `json:"gen_latency_p50_ms"`
 	GenP95Ms   float64 `json:"gen_latency_p95_ms"`
 	GenMaxMs   float64 `json:"gen_latency_max_ms"`
+	// IdleWakeups counts workers woken that found no job to take.
+	IdleWakeups int64 `json:"worker_idle_wakeups"`
 }
 
 // Streamer owns the set of chunks streamed to one viewer. All methods are
@@ -152,6 +155,11 @@ type Streamer struct {
 
 	generated, cancelled, failed, dropped int64
 	updates, noopUpdates                  int64
+	idleWakeups                           int64
+	waiting                               int // workers parked in cond.Wait
+	waking                                int // of waiting: signalled, not yet resumed
+	epoch                                 uint64
+	gone                                  []world.ChunkCoord // refresh scratch
 	lat                                   latencyRing
 }
 
@@ -321,7 +329,7 @@ func (s *Streamer) Forget() {
 func (s *Streamer) refreshLocked() {
 	R, H := s.loadR, s.cfg.Hysteresis
 	x, z := s.vx, s.vz
-	seen := make(map[world.ChunkCoord]struct{}, len(s.chunks))
+	s.epoch++
 	c0 := world.ChunkOf(x-R-H, z-R-H)
 	c1 := world.ChunkOf(x+R+H, z+R+H)
 	for cz := c0.Z; cz <= c1.Z; cz++ {
@@ -339,7 +347,7 @@ func (s *Streamer) refreshLocked() {
 				st = &chunkState{coord: c}
 				s.chunks[c] = st
 			}
-			seen[c] = struct{}{}
+			st.seen = s.epoch
 			st.dist = d
 			want := Key{Coord: c, LOD: s.lodFor(d, st), Detail: s.detailFor(d, st)}
 			upToDate := st.sent && st.sentKey == want && !st.dirty
@@ -369,12 +377,13 @@ func (s *Streamer) refreshLocked() {
 		}
 	}
 	// Unload everything not seen, in deterministic order.
-	var gone []world.ChunkCoord
-	for c := range s.chunks {
-		if _, ok := seen[c]; !ok {
+	gone := s.gone[:0]
+	for c, st := range s.chunks {
+		if st.seen != s.epoch {
 			gone = append(gone, c)
 		}
 	}
+	s.gone = gone[:0]
 	slices.SortFunc(gone, func(a, b world.ChunkCoord) int {
 		return cmp.Or(cmp.Compare(a.Z, b.Z), cmp.Compare(a.X, b.X))
 	})
@@ -390,7 +399,22 @@ func (s *Streamer) refreshLocked() {
 		delete(s.chunks, c)
 	}
 	heap.Init(&s.queue)
-	s.cond.Broadcast()
+	s.wakeLocked()
+}
+
+// wakeLocked wakes one parked worker when jobs are queued and no wakeup is
+// already in flight. Each worker that takes a job calls it again while jobs
+// remain, so a burst fans out to the pool one worker at a time (a few
+// microseconds per hop, against milliseconds per chunk), and a worker that
+// finishes a job takes the next one without parking. Waking the whole pool
+// on every viewer update (60 Hz) made a mostly idle 7-worker pool cost
+// ~31 % of the core's CPU in scheduler wake/park overhead. sync.Cond has no
+// spurious wakeups, so each Signal resumes exactly one counted waiter.
+func (s *Streamer) wakeLocked() {
+	if len(s.queue) > 0 && s.waking == 0 && s.waiting > 0 {
+		s.waking = 1
+		s.cond.Signal()
+	}
 }
 
 func (s *Streamer) enqueueLocked(st *chunkState, k Key) {
@@ -419,13 +443,22 @@ func (s *Streamer) worker() {
 	for {
 		s.mu.Lock()
 		for len(s.queue) == 0 && !s.closed {
+			s.waiting++
 			s.cond.Wait()
+			s.waiting--
+			if s.waking > 0 {
+				s.waking--
+			}
+			if len(s.queue) == 0 && !s.closed {
+				s.idleWakeups++
+			}
 		}
 		if s.closed {
 			s.mu.Unlock()
 			return
 		}
 		j := heap.Pop(&s.queue).(*job)
+		s.wakeLocked() // fan out: the next parked worker takes the next job
 		// The job reads the chunk's content from now on: earlier changes
 		// are included, later ones restart it (Invalidate). Clearing dirty
 		// at enqueue instead made a still-pending regeneration look up to
@@ -503,7 +536,8 @@ func (s *Streamer) Stats() Stats {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := Stats{Generated: s.generated, Updates: s.updates, NoopUpdate: s.noopUpdates, Cancelled: s.cancelled, Failed: s.failed, Dropped: s.dropped,
-		QueueDepth: len(s.queue), Running: s.running, Tracked: len(s.chunks), Workers: s.cfg.Workers}
+		QueueDepth: len(s.queue), Running: s.running, Tracked: len(s.chunks), Workers: s.cfg.Workers,
+		IdleWakeups: s.idleWakeups}
 	for _, c := range s.chunks {
 		if c.sent {
 			st.Loaded++
