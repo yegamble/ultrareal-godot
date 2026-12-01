@@ -67,6 +67,21 @@ func flightKeys(tb testing.TB) []stream.Key {
 	return keys
 }
 
+// streamHeights returns a TERRAIN section per LOD (n = 65, 33, 17, 9): the
+// vegetation layer interpolates plant heights from the frame's TERRAIN,
+// which the engine always generates with VEGETATION.
+func streamHeights() [4]*proto.Terrain {
+	var hs [4]*proto.Terrain
+	for lod, n := range [4]int{65, 33, 17, 9} {
+		t := &proto.Terrain{N: uint16(n), Heights: make([]float32, n*n)}
+		for i := range t.Heights {
+			t.Heights[i] = 20 + float32(i%n)*0.01
+		}
+		hs[lod] = t
+	}
+	return hs
+}
+
 // BenchmarkVegetationStreaming replays the chunk generations of one lap of
 // the suburb fly-through through the vegetation layer of the real suburb
 // (settlement factor, erosion as in the other wiring tests) with and
@@ -85,6 +100,7 @@ func BenchmarkVegetationStreaming(b *testing.B) {
 		b.Fatal(err)
 	}
 	factor := st.(*settlement.Layer).VegetationFactor
+	heights := streamHeights() // a TERRAIN section per LOD, as the engine passes one
 	for _, cache := range []int{-1, 0} {
 		b.Run(fmt.Sprintf("cache=%d", cache), func(b *testing.B) {
 			var hits, misses int64
@@ -97,7 +113,7 @@ func BenchmarkVegetationStreaming(b *testing.B) {
 				}
 				c0 := processCPU()
 				for _, k := range keys {
-					if dst, err = g.AppendChunk(context.Background(), k.Coord, k.LOD, nil, nil, dst[:0]); err != nil {
+					if dst, err = g.AppendChunk(context.Background(), k.Coord, k.LOD, heights[k.LOD], nil, dst[:0]); err != nil {
 						b.Fatal(err)
 					}
 				}

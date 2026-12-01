@@ -241,7 +241,7 @@ func (g *Generator) getScratch() *scratch {
 // of vegetation indices).
 func (g *Generator) Count(ctx context.Context, c world.ChunkCoord) (int, error) {
 	n := 0
-	err := g.withPlacement(ctx, c, lodRank[0], func(pl *placement) { n = len(pl.recs) })
+	err := g.withPlacement(ctx, c, lodRank[0], false, func(pl *placement) { n = len(pl.recs) })
 	return n, err
 }
 
@@ -257,7 +257,7 @@ func (g *Generator) AppendChunk(ctx context.Context, c world.ChunkCoord, lod uin
 		return dst, fmt.Errorf("veg: lod %d", lod)
 	}
 	lim := lodRank[lod]
-	err := g.withPlacement(ctx, c, lim, func(pl *placement) {
+	err := g.withPlacement(ctx, c, lim, heights == nil, func(pl *placement) {
 		dst = pl.emit(c, lim, heights, destroyed, dst)
 	})
 	return dst, err
@@ -278,6 +278,7 @@ type placed struct {
 // LOD whose limit is <= lim (each LOD's list is a prefix).
 type placement struct {
 	lim   float32
+	hasY  bool // recs carry latY
 	trees int
 	recs  []placed
 }
@@ -307,13 +308,19 @@ func (pl *placement) emit(c world.ChunkCoord, lim float32, heights *proto.Terrai
 	return dst
 }
 
-// build fills pl from the placed scratch of chunk c (place with limit lim).
-func (pl *placement) build(c world.ChunkCoord, s *scratch, lim float32) {
+// build fills pl from the placed scratch of chunk c (place with limit lim;
+// shrubs of rank >= lim are never emitted from it and are left out). The
+// lattice heights are only computed when withY (AppendChunk without a
+// TERRAIN section; the engine always passes one).
+func (pl *placement) build(c world.ChunkCoord, s *scratch, lim float32, withY bool) {
 	x0, z0 := c.Origin()
-	pl.lim, pl.trees, pl.recs = lim, 0, pl.recs[:0]
+	pl.lim, pl.hasY, pl.trees, pl.recs = lim, withY, 0, pl.recs[:0]
 	add := func(p proto.Plant, wx, wz float64, rank float32) {
-		pl.recs = append(pl.recs, placed{wx: wx, wz: wz, p: p, rank: rank,
-			latY: float32(s.siteAt(x0, z0, wx, wz).h)})
+		r := placed{wx: wx, wz: wz, p: p, rank: rank}
+		if withY {
+			r.latY = float32(s.siteAt(x0, z0, wx, wz).h)
+		}
+		pl.recs = append(pl.recs, r)
 	}
 	tr := &s.grids[LayerTree]
 	for i := range tr.c {
@@ -325,15 +332,19 @@ func (pl *placement) build(c world.ChunkCoord, s *scratch, lim float32) {
 	pl.trees = len(pl.recs)
 	for i := range s.others {
 		r := &s.others[i]
+		if r.rank >= lim {
+			break // sorted by rank
+		}
 		add(r.p, x0+float64(r.p.Pos[0]), z0+float64(r.p.Pos[2]), r.rank)
 	}
 }
 
-// withPlacement calls fn with the placement of chunk c for LOD limit lim:
-// from the placement cache when it holds the chunk with a limit >= lim,
-// otherwise freshly placed (and then cached). fn must not retain pl.
-func (g *Generator) withPlacement(ctx context.Context, c world.ChunkCoord, lim float32, fn func(pl *placement)) error {
-	if g.cache != nil && g.cache.use(c, lim, fn) {
+// withPlacement calls fn with the placement of chunk c for LOD limit lim
+// (with lattice heights when withY): from the placement cache when it
+// holds the chunk with a limit >= lim, otherwise freshly placed (and then
+// cached). fn must not retain pl.
+func (g *Generator) withPlacement(ctx context.Context, c world.ChunkCoord, lim float32, withY bool, fn func(pl *placement)) error {
+	if g.cache != nil && g.cache.use(c, lim, withY, fn) {
 		return nil
 	}
 	place := lim
@@ -348,7 +359,7 @@ func (g *Generator) withPlacement(ctx context.Context, c world.ChunkCoord, lim f
 	if err := g.place(ctx, c, s, place); err != nil {
 		return err
 	}
-	s.pl.build(c, s, place)
+	s.pl.build(c, s, place, withY)
 	fn(&s.pl)
 	if g.cache != nil {
 		g.cache.put(c, &s.pl)

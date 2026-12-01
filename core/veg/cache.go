@@ -40,11 +40,11 @@ func newPlaceCache(n int) *placeCache {
 
 // use calls fn with the cached placement of c if it serves limit lim, and
 // reports whether it did. fn runs under the cache lock (it only copies).
-func (pc *placeCache) use(c world.ChunkCoord, lim float32, fn func(*placement)) bool {
+func (pc *placeCache) use(c world.ChunkCoord, lim float32, withY bool, fn func(*placement)) bool {
 	pc.mu.Lock()
 	defer pc.mu.Unlock()
 	e := pc.m[c]
-	if e == nil || e.pl.lim < lim {
+	if e == nil || e.pl.lim < lim || (withY && !e.pl.hasY) {
 		pc.miss.Add(1)
 		return false
 	}
@@ -61,8 +61,8 @@ func (pc *placeCache) put(c world.ChunkCoord, pl *placement) {
 	defer pc.mu.Unlock()
 	e := pc.m[c]
 	switch {
-	case e != nil && e.pl.lim >= pl.lim:
-		return
+	case e != nil && (e.pl.lim > pl.lim || e.pl.lim == pl.lim && (e.pl.hasY || !pl.hasY)):
+		return // the stored one serves at least as much
 	case e == nil:
 		if len(pc.m) >= pc.max {
 			pc.evictLocked()
@@ -79,7 +79,7 @@ func (pc *placeCache) put(c world.ChunkCoord, pl *placement) {
 	default:
 		pc.touch(e)
 	}
-	e.pl.lim, e.pl.trees = pl.lim, pl.trees
+	e.pl.lim, e.pl.hasY, e.pl.trees = pl.lim, pl.hasY, pl.trees
 	e.pl.recs = append(e.pl.recs[:0], pl.recs...)
 }
 
