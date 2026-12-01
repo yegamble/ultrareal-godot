@@ -272,6 +272,8 @@ func apply_fidelity() -> void:
 	debris.ccd_debris = bool(ph.get("ccd_debris", false))
 	if de.has("debris_bodies"):
 		buildings.debris_bodies = bool(de["debris_bodies"])
+	if de.has("damaged_visuals"):
+		buildings.damaged_visuals = bool(de["damaged_visuals"])
 	if de.has("fragments_per_component"):
 		debris.fragments_per_component = maxi(int(de["fragments_per_component"]), 0)
 	if de.has("fragment_lifetime_s"):

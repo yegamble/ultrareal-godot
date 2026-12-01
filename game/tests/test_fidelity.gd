@@ -59,6 +59,7 @@ func test_ipc_lowest_fidelity() -> void:
 	check(w.debris.max_active <= 32, "physics level 0: at most 32 active bodies (%d)" % w.debris.max_active)
 	check(not w.debris.ccd_debris, "no CCD at level 0")
 	check(not w.buildings.debris_bodies, "destruction level 0: no debris bodies")
+	check(not w.buildings.damaged_visuals, "destruction level 0: damage not drawn")
 	var r: Array = _destroy_and_detach(w)
 	check_eq(r[0], 0, "destruction level 0: a destroyed wall leaves no fragments")
 	check(not r[1], "destruction level 0: a detached wall does not become a body")
@@ -77,6 +78,7 @@ func test_ipc_highest_fidelity() -> void:
 	var w: SimWorld = h.world
 	check_eq(Engine.physics_ticks_per_second, 120, "physics level 4 ticks at 120 Hz")
 	check(w.debris.ccd_debris, "CCD for debris at level 4")
+	check(w.buildings.damaged_visuals, "damage drawn at level 4")
 	check_eq(w.debris.fragments_per_component, 16, "16 fragments per component")
 	check_eq(w.debris.fragment_rest_ms, 30000, "fragments kept 30 s after resting")
 	var r: Array = _destroy_and_detach(w)

@@ -60,6 +60,8 @@ var min_report_damage: float = 0.02
 ## World fidelity (destruction.debris_bodies): false = detached components
 ## vanish (reported destroyed) instead of becoming rigid bodies.
 var debris_bodies: bool = true
+## World fidelity (destruction.damaged_visuals): false = damage is not drawn.
+var damaged_visuals: bool = true
 
 class BChunk:
 	var key: Vector2i
@@ -93,6 +95,7 @@ class BuildJob:
 	var debris_pose: Dictionary = {}
 	var open_doors: Dictionary = {}
 	var lit: Dictionary = {}             # "bid:comp" -> window light 0..1
+	var damage_shown: bool = true
 	var want_collision: bool = false
 	# output
 	var group_keys: PackedInt32Array = PackedInt32Array()
@@ -413,6 +416,7 @@ func _start(c: BChunk) -> void:
 	j.debris_pose = c.debris_pose.duplicate()
 	j.open_doors = _open_doors.duplicate()
 	j.lit = _lit.duplicate()
+	j.damage_shown = damaged_visuals
 	j.want_collision = c.lod <= collision_max_lod
 	c.job = j
 	c.dirty = false
@@ -452,7 +456,7 @@ static func _build_job(j: BuildJob) -> void:
 			var size: Vector3 = b.size(i)
 			var key: int = ckey(bi, i)
 			var ibit: int = INTERIOR_BIT if interior else 0
-			var custom := Color(component_damage(s, b.health(i)), float(j.lit.get(dk, 0.0)), 1.0 if interior else 0.0, 1.0)
+			var custom := Color(component_damage(s, b.health(i)) if j.damage_shown else 0.0, float(j.lit.get(dk, 0.0)), 1.0 if interior else 0.0, 1.0)
 			if _has_parts(kind, mat) and not (s == STATE_DETACHED and kind == SimBuilding.KIND_DOOR):
 				var parts: Array = render_parts(b, i, frame, s != STATE_DETACHED and j.open_doors.has(dk), wall_t)
 				for p: Array in parts:
@@ -1021,7 +1025,7 @@ func toggle_door(hit: Dictionary) -> bool:
 
 ## Per-instance custom data of a component as the shaders get it.
 func component_custom(b: SimBuilding, i: int) -> Color:
-	return Color(component_damage(b.states[i], b.health(i)), float(_lit.get(dkey(b.id, i), 0.0)), 1.0 if b.is_interior(i) else 0.0, 1.0)
+	return Color(component_damage(b.states[i], b.health(i)) if damaged_visuals else 0.0, float(_lit.get(dkey(b.id, i), 0.0)), 1.0 if b.is_interior(i) else 0.0, 1.0)
 
 
 ## Pushes a component's custom data (damage, light) to its instances now.
