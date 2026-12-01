@@ -1,0 +1,56 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  core:
+    name: core (go test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - run: go vet ./...
+      - run: go test -race ./...
+  cross-build:
+    name: core (cross-build)
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64, windows/arm64]
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - name: build
+        run: |
+          export GOOS="${{ matrix.target }}"; GOOS="${GOOS%/*}"
+          export GOARCH="${{ matrix.target }}"; GOARCH="${GOARCH#*/}"
+          CGO_ENABLED=0 go build ./...
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [core, cross-build]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          test "${{ needs.core.result }}" = success
+          test "${{ needs.cross-build.result }}" = success

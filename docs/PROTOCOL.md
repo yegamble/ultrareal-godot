@@ -1,0 +1,189 @@
+# Core <-> Godot wire protocol (version 1)
+
+The Go core and Godot exchange **frames**: batched, versioned binary buffers.
+The same frames travel over both integration mechanisms:
+
+1. **IPC**: `ultrareal-sim` child process, one TCP connection on loopback.
+2. **Native**: GDExtension bridge linking the Go core (C ABI: send frame / poll frames).
+
+All integers little-endian. Floats IEEE-754. `str` = `u16 len` + UTF-8.
+This document is authoritative; `core/proto` and `game/sim_client/proto.gd`
+must match it, and `core/proto` carries golden byte vectors for each message.
+
+## Frame
+
+```
+u32 len      // number of bytes following this field (8 + payload)
+u16 type
+u16 flags    // 0
+u32 req      // request id chosen by the client; replies echo it; pushes use 0
+...payload
+```
+Max frame 64 MiB. Unknown types are ignored (forward compatibility).
+
+## IPC process contract
+
+`ultrareal-sim --listen 127.0.0.1:0 --parent-pid <pid>`
+- prints exactly one line `ULTRAREAL_SIM_LISTEN 127.0.0.1:<port>` to stdout, then accepts one connection;
+- exits when the connection closes, on `Shutdown`, or when `<pid>` no longer exists (checked every second). On exit it commits pending save data unless persistence is disabled.
+
+## Native ABI (C)
+
+```c
+int32_t  ur_init(void);                                  // 0 = ok
+void     ur_send(const uint8_t* frame, uint32_t len);    // copies; frame without the u32 len prefix is NOT allowed - same bytes as IPC
+uint32_t ur_poll(uint8_t* dst, uint32_t cap);            // copies as many whole pending frames as fit; returns bytes written (0 = none)
+uint32_t ur_pending(void);                               // size in bytes of the next pending frame, 0 if none
+void     ur_shutdown(void);
+```
+Ownership: the caller owns every buffer it passes; the core never retains caller memory and never hands out Go memory.
+
+## Coordinates
+
+World space: float64 meters, Y up. Bulk geometry is float32 **chunk-local**:
+relative to `(cx*64, 0, cz*64)`. Building components are float32
+**building-local** (relative to the building origin, rotated by its yaw about Y).
+Godot keeps a floating origin and never sees large float32 values.
+
+## Client -> core
+
+| type | name | payload | reply |
+|---|---|---|---|
+| 0x01 | Hello | `u32 proto_version` | 0x81 |
+| 0x02 | OpenWorld | `u8 mode` (0 load, 1 create, 2 create-or-load), `str save_dir` ("" = in-memory), `str config_json` (ignored on load) | 0x82 |
+| 0x03 | SetViewer | `f64 x,y,z`, `f32 load_radius_m`, `f32 detail_radius_m` | none (pushes follow) |
+| 0x05 | ReportEvents | `u32 count`, events (below) | none; may trigger 0x85 / 0x90 |
+| 0x06 | Save | `u8 kind` (0 manual, 1 auto, 2 snapshot), `str name` | 0x86 |
+| 0x07 | GetStats | - | 0x87 |
+| 0x08 | EnvControl | `str json` (`time_scale`, `set_time_of_day_h`, `set_day_of_year`, `weather` override, `paused`) | none |
+| 0x09 | Reset | `u8 scope` (0 chunks, 1 world), `u32 n`, n x (`i32 cx, i32 cz`) | 0x89 |
+| 0x0A | Shutdown | - | 0x8A then exit |
+| 0x0B | Tick | `f64 dt_seconds` (real time elapsed; core advances sim time by dt*time_scale) | none |
+| 0x0C | SnapshotOp | `u8 op` (0 list, 1 restore, 2 clone), `str name_or_dir` | 0x8C |
+
+### Events (in ReportEvents)
+
+Each: `u8 kind` then
+- 1 ObjectMoved: `u64 id, f64 x,y,z, f32 qx,qy,qz,qw, u8 sleeping`
+- 2 ComponentDestroyed: `u64 building, u32 component, f32 impulse_ns`
+- 3 ComponentDamaged: `u64 building, u32 component, f32 damage` (0..1 added to accumulated damage)
+- 4 TerrainEdit: `f64 x,y,z, f32 radius_m, f32 delta_m` (negative digs, positive raises; smooth falloff)
+- 5 ObjectSpawned: `u64 id` (0 = core allocates), `u16 kind, f64 x,y,z, f32 qx,qy,qz,qw`
+- 6 ObjectRemoved: `u64 id`
+- 7 VegetationDestroyed: `i32 cx, i32 cz, u32 index`
+- 8 DebrisSettled: `u64 building, u32 component, f64 x,y,z, f32 qx,qy,qz,qw` (final resting pose of a detached component)
+
+The core applies events to the world-state store. Godot/Jolt outcomes are
+authoritative: the core stores resulting states, it never re-simulates them.
+
+## Core -> client
+
+| type | name | payload |
+|---|---|---|
+| 0x81 | HelloAck | `u32 proto_version, u32 gen_version, str core_version` |
+| 0x82 | WorldInfo | `u8 ok, str error, str config_json, str info_json` (info: `sim_time_s`, `spawn:[x,y,z]`, `materials:[{id,name,density,friction,restitution,...}]`, `prop_kinds`, `species`, `settlement` summary) |
+| 0x85 | StructuralUpdate | `u64 building, u32 n`, n x (`u32 component, u8 new_state`) - components that lost support and must detach (state 2) or were damaged (state 1) |
+| 0x86 | SaveResult | `u8 ok, str error, u64 bytes_written, f32 ms` |
+| 0x87 | Stats | `str json` |
+| 0x88 | EnvState | `f64 sim_time_s, f32 time_of_day_h, f32 day_of_year, f32 sun_dir[3], f32 wind[3] (m/s), f32 temperature_c, f32 humidity, f32 cloud_cover, f32 rain, f32 snow, f32 fog, f32 wetness, f32 snow_depth_m, f32 lightning` (pushed ~4 Hz while ticking and on change) |
+| 0x89 | ResetResult | `u8 ok, str error` |
+| 0x8A | Bye | - |
+| 0x8C | SnapshotResult | `u8 ok, str error, str json` |
+| 0x8D | NpcBatch | `u32 n`, n x (`u64 id, f64 x,y,z, f32 heading, f32 speed, u8 activity, u8 flags`) pushed ~5 Hz for individually simulated NPCs near the viewer; ids absent from a batch have left the active set |
+| 0x90 | ChunkData | below |
+| 0x91 | ChunkDrop | `i32 cx, i32 cz` |
+
+### ChunkData (0x90)
+
+```
+i32 cx, i32 cz
+u8  lod            // 0 full detail (1 m cells); 1 = 2 m; 2 = 4 m; 3 = 8 m
+u8  detail         // 1 = includes interiors/props/NPC-relevant detail (inside detail radius)
+u32 version        // increases whenever this chunk's content changes (edits, damage)
+u16 nsections
+sections: u16 tag, u32 len, bytes[len]
+```
+A ChunkData frame fully replaces the previous content of that chunk for the
+sections it contains. Section tags:
+
+**1 TERRAIN**
+```
+u16 n                 // samples per side (cells = n-1); cell = 64/(n-1) m
+f32 heights[n*n]      // row-major, z outer, x inner; world Y in meters (for HeightMapShape3D + mesh)
+i8  normals[n*n*3]    // snorm8 xyz
+u8  splat[n*n*4]      // material weights: grass, dirt/soil, rock, sand/gravel (sum ~255)
+u8  aux[n*n]          // bits 0-1 surface kind (0 natural, 1 road asphalt, 2 sidewalk concrete, 3 lawn/yard); bit 2 water-wet
+f32 water_level       // NaN if no standing water in chunk
+```
+Edge samples are shared with neighbours bit-exactly at equal LOD; the client
+adds skirts for LOD transitions.
+
+**2 MESH** (repeatable; roads markings, kerbs, bridges, anything not a box component)
+```
+u16 material, u16 flags (1 has_uv, 2 has_color, 4 collidable)
+u32 vcount, u32 icount
+f32 pos[vcount*3], f32 nrm[vcount*3], [f32 uv[vcount*2]], [u8 col[vcount*4]], u32 idx[icount]
+```
+
+**3 BUILDINGS** - buildings whose origin lies in this chunk
+```
+u32 nbuildings
+each:
+  u64 id
+  f64 ox, oy, oz      // world origin (ground floor centre)
+  f32 yaw             // radians about Y
+  u16 style, u8 floors, u8 flags
+  u32 ncomponents
+  each component (index = position in list, stable for the building's lifetime):
+    u8  kind          // enum ComponentKind
+    u8  material      // enum Material
+    u8  state         // 0 intact, 1 damaged, 2 detached (debris; pose below is its resting pose), 3 removed
+    u8  flags         // 1 load_bearing, 2 interior, 4 has_opening_parent
+    f32 px,py,pz      // centre, building-local
+    f32 yaw           // local rotation about Y
+    f32 sx,sy,sz      // full extents of the oriented box (roof pitches: bounding box + kind decides the prism)
+    f32 health        // 0..1
+    f32 mass_kg
+  u32 nlinks          // structural support graph: (supporter -> supported)
+  each: u32 a, u32 b
+```
+Exterior and structural components always come first in the list, interior
+components (flag 2) last. At `detail = 0` the interior tail is omitted
+(`ncomponents` is just the exterior count, links only reference sent
+components), so component indices are identical at both detail levels.
+
+ComponentKind: 0 foundation, 1 wall, 2 column, 3 beam, 4 floor_slab, 5 roof_panel
+(sloped: sy = thickness, `yaw` + pitch from kind 15), 6 window_glass, 7 door,
+8 partition, 9 stair, 10 furniture_generic, 11 bed, 12 table, 13 chair, 14 sofa,
+15 roof_pitched (triangular prism along local X), 16 cabinet, 17 fixture
+(kitchen/bath), 18 chimney, 19 fence, 20 window_frame, 21 elevator_car.
+
+Material: 0 concrete, 1 reinforced_concrete, 2 steel, 3 timber, 4 brick_masonry,
+5 glass, 6 gypsum_board, 7 asphalt, 8 soil, 9 roof_shingle, 10 stone, 11 fabric,
+12 ceramic, 13 plaster_painted, 14 vinyl_siding, 15 metal_sheet. Physical
+properties (SI) for each are sent in `WorldInfo.info_json.materials`.
+
+**4 VEGETATION**
+```
+u32 n
+each: u16 species, u8 state (0 alive, 1 destroyed), u8 pad, f32 x,y,z (chunk-local), f32 yaw, f32 scale
+```
+Index in list is the stable per-chunk vegetation index (id = derive(seed, VEGETATION, cx, cz, index)).
+
+**5 PROPS** - free physical objects (generated or player-placed), current authoritative pose
+```
+u32 n
+each: u64 id, u16 kind, u16 flags (1 moved_from_origin, 2 player_placed), f64 x,y,z, f32 qx,qy,qz,qw
+```
+
+**6 STREETLIGHTS / POINT FEATURES**
+```
+u32 n
+each: u16 kind (0 streetlight, 1 utility_pole, 2 hydrant, 3 mailbox, 4 sign), f32 x,y,z, f32 yaw
+```
+
+## Versioning
+
+`proto_version` = 1. A core receiving a different major version replies
+HelloAck with its own version and ignores everything else; the client must
+show an error. Section tags and event kinds may be added without bumping.

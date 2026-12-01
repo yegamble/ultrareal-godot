@@ -1,0 +1,13 @@
+.godot/
+*.import.tmp
+game/bin/
+build/
+*.dylib
+*.so
+*.dll
+*.a
+*.test
+*.prof
+*.trace
+.DS_Store
+saves/
