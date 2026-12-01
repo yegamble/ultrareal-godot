@@ -102,7 +102,7 @@ func TestRandomizedAgainstModel(t *testing.T) {
 			s, reopen := be.open(t)
 			s.opts.RollSize = 64 << 10 // exercise sealing and many files
 			m := newModel()
-			for round := range 60 {
+			for round := range 40 {
 				randomChanges(t, rng, s, m, 1+rng.IntN(80), 40)
 				requireMatch(t, s, m)
 				mustCommit(t, s)

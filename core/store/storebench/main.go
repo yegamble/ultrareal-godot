@@ -42,6 +42,8 @@ type result struct {
 	ReadP50us       float64 // all six kinds of one chunk
 	ReadP99us       float64
 	ReadMeanus      float64
+	SnapshotMs      float64 // time to take one restorable snapshot
+	SnapshotMB      float64 // bytes it added on disk (hard links not counted)
 	OpenMs          float64 // median of 3 reopenings
 	FirstReadMs     float64
 	BytesPerChunk   float64 // on disk after load
@@ -125,6 +127,29 @@ func dirSize(dir string) int64 {
 		}
 		return nil
 	})
+	return n
+}
+
+// diskBytes sums the sizes of the distinct files (by inode) below dirs, so
+// hard links are counted once.
+func diskBytes(dirs ...string) int64 {
+	seen := map[[2]uint64]bool{}
+	var n int64
+	for _, dir := range dirs {
+		filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				if info, err := d.Info(); err == nil {
+					id, ok := inode(info)
+					if ok && seen[id] {
+						return nil
+					}
+					seen[id] = ok
+					n += info.Size()
+				}
+			}
+			return nil
+		})
+	}
 	return n
 }
 
@@ -218,6 +243,18 @@ func run(mk func() engine, dir string, n int, p profile, reads, commits int) (re
 	r.ReadP50us, r.ReadP99us = pct(lats, 0.5), pct(lats, 0.99)
 	r.ReadMeanus = float64(total.Microseconds()) / float64(reads)
 
+	// One historical snapshot of the committed state.
+	snapDir := dir + "-snap"
+	must(os.MkdirAll(snapDir, 0o755))
+	before := diskBytes(dir, snapDir)
+	t0 := time.Now()
+	if err := e.snapshot(snapDir); err != nil {
+		return r, err
+	}
+	r.SnapshotMs = float64(time.Since(t0).Microseconds()) / 1000
+	r.SnapshotMB = float64(diskBytes(dir, snapDir)-before) / 1e6
+	defer os.RemoveAll(snapDir)
+
 	// Reopen ("cold" open; the OS page cache stays warm, see report).
 	var opens, firsts []time.Duration
 	for range 3 {
@@ -259,6 +296,7 @@ func checkSample(e engine, n int, p profile, gen map[int]int) error {
 }
 
 func printResult(r result) {
+	fmt.Printf("snapshot=%.1fms +%.2fMB ", r.SnapshotMs, r.SnapshotMB)
 	fmt.Printf("%-7s %-5s n=%-8d recs=%-8d raw=%7.1fMB load=%6.2fs size=%7.1fMB (%.0f B/chunk) after=%7.1fMB read p50=%4.0fus p99=%5.0fus open=%7.1fms first=%5.2fms",
 		r.Engine, r.Profile, r.Chunks, r.Records, r.RawMB, r.LoadS, r.SizeLoadMB, r.BytesPerChunk, r.SizeAfterMB,
 		r.ReadP50us, r.ReadP99us, r.OpenMs, r.FirstReadMs)

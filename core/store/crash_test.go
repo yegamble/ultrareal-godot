@@ -402,3 +402,58 @@ func TestCorruptSnapshotDisablesGC(t *testing.T) {
 		t.Fatalf("file referenced by unreadable snapshot was deleted: %v", err)
 	}
 }
+
+// TestCompactDropsCorruptRecord: compaction verifies what it copies; a
+// corrupt record is dropped and reported instead of being carried along.
+func TestCompactDropsCorruptRecord(t *testing.T) {
+	opts := Options{RollSize: 4 << 10}
+	dir, states := diskSave(t, opts)
+	s := mustOpen(t, dir, opts)
+	appendID := s.cur.m.appendFile
+	var victim recKey
+	var l loc
+	for k := range states[2].recs {
+		if ll, ok := s.cur.index.lookup(k.c, k.kind); ok && ll.file != appendID && ll.size > 20 {
+			victim, l = k, ll
+			break
+		}
+	}
+	if l.size == 0 {
+		t.Fatal("no record in a sealed file")
+	}
+	path := filepath.Join(dir, filepath.FromSlash(s.dataPath(l.file)))
+	must(t, s.Close())
+	corruptAt(t, path, int64(l.off)+int64(l.size)-2)
+	s = mustOpen(t, dir, opts)
+	st, err := s.compact(true)
+	must(t, err)
+	if len(st.DroppedCorrupt) != 1 || st.DroppedCorrupt[0] != (RecordRef{victim.c, victim.kind}) {
+		t.Fatalf("dropped %v, want %v", st.DroppedCorrupt, victim)
+	}
+	want := states[2].clone()
+	delete(want.recs, victim)
+	requireMatch(t, s, want)
+	must(t, s.Close())
+	s = mustOpen(t, dir, opts)
+	defer s.Close()
+	requireMatch(t, s, want)
+}
+
+func TestKindRange(t *testing.T) {
+	s := OpenMemory()
+	defer s.Close()
+	if err := s.Put(world.ChunkCoord{}, MaxKind+1, nil); !errors.Is(err, ErrInvalidKind) {
+		t.Fatalf("Put kind %d: %v", MaxKind+1, err)
+	}
+	if err := s.Delete(world.ChunkCoord{}, 200); !errors.Is(err, ErrInvalidKind) {
+		t.Fatalf("Delete kind 200: %v", err)
+	}
+	c := world.ChunkCoord{X: -1 << 31, Z: 1<<31 - 1}
+	for _, k := range []Kind{0, MaxKind} {
+		must(t, s.Put(c, k, []byte{byte(k)}))
+	}
+	mustCommit(t, s)
+	if got := s.Kinds(c); len(got) != 2 || got[0] != 0 || got[1] != MaxKind {
+		t.Fatalf("kinds %v", got)
+	}
+}

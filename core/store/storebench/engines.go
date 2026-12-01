@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"time"
 
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/cockroachdb/pebble/v2/bloom"
@@ -25,6 +26,9 @@ type engine interface {
 	get(c world.ChunkCoord, kind uint8) ([]byte, bool, error)
 	commit() error
 	close() error
+	// snapshot preserves the committed state as a restorable point in
+	// time (historical mode); dst is an empty directory it may use.
+	snapshot(dst string) error
 }
 
 var engines = map[string]func() engine{
@@ -52,12 +56,16 @@ func (e *customEngine) get(c world.ChunkCoord, k uint8) ([]byte, bool, error) {
 }
 func (e *customEngine) commit() error { _, err := e.s.Commit(); return err }
 func (e *customEngine) close() error  { return e.s.Close() }
+func (e *customEngine) snapshot(string) error {
+	return e.s.Snapshot(fmt.Sprintf("snap-%d", time.Now().UnixNano()))
+}
 
 // ---- embedded key-value engines with the same app-level policy ----
 
 // kv is a durable ordered key-value store with batched atomic writes.
 type kv interface {
 	open(dir string) error
+	snapshot(dst string) error
 	writeBatch(keys, vals [][]byte) error // atomic and durable (fsync)
 	get(key []byte) ([]byte, bool, error)
 	close() error
@@ -142,6 +150,8 @@ func (e *kvEngine) commit() error {
 	return nil
 }
 
+func (e *kvEngine) snapshot(dst string) error { return e.kv.snapshot(dst) }
+
 func (e *kvEngine) close() error {
 	e.enc.Close()
 	e.dec.Close()
@@ -184,6 +194,11 @@ func (b *boltKV) get(k []byte) (v []byte, ok bool, err error) {
 }
 
 func (b *boltKV) close() error { return b.db.Close() }
+
+// snapshot: bbolt's only consistent copy is a full copy of the file.
+func (b *boltKV) snapshot(dst string) error {
+	return b.db.View(func(tx *bolt.Tx) error { return tx.CopyFile(filepath.Join(dst, "world.bolt"), 0o644) })
+}
 
 // pebble: default options, synced batch commits.
 type pebbleKV struct {
@@ -234,6 +249,9 @@ func (p *pebbleKV) get(k []byte) ([]byte, bool, error) {
 	out := append([]byte(nil), v...)
 	return out, true, closer.Close()
 }
+
+// snapshot: a pebble checkpoint (hard-linked sstables, copied WAL/manifest).
+func (p *pebbleKV) snapshot(dst string) error { return p.db.Checkpoint(filepath.Join(dst, "cp")) }
 
 func (p *pebbleKV) close() error {
 	err := p.db.Close()
@@ -291,6 +309,12 @@ func (s *sqliteKV) get(k []byte) ([]byte, bool, error) {
 		return nil, false, nil
 	}
 	return v, err == nil, err
+}
+
+// snapshot: VACUUM INTO writes a full, compacted copy.
+func (s *sqliteKV) snapshot(dst string) error {
+	_, err := s.db.Exec(`VACUUM INTO ?`, filepath.Join(dst, "world.db"))
+	return err
 }
 
 func (s *sqliteKV) close() error {

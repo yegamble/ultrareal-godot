@@ -1,0 +1,822 @@
+[
+  {
+    "Engine": "custom",
+    "Profile": "full",
+    "Chunks": 1000,
+    "Records": 2086,
+    "RawMB": 2.22032,
+    "LoadS": 0.051154958,
+    "SizeLoadMB": 1.026058,
+    "SizeAfterMB": 7.466351,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 2.95,
+        "P99": 34.39,
+        "Mx": 34.39,
+        "bytes_per_save": 1347.3
+      },
+      {
+        "chunks": 20,
+        "P50": 4.787,
+        "P99": 7.519,
+        "Mx": 7.519,
+        "bytes_per_save": 18993.7
+      },
+      {
+        "chunks": 200,
+        "P50": 16.123,
+        "P99": 166.596,
+        "Mx": 166.596,
+        "bytes_per_save": 194335.43333333332
+      }
+    ],
+    "ReadP50us": 27,
+    "ReadP99us": 431,
+    "ReadMeanus": 72.17025,
+    "SnapshotMs": 16.414,
+    "SnapshotMB": 0.000094,
+    "OpenMs": 18.804,
+    "FirstReadMs": 0.015,
+    "BytesPerChunk": 1026.058
+  },
+  {
+    "Engine": "bbolt",
+    "Profile": "full",
+    "Chunks": 1000,
+    "Records": 2086,
+    "RawMB": 2.22032,
+    "LoadS": 0.241277792,
+    "SizeLoadMB": 4.194304,
+    "SizeAfterMB": 16.777216,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 6.989,
+        "P99": 24.198,
+        "Mx": 24.198,
+        "bytes_per_save": 0
+      },
+      {
+        "chunks": 20,
+        "P50": 9.096,
+        "P99": 25.754,
+        "Mx": 25.754,
+        "bytes_per_save": 0
+      },
+      {
+        "chunks": 200,
+        "P50": 21.85,
+        "P99": 52.34,
+        "Mx": 52.34,
+        "bytes_per_save": 419430.4
+      }
+    ],
+    "ReadP50us": 23,
+    "ReadP99us": 175,
+    "ReadMeanus": 29.84605,
+    "SnapshotMs": 20.518,
+    "SnapshotMB": 9.453568,
+    "OpenMs": 7.176,
+    "FirstReadMs": 0.024,
+    "BytesPerChunk": 4194.304
+  },
+  {
+    "Engine": "pebble",
+    "Profile": "full",
+    "Chunks": 1000,
+    "Records": 2086,
+    "RawMB": 2.22032,
+    "LoadS": 0.110161125,
+    "SizeLoadMB": 1.009979,
+    "SizeAfterMB": 10.651748,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 2.904,
+        "P99": 5.248,
+        "Mx": 5.248,
+        "bytes_per_save": 1201.3333333333333
+      },
+      {
+        "chunks": 20,
+        "P50": 3.534,
+        "P99": 6.024,
+        "Mx": 6.024,
+        "bytes_per_save": 18510.4
+      },
+      {
+        "chunks": 200,
+        "P50": 5.73,
+        "P99": 37.989,
+        "Mx": 37.989,
+        "bytes_per_save": 301680.56666666665
+      }
+    ],
+    "ReadP50us": 86,
+    "ReadP99us": 530,
+    "ReadMeanus": 133.58785,
+    "SnapshotMs": 71.376,
+    "SnapshotMB": -1.606729,
+    "OpenMs": 29.311,
+    "FirstReadMs": 0.187,
+    "BytesPerChunk": 1009.979
+  },
+  {
+    "Engine": "pebble-tuned",
+    "Profile": "full",
+    "Chunks": 1000,
+    "Records": 2086,
+    "RawMB": 2.22032,
+    "LoadS": 0.101506583,
+    "SizeLoadMB": 1.010134,
+    "SizeAfterMB": 10.660383,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 2.961,
+        "P99": 17.718,
+        "Mx": 17.718,
+        "bytes_per_save": 1201.3333333333333
+      },
+      {
+        "chunks": 20,
+        "P50": 3.469,
+        "P99": 5.117,
+        "Mx": 5.117,
+        "bytes_per_save": 18510.4
+      },
+      {
+        "chunks": 200,
+        "P50": 5.384,
+        "P99": 18.965,
+        "Mx": 18.965,
+        "bytes_per_save": 301963.23333333334
+      }
+    ],
+    "ReadP50us": 31,
+    "ReadP99us": 198,
+    "ReadMeanus": 43.43155,
+    "SnapshotMs": 27.094,
+    "SnapshotMB": -1.615052,
+    "OpenMs": 19.036,
+    "FirstReadMs": 0.36,
+    "BytesPerChunk": 1010.134
+  },
+  {
+    "Engine": "sqlite",
+    "Profile": "full",
+    "Chunks": 1000,
+    "Records": 2086,
+    "RawMB": 2.22032,
+    "LoadS": 0.102432,
+    "SizeLoadMB": 1.285256,
+    "SizeAfterMB": 11.055336,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 3.364,
+        "P99": 11.765,
+        "Mx": 11.765,
+        "bytes_per_save": 15518.666666666666
+      },
+      {
+        "chunks": 20,
+        "P50": 5.169,
+        "P99": 33.745,
+        "Mx": 33.745,
+        "bytes_per_save": 135641.6
+      },
+      {
+        "chunks": 200,
+        "P50": 18.213,
+        "P99": 80.323,
+        "Mx": 80.323,
+        "bytes_per_save": 174509.06666666668
+      }
+    ],
+    "ReadP50us": 96,
+    "ReadP99us": 404,
+    "ReadMeanus": 114.82135,
+    "SnapshotMs": 90.788,
+    "SnapshotMB": 4.767744,
+    "OpenMs": 1.61,
+    "FirstReadMs": 0.043,
+    "BytesPerChunk": 1285.256
+  },
+  {
+    "Engine": "custom",
+    "Profile": "full",
+    "Chunks": 10000,
+    "Records": 21120,
+    "RawMB": 22.398902,
+    "LoadS": 0.43836075,
+    "SizeLoadMB": 10.06919,
+    "SizeAfterMB": 16.815216,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 3.437,
+        "P99": 38.662,
+        "Mx": 38.662,
+        "bytes_per_save": 1569.4666666666667
+      },
+      {
+        "chunks": 20,
+        "P50": 4.538,
+        "P99": 6.045,
+        "Mx": 6.045,
+        "bytes_per_save": 19797.666666666668
+      },
+      {
+        "chunks": 200,
+        "P50": 9.095,
+        "P99": 16.164,
+        "Mx": 16.164,
+        "bytes_per_save": 203500.4
+      }
+    ],
+    "ReadP50us": 12,
+    "ReadP99us": 98,
+    "ReadMeanus": 18.95155,
+    "SnapshotMs": 6.581,
+    "SnapshotMB": 0.000094,
+    "OpenMs": 16.351,
+    "FirstReadMs": 0.016,
+    "BytesPerChunk": 1006.919
+  },
+  {
+    "Engine": "bbolt",
+    "Profile": "full",
+    "Chunks": 10000,
+    "Records": 21120,
+    "RawMB": 22.398902,
+    "LoadS": 1.287010375,
+    "SizeLoadMB": 39.354368,
+    "SizeAfterMB": 39.354368,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 6.264,
+        "P99": 14.717,
+        "Mx": 14.717,
+        "bytes_per_save": 0
+      },
+      {
+        "chunks": 20,
+        "P50": 7.823,
+        "P99": 25.497,
+        "Mx": 25.497,
+        "bytes_per_save": 0
+      },
+      {
+        "chunks": 200,
+        "P50": 23.454,
+        "P99": 68.208,
+        "Mx": 68.208,
+        "bytes_per_save": 0
+      }
+    ],
+    "ReadP50us": 14,
+    "ReadP99us": 112,
+    "ReadMeanus": 22.809,
+    "SnapshotMs": 106.776,
+    "SnapshotMB": 28.082176,
+    "OpenMs": 9.827,
+    "FirstReadMs": 0.024,
+    "BytesPerChunk": 3935.4368
+  },
+  {
+    "Engine": "pebble",
+    "Profile": "full",
+    "Chunks": 10000,
+    "Records": 21120,
+    "RawMB": 22.398902,
+    "LoadS": 0.879755125,
+    "SizeLoadMB": 14.947104,
+    "SizeAfterMB": 26.213943,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 3.12,
+        "P99": 4.566,
+        "Mx": 4.566,
+        "bytes_per_save": 40262.3
+      },
+      {
+        "chunks": 20,
+        "P50": 4.062,
+        "P99": 9.153,
+        "Mx": 9.153,
+        "bytes_per_save": 135565.9
+      },
+      {
+        "chunks": 200,
+        "P50": 5.451,
+        "P99": 15.139,
+        "Mx": 15.139,
+        "bytes_per_save": 198478.83333333334
+      }
+    ],
+    "ReadP50us": 108,
+    "ReadP99us": 746,
+    "ReadMeanus": 160.1754,
+    "SnapshotMs": 164.904,
+    "SnapshotMB": -9.285488,
+    "OpenMs": 82.506,
+    "FirstReadMs": 1,
+    "BytesPerChunk": 1494.7104
+  },
+  {
+    "Engine": "pebble-tuned",
+    "Profile": "full",
+    "Chunks": 10000,
+    "Records": 21120,
+    "RawMB": 22.398902,
+    "LoadS": 1.000050792,
+    "SizeLoadMB": 14.961051,
+    "SizeAfterMB": 26.259646,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 13.508,
+        "P99": 19.77,
+        "Mx": 19.77,
+        "bytes_per_save": 52531.433333333334
+      },
+      {
+        "chunks": 20,
+        "P50": 13.62,
+        "P99": 59.953,
+        "Mx": 59.953,
+        "bytes_per_save": 114269.66666666667
+      },
+      {
+        "chunks": 200,
+        "P50": 17.287,
+        "P99": 93.139,
+        "Mx": 93.139,
+        "bytes_per_save": 209545.66666666666
+      }
+    ],
+    "ReadP50us": 37,
+    "ReadP99us": 407,
+    "ReadMeanus": 71.8767,
+    "SnapshotMs": 223.922,
+    "SnapshotMB": -9.322953,
+    "OpenMs": 180.221,
+    "FirstReadMs": 0.746,
+    "BytesPerChunk": 1496.1051
+  },
+  {
+    "Engine": "sqlite",
+    "Profile": "full",
+    "Chunks": 10000,
+    "Records": 21120,
+    "RawMB": 22.398902,
+    "LoadS": 1.929158584,
+    "SizeLoadMB": 18.169024,
+    "SizeAfterMB": 25.242816,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 3.746,
+        "P99": 8.448,
+        "Mx": 8.448,
+        "bytes_per_save": 0
+      },
+      {
+        "chunks": 20,
+        "P50": 5.248,
+        "P99": 29.896,
+        "Mx": 29.896,
+        "bytes_per_save": 16657.066666666666
+      },
+      {
+        "chunks": 200,
+        "P50": 19.561,
+        "P99": 57.283,
+        "Mx": 57.283,
+        "bytes_per_save": 219136
+      }
+    ],
+    "ReadP50us": 81,
+    "ReadP99us": 374,
+    "ReadMeanus": 105.3821,
+    "SnapshotMs": 270.4,
+    "SnapshotMB": 17.215488,
+    "OpenMs": 1.298,
+    "FirstReadMs": 0.077,
+    "BytesPerChunk": 1816.9024
+  },
+  {
+    "Engine": "custom",
+    "Profile": "full",
+    "Chunks": 100000,
+    "Records": 211718,
+    "RawMB": 220.210676,
+    "LoadS": 5.1762125,
+    "SizeLoadMB": 101.091487,
+    "SizeAfterMB": 108.329191,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 2.965,
+        "P99": 21.982,
+        "Mx": 21.982,
+        "bytes_per_save": 983.4666666666667
+      },
+      {
+        "chunks": 20,
+        "P50": 4.753,
+        "P99": 32.732,
+        "Mx": 32.732,
+        "bytes_per_save": 21512.433333333334
+      },
+      {
+        "chunks": 200,
+        "P50": 9.722,
+        "P99": 71.063,
+        "Mx": 71.063,
+        "bytes_per_save": 218760.9
+      }
+    ],
+    "ReadP50us": 10,
+    "ReadP99us": 212,
+    "ReadMeanus": 27.62075,
+    "SnapshotMs": 6.584,
+    "SnapshotMB": 0.00013,
+    "OpenMs": 121.857,
+    "FirstReadMs": 0.018,
+    "BytesPerChunk": 1010.91487
+  },
+  {
+    "Engine": "bbolt",
+    "Profile": "full",
+    "Chunks": 100000,
+    "Records": 211718,
+    "RawMB": 220.210676,
+    "LoadS": 10.981030417,
+    "SizeLoadMB": 236.109824,
+    "SizeAfterMB": 236.109824,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 5.941,
+        "P99": 12.47,
+        "Mx": 12.47,
+        "bytes_per_save": 0
+      },
+      {
+        "chunks": 20,
+        "P50": 8.469,
+        "P99": 11.516,
+        "Mx": 11.516,
+        "bytes_per_save": 0
+      },
+      {
+        "chunks": 200,
+        "P50": 23.06,
+        "P99": 33.101,
+        "Mx": 33.101,
+        "bytes_per_save": 0
+      }
+    ],
+    "ReadP50us": 13,
+    "ReadP99us": 138,
+    "ReadMeanus": 22.09725,
+    "SnapshotMs": 2146.076,
+    "SnapshotMB": 220.676096,
+    "OpenMs": 15.349,
+    "FirstReadMs": 0.031,
+    "BytesPerChunk": 2361.09824
+  },
+  {
+    "Engine": "pebble",
+    "Profile": "full",
+    "Chunks": 100000,
+    "Records": 211718,
+    "RawMB": 220.210676,
+    "LoadS": 12.556286209,
+    "SizeLoadMB": 103.931816,
+    "SizeAfterMB": 117.926584,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 3.341,
+        "P99": 45.648,
+        "Mx": 45.648,
+        "bytes_per_save": 36123.5
+      },
+      {
+        "chunks": 20,
+        "P50": 4.099,
+        "P99": 14.821,
+        "Mx": 14.821,
+        "bytes_per_save": 181157.96666666667
+      },
+      {
+        "chunks": 200,
+        "P50": 5.954,
+        "P99": 15.535,
+        "Mx": 15.535,
+        "bytes_per_save": 248241.46666666667
+      }
+    ],
+    "ReadP50us": 296,
+    "ReadP99us": 6600,
+    "ReadMeanus": 666.9002,
+    "SnapshotMs": 122.397,
+    "SnapshotMB": -97.442451,
+    "OpenMs": 36.077,
+    "FirstReadMs": 0.355,
+    "BytesPerChunk": 1039.40171
+  },
+  {
+    "Engine": "pebble-tuned",
+    "Profile": "full",
+    "Chunks": 100000,
+    "Records": 211718,
+    "RawMB": 220.210676,
+    "LoadS": 12.541089208,
+    "SizeLoadMB": 110.754309,
+    "SizeAfterMB": 125.239129,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 3.416,
+        "P99": 14.193,
+        "Mx": 14.193,
+        "bytes_per_save": 65822.26666666666
+      },
+      {
+        "chunks": 20,
+        "P50": 4.453,
+        "P99": 43.77,
+        "Mx": 43.77,
+        "bytes_per_save": -122820.86666666667
+      },
+      {
+        "chunks": 200,
+        "P50": 4.733,
+        "P99": 22.072,
+        "Mx": 22.072,
+        "bytes_per_save": 537311.9333333333
+      }
+    ],
+    "ReadP50us": 52,
+    "ReadP99us": 1728,
+    "ReadMeanus": 173.76135,
+    "SnapshotMs": 310.05,
+    "SnapshotMB": -97.569142,
+    "OpenMs": 23.836,
+    "FirstReadMs": 0.658,
+    "BytesPerChunk": 1107.84197
+  },
+  {
+    "Engine": "sqlite",
+    "Profile": "full",
+    "Chunks": 100000,
+    "Records": 211718,
+    "RawMB": 220.210676,
+    "LoadS": 17.8253445,
+    "SizeLoadMB": 128.446224,
+    "SizeAfterMB": 135.704336,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 4.746,
+        "P99": 27.716,
+        "Mx": 27.716,
+        "bytes_per_save": 0
+      },
+      {
+        "chunks": 20,
+        "P50": 12.202,
+        "P99": 62.902,
+        "Mx": 62.902,
+        "bytes_per_save": 16384
+      },
+      {
+        "chunks": 200,
+        "P50": 212.743,
+        "P99": 6613.694,
+        "Mx": 6613.694,
+        "bytes_per_save": 225553.06666666668
+      }
+    ],
+    "ReadP50us": 88,
+    "ReadP99us": 2922,
+    "ReadMeanus": 345.75515,
+    "SnapshotMs": 3334.449,
+    "SnapshotMB": 123.57632,
+    "OpenMs": 1.738,
+    "FirstReadMs": 0.065,
+    "BytesPerChunk": 1284.46224
+  },
+  {
+    "Engine": "custom",
+    "Profile": "small",
+    "Chunks": 1000000,
+    "Records": 1000000,
+    "RawMB": 68.731489,
+    "LoadS": 7.112351917,
+    "SizeLoadMB": 90.64389,
+    "SizeAfterMB": 91.232379,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 1.963,
+        "P99": 3.435,
+        "Mx": 3.435,
+        "bytes_per_save": 245.56666666666666
+      },
+      {
+        "chunks": 20,
+        "P50": 3.23,
+        "P99": 4.375,
+        "Mx": 4.375,
+        "bytes_per_save": 1856.3333333333333
+      },
+      {
+        "chunks": 200,
+        "P50": 4.664,
+        "P99": 12.865,
+        "Mx": 12.865,
+        "bytes_per_save": 17514.4
+      }
+    ],
+    "ReadP50us": 2,
+    "ReadP99us": 130,
+    "ReadMeanus": 12.6953,
+    "SnapshotMs": 4.236,
+    "SnapshotMB": 0.000118,
+    "OpenMs": 478.937,
+    "FirstReadMs": 0.002,
+    "BytesPerChunk": 90.64389
+  },
+  {
+    "Engine": "bbolt",
+    "Profile": "small",
+    "Chunks": 1000000,
+    "Records": 1000000,
+    "RawMB": 68.731489,
+    "LoadS": 23.410516416,
+    "SizeLoadMB": 208.289792,
+    "SizeAfterMB": 208.289792,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 6.014,
+        "P99": 11.63,
+        "Mx": 11.63,
+        "bytes_per_save": 0
+      },
+      {
+        "chunks": 20,
+        "P50": 17.991,
+        "P99": 245.992,
+        "Mx": 245.992,
+        "bytes_per_save": 0
+      },
+      {
+        "chunks": 200,
+        "P50": 31.711,
+        "P99": 56.261,
+        "Mx": 56.261,
+        "bytes_per_save": 0
+      }
+    ],
+    "ReadP50us": 9,
+    "ReadP99us": 48,
+    "ReadMeanus": 11.7189,
+    "SnapshotMs": 3519.086,
+    "SnapshotMB": 199.360512,
+    "OpenMs": 17.56,
+    "FirstReadMs": 0.01,
+    "BytesPerChunk": 208.289792
+  },
+  {
+    "Engine": "pebble",
+    "Profile": "small",
+    "Chunks": 1000000,
+    "Records": 1000000,
+    "RawMB": 68.731489,
+    "LoadS": 14.110356625,
+    "SizeLoadMB": 73.33232,
+    "SizeAfterMB": 78.84993,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 15.295,
+        "P99": 70.469,
+        "Mx": 70.469,
+        "bytes_per_save": 29698
+      },
+      {
+        "chunks": 20,
+        "P50": 13.855,
+        "P99": 31.107,
+        "Mx": 31.107,
+        "bytes_per_save": 40960
+      },
+      {
+        "chunks": 200,
+        "P50": 15.569,
+        "P99": 66.204,
+        "Mx": 66.204,
+        "bytes_per_save": 112438.76666666666
+      }
+    ],
+    "ReadP50us": 119,
+    "ReadP99us": 2518,
+    "ReadMeanus": 286.31935,
+    "SnapshotMs": 185.671,
+    "SnapshotMB": -52.025313,
+    "OpenMs": 31.628,
+    "FirstReadMs": 1.939,
+    "BytesPerChunk": 73.332451
+  },
+  {
+    "Engine": "pebble-tuned",
+    "Profile": "small",
+    "Chunks": 1000000,
+    "Records": 1000000,
+    "RawMB": 68.731489,
+    "LoadS": 13.975087708,
+    "SizeLoadMB": 63.111012,
+    "SizeAfterMB": 66.758719,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 3.837,
+        "P99": 12.763,
+        "Mx": 12.763,
+        "bytes_per_save": 19358.433333333334
+      },
+      {
+        "chunks": 20,
+        "P50": 3.329,
+        "P99": 4.981,
+        "Mx": 4.981,
+        "bytes_per_save": 23483.733333333334
+      },
+      {
+        "chunks": 200,
+        "P50": 4.045,
+        "P99": 8.935,
+        "Mx": 8.935,
+        "bytes_per_save": 77382.73333333334
+      }
+    ],
+    "ReadP50us": 70,
+    "ReadP99us": 433,
+    "ReadMeanus": 91.471,
+    "SnapshotMs": 255.912,
+    "SnapshotMB": -52.138185,
+    "OpenMs": 107.125,
+    "FirstReadMs": 0.26,
+    "BytesPerChunk": 63.119204
+  },
+  {
+    "Engine": "sqlite",
+    "Profile": "small",
+    "Chunks": 1000000,
+    "Records": 1000000,
+    "RawMB": 68.731489,
+    "LoadS": 235.708623167,
+    "SizeLoadMB": 119.411728,
+    "SizeAfterMB": 119.981072,
+    "Commits": [
+      {
+        "chunks": 1,
+        "P50": 14.251,
+        "P99": 32.687,
+        "Mx": 32.687,
+        "bytes_per_save": 0
+      },
+      {
+        "chunks": 20,
+        "P50": 34.029,
+        "P99": 136.015,
+        "Mx": 136.015,
+        "bytes_per_save": 1911.4666666666667
+      },
+      {
+        "chunks": 200,
+        "P50": 74.162,
+        "P99": 289.27,
+        "Mx": 289.27,
+        "bytes_per_save": 17066.666666666668
+      }
+    ],
+    "ReadP50us": 55,
+    "ReadP99us": 952,
+    "ReadMeanus": 92.9016,
+    "SnapshotMs": 3137.492,
+    "SnapshotMB": 108.281856,
+    "OpenMs": 1.965,
+    "FirstReadMs": 0.063,
+    "BytesPerChunk": 119.411728
+  }
+]
