@@ -8,15 +8,19 @@ import (
 	"ultrareal/core/world"
 )
 
-func benchChunk(b *testing.B, cfg world.Config, lod uint8) { benchChunkWith(b, cfg, lod, false) }
+func benchChunk(b *testing.B, cfg world.Config, lod uint8) { benchChunkWith(b, cfg, lod, false, -1) }
 
-func benchChunkWith(b *testing.B, cfg world.Config, lod uint8, pointSampling bool) {
-	g, _ := newGen(b, cfg, Options{})
+// benchChunkWith generates the 16 chunks of area(2) in turn. cache is the
+// PlacementCache option: -1 (no cache) measures placing a chunk, the cost
+// of every first generation; 0 (default cache) measures a chunk served from
+// the cache (LOD/detail changes, partial updates).
+func benchChunkWith(b *testing.B, cfg world.Config, lod uint8, pointSampling bool, cache int) {
+	g, _ := newGen(b, cfg, Options{PlacementCache: cache})
 	g.pointSampling = pointSampling
 	cs := area(2)
 	var dst []proto.Plant
 	for _, c := range cs { // warm the terrain region cache and the scratch pool
-		dst, _ = g.AppendChunk(context.Background(), c, lod, nil, nil, dst[:0])
+		dst, _ = g.AppendChunk(context.Background(), c, 0, nil, nil, dst[:0])
 	}
 	b.ReportAllocs()
 	n, i := 0, 0
@@ -44,12 +48,18 @@ func BenchmarkChunkForestLOD3(b *testing.B) { benchChunk(b, forestCfg(1), 3) }
 // BenchmarkChunkSuburb: default "custom" world vegetation density.
 func BenchmarkChunkCustom(b *testing.B) { benchChunk(b, world.DefaultConfig("custom", 1), 0) }
 
+// Served from the placement cache (the chunk was placed before at LOD 0).
+func BenchmarkChunkForestCached(b *testing.B) { benchChunkWith(b, forestCfg(1), 0, false, 0) }
+func BenchmarkChunkForestLOD1Cached(b *testing.B) {
+	benchChunkWith(b, forestCfg(1), 1, false, 0)
+}
+
 // The original per-point terrain sampling of the habitat lattice, for an
 // A/B comparison in the same run (the machine is shared).
-func BenchmarkChunkForestPointSampling(b *testing.B) { benchChunkWith(b, forestCfg(1), 0, true) }
+func BenchmarkChunkForestPointSampling(b *testing.B) { benchChunkWith(b, forestCfg(1), 0, true, -1) }
 func BenchmarkChunkForestLOD3PointSampling(b *testing.B) {
-	benchChunkWith(b, forestCfg(1), 3, true)
+	benchChunkWith(b, forestCfg(1), 3, true, -1)
 }
 func BenchmarkChunkCustomPointSampling(b *testing.B) {
-	benchChunkWith(b, world.DefaultConfig("custom", 1), 0, true)
+	benchChunkWith(b, world.DefaultConfig("custom", 1), 0, true, -1)
 }

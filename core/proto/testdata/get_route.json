@@ -1,0 +1,19 @@
+{
+ "name": "get_route",
+ "type": 15,
+ "type_name": "GetRoute",
+ "flags": 0,
+ "req": 12,
+ "size": 45,
+ "message": {
+  "from": [
+   -120.5,
+   30
+  ],
+  "to": [
+   200,
+   -64.25
+  ],
+  "mode": 0
+ }
+}

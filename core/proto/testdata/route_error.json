@@ -1,0 +1,14 @@
+{
+ "name": "route_error",
+ "type": 146,
+ "type_name": "Route",
+ "flags": 0,
+ "req": 13,
+ "size": 58,
+ "message": {
+  "ok": false,
+  "error": "no walkway within 50 m of the start",
+  "length_m": 0,
+  "points": []
+ }
+}

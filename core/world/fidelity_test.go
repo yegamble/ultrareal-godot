@@ -1,6 +1,9 @@
 package world
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // TestFidelityLevelsDistinctAndMonotone: every physics and destruction
 // level maps to a different description, and budgets never shrink with a
@@ -51,5 +54,36 @@ func TestUnsupportedFlagsPlanet(t *testing.T) {
 	c.PlanetRadiusM = 1000
 	if u := c.Unsupported(); len(u) != 1 || u[0].Value != "1000" {
 		t.Fatalf("custom radius: %+v", u)
+	}
+}
+
+// TestUnsupportedTechEra: of the client's six tech_era values, modern,
+// contemporary and medieval have their own content; postwar and
+// industrial generate like modern, near_future like contemporary, and are
+// reported (as is free text); the reason names the era generated instead
+// (settle.TestTechEraContent checks the generator against TechEraBase).
+func TestUnsupportedTechEra(t *testing.T) {
+	for _, tc := range []struct {
+		era, base string
+		reported  bool
+	}{
+		{"modern", "modern", false}, {"contemporary", "contemporary", false}, {"medieval", "medieval", false},
+		{"Medieval", "medieval", false}, {"postwar", "modern", true}, {"industrial", "modern", true},
+		{"near_future", "contemporary", true}, {"steampunk", "modern", true}, {"", "modern", true},
+		{"medieval_future", "medieval", true},
+	} {
+		c := DefaultConfig("suburb", 1)
+		c.TechEra = tc.era
+		if base, _ := TechEraBase(tc.era); base != tc.base {
+			t.Errorf("%q: base %q, want %q", tc.era, base, tc.base)
+		}
+		u := c.Unsupported()
+		if got := len(u) == 1 && u[0].Field == "tech_era"; got != tc.reported || (!tc.reported && len(u) != 0) {
+			t.Errorf("%q: unsupported %+v, want reported %v", tc.era, u, tc.reported)
+			continue
+		}
+		if tc.reported && (u[0].Value != tc.era || !strings.Contains(u[0].Reason, `"`+tc.base+`"`)) {
+			t.Errorf("%q: %+v", tc.era, u[0])
+		}
 	}
 }

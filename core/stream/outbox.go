@@ -6,8 +6,11 @@ package stream
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
+
+	"ultrareal/core/world"
 )
 
 // ErrClosed is returned by Outbox operations after Close.
@@ -58,7 +61,28 @@ func (o *Outbox) PushControl(f []byte) {
 	if o.closed {
 		return
 	}
-	o.ctrl.push(f)
+	o.ctrl.push(f, chunkTag{})
+	o.signalLocked()
+}
+
+// PushControlAfter queues a small control frame about chunks cs (a
+// StructuralUpdate of a building) so that it never overtakes a frame of
+// those chunks queued before it: it goes into the bulk lane right after
+// the last queued frame tagged with one of cs (frames and earlier fenced
+// control frames), or into the control lane when there is none. The
+// client thus never applies the update and then an older chunk frame of
+// the same chunk. No reservation is used (like drops).
+func (o *Outbox) PushControlAfter(f []byte, cs []world.ChunkCoord) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.closed {
+		return
+	}
+	if i := o.bulk.lastTagged(cs); i >= 0 {
+		o.bulk.insertAfter(i, f, o.bulk.tag[i])
+	} else {
+		o.ctrl.push(f, chunkTag{})
+	}
 	o.signalLocked()
 }
 
@@ -96,25 +120,36 @@ func (o *Outbox) Unreserve() {
 }
 
 // PushReserved queues a ChunkData frame using a reservation. Never blocks.
-func (o *Outbox) PushReserved(f []byte) {
+func (o *Outbox) PushReserved(f []byte) { o.pushReserved(f, chunkTag{}) }
+
+// PushReservedFor is PushReserved for a frame of chunk c (see
+// PushControlAfter).
+func (o *Outbox) PushReservedFor(f []byte, c world.ChunkCoord) { o.pushReserved(f, chunkTag{c, true}) }
+
+func (o *Outbox) pushReserved(f []byte, t chunkTag) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.closed {
 		o.reserved--
 		return
 	}
-	o.bulk.push(f)
+	o.bulk.push(f, t)
 	o.signalLocked()
 }
 
 // PushDrop queues a small bulk-lane frame (ChunkDrop) without reservation.
-func (o *Outbox) PushDrop(f []byte) {
+func (o *Outbox) PushDrop(f []byte) { o.pushDrop(f, chunkTag{}) }
+
+// PushDropFor is PushDrop for the drop of chunk c.
+func (o *Outbox) PushDropFor(f []byte, c world.ChunkCoord) { o.pushDrop(f, chunkTag{c, true}) }
+
+func (o *Outbox) pushDrop(f []byte, t chunkTag) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.closed {
 		return
 	}
-	o.bulk.pushDrop(f)
+	o.bulk.pushDrop(f, t)
 	o.signalLocked()
 }
 
@@ -297,16 +332,45 @@ func (p *bufPool) put(b []byte) {
 	p.mu.Unlock()
 }
 
-// fifo is a slice-backed queue; isData marks frames holding a reservation.
+// fifo is a slice-backed queue; isData marks frames holding a reservation,
+// tag the chunk a bulk frame belongs to (for PushControlAfter).
 type fifo struct {
 	buf  [][]byte
 	data []bool
+	tag  []chunkTag
 	head int
 }
 
-func (q *fifo) push(f []byte)     { q.buf = append(q.buf, f); q.data = append(q.data, true) }
-func (q *fifo) pushDrop(f []byte) { q.buf = append(q.buf, f); q.data = append(q.data, false) }
-func (q *fifo) len() int          { return len(q.buf) - q.head }
+type chunkTag struct {
+	c  world.ChunkCoord
+	ok bool
+}
+
+func (q *fifo) push(f []byte, t chunkTag) {
+	q.buf, q.data, q.tag = append(q.buf, f), append(q.data, true), append(q.tag, t)
+}
+func (q *fifo) pushDrop(f []byte, t chunkTag) {
+	q.buf, q.data, q.tag = append(q.buf, f), append(q.data, false), append(q.tag, t)
+}
+func (q *fifo) len() int { return len(q.buf) - q.head }
+
+// lastTagged returns the index of the last queued frame tagged with one of
+// cs, -1 if none.
+func (q *fifo) lastTagged(cs []world.ChunkCoord) int {
+	for i := len(q.buf) - 1; i >= q.head; i-- {
+		if q.tag[i].ok && slices.Contains(cs, q.tag[i].c) {
+			return i
+		}
+	}
+	return -1
+}
+
+// insertAfter queues f (no reservation) right after index i.
+func (q *fifo) insertAfter(i int, f []byte, t chunkTag) {
+	q.buf = slices.Insert(q.buf, i+1, f)
+	q.data = slices.Insert(q.data, i+1, false)
+	q.tag = slices.Insert(q.tag, i+1, t)
+}
 
 func (q *fifo) peek() ([]byte, bool) {
 	if q.head == len(q.buf) {
@@ -323,12 +387,13 @@ func (q *fifo) pop() ([]byte, bool, bool) {
 	q.buf[q.head] = nil
 	q.head++
 	if q.head == len(q.buf) {
-		q.buf, q.data, q.head = q.buf[:0], q.data[:0], 0
+		q.buf, q.data, q.tag, q.head = q.buf[:0], q.data[:0], q.tag[:0], 0
 	} else if q.head > 1024 && q.head*2 > len(q.buf) {
 		n := copy(q.buf, q.buf[q.head:])
 		copy(q.data, q.data[q.head:])
+		copy(q.tag, q.tag[q.head:])
 		clear(q.buf[n:])
-		q.buf, q.data, q.head = q.buf[:n], q.data[:n], 0
+		q.buf, q.data, q.tag, q.head = q.buf[:n], q.data[:n], q.tag[:n], 0
 	}
 	return f, d, true
 }

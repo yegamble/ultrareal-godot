@@ -5,6 +5,23 @@ This is a laptop SoC, not the eventual "reference desktop"; desktop numbers are 
 
 Numbers are added only from executed runs, with the command that produced them.
 
+## Go core: wave 3 (2026-12-01; details and every run in docs/reports/core-wave3.md)
+
+Machine shared with other agents throughout; before/after measured
+alternating; load average per row.
+
+| measurement (`cd core`) | before | after | load |
+|---|---|---|---|
+| `go test ./stream -run '^$' -bench IdleViewerUpdates -benchtime 1500x`: idle worker wakeups per viewer update (7 workers) | 6.85 | 0.14 | 4-10 |
+| same: CPU per update above the pause-only floor | 42-48 us | 20-39 us | 4-10 (floor varied 17-38 us) |
+| `go test ./wiring -run '^$' -bench 'FlythroughCoreCPU/speed=0.5' -benchtime 600x` (real engine, 60 Hz, no generation needed): CPU per frame | 80-138 us | 63-114 us | 4-10 |
+| `go test ./wiring -run '^$' -bench VegetationStreaming -benchtime 1x` (one suburb fly-through lap, 1,083 generations): vegetation CPU per generated chunk, interleaved minima of 6 | 1977 us | 526 us (cache hit ratio 0.76) | 6-7 |
+| `go test ./veg -run '^$' -bench 'ChunkForest$\|ChunkCustom$' -benchtime 300x` (cold placement), interleaved minima of 6 | 2.00 / 1.95 ms | 1.89 / 1.82 ms | 6-7 |
+| `go test ./veg -run '^$' -bench Cached -benchtime 1000x`: forest chunk served from the placement cache, LOD 0 / LOD 1 | - | 2.3-4.1 / 1.2-1.9 us | 7-10 |
+| `go test ./pop -run '^$' -bench Route -benchtime 200x`: route across the suburb (387 points) | - | 0.19 ms | 23 |
+| `go test ./settle -run '^$' -bench HouseStructureSolve -benchtime 20x` (ceilings and roofs in sections, gen 4) | 233-250 us | 314 us (one run 1.38 ms) | 37-44 |
+| `ULTRAREAL_PERSIST_SOAK=60 go test ./wiring -run 'TestPersistenceSoak$'`: kill / reload cycles | - | 60 cycles in 70.7 s, all PASS | 7-14 |
+
 ## Go core: terrain streaming (2026-12-01, load average 6-7; details in docs/reports/core-engine.md)
 
 `cd core && go test ./sim -run x -bench EngineChunks -benchtime 8x` (end to end through sim.Engine, warm erosion regions, 384 m radius, mixed LOD 0-2):

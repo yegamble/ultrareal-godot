@@ -1,0 +1,47 @@
+{
+ "name": "route",
+ "type": 146,
+ "type_name": "Route",
+ "flags": 0,
+ "req": 12,
+ "size": 123,
+ "message": {
+  "ok": true,
+  "error": "",
+  "length_m": 13.5,
+  "points": [
+   {
+    "pos": [
+     -120.5,
+     3,
+     30
+    ],
+    "kind": 0
+   },
+   {
+    "pos": [
+     -119,
+     3.25,
+     28
+    ],
+    "kind": 4
+   },
+   {
+    "pos": [
+     -115,
+     3.5,
+     28
+    ],
+    "kind": 1
+   },
+   {
+    "pos": [
+     -115,
+     3.5,
+     20
+    ],
+    "kind": 2
+   }
+  ]
+ }
+}

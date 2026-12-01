@@ -73,6 +73,8 @@ Godot keeps a floating origin and never sees large float32 values.
 | 0x0B | Tick | `f64 dt_seconds` (real time elapsed; core advances sim time by dt*time_scale) | none |
 | 0x0C | SnapshotOp | `u8 op` (0 list, 1 restore, 2 clone), `str name_or_dir` | 0x8C |
 | 0x0D | GetOverview | `f64 x0, z0, f32 size_m, u16 n` (see Overview) | 0x8B |
+| 0x0E | Obstacles | `u32 n`, n x (`u8 kind, f64 x,y,z, f32 radius_m, f32 height_m`) (see Population: obstacles) | none |
+| 0x0F | GetRoute | `f64 from_x, from_z, to_x, to_z, u8 mode` (see Routes) | 0x92 |
 
 ### Events (in ReportEvents)
 
@@ -117,6 +119,11 @@ Event semantics (details: `docs/reports/core-integration.md`, `docs/reports/core
 - ComponentDamaged / ComponentDestroyed (state 3, removed) / DebrisSettled
   (state 2 + resting pose, see DEBRIS): the core solves the building to a fixed
   point and sends one StructuralUpdate listing every component whose state changed.
+  Ordering: a StructuralUpdate is never delivered before a ChunkData of its
+  building's chunk that was generated before the event (it follows any such
+  frame still queued), so applying frames in arrival order never takes a
+  component back to an older state; the re-issued chunk that follows carries
+  the new state.
   ComponentDestroyed also applies to a detached component (2 -> 3, e.g. the
   client shattered a piece of debris): its stored pose is dropped. Fragments of
   destroyed components are not persistent (client-side only).
@@ -134,7 +141,7 @@ new event kinds to a core whose HelloAck version supports them.
 | type | name | payload |
 |---|---|---|
 | 0x81 | HelloAck | `u32 proto_version, u32 gen_version, str core_version` |
-| 0x82 | WorldInfo | `u8 ok, str error, str config_json, str info_json` (info: `sim_time_s`, `spawn:[x,y,z]` (world position on dry ground; y = terrain height), `materials:[{id,name,density,friction,restitution,youngs_modulus,tensile_strength,compressive_strength,shear_strength,flexural_strength,fracture_toughness,yield_strain,ultimate_strain,brittle}]` (SI; `core/material`), `prop_kinds:[{id,name,shape ("box"/"cylinder"/"sphere"),size:[x,y,z],mass,material}]` (`settle.PropKinds`), `species`, `settlement` summary (`settle.Summary`, null without a neighbourhood; when present `spawn` is a sidewalk on the street nearest its centre), `persistence` (`"disabled"`, `"seed_only"`, `"persistent"`, `"historical"`), `viewer` (`{pos, load_radius_m, detail_radius_m}`: the last SetViewer of a loaded world), `fidelity` (client simulation budgets from the config: `physics {level, tick_hz, max_active_bodies, ccd_debris}`, `destruction {level, debris_bodies, fragments_per_component, fragment_lifetime_s, damaged_visuals}`, `environment {level, model}`), `unsupported` (`[{field, value, reason}]`: config values this core accepts but does not implement, e.g. `planet_radius_m`; empty for normal worlds), `migrated` / on failure `legacy_generation` (see Persistence), `corrupt` (`[{cx,cz,layer,error}]` stored deltas that could not be read: those chunks show generated content for that layer), `recovery` / `compaction` (what opening the save repaired / reclaimed)) |
+| 0x82 | WorldInfo | `u8 ok, str error, str config_json, str info_json` (info: `sim_time_s`, `spawn:[x,y,z]` (world position on dry ground; y = terrain height), `materials:[{id,name,density,friction,restitution,youngs_modulus,tensile_strength,compressive_strength,shear_strength,flexural_strength,fracture_toughness,yield_strain,ultimate_strain,brittle}]` (SI; `core/material`), `prop_kinds:[{id,name,shape ("box"/"cylinder"/"sphere"),size:[x,y,z],mass,material}]` (`settle.PropKinds`), `species`, `settlement` summary (`settle.Summary`, null without a neighbourhood; when present `spawn` is a sidewalk on the street nearest its centre), `persistence` (`"disabled"`, `"seed_only"`, `"persistent"`, `"historical"`), `viewer` (`{pos, load_radius_m, detail_radius_m}`: the last SetViewer of a loaded world), `fidelity` (client simulation budgets from the config: `physics {level, tick_hz, max_active_bodies, ccd_debris}`, `destruction {level, debris_bodies, fragments_per_component, fragment_lifetime_s, damaged_visuals}`, `environment {level, model}`), `unsupported` (`[{field, value, reason}]`: config values this core accepts but does not implement, e.g. `planet_radius_m`, or a `tech_era` without its own content: only `modern`, `contemporary` and `medieval` have it, `postwar` / `industrial` / free text generate like `modern`, `near_future` like `contemporary`, and the reason says so; empty for normal worlds), `migrated` / on failure `legacy_generation` (see Persistence), `corrupt` (`[{cx,cz,layer,error}]` stored deltas that could not be read: those chunks show generated content for that layer), `recovery` / `compaction` (what opening the save repaired / reclaimed)) |
 | 0x85 | StructuralUpdate | `u64 building, u32 n`, n x (`u32 component, u8 new_state`) - every component whose state the event changed: lost support / broke and must detach (2), damaged or highly utilised (1), destroyed by a ComponentDestroyed (3) |
 | 0x86 | SaveResult | `u8 ok, str error, u64 bytes_written, f32 ms` (also pushed unsolicited with `req` 0 after an autosave) |
 | 0x87 | Stats | `str json` |
@@ -148,6 +155,7 @@ new event kinds to a core whose HelloAck version supports them.
 | 0x8F | NpcPlace | `u32 n`, n x (`u64 id, u64 building, u8 purpose, u8 storey, u8 room`) - for people entering the active set and whenever one of these fields changes for an active person; pushed before that NpcBatch |
 | 0x90 | ChunkData | below |
 | 0x91 | ChunkDrop | `i32 cx, i32 cz` |
+| 0x92 | Route | `u8 ok, str error, f32 length_m, u32 n`, n x (`f64 x,y,z, u8 kind`) (see Routes) |
 
 ### Overview (GetOverview 0x0D / Overview 0x8B)
 
@@ -263,9 +271,49 @@ WorldInfo `info_json.population` summarises the generated residents (counts by
 age band, occupation and household size, `max_active`, enum names); it is
 `null` for worlds without houses. Stats adds `npc_residents`, `npc_households`,
 `npc_active`, `npc_active_cap`, `npc_in_radius` (visible people inside the
-detail radius before the cap), `npc_away`, `npc_displaced` (households) and
-`npc_tick_us`. Config `max_active_npcs` (int, 0..4096, optional) is the only
-new config field.
+detail radius before the cap), `npc_away`, `npc_displaced` (households),
+`npc_tick_us`, `npc_obstacles` (client obstacles used by the last tick),
+`npc_avoiding` / `npc_waiting` (active people stepping around / waiting for an
+obstacle) and `obstacles_invalid` (dropped Obstacles entries). Config
+`max_active_npcs` (int, 0..4096, optional) is the only new config field.
+
+**Obstacles (0x0E)**: the client reports the player's body (kind 0) and other
+large bodies (kind 1: vehicles, crates, debris piles) as upright cylinders:
+`x,y,z` the world position of the base centre (the player's feet),
+`radius_m` in (0, 10], `height_m` in (0, 20]. Each message replaces the
+previous set (`n = 0` clears it); at most 32 entries are used; entries with
+non-finite positions or out-of-range sizes are dropped (Stats
+`obstacles_invalid`). The set is not persisted and is cleared when a world is
+opened. Clients send it whenever an obstacle moved more than ~0.25 m or at
+least every 0.2 s while one moves (SetViewer is rate-limited to 2 m / 0.2 s
+and its position may be a camera, so the core does not use it for this).
+Active walking residents react to obstacles whose base lies within 1.2 m of
+their feet height (not to a flying player or another storey) and that are
+up to 3.5 m ahead: they step around with 0.15 m clearance (body radius
+0.3 m), on the sidewalk if it is wide enough, otherwise up to 1.3 m off
+their line (onto the lawn or kerb edge); where they cannot (narrower gaps,
+doorways, the ends of a walk) they stop 0.5 m short of the clearance circle
+and wait, reported as activity 0 with speed 0, for at most ~6 s (8 m behind
+their schedule) before continuing. Afterwards they catch up with their
+schedule. Reactions are deterministic given the reported positions;
+standing, sitting and transitioning (after a clock jump) people do not react.
+
+### Routes (GetRoute 0x0F / Route 0x92)
+
+A walkable route on the settlement's walkway network (the sidewalks,
+junction crossings, front and park paths the residents use), for the
+client's navigation (e.g. a scripted walker). `mode` 0 = walk (the only
+mode). Each endpoint is joined by a straight leg to the network node nearest
+to it, which must lie within 50 m; between them the route is the shortest
+network path (unique). Route: `points` from the requested start (kind 0) to
+the requested destination, `kind` = the kind of the leg ending at the point:
+1 sidewalk, 2 crossing (crosses a carriageway at a junction), 3 path (front
+path, park path), 4 off network (the endpoint legs); `y` is the walkway
+height (endpoint `y` = their network node's height); `length_m` = the 3D
+polyline length. Failures reply `ok = 0` with an `error` (no world, a world
+without houses, an endpoint farther than 50 m from any walkway, non-finite
+endpoints, unknown mode). Answered synchronously in request order (a route
+across the 1 km suburb measured 0.2 ms, `pop.BenchmarkRoute`).
 
 ### ChunkData (0x90)
 
@@ -337,6 +385,12 @@ Exterior and structural components always come first in the list, interior
 components (flag 2) last. At `detail = 0` the interior tail is omitted
 (`ncomponents` is just the exterior count, links only reference sent
 components), so component indices are identical at both detail levels.
+Since gen_version 4 the top ceiling of each house block (kind 4) and its
+gable roof (kind 15, roof material) come in consecutive sections of about
+3.2 m (ceiling strips side by side across the joists, roof prisms along the
+ridge with the full cross-section), each its own component with its own
+state: a section whose walls are gone detaches (StructureUpdate state 2)
+while the others stay up. Hip roofs (kind 22) are still one component.
 
 ComponentKind: 0 foundation, 1 wall, 2 column, 3 beam, 4 floor_slab, 5 roof_panel
 (sloped: sy = thickness, `yaw` + pitch from kind 15), 6 window_glass, 7 door,
@@ -436,8 +490,15 @@ step may be incompatible for some delta layers only: steps 1 -> 2 and 2 -> 3
 are incompatible for building, prop and vegetation deltas (they refer to the
 old plan) but not for terrain edits, so a save holding only terrain edits (or
 nothing) is regenerated by the current generator with its edits kept
-(`regenerated`: true; the stored viewer and population state are dropped). A
-save newer than the core fails with status `"newer_than_core"`. The core commits on Save, on
+(`regenerated`: true; the stored viewer and population state are dropped).
+Step 3 -> 4 (ceiling and roof sections) is compatible: building component
+indices are remapped on load (each section takes the stored state of the
+ceiling or roof it was cut from; a settled DEBRIS pose of a sectioned
+ceiling or roof is dropped, so its sections, detached, fall again on the
+client; every other component keeps its state at its shifted index) and the
+result is committed at once. Clients that keep their own per-component
+records of a save must not reuse them across a `migrated` load. A save
+newer than the core fails with status `"newer_than_core"`. The core commits on Save, on
 autosave (real-time interval, default 2 min, only with unsaved changes), before
 answering Shutdown and when the connection closes. `Reset` deletes the stored
 deltas of the reset chunks (world: all; seed, config and sim time stay).

@@ -27,6 +27,8 @@ const SHUTDOWN: int = 0x0A
 const TICK: int = 0x0B
 const SNAPSHOT_OP: int = 0x0C
 const GET_OVERVIEW: int = 0x0D
+const OBSTACLES: int = 0x0E
+const GET_ROUTE: int = 0x0F
 # Core -> client
 const HELLO_ACK: int = 0x81
 const WORLD_INFO: int = 0x82
@@ -43,6 +45,13 @@ const NPC_IDENTITY: int = 0x8E
 const NPC_PLACE: int = 0x8F
 const CHUNK_DATA: int = 0x90
 const CHUNK_DROP: int = 0x91
+const ROUTE: int = 0x92
+
+# Obstacles kinds
+const OBSTACLE_PLAYER: int = 0
+const OBSTACLE_BODY: int = 1
+# GetRoute modes
+const ROUTE_WALK: int = 0
 
 # OpenWorld modes
 const MODE_LOAD: int = 0
@@ -110,6 +119,9 @@ static func type_name(t: int) -> String:
 		SNAPSHOT_OP: return "SnapshotOp"
 		GET_OVERVIEW: return "GetOverview"
 		OVERVIEW: return "Overview"
+		OBSTACLES: return "Obstacles"
+		GET_ROUTE: return "GetRoute"
+		ROUTE: return "Route"
 		HELLO_ACK: return "HelloAck"
 		WORLD_INFO: return "WorldInfo"
 		STRUCTURAL_UPDATE: return "StructuralUpdate"
@@ -339,6 +351,39 @@ static func encode_get_overview(req: int, x0: float, z0: float, size_m: float, n
 	return w.to_bytes()
 
 
+## Obstacles: replaces the core's set of client obstacles (the player first;
+## upright cylinders standing on their base point). kinds[i] (OBSTACLE_*),
+## pos[3i..3i+2] world base position, radius[i] / height[i] in meters. Empty
+## arrays clear the set.
+static func encode_obstacles(req: int, kinds: PackedByteArray, pos: PackedFloat64Array, radius: PackedFloat32Array, height: PackedFloat32Array) -> PackedByteArray:
+	var n: int = kinds.size()
+	var w := Writer.new(HEADER + 4 + n * 33)
+	var s: int = begin_frame(w, OBSTACLES, req)
+	w.u32(n)
+	for i: int in n:
+		w.u8(kinds[i])
+		w.f64(pos[i * 3])
+		w.f64(pos[i * 3 + 1])
+		w.f64(pos[i * 3 + 2])
+		w.f32(radius[i])
+		w.f32(height[i])
+	end_frame(w, s)
+	return w.to_bytes()
+
+
+## GetRoute: walkable route from world (from_x, from_z) to (to_x, to_z).
+static func encode_get_route(req: int, from_x: float, from_z: float, to_x: float, to_z: float, mode: int = ROUTE_WALK) -> PackedByteArray:
+	var w := Writer.new(HEADER + 33)
+	var s: int = begin_frame(w, GET_ROUTE, req)
+	w.f64(from_x)
+	w.f64(from_z)
+	w.f64(to_x)
+	w.f64(to_z)
+	w.u8(mode)
+	end_frame(w, s)
+	return w.to_bytes()
+
+
 ## Accumulates ReportEvents events (one batch per physics tick at most).
 class EventBatch:
 	var w: Writer = Writer.new(1024)
@@ -550,6 +595,8 @@ static func decode(f: PackedByteArray) -> Dictionary:
 			out["cz"] = f.decode_s32(o + 4)
 		OVERVIEW:
 			return _decode_overview(f, o, out)
+		ROUTE:
+			return _decode_route(f, o, out)
 		_:
 			out["unknown"] = true
 	return out
@@ -606,6 +653,39 @@ static func _decode_overview(f: PackedByteArray, o: int, out: Dictionary) -> Dic
 			"yaw": f.decode_float(o + 16), "half": Vector2(f.decode_float(o + 20), f.decode_float(o + 24)), "floors": f[o + 28]})
 		o += 29
 	out["buildings"] = bs
+	return out
+
+
+## Route: ok, error, length_m, points (x, y, z world, PackedFloat64Array),
+## kinds (PackedByteArray: 0 start, 1 sidewalk, 2 crossing, 3 path, 4 off network).
+static func _decode_route(f: PackedByteArray, o: int, out: Dictionary) -> Dictionary:
+	if f.size() < o + 1:
+		return _err(out, "short Route")
+	out["ok"] = f[o] != 0
+	var s: Array = read_str(f, o + 1)
+	if s.is_empty():
+		return _err(out, "bad Route string")
+	out["error"] = s[0]
+	o = s[1]
+	if f.size() < o + 8:
+		return _err(out, "short Route header")
+	out["length_m"] = f.decode_float(o)
+	var n: int = f.decode_u32(o + 4)
+	o += 8
+	if f.size() < o + n * 25:
+		return _err(out, "truncated Route points")
+	var pts := PackedFloat64Array()
+	pts.resize(n * 3)
+	var kinds := PackedByteArray()
+	kinds.resize(n)
+	for i: int in n:
+		pts[i * 3] = f.decode_double(o)
+		pts[i * 3 + 1] = f.decode_double(o + 8)
+		pts[i * 3 + 2] = f.decode_double(o + 16)
+		kinds[i] = f[o + 24]
+		o += 25
+	out["points"] = pts
+	out["kinds"] = kinds
 	return out
 
 

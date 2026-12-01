@@ -64,6 +64,11 @@ type Component struct {
 	Span    structure.SpanDir `json:"-"`
 	Section float64           `json:"-"` // effective fraction of the solid section
 	Depth   float64           `json:"-"` // structural depth for bending, 0 = Size[1]
+	// Part is the index of this component among the sections one ceiling
+	// or roof is emitted in (gen_version 4); 0 for the first section and
+	// for every component that is not sectioned. A component with Part 0
+	// starts what gen_version 3 emitted as one component (LegacyIndex).
+	Part int `json:"-"`
 }
 
 // Link is a structural support relation: component A carries component B.

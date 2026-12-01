@@ -15,7 +15,9 @@ func pollFrames(t *testing.T, h *host, what string, cond func([]proto.Message) b
 	t.Helper()
 	var got []proto.Message
 	buf := make([]byte, 8<<20)
-	deadline := time.Now().Add(60 * time.Second)
+	// Creating the world (full erosion) takes 25-50 s under -race on a
+	// loaded 8-core machine (also before wave 3): 60 s was too tight.
+	deadline := time.Now().Add(180 * time.Second)
 	for !cond(got) {
 		if time.Now().After(deadline) {
 			t.Fatalf("timeout waiting for %s (%d messages)", what, len(got))

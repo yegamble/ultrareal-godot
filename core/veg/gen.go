@@ -74,6 +74,9 @@ type Options struct {
 	// 1 on natural ground (settle.Plan.VegetationFactor). Nil means no
 	// settlement (factor 1 everywhere). Must be safe for concurrent use.
 	Factor func(x, z float64) float64
+	// PlacementCache is the number of chunk placements kept for reuse
+	// (0 = DefaultPlacementCache, negative disables the cache).
+	PlacementCache int
 }
 
 // Generator places vegetation for one world. It is safe for concurrent use.
@@ -99,6 +102,7 @@ type Generator struct {
 	sCover  uint64
 	sPatch  uint64
 	scratch sync.Pool
+	cache   *placeCache // nil = disabled
 }
 
 // NewGenerator returns a vegetation generator. terr is the unmodified
@@ -125,6 +129,12 @@ func NewGenerator(cfg world.Config, terr TerrainSampler, hasSea bool, opts Optio
 	for l := range g.sLayer {
 		g.sLayer[l] = seed.Derive(cfg.Seed, seed.Vegetation, -10-int64(l))
 	}
+	switch n := opts.PlacementCache; {
+	case n == 0:
+		g.cache = newPlaceCache(DefaultPlacementCache)
+	case n > 0:
+		g.cache = newPlaceCache(n)
+	}
 	return g, nil
 }
 
@@ -139,22 +149,36 @@ type site struct {
 	gx, gz                   float64 // height gradient
 	a, b, c, d               *latNode
 	w00, w10, w01, w11       float64
+	sPatch                   uint64
 }
 
 // patchAt is the species patch noise of species k at the site (bilinear,
-// like every other site field).
+// like every other site field). The nodes' noise is computed on first use:
+// only species that are suitable somewhere near a candidate ever need it
+// (in a temperate forest about half of the tree species never do).
 func (st *site) patchAt(k uint16) float64 {
-	return st.w00*st.a.patch[k] + st.w10*st.b.patch[k] + st.w01*st.c.patch[k] + st.w11*st.d.patch[k]
+	return st.w00*st.a.patchOf(st.sPatch, k) + st.w10*st.b.patchOf(st.sPatch, k) +
+		st.w01*st.c.patchOf(st.sPatch, k) + st.w11*st.d.patchOf(st.sPatch, k)
 }
-
-// usesPatch reports whether species k reads its patch noise (trees, shrubs
-// and ferns); the lattice skips the noise for the others.
-func usesPatch(k uint16) bool { return k < MeadowGrass || k == Fern }
 
 // latNode holds per-node habitat data.
 type latNode struct {
 	h, moist, ch, dry, cover float64
+	x, z                     float64 // world position
+	have                     uint32  // bit k: patch[k] computed
 	patch                    [numSpecies]float64
+}
+
+var _ [32 - numSpecies]byte // latNode.have holds one bit per species
+
+// patchOf returns the patch noise of species k at the node, computing it
+// on first use (the same function of the node position as an eager pass).
+func (n *latNode) patchOf(sPatch uint64, k uint16) float64 {
+	if n.have&(1<<k) == 0 {
+		n.patch[k] = gnoise(sPatch+uint64(k)*0x9e3779b97f4a7c15, n.x/160, n.z/160)
+		n.have |= 1 << k
+	}
+	return n.patch[k]
 }
 
 // cand is one grid candidate.
@@ -192,6 +216,8 @@ type scratch struct {
 	tmp    [setN * setN]float64
 	grids  [numLayers]grid
 	others []plantRec
+	sPatch uint64 // species patch seed of the generator that filled lat
+	pl     placement
 }
 
 type plantRec struct {
@@ -210,19 +236,9 @@ func (g *Generator) getScratch() *scratch {
 // Count returns the number of plants of chunk c at LOD 0 (the valid range
 // of vegetation indices).
 func (g *Generator) Count(ctx context.Context, c world.ChunkCoord) (int, error) {
-	s := g.getScratch()
-	defer g.scratch.Put(s)
-	if err := g.place(ctx, c, s, lodRank[0]); err != nil {
-		return 0, err
-	}
 	n := 0
-	tr := &s.grids[LayerTree]
-	for i := range tr.c {
-		if tr.c[i].exists && inChunk(c, tr.c[i].x, tr.c[i].z) {
-			n++
-		}
-	}
-	return n + len(s.others), nil
+	err := g.withPlacement(ctx, c, lodRank[0], false, func(pl *placement) { n = len(pl.recs) })
+	return n, err
 }
 
 // AppendChunk appends the VEGETATION records of chunk c at the given LOD to
@@ -230,63 +246,121 @@ func (g *Generator) Count(ctx context.Context, c world.ChunkCoord) (int, error) 
 // settlement grading and edits, at this LOD); y is interpolated from it so
 // plants sit on the surface the client renders. If heights is nil, y comes
 // from the unmodified terrain. destroyed marks plants by LOD-0 index.
-// Steady state allocates nothing (scratch buffers are pooled and dst is
-// reused when large enough).
+// Steady state allocates nothing (scratch buffers and cache entries are
+// recycled and dst is reused when large enough).
 func (g *Generator) AppendChunk(ctx context.Context, c world.ChunkCoord, lod uint8, heights *proto.Terrain, destroyed *Destroyed, dst []proto.Plant) ([]proto.Plant, error) {
 	if lod > 3 {
 		return dst, fmt.Errorf("veg: lod %d", lod)
 	}
-	s := g.getScratch()
-	defer g.scratch.Put(s)
-	if err := g.place(ctx, c, s, lodRank[lod]); err != nil {
-		return dst, err
-	}
-	x0, z0 := c.Origin()
-	hf := func(x, z float64) float32 {
-		if heights != nil {
-			return heightAt(heights, x-x0, z-z0)
-		}
-		return float32(s.siteAt(x0, z0, x, z).h)
-	}
 	lim := lodRank[lod]
-	n := 0
-	tr := &s.grids[LayerTree]
-	for i := range tr.c {
-		if tr.c[i].exists && inChunk(c, tr.c[i].x, tr.c[i].z) {
-			n++
-		}
-	}
-	for i := range s.others {
-		if s.others[i].rank >= lim {
-			break
-		}
+	err := g.withPlacement(ctx, c, lim, heights == nil, func(pl *placement) {
+		dst = pl.emit(c, lim, heights, destroyed, dst)
+	})
+	return dst, err
+}
+
+// placed is one plant of a placement: everything AppendChunk emits except
+// the height from the TERRAIN section and the destroyed state.
+type placed struct {
+	wx, wz float64     // world position
+	p      proto.Plant // species, yaw, scale (Pos is rewritten at emit)
+	latY   float32     // y from the habitat lattice (used when heights is nil)
+	rank   float32     // LOD rank (others); trees are always emitted
+}
+
+// placement is the placed vegetation of one chunk: the in-chunk trees in
+// grid order, then shrubs and ground plants in rank order. Built with
+// limit lim it holds every non-tree with rank < lim, so it serves every
+// LOD whose limit is <= lim (each LOD's list is a prefix).
+type placement struct {
+	lim   float32
+	hasY  bool // recs carry latY
+	trees int
+	recs  []placed
+}
+
+// emit appends the plants of the placement for LOD limit lim (<= pl.lim).
+func (pl *placement) emit(c world.ChunkCoord, lim float32, heights *proto.Terrain, destroyed *Destroyed, dst []proto.Plant) []proto.Plant {
+	n := pl.trees
+	for n < len(pl.recs) && pl.recs[n].rank < lim {
 		n++
 	}
+	x0, z0 := c.Origin()
 	dst = slices.Grow(dst, n)
-	idx := uint32(0)
-	emit := func(p proto.Plant, wx, wz float64) {
-		p.Pos[0], p.Pos[2] = float32(wx-x0), float32(wz-z0)
-		p.Pos[1] = hf(wx, wz)
-		if destroyed.Has(idx) {
+	for i := range n {
+		r := &pl.recs[i]
+		p := r.p
+		p.Pos[0], p.Pos[2] = float32(r.wx-x0), float32(r.wz-z0)
+		if heights != nil {
+			p.Pos[1] = heightAt(heights, r.wx-x0, r.wz-z0)
+		} else {
+			p.Pos[1] = r.latY
+		}
+		if destroyed.Has(uint32(i)) {
 			p.State = 1
 		}
 		dst = append(dst, p)
-		idx++
 	}
+	return dst
+}
+
+// build fills pl from the placed scratch of chunk c (place with limit lim;
+// shrubs of rank >= lim are never emitted from it and are left out). The
+// lattice heights are only computed when withY (AppendChunk without a
+// TERRAIN section; the engine always passes one).
+func (pl *placement) build(c world.ChunkCoord, s *scratch, lim float32, withY bool) {
+	x0, z0 := c.Origin()
+	pl.lim, pl.hasY, pl.trees, pl.recs = lim, withY, 0, pl.recs[:0]
+	add := func(p proto.Plant, wx, wz float64, rank float32) {
+		r := placed{wx: wx, wz: wz, p: p, rank: rank}
+		if withY {
+			r.latY = float32(s.siteAt(x0, z0, wx, wz).h)
+		}
+		pl.recs = append(pl.recs, r)
+	}
+	tr := &s.grids[LayerTree]
 	for i := range tr.c {
 		cd := &tr.c[i]
 		if cd.exists && inChunk(c, cd.x, cd.z) {
-			emit(proto.Plant{Species: cd.species, Yaw: cd.yaw, Scale: cd.scale}, cd.x, cd.z)
+			add(proto.Plant{Species: cd.species, Yaw: cd.yaw, Scale: cd.scale}, cd.x, cd.z, 0)
 		}
 	}
+	pl.trees = len(pl.recs)
 	for i := range s.others {
 		r := &s.others[i]
 		if r.rank >= lim {
-			break
+			break // sorted by rank
 		}
-		emit(r.p, x0+float64(r.p.Pos[0]), z0+float64(r.p.Pos[2]))
+		add(r.p, x0+float64(r.p.Pos[0]), z0+float64(r.p.Pos[2]), r.rank)
 	}
-	return dst, nil
+}
+
+// withPlacement calls fn with the placement of chunk c for LOD limit lim
+// (with lattice heights when withY): from the placement cache when it
+// holds the chunk with a limit >= lim, otherwise freshly placed (and then
+// cached). fn must not retain pl.
+func (g *Generator) withPlacement(ctx context.Context, c world.ChunkCoord, lim float32, withY bool, fn func(pl *placement)) error {
+	if g.cache != nil && g.cache.use(c, lim, withY, fn) {
+		return nil
+	}
+	place := lim
+	if g.cache != nil && lim > 0 {
+		// Shrubs are placed fully at every limit > 0, so the LOD 0 placement
+		// costs little more than a LOD 1 or 2 one and serves the chunk's
+		// later LOD 0 request (the usual next step while approaching it).
+		place = lodRank[0]
+	}
+	s := g.getScratch()
+	defer g.scratch.Put(s)
+	if err := g.place(ctx, c, s, place); err != nil {
+		return err
+	}
+	s.pl.build(c, s, place, withY)
+	fn(&s.pl)
+	if g.cache != nil {
+		g.cache.put(c, &s.pl)
+	}
+	return nil
 }
 
 func inChunk(c world.ChunkCoord, x, z float64) bool {
@@ -416,14 +490,10 @@ func (g *Generator) fillLattice(ctx context.Context, x0, z0 float64, s *scratch)
 			n.dry = max(-10, dry)
 			// Stand structure: large stands and glades plus smaller gaps.
 			n.cover = 1.6 * (0.7*fbm(g.sCover, x/280, z/280, 3, 0.5) + 0.3*fbm(g.sCover+1, x/70, z/70, 2, 0.5))
-			for k := range n.patch {
-				if !usesPatch(uint16(k)) {
-					continue
-				}
-				n.patch[k] = gnoise(g.sPatch+uint64(k)*0x9e3779b97f4a7c15, x/160, z/160)
-			}
+			n.x, n.z, n.have = x, z, 0 // species patch noise: on demand (patchOf)
 		}
 	}
+	s.sPatch = g.sPatch
 	return nil
 }
 
@@ -498,6 +568,7 @@ func (s *scratch) siteAt(x0, z0, x, z float64) site {
 	st.dry = w00*a.dry + w10*b.dry + w01*c.dry + w11*d.dry
 	st.cover = w00*a.cover + w10*b.cover + w01*c.cover + w11*d.cover
 	st.a, st.b, st.c, st.d = a, b, c, d
+	st.sPatch = s.sPatch
 	st.w00, st.w10, st.w01, st.w11 = w00, w10, w01, w11
 	st.gx = ((b.h-a.h)*(1-tz) + (d.h-c.h)*tz) / latStep
 	st.gz = ((c.h-a.h)*(1-tx) + (d.h-b.h)*tx) / latStep
@@ -549,10 +620,21 @@ func (g *Generator) layerGrid(s *scratch, l Layer, x0, z0, cell, radius float64)
 	return gr
 }
 
-// suitability of species sp at site st with effective moisture m.
-func (g *Generator) suit(sp *Species, st *site, m, slope float64) float64 {
-	t := env.TemperatureAt(g.cl.AnnualMeanC, max(st.h, 0))
+// tempAt is the annual mean temperature at site st (lapse rate above sea level).
+func (g *Generator) tempAt(st *site) float64 {
+	return env.TemperatureAt(g.cl.AnnualMeanC, max(st.h, 0))
+}
+
+// suitT is the suitability of species sp at temperature t (tempAt of the
+// site) with effective moisture m and slope; the temperature is computed
+// once per candidate instead of once per species.
+func (g *Generator) suitT(sp *Species, t, m, slope float64) float64 {
 	return bell(t, sp.TempC) * bell(m, sp.Moisture) * (1 - smoothstep(0.7*sp.SlopeMax, sp.SlopeMax, slope))
+}
+
+// inChunkAt reports whether candidate cd lies in the chunk with origin (x0, z0).
+func inChunkAt(x0, z0 float64, cd *cand) bool {
+	return cd.x >= x0 && cd.x < x0+chunkM && cd.z >= z0 && cd.z < z0+chunkM
 }
 
 // habitat terms shared by all layers.
@@ -596,28 +678,23 @@ func (g *Generator) treeCandidate(x0, z0 float64, s *scratch, cd *cand) {
 	}
 	hb := g.habitatOf(site)
 	st := &hb.st
+	t := g.tempAt(st)
 	r := seed.New(cd.prio ^ 0x5bd1e995)
 	uExist, uSpecies := r.Float64(), r.Float64()
-	// Species weights (stand composition): suitability x abundance x
-	// low-frequency patches (one species dominating a stand) x riparian
-	// affinity; birch as a pioneer prefers open ground and edges.
-	var w [numSpecies]float64
-	sum, best := 0.0, 0.0
+	// Existence depends on the best suitability only, so it is decided
+	// before the species weights (patch noise, exp): every test is free of
+	// side effects and the candidate is placed under exactly the same
+	// conditions as when the weights came first (weights are positive
+	// wherever suitability is, so sum > 0 implies best > 0).
+	var su [numSpecies]float64
+	best := 0.0
 	for k := Oak; k <= Palm; k++ {
-		sp := &g.species[k]
-		su := g.suit(sp, st, hb.moist, hb.slope)
-		if su <= 0 {
-			continue
+		su[k] = g.suitT(&g.species[k], t, hb.moist, hb.slope)
+		if su[k] > 0 {
+			best = max(best, su[k])
 		}
-		best = max(best, su)
-		wk := su * sp.Abundance * math.Exp(1.6*st.patchAt(k)) * (1 + 3*hb.riparian*sp.Riparian)
-		if k == Birch {
-			wk *= 1 + 1.5*(1-hb.cover)
-		}
-		w[k] = wk
-		sum += wk
 	}
-	if sum <= 0 {
+	if best <= 0 {
 		return
 	}
 	stand := 0.04 + 0.96*hb.cover*math.Sqrt(hb.cover)
@@ -637,8 +714,32 @@ func (g *Generator) treeCandidate(x0, z0 float64, s *scratch, cd *cand) {
 			}
 		}
 	}
+	// Species weights (stand composition): suitability x abundance x
+	// low-frequency patches (one species dominating a stand) x riparian
+	// affinity; birch as a pioneer prefers open ground and edges.
+	var w [numSpecies]float64
+	sum := 0.0
+	for k := Oak; k <= Palm; k++ {
+		if su[k] <= 0 {
+			continue
+		}
+		sp := &g.species[k]
+		wk := su[k] * sp.Abundance * math.Exp(1.6*st.patchAt(k)) * (1 + 3*hb.riparian*sp.Riparian)
+		if k == Birch {
+			wk *= 1 + 1.5*(1-hb.cover)
+		}
+		w[k] = wk
+		sum += wk
+	}
+	if sum <= 0 {
+		return
+	}
 	k := pickSpecies(&w, sum, uSpecies, Oak, Palm)
-	g.finish(cd, k, &r, g.suit(&g.species[k], st, hb.moist, hb.slope)*(0.5+0.5*treeLine), 0)
+	in, q := inChunkAt(x0, z0, cd), 0.0
+	if in {
+		q = g.suitT(&g.species[k], t, hb.moist, hb.slope) * (0.5 + 0.5*treeLine)
+	}
+	g.finish(cd, k, &r, in, q, 0)
 }
 
 func (g *Generator) shrubCandidate(x0, z0 float64, s *scratch, cd *cand, trees *grid) {
@@ -655,21 +756,19 @@ func (g *Generator) shrubCandidate(x0, z0 float64, s *scratch, cd *cand, trees *
 	}
 	hb := g.habitatOf(site)
 	st := &hb.st
+	t := g.tempAt(st)
 	r := seed.New(cd.prio ^ 0x5bd1e995)
 	uExist, uSpecies := r.Float64(), r.Float64()
-	var w [numSpecies]float64
-	sum, best := 0.0, 0.0
+	// As for trees: existence first, species weights only for survivors.
+	var su [numSpecies]float64
+	best := 0.0
 	for k := Hazel; k <= TropicalShrub; k++ {
-		sp := &g.species[k]
-		su := g.suit(sp, st, hb.moist, hb.slope)
-		if su <= 0 {
-			continue
+		su[k] = g.suitT(&g.species[k], t, hb.moist, hb.slope)
+		if su[k] > 0 {
+			best = max(best, su[k])
 		}
-		best = max(best, su)
-		w[k] = su * sp.Abundance * math.Exp(1.2*st.patchAt(k))
-		sum += w[k]
 	}
-	if sum <= 0 {
+	if best <= 0 {
 		return
 	}
 	// Shrubs concentrate at forest edges and in glades, thin under dense canopy;
@@ -686,8 +785,24 @@ func (g *Generator) shrubCandidate(x0, z0 float64, s *scratch, cd *cand, trees *
 			return
 		}
 	}
+	var w [numSpecies]float64
+	sum := 0.0
+	for k := Hazel; k <= TropicalShrub; k++ {
+		if su[k] <= 0 {
+			continue
+		}
+		w[k] = su[k] * g.species[k].Abundance * math.Exp(1.2*st.patchAt(k))
+		sum += w[k]
+	}
+	if sum <= 0 {
+		return
+	}
 	k := pickSpecies(&w, sum, uSpecies, Hazel, TropicalShrub)
-	g.finish(cd, k, &r, g.suit(&g.species[k], st, hb.moist, hb.slope), 0.4*rankOf(cd.prio))
+	in, q := inChunkAt(x0, z0, cd), 0.0
+	if in {
+		q = g.suitT(&g.species[k], t, hb.moist, hb.slope)
+	}
+	g.finish(cd, k, &r, in, q, 0.4*rankOf(cd.prio))
 }
 
 func (g *Generator) groundCandidate(x0, z0 float64, s *scratch, cd *cand, trees, shrubs *grid) {
@@ -704,13 +819,16 @@ func (g *Generator) groundCandidate(x0, z0 float64, s *scratch, cd *cand, trees,
 	}
 	hb := g.habitatOf(site)
 	st := &hb.st
+	t := g.tempAt(st)
 	r := seed.New(cd.prio ^ 0x5bd1e995)
 	uExist, uSpecies := r.Float64(), r.Float64()
 	dryLand := smoothstep(0.3, 1.0, st.dry) * (1 - smoothstep(0.2, 0.35, st.ch))
 	var w [numSpecies]float64
-	w[MeadowGrass] = g.suit(&g.species[MeadowGrass], st, hb.moist, hb.slope) * 0.6 * (1 - 0.8*hb.cover) * dryLand
-	w[Fern] = g.suit(&g.species[Fern], st, hb.moist, hb.slope) * 0.45 * hb.cover * dryLand * smoothstep(-0.1, 0.4, st.patchAt(Fern)) // patchy
-	w[Reed] = g.suit(&g.species[Reed], st, hb.moist, hb.slope) * 0.9 * hb.wetEdge
+	w[MeadowGrass] = g.suitT(&g.species[MeadowGrass], t, hb.moist, hb.slope) * 0.6 * (1 - 0.8*hb.cover) * dryLand
+	if fern := g.suitT(&g.species[Fern], t, hb.moist, hb.slope) * 0.45 * hb.cover * dryLand; fern > 0 {
+		w[Fern] = fern * smoothstep(-0.1, 0.4, st.patchAt(Fern)) // patchy (noise only where ferns can grow)
+	}
+	w[Reed] = g.suitT(&g.species[Reed], t, hb.moist, hb.slope) * 0.9 * hb.wetEdge
 	sum := w[MeadowGrass] + w[Fern] + w[Reed]
 	if sum <= 0 {
 		return
@@ -725,7 +843,11 @@ func (g *Generator) groundCandidate(x0, z0 float64, s *scratch, cd *cand, trees,
 		}
 	}
 	k := pickSpecies(&w, sum, uSpecies, MeadowGrass, Reed)
-	g.finish(cd, k, &r, g.suit(&g.species[k], st, hb.moist, hb.slope), rankOf(cd.prio))
+	in, q := inChunkAt(x0, z0, cd), 0.0
+	if in {
+		q = g.suitT(&g.species[k], t, hb.moist, hb.slope)
+	}
+	g.finish(cd, k, &r, in, q, rankOf(cd.prio))
 }
 
 func pickSpecies(w *[numSpecies]float64, sum, u float64, first, last uint16) uint16 {
@@ -752,15 +874,22 @@ func rankOf(prio uint64) float32 {
 
 // finish marks cd as existing with species k, draws yaw and scale and sets
 // the LOD rank (0 for trees; shrubs use 0.4x their rank so they survive
-// coarser LODs than ground plants).
-func (g *Generator) finish(cd *cand, k uint16, r *seed.Rand, quality float64, rank float32) {
-	sp := &g.species[k]
+// coarser LODs than ground plants). Candidates outside the chunk (in is
+// false) exist only to suppress or block in-chunk ones (existence,
+// species, position) and are never emitted, so their yaw and scale draws
+// are skipped (r is not used afterwards) and callers need not compute
+// their quality.
+func (g *Generator) finish(cd *cand, k uint16, r *seed.Rand, in bool, quality float64, rank float32) {
 	cd.exists = true
 	cd.species = k
+	cd.rank = rank
+	if !in {
+		return
+	}
+	sp := &g.species[k]
 	cd.yaw = float32(r.Float64() * 2 * math.Pi)
 	sc := math.Exp(sp.ScaleSigma*r.Norm()) * (0.7 + 0.3*clamp01(quality))
 	cd.scale = float32(max(sp.Scale[0], min(sp.Scale[1], sc)))
-	cd.rank = rank
 }
 
 // nearExisting reports whether an existing candidate of grid gr lies within d of (x, z).

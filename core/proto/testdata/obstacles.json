@@ -1,0 +1,32 @@
+{
+ "name": "obstacles",
+ "type": 14,
+ "type_name": "Obstacles",
+ "flags": 0,
+ "req": 0,
+ "size": 82,
+ "message": {
+  "obstacles": [
+   {
+    "kind": 0,
+    "pos": [
+     12.5,
+     3.25,
+     -40
+    ],
+    "radius_m": 0.375,
+    "height_m": 1.75
+   },
+   {
+    "kind": 1,
+    "pos": [
+     -100.5,
+     2,
+     64
+    ],
+    "radius_m": 1.5,
+    "height_m": 1.25
+   }
+  ]
+ }
+}

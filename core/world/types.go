@@ -18,8 +18,12 @@ import "math"
 // per-sample water surface (shallow lake fringes and river margins are wet);
 // Config.ArchStyle selects one of eight house profiles (wall systems, roof
 // form and pitch, storeys, garages; rafters deepened above the version 2
-// pitch range).
-const GenVersion uint32 = 3
+// pitch range); 4 = the top ceiling of every house block and its gable roof
+// are emitted in sections of about 3.2 m (ceiling strips across the
+// joists, roof prisms along the ridge) so they fail progressively; every
+// other component and all randomness are unchanged, so component indices
+// of version 3 map onto version 4 (settle.Building.LegacyStarts).
+const GenVersion uint32 = 4
 
 // ChunkSizeM is the edge length of a streaming chunk in meters.
 // One world unit is one meter; Y is up.

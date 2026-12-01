@@ -5,7 +5,8 @@ extends TestCase
 ## field. A vector without a check here fails test_every_vector_is_covered.
 
 const ENCODED: PackedStringArray = ["hello", "open_world", "set_viewer", "report_events", "report_events_door", "save", "get_stats",
-	"env_control", "reset", "shutdown", "tick", "snapshot_op", "get_overview"]
+	"env_control", "reset", "shutdown", "tick", "snapshot_op", "get_overview", "obstacles", "obstacles_clear",
+	"get_route"]
 
 
 static func testdata_dir() -> String:
@@ -86,6 +87,20 @@ func _encode(n: String) -> PackedByteArray:
 		"tick": return SimProto.encode_tick(req, f(m["dt_seconds"]))
 		"snapshot_op": return SimProto.encode_snapshot_op(req, int(m["op"]), m["name_or_dir"])
 		"get_overview": return SimProto.encode_get_overview(req, f(m["x0"]), f(m["z0"]), f(m["size_m"]), int(m["n"]))
+		"obstacles", "obstacles_clear":
+			var kinds := PackedByteArray()
+			var pos := PackedFloat64Array()
+			var rad := PackedFloat32Array()
+			var hgt := PackedFloat32Array()
+			for o: Dictionary in m["obstacles"]:
+				kinds.append(int(o["kind"]))
+				for v: Variant in o["pos"]:
+					pos.append(f(v))
+				rad.append(f(o["radius_m"]))
+				hgt.append(f(o["height_m"]))
+			return SimProto.encode_obstacles(req, kinds, pos, rad, hgt)
+		"get_route":
+			return SimProto.encode_get_route(req, f(m["from"][0]), f(m["from"][1]), f(m["to"][0]), f(m["to"][1]), int(m["mode"]))
 	check(false, "no encoder for " + n)
 	return PackedByteArray()
 
@@ -190,6 +205,22 @@ func test_decode_small_replies() -> void:
 	check_eq((d["roads"] as Array).size(), (m["roads"] as Array).size(), "overview roads")
 	check_eq((d["buildings"] as Array).size(), (m["buildings"] as Array).size(), "overview buildings")
 	check_eq(int(d["buildings"][0]["id"]), u64(m["buildings"][0]["id"]), "overview building id")
+	for rn: String in ["route", "route_error"]:
+		d = SimProto.decode(_bin(rn))
+		m = _json(rn)["message"]
+		check(not d.has("decode_error"), rn + " decodes")
+		check_eq(d["ok"], m["ok"], rn + " ok")
+		check_eq(d["error"], m["error"], rn + " error")
+		check_near(float(d["length_m"]), f(m["length_m"]), 1e-6, rn + " length")
+		var rp: PackedFloat64Array = d["points"]
+		var rk: PackedByteArray = d["kinds"]
+		check_eq(rk.size(), (m["points"] as Array).size(), rn + " points")
+		for i: int in rk.size():
+			var wp: Dictionary = m["points"][i]
+			check_near(rp[i * 3], f(wp["pos"][0]), 1e-9, rn + " x")
+			check_near(rp[i * 3 + 1], f(wp["pos"][1]), 1e-9, rn + " y")
+			check_near(rp[i * 3 + 2], f(wp["pos"][2]), 1e-9, rn + " z")
+			check_eq(int(rk[i]), int(wp["kind"]), rn + " kind")
 	d = SimProto.decode(_bin("bye"))
 	check_eq(int(d["type"]), SimProto.BYE, "bye")
 	d = SimProto.decode(_bin("chunk_drop"))

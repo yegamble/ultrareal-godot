@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"runtime"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -539,6 +540,51 @@ func TestOutboxOrderingAndClose(t *testing.T) {
 	}
 	if f, b := o.Sent(); f != 3 || b != 14 {
 		t.Fatalf("sent %d frames %d bytes", f, b)
+	}
+}
+
+// TestPushControlAfterFencesChunkFrames: a control frame about chunk A is
+// delivered after every frame of A queued before it (and after earlier
+// fenced frames of A), but still before later frames and ahead of the
+// frames of other chunks queued after A's last one; without a queued frame
+// of A it takes the control lane.
+func TestPushControlAfterFencesChunkFrames(t *testing.T) {
+	o := NewOutbox(8)
+	ctx := context.Background()
+	a, b := world.ChunkCoord{X: 1}, world.ChunkCoord{X: 2}
+	data := func(s string, c world.ChunkCoord) {
+		if err := o.Reserve(ctx); err != nil {
+			t.Fatal(err)
+		}
+		o.PushReservedFor([]byte(s), c)
+	}
+	o.PushControlAfter([]byte("su0"), []world.ChunkCoord{a}) // nothing of A queued: control lane
+	data("a1", a)
+	data("b1", b)
+	o.PushDropFor([]byte("dropB"), b)
+	o.PushControlAfter([]byte("su1"), []world.ChunkCoord{a})
+	o.PushControlAfter([]byte("su2"), []world.ChunkCoord{a})
+	data("a2", a)
+	o.PushControl([]byte("ctl"))
+	var got []string
+	for {
+		f, ok := o.TryNext()
+		if !ok {
+			break
+		}
+		got = append(got, string(f))
+	}
+	want := []string{"su0", "ctl", "a1", "su1", "su2", "b1", "dropB", "a2"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("order %v, want %v", got, want)
+	}
+	if _, bulk := o.Depth(); bulk != 0 {
+		t.Fatal("frames left")
+	}
+	for range 8 { // all reservations returned
+		if err := o.Reserve(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

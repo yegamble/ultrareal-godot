@@ -40,19 +40,21 @@ func stylePlan(seed uint64, arch, era string) *Plan {
 
 // TestDefaultArchStylesUnchanged: the styles that map to the default
 // profile (contemporary, suburban_mix, vernacular, unknown names) generate
-// exactly what gen_version 2 generated. Fingerprints recorded on the
-// gen_version 2 code (darwin/arm64; other architectures may differ in the
-// last bits through fused multiply-adds).
+// the same houses. Fingerprint recorded on the gen_version 4 code
+// (darwin/arm64; other architectures may differ in the last bits through
+// fused multiply-adds). gen_version 2 and 3 produced 0xe5d6a2bb0152936e;
+// 4 cuts ceilings and gable roofs into sections and nothing else
+// (TestSectionsMergeToGen3).
 func TestDefaultArchStylesUnchanged(t *testing.T) {
 	if runtime.GOARCH != "arm64" || runtime.GOOS != "darwin" {
 		t.Skip("fingerprints recorded on darwin/arm64")
 	}
-	const want42 = uint64(0xe5d6a2bb0152936e)
+	const want42 = uint64(0xd5233c2b83802bb2)
 	for _, arch := range []string{"contemporary", "suburban_mix", "vernacular", "", "no_such_style"} {
 		got := planFingerprint(stylePlan(42, arch, "modern"))
 		t.Logf("%q: %#x", arch, got)
 		if got != want42 {
-			t.Errorf("arch_style %q: fingerprint %#x, want %#x (gen_version 2 output)", arch, got, want42)
+			t.Errorf("arch_style %q: fingerprint %#x, want %#x (gen_version 4 output)", arch, got, want42)
 		}
 	}
 }
