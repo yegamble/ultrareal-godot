@@ -238,3 +238,13 @@ func test_ipc_core_accepts_every_field() -> void:
 	var m2: Dictionary = await cl2.wait_reply(cl2.open_world(SimProto.MODE_CREATE, "", bad.to_json()), 60000)
 	check(not bool(m2.get("ok", true)) and str(m2.get("error", "")).contains("max_active_npcs"), "core rejects max_active_npcs 5000: %s" % str(m2.get("error", "")))
 	await cl2.shutdown_and_close()
+
+
+## A save from an older generator: the core migrates it when it has steps
+## (3 -> 4 since core wave 3) and refuses with a reason otherwise, so the load
+## screen no longer says building changes are always refused.
+func test_older_generator_load_text() -> void:
+	var t: String = LoadWorldScreen.older_generator_text(3)
+	check(t.contains("v3") and t.contains("v%d" % WorldConfig.GEN_VERSION), "names both generator versions: " + t)
+	check(t.contains("upgrades"), "says the core upgrades it")
+	check(not t.contains("refused"), "no longer claims every changed save is refused")

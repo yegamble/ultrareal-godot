@@ -62,6 +62,7 @@ func test_env_system_applies_state() -> void:
 	check_vec_near(light_dir, -s.sun_dir, 1e-3, "sun light points from the sun")
 	check(env.sun.visible, "sun visible at noon")
 	check(not env.moon.shadow_enabled, "moon casts no shadow by day")
+	check_near(env.environment.ambient_light_sky_contribution, 1.0, 1e-5, "day: ambient from the sky only")
 	check_vec_near(env.last_globals[&"ur_wind"], s.wind, 1e-5, "wind global")
 	check_near(float(env.last_globals[&"ur_wetness"]), 0.7, 1e-5, "wetness global")
 	check_near(float(env.last_globals[&"ur_snow_cover"]), 0.5, 1e-5, "snow cover global (4 cm / 8 cm)")
@@ -73,6 +74,10 @@ func test_env_system_applies_state() -> void:
 	env.snap_state(s)
 	check(not env.sun.visible, "sun off at night")
 	check(not env.rain.visible, "rain off")
+	# Night floor (starlight / airglow): a small fixed ambient term so a
+	# moonless night is not pure black away from street lights.
+	check_near(env.environment.ambient_light_sky_contribution, 1.0 - EnvSystem.NIGHT_FLOOR, 1e-3, "night: ambient floor mixed in")
+	check(env.environment.ambient_light_color.is_equal_approx(EnvSystem.NIGHT_FLOOR_COLOR), "night floor colour")
 
 
 func test_env_state_protocol_round_trip() -> void:
