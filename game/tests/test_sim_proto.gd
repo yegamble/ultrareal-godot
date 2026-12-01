@@ -326,3 +326,18 @@ func test_truncated_frames_are_rejected() -> void:
 		t.encode_u32(0, t.size() - 4)
 		var d: Dictionary = SimProto.decode(t)
 		check(d.has("decode_error"), "truncated at %d rejected" % cut)
+
+
+func test_decode_debris_section() -> void:
+	var c: SimChunkData = SimProto.decode(_bin("chunk_data_debris"))["chunk"]
+	var pieces: Array = _json("chunk_data_debris")["message"]["debris"]["pieces"]
+	check(c.has_debris, "DEBRIS present")
+	check_eq(c.debris_building.size(), pieces.size(), "pieces")
+	for i: int in mini(pieces.size(), c.debris_building.size()):
+		var w: Dictionary = pieces[i]
+		check_eq(c.debris_building[i], u64(w["building"]), "building")
+		check_eq(c.debris_component[i], int(w["component"]), "component")
+		for a: int in 3:
+			check_near(c.debris_pos[i * 3 + a], f(w["pos"][a]), 1e-12, "pos f64")
+		for a: int in 4:
+			check_near(c.debris_rot[i * 4 + a], f(w["rot"][a]), 1e-7, "rot")

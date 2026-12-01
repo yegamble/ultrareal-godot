@@ -47,6 +47,7 @@ mkdir -p "$work"
 echo "== go c-archive (core/cabi)"
 (cd "$src/core" && CGO_ENABLED=1 go build -buildmode=c-archive -trimpath -o "$work/libur_core.a" ./cabi)
 echo "== bridge (cmake, Release)"
+rm -f "$work/cmake/CMakeCache.txt"   # the source tree may differ between runs (CORE_ROOT)
 cmake -S "$src/bridge" -B "$work/cmake" -DCMAKE_BUILD_TYPE=Release \
 	-DUR_CORE_ARCHIVE="$work/libur_core.a" \
 	-DUR_OUTPUT_NAME="ultrareal_native.$platform.$arch" \
