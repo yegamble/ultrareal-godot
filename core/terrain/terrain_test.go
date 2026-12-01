@@ -170,47 +170,80 @@ func genTile(t testing.TB, g *Generator, c world.ChunkCoord, lod uint8, edits []
 	return tl
 }
 
-// checkSharedEdges asserts that the shared edge between a and its +X / +Z
-// neighbour is bit-identical in every per-sample array.
-func checkSharedEdges(t *testing.T, a, east, north *Tile) {
+// checkNeighbour asserts that every sample a shares with neighbour b (b's
+// chunk is a's chunk + (dx, dz), dx, dz in {-1, 0, 1}: an edge or a corner)
+// is bit-identical in every per-sample array: height, normal, splat, aux.
+func checkNeighbour(t *testing.T, a, b *Tile, dx, dz int) {
 	t.Helper()
 	n := a.N
+	if b.N != n {
+		t.Fatalf("%v / %v: n %d vs %d", a.Coord, b.Coord, n, b.N)
+	}
+	shared := 0
 	for j := 0; j < n; j++ {
-		ia, ib := j*n+n-1, j*n
-		if math.Float32bits(a.Heights[ia]) != math.Float32bits(east.Heights[ib]) {
-			t.Fatalf("%v lod %d: east edge height row %d: %v vs %v", a.Coord, a.LOD, j, a.Heights[ia], east.Heights[ib])
-		}
-		for c := 0; c < 3; c++ {
-			if a.Normals[3*ia+c] != east.Normals[3*ib+c] {
-				t.Fatalf("%v lod %d: east edge normal row %d differs", a.Coord, a.LOD, j)
+		for i := 0; i < n; i++ {
+			bi, bj := i-dx*(n-1), j-dz*(n-1)
+			if bi < 0 || bi >= n || bj < 0 || bj >= n {
+				continue
 			}
-		}
-		if !bytes.Equal(a.Splat[4*ia:4*ia+4], east.Splat[4*ib:4*ib+4]) || a.Aux[ia] != east.Aux[ib] {
-			t.Fatalf("%v lod %d: east edge splat/aux row %d differs", a.Coord, a.LOD, j)
+			shared++
+			ia, ib := j*n+i, bj*n+bi
+			switch {
+			case math.Float32bits(a.Heights[ia]) != math.Float32bits(b.Heights[ib]):
+				t.Fatalf("%v lod %d vs %v: height at (%d,%d): %v vs %v", a.Coord, a.LOD, b.Coord, i, j, a.Heights[ia], b.Heights[ib])
+			case !bytes.Equal(int8Bytes(a.Normals[3*ia:3*ia+3]), int8Bytes(b.Normals[3*ib:3*ib+3])):
+				t.Fatalf("%v lod %d vs %v: normal at (%d,%d) differs", a.Coord, a.LOD, b.Coord, i, j)
+			case !bytes.Equal(a.Splat[4*ia:4*ia+4], b.Splat[4*ib:4*ib+4]):
+				t.Fatalf("%v lod %d vs %v: splat at (%d,%d) differs", a.Coord, a.LOD, b.Coord, i, j)
+			case a.Aux[ia] != b.Aux[ib]:
+				t.Fatalf("%v lod %d vs %v: aux at (%d,%d) %d vs %d", a.Coord, a.LOD, b.Coord, i, j, a.Aux[ia], b.Aux[ib])
+			}
 		}
 	}
-	for i := 0; i < n; i++ {
-		ia, ib := (n-1)*n+i, i
-		if math.Float32bits(a.Heights[ia]) != math.Float32bits(north.Heights[ib]) {
-			t.Fatalf("%v lod %d: north edge height col %d differs", a.Coord, a.LOD, i)
-		}
-		for c := 0; c < 3; c++ {
-			if a.Normals[3*ia+c] != north.Normals[3*ib+c] {
-				t.Fatalf("%v lod %d: north edge normal col %d differs", a.Coord, a.LOD, i)
-			}
-		}
+	want := n // an edge
+	if dx != 0 && dz != 0 {
+		want = 1 // a corner
+	}
+	if shared != want {
+		t.Fatalf("%v vs %v: %d shared samples, want %d", a.Coord, b.Coord, shared, want)
 	}
 }
 
+func int8Bytes(v []int8) []byte {
+	b := make([]byte, len(v))
+	for i, x := range v {
+		b[i] = byte(x)
+	}
+	return b
+}
+
+// checkSharedEdges asserts that the shared edges between a and its +X / +Z
+// neighbours are bit-identical in every per-sample array.
+func checkSharedEdges(t *testing.T, a, east, north *Tile) {
+	t.Helper()
+	checkNeighbour(t, a, east, 1, 0)
+	checkNeighbour(t, a, north, 0, 1)
+}
+
+// TestChunkEdgesBitExact: a chunk and each of its eight neighbours (four
+// edges, four corners) agree bit for bit on every shared sample at every
+// LOD, with terrain edits that straddle borders, at region seams and far
+// from the origin.
 func TestChunkEdgesBitExact(t *testing.T) {
 	g := sharedGen(t, "region", 21)
-	edits := []Edit{{X: 1024, Z: 0, Radius: 6, Delta: -2}, {X: 1080.5, Z: 63.9, Radius: 20, Delta: 3}}
+	edits := []Edit{{X: 1024, Z: 0, Radius: 6, Delta: -2}, {X: 1080.5, Z: 63.9, Radius: 20, Delta: 3}, {X: 1023.5, Z: -0.25, Radius: 3, Delta: 1.5}}
 	for _, c := range []world.ChunkCoord{{X: 15, Z: -1}, {X: 16, Z: 0}, {X: -1, Z: -1}, {X: -40, Z: 37}} {
 		for lod := uint8(0); lod <= MaxLOD; lod++ {
 			a := genTile(t, g, c, lod, edits)
-			e := genTile(t, g, world.ChunkCoord{X: c.X + 1, Z: c.Z}, lod, edits)
-			nn := genTile(t, g, world.ChunkCoord{X: c.X, Z: c.Z + 1}, lod, edits)
-			checkSharedEdges(t, a, e, nn)
+			for dz := -1; dz <= 1; dz++ {
+				for dx := -1; dx <= 1; dx++ {
+					if dx == 0 && dz == 0 {
+						continue
+					}
+					b := genTile(t, g, world.ChunkCoord{X: c.X + int32(dx), Z: c.Z + int32(dz)}, lod, edits)
+					checkNeighbour(t, a, b, dx, dz)
+				}
+			}
 		}
 	}
 }
