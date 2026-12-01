@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"ultrareal/core/world"
 )
 
 // recSink records frames; Push never blocks.
@@ -70,8 +72,8 @@ func TestHelloGolden(t *testing.T) {
 	defer e.Close()
 	e.Handle(hello)
 	ack := s.waitN(t, 1)[0]
-	// len=8+4+4+2+24=42 (0x2a), type 0x81, flags 0, req 7, proto 1, gen 1, str.
-	want := "2a000000810000000700000001000000010000001800" + hex.EncodeToString([]byte(CoreVersion))
+	// len=8+4+4+2+24=42 (0x2a), type 0x81, flags 0, req 7, proto 1, gen (world.GenVersion), str.
+	want := "2a000000810000000700000001000000" + hex.EncodeToString(le32(world.GenVersion)) + "1800" + hex.EncodeToString([]byte(CoreVersion))
 	if got := hex.EncodeToString(ack); got != want {
 		t.Fatalf("HelloAck = %s\nwant       %s", got, want)
 	}

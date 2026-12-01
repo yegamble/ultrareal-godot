@@ -181,11 +181,29 @@ func (c *Client) View(x, z, r, detail, size float64) {
 	})
 }
 
-// Settle waits until generation is idle (Idle must be set), then drains
-// every frame already queued.
+// Settle waits until the core has processed everything sent so far (a
+// GetStats round trip is the barrier: requests are handled in order) and
+// generation is idle (Idle must be set), draining every frame on the way.
 func (c *Client) Settle() {
 	c.T.Helper()
+	c.Barrier()
 	c.Pump("idle", func() bool { return c.Idle() })
+}
+
+// Barrier waits until the core has processed every request sent so far.
+func (c *Client) Barrier() {
+	c.T.Helper()
+	req := c.Send(&proto.GetStats{})
+	start := len(c.Others)
+	c.Pump("barrier", func() bool {
+		for _, m := range c.Others[start:] {
+			if _, ok := m.(*proto.Stats); ok {
+				return true
+			}
+		}
+		return false
+	})
+	_ = req
 }
 
 // WaitVersion waits until chunk cc arrives with at least version v.
