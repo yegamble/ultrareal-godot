@@ -88,6 +88,11 @@ const GAMEPLAY_DEFAULTS: Dictionary = {
 	"show_diagnostics": false,
 	# Core transport: "auto" (native library when built, else IPC), "native", "ipc".
 	"sim_transport": "auto",
+	# Audio (linear 0..1, applied to the Master / Effects / Ambience buses).
+	"master_volume": 0.8,
+	"effects_volume": 1.0,
+	"ambience_volume": 0.8,
+	"audio_mute": false,
 }
 
 var values: Dictionary = {}
@@ -165,7 +170,13 @@ func apply() -> void:
 	RenderingServer.environment_set_ssr_roughness_quality((RenderingServer.ENV_SSR_ROUGHNESS_QUALITY_HIGH if get_i("ssr_steps") >= 64 else RenderingServer.ENV_SSR_ROUGHNESS_QUALITY_LOW) as RenderingServer.EnvironmentSSRRoughnessQuality)
 	var fv: int = get_i("fog_volume_size")
 	RenderingServer.environment_set_volumetric_fog_volume_size(fv, fv)
+	apply_audio()
 	changed.emit()
+
+
+## Pushes the volume settings into the audio buses (creating them if needed).
+func apply_audio() -> void:
+	AudioBuses.apply(get_f("master_volume"), get_f("effects_volume"), get_f("ambience_volume"), get_b("audio_mute"))
 
 
 ## Resolves the requested upscaler to one the current renderer supports.

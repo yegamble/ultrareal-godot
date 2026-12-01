@@ -27,6 +27,12 @@ const GLASS: int = 5
 const DOOR_OPEN_ANGLE: float = PI * 0.5
 const INTERIOR_BIT: int = 1 << 20
 
+## A component broke near the viewer (destroyed, detached or shattered glass):
+## centre, material, the impulse that did it (0 for core-driven failures), mass.
+signal component_broken(pos: Vector3, material_id: int, impulse_ns: float, mass_kg: float)
+## A hit (tool or contact) damaged an intact component.
+signal component_hit(pos: Vector3, material_id: int, impulse_ns: float)
+
 var world: SimWorld
 var debris: DebrisSystem
 var origin: Vector3 = Vector3.ZERO
@@ -561,7 +567,10 @@ func _detach(c: BChunk, bi: int, i: int, impulse: Vector3, shatter: bool = true)
 	var k: int = ckey(bi, i)
 	var xf: Transform3D = component_transform(c, b, i)
 	_hide(c, k)
-	if debris == null or c.lod > collision_max_lod:
+	if c.lod > collision_max_lod:
+		return
+	component_broken.emit(xf.origin, b.material(i), impulse.length(), b.mass(i))
+	if debris == null:
 		return
 	if b.material(i) == GLASS:
 		# Detached glass shatters: shards near the viewer, nothing persisted
@@ -589,7 +598,10 @@ func _destroy_local(c: BChunk, bi: int, i: int, impulse: Vector3, report: bool) 
 	b.states[i] = STATE_REMOVED
 	if debris != null and debris.has_debris(b.id, i):
 		debris.release_component(b.id, i)
-	if _locally_destroyed.has(dk) or debris == null or c.lod > collision_max_lod:
+	if _locally_destroyed.has(dk) or c.lod > collision_max_lod:
+		return
+	component_broken.emit(xf.origin, b.material(i), impulse.length(), b.mass(i))
+	if debris == null:
 		return
 	_locally_destroyed[dk] = true
 	debris.spawn_fragments(xf, b.size(i), b.material(i), impulse, b.material(i) == GLASS, b.mass(i))
@@ -694,6 +706,7 @@ func _hit(h: Dictionary, j: float, impulse: Vector3, from_tool: bool) -> String:
 		return ""
 	# Contacts only ever damage (the core's solver decides failure).
 	d = minf(d, 1.0 if from_tool else 0.5)
+	component_hit.emit(component_transform(c, b, i).origin, b.material(i), j)
 	if world != null and world.client != null:
 		world.client.events.component_damaged(b.id, i, d)
 		stat_events_damaged += 1
