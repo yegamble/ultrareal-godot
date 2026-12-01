@@ -53,6 +53,22 @@ func test_json_has_every_core_field_with_types() -> void:
 	check(c.to_json().contains("\"persistence\":2"), "persistence is an integer literal")
 
 
+## Verification-2 finding 5: a new player gets the 1 km² suburb, not the
+## 128 m "small" world. PRESETS keeps its order (indices are stable).
+func test_create_form_defaults_to_the_suburb_slice() -> void:
+	check_eq(WorldConfig.PRESETS[0], "small", "preset order unchanged (index 0 is still small)")
+	check_eq(WorldConfig.PRESETS.find("suburb"), 4, "suburb keeps index 4")
+	var ui := WorldCreateScreen.new()
+	add(ui)
+	await frames(1)
+	var c: WorldConfig = ui.get_config()
+	check_eq(str(c.data["preset"]), "suburb", "default preset")
+	check_near(float(c.data["size_m"]), 1000.0, 0.0, "default world is 1 km wide")
+	check_eq(ui.preset_opt.selected, WorldConfig.PRESETS.find("suburb"), "the preset dropdown shows suburb")
+	check(WorldConfig.is_valid_seed(str(c.data["seed"])), "random seed")
+	check(c.validate().is_empty(), "default config valid")
+
+
 func test_ui_round_trip() -> void:
 	var ui := WorldCreateScreen.new()
 	add(ui)

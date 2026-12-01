@@ -7,7 +7,7 @@ extends Control
 signal create_requested(config: WorldConfig, world_name: String)
 signal back_requested
 
-var config: WorldConfig = WorldConfig.from_preset("small", WorldConfig.random_seed())
+var config: WorldConfig = WorldConfig.from_preset(WorldConfig.DEFAULT_PRESET, WorldConfig.random_seed())
 var _updating: bool = false
 
 var preset_opt: OptionButton
@@ -65,7 +65,7 @@ func _ready() -> void:
 	var preset_items := PackedStringArray()
 	for pn: String in WorldConfig.PRESETS:
 		preset_items.append(pn + (("  (" + WorldConfig.PRESET_NOTES[pn] + ")") if WorldConfig.PRESET_NOTES.has(pn) else ""))
-	preset_opt = UIKit.option(grid, preset_items, 0, _on_preset)
+	preset_opt = UIKit.option(grid, preset_items, WorldConfig.PRESETS.find(WorldConfig.DEFAULT_PRESET), _on_preset)
 	preset_opt.tooltip_text = WorldConfig.TOOLTIPS["preset"]
 
 	_row(grid, "Seed", "seed")
