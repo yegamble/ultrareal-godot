@@ -14,6 +14,7 @@ const (
 	SecVegetation uint16 = 4
 	SecProps      uint16 = 5
 	SecPoints     uint16 = 6
+	SecDebris     uint16 = 7
 )
 
 // ChunkData (0x90) carries a chunk's content. A nil section pointer means the
@@ -33,6 +34,7 @@ type ChunkData struct {
 	Vegetation *Vegetation `json:"vegetation,omitempty"`
 	Props      *Props      `json:"props,omitempty"`
 	Points     *Points     `json:"points,omitempty"`
+	Debris     *Debris     `json:"debris,omitempty"`
 }
 
 // Terrain is section 1. Arrays are row-major (z outer, x inner), N*N samples.
@@ -133,7 +135,22 @@ type Point struct {
 	Yaw  float32    `json:"yaw"`
 }
 
+// Debris is section 7: exact world resting poses of detached building
+// components (BUILDINGS state 2) that Godot reported with DebrisSettled.
+type Debris struct {
+	Pieces []DebrisPiece `json:"pieces"`
+}
+
+// DebrisPiece is the settled pose of one detached component.
+type DebrisPiece struct {
+	Building  uint64     `json:"building,string"`
+	Component uint32     `json:"component"`
+	Pos       [3]float64 `json:"pos"` // world position of the component centre
+	Rot       [4]float32 `json:"rot"` // world rotation quaternion x, y, z, w
+}
+
 const (
+	debrisSize    = 8 + 4 + 24 + 16
 	componentSize = 4 + 12 + 4 + 12 + 4 + 4
 	buildingMin   = 8 + 24 + 4 + 2 + 1 + 1 + 4 + 4
 	plantSize     = 2 + 1 + 1 + 12 + 4 + 4
@@ -196,7 +213,7 @@ func (m *ChunkData) AppendPayload(d []byte) []byte {
 	d = appendU8(d, m.Detail)
 	d = appendU32(d, m.Version)
 	nsec := len(m.Meshes)
-	for _, present := range [...]bool{m.Terrain != nil, m.Buildings != nil, m.Vegetation != nil, m.Props != nil, m.Points != nil} {
+	for _, present := range [...]bool{m.Terrain != nil, m.Buildings != nil, m.Vegetation != nil, m.Props != nil, m.Points != nil, m.Debris != nil} {
 		if present {
 			nsec++
 		}
@@ -251,6 +268,18 @@ func (m *ChunkData) AppendPayload(d []byte) []byte {
 			d = appendU16(d, pt.Kind)
 			d = appendF32s(d, pt.Pos[:])
 			d = appendF32(d, pt.Yaw)
+		}
+		d = endSection(d, at)
+	}
+	if db := m.Debris; db != nil {
+		d, at = beginSection(d, SecDebris)
+		d = appendU32(d, uint32(len(db.Pieces)))
+		for i := range db.Pieces {
+			pc := &db.Pieces[i]
+			d = appendU64(d, pc.Building)
+			d = appendU32(d, pc.Component)
+			d = appendPos(d, pc.Pos)
+			d = appendQuat(d, pc.Rot)
 		}
 		d = endSection(d, at)
 	}
@@ -379,6 +408,14 @@ func (m *ChunkData) DecodePayload(p []byte) error {
 				pt.Points = append(pt.Points, Point{Kind: s.u16(), Pos: [3]float32{s.f32(), s.f32(), s.f32()}, Yaw: s.f32()})
 			}
 			m.Points = pt
+		case SecDebris:
+			db := &Debris{}
+			n := s.count(s.u32(), debrisSize)
+			db.Pieces = make([]DebrisPiece, 0, n)
+			for j := 0; j < n; j++ {
+				db.Pieces = append(db.Pieces, DebrisPiece{Building: s.u64(), Component: s.u32(), Pos: s.pos(), Rot: s.quat()})
+			}
+			m.Debris = db
 		default:
 			continue // unknown section: skip (forward compatibility)
 		}

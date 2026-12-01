@@ -1,0 +1,49 @@
+{
+ "name": "chunk_data_debris",
+ "type": 144,
+ "type_name": "ChunkData",
+ "flags": 0,
+ "req": 0,
+ "size": 142,
+ "message": {
+  "cx": 4,
+  "cz": -5,
+  "lod": 0,
+  "detail": 1,
+  "version": 12,
+  "debris": {
+   "pieces": [
+    {
+     "building": "77",
+     "component": 12,
+     "pos": [
+      260.5,
+      3.25,
+      -310
+     ],
+     "rot": [
+      0.5,
+      0.5,
+      0.5,
+      0.5
+     ]
+    },
+    {
+     "building": "77",
+     "component": 40,
+     "pos": [
+      262,
+      0.125,
+      -305.75
+     ],
+     "rot": [
+      0,
+      0,
+      0,
+      1
+     ]
+    }
+   ]
+  }
+ }
+}

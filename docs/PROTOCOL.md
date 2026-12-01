@@ -226,6 +226,17 @@ u32 n
 each: u16 kind (0 streetlight, 1 utility_pole, 2 hydrant, 3 mailbox, 4 sign), f32 x,y,z (chunk-local), f32 yaw
 ```
 
+**7 DEBRIS** - exact resting poses of detached components (state 2) that Godot reported with `DebrisSettled`; sent with the chunk owning the building (the building's origin chunk), whenever BUILDINGS is sent
+```
+u32 n
+each: u64 building, u32 component, f64 x,y,z (world position of the component centre), f32 qx,qy,qz,qw (world rotation)
+```
+The BUILDINGS record of such a component also carries the pose, approximated
+in its building-local `px,py,pz` / `yaw` (rotation about Y only); clients that
+render tumbled debris should use this section. A detached component without a
+DEBRIS entry has not settled yet: it is at its original pose and the client
+lets it fall.
+
 ## Versioning
 
 `proto_version` = 1. A core receiving a different major version replies

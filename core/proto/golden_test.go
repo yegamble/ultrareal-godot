@@ -105,6 +105,11 @@ func goldenCases() []goldenCase {
 		{"chunk_data_terrain_dry", 0, &ChunkData{CX: 0, CZ: 0, LOD: 3, Detail: 0, Version: 0, Terrain: terrainSample(2, NoWater())}},
 		{"chunk_data_empty_sections", 0, &ChunkData{CX: 1, CZ: -1, LOD: 0, Detail: 1, Version: 9,
 			Buildings: &Buildings{Buildings: []Building{}}, Vegetation: &Vegetation{Plants: []Plant{}}, Props: &Props{Props: []Prop{}}, Points: &Points{Points: []Point{}}}},
+		{"chunk_data_debris", 0, &ChunkData{CX: 4, CZ: -5, LOD: 0, Detail: 1, Version: 12,
+			Debris: &Debris{Pieces: []DebrisPiece{
+				{Building: 77, Component: 12, Pos: [3]float64{260.5, 3.25, -310}, Rot: [4]float32{0.5, 0.5, 0.5, 0.5}},
+				{Building: 77, Component: 40, Pos: [3]float64{262, 0.125, -305.75}, Rot: [4]float32{0, 0, 0, 1}},
+			}}}},
 		{"chunk_drop", 0, &ChunkDrop{CX: -2, CZ: 3}},
 	}
 }
