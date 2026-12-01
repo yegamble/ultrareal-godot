@@ -90,6 +90,20 @@ func _run() -> void:
 		var pv: Array = _prop_view(sp)
 		if not pv.is_empty():
 			await _shot("props", pv[0], pv[1])
+		for pk: String in ["wheelie_bin", "bicycle", "barbecue", "garden_chair"]:
+			var kv: Array = _prop_view(sp, pk)
+			if not kv.is_empty():
+				await _shot("props_" + pk, kv[0], kv[1])
+	if _want("collapse"):
+		var nwall: int = 0
+		for i: int in b.count():
+			if b.kind(i) == SimBuilding.KIND_WALL and b.pos(i).y < 2.6 and not b.is_interior(i) and b.states[i] == 0:
+				if w.buildings.destroy_component(b.id, i, front * -50.0):
+					nwall += 1
+		print("destroyed %d ground-floor wall pieces" % nwall)
+		for k: int in 480:
+			await process_frame
+		await _shot("collapse", bo + front * (ext.z * 0.5 + 9.0) + right * -5.0 + Vector3(0, 4.0, 0), bo + Vector3(0, 1.5, 0))
 	if _want("damage"):
 		var wi: int = _front_wall(b)
 		if wi >= 0:
@@ -233,16 +247,19 @@ func _marking_near(near: Vector3) -> Vector3:
 	return best
 
 
-func _prop_view(near: Vector3) -> Array:
+func _prop_view(near: Vector3, kind_name: String = "") -> Array:
 	var best: SimBody = null
 	for id: int in w.props.ids():
 		var pb: SimBody = w.props.get_prop(id)
+		if kind_name != "" and str(w.props._kind(pb.prop_kind).get("name", "")) != kind_name:
+			continue
 		if best == null or pb.global_position.distance_to(near) < best.global_position.distance_to(near):
 			best = pb
 	if best == null:
 		return []
 	var p: Vector3 = best.global_position
-	return [p + Vector3(2.2, 1.2, 2.2), p]
+	var r: float = maxf(best.size.length(), 1.0)
+	return [p + Vector3(1.3, 0.8, 1.3) * r, p]
 
 
 ## Synthetic occupancy: every house gets one or two awake people on the
