@@ -548,7 +548,7 @@ func _ensure_mesh(p: Person) -> bool:
 	if not _jobs.has(p.id) and _jobs.size() < max_mesh_jobs:
 		var job := MeshJob.new()
 		job.params = p.params
-		var task: int = WorkerThreadPool.add_task(_build_job.bind(job), false, "person mesh")
+		var task: int = ThreadGuard.task(PeopleSystem._build_job.bind(job), "person mesh")
 		_jobs[p.id] = [task, job]
 	return false
 
@@ -563,6 +563,8 @@ static func _build_job(job: MeshJob) -> void:
 
 ## Finished worker builds become ArrayMeshes (main thread, one per frame).
 func _collect_meshes() -> void:
+	if not ThreadGuard.main("PeopleSystem._collect_meshes"):
+		return
 	for id: int in _jobs.keys():
 		var e: Array = _jobs[id]
 		if not WorkerThreadPool.is_task_completed(e[0]):

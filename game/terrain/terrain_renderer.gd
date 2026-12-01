@@ -166,7 +166,7 @@ func _start_builds() -> void:
 		var data: TerrainChunkData = _pending[key]
 		_pending.erase(key)
 		var out: Dictionary = {}
-		var task: int = WorkerThreadPool.add_task(_build_task.bind(data, out), false, "terrain chunk")
+		var task: int = ThreadGuard.task(TerrainRenderer._build_task.bind(data, out), "terrain chunk")
 		_building[key] = {"task": task, "data": data, "out": out}
 		free_slots -= 1
 
@@ -179,6 +179,8 @@ static func _build_task(data: TerrainChunkData, out: Dictionary) -> void:
 
 
 func _commit(data: TerrainChunkData, built: Dictionary) -> void:
+	if not ThreadGuard.main("TerrainRenderer._commit"):
+		return
 	var key: Vector2i = data.key()
 	var old: Chunk = _chunks.get(key)
 	var c := Chunk.new()

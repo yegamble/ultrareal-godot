@@ -72,10 +72,11 @@ func _process(_delta: float) -> void:
 func _build_map() -> void:
 	var hf := LocalHeightfield.new(world.world_seed)
 	var rect := Rect2(-1024, -1024, 2048, 2048)
-	var task: int = WorkerThreadPool.add_task(func() -> void:
+	var done: Callable = _set_map_image   # delivered with call_deferred (thread-safe)
+	var task: int = ThreadGuard.task(func() -> void:
 		var nz: Array[FastNoiseLite] = hf._noises()
 		var img: Image = MapView.render_heightmap(func(x: float, z: float) -> float: return hf.height_at(x, z, nz), rect, 256, LocalHeightfield.SEA_LEVEL)
-		_set_map_image.call_deferred(img, rect))
+		done.call_deferred(img, rect), "sandbox map")
 	var roads: Array[PackedVector2Array] = [PackedVector2Array([Vector2(-900, 0), Vector2(900, 0)])]
 	ui.map_view.set_roads(roads, PackedFloat32Array([LocalHeightfield.ROAD_HALF_WIDTH * 2.0]))
 	var b: Array[PackedVector2Array] = [PackedVector2Array([Vector2(-9, 5.8), Vector2(11.5, 5.8), Vector2(11.5, 6.2), Vector2(-9, 6.2)])]

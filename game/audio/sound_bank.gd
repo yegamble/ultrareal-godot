@@ -36,7 +36,7 @@ static var _task: int = -1
 static func shared() -> SoundBank:
 	if _shared == null:
 		_shared = SoundBank.new()
-		_task = WorkerThreadPool.add_task(_shared.build, false, "sound bank")
+		_task = ThreadGuard.task(_shared.build, "sound bank")
 	elif _shared.ready and _task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1

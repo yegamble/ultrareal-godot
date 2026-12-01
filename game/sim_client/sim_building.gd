@@ -54,6 +54,25 @@ var states: PackedByteArray = PackedByteArray()
 var links: PackedInt32Array = PackedInt32Array()
 
 
+## An independent copy for worker jobs: the main thread keeps mutating the
+## live object (states from StructuralUpdate / destruction, health from hits).
+func snapshot() -> SimBuilding:
+	var c := SimBuilding.new()
+	c.id = id
+	c.ox = ox
+	c.oy = oy
+	c.oz = oz
+	c.yaw = yaw
+	c.style = style
+	c.floors = floors
+	c.flags = flags
+	c.comp_bytes = comp_bytes.duplicate()
+	c.comp_f = comp_f.duplicate()
+	c.states = states.duplicate()
+	c.links = links.duplicate()
+	return c
+
+
 func set_components(raw: PackedByteArray) -> void:
 	comp_bytes = raw
 	comp_f = raw.to_float32_array()
