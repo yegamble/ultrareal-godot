@@ -46,6 +46,31 @@ func BenchmarkRegionBaseSampling(b *testing.B) {
 	_ = acc
 }
 
+// BenchmarkSampleCost compares, in one run, the per-sample cost of the
+// tile path (blended region interpolation + detail) with the analytic base
+// it replaced (evaluating every large-scale octave per sample).
+func BenchmarkSampleCost(b *testing.B) {
+	g := benchGen(b)
+	var rs regionSet
+	if err := g.acquire(context.Background(), 100, 100, 164, 164, &rs); err != nil {
+		b.Fatal(err)
+	}
+	b.Run("tile-sample", func(b *testing.B) {
+		var acc float64
+		for i := 0; i < b.N; i++ {
+			acc += g.sampleWith(&rs, 100+float64(i%64), 100+float64(i/64%64)).Height
+		}
+		_ = acc
+	})
+	b.Run("analytic-base-only", func(b *testing.B) {
+		var acc float64
+		for i := 0; i < b.N; i++ {
+			acc += g.p.base(100+float64(i%64), 100+float64(i/64%64))
+		}
+		_ = acc
+	})
+}
+
 // BenchmarkTile measures tile generation per LOD with a warm region cache.
 func BenchmarkTile(b *testing.B) {
 	g := benchGen(b)
