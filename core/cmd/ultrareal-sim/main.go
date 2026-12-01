@@ -35,6 +35,11 @@ import (
 )
 
 func main() {
+	// Godot's OS.execute_with_pipe hands out the child's stderr pipe; when
+	// the client drops it, the next log line would kill the process with
+	// SIGPIPE (Go's default for fd 1 and 2) before it flushes Bye or commits
+	// the save. Ignoring SIGPIPE turns that into a failed write.
+	signal.Ignore(syscall.SIGPIPE)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr, sim.Options{}); err != nil {
