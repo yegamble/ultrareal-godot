@@ -22,8 +22,9 @@ static func config_json(preset: String = "suburb", seed_dec: String = "7", persi
 ## if it does not reach READY. With [param need_world], a core that cannot
 ## open worlds (the bridge's proof engine, before the core integration is
 ## built into the library) closes the client and marks the test skipped.
-static func connect_client(tc: TestCase, transport: String, need_world: bool = true) -> SimClient:
+static func connect_client(tc: TestCase, transport: String, need_world: bool = true, ipc_args: PackedStringArray = PackedStringArray()) -> SimClient:
 	var c := SimClient.new()
+	c.ipc_extra_args = ipc_args
 	c.name = "SimClient_" + transport
 	tc.add(c)
 	var ok: bool = await c.connect_core(transport)

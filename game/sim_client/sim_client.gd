@@ -72,6 +72,8 @@ var tick_enabled: bool = true
 var viewer_min_interval_ms: int = 200
 var viewer_min_move_m: float = 2.0
 var connect_timeout_ms: int = 25000
+## Extra flags for an IPC core (e.g. ["--autosave", "2s"]).
+var ipc_extra_args: PackedStringArray = PackedStringArray()
 var handshake_timeout_ms: int = 10000
 
 ## Events reported by gameplay; flushed as one ReportEvents per physics tick.
@@ -123,10 +125,13 @@ func start(pref: String = "") -> void:
 		transport_note = "native core library not available; using IPC"
 		use_native = false
 	transport = SimNativeTransport.new() if use_native else SimIpcTransport.new()
+	if transport is SimIpcTransport:
+		(transport as SimIpcTransport).extra_args = ipc_extra_args
 	var err: String = transport.open()
 	if err != "" and use_native:
 		transport_note = "native transport failed (%s); using IPC" % err
 		transport = SimIpcTransport.new()
+		(transport as SimIpcTransport).extra_args = ipc_extra_args
 		err = transport.open()
 	transport_name = transport.name
 	if transport_note != "":

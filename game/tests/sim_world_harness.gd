@@ -9,6 +9,7 @@ var world: SimWorld
 var viewer: Camera3D
 var info: Dictionary = {}
 var world_info_msg: Dictionary = {}
+var ipc_extra_args: PackedStringArray = PackedStringArray()
 
 
 func _init(p_tc: TestCase) -> void:
@@ -18,7 +19,7 @@ func _init(p_tc: TestCase) -> void:
 ## Connects over [param transport], opens the world and wires the runtime.
 ## Returns false (with failures recorded or the test skipped) on failure.
 func start(transport: String, mode: int, save_dir: String, cfg_json: String, load_radius: float = 256.0) -> bool:
-	client = await SimHarness.connect_client(tc, transport)
+	client = await SimHarness.connect_client(tc, transport, true, ipc_extra_args)
 	if client == null:
 		return false
 	var req: int = client.open_world(mode, save_dir, cfg_json)
