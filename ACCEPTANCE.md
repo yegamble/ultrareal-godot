@@ -24,7 +24,9 @@ BLOCKED = cannot run (reason given). UNVERIFIED = not executed yet.
 | Memory leaks | PASS (3 min soak) | `ULTRAREAL_SOAK=3m go test ./wiring -run Soak` (2026-12-01, load ~3): 11,250 frames at 60 Hz, 7,162 events, 11 saves; goroutines 6 throughout, heap after GC 14-17 MiB (no growth), outbox bulk max 31 (bound 64), control lane drained |
 | Resource cleanup | PASS | `stream.TestNoGoroutineLeak`, `sim.TestShutdownAndNoLeaks`, `cabi.TestNativeHostServesRealEngine` (no goroutine after ur_shutdown with a blocked producer), `cmd TestDisconnectEndsServer`, `TestExecBrokenStderrPipe`, soak test |
 | Long-running simulation | PASS (3 min) | soak test above; longer runs not done |
-| NPC navigation | UNVERIFIED | |
+| NPC navigation | PASS (core) | `pop.TestWalkwayEdgesWalkable`, `pop.TestDoorToDoorPathsValid` (4,608 door-to-door legs: sidewalks, junction crossings, front paths, indoor routes through doors only), `pop.TestWeekPlausibility` (4 seeds x 7 days: valid positions, no teleports, sleep, work/school), `pop.TestPlansContinuous`, `pop.TestNearEntryMatchesSchedule`, `pop.TestLocalAvoidance`, `wiring.TestPopulationThroughEngine`; rendering in Godot not done (docs/reports/core-pop.md) |
+| Population determinism / far tier = stepping | PASS | `pop.TestStatesOrderAndGoroutineIndependent`, `pop.TestCensusPlausibleAndDeterministic`, `pop.TestFarTierNeedsNoStepping`, `pop.TestTickSizeIndependence` |
+| Population save and resume | PASS | `wiring.TestPopulationSaveReloadResume` (disk store, second engine: same people, places, activities, positions within 1 mm), `wiring.TestPopulationThroughEngine` (displaced household survives reload), `pop.TestDisplacedHousehold` |
 | Vegetation determinism and seams | PASS | `veg.TestDeterministicAndSeedSensitive`, `TestOrderAndGoroutineIndependence`, `TestSpacingHoldsAcrossChunkBorders`, `TestEachPlantInExactlyOneChunk`, `TestLODSubsetsKeepIndices`; docs/reports/core-veg-env.md |
 | Vegetation exclusion (roads, buildings, driveways, water) | PASS | `wiring.TestNoTreesOnRoadsBuildingsDriveways` (production wiring, 15,000 plants, none on cleared ground or asphalt/sidewalk), `veg.TestSettlementExclusion`, `TestNothingUnderWaterAndRiparianStructure`, `wiring.TestSettlementVegetationFactorReachesVegetation` |
 | Environment determinism / tick-size independence | PASS | `env.TestTickSizeIndependence`, `TestDeterministicPerSeed`, `TestYearFastForward` (a year at 10^4x), `TestSmoothnessBounds` |
@@ -41,7 +43,7 @@ BLOCKED = cannot run (reason given). UNVERIFIED = not executed yet.
 | Residential neighbourhood | UNVERIFIED |
 | Dense urban | UNVERIFIED |
 | Destructible building | UNVERIFIED |
-| Large NPC population | UNVERIFIED |
+| Large NPC population | UNVERIFIED (core only: `pop.BenchmarkTick` 1000 active people 159 us/tick, 0 allocs; no rendered scene yet) |
 | Extensive terrain | UNVERIFIED |
 | Planetary streaming | UNVERIFIED |
 

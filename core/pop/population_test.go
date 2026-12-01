@@ -188,9 +188,9 @@ func TestNearEntryMatchesSchedule(t *testing.T) {
 func TestTickSizeIndependence(t *testing.T) {
 	m1 := newTestModel(1234, testSky)
 	m2 := newTestModel(1234, testSky)
-	p1, p2 := New(m1, nil, 64), New(m2, nil, 64)
-	v := busyViewer(m1, 150)
-	t0 := simAt(m1, 1, 7.5)
+	p1, p2 := New(m1, nil, 200), New(m2, nil, 200)
+	v := busyViewer(m1, 600)
+	t0 := simAt(m1, 1, 7.6)
 	dur := 300.0
 	if raceEnabled {
 		dur = 60
@@ -209,14 +209,17 @@ func TestTickSizeIndependence(t *testing.T) {
 	p2.Advance(end, 0, 0, v, r2.emit)
 	pos := map[int]vec3{}
 	p1.Active(func(res int, p [3]float64, _ float64, _ Activity, _ State) { pos[res] = p })
-	n, worst := 0, 0.0
-	p2.Active(func(res int, p [3]float64, _ float64, _ Activity, _ State) {
+	n, worst, walking := 0, 0.0, 0
+	p2.Active(func(res int, p [3]float64, _ float64, act Activity, _ State) {
 		q, ok := pos[res]
 		if !ok {
 			t.Fatalf("resident %d active only at 5 Hz", res)
 		}
 		worst = math.Max(worst, q.dist(vec3(p)))
 		n++
+		if act == ActWalking {
+			walking++
+		}
 	})
 	if n != len(pos) {
 		t.Fatalf("active sets differ: %d vs %d", n, len(pos))
@@ -224,7 +227,63 @@ func TestTickSizeIndependence(t *testing.T) {
 	if worst > 0.35 {
 		t.Fatalf("positions differ by up to %.2f m between 60 Hz and 5 Hz", worst)
 	}
-	t.Logf("%d active, max difference %.3f m", n, worst)
+	t.Logf("%d active (%d walking), max difference %.3f m", n, walking, worst)
+}
+
+// TestLocalAvoidance: in the dense town at rush hour, people whose plans
+// would make them brush past each other on a sidewalk (oncoming, closer
+// than 0.5 m) are kept apart by the near tier (each keeps right).
+func TestLocalAvoidance(t *testing.T) {
+	m := townModel(testSky)
+	p := New(m, nil, 1000)
+	v := busyViewer(m, 2000)
+	simT := simAt(m, 1, 7.7)
+	emit := func(proto.Message) {}
+	steps := 3600
+	if raceEnabled {
+		steps = 600
+	}
+	type walker struct {
+		pos, far vec3
+		h        float64
+	}
+	var ws []walker
+	encounters, kept := 0, 0
+	worst := math.Inf(1)
+	for k := range steps {
+		simT += 1.0 / 30
+		p.Advance(simT, 1.0/30, 1.0/30, v, emit)
+		if k < 60 {
+			continue // let lateral offsets settle
+		}
+		ws = ws[:0]
+		p.Active(func(_ int, pos [3]float64, h float64, act Activity, far State) {
+			if act == ActWalking && far.Building < 0 {
+				ws = append(ws, walker{vec3(pos), vec3(far.Pos), h})
+			}
+		})
+		for i := range ws {
+			for j := i + 1; j < len(ws); j++ {
+				a, b := ws[i], ws[j]
+				if a.far.distXZ(b.far) > 0.5 || math.Cos(a.h-b.h) > -0.5 {
+					continue
+				}
+				encounters++
+				d := a.pos.distXZ(b.pos)
+				worst = math.Min(worst, d)
+				if d >= 0.6 {
+					kept++
+				}
+			}
+		}
+	}
+	t.Logf("%d oncoming encounters closer than 0.5 m in the plans; %d kept >= 0.6 m apart by avoidance (closest %.2f m)", encounters, kept, worst)
+	if encounters == 0 {
+		t.Skip("no encounters in this scene")
+	}
+	if float64(kept) < 0.9*float64(encounters) {
+		t.Fatalf("only %d of %d oncoming encounters avoided", kept, encounters)
+	}
 }
 
 // TestCapNearestFirst: with a small cap the batch holds exactly the

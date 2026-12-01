@@ -144,6 +144,7 @@ func TestPopulationThroughEngine(t *testing.T) {
 	if info.Population == nil || info.Population.Residents == 0 || info.Population.MaxActive != 128 || len(info.Population.Activities) != 7 {
 		t.Fatalf("WorldInfo population: %+v", info.Population)
 	}
+	t.Logf("population: %d residents in %d households", info.Population.Residents, info.Population.Households)
 	c.View(info.Spawn[0], info.Spawn[2], 192, 160, 1000)
 	known := map[uint64]*npcState{}
 	people := tickUntil(t, c, 0.25, 3, known)

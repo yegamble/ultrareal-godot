@@ -157,13 +157,21 @@ Everyone else is evaluated in closed form and never sent. While the client
 sends Tick, the core pushes, every 0.2 s of real time, in this order: one
 NpcIdentity for people that entered the active set (if any), one NpcPlace for
 entries and changes (if any), then one NpcBatch with **every** active person
-(ascending distance). An id missing from a batch has left the active set; the
-client drops it (and its identity, which is re-sent if it comes back).
+(nearest first as of the last selection, which runs at 2 Hz). An id missing
+from a batch has left the active set; the client drops it (and its identity,
+which is re-sent if it comes back). When the last person leaves, one empty
+NpcBatch is sent; nothing is pushed while nobody is active.
 
 NpcBatch fields:
-- `x,y,z` world position of the feet in meters (on the graded ground outdoors,
-  on the floor / bed / seat level indoors). Outdoors people walk on sidewalks,
-  junction crossings and paths to front doors; they never pass through walls.
+- `x,y,z` world position in meters: the feet while standing or walking (on the
+  graded ground outdoors, on the floor indoors), the seat surface while
+  sitting (chair / sofa / bench, ~0.45 m above the floor or ground), the top
+  of the mattress (or sofa) while sleeping. Getting up and sitting down move
+  the point between seat and floor over the first / last metre of a walk.
+  Outdoors people walk on sidewalks, junction crossings, front paths and park
+  lawns; indoors through doors and up the stair; never through walls. A young
+  child (occupation 0) stays half a metre from their carer outdoors and shares
+  the carer's spot indoors.
 - `heading` radians about +Y, Godot `Basis(UP, heading)`: the character's local
   +Z faces its walking (or facing) direction, i.e. `heading = atan2(dx, dz)`.
 - `speed` m/s along the path (0 when not walking); clients drive the walk cycle
