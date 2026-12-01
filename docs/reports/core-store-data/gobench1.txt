@@ -1,0 +1,14 @@
+BenchmarkPut-8            	 1000000	      1750 ns/op	 285.73 MB/s	     512 B/op	       1 allocs/op
+BenchmarkGet/chunks=1000-8         	  266557	      7250 ns/op	     334 B/op	       1 allocs/op
+BenchmarkGet/chunks=10000-8        	  263318	      5779 ns/op	     338 B/op	       1 allocs/op
+BenchmarkGet/chunks=100000-8       	  158220	      7862 ns/op	     338 B/op	       1 allocs/op
+BenchmarkCommit/chunks=1000/touched=1-8         	     177	   5669275 ns/op	      1085 B/commit	    4864 B/op	      22 allocs/op
+BenchmarkCommit/chunks=1000/touched=20-8        	     266	   4562365 ns/op	     11790 B/commit	   51036 B/op	      81 allocs/op
+BenchmarkCommit/chunks=1000/touched=200-8       	      97	  13498987 ns/op	    103928 B/commit	  511697 B/op	     516 allocs/op
+BenchmarkCommit/chunks=100000/touched=1-8       	     356	   3116030 ns/op	      1102 B/commit	    5172 B/op	      22 allocs/op
+BenchmarkCommit/chunks=100000/touched=20-8      	     246	   4656026 ns/op	     12004 B/commit	   58076 B/op	      81 allocs/op
+BenchmarkCommit/chunks=100000/touched=200-8     	      63	  22630405 ns/op	    113477 B/commit	  628038 B/op	     520 allocs/op
+BenchmarkCommitMemory/touched=1-8               	   10000	    158041 ns/op	    6187 B/op	      19 allocs/op
+BenchmarkCommitMemory/touched=20-8              	     792	   4753795 ns/op	  115527 B/op	      77 allocs/op
+BenchmarkCommitMemory/touched=200-8             	     100	  15527279 ns/op	  994016 B/op	     497 allocs/op
+ok  	ultrareal/core/store	51.543s
