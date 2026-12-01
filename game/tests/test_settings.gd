@@ -54,7 +54,7 @@ func test_persistence_round_trip() -> void:
 	var s: Node = _settings()
 	var old: Dictionary = s.values.duplicate()
 	var old_path: String = s.save_path
-	s.save_path = "user://test_settings.cfg"
+	s.save_path = SimHarness.scratch_root().path_join("test_settings.cfg")
 	s.apply_preset(1, false)
 	s.values["fov"] = 83.0
 	check_eq(s.save_to_disk(), OK, "save ok")

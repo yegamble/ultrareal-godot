@@ -10,6 +10,7 @@ var cam: Camera3D
 
 
 func _initialize() -> void:
+	_saves_dir = BenchUtil.isolate_saves()   # never the player's saves
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if args.size() > 0:
 		out_dir = args[0]
@@ -131,3 +132,11 @@ func _shot(n: String, filter: String, pos: Vector3, at: Vector3) -> void:
 	var img: Image = await BenchUtil.capture(self)
 	BenchUtil.save_image(img, out_dir.path_join("%s.png" % n))
 	print("saved %s (%d ms) fps=%d  %s" % [n, Time.get_ticks_msec() - t0, Engine.get_frames_per_second(), w.summary()])
+
+
+## Temporary save root of this run (BenchUtil.isolate_saves), removed at exit.
+var _saves_dir: String = ""
+
+
+func _finalize() -> void:
+	BenchUtil.cleanup_saves(_saves_dir)

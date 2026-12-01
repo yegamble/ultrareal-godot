@@ -133,11 +133,11 @@ func update_streaming() -> void:
 		var out: Dictionary = {}
 		var gen: Callable = vegetation_generator
 		var src: LocalHeightfield = _snapshot_source()
-		var task: int = WorkerThreadPool.add_task(func() -> void:
+		var task: int = ThreadGuard.task(func() -> void:
 			var d: TerrainChunkData = src.generate(key.x, key.y, lod, ver)
 			out["data"] = d
 			if gen.is_valid():
-				out["veg"] = gen.call(d), false, "local chunk")
+				out["veg"] = gen.call(d), "local chunk")
 		_jobs[key] = {"task": task, "lod": lod, "out": out}
 
 

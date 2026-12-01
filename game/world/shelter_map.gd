@@ -32,7 +32,7 @@ var _center := Vector3(INF, 0, INF)
 var _seen_builds: int = -1
 var _t_last: int = 0
 var _task: int = -1
-var _job_out := PackedFloat32Array()
+var _job_out: Array = []   # [PackedFloat32Array] filled by the worker
 var _job_rect := Vector4()
 var _job_t0: int = 0
 
@@ -94,15 +94,23 @@ func start(eye: Vector3) -> void:
 	var x0: float = floorf((eye.x - size * 0.5) / texel_m) * texel_m
 	var z0: float = floorf((eye.z - size * 0.5) / texel_m) * texel_m
 	_job_rect = Vector4(x0, z0, size, 1.0 / size)
-	_task = WorkerThreadPool.add_task(_job.bind(buildings.buildings(), buildings.origin, x0, z0, texel_m, res), false, "shelter map")
+	# Snapshots: the main thread keeps changing the live buildings' states
+	# (StructuralUpdate, destruction) while the worker reads them.
+	var blds: Array[SimBuilding] = []
+	for b: SimBuilding in buildings.buildings():
+		blds.append(b.snapshot())
+	_job_out = []
+	_task = ThreadGuard.task(ShelterMap._job.bind(_job_out, blds, buildings.origin, x0, z0, texel_m, res), "shelter map")
 
 
-func _job(blds: Array[SimBuilding], o: Vector3, x0: float, z0: float, tx: float, n: int) -> void:
-	_job_out = rasterize(blds, o, x0, z0, tx, n)
+static func _job(out: Array, blds: Array[SimBuilding], o: Vector3, x0: float, z0: float, tx: float, n: int) -> void:
+	out.append(rasterize(blds, o, x0, z0, tx, n))
 
 
 func _upload() -> void:
-	heights = _job_out
+	if not ThreadGuard.main("ShelterMap._upload"):
+		return
+	heights = _job_out[0]
 	rect = _job_rect
 	_image.set_data(res, res, false, Image.FORMAT_RF, heights.to_byte_array())
 	_tex.update(_image)

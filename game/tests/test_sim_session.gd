@@ -100,7 +100,7 @@ func _snapshots_reset_save_as(transport: String) -> void:
 	# Save as: clone into a new directory that loads like any save.
 	await _dig(h, spot, -0.7)
 	var dug3: float = w.terrain.height_at(spot.x, spot.z)
-	WorldSaves.root_override = "user://test_world_saves"
+	WorldSaves.root_override = SimHarness.scratch_root().path_join("test_world_saves")
 	var copy_name: String = "copy_%d" % Time.get_ticks_usec()
 	check_eq(session.save_world(copy_name), OK, "save-as requested")
 	var texts: Array = []

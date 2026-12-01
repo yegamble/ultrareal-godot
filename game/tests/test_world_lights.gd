@@ -98,6 +98,17 @@ func test_lit_windows_day_night_on_building_system() -> void:
 	check_eq(bs.lit_window_count(3003), 0, "day: no lit windows")
 	bs.daylight_override = 0.0
 	check_eq(bs.lit_window_count(3003), 2, "night: living room + bedroom windows")
+	# Room lights behind the lit windows: cube shadows with a small bias, so
+	# the thin walls do not let light through onto the lawn (dual-paraboloid
+	# shadows with the default bias leaked a patch wider than the window).
+	var cam := Camera3D.new()
+	add(cam)
+	cam.global_position = b.to_relative(Vector3(0, 1.7, 6.0), bs.origin.x, bs.origin.y, bs.origin.z)
+	cam.make_current()
+	bs._update_room_lights()
+	check(not bs._room_lights.is_empty(), "room lights placed behind the lit windows")
+	for l: OmniLight3D in bs._room_lights:
+		check(l.shadow_enabled and l.omni_shadow_mode == OmniLight3D.SHADOW_CUBE and l.shadow_bias < 0.1, "room light: cube shadows, small bias")
 	var cd: Variant = bs.instance_custom(3003, 1)
 	check(cd is Color and is_equal_approx((cd as Color).g, 1.0), "lit glass carries light in its instance data (%s)" % str(cd))
 	var dark: Variant = bs.instance_custom(3003, 2)

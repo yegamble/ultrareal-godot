@@ -400,7 +400,9 @@ func test_collision_and_reactions() -> void:
 	var p: Person = sys.person(1)
 	check(p.pose.reaction == HumanPose.REACT_STUMBLE or p.stat_reactions > 0, "stumble reaction")
 	check(p.hold > 0.0 or p.extra_delay > 0.0, "person holds (client-side stop)")
-	# The player walking into them is blocked and they stop (after the stumble).
+	# The player walking into them is blocked. No client-side stop: since core
+	# wave 3 the core makes residents walk around or wait for the player (the
+	# game sends Obstacles), and a client stop + catch-up fought that.
 	await SimHarness.wait_until(self, func() -> bool: return p.pose.reaction == HumanPose.REACT_NONE, 3000)
 	crate.queue_free()
 	await physics_frames(2)
@@ -421,7 +423,11 @@ func test_collision_and_reactions() -> void:
 				sys.on_body_contact(c.get_collider_rid(), player, player.velocity)
 		await tree.physics_frame
 	check(player.global_position.x > 0.2, "player blocked by the person (x = %.2f)" % player.global_position.x)
-	check(sys.stat_reactions > r0, "person reacts to the player")
+	check_eq(sys.stat_reactions, r0, "walking into a person: no client-side stop (the core handles it)")
+	# Running into them hard still makes them stumble (not modelled by the core).
+	await SimHarness.wait_until(self, func() -> bool: return p.pose.reaction == HumanPose.REACT_NONE, 3000)
+	sys.on_body_contact(p.body, player, Vector3(-5.0, 0, 0))
+	check(sys.stat_reactions > r0 and p.pose.reaction == HumanPose.REACT_STUMBLE, "a sprinting player makes them stumble")
 
 
 func test_cpu_cost_50_and_128_people() -> void:

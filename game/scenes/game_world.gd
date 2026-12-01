@@ -23,6 +23,7 @@ var session: SimSession
 var interaction: SimInteraction
 var env_controller: SimEnvController
 var map_feed: SimMapFeed
+var obstacle_feed: SimObstacleFeed
 var config: WorldConfig
 var world_name: String = ""
 var loading: bool = true
@@ -131,6 +132,13 @@ func _setup_world(info: Dictionary, cfg_d: Dictionary) -> void:
 	var st: PackedFloat64Array = world.start_position()
 	player.teleport(world.world_to_local(st[0], st[1] + 0.05, st[2]), 0.0)
 	player.set_physics_process(false)
+	# The player's body as an obstacle for the core's residents (Obstacles 0x0E).
+	obstacle_feed = SimObstacleFeed.new()
+	obstacle_feed.name = "ObstacleFeed"
+	obstacle_feed.client = client
+	obstacle_feed.world = world
+	obstacle_feed.player = player
+	add_child(obstacle_feed)
 	env_controller = SimEnvController.new(world)
 	session = SimSession.new(client, world, player, world_name, int(cfg_d.get("persistence", 0)))
 	session.reload_requested.connect(_reload_with)
@@ -207,7 +215,23 @@ func _diag_lines() -> String:
 	if world == null:
 		return ""
 	return "%s\ncore: %s  pump %.2f ms (max %.1f)  apply %.2f ms  inbox %d  events %d" % [world.summary(), client.transport_name,
-		client.stat_pump_ms, client.stat_pump_ms_max, world.stat_apply_ms, client.stat_inbox, client.stat_events_sent]
+		client.stat_pump_ms, client.stat_pump_ms_max, world.stat_apply_ms, client.stat_inbox, client.stat_events_sent] + _resident_line()
+
+
+## Residents around the player (core wave 3 Stats) and the core's idle wakeups.
+func _resident_line() -> String:
+	var cs: Dictionary = world.core_stats
+	if cs.is_empty():
+		return ""
+	return "\nresidents: obstacles %s  avoiding %s  waiting %s  (invalid %s, sent %d)  core idle wakeups %s" % [
+		_count(cs, "npc_obstacles"), _count(cs, "npc_avoiding"), _count(cs, "npc_waiting"),
+		_count(cs, "obstacles_invalid"), obstacle_feed.stat_sent if obstacle_feed != null else 0, _count(cs, "worker_idle_wakeups")]
+
+
+## A counter from the core's Stats JSON (numbers arrive as floats) as an integer, "-" when absent.
+static func _count(cs: Dictionary, key: String) -> String:
+	var v: Variant = cs.get(key)
+	return str(int(v)) if v is float or v is int else "-"
 
 
 func _on_session_status(t: String) -> void:

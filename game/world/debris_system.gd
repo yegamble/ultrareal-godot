@@ -13,8 +13,20 @@ extends Node3D
 ## Caps (per quality preset, Settings `debris_cap`): at most [member max_active]
 ## bodies are simulated at once. Policy when a new body needs a slot:
 ##   1. recycle the oldest temporary fragment;
-##   2. otherwise freeze the oldest awake debris body where it is, reporting
-##      DebrisSettled with that pose (it is "settled" from then on).
+##   2. otherwise settle the oldest awake debris body that is already resting
+##      on something (in contact, barely moving), reporting DebrisSettled;
+##   3. otherwise the new debris body WAITS: it is created frozen at its
+##      original pose (looks like the intact component, collides) and starts
+##      falling as soon as a slot frees, oldest first. It is never reported
+##      settled in mid-air. (Before, the oldest awake body was frozen and
+##      reported wherever it was, and a burst of N detaches spawned and froze
+##      N bodies in the same frame.)
+## Fragments are cosmetic: at most [member max_active] are spawned per physics
+## frame (a burst that would recycle fragments spawned in the same frame
+## creates none of those).
+## The awake count is tracked incrementally (recounted once per physics frame)
+## and the "resting body" scan runs at most once per frame, so a burst costs
+## O(bodies spawned), not O(bodies spawned x existing bodies).
 ## Settled bodies are kept up to [member max_bodies]; beyond that the oldest
 ## settled body is handed back to the BuildingSystem, which renders it as a
 ## static instance at its reported pose (same as after a reload).
@@ -27,10 +39,19 @@ signal body_hit(pos: Vector3, impulse_ns: float, material_id: int, role: int)
 var world: SimWorld
 var max_active: int = 64
 var max_bodies: int = 256
-## Debris that does not sleep within this time is settled where it is.
+## Debris that rests on something (in contact, barely moving) for this much
+## SIMULATED time (physics steps x step length, not wall-clock) without Jolt
+## putting it to sleep (jitter) is settled where it is. A body still falling,
+## sliding or tumbling is never frozen by this timer, however slow the
+## machine is; one that never comes to rest stays simulated (the
+## [member max_active] cap still bounds the cost).
 var max_awake_ms: int = 25000
+## Fragments are recycled after resting this long, or this old (physics time).
 var fragment_rest_ms: int = 4000
 var fragment_max_ms: int = 15000
+## "Resting" for the forced settle: in contact and slower than these.
+var settle_max_speed: float = 0.5
+var settle_max_spin: float = 1.0
 var shrink: float = 0.985
 ## World fidelity (WorldInfo `fidelity`, SimWorld.apply_fidelity): pieces a
 ## destroyed component breaks into (-1 = by size, 0 = it vanishes) and
@@ -41,6 +62,15 @@ var ccd_debris: bool = false
 var _pool: Array[SimBody] = []
 var _debris: Dictionary = {}          # "bid:comp" -> SimBody
 var _fragments: Array[SimBody] = []
+var _waiting: Array[SimBody] = []     # debris created frozen, waiting for a slot (FIFO)
+var _awake: int = -1                  # awake bodies (-1 = recount)
+var _fragments_this_frame: int = 0
+var _resting_frame: int = -1
+var _resting: Array[SimBody] = []      # resting awake debris this physics frame, oldest first
+var stat_waited: int = 0
+## Forced settles of a body touching nothing (must stay 0: never in mid-air).
+var stat_forced_midair: int = 0
+var stat_fragments_skipped: int = 0
 var stat_spawned: int = 0
 var stat_settled_reports: int = 0
 var stat_forced: int = 0
@@ -68,7 +98,17 @@ func fragment_count() -> int:
 	return _fragments.size()
 
 
+## Bodies simulated right now (debris not asleep and not frozen, fragments
+## not asleep): recounted once per physics frame and kept up to date by every
+## spawn / park / freeze in between (bodies that fall asleep during the next
+## step are counted at the next recount).
 func active_count() -> int:
+	if _awake < 0:
+		_awake = _count_awake()
+	return _awake
+
+
+func _count_awake() -> int:
 	var n: int = 0
 	for k: String in _debris:
 		var b: SimBody = _debris[k]
@@ -80,12 +120,19 @@ func active_count() -> int:
 	return n
 
 
+func waiting_count() -> int:
+	return _waiting.size()
+
+
+static func _is_awake(b: SimBody) -> bool:
+	return not b.sleeping and not b.freeze
+
+
 func pooled_count() -> int:
 	return _pool.size()
 
 
 func _acquire() -> SimBody:
-	_make_room()
 	var b: SimBody
 	if _pool.is_empty():
 		b = SimBody.new()
@@ -103,23 +150,40 @@ func _on_body_hit(b: SimBody, pos: Vector3, impulse_ns: float) -> void:
 		body_hit.emit(pos, impulse_ns, b.material_id, b.role)
 
 
-func _make_room() -> void:
-	if active_count() < max_active:
-		_trim_settled()
-		return
-	if not _fragments.is_empty():
-		_release_fragment(_fragments[0])
-		return
-	var oldest: SimBody = null
-	for k: String in _debris:
-		var b: SimBody = _debris[k]
-		if b.sleeping or b.freeze:
-			continue
-		if oldest == null or b.spawned_ms < oldest.spawned_ms:
-			oldest = b
-	if oldest != null:
-		_force_settle(oldest)
+## True when a new body may be simulated now (frees a slot by recycling a
+## fragment or settling a resting body if the cap is reached).
+func reserve_slot() -> bool:
+	return _make_room()
+
+
+## Frees a simulation slot if the cap is reached. Returns true when a new
+## body may be simulated now.
+func _make_room() -> bool:
 	_trim_settled()
+	if active_count() < max_active:
+		return true
+	for f: SimBody in _fragments:
+		if _is_awake(f):
+			_release_fragment(f)
+			return true
+	# Settle the oldest awake debris that already rests on something. The
+	# candidates are collected once per physics frame (states only change
+	# during a step), oldest first, and consumed one per slot.
+	var f: int = Engine.get_physics_frames()
+	if _resting_frame != f:
+		_resting_frame = f
+		_resting.clear()
+		for k: String in _debris:
+			var b: SimBody = _debris[k]
+			if _is_awake(b) and not b.waiting and is_resting(b):
+				_resting.append(b)
+		_resting.sort_custom(func(a: SimBody, b: SimBody) -> bool: return a.spawned_ms < b.spawned_ms)
+	while not _resting.is_empty():
+		var r: SimBody = _resting.pop_front()
+		if is_instance_valid(r) and r.role == SimBody.Role.DEBRIS and _is_awake(r):
+			_force_settle(r)
+			return true
+	return false
 
 
 func _trim_settled() -> void:
@@ -145,6 +209,11 @@ func _trim_settled() -> void:
 
 
 func _park(b: SimBody) -> void:
+	if _awake > 0 and _is_awake(b):
+		_awake -= 1
+	if b.waiting:
+		b.waiting = false
+		_waiting.erase(b)
 	b.park()
 	_pool.append(b)
 
@@ -152,9 +221,12 @@ func _park(b: SimBody) -> void:
 ## Turns a component into a falling body at [param xf] (Godot local space,
 ## orthonormal) with full extents [param size].
 func spawn_component(building: int, component: int, kind: int, material_id: int, size: Vector3, xf: Transform3D, mass_kg: float, impulse: Vector3 = Vector3.ZERO, sink: Node = null) -> SimBody:
+	if not ThreadGuard.main("DebrisSystem.spawn_component"):
+		return null
 	var k: String = key_of(building, component)
 	if _debris.has(k):
 		return _debris[k]
+	var room: bool = _make_room()
 	var b: SimBody = _acquire()
 	var shape_id: int = BuildingShapes.shape_for(kind, size)
 	# Furniture and fixtures keep their detailed mesh while they fall (planar
@@ -171,10 +243,21 @@ func spawn_component(building: int, component: int, kind: int, material_id: int,
 	b.continuous_cd = ccd_debris or minf(size.x, minf(size.y, size.z)) < 0.1
 	b.global_transform = xf
 	b.reset_physics_interpolation()
-	if impulse != Vector3.ZERO:
-		b.apply_central_impulse(impulse)
 	_debris[k] = b
 	stat_spawned += 1
+	if room:
+		active_count()
+		_awake += 1
+		if impulse != Vector3.ZERO:
+			b.apply_central_impulse(impulse)
+	else:
+		# No slot: wait frozen at the original pose (not reported).
+		b.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+		b.freeze = true
+		b.waiting = true
+		b.pending_impulse = impulse
+		_waiting.append(b)
+		stat_waited += 1
 	return b
 
 
@@ -197,6 +280,12 @@ func spawn_fragments(xf: Transform3D, size: Vector3, material_id: int, impulse: 
 		nz = g.z
 	var piece := Vector3(size.x / nx, size.y / ny, size.z / nz)
 	var count: int = nx * ny * nz
+	# Cosmetic and temporary: never more per physics frame than can be simulated
+	# (more would only recycle fragments spawned in this same frame).
+	var allowed: int = mini(count, max_active - _fragments_this_frame)
+	if allowed <= 0:
+		stat_fragments_skipped += count
+		return 0
 	var m: float = maxf(total_mass / count, 0.05)
 	var made: int = 0
 	var rng := RandomNumberGenerator.new()
@@ -206,6 +295,12 @@ func spawn_fragments(xf: Transform3D, size: Vector3, material_id: int, impulse: 
 			for iz: int in nz:
 				var local := Vector3((ix + 0.5) * piece.x - size.x * 0.5, (iy + 0.5) * piece.y - size.y * 0.5, (iz + 0.5) * piece.z - size.z * 0.5)
 				var ps: Vector3 = piece * (rng.randf_range(0.55, 0.8) if glass else 0.92)
+				if made >= allowed:
+					stat_fragments_skipped += 1
+					continue
+				if not _make_room():
+					stat_fragments_skipped += 1
+					continue
 				var b: SimBody = _acquire()
 				b.configure(SimBody.Role.FRAGMENT, _shape(BuildingShapes.SHAPE_BOX, ps), BuildingShapes.mesh(BuildingShapes.SHAPE_BOX), ps,
 					MaterialLibrary.building_material(material_id), m, world.phys_material(material_id) if world != null else null)
@@ -217,6 +312,9 @@ func spawn_fragments(xf: Transform3D, size: Vector3, material_id: int, impulse: 
 				var spread: Vector3 = (xf.basis * local).normalized() * (0.6 if glass else 0.25)
 				b.apply_central_impulse(impulse / count + spread * m)
 				_fragments.append(b)
+				active_count()
+				_awake += 1
+				_fragments_this_frame += 1
 				made += 1
 	stat_spawned += made
 	return made
@@ -267,6 +365,8 @@ func release_all() -> void:
 	for b: SimBody in _fragments:
 		_park(b)
 	_fragments.clear()
+	_waiting.clear()
+	_awake = -1
 
 
 func rebase(shift: Vector3) -> void:
@@ -283,35 +383,56 @@ static func _shift(b: SimBody, shift: Vector3) -> void:
 	b.sleeping = sl
 
 
-func _physics_process(_delta: float) -> void:
-	var now: int = Time.get_ticks_msec()
+func _physics_process(delta: float) -> void:
+	_fragments_this_frame = 0
+	_awake = _count_awake()
+	_trim_settled()
+	# Waiting debris starts falling as slots free up, oldest first.
+	while not _waiting.is_empty() and (_awake < max_active or _make_room()):
+		var wb: SimBody = _waiting.pop_front()
+		wb.waiting = false
+		wb.freeze = false
+		wb.sleeping = false
+		if wb.pending_impulse != Vector3.ZERO:
+			wb.apply_central_impulse(wb.pending_impulse)
+		_awake += 1
 	for k: String in _debris:
 		var b: SimBody = _debris[k]
 		if b.freeze:
 			continue
+		b.age_s += delta
 		if b.sleeping:
 			if not b.reported_settled:
 				_report(b)
 		else:
 			if b.reported_settled:
 				b.reported_settled = false   # woken up again: report the new rest pose later
-				b.spawned_ms = now
-			elif now - b.spawned_ms > max_awake_ms:
+				b.awake_s = 0.0
+				b.rest_s = 0.0
+			b.awake_s += delta
+			b.rest_s = b.rest_s + delta if is_resting(b) else 0.0
+			if b.rest_s * 1000.0 > max_awake_ms:
 				_force_settle(b)
 			else:
 				_keep_above_ground(b)
 	for i: int in range(_fragments.size() - 1, -1, -1):
 		var f: SimBody = _fragments[i]
+		f.age_s += delta
 		if f.sleeping:
-			if f.sleep_since_ms < 0:
-				f.sleep_since_ms = now
-			elif now - f.sleep_since_ms > fragment_rest_ms:
+			f.asleep_s = maxf(f.asleep_s, 0.0) + delta
+			if f.asleep_s * 1000.0 > fragment_rest_ms:
 				_release_fragment(f)
 				continue
 		else:
-			f.sleep_since_ms = -1
-		if now - f.spawned_ms > fragment_max_ms or f.global_position.y < -2000.0:
+			f.asleep_s = -1.0
+		if f.age_s * 1000.0 > fragment_max_ms or f.global_position.y < -2000.0:
 			_release_fragment(f)
+
+
+## Physics state for a forced settle: touching something and barely moving
+## (jittering in place instead of falling asleep).
+func is_resting(b: SimBody) -> bool:
+	return b.get_contact_count() > 0 and b.linear_velocity.length() < settle_max_speed and b.angular_velocity.length() < settle_max_spin
 
 
 ## A body pushed under the terrain (spawned overlapping it, or tunnelling)
@@ -335,6 +456,10 @@ func _release_fragment(f: SimBody) -> void:
 
 
 func _force_settle(b: SimBody) -> void:
+	if b.get_contact_count() == 0:
+		stat_forced_midair += 1   # only tests' direct calls; the policies never do this
+	if _awake > 0 and _is_awake(b):
+		_awake -= 1
 	b.linear_velocity = Vector3.ZERO
 	b.angular_velocity = Vector3.ZERO
 	b.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC

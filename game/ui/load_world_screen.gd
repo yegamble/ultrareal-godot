@@ -75,7 +75,15 @@ func _on_select(_i: int) -> void:
 	if legacy != "":
 		_info.text += "\n\n" + legacy
 	elif int(c.data["gen_version"]) < WorldConfig.GEN_VERSION:
-		_info.text += "\n\nMade by an older world generator (v%d; this game generates v%d). It loads if it only holds terrain edits; saves with building, prop or plant changes are refused by the core." % [int(c.data["gen_version"]), WorldConfig.GEN_VERSION]
+		_info.text += "\n\n" + older_generator_text(int(c.data["gen_version"]))
+
+
+## Info text for a save made by an older generator. The core migrates saves
+## it has migration steps for (v3 -> v4: building states are remapped onto
+## the sectioned ceilings and gable roofs) and refuses the rest with a reason,
+## which is then shown instead (WorldSaves.legacy_text).
+static func older_generator_text(gen: int) -> String:
+	return "Made by an older world generator (v%d; this game generates v%d). The core upgrades it when it is loaded; if it cannot, it says why and the world is left unchanged." % [gen, WorldConfig.GEN_VERSION]
 
 
 func _on_load() -> void:

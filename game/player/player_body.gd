@@ -33,7 +33,8 @@ func _ready() -> void:
 	add_child(rig)
 	rig.visible = false
 	# The mesh (~0.1 s of GDScript) is built on a worker; the rig appears when ready.
-	_task = WorkerThreadPool.add_task(_build.bind(params), false, "player body")
+	_built = []
+	_task = ThreadGuard.task(PlayerBody._build.bind(params, _built), "player body")
 	_joints = j
 	pose = HumanPose.new(params)
 	pose.ground = self
@@ -45,9 +46,10 @@ func _ready() -> void:
 	player.camera_mode_changed.connect(func(_m: int) -> void: _apply_visibility())
 
 
-func _build(p: BodyParams) -> void:
+## Worker: plain data in, the result appended to [param out] (never this node).
+static func _build(p: BodyParams, out: Array) -> void:
 	var j: PackedVector3Array = HumanSkeleton.joints(p)
-	_built = [HumanMesh.to_mesh(HumanMesh.build(p)), HumanSkeleton.make_skin(j)]
+	out.append_array([HumanMesh.to_mesh(HumanMesh.build(p)), HumanSkeleton.make_skin(j)])
 
 
 ## True once the body mesh exists (tests).

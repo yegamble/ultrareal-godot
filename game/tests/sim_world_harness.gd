@@ -53,7 +53,7 @@ func settle(timeout_ms: int = 60000, min_chunks: int = 9) -> bool:
 	while Time.get_ticks_msec() < deadline:
 		await tc.tree.process_frame
 		var n: int = world.terrain.loaded_keys().size()
-		var busy: bool = world.terrain.pending_count() > 0 or world.buildings.pending_count() > 0 or world._queue.size() > 0 or client.stat_inbox > 0
+		var busy: bool = world.terrain.pending_count() > 0 or world.buildings.pending_count() > 0 or world._queue.size() > 0 or client.stat_inbox > 0 or world.water.pending_count() > 0 or world.vegetation.pending_builds() > 0
 		why[0] += int(world.terrain.pending_count() > 0)
 		why[1] += int(world.buildings.pending_count() > 0)
 		why[2] += int(world._queue.size() > 0)

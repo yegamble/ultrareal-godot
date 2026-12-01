@@ -15,6 +15,7 @@ var w: SimWorld
 
 
 func _initialize() -> void:
+	_saves_dir = BenchUtil.isolate_saves()   # never the player's saves
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if args.size() > 0:
 		out_dir = args[0]
@@ -122,12 +123,26 @@ func _run() -> void:
 			await _shot("rain_inside", iv[0], iv[0] + (iv[0] - iv[1]).normalized() * -3.0 + Vector3(0, 0.3, 0))
 		await _env({"weather": "clear"})
 	if _want("dusk") or _want("night"):
+		if OS.get_environment("WQ_NO_ROOM_LIGHTS") == "1":   # A/B: lit windows without the room lights
+			w.buildings.room_light_pool = 0
 		_occupy_all()
 		await _env({"weather": "clear", "set_time_of_day_h": 20.4})
 		await _shot("dusk_street", sp + Vector3(0, 1.7, 0), bo + Vector3(0, 2.0, 0))
 		await _shot("dusk_house", bo + front * (ext.z * 0.5 + 9.0) + right * 4.0 + Vector3(0, 1.7, 0), bo + Vector3(0, 2.4, 0))
 		await _env({"set_time_of_day_h": 23.0})
 		await _shot("night_street", sp + Vector3(5, 6, 12), sp + Vector3(0, 0, -20))
+		# Lit window and the lawn in front of it, close (light spill check).
+		await _shot("night_lawn_window", bo + front * (ext.z * 0.5 + 6.0) + right * 2.0 + Vector3(0, 1.6, 0), bo + front * (ext.z * 0.5 + 1.0) + Vector3(0, 0.6, 0))
+		await _shot("night_lawn_side", bo + right * (ext.x * 0.5 + 6.0) + Vector3(0, 1.6, 0), bo + right * (ext.x * 0.5 + 0.5) + Vector3(0, 0.4, 0))
+	if _want("moon"):
+		# Moonless vs full-moon midnight, looking away from the street lights
+		# over the back gardens (readability without artificial light).
+		_occupy_all()
+		for e: Array in [["moon_full", _day_with_phase(0.5)], ["moon_new", _day_with_phase(0.0)]]:
+			await _env({"weather": "clear", "set_day_of_year": e[1], "set_time_of_day_h": 0.5})
+			await _shot(str(e[0]) + "_garden", bo - front * (ext.z * 0.5 + 4.0) + Vector3(0, 1.7, 0), bo - front * (ext.z * 0.5 + 30.0) + Vector3(0, 0.5, 0))
+			await _shot(str(e[0]) + "_street", sp + Vector3(0, 1.7, 0), bo + Vector3(0, 2.0, 0))
+		await _env({"set_day_of_year": 172.0})
 	if _want("clouds"):
 		# partial cover (no core preset gives it): forced on the sky material and globals before each draw
 		await _env({"weather": "clear", "set_time_of_day_h": 11.0})
@@ -151,7 +166,7 @@ func _run() -> void:
 		await _shot("horizon_high", sp + Vector3(0, 320, 0), sp + Vector3(800, 250, 600))
 	if _want("exp"):
 		# exposure series: noon clear, overcast, sunset, full moon, new moon
-		for e: Array in [["exp_noon", 12.5, "clear", 172.0], ["exp_overcast", 12.5, "overcast", 172.0], ["exp_sunset", 19.6, "clear", 172.0], ["exp_fullmoon", 0.5, "clear", 104.0], ["exp_newmoon", 0.5, "clear", 89.0]]:
+		for e: Array in [["exp_noon", 12.5, "clear", 172.0], ["exp_overcast", 12.5, "overcast", 172.0], ["exp_sunset", 19.6, "clear", 172.0], ["exp_fullmoon", 0.5, "clear", _day_with_phase(0.5)], ["exp_newmoon", 0.5, "clear", _day_with_phase(0.0)]]:
 			await _env({"weather": e[2], "set_day_of_year": e[3], "set_time_of_day_h": e[1]})
 			await _shot(str(e[0]), sp + Vector3(0, 1.7, 0), bo + Vector3(0, 2.0, 0))
 	print("done")
@@ -313,5 +328,47 @@ func _shot(n: String, pos: Vector3, at: Vector3) -> void:
 	for i: int in 60:
 		await process_frame
 	var img: Image = await BenchUtil.capture(self)
+	var luma: String = _luma(img)
 	BenchUtil.save_image(img, out_dir.path_join("%s.jpg" % n), 1280)
-	print("saved %s (%d ms) fps=%d  %s" % [n, Time.get_ticks_msec() - t0, Engine.get_frames_per_second(), w.summary()])
+	print("saved %s (%d ms) fps=%d  luma %s  %s" % [n, Time.get_ticks_msec() - t0, Engine.get_frames_per_second(), luma, w.summary()])
+
+
+## A day of year (60-180) whose moon phase at 00:30 is closest to [param phase]
+## (0 new, 0.5 full). The old fixed days 104 / 89 were a waning crescent and a
+## waxing gibbous, which is why "full" and "new" moon captures looked alike.
+static func _day_with_phase(phase: float) -> float:
+	var best: float = 60.0
+	var best_e: float = INF
+	for d: int in range(60, 181):
+		var p: float = Astro.moon_phase(float(d), 0.5)
+		var e: float = minf(absf(p - phase), 1.0 - absf(p - phase))
+		if e < best_e:
+			best_e = e
+			best = float(d)
+	return best
+
+
+## Mean / 10th / 90th percentile luma (0-255) of a capture (night readability).
+static func _luma(img: Image) -> String:
+	if img == null:
+		return "-"
+	var s: Image = img.duplicate()
+	s.resize(160, 90, Image.INTERPOLATE_BILINEAR)
+	var v := PackedFloat32Array()
+	for y: int in s.get_height():
+		for x: int in s.get_width():
+			var c: Color = s.get_pixel(x, y)
+			v.append((0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) * 255.0)
+	v.sort()
+	var sum: float = 0.0
+	for f: float in v:
+		sum += f
+	return "mean %.1f p10 %.1f p90 %.1f" % [sum / v.size(), v[int(v.size() * 0.1)], v[int(v.size() * 0.9)]]
+
+
+## Temporary save root of this run (BenchUtil.isolate_saves), removed at exit.
+var _saves_dir: String = ""
+
+
+func _finalize() -> void:
+	BenchUtil.cleanup_saves(_saves_dir)

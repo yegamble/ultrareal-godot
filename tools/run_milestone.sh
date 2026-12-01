@@ -37,9 +37,17 @@ mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 world="milestone_$(date +%s)"
 fail=0
+# The world is saved under a temporary save root shared by both phases and
+# removed at the end: the player's saves (user://saves) are never touched.
+save_root="$(mktemp -d "${TMPDIR:-/tmp}/ultrareal-milestone.XXXXXX")"
+trap 'rm -rf "$save_root"' EXIT
+save_root_env="$save_root"
+# Windows (MSYS2 bash): the game needs a native path.
+command -v cygpath >/dev/null 2>&1 && save_root_env="$(cygpath -w "$save_root")"
+export ULTRAREAL_SAVE_ROOT="$save_root_env"
 launcher=()
 if [ "$clean" = 1 ]; then
-	launcher=(env -i "HOME=$HOME" "PATH=/usr/bin:/bin:/usr/sbin:/sbin")
+	launcher=(env -i "HOME=$HOME" "PATH=/usr/bin:/bin:/usr/sbin:/sbin" "ULTRAREAL_SAVE_ROOT=$save_root_env")
 	[ -n "${DISPLAY:-}" ] && launcher+=("DISPLAY=$DISPLAY")
 	[ -n "${XDG_RUNTIME_DIR:-}" ] && launcher+=("XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR")
 	# Windows needs its system variables to start any process.
@@ -69,7 +77,7 @@ for phase in play verify; do
 		echo "$phase: expected transport $expect"; fail=1
 	fi
 done
-# The world lives in the game's user data dir (user://saves/<world>).
+# The world lived in $save_root/saves/<world> (deleted on exit).
 echo "screenshots and logs: $out"
 [ $fail -eq 0 ] && echo "MILESTONE FLOW: PASS" || echo "MILESTONE FLOW: FAIL"
 exit $fail
