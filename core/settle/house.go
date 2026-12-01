@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"ultrareal/core/material"
-	"ultrareal/core/settle/internal/detrand"
 	"ultrareal/core/world"
 )
 
@@ -216,7 +215,7 @@ type stairSpec struct {
 
 // house is the construction state of one building.
 type house struct {
-	rng   *detrand.Rand
+	rng   *rng
 	b     *Building
 	st    wallStyle
 	walls []wallLine // all wall lines (exterior, party, bearing, partitions)
@@ -240,7 +239,7 @@ type houseFit struct {
 // newHouse generates the exterior/structural shell and floor plan of a
 // house that fits in fit, or nil if nothing sensible fits.
 func newHouse(seed uint64, lotIndex int, p params, fit houseFit) *Building {
-	rng := detrand.New(detrand.Derive(seed, domBuilding, int64(lotIndex)))
+	rng := newRand(derive(seed, domBuilding, int64(lotIndex)))
 	h := &house{rng: rng, b: &Building{Lot: lotIndex, seed: seed}, fitW: fit.maxW}
 	u := rng.Float64() * (p.style.timber + p.style.brick + p.style.stone)
 	si := 0
@@ -394,7 +393,7 @@ func archCode(a string) int {
 	return slices.Index([]string{"rect", "L", "T", "front_gable", "rect+garage", "L+garage", "T+garage"}, a) + 1
 }
 
-func wingFloors(r *detrand.Rand, main int) int {
+func wingFloors(r *rng, main int) int {
 	if main > 1 && r.Chance(0.35) {
 		return main
 	}

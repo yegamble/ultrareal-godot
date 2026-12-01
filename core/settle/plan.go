@@ -11,7 +11,6 @@ package settle
 import (
 	"math"
 
-	"ultrareal/core/settle/internal/detrand"
 	"ultrareal/core/world"
 )
 
@@ -106,7 +105,7 @@ func NewPlan(cfg world.Config, base HeightFunc, opts ...Option) *Plan {
 func (pl *planner) chooseSite() {
 	R := pl.p.siteRadius
 	pl.radius = R
-	rng := detrand.New(detrand.Derive(pl.seed, domSite, 0))
+	rng := newRand(derive(pl.seed, domSite, 0))
 	pl.phase = [2]float64{rng.Range(0, 2*math.Pi), rng.Range(0, 2*math.Pi)}
 	lim := math.Max(0, pl.p.half-R-60)
 	step := math.Max(20, lim/12)
@@ -132,7 +131,7 @@ func (pl *planner) chooseSite() {
 				}
 			}
 			score := 10*slope/n + 4*steep/n + 25*wet/n + 0.3*c.Len()/pl.p.half +
-				0.05*detrand.Hash01(detrand.Derive(pl.seed, domSite, int64(math.Round(x)), int64(math.Round(z))))
+				0.05*hash01(derive(pl.seed, domSite, int64(math.Round(x)), int64(math.Round(z))))
 			if score < bestScore {
 				bestScore, pl.center = score, c
 			}

@@ -3,7 +3,6 @@ package settle
 import (
 	"math"
 
-	"ultrareal/core/settle/internal/detrand"
 	"ultrareal/core/world"
 )
 
@@ -53,7 +52,7 @@ const (
 // site. A few lots near the centre become a park.
 func (pl *planner) subdivide() {
 	for _, r := range pl.roads {
-		rng := detrand.New(detrand.Derive(pl.seed, domLot, int64(r.Index)))
+		rng := newRand(derive(pl.seed, domLot, int64(r.Index)))
 		L := r.Length()
 		for _, side := range [2]int{1, -1} {
 			s := 4.0
@@ -89,7 +88,7 @@ func (pl *planner) subdivide() {
 	}
 	for i, l := range pl.lots {
 		l.Index = i
-		l.ID = world.EntityID(detrand.Derive(pl.seed, domLotID, int64(i))) &^ world.RuntimeIDBit
+		l.ID = world.EntityID(derive(pl.seed, domLotID, int64(i))) &^ world.RuntimeIDBit
 	}
 	// Park: the residential lot closest to the centre plus its frontage neighbours.
 	if len(pl.lots) >= 8 {
@@ -141,7 +140,7 @@ func (pl *planner) tryLot(r *Road, side int, s, f, depth float64) (*Lot, bool) {
 	}
 	shrunk := box.Grow(-0.05)
 	for _, o := range pl.lots {
-		if o.Box.C.Dist(box.C) < 60 && shrunk.Overlaps(o.Box, 0) {
+		if o.Box.C.Dist(box.C) < 60 && box.Overlaps(o.Box, 0.05) { // 5 cm tolerance, exact on every axis (shrinking the box is not, for rotated pairs)
 			return nil, false
 		}
 	}
@@ -185,7 +184,7 @@ func (pl *planner) placeBuildings() {
 		if l.Zone != ZoneResidential {
 			continue
 		}
-		rng := detrand.New(detrand.Derive(pl.seed, domLot, int64(l.Index), 1))
+		rng := newRand(derive(pl.seed, domLot, int64(l.Index), 1))
 		if !rng.Chance(pl.p.occupancy) {
 			continue
 		}
@@ -211,7 +210,7 @@ func (pl *planner) placeBuildings() {
 			}
 		}
 		pad := clamp(sum/float64(n), l.RoadH-0.6, l.RoadH+2.2)
-		b.ID = world.EntityID(detrand.Derive(pl.seed, domBuildingID, int64(l.Index))) &^ world.RuntimeIDBit
+		b.ID = world.EntityID(derive(pl.seed, domBuildingID, int64(l.Index))) &^ world.RuntimeIDBit
 		b.Origin = [3]float64{origin.X, pad, origin.Z}
 		b.Yaw = yaw
 		l.PadLevel = pad

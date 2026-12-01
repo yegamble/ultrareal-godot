@@ -245,6 +245,19 @@ func (h *house) floors(e *emitter, k int) {
 	add := func(x0, z0, x1, z1 float64, span structure.SpanDir) int {
 		c := box(KindFloorSlab, material.Timber, 0.45, x0, y0, z0, x1, y1, z1)
 		c.Class, c.Span, c.Section, c.Flags, c.Storey = structure.Beam, span, 0.2, FlagLoadBearing, k
+		// Joists are sized to their span (rule of thumb depth = span/20,
+		// e.g. engineered I-joists over long spans); the drawn slab keeps
+		// its thickness, the extra depth hides in the ceiling void.
+		l := math.Min(x1-x0, z1-z0)
+		switch span {
+		case structure.SpanX:
+			l = x1 - x0
+		case structure.SpanZ:
+			l = z1 - z0
+		}
+		if d := l / 20; d > slabT {
+			c.Depth = d
+		}
 		return e.add(c)
 	}
 	for mi, m := range b.Masses {

@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"ultrareal/core/material"
-	"ultrareal/core/settle/internal/detrand"
 	"ultrareal/core/structure"
 )
 
@@ -50,7 +49,7 @@ func (b *Building) Interior() ([]Component, []Link) {
 			}
 		}
 	}
-	rng := detrand.New(detrand.Derive(b.seed, domInterior, int64(b.Lot)))
+	rng := newRand(derive(b.seed, domInterior, int64(b.Lot)))
 	for ri := range b.Rooms {
 		b.furnish(e, ri, rng)
 	}
@@ -105,7 +104,7 @@ func (a rect) hits(b rect) bool {
 // placer packs furniture into one room.
 type placer struct {
 	r       Room
-	rng     *detrand.Rand
+	rng     *rng
 	blocked []rect // circulation that must stay free (door swings, stair)
 	placed  []rect // furniture footprints
 	clear   []rect // use space in front of furniture
@@ -293,7 +292,7 @@ var (
 )
 
 // furnish places the room's furniture.
-func (b *Building) furnish(e *emitter, ri int, rng *detrand.Rand) {
+func (b *Building) furnish(e *emitter, ri int, rng *rng) {
 	r := b.Rooms[ri]
 	p := &placer{r: r, rng: rng}
 	for _, d := range b.Doors {

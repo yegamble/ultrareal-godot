@@ -7,7 +7,6 @@ import (
 	"sync"
 	"testing"
 
-	"ultrareal/core/settle/internal/detrand"
 	"ultrareal/core/world"
 )
 
@@ -33,7 +32,7 @@ func takeSnapshot(p *Plan, base HeightFunc) []byte {
 			s.Interiors = append(s.Interiors, in)
 		}
 	}
-	r := detrand.New(99)
+	r := newRand(99)
 	for range 2000 {
 		x, z := r.Range(-500, 500), r.Range(-500, 500)
 		s.Heights = append(s.Heights, p.Height(x, z, base(x, z)))
@@ -268,7 +267,7 @@ func TestRoadGradesWithinLimit(t *testing.T) {
 func TestGradedHeightContinuous(t *testing.T) {
 	p := testPlan(t, 7)
 	base := hills(7)
-	r := detrand.New(5)
+	r := newRand(5)
 	// Probe at 1 mm: a continuous surface changes by at most slope×1 mm.
 	// The steepest legitimate features are the bank between two adjacent
 	// pads of different level (≤ ~3 m over the 1 m lock fade, slope ≤ 4.5)
