@@ -8,7 +8,12 @@ import "math"
 // GenVersion identifies the generation algorithms. Bump it whenever a change
 // would alter the content produced for an existing (seed, config) pair; saves
 // record the version they were created with.
-const GenVersion uint32 = 1
+//
+// History: 1 = first wave; 2 = settlement planner randomness moved from its
+// stand-in PRNG to core/seed (different streams, so different settlements),
+// plus planner robustness fixes (spine heading retries, junction-safe
+// cul-de-sac trimming, span-sized floor joists).
+const GenVersion uint32 = 2
 
 // ChunkSizeM is the edge length of a streaming chunk in meters.
 // One world unit is one meter; Y is up.

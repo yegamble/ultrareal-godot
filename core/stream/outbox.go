@@ -35,7 +35,7 @@ type Outbox struct {
 	reserved int // ChunkData frames reserved or queued
 	closed   bool
 
-	pool     sync.Pool
+	pool     bufPool
 	sent     atomic.Int64
 	sentByte atomic.Int64
 }
@@ -188,6 +188,31 @@ func (o *Outbox) Next(ctx context.Context) ([]byte, error) {
 	}
 }
 
+// PollInto copies as many whole frames as fit into dst, in delivery order,
+// recycles their buffers and returns the bytes written (0 if none is queued
+// or the next frame does not fit: see PeekLen). It never blocks and does not
+// allocate. The outbox never retains dst.
+func (o *Outbox) PollInto(dst []byte) int {
+	n := 0
+	o.mu.Lock()
+	for {
+		f, ok := o.ctrl.peek()
+		if !ok {
+			f, ok = o.bulk.peek()
+		}
+		if !ok || len(f) > len(dst)-n {
+			break
+		}
+		f, _ = o.popLocked()
+		n += copy(dst[n:], f)
+		o.sent.Add(1)
+		o.sentByte.Add(int64(len(f)))
+		o.recycle(f)
+	}
+	o.mu.Unlock()
+	return n
+}
+
 // PeekLen returns the size of the next frame, 0 if none.
 func (o *Outbox) PeekLen() int {
 	o.mu.Lock()
@@ -222,22 +247,54 @@ func (o *Outbox) Depth() (control, bulk int) {
 func (o *Outbox) Sent() (frames, bytes int64) { return o.sent.Load(), o.sentByte.Load() }
 
 // GetBuf returns an empty buffer for building a frame (pooled).
-func (o *Outbox) GetBuf() []byte {
-	if p, ok := o.pool.Get().(*[]byte); ok {
-		return (*p)[:0]
-	}
-	return make([]byte, 0, 64<<10)
-}
+func (o *Outbox) GetBuf() []byte { return o.pool.get() }
 
 // Recycle returns a frame buffer to the pool after it has been written.
 func (o *Outbox) Recycle(f []byte) { o.recycle(f) }
 
-func (o *Outbox) recycle(f []byte) {
-	if cap(f) < 1<<10 || cap(f) > 8<<20 {
+func (o *Outbox) recycle(f []byte) { o.pool.put(f) }
+
+// bufPool is a bounded free list of frame buffers. Unlike sync.Pool it
+// stores slices without boxing them, so getting and returning a buffer
+// never allocates once the pool is warm.
+type bufPool struct {
+	mu    sync.Mutex
+	free  [][]byte
+	bytes int
+}
+
+const (
+	poolMinCap   = 1 << 10  // smaller buffers are not worth keeping
+	poolMaxCap   = 8 << 20  // nor are huge ones
+	poolMaxBytes = 64 << 20 // total capacity kept
+	poolMaxBufs  = 1024
+	newBufCap    = 64 << 10
+)
+
+func (p *bufPool) get() []byte {
+	p.mu.Lock()
+	if n := len(p.free); n > 0 {
+		b := p.free[n-1]
+		p.free[n-1] = nil
+		p.free = p.free[:n-1]
+		p.bytes -= cap(b)
+		p.mu.Unlock()
+		return b[:0]
+	}
+	p.mu.Unlock()
+	return make([]byte, 0, newBufCap)
+}
+
+func (p *bufPool) put(b []byte) {
+	if cap(b) < poolMinCap || cap(b) > poolMaxCap {
 		return
 	}
-	f = f[:0]
-	o.pool.Put(&f)
+	p.mu.Lock()
+	if len(p.free) < poolMaxBufs && p.bytes+cap(b) <= poolMaxBytes {
+		p.free = append(p.free, b[:0])
+		p.bytes += cap(b)
+	}
+	p.mu.Unlock()
 }
 
 // fifo is a slice-backed queue; isData marks frames holding a reservation.

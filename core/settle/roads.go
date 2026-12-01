@@ -5,7 +5,6 @@ import (
 	"math"
 	"sort"
 
-	"ultrareal/core/settle/internal/detrand"
 	"ultrareal/core/world"
 )
 
@@ -451,7 +450,7 @@ func (pl *planner) addRoad(r *Road) {
 // branching again (roughly parallel to its grandparent) so that streets meet
 // and form loops; unconnected ends become cul-de-sacs.
 func (pl *planner) layoutRoads() {
-	rng := detrand.New(detrand.Derive(pl.seed, domRoad, 0))
+	rng := newRand(derive(pl.seed, domRoad, 0))
 	c := pl.center
 	// Entry from the nearest world edge.
 	type edge struct {
@@ -479,7 +478,23 @@ func (pl *planner) layoutRoads() {
 	collector.Pts = entry
 	pl.addRoad(collector)
 	// Spine: grow on across the site (registered as part of the collector).
-	spine, end, why := pl.grow(c, dir, 0, -1, spec, pl.radius*2.2, true)
+	// If the ground straight ahead blocks it (steep or wet right past the
+	// centre), the spine turns: the longest of a few deterministic headings
+	// wins, so a single bad slope does not leave the site with one street.
+	var (
+		spine []Vec2
+		end   Junction
+		why   stopReason
+	)
+	for _, turn := range [...]float64{0, 0.5, -0.5, 1, -1, 1.5, -1.5} {
+		s, e, w := pl.grow(c, dir.Rotate(turn), 0, -1, spec, pl.radius*2.2, true)
+		if len(s) > len(spine) {
+			spine, end, why = s, e, w
+		}
+		if float64(len(spine)-1)*growStep >= pl.radius {
+			break
+		}
+	}
 	pl.roads = pl.roads[:0]
 	pl.segs = newSegGrid(pl.p.half, 32)
 	collector.Pts = append(entry, spine[1:]...)
@@ -495,7 +510,7 @@ func (pl *planner) layoutRoads() {
 			continue
 		}
 		L := par.Length()
-		brng := detrand.New(detrand.Derive(pl.seed, domRoad, int64(qi)+1))
+		brng := newRand(derive(pl.seed, domRoad, int64(qi)+1))
 		for _, side := range [2]float64{1, -1} {
 			s := 25 + brng.Range(0, 0.3)*blockSpacing
 			if side < 0 {
@@ -622,7 +637,7 @@ func (pl *planner) finalizeRoads() {
 		for i := 1; i < len(r.Pts); i++ {
 			pl.segs.insert(segRef{int32(r.Index), int32(i - 1)}, r.Pts[i-1], r.Pts[i], 1)
 		}
-		r.ID = world.EntityID(detrand.Derive(pl.seed, domRoadID, int64(r.Index))) &^ world.RuntimeIDBit
+		r.ID = world.EntityID(derive(pl.seed, domRoadID, int64(r.Index))) &^ world.RuntimeIDBit
 		r.Name = streetName(pl.seed, r.Index, r.Class)
 	}
 }
@@ -631,7 +646,18 @@ func (pl *planner) finalizeRoads() {
 // every other street.
 func (pl *planner) trimBulb(r *Road) {
 	need := r.BulbR + r.spec.Verge + r.spec.Sidewalk + 0.3
-	for len(r.Pts) > 6 {
+	// Never trim away the part of r that other streets join: their junction
+	// would end up off the road.
+	keep := 0.0
+	for _, o := range pl.roads {
+		if o.Start.Road == r.Index {
+			keep = math.Max(keep, o.Start.S+o.HalfCorridor()+need)
+		}
+		if o.End.Road == r.Index {
+			keep = math.Max(keep, o.End.S+o.HalfCorridor()+need)
+		}
+	}
+	for len(r.Pts) > 6 && r.S[len(r.S)-2] >= keep {
 		e := r.Pts[len(r.Pts)-1]
 		clear := true
 		pl.segs.query(Vec2{e.X - 40, e.Z - 40}, Vec2{e.X + 40, e.Z + 40}, func(sr segRef) {
@@ -639,6 +665,9 @@ func (pl *planner) trimBulb(r *Road) {
 				return
 			}
 			o := pl.roads[sr.Road]
+			if int(sr.Seg)+1 >= len(o.Pts) {
+				return // segment trimmed off an earlier cul-de-sac (grid not rebuilt yet)
+			}
 			if dd, _ := segDist(e, o.Pts[sr.Seg], o.Pts[sr.Seg+1]); dd < need+o.HalfCorridor()+2 {
 				clear = false
 			}
@@ -734,7 +763,7 @@ var streetStems = []string{"Oak", "Maple", "Cedar", "Birch", "Willow", "Aspen", 
 var streetKinds = []string{"Street", "Lane", "Drive", "Way", "Avenue", "Road", "Close", "Court", "Crescent"}
 
 func streetName(seed uint64, i int, c RoadClass) string {
-	r := detrand.New(detrand.Derive(seed, domRoadID, int64(i), 1))
+	r := newRand(derive(seed, domRoadID, int64(i), 1))
 	stem := streetStems[r.Intn(len(streetStems))]
 	if c == Collector {
 		return stem + " Road"

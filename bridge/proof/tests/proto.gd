@@ -1,14 +1,20 @@
-## Frame helpers for the proof (subset of docs/PROTOCOL.md plus the proof-only
-## 0xF0..0xF5 diagnostic messages of core/cabi/proofengine).
+## Frame helpers for the proof (subset of docs/PROTOCOL.md plus the
+## diagnostic messages 0xF0..0xF5 of the reserved range, answered by
+## core/cabi/proofengine inside the real engine on both transports).
 extends RefCounted
 
 const HEADER := 12
 const T_HELLO := 0x01
+const T_OPEN_WORLD := 0x02
+const T_SET_VIEWER := 0x03
 const T_GET_STATS := 0x07
 const T_SHUTDOWN := 0x0A
 const T_HELLO_ACK := 0x81
+const T_WORLD_INFO := 0x82
 const T_STATS := 0x87
 const T_BYE := 0x8A
+const T_CHUNK_DATA := 0x90
+const T_CHUNK_DROP := 0x91
 const T_ECHO := 0xF0
 const T_ECHO_REPLY := 0xF1
 const T_GENERATE := 0xF2
@@ -16,7 +22,38 @@ const T_BLOB := 0xF3
 const T_STRESS := 0xF4
 const T_STRESS_ACK := 0xF5
 
-const CORE_VERSION := "ultrareal-proof-engine/1"
+## The real engine reports "ultrareal-core <revision>" (IPC) or
+## "ultrareal-core native"; GEN_VERSION is core/world.GenVersion.
+const CORE_VERSION_PREFIX := "ultrareal-core"
+const GEN_VERSION := 2
+
+
+static func str_bytes(s: String) -> PackedByteArray:
+	var b := s.to_utf8_buffer()
+	var out := PackedByteArray()
+	out.resize(2)
+	out.encode_u16(0, b.size())
+	out.append_array(b)
+	return out
+
+
+## OpenWorld: mode (1 create), in-memory (empty save_dir), config JSON.
+static func open_world(req: int, config_json: String) -> PackedByteArray:
+	var p := PackedByteArray([1])
+	p.append_array(str_bytes(""))
+	p.append_array(str_bytes(config_json))
+	return frame(T_OPEN_WORLD, req, p)
+
+
+static func set_viewer(x: float, z: float, load_r: float, detail_r: float) -> PackedByteArray:
+	var p := PackedByteArray()
+	p.resize(32)
+	p.encode_double(0, x)
+	p.encode_double(8, 0.0)
+	p.encode_double(16, z)
+	p.encode_float(24, load_r)
+	p.encode_float(28, detail_r)
+	return frame(T_SET_VIEWER, 0, p)
 
 
 static func frame(type: int, req: int, payload: PackedByteArray = PackedByteArray()) -> PackedByteArray:

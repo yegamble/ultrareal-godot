@@ -2,7 +2,7 @@
 # Builds the native bridge for the host platform:
 #   1. core/cabi as a Go c-archive (the C ABI of docs/PROTOCOL.md),
 #   2. bridge/ (pure-C GDExtension) linking that archive, via cmake,
-#   3. the IPC proof server (core/cabi/cmd/ur-proof-sim).
+#   3. the IPC server (core/cmd/ultrareal-sim, the same engine as the library).
 # Outputs land in bridge/proof/bin/ (git-ignored); intermediates in build/native/.
 #
 # Usage: tools/build_native.sh [--debug]
@@ -49,9 +49,9 @@ cmake -S "$root/bridge" -B "$work/cmake" -DCMAKE_BUILD_TYPE="$build_type" \
   -DUR_OUTPUT_DIR="$out_dir" ${cmake_extra[@]+"${cmake_extra[@]}"} >/dev/null
 cmake --build "$work/cmake" --config "$build_type" --parallel
 
-echo "== IPC proof server"
-(cd "$root/core" && CGO_ENABLED=0 GOARCH=$goarch go build -trimpath -o "$out_dir/ur-proof-sim$exe" ./cabi/cmd/ur-proof-sim)
+echo "== IPC server (ultrareal-sim)"
+(cd "$root/core" && CGO_ENABLED=0 GOARCH=$goarch go build -trimpath -o "$out_dir/ultrareal-sim$exe" ./cmd/ultrareal-sim)
 
 lib="$out_dir/libultrareal_native.$platform.$arch.$ext"
 test -f "$lib" || { echo "expected $lib" >&2; exit 1; }
-ls -l "$lib" "$out_dir/ur-proof-sim$exe"
+ls -l "$lib" "$out_dir/ultrareal-sim$exe"

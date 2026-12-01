@@ -1,4 +1,4 @@
-package main
+package wiring
 
 import (
 	"context"
@@ -9,11 +9,11 @@ import (
 	"ultrareal/core/world"
 )
 
-// withComponents fills in the world components this build provides when
+// Components fills in the world components this build provides when
 // the caller (tests) did not supply its own: vegetation (core/veg; the
 // settlement's vegetation factor is passed by the engine when a settlement
 // is configured) and the environment model (core/env).
-func withComponents(o sim.Options) sim.Options {
+func Components(o sim.Options) sim.Options {
 	if o.Vegetation == nil {
 		o.Vegetation = veg.Factory(veg.Options{})
 	}

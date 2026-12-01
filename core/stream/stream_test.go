@@ -333,6 +333,44 @@ func TestInvalidateRegenerates(t *testing.T) {
 	}
 }
 
+// TestInvalidateWhilePending is a regression test: a chunk invalidated
+// while its regeneration was still queued must not be dropped by the
+// refresh that a second invalidation (of another chunk) triggers.
+func TestInvalidateWhilePending(t *testing.T) {
+	fg := &fakeGen{}
+	out := NewOutbox(1 << 12)
+	s := New(Config{Workers: 1}, fg.gen, dropFrame, out)
+	defer s.Close()
+	s.SetViewer(32, 32, 100, 0)
+	waitFor(t, "idle", func() bool { return s.Idle() && s.Stats().Generated > 0 })
+	g0 := s.Stats().Generated
+	fg.mu.Lock()
+	fg.gate = make(chan struct{}) // the single worker blocks on the next job
+	fg.mu.Unlock()
+	a, b, c := world.ChunkCoord{X: 0, Z: 0}, world.ChunkCoord{X: 1, Z: 0}, world.ChunkCoord{X: 0, Z: 1}
+	s.Invalidate([]world.ChunkCoord{a}) // runs (blocked at the gate)
+	waitFor(t, "running", func() bool { return s.Stats().Running == 1 })
+	s.Invalidate([]world.ChunkCoord{b}) // queued
+	s.Invalidate([]world.ChunkCoord{c}) // queued; its refresh must keep b
+	for i := range 3 {
+		select {
+		case fg.gate <- struct{}{}:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("only %d of 3 regenerations ran (a queued job was dropped)", i)
+		}
+	}
+	waitFor(t, "regen", func() bool { return s.Idle() && s.Stats().Generated == g0+3 })
+	fg.mu.Lock()
+	defer fg.mu.Unlock()
+	got := map[world.ChunkCoord]bool{}
+	for _, k := range fg.order[len(fg.order)-3:] {
+		got[k.Coord] = true
+	}
+	if !got[a] || !got[b] || !got[c] {
+		t.Fatalf("regenerated %v, want %v %v %v", fg.order[len(fg.order)-3:], a, b, c)
+	}
+}
+
 func TestWorldBounds(t *testing.T) {
 	fg := &fakeGen{}
 	out := NewOutbox(1 << 12)

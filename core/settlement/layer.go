@@ -1,0 +1,423 @@
+// Package settlement plugs the settlement planner (core/settle), the
+// material table (core/material) and the structural solver
+// (core/structure) into the engine as its sim.Settlement layer.
+//
+// It contributes the graded terrain and surface classes (terrain.Modifier),
+// the BUILDINGS, MESH (road furniture), PROPS, POINTS and DEBRIS sections of
+// every chunk, and it owns the persistent state of buildings and free
+// objects: component damage and detachment (solved to a fixed point by
+// core/structure), settled debris poses, and moved, spawned and removed
+// props. That state is kept as sparse per-chunk deltas against the
+// generated world (format in delta.go); chunk content is always
+// "regenerate, then apply deltas", so a chunk reloaded from a save is
+// byte-identical to the chunk before the save.
+//
+// Concurrency: FillChunk and ModifyTerrain run on generation workers;
+// ApplyEvent, ResetChunks, Flush and Info on the engine goroutine. Mutable
+// state is guarded by one RWMutex.
+package settlement
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+
+	"ultrareal/core/material"
+	"ultrareal/core/proto"
+	"ultrareal/core/settle"
+	"ultrareal/core/sim"
+	"ultrareal/core/structure"
+	"ultrareal/core/terrain"
+	"ultrareal/core/world"
+)
+
+// Layer is the settlement layer of one world. Create it with New.
+type Layer struct {
+	cfg     world.Config
+	plan    *settle.Plan // nil: the world has no settlement (props only)
+	kinds   []settle.PropKind
+	store   sim.LayerStore
+	corrupt func(world.ChunkCoord, error)
+
+	genIdx map[world.EntityID]int32 // generated prop id -> index in plan.Props()
+	bldIdx map[world.EntityID]int   // building id -> index in plan.Buildings()
+	cache  []bcache                 // per building, wire components (lazy)
+	meshes sync.Map                 // world.ChunkCoord -> []proto.Mesh (road furniture, immutable)
+
+	mu    sync.RWMutex
+	blds  map[world.EntityID]*bstate          // buildings with structural state
+	gone  map[world.EntityID]struct{}         // generated props no longer at their origin
+	props map[world.ChunkCoord][]propEntry    // props with a delta, by owning chunk, sorted by id
+	owner map[world.EntityID]world.ChunkCoord // chunk holding each prop entry
+	dirty map[world.ChunkCoord]struct{}       // chunks whose stored delta is stale
+
+	// Engine goroutine only.
+	sv     structure.Solver
+	before []structure.Status
+}
+
+// bstate is the mutable structural state of one building.
+type bstate struct {
+	b      *settle.Building
+	model  *structure.Model // full model (exterior + interior), like detail 1
+	st     *structure.State
+	debris map[uint32]pose // settled poses of detached components
+}
+
+// bcache holds a building's wire components in their generated state.
+type bcache struct {
+	once                sync.Once
+	head, all           []proto.Component
+	headLinks, allLinks [][2]uint32
+}
+
+// HasSettlement reports whether a world with cfg gets a planned
+// neighbourhood (worlds with zero urban and building density, such as the
+// forest preset, have none; they still get the layer for player-placed
+// props).
+func HasSettlement(cfg world.Config) bool { return cfg.UrbanDensity > 0 || cfg.BuildingDensity > 0 }
+
+// New is the sim.SettlementFactory: it plans the settlement (on the
+// generator's natural heights and water mask) and loads the stored deltas.
+// Deltas that cannot be decoded or do not match the plan are reported
+// through w.Corrupt and skipped.
+func New(ctx context.Context, w sim.WorldContext) (sim.Settlement, error) {
+	l, err := newLayer(ctx, w)
+	if err != nil {
+		return nil, err
+	}
+	return l, nil
+}
+
+func newLayer(ctx context.Context, w sim.WorldContext) (*Layer, error) {
+	l := &Layer{cfg: w.Config, kinds: settle.PropKinds(), store: w.Store, corrupt: w.Corrupt,
+		genIdx: map[world.EntityID]int32{}, bldIdx: map[world.EntityID]int{},
+		blds: map[world.EntityID]*bstate{}, gone: map[world.EntityID]struct{}{},
+		props: map[world.ChunkCoord][]propEntry{}, owner: map[world.EntityID]world.ChunkCoord{},
+		dirty: map[world.ChunkCoord]struct{}{}}
+	if l.corrupt == nil {
+		l.corrupt = func(world.ChunkCoord, error) {}
+	}
+	if HasSettlement(w.Config) && w.Terrain != nil {
+		g := w.Terrain
+		var gerr error
+		base := func(x, z float64) float64 {
+			h, err := g.Height(ctx, x, z)
+			if err != nil && gerr == nil {
+				gerr = err
+			}
+			return h
+		}
+		water := func(x, z float64) bool {
+			wet, err := g.IsWater(ctx, x, z)
+			if err != nil && gerr == nil {
+				gerr = err
+			}
+			return wet
+		}
+		l.plan = settle.NewPlan(w.Config, base, settle.WithWater(water))
+		if gerr != nil {
+			return nil, fmt.Errorf("settlement plan: %w", gerr)
+		}
+		for i, p := range l.plan.Props() {
+			l.genIdx[p.ID] = int32(i)
+		}
+		for i, b := range l.plan.Buildings() {
+			l.bldIdx[b.ID] = i
+		}
+		l.cache = make([]bcache, len(l.plan.Buildings()))
+	}
+	if l.store != nil {
+		if err := l.load(); err != nil {
+			return nil, err
+		}
+	}
+	return l, nil
+}
+
+// Plan returns the settlement plan (nil if the world has none).
+func (l *Layer) Plan() *settle.Plan { return l.plan }
+
+// ModifyTerrain implements terrain.Modifier: graded heights (pads,
+// driveways, road beds, kerbs) and surface classes, batched per tile.
+func (l *Layer) ModifyTerrain(g terrain.Grid, heights []float64, surface []uint8) {
+	if l.plan != nil {
+		l.plan.ModifyGrid(g.X0, g.Z0, g.Step, g.N, heights, surface)
+	}
+}
+
+// VegetationFactor is the vegetation density factor at (x, z) (0 where the
+// settlement cleared the ground); see sim.WorldContext.VegetationMask.
+func (l *Layer) VegetationFactor(x, z float64) float64 {
+	if l.plan == nil {
+		return 1
+	}
+	return l.plan.VegetationFactor(x, z)
+}
+
+// Info implements sim.Settlement: materials, prop kinds, the settlement
+// summary and, when there is a neighbourhood, a spawn point on a sidewalk
+// of the street nearest its centre.
+func (l *Layer) Info(info map[string]any) {
+	info["materials"] = material.Table()
+	info["prop_kinds"] = l.kinds
+	if l.plan == nil || len(l.plan.Roads()) == 0 {
+		return
+	}
+	s := l.plan.Summary()
+	info["settlement"] = s
+	info["spawn"] = s.Spawn
+}
+
+// building returns the plan's building with id, or nil.
+func (l *Layer) building(id world.EntityID) (*settle.Building, int) {
+	if l.plan == nil {
+		return nil, -1
+	}
+	i, ok := l.bldIdx[id]
+	if !ok {
+		return nil, -1
+	}
+	return l.plan.Buildings()[i], i
+}
+
+// wire returns the cached wire components of building i.
+func (l *Layer) wire(i int) *bcache {
+	c := &l.cache[i]
+	c.once.Do(func() {
+		b := l.plan.Buildings()[i]
+		all, links := b.AllComponents(true)
+		c.all = make([]proto.Component, len(all))
+		for k := range all {
+			c.all[k] = wireComponent(&all[k])
+		}
+		c.head = c.all[:len(b.Components)]
+		for _, lk := range links {
+			c.allLinks = append(c.allLinks, [2]uint32{lk.A, lk.B})
+		}
+		for _, lk := range b.Links {
+			c.headLinks = append(c.headLinks, [2]uint32{lk.A, lk.B})
+		}
+	})
+	return c
+}
+
+func wireComponent(c *settle.Component) proto.Component {
+	return proto.Component{Kind: uint8(c.Kind), Material: uint8(c.Material), State: 0, Flags: c.Flags,
+		Pos:  [3]float32{float32(c.Pos[0]), float32(c.Pos[1]), float32(c.Pos[2])},
+		Yaw:  float32(c.Yaw),
+		Size: [3]float32{float32(c.Size[0]), float32(c.Size[1]), float32(c.Size[2])}, Health: 1, MassKg: float32(c.Mass)}
+}
+
+// stateFor returns the structural state of building b, creating it.
+// l.mu must be held for writing.
+func (l *Layer) stateFor(b *settle.Building) (*bstate, error) {
+	if bs := l.blds[b.ID]; bs != nil {
+		return bs, nil
+	}
+	m, err := b.StructureModel(true, l.cfg.Gravity)
+	if err != nil {
+		return nil, fmt.Errorf("structure model of building %#x: %w", uint64(b.ID), err)
+	}
+	bs := &bstate{b: b, model: m, st: m.NewState(), debris: map[uint32]pose{}}
+	l.blds[b.ID] = bs
+	return bs, nil
+}
+
+// trivial reports whether bs equals the generated (intact) building.
+func (bs *bstate) trivial() bool {
+	if len(bs.debris) > 0 {
+		return false
+	}
+	for i, s := range bs.st.Status {
+		if s != structure.Intact || bs.st.Damage[i] != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// ---------------------------------------------------------------- persistence
+
+// load reads every stored chunk delta, in chunk order.
+func (l *Layer) load() error {
+	cs, err := l.store.Chunks()
+	if err != nil {
+		return fmt.Errorf("list settlement deltas: %w", err)
+	}
+	slices.SortFunc(cs, cmpChunk)
+	for _, c := range cs {
+		b, ok, err := l.store.Get(c)
+		if err != nil {
+			l.corrupt(c, err)
+			continue
+		}
+		if !ok {
+			continue
+		}
+		rec, err := decodeRec(b)
+		if err == nil {
+			err = l.applyRec(c, rec)
+		}
+		if err != nil {
+			l.corrupt(c, err)
+		}
+	}
+	return nil
+}
+
+var errMismatch = errors.New("settlement: stored delta does not match the generated world")
+
+// applyRec validates a decoded chunk delta against the plan and installs
+// it; on error nothing is installed.
+func (l *Layer) applyRec(c world.ChunkCoord, rec chunkRec) error {
+	type pending struct {
+		bs  *bstate
+		rec buildingRec
+	}
+	var bps []pending
+	for _, br := range rec.buildings {
+		b, _ := l.building(br.id)
+		if b == nil || world.ChunkOf(b.Origin[0], b.Origin[2]) != c {
+			return fmt.Errorf("%w: building %#x not in chunk %v", errMismatch, uint64(br.id), c)
+		}
+		m, err := b.StructureModel(true, l.cfg.Gravity)
+		if err != nil {
+			return err
+		}
+		for _, cs := range br.comps {
+			if int(cs.index) >= m.Len() {
+				return fmt.Errorf("%w: building %#x has no component %d", errMismatch, uint64(br.id), cs.index)
+			}
+		}
+		for _, d := range br.debris {
+			if int(d.index) >= m.Len() {
+				return fmt.Errorf("%w: building %#x has no component %d", errMismatch, uint64(br.id), d.index)
+			}
+		}
+		bps = append(bps, pending{&bstate{b: b, model: m, st: m.NewState(), debris: map[uint32]pose{}}, br})
+	}
+	for _, id := range rec.gone {
+		gi, ok := l.genIdx[id]
+		if !ok || l.originOf(gi) != c {
+			return fmt.Errorf("%w: prop %#x was not generated in chunk %v", errMismatch, uint64(id), c)
+		}
+	}
+	for _, p := range rec.props {
+		if world.ChunkOf(p.Pos[0], p.Pos[2]) != c || int(p.Kind) >= len(l.kinds) {
+			return fmt.Errorf("%w: prop %#x", errMismatch, uint64(p.ID))
+		}
+		if _, dup := l.owner[p.ID]; dup {
+			return fmt.Errorf("%w: prop %#x stored twice", errMismatch, uint64(p.ID))
+		}
+		if gi, gen := l.genIdx[p.ID]; gen {
+			if g := l.plan.Props()[gi]; g.Kind != p.Kind {
+				return fmt.Errorf("%w: prop %#x kind %d, generated %d", errMismatch, uint64(p.ID), p.Kind, g.Kind)
+			}
+		} else if p.ID&world.RuntimeIDBit == 0 {
+			return fmt.Errorf("%w: prop %#x is neither generated nor runtime", errMismatch, uint64(p.ID))
+		}
+	}
+	// Install.
+	for _, bp := range bps {
+		for _, cs := range bp.rec.comps {
+			bp.bs.st.Status[cs.index] = structure.Status(cs.status)
+			bp.bs.st.Damage[cs.index] = cs.damage
+		}
+		for _, d := range bp.rec.debris {
+			bp.bs.debris[d.index] = d.pose
+		}
+		l.blds[bp.bs.b.ID] = bp.bs
+	}
+	for _, id := range rec.gone {
+		l.gone[id] = struct{}{}
+	}
+	if len(rec.props) > 0 {
+		l.props[c] = rec.props
+		for _, p := range rec.props {
+			l.owner[p.ID] = c
+			if _, gen := l.genIdx[p.ID]; gen {
+				l.gone[p.ID] = struct{}{} // an entry elsewhere implies it left its origin
+			}
+		}
+	}
+	return nil
+}
+
+// originOf returns the chunk a generated prop was generated in.
+func (l *Layer) originOf(gi int32) world.ChunkCoord {
+	p := l.plan.Props()[gi]
+	return world.ChunkOf(p.Pos[0], p.Pos[2])
+}
+
+// recLocked assembles the stored delta of chunk c. l.mu must be held.
+func (l *Layer) recLocked(c world.ChunkCoord) chunkRec {
+	var rec chunkRec
+	if l.plan != nil {
+		for _, b := range l.plan.BuildingsIn(c) {
+			bs := l.blds[b.ID]
+			if bs == nil || bs.trivial() {
+				continue
+			}
+			br := buildingRec{id: b.ID}
+			for i, s := range bs.st.Status {
+				if s != structure.Intact || bs.st.Damage[i] != 0 {
+					br.comps = append(br.comps, compState{index: uint32(i), status: uint8(s), damage: bs.st.Damage[i]})
+				}
+			}
+			for i, p := range bs.debris {
+				br.debris = append(br.debris, debrisRec{index: i, pose: p})
+			}
+			slices.SortFunc(br.debris, func(a, b debrisRec) int { return cmp.Compare(a.index, b.index) })
+			rec.buildings = append(rec.buildings, br)
+		}
+		slices.SortFunc(rec.buildings, func(a, b buildingRec) int { return cmp.Compare(a.id, b.id) })
+		for _, p := range l.plan.PropsIn(c) {
+			if _, ok := l.gone[p.ID]; ok {
+				rec.gone = append(rec.gone, p.ID)
+			}
+		}
+		slices.Sort(rec.gone)
+	}
+	rec.props = l.props[c]
+	return rec
+}
+
+// Flush implements sim.Settlement: it writes the deltas of changed chunks
+// to the layer store (an unchanged-from-generation chunk deletes its
+// record).
+func (l *Layer) Flush() error {
+	type item struct {
+		c world.ChunkCoord
+		b []byte
+	}
+	l.mu.Lock()
+	items := make([]item, 0, len(l.dirty))
+	for c := range l.dirty {
+		rec := l.recLocked(c)
+		it := item{c: c}
+		if !rec.empty() {
+			it.b = rec.encode(nil)
+		}
+		items = append(items, it)
+	}
+	clear(l.dirty)
+	l.mu.Unlock()
+	slices.SortFunc(items, func(a, b item) int { return cmpChunk(a.c, b.c) })
+	for i, it := range items {
+		if err := l.store.Put(it.c, it.b); err != nil {
+			l.mu.Lock()
+			for _, rest := range items[i:] {
+				l.dirty[rest.c] = struct{}{}
+			}
+			l.mu.Unlock()
+			return fmt.Errorf("write settlement delta %v: %w", it.c, err)
+		}
+	}
+	return nil
+}
+
+func cmpChunk(a, b world.ChunkCoord) int { return cmp.Or(cmp.Compare(a.X, b.X), cmp.Compare(a.Z, b.Z)) }

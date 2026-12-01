@@ -31,8 +31,10 @@ func ur_send(frame *C.uint8_t, n C.uint32_t) {
 		native.badFrames.Add(1)
 		return
 	}
-	// Copy: the engine takes ownership of what it receives.
-	native.send(C.GoBytes(unsafe.Pointer(frame), C.int(n)))
+	// No copy here: the engine copies the frame into a pooled buffer before
+	// send returns, so caller memory is never retained (and the steady state
+	// does not allocate).
+	native.send(unsafe.Slice((*byte)(unsafe.Pointer(frame)), int(n)))
 }
 
 //export ur_poll

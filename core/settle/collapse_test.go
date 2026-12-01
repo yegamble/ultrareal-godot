@@ -4,7 +4,6 @@ import (
 	"math"
 	"testing"
 
-	"ultrareal/core/settle/internal/detrand"
 	"ultrareal/core/structure"
 )
 
@@ -197,7 +196,7 @@ func TestUnsupportedComponentsAlwaysFall(t *testing.T) {
 }
 
 func TestDestructionIsMonotonic(t *testing.T) {
-	r := detrand.New(17)
+	r := newRand(17)
 	for _, b := range allBuildings(t)[:25] {
 		m, err := b.StructureModel(true, 9.81)
 		if err != nil {

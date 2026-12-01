@@ -3,8 +3,6 @@ package settle
 import (
 	"math"
 	"slices"
-
-	"ultrareal/core/settle/internal/detrand"
 )
 
 // HeightFunc is the natural (ungraded) terrain height in metres at world (x, z).
@@ -63,7 +61,7 @@ func valueNoise(seed uint64, x, z float64) float64 {
 	tx, tz := x-ix, z-iz
 	tx, tz = tx*tx*(3-2*tx), tz*tz*(3-2*tz)
 	at := func(dx, dz float64) float64 {
-		return detrand.Hash01(detrand.Derive(seed, domNoise, int64(ix+dx), int64(iz+dz)))
+		return hash01(derive(seed, domNoise, int64(ix+dx), int64(iz+dz)))
 	}
 	return lerp(lerp(at(0, 0), at(1, 0), tx), lerp(at(0, 1), at(1, 1), tx), tz)
 }

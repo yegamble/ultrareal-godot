@@ -11,7 +11,7 @@ func (a Vec2) Sub(b Vec2) Vec2             { return Vec2{a.X - b.X, a.Z - b.Z} }
 func (a Vec2) Scale(s float64) Vec2        { return Vec2{a.X * s, a.Z * s} }
 func (a Vec2) Dot(b Vec2) float64          { return a.X*b.X + a.Z*b.Z }
 func (a Vec2) Cross(b Vec2) float64        { return a.X*b.Z - a.Z*b.X }
-func (a Vec2) Len() float64                { return math.Hypot(a.X, a.Z) }
+func (a Vec2) Len() float64                { return math.Sqrt(a.X*a.X + a.Z*a.Z) }
 func (a Vec2) Dist(b Vec2) float64         { return a.Sub(b).Len() }
 func (a Vec2) Lerp(b Vec2, t float64) Vec2 { return a.Add(b.Sub(a).Scale(t)) }
 
@@ -86,7 +86,7 @@ func (o OBB) Grow(m float64) OBB { o.HU += m; o.HV += m; return o }
 func (o OBB) Dist(p Vec2) float64 {
 	u, v := o.Local(p)
 	du, dv := math.Max(math.Abs(u)-o.HU, 0), math.Max(math.Abs(v)-o.HV, 0)
-	return math.Hypot(du, dv)
+	return math.Sqrt(du*du + dv*dv)
 }
 
 // SignedDist returns the signed distance from p to the box boundary
@@ -94,7 +94,8 @@ func (o OBB) Dist(p Vec2) float64 {
 func (o OBB) SignedDist(p Vec2) float64 {
 	u, v := o.Local(p)
 	du, dv := math.Abs(u)-o.HU, math.Abs(v)-o.HV
-	out := math.Hypot(math.Max(du, 0), math.Max(dv, 0))
+	pu, pv := math.Max(du, 0), math.Max(dv, 0)
+	out := math.Sqrt(pu*pu + pv*pv)
 	return out + math.Min(math.Max(du, dv), 0)
 }
 

@@ -457,6 +457,39 @@ func TestWaterLevel(t *testing.T) {
 	}
 }
 
+// TestIsWaterMatchesWetBit: the point water mask handed to the settlement
+// planner agrees with the tile wet bit at every sample.
+func TestIsWaterMatchesWetBit(t *testing.T) {
+	g := sharedGen(t, "region", 2)
+	ctx := context.Background()
+	wet, dry := 0, 0
+	for i := int32(-60); i <= 60; i += 12 {
+		c := world.ChunkCoord{X: i, Z: i / 2}
+		tl := genTile(t, g, c, 2, nil)
+		ox, oz := c.Origin()
+		step := 4.0
+		for j := 0; j < tl.N; j++ {
+			for k := 0; k < tl.N; k++ {
+				w, err := g.IsWater(ctx, ox+float64(k)*step, oz+float64(j)*step)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if bit := tl.Aux[j*tl.N+k]&AuxWet != 0; bit != w {
+					t.Fatalf("chunk %v sample (%d,%d): wet bit %v, IsWater %v", c, k, j, bit, w)
+				}
+				if w {
+					wet++
+				} else {
+					dry++
+				}
+			}
+		}
+	}
+	if wet == 0 || dry == 0 {
+		t.Fatalf("transect should cross water and land (wet %d dry %d)", wet, dry)
+	}
+}
+
 func TestConfigInfluence(t *testing.T) {
 	relief := func(mut func(*world.Config)) (std, belowSea, slope float64) {
 		cfg := world.DefaultConfig("custom", 77)

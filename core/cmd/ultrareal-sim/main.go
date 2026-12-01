@@ -30,9 +30,16 @@ import (
 
 	"ultrareal/core/proto"
 	"ultrareal/core/sim"
+	"ultrareal/core/store"
+	"ultrareal/core/wiring"
 )
 
 func main() {
+	// Godot's OS.execute_with_pipe hands out the child's stderr pipe; when
+	// the client drops it, the next log line would kill the process with
+	// SIGPIPE (Go's default for fd 1 and 2) before it flushes Bye or commits
+	// the save. Ignoring SIGPIPE turns that into a failed write.
+	signal.Ignore(syscall.SIGPIPE)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr, sim.Options{}); err != nil {
@@ -63,6 +70,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, base sim.
 	pprofAddr := fs.String("pprof", "", "serve net/http/pprof on this address (e.g. 127.0.0.1:6060)")
 	workers := fs.Int("workers", 0, "generation workers (0 = GOMAXPROCS-1)")
 	verbose := fs.Bool("v", false, "debug logging to stderr")
+	autosave := fs.Duration("autosave", sim.DefaultAutosave, "real time between autosaves of persistent worlds with changes (0 disables)")
+	memLimit := fs.Int64("gomemlimit-mib", 0, "soft Go heap limit in MiB (0 = runtime default / GOMEMLIMIT env)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -130,7 +139,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, base sim.
 		tc.SetNoDelay(true)
 	}
 
-	opts := withComponents(base)
+	if *memLimit > 0 {
+		debug.SetMemoryLimit(*memLimit << 20)
+	}
+	opts := wiring.Options(base, store.Options{})
+	if opts.AutosaveInterval == 0 {
+		opts.AutosaveInterval = *autosave
+		if *autosave == 0 {
+			opts.AutosaveInterval = -1
+		}
+	}
 	opts.CoreVersion = coreVersion()
 	if *workers > 0 {
 		opts.Workers = *workers

@@ -7,7 +7,7 @@ import (
 	"ultrareal/core/world"
 )
 
-// Derivation domains for detrand.Derive. Values are part of the generated
+// Derivation domains for derive (sub-domains of seed.Settlements). Values are part of the generated
 // content: changing one changes the world (bump world.GenVersion).
 const (
 	domSite uint32 = 0x5e771e00 + iota

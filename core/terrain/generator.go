@@ -220,6 +220,18 @@ func (g *Generator) Height(ctx context.Context, x, z float64) (float64, error) {
 	return s.Height, err
 }
 
+// IsWater reports whether the generated ground at (x, z) is wet: a river or
+// stream bed, the sea shore below 0.15 m, or within 0.15 m of a lake
+// surface. It is the test that sets the TERRAIN wet bit, without edits or
+// settlement modifications, so a settlement planner can keep off water.
+func (g *Generator) IsWater(ctx context.Context, x, z float64) (bool, error) {
+	s, err := g.Sample(ctx, x, z)
+	if err != nil {
+		return false, err
+	}
+	return s.Channel > 0.5 || (g.p.hasSea && s.Height < 0.15) || (!math.IsNaN(s.Lake) && s.Height < s.Lake+0.15), nil
+}
+
 // Sample evaluates the generator at one point. It may compute erosion
 // regions (tens to hundreds of ms on a cold cache); ctx bounds the wait.
 func (g *Generator) Sample(ctx context.Context, x, z float64) (Sample, error) {

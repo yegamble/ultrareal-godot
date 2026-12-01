@@ -4,7 +4,6 @@ import (
 	"math"
 
 	"ultrareal/core/material"
-	"ultrareal/core/settle/internal/detrand"
 	"ultrareal/core/world"
 )
 
@@ -102,7 +101,7 @@ func (pl *planner) placeProps() {
 		if l.Building < 0 && l.Zone != ZonePark {
 			continue
 		}
-		rng := detrand.New(detrand.Derive(pl.seed, domProp, int64(l.Index)))
+		rng := newRand(derive(pl.seed, domProp, int64(l.Index)))
 		var placed []Prop
 		try := func(kind uint16, q Vec2, yaw float64) bool {
 			r := propRadius(kind)
@@ -122,7 +121,7 @@ func (pl *planner) placeProps() {
 			}
 			k := propKinds[kind]
 			y := pl.groundY(q) + k.Size[1]/2
-			id := world.EntityID(detrand.Derive(pl.seed, domPropID, int64(l.Index), int64(len(placed)))) &^ world.RuntimeIDBit
+			id := world.EntityID(derive(pl.seed, domPropID, int64(l.Index), int64(len(placed)))) &^ world.RuntimeIDBit
 			placed = append(placed, Prop{ID: id, Kind: kind, Pos: [3]float64{q.X, y, q.Z}, Rot: yawQuat(yaw), Lot: l.Index})
 			return true
 		}

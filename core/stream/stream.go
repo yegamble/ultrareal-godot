@@ -281,7 +281,10 @@ func (s *Streamer) refreshLocked() {
 			upToDate := st.sent && st.sentKey == want && !st.dirty
 			switch {
 			case upToDate:
-				if st.job != nil {
+				// A job for another key is obsolete (the viewer came back);
+				// a running job for this key regenerates changed content
+				// (Invalidate) and must finish.
+				if st.job != nil && st.job.key != want {
 					s.cancelJobLocked(st)
 				}
 			case st.failed != nil && *st.failed == want && !st.dirty:
@@ -330,7 +333,6 @@ func (s *Streamer) enqueueLocked(st *chunkState, k Key) {
 	ctx, cancel := context.WithCancel(s.ctx)
 	j := &job{key: k, st: st, prio: st.dist, ctx: ctx, cancel: cancel}
 	st.job = j
-	st.dirty = false
 	heap.Push(&s.queue, j)
 }
 
@@ -358,6 +360,11 @@ func (s *Streamer) worker() {
 			return
 		}
 		j := heap.Pop(&s.queue).(*job)
+		// The job reads the chunk's content from now on: earlier changes
+		// are included, later ones restart it (Invalidate). Clearing dirty
+		// at enqueue instead made a still-pending regeneration look up to
+		// date, and the next refresh cancelled it.
+		j.st.dirty = false
 		s.running++
 		s.mu.Unlock()
 

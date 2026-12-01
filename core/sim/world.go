@@ -1,8 +1,10 @@
 package sim
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 
 	"ultrareal/core/proto"
@@ -17,19 +19,39 @@ type worldState struct {
 	cfg     world.Config
 	gen     *terrain.Generator
 	store   Store
-	storeMu sync.Mutex // serializes store access between engine and layer views
-	persist bool       // store is durable (not the in-memory store)
+	storeMu sync.Mutex            // serializes store access between engine and layer views
+	mode    world.PersistenceMode // effective mode (Disabled for in-memory worlds)
+	disk    bool                  // the store writes to disk
 	settle  Settlement
 	veg     Vegetation
 	env     Environment
 	stream  *stream.Streamer
 	spawn   [3]float64
 
+	// Engine goroutine only.
+	nextID       uint64 // next runtime entity id (without world.RuntimeIDBit)
+	viewer       *viewerMeta
+	viewerMoved  bool   // viewer changed since the last commit
+	changes      uint64 // state changes since open
+	savedChanges uint64 // changes covered by the last commit
+	savedSimTime float64
+	corrupt      []corruptRecord
+	info         map[string]any // WorldInfo extras gathered at open (recovery, compaction)
+
 	mu     sync.RWMutex
 	deltas map[world.ChunkCoord]*chunkDelta
 	dirty  map[world.ChunkCoord]struct{}
 
 	tiles sync.Pool
+}
+
+// corruptRecord is a stored delta that could not be read; the chunk falls
+// back to generated content for that layer.
+type corruptRecord struct {
+	CX    int32  `json:"cx"`
+	CZ    int32  `json:"cz"`
+	Layer string `json:"layer"`
+	Error string `json:"error"`
 }
 
 // modifier returns the settlement terrain modifier or nil.
@@ -41,8 +63,8 @@ func (w *worldState) modifier() terrain.Modifier {
 }
 
 // snapshot returns the chunk's version and edit list. The returned slice
-// aliases the delta's backing array; it is safe because edit lists are only
-// appended to or replaced, never modified in place.
+// aliases the delta's backing array; that is safe because edit lists are
+// only appended to or replaced, never modified in place.
 func (w *worldState) snapshot(c world.ChunkCoord) (uint32, []terrain.Edit) {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
@@ -80,14 +102,22 @@ func (w *worldState) generate(ctx context.Context, key stream.Key, buf []byte) (
 	return proto.AppendMessage(buf, 0, &cd), nil
 }
 
-// bumpLocked increments the content version of c. w.mu must be held.
-func (w *worldState) bumpLocked(c world.ChunkCoord) {
+// deltaLocked returns c's delta, creating it. w.mu must be held.
+func (w *worldState) deltaLocked(c world.ChunkCoord) *chunkDelta {
 	d, ok := w.deltas[c]
 	if !ok {
 		d = &chunkDelta{}
 		w.deltas[c] = d
 	}
+	return d
+}
+
+// bumpLocked increments the content version of c and marks it modified
+// relative to the generated world. w.mu must be held.
+func (w *worldState) bumpLocked(c world.ChunkCoord) {
+	d := w.deltaLocked(c)
 	d.version++
+	d.touched = true
 	w.dirty[c] = struct{}{}
 }
 
@@ -114,25 +144,42 @@ func (w *worldState) bump(cs []world.ChunkCoord) {
 	}
 }
 
-// resetEdits removes terrain edits of the given chunks (nil = all) and
-// returns the chunks that changed. Versions keep increasing.
-func (w *worldState) resetEdits(cs []world.ChunkCoord) []world.ChunkCoord {
+// bumpReset increments versions of chunks a reset changed without marking
+// them modified (a reset chunk holds no delta any more).
+func (w *worldState) bumpReset(cs []world.ChunkCoord) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, c := range cs {
+		w.deltaLocked(c).version++
+		w.dirty[c] = struct{}{}
+	}
+}
+
+// resetLocal removes the engine's own deltas (terrain edits) of the given
+// chunks (nil = all) and returns the chunks whose
+// content changed. Versions keep increasing in memory; the stored records
+// are deleted at the next flush.
+func (w *worldState) resetLocal(cs []world.ChunkCoord) []world.ChunkCoord {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	var changed []world.ChunkCoord
 	reset := func(c world.ChunkCoord, d *chunkDelta) {
-		if len(d.edits) == 0 {
+		had := len(d.edits) > 0
+		if !had && !d.touched {
 			return
 		}
-		d.edits = nil
+		d.edits, d.touched = nil, false
 		d.version++
 		w.dirty[c] = struct{}{}
-		changed = append(changed, c)
+		if had {
+			changed = append(changed, c)
+		}
 	}
 	if cs == nil {
 		for c, d := range w.deltas {
 			reset(c, d)
 		}
+		slices.SortFunc(changed, cmpChunk)
 		return changed
 	}
 	for _, c := range cs {
@@ -143,7 +190,11 @@ func (w *worldState) resetEdits(cs []world.ChunkCoord) []world.ChunkCoord {
 	return changed
 }
 
-// loadDeltas reads every engine-layer chunk delta from the store.
+func cmpChunk(a, b world.ChunkCoord) int { return cmp.Or(cmp.Compare(a.X, b.X), cmp.Compare(a.Z, b.Z)) }
+
+// loadDeltas reads every engine chunk delta from the store (called at open,
+// before any other goroutine sees w). Unreadable records are reported and
+// skipped.
 func (w *worldState) loadDeltas() error {
 	cs, err := w.store.Chunks(LayerEngine)
 	if err != nil {
@@ -151,38 +202,62 @@ func (w *worldState) loadDeltas() error {
 	}
 	for _, c := range cs {
 		b, ok, err := w.store.Get(c, LayerEngine)
+		if err == nil && ok {
+			var d chunkDelta
+			if d, err = decodeDelta(b); err == nil {
+				cd := w.deltaLocked(c)
+				cd.version, cd.edits, cd.touched = d.version, d.edits, true
+			}
+		}
 		if err != nil {
-			return fmt.Errorf("read chunk delta %v: %w", c, err)
+			w.reportCorrupt(c, LayerEngine, err)
 		}
-		if !ok {
-			continue
-		}
-		d, err := decodeDelta(b)
-		if err != nil {
-			return fmt.Errorf("chunk %v: %w", c, err)
-		}
-		w.deltas[c] = &d
 	}
 	return nil
 }
 
-// flush writes dirty chunk deltas to the store (not yet committed).
-func (w *worldState) flush() error {
-	w.mu.Lock()
-	type item struct {
-		c world.ChunkCoord
-		b []byte
+func (w *worldState) reportCorrupt(c world.ChunkCoord, l Layer, err error) {
+	w.corrupt = append(w.corrupt, corruptRecord{CX: c.X, CZ: c.Z, Layer: l.String(), Error: err.Error()})
+}
+
+// String names the layer (diagnostics).
+func (l Layer) String() string {
+	switch l {
+	case LayerEngine:
+		return "engine"
+	case LayerSettlement:
+		return "settlement"
+	case LayerVegetation:
+		return "vegetation"
 	}
+	return fmt.Sprintf("layer%d", uint16(l))
+}
+
+// flush writes dirty chunk deltas to the store (not yet committed). A chunk
+// keeps an engine record (version + edits) while it differs from the
+// generated world (in any layer); otherwise the record is deleted.
+func (w *worldState) flush() error {
+	type item struct {
+		c   world.ChunkCoord
+		eng []byte
+	}
+	w.mu.Lock()
 	items := make([]item, 0, len(w.dirty))
 	for c := range w.dirty {
-		items = append(items, item{c, w.deltas[c].encode()})
+		d := w.deltas[c]
+		it := item{c: c}
+		if d.touched {
+			it.eng = d.encode()
+		}
+		items = append(items, it)
 	}
 	clear(w.dirty)
 	w.mu.Unlock()
+	slices.SortFunc(items, func(a, b item) int { return cmpChunk(a.c, b.c) })
 	w.storeMu.Lock()
 	defer w.storeMu.Unlock()
 	for i, it := range items {
-		if err := w.store.Put(it.c, LayerEngine, it.b); err != nil {
+		if err := w.store.Put(it.c, LayerEngine, it.eng); err != nil {
 			w.mu.Lock() // keep unwritten chunks dirty for the next attempt
 			for _, rest := range items[i:] {
 				w.dirty[rest.c] = struct{}{}

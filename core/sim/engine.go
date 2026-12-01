@@ -8,6 +8,7 @@
 package sim
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,9 @@ import (
 	"ultrareal/core/world"
 )
 
+// DefaultAutosave is the default real-time interval between autosaves.
+const DefaultAutosave = 2 * time.Minute
+
 // Options configure an Engine. The zero value is valid: in-memory worlds
 // only, bare terrain, no environment model.
 type Options struct {
@@ -38,6 +42,18 @@ type Options struct {
 	// OpenStore opens persistent stores for a non-empty save_dir. Nil means
 	// this build has no persistence: OpenWorld with a save_dir fails.
 	OpenStore StoreOpener
+	// StoreExists probes a save_dir without touching it (needed so that
+	// creating a persistence-disabled world and failed loads write nothing).
+	StoreExists StoreProbe
+	// AutosaveInterval is the real time (sum of Tick dt) between autosaves
+	// of a persistent world with unsaved changes. 0 = DefaultAutosave,
+	// negative disables autosave.
+	AutosaveInterval time.Duration
+
+	// Diagnostics handles the reserved diagnostics message range (nil:
+	// such frames are ignored like unknown types).
+	Diagnostics DiagnosticsFactory
+
 	// Component factories (nil = component absent).
 	Settlement  SettlementFactory
 	Vegetation  VegetationFactory
@@ -56,9 +72,14 @@ type Engine struct {
 	log  *slog.Logger
 	out  *stream.Outbox
 
-	inMu   sync.Mutex
-	inbox  [][]byte
-	inWake chan struct{}
+	// Inbox: Handle appends whole frames to inBuf; the engine goroutine
+	// swaps it with inSpare and processes the batch in place (two
+	// alternating buffers: no allocation per frame once warm).
+	inMu    sync.Mutex
+	inBuf   []byte
+	inSpare []byte
+	inWake  chan struct{}
+	msgs    msgCache
 
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -74,6 +95,9 @@ type Engine struct {
 	simTime   float64
 	timeScale float64
 	paused    bool
+	sinceSave float64 // real seconds since the last commit (autosave clock)
+	evBuf     []byte
+	diag      Diagnostics
 
 	stats counters
 }
@@ -82,7 +106,12 @@ type counters struct {
 	framesIn, bytesIn, framesInvalid atomic.Int64
 	eventsApplied, eventsUnhandled   atomic.Int64
 	eventsInvalid, chunksInvalidated atomic.Int64
+	saves, autosaves, saveErrors     atomic.Int64
+	lastSaveBytes                    atomic.Int64
+	lastSaveMicros                   atomic.Int64
+	corrupt                          atomic.Int64
 	worldOpen                        atomic.Bool
+	persistence                      atomic.Value // string
 	simTimeBits                      atomic.Uint64
 	streamer                         atomic.Pointer[stream.Streamer]
 	gen                              atomic.Pointer[terrain.Generator]
@@ -99,6 +128,9 @@ func New(opts Options) *Engine {
 	if opts.SpawnSearchM <= 0 {
 		opts.SpawnSearchM = 1500
 	}
+	if opts.AutosaveInterval == 0 {
+		opts.AutosaveInterval = DefaultAutosave
+	}
 	lg := opts.Logger
 	if lg == nil {
 		lg = slog.New(slog.DiscardHandler)
@@ -109,16 +141,25 @@ func New(opts Options) *Engine {
 		inWake: make(chan struct{}, 1), ctx: ctx, cancel: cancel,
 		actorDone: make(chan struct{}), done: make(chan struct{}), timeScale: 1,
 	}
+	e.stats.persistence.Store("")
+	if opts.Diagnostics != nil {
+		e.diag = opts.Diagnostics(DiagSink{e})
+	}
 	go e.run()
 	return e
 }
 
 // Handle queues one complete frame (with its u32 length prefix) for
-// processing. It copies frame and never blocks.
+// processing. It copies frame (the caller keeps ownership), never blocks
+// and does not allocate in steady state. Bytes that do not start with a
+// plausible frame header are counted as invalid and dropped.
 func (e *Engine) Handle(frame []byte) {
-	b := append(e.out.GetBuf(), frame...)
+	if len(frame) < 4 || int(uint32(frame[0])|uint32(frame[1])<<8|uint32(frame[2])<<16|uint32(frame[3])<<24) != len(frame)-4 {
+		e.stats.framesInvalid.Add(1)
+		return
+	}
 	e.inMu.Lock()
-	e.inbox = append(e.inbox, b)
+	e.inBuf = append(e.inBuf, frame...)
 	e.inMu.Unlock()
 	select {
 	case e.inWake <- struct{}{}:
@@ -136,6 +177,11 @@ func (e *Engine) TryNext() ([]byte, bool) { return e.out.TryNext() }
 // PendingLen returns the size of the next outgoing frame (0 = none).
 func (e *Engine) PendingLen() int { return e.out.PeekLen() }
 
+// PollInto copies as many whole pending frames as fit into dst and returns
+// the bytes written (0 if none is pending or the next one does not fit; see
+// PendingLen). It never blocks and does not allocate.
+func (e *Engine) PollInto(dst []byte) int { return e.out.PollInto(dst) }
+
 // Recycle returns a frame buffer obtained from Next/TryNext.
 func (e *Engine) Recycle(b []byte) { e.out.Recycle(b) }
 
@@ -144,11 +190,16 @@ func (e *Engine) Done() <-chan struct{} { return e.done }
 
 // Close stops the engine: pending requests are dropped, the open world is
 // closed (pending deltas committed unless persistence is disabled) and the
-// outbox is closed (already queued frames remain readable). Idempotent.
+// outbox is closed (already queued frames remain readable). When Close
+// returns, no goroutine started by the engine is running. Idempotent.
 func (e *Engine) Close() error {
 	e.closeOnce.Do(func() {
 		e.cancel()
 		<-e.actorDone
+		if e.diag != nil {
+			e.out.Close() // releases diagnostic producers blocked on backpressure
+			e.diag.Close()
+		}
 		e.closeErr = e.closeWorld(true)
 		e.out.Close()
 	})
@@ -159,17 +210,24 @@ func (e *Engine) run() {
 	defer close(e.actorDone)
 	for {
 		e.inMu.Lock()
-		batch := e.inbox
-		e.inbox = nil
+		batch := e.inBuf
+		e.inBuf = e.inSpare[:0]
 		e.inMu.Unlock()
-		for i, f := range batch {
+		for b := batch; len(b) > 0; {
 			if e.ctx.Err() != nil {
 				return
 			}
-			e.process(f)
-			e.out.Recycle(f)
-			batch[i] = nil
+			n := 4 + int(uint32(b[0])|uint32(b[1])<<8|uint32(b[2])<<16|uint32(b[3])<<24) // checked in Handle
+			e.process(b[:n])
+			b = b[n:]
 		}
+		e.inMu.Lock()
+		if cap(batch) <= 1<<20 { // keep a modest buffer, drop huge ones
+			e.inSpare = batch[:0]
+		} else {
+			e.inSpare = nil
+		}
+		e.inMu.Unlock()
 		if len(batch) > 0 {
 			continue
 		}
@@ -197,7 +255,11 @@ func (e *Engine) process(raw []byte) {
 	if e.rejected || e.shutdown {
 		return
 	}
-	m := proto.NewMessage(f.Type)
+	if f.Type >= proto.DiagFirst && e.diag != nil {
+		e.diag.Handle(bytes.Clone(raw))
+		return
+	}
+	m := e.msgs.get(f.Type)
 	if m == nil || f.Type >= 0x80 {
 		return // unknown or core->client type: ignored (forward compatibility)
 	}
@@ -216,6 +278,8 @@ func (e *Engine) process(raw []byte) {
 		e.reply(f.Req, e.openWorld(m))
 	case *proto.SetViewer:
 		if e.w != nil {
+			e.w.viewer = &viewerMeta{Pos: m.Pos, LoadRadiusM: m.LoadRadiusM, DetailRadiusM: m.DetailRadius}
+			e.w.viewerMoved = true
 			e.w.stream.SetViewer(m.Pos[0], m.Pos[2], float64(m.LoadRadiusM), float64(m.DetailRadius))
 		}
 	case *proto.ReportEvents:
@@ -229,6 +293,11 @@ func (e *Engine) process(raw []byte) {
 	case *proto.Reset:
 		e.reply(f.Req, e.reset(m))
 	case *proto.Shutdown:
+		if w := e.w; w != nil && w.disk && e.unsaved(w) {
+			if _, err := e.commit(w, proto.SaveAuto, "shutdown"); err != nil {
+				e.log.Warn("save on shutdown failed", "err", err)
+			}
+		}
 		e.reply(f.Req, &proto.Bye{})
 		e.shutdown = true
 		close(e.done)
@@ -240,15 +309,6 @@ func (e *Engine) process(raw []byte) {
 }
 
 // ---------------------------------------------------------------- open/close
-
-// worldMeta is the engine's meta blob in the store.
-type worldMeta struct {
-	Config     world.Config `json:"config"`
-	GenVersion uint32       `json:"gen_version"`
-	SimTimeS   float64      `json:"sim_time_s"`
-	// Env is the environment's own state (EnvironmentPersister).
-	Env json.RawMessage `json:"env,omitempty"`
-}
 
 func parseConfig(js string) (world.Config, error) {
 	var hdr struct {
@@ -268,6 +328,9 @@ func parseConfig(js string) (world.Config, error) {
 	if err := json.Unmarshal([]byte(js), &cfg); err != nil {
 		return world.Config{}, fmt.Errorf("config_json: %w", err)
 	}
+	// A new world is always generated by this core's version; a client's
+	// gen_version (e.g. a stale constant) does not select an algorithm.
+	cfg.GenVersion = world.GenVersion
 	if err := cfg.Validate(); err != nil {
 		return world.Config{}, fmt.Errorf("config_json: %w", err)
 	}
@@ -285,39 +348,75 @@ func (e *Engine) openWorld(m *proto.OpenWorld) *proto.WorldInfo {
 	if err := e.closeWorld(true); err != nil {
 		e.log.Warn("closing previous world", "err", err)
 	}
-	var (
-		st      Store
-		persist bool
-		err     error
-	)
-	if m.SaveDir == "" {
-		if m.Mode == proto.OpenLoad {
-			return fail(errors.New("load requires a save_dir"))
-		}
-		st = NewMemStore()
-	} else {
-		if e.opts.OpenStore == nil {
-			return fail(errors.New("persistence is not available in this build (no store configured); use an empty save_dir"))
-		}
-		st, err = e.opts.OpenStore(m.SaveDir, m.Mode != proto.OpenLoad)
-		if err != nil {
-			return fail(fmt.Errorf("open store %q: %w", m.SaveDir, err))
-		}
-		persist = true
+	st, disk, err := e.openStore(m)
+	if err != nil {
+		return fail(err)
 	}
-	w, info, err := e.buildWorld(m, st, persist)
+	w, info, err := e.buildWorld(m, st, disk)
 	if err != nil {
 		st.Close()
 		return fail(err)
 	}
-	e.w = w
-	e.stats.worldOpen.Store(true)
-	e.stats.streamer.Store(w.stream)
-	e.stats.gen.Store(w.gen)
+	e.install(w)
 	return info
 }
 
-func (e *Engine) buildWorld(m *proto.OpenWorld, st Store, persist bool) (*worldState, *proto.WorldInfo, error) {
+func (e *Engine) install(w *worldState) {
+	e.w = w
+	e.sinceSave = 0
+	e.stats.worldOpen.Store(true)
+	e.stats.streamer.Store(w.stream)
+	e.stats.gen.Store(w.gen)
+	e.stats.persistence.Store(persistenceName(w.mode))
+	e.stats.corrupt.Store(int64(len(w.corrupt)))
+}
+
+// openStore picks and opens the store for an OpenWorld request. A
+// persistence-disabled world and every failed request leave the save_dir
+// untouched (when Options.StoreExists is set).
+func (e *Engine) openStore(m *proto.OpenWorld) (st Store, disk bool, err error) {
+	if m.SaveDir == "" {
+		if m.Mode == proto.OpenLoad {
+			return nil, false, errors.New("load requires a save_dir")
+		}
+		return NewMemStore(), false, nil
+	}
+	if e.opts.OpenStore == nil {
+		return nil, false, errors.New("persistence is not available in this build (no store configured); use an empty save_dir")
+	}
+	exists, known := true, false
+	if e.opts.StoreExists != nil {
+		if exists, err = e.opts.StoreExists(m.SaveDir); err != nil {
+			return nil, false, fmt.Errorf("probe %q: %w", m.SaveDir, err)
+		}
+		known = true
+	}
+	load := m.Mode == proto.OpenLoad || (m.Mode == proto.OpenCreateOrLoad && exists && known)
+	switch {
+	case known && load && !exists:
+		return nil, false, fmt.Errorf("no world in %q", m.SaveDir)
+	case known && m.Mode == proto.OpenCreate && exists:
+		return nil, false, fmt.Errorf("a world already exists in %q", m.SaveDir)
+	}
+	if !load {
+		cfg, err := parseConfig(m.ConfigJSON)
+		if err != nil {
+			return nil, false, err
+		}
+		if cfg.Persistence == world.PersistDisabled {
+			return NewMemStore(), false, nil // nothing ever touches save_dir
+		}
+	}
+	st, err = e.opts.OpenStore(m.SaveDir, !load)
+	if err != nil {
+		return nil, false, fmt.Errorf("open store %q: %w", m.SaveDir, err)
+	}
+	return st, true, nil
+}
+
+// buildWorld reads (or creates) the world meta in st and builds the world
+// state, its components and the streamer.
+func (e *Engine) buildWorld(m *proto.OpenWorld, st Store, disk bool) (*worldState, *proto.WorldInfo, error) {
 	metaB, exists, err := st.LoadMeta()
 	if err != nil {
 		return nil, nil, fmt.Errorf("read world meta: %w", err)
@@ -332,8 +431,9 @@ func (e *Engine) buildWorld(m *proto.OpenWorld, st Store, persist bool) (*worldS
 		if err := json.Unmarshal(metaB, &meta); err != nil {
 			return nil, nil, fmt.Errorf("world meta: %w", err)
 		}
-		if meta.GenVersion != world.GenVersion {
-			return nil, nil, fmt.Errorf("world was generated by gen_version %d, this core generates %d", meta.GenVersion, world.GenVersion)
+		if meta.GenVersion != world.GenVersion || meta.Config.GenVersion != world.GenVersion {
+			return nil, nil, fmt.Errorf("world in %q was generated by gen_version %d, this core generates version %d; "+
+				"migrating worlds between generation versions is not supported yet", m.SaveDir, meta.GenVersion, world.GenVersion)
 		}
 		if err := meta.Config.Validate(); err != nil {
 			return nil, nil, fmt.Errorf("stored config: %w", err)
@@ -346,8 +446,29 @@ func (e *Engine) buildWorld(m *proto.OpenWorld, st Store, persist bool) (*worldS
 		meta = worldMeta{Config: cfg, GenVersion: world.GenVersion}
 	}
 	cfg := meta.Config
-	if cfg.Persistence == world.PersistDisabled {
-		persist = false
+	mode := cfg.Persistence
+	if !disk {
+		mode = world.PersistDisabled
+	} else if mode == world.PersistDisabled {
+		return nil, nil, fmt.Errorf("world in %q has persistence disabled and cannot be loaded", m.SaveDir)
+	}
+	extra := map[string]any{}
+	if disk && exists {
+		if mt, ok := st.(Maintainer); ok && mode != world.PersistSeedOnly {
+			if r := mt.Recovery(); r != nil {
+				extra["recovery"] = r
+			}
+			// Loading screen: the right moment to reclaim space.
+			if c, err := mt.Compact(); err != nil {
+				e.log.Warn("compaction failed", "err", err)
+				extra["compaction_error"] = err.Error()
+			} else if c != nil {
+				extra["compaction"] = c
+			}
+		}
+	}
+	if mode == world.PersistSeedOnly {
+		st = newSeedOnlyStore(st)
 	}
 
 	topts := e.opts.TerrainOptions
@@ -358,7 +479,8 @@ func (e *Engine) buildWorld(m *proto.OpenWorld, st Store, persist bool) (*worldS
 	if err != nil {
 		return nil, nil, err
 	}
-	w := &worldState{cfg: gen.Config(), gen: gen, store: st, persist: persist,
+	w := &worldState{cfg: gen.Config(), gen: gen, store: st, mode: mode, disk: disk, info: extra,
+		nextID: max(meta.NextRuntimeID, 1), viewer: meta.Viewer,
 		deltas: map[world.ChunkCoord]*chunkDelta{}, dirty: map[world.ChunkCoord]struct{}{}}
 	if err := w.loadDeltas(); err != nil {
 		return nil, nil, err
@@ -368,19 +490,28 @@ func (e *Engine) buildWorld(m *proto.OpenWorld, st Store, persist bool) (*worldS
 		if err := st.SaveMeta(mb); err != nil {
 			return nil, nil, fmt.Errorf("write world meta: %w", err)
 		}
+		if disk { // the created world (its config) is durable right away
+			if _, err := st.Commit(proto.SaveAuto, "create"); err != nil {
+				return nil, nil, fmt.Errorf("commit new world: %w", err)
+			}
+		}
 	}
 	ctx := e.ctx
+	corrupt := func(l Layer) func(world.ChunkCoord, error) {
+		return func(c world.ChunkCoord, err error) { w.reportCorrupt(c, l, err) }
+	}
 	if e.opts.Settlement != nil {
-		if w.settle, err = e.opts.Settlement(ctx, WorldContext{Config: w.cfg, Terrain: gen, Store: layerView{&w.storeMu, st, LayerSettlement}}); err != nil {
+		if w.settle, err = e.opts.Settlement(ctx, WorldContext{Config: w.cfg, Terrain: gen,
+			Store: layerView{&w.storeMu, st, LayerSettlement}, Corrupt: corrupt(LayerSettlement)}); err != nil {
 			return nil, nil, fmt.Errorf("settlement: %w", err)
 		}
 	}
 	if e.opts.Vegetation != nil {
-		wc := WorldContext{Config: w.cfg, Terrain: gen, Store: layerView{&w.storeMu, st, LayerVegetation}}
+		vc := WorldContext{Config: w.cfg, Terrain: gen, Store: layerView{&w.storeMu, st, LayerVegetation}, Corrupt: corrupt(LayerVegetation)}
 		if vf, ok := w.settle.(VegetationFactorer); ok {
-			wc.VegetationFactor = vf.VegetationFactor
+			vc.VegetationFactor = vf.VegetationFactor
 		}
-		if w.veg, err = e.opts.Vegetation(ctx, wc); err != nil {
+		if w.veg, err = e.opts.Vegetation(ctx, vc); err != nil {
 			return nil, nil, fmt.Errorf("vegetation: %w", err)
 		}
 	}
@@ -402,6 +533,7 @@ func (e *Engine) buildWorld(m *proto.OpenWorld, st Store, persist bool) (*worldS
 		return nil, nil, fmt.Errorf("spawn: %w", err)
 	}
 	e.simTime, e.timeScale, e.paused = meta.SimTimeS, 1, false
+	w.savedSimTime = e.simTime
 	e.stats.simTimeBits.Store(math.Float64bits(e.simTime))
 
 	scfg := e.opts.StreamOverride
@@ -423,7 +555,17 @@ func (e *Engine) buildWorld(m *proto.OpenWorld, st Store, persist bool) (*worldS
 		"size_m":       cfg.SizeM,
 		"chunk_size_m": world.ChunkSizeM,
 		"gen_version":  world.GenVersion,
-		"persistent":   w.persist,
+		"persistent":   mode >= world.PersistPersistent,
+		"persistence":  persistenceName(mode),
+	}
+	if w.viewer != nil {
+		info["viewer"] = w.viewer
+	}
+	if len(w.corrupt) > 0 {
+		info["corrupt"] = w.corrupt
+	}
+	for k, v := range extra {
+		info[k] = v
 	}
 	if w.settle != nil {
 		w.settle.Info(info)
@@ -442,8 +584,13 @@ func (e *Engine) buildWorld(m *proto.OpenWorld, st Store, persist bool) (*worldS
 	return w, &proto.WorldInfo{OK: true, ConfigJSON: string(cj), InfoJSON: string(ij)}, nil
 }
 
+// unsaved reports whether w has state the last commit does not cover.
+func (e *Engine) unsaved(w *worldState) bool {
+	return w.changes != w.savedChanges || e.simTime != w.savedSimTime || w.viewerMoved
+}
+
 // closeWorld stops streaming, optionally commits pending deltas (if the
-// world is persistent) and releases the store.
+// world is persistent and has unsaved state) and releases the store.
 func (e *Engine) closeWorld(commit bool) error {
 	w := e.w
 	if w == nil {
@@ -456,7 +603,7 @@ func (e *Engine) closeWorld(commit bool) error {
 	w.stream.Close()
 	e.out.PurgeBulk()
 	var err error
-	if commit && w.persist {
+	if commit && w.disk && e.unsaved(w) {
 		_, err = e.commit(w, proto.SaveAuto, "exit")
 	}
 	if cerr := w.store.Close(); err == nil {
@@ -465,11 +612,33 @@ func (e *Engine) closeWorld(commit bool) error {
 	return err
 }
 
+// commit writes all pending deltas and the meta, then commits the store.
 func (e *Engine) commit(w *worldState, kind uint8, name string) (int64, error) {
+	start := time.Now()
+	n, err := e.commitInner(w, kind, name)
+	if err != nil {
+		e.stats.saveErrors.Add(1)
+		return n, err
+	}
+	e.stats.saves.Add(1)
+	e.stats.lastSaveBytes.Store(n)
+	e.stats.lastSaveMicros.Store(time.Since(start).Microseconds())
+	e.sinceSave = 0
+	return n, nil
+}
+
+func (e *Engine) commitInner(w *worldState, kind uint8, name string) (int64, error) {
+	changes := w.changes
+	if w.settle != nil {
+		if err := w.settle.Flush(); err != nil {
+			return 0, fmt.Errorf("settlement deltas: %w", err)
+		}
+	}
 	if err := w.flush(); err != nil {
 		return 0, err
 	}
-	wm := worldMeta{Config: w.cfg, GenVersion: world.GenVersion, SimTimeS: e.simTime}
+	wm := worldMeta{Config: w.cfg, GenVersion: world.GenVersion, SimTimeS: e.simTime,
+		NextRuntimeID: w.nextID, Viewer: w.viewer}
 	if p, ok := w.env.(EnvironmentPersister); ok {
 		b, err := p.MarshalState()
 		if err != nil {
@@ -487,17 +656,38 @@ func (e *Engine) commit(w *worldState, kind uint8, name string) (int64, error) {
 	if err != nil {
 		return n, fmt.Errorf("commit: %w", err)
 	}
+	w.savedChanges, w.savedSimTime, w.viewerMoved = changes, e.simTime, false
 	return n, nil
 }
 
 // ---------------------------------------------------------------- requests
 
 func (e *Engine) save(m *proto.Save) *proto.SaveResult {
-	if e.w == nil {
+	w := e.w
+	if w == nil {
 		return &proto.SaveResult{Error: "no world open"}
 	}
+	if !w.disk {
+		return &proto.SaveResult{Error: "persistence is disabled for this world: nothing is written to disk"}
+	}
+	var sn Snapshotter
+	if m.Kind == proto.SaveSnapshot {
+		var ok bool
+		sn, ok = w.store.(Snapshotter)
+		switch {
+		case w.mode != world.PersistHistorical || !ok:
+			return &proto.SaveResult{Error: "named snapshots need historical persistence (config persistence = 3)"}
+		case m.Name == "":
+			return &proto.SaveResult{Error: "a snapshot needs a name"}
+		}
+	}
 	start := time.Now()
-	n, err := e.commit(e.w, m.Kind, m.Name)
+	n, err := e.commit(w, m.Kind, m.Name)
+	if err == nil && sn != nil {
+		w.storeMu.Lock()
+		err = sn.TakeSnapshot(m.Name)
+		w.storeMu.Unlock()
+	}
 	r := &proto.SaveResult{OK: err == nil, BytesWritten: uint64(max(n, 0)), Ms: float32(time.Since(start).Seconds() * 1000)}
 	if err != nil {
 		r.Error = err.Error()
@@ -512,6 +702,10 @@ func (e *Engine) reportEvents(evs []proto.Event) {
 		return
 	}
 	var changed []world.ChunkCoord
+	logger, _ := w.store.(EventLogger)
+	if w.mode != world.PersistHistorical {
+		logger = nil
+	}
 	for i := range evs {
 		ev := &evs[i]
 		var (
@@ -523,42 +717,72 @@ func (e *Engine) reportEvents(evs []proto.Event) {
 		case proto.EvTerrainEdit:
 			ed := terrain.Edit{X: ev.Pos[0], Y: ev.Pos[1], Z: ev.Pos[2], Radius: ev.Radius, Delta: ev.Delta}
 			if err = ed.Validate(); err == nil {
-				changed = append(changed, w.applyEdit(ed)...)
+				eff.Chunks = w.applyEdit(ed)
 			}
 		case proto.EvVegetationDestroyed:
 			if w.veg == nil {
 				ok = false
-			} else {
-				eff, err = w.veg.ApplyEvent(ev)
+				break
 			}
+			eff, err = w.veg.ApplyEvent(ev)
+			w.bump(eff.Chunks)
 		default: // building, component, object and debris events
 			if w.settle == nil {
 				ok = false
-			} else {
+				break
+			}
+			if ev.Kind == proto.EvObjectSpawned {
+				err = e.assignID(w, ev)
+			}
+			if err == nil {
 				eff, err = w.settle.ApplyEvent(ev)
+				w.bump(eff.Chunks)
 			}
 		}
 		switch {
 		case err != nil:
 			e.stats.eventsInvalid.Add(1)
 			e.log.Warn("event rejected", "kind", ev.Kind, "err", err)
+			continue
 		case !ok:
 			e.stats.eventsUnhandled.Add(1)
-		default:
-			e.stats.eventsApplied.Add(1)
+			continue
 		}
-		if len(eff.Chunks) > 0 {
-			w.bump(eff.Chunks)
-			changed = append(changed, eff.Chunks...)
-		}
+		e.stats.eventsApplied.Add(1)
+		w.changes++
+		changed = append(changed, eff.Chunks...)
 		for j := range eff.Structural {
 			e.reply(0, &eff.Structural[j])
+		}
+		if logger != nil {
+			e.evBuf = ev.AppendTo(e.evBuf[:0])
+			w.storeMu.Lock()
+			if err := logger.AppendEvent(e.simTime, e.evBuf); err != nil {
+				e.log.Warn("event log", "err", err)
+			}
+			w.storeMu.Unlock()
 		}
 	}
 	if len(changed) > 0 {
 		e.stats.chunksInvalidated.Add(int64(len(changed)))
 		w.stream.Invalidate(changed)
 	}
+}
+
+// assignID gives an ObjectSpawned event without id (0) a runtime id and
+// keeps the counter ahead of client-chosen runtime ids.
+func (e *Engine) assignID(w *worldState, ev *proto.Event) error {
+	const bit = uint64(world.RuntimeIDBit)
+	if ev.ID == 0 {
+		ev.ID = bit | w.nextID
+		w.nextID++
+		return nil
+	}
+	if ev.ID&bit == 0 {
+		return fmt.Errorf("spawned object id %#x lacks the runtime id bit (send 0 to let the core allocate one)", ev.ID)
+	}
+	w.nextID = max(w.nextID, ev.ID&^bit+1)
+	return nil
 }
 
 func (e *Engine) reset(m *proto.Reset) *proto.ResetResult {
@@ -577,21 +801,30 @@ func (e *Engine) reset(m *proto.Reset) *proto.ResetResult {
 	default:
 		return &proto.ResetResult{Error: fmt.Sprintf("unknown reset scope %d", m.Scope)}
 	}
-	changed := w.resetEdits(cs)
+	changed := w.resetLocal(cs)
 	var errs []error
-	for _, r := range []interface {
-		ResetChunks([]world.ChunkCoord) ([]world.ChunkCoord, error)
-	}{settleResetter(w.settle), vegResetter(w.veg)} {
-		if r == nil {
-			continue
-		}
-		ch, err := r.ResetChunks(cs)
+	if w.settle != nil {
+		ch, err := w.settle.ResetChunks(cs)
 		if err != nil {
 			errs = append(errs, err)
 		}
-		w.bump(ch)
+		w.bumpReset(ch)
 		changed = append(changed, ch...)
 	}
+	if w.veg != nil {
+		ch, err := w.veg.ResetChunks(cs)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		w.bumpReset(ch)
+		changed = append(changed, ch...)
+	}
+	// Delete every stored record of the reset chunks, including records
+	// that could not be read at load.
+	if err := w.forgetStored(cs); err != nil {
+		errs = append(errs, err)
+	}
+	w.changes++
 	w.stream.Invalidate(changed)
 	if err := errors.Join(errs...); err != nil {
 		return &proto.ResetResult{Error: err.Error()}
@@ -599,23 +832,27 @@ func (e *Engine) reset(m *proto.Reset) *proto.ResetResult {
 	return &proto.ResetResult{OK: true}
 }
 
-// settleResetter/vegResetter avoid typed-nil interfaces in the reset loop.
-func settleResetter(s Settlement) interface {
-	ResetChunks([]world.ChunkCoord) ([]world.ChunkCoord, error)
-} {
-	if s == nil {
-		return nil
+// forgetStored marks the engine records of cs (nil = every stored chunk)
+// for deletion at the next flush.
+func (w *worldState) forgetStored(cs []world.ChunkCoord) error {
+	if cs == nil {
+		w.storeMu.Lock()
+		stored, err := w.store.Chunks(LayerEngine)
+		w.storeMu.Unlock()
+		if err != nil {
+			return fmt.Errorf("list chunk deltas: %w", err)
+		}
+		cs = append(cs, stored...)
 	}
-	return s
-}
-
-func vegResetter(v Vegetation) interface {
-	ResetChunks([]world.ChunkCoord) ([]world.ChunkCoord, error)
-} {
-	if v == nil {
-		return nil
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, c := range cs {
+		d := w.deltaLocked(c)
+		if !d.touched && len(d.edits) == 0 {
+			w.dirty[c] = struct{}{}
+		}
 	}
-	return v
+	return nil
 }
 
 func (e *Engine) envControl(m *proto.EnvControl) {
@@ -648,32 +885,119 @@ func (e *Engine) tick(dt float64) {
 		e.stats.framesInvalid.Add(1)
 		return
 	}
-	if e.paused || e.w == nil {
+	w := e.w
+	if w == nil {
+		return
+	}
+	e.autosave(w, dt)
+	if e.paused {
 		return
 	}
 	sdt := dt * e.timeScale
 	e.simTime += sdt
 	e.stats.simTimeBits.Store(math.Float64bits(e.simTime))
-	if e.w.env != nil {
-		if st, push := e.w.env.Advance(e.simTime, sdt); push {
+	if w.env != nil {
+		if st, push := w.env.Advance(e.simTime, sdt); push {
 			e.reply(0, &st)
 		}
 	}
 }
 
+// autosave commits a persistent world with unsaved changes once the real
+// time since the last commit reaches the autosave interval, and pushes the
+// result as an unsolicited SaveResult (req 0).
+func (e *Engine) autosave(w *worldState, dt float64) {
+	e.sinceSave += dt
+	if !w.disk || e.opts.AutosaveInterval < 0 || e.sinceSave < e.opts.AutosaveInterval.Seconds() || w.changes == w.savedChanges {
+		return
+	}
+	start := time.Now()
+	n, err := e.commit(w, proto.SaveAuto, "autosave")
+	r := &proto.SaveResult{OK: err == nil, BytesWritten: uint64(max(n, 0)), Ms: float32(time.Since(start).Seconds() * 1000)}
+	if err != nil {
+		r.Error = "autosave: " + err.Error()
+		e.sinceSave = 0 // retry after another interval
+	}
+	e.stats.autosaves.Add(1)
+	e.reply(0, r)
+}
+
 func (e *Engine) snapshot(m *proto.SnapshotOp) *proto.SnapshotResult {
-	if e.w == nil {
+	w := e.w
+	if w == nil {
 		return &proto.SnapshotResult{Error: "no world open"}
 	}
-	sn, ok := e.w.store.(Snapshotter)
-	if !ok {
-		return &proto.SnapshotResult{Error: "snapshots are not supported by this world's store"}
+	sn, ok := w.store.(Snapshotter)
+	if !ok || !w.disk {
+		return &proto.SnapshotResult{Error: fmt.Sprintf("snapshots are not supported by this world (persistence %s)", persistenceName(w.mode))}
 	}
-	e.w.storeMu.Lock()
+	if m.Op == proto.SnapshotClone && e.unsaved(w) {
+		// A clone copies the committed state: commit first so it holds the
+		// world as the player sees it.
+		if _, err := e.commit(w, proto.SaveAuto, "clone"); err != nil {
+			return &proto.SnapshotResult{Error: err.Error()}
+		}
+	}
+	w.storeMu.Lock()
 	js, err := sn.Snapshot(m.Op, m.NameOrDir)
-	e.w.storeMu.Unlock()
+	w.storeMu.Unlock()
 	if err != nil {
 		return &proto.SnapshotResult{Error: err.Error()}
 	}
+	if m.Op == proto.SnapshotRestore {
+		if err := e.reloadWorld(); err != nil {
+			return &proto.SnapshotResult{Error: "restored, but reloading the world failed: " + err.Error()}
+		}
+	}
 	return &proto.SnapshotResult{OK: true, JSON: js}
+}
+
+// reloadWorld rebuilds the open world from its store (after a snapshot
+// restore): in-memory state is discarded, components are recreated and
+// every chunk around the viewer is re-sent.
+func (e *Engine) reloadWorld() error {
+	old := e.w
+	old.stream.Close()
+	e.out.PurgeBulk()
+	e.w = nil
+	st := old.store
+	if so, ok := st.(*seedOnlyStore); ok {
+		st = so.disk
+	}
+	w, _, err := e.buildWorld(&proto.OpenWorld{Mode: proto.OpenLoad}, st, old.disk)
+	if err != nil {
+		e.stats.worldOpen.Store(false)
+		e.stats.streamer.Store(nil)
+		e.stats.gen.Store(nil)
+		st.Close()
+		return err
+	}
+	e.install(w)
+	if v := old.viewer; v != nil {
+		w.viewer = v
+		w.stream.SetViewer(v.Pos[0], v.Pos[2], float64(v.LoadRadiusM), float64(v.DetailRadiusM))
+	}
+	return nil
+}
+
+// msgCache reuses the message structs of the high-frequency requests (the
+// engine goroutine decodes one frame at a time and never retains them), so
+// steady-state Tick / SetViewer / ReportEvents processing does not
+// allocate. Their decoders overwrite every field.
+type msgCache struct {
+	tick   proto.Tick
+	viewer proto.SetViewer
+	events proto.ReportEvents
+}
+
+func (c *msgCache) get(t proto.Type) proto.Message {
+	switch t {
+	case proto.TypeTick:
+		return &c.tick
+	case proto.TypeSetViewer:
+		return &c.viewer
+	case proto.TypeReportEvents:
+		return &c.events
+	}
+	return proto.NewMessage(t)
 }

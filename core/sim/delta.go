@@ -10,11 +10,12 @@ import (
 )
 
 // chunkDelta is the engine's per-chunk state relative to the generated
-// world: the content version and the terrain edits touching the chunk, in
-// global application order.
+// world: the content version and the terrain edits touching the chunk (in
+// global application order).
 type chunkDelta struct {
 	version uint32
 	edits   []terrain.Edit
+	touched bool // differs from the generated world (any layer); false after a reset
 }
 
 const deltaFormat = 1

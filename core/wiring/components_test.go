@@ -1,4 +1,4 @@
-package main
+package wiring
 
 import (
 	"context"
@@ -58,7 +58,7 @@ func (c *engineClient) until(what string, cond func(m proto.Message) bool) {
 func newEngineClient(t *testing.T, opts sim.Options) *engineClient {
 	opts.TerrainOptions = terrain.Options{ErosionIterations: 1, RegionCellM: 64}
 	opts.Workers = 2
-	e := sim.New(withComponents(opts))
+	e := sim.New(Components(opts))
 	t.Cleanup(func() { e.Close() })
 	return &engineClient{t: t, e: e, chunks: map[world.ChunkCoord]*proto.ChunkData{}}
 }
@@ -166,6 +166,7 @@ func (clearingSettlement) ResetChunks([]world.ChunkCoord) ([]world.ChunkCoord, e
 	return nil, nil
 }
 func (clearingSettlement) Info(map[string]any) {}
+func (clearingSettlement) Flush() error        { return nil }
 func (clearingSettlement) VegetationFactor(x, _ float64) float64 {
 	if x < 64 {
 		return 0

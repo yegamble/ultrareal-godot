@@ -465,6 +465,8 @@ func (f *fakeSettlement) ResetChunks(cs []world.ChunkCoord) ([]world.ChunkCoord,
 	return nil, nil
 }
 
+func (f *fakeSettlement) Flush() error { return nil }
+
 func (f *fakeSettlement) Info(info map[string]any) {
 	info["settlement"] = map[string]any{"name": "testville"}
 }

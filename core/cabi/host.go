@@ -1,16 +1,18 @@
 package main
 
 import (
+	"os"
+	"runtime"
+	"runtime/debug"
+	"strconv"
 	"sync"
 	"sync/atomic"
 
-	"ultrareal/core/cabi/proofengine"
 	"ultrareal/core/cabi/transport"
+	"ultrareal/core/sim"
+	"ultrareal/core/store"
+	"ultrareal/core/wiring"
 )
-
-// outboxLimit is the backpressure threshold of the native outbox: background
-// production pauses while this many bytes wait for the client.
-const outboxLimit = 32 << 20
 
 // Return codes of ur_init.
 const (
@@ -18,34 +20,88 @@ const (
 	initAlreadyRun int32 = 1
 )
 
-// newEngine builds the engine served by the native transport. This is the
-// single line to change when core/sim.Engine replaces the proof engine.
-func newEngine(out *transport.Outbox) transport.Engine { return proofengine.New(out) }
+// coreVersion is reported in HelloAck by the native core.
+const coreVersion = "ultrareal-core native"
+
+// Runtime settings for a Go core hosted inside the Godot process (see
+// docs/reports/native-bridge.md, section 3.5): the core must leave CPU to
+// Godot's main, render and physics threads.
+const (
+	// maxProcs caps GOMAXPROCS (generation workers = GOMAXPROCS-1) unless
+	// the GOMAXPROCS environment variable is set.
+	maxProcs = 4
+	// envMemLimit sets a soft heap limit (bytes, or a GOMEMLIMIT-style
+	// value such as "1536MiB") without touching the process environment
+	// Godot uses; GOMEMLIMIT itself is honoured by the Go runtime as well.
+	envMemLimit = "ULTRAREAL_GOMEMLIMIT"
+)
+
+// tuneRuntime applies the bounded-runtime defaults once per process and
+// returns the number of generation workers to use.
+var tuneRuntime = sync.OnceValue(func() int {
+	if os.Getenv("GOMAXPROCS") == "" {
+		runtime.GOMAXPROCS(max(2, min(maxProcs, runtime.NumCPU()/2)))
+	}
+	if v := os.Getenv(envMemLimit); v != "" {
+		if n, ok := parseBytes(v); ok {
+			debug.SetMemoryLimit(n)
+		}
+	}
+	return max(1, runtime.GOMAXPROCS(0)-1)
+})
+
+// parseBytes parses "123", "64MiB", "2GiB", "512KiB".
+func parseBytes(s string) (int64, bool) {
+	mult := int64(1)
+	for _, u := range []struct {
+		suf string
+		m   int64
+	}{{"KiB", 1 << 10}, {"MiB", 1 << 20}, {"GiB", 1 << 30}, {"TiB", 1 << 40}, {"B", 1}} {
+		if len(s) > len(u.suf) && s[len(s)-len(u.suf):] == u.suf {
+			s, mult = s[:len(s)-len(u.suf)], u.m
+			break
+		}
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n * mult, true
+}
+
+// newEngine builds the engine served by the native transport: the real
+// simulation engine with exactly the wiring of cmd/ultrareal-sim (store,
+// settlement, vegetation, environment, diagnostics).
+func newEngine() *sim.Engine {
+	workers := tuneRuntime()
+	return sim.New(wiring.Options(sim.Options{
+		CoreVersion: coreVersion,
+		Workers:     workers,
+	}, store.Options{}))
+}
 
 // host holds the native transport state. A C ABI is process-global by
 // nature, so exactly one host exists (see exports.go); everything else in
 // this package is stateless.
 type host struct {
-	mu        sync.Mutex // serializes init/send/shutdown (Engine.Handle must be serialized)
-	eng       transport.Engine
-	out       atomic.Pointer[transport.Outbox] // read lock-free by poll/pending
+	mu        sync.Mutex                 // serializes init/send/shutdown
+	eng       atomic.Pointer[sim.Engine] // read lock-free by poll/pending
 	badFrames atomic.Uint64
 }
 
 func (h *host) init() int32 {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.eng != nil {
+	if h.eng.Load() != nil {
 		return initAlreadyRun
 	}
-	out := transport.NewOutbox(outboxLimit)
-	h.eng = newEngine(out)
-	h.out.Store(out)
+	h.eng.Store(newEngine())
 	return initOK
 }
 
-// send hands one frame to the engine, which takes ownership of it. Malformed
-// frames and frames sent while not initialized are dropped and counted.
+// send hands one frame to the engine, which copies it into a pooled buffer
+// (frame may alias caller memory: nothing is retained). Malformed frames
+// and frames sent while not initialized are dropped and counted.
 func (h *host) send(frame []byte) {
 	if transport.CheckFrame(frame) != nil {
 		h.badFrames.Add(1)
@@ -53,42 +109,46 @@ func (h *host) send(frame []byte) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.eng == nil {
+	e := h.eng.Load()
+	if e == nil {
 		h.badFrames.Add(1)
 		return
 	}
-	h.eng.Handle(frame)
+	e.Handle(frame)
 }
 
-// poll copies whole pending frames into dst; dst is never retained.
+// poll copies whole pending frames into dst; dst is never retained. It does
+// not allocate.
 func (h *host) poll(dst []byte) int {
-	out := h.out.Load()
-	if out == nil {
+	e := h.eng.Load()
+	if e == nil {
 		return 0
 	}
-	return out.PollInto(dst)
+	return e.PollInto(dst)
 }
 
 func (h *host) pending() int {
-	out := h.out.Load()
-	if out == nil {
+	e := h.eng.Load()
+	if e == nil {
 		return 0
 	}
-	return out.Pending()
+	return e.PendingLen()
 }
 
-// shutdown stops the engine and drops undelivered frames. Idempotent; init may
-// be called again afterwards (the Go runtime itself stays loaded).
+// shutdown stops the engine deterministically: when it returns, every
+// goroutine the core started (engine, generation workers, diagnostics) has
+// exited and pending world changes are committed (unless persistence is
+// disabled). Undelivered frames are dropped. Idempotent; init may be
+// called again afterwards (the Go runtime itself stays loaded: the bridge
+// pins the library so it is never unmapped while runtime threads exist).
 func (h *host) shutdown() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.eng == nil {
+	e := h.eng.Swap(nil)
+	if e == nil {
 		return
 	}
-	out := h.out.Swap(nil)
-	out.Close() // wake producers blocked on backpressure
-	h.eng.Close()
-	h.eng = nil
+	e.Close()
 }
 
 // main is required by -buildmode=c-archive/c-shared and never runs.

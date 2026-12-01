@@ -2,8 +2,6 @@ package settle
 
 import (
 	"math"
-
-	"ultrareal/core/settle/internal/detrand"
 )
 
 // connectLoops turns some dead ends into through streets: a dead end whose
@@ -13,7 +11,7 @@ import (
 // a tangent-continuous quadratic curve into a T-junction. The share of
 // closed loops grows with Config.UrbanDensity.
 func (pl *planner) connectLoops() {
-	rng := detrand.New(detrand.Derive(pl.seed, domRoad, 1<<20))
+	rng := newRand(derive(pl.seed, domRoad, 1<<20))
 	share := 0.55 + 0.4*clamp01(pl.cfg.UrbanDensity)
 	for _, r := range pl.roads {
 		if r.End.Road >= 0 || len(r.Pts) < 3 {

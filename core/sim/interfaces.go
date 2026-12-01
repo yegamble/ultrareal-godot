@@ -50,21 +50,47 @@ type Store interface {
 	Close() error
 }
 
-// Snapshotter is optionally implemented by stores supporting SnapshotOp.
+// Snapshotter is optionally implemented by stores supporting SnapshotOp
+// and named snapshots (Save kind 2, historical persistence).
 type Snapshotter interface {
-	// Snapshot runs op (proto.SnapshotList/Restore/Clone) and returns a JSON result.
+	// Snapshot runs op (proto.SnapshotList/Restore/Clone) on the committed
+	// state and returns a JSON result. After Restore the store holds the
+	// snapshot's state (pending changes discarded).
 	Snapshot(op uint8, nameOrDir string) (json string, err error)
+	// TakeSnapshot names the last committed state.
+	TakeSnapshot(name string) error
+}
+
+// EventLogger is optionally implemented by stores that keep a timestamped
+// event log (historical persistence). Events become durable at Commit.
+type EventLogger interface {
+	AppendEvent(simTime float64, payload []byte) error
+}
+
+// Maintainer is optionally implemented by stores that need maintenance off
+// the hot path. The engine calls Compact when a world is opened.
+type Maintainer interface {
+	// Compact reclaims space if worthwhile; the result describes what it did.
+	Compact() (map[string]any, error)
+	// Recovery describes what opening the store repaired (nil if nothing).
+	Recovery() map[string]any
 }
 
 // StoreOpener opens (create = true: creates if missing) the store at dir.
 type StoreOpener func(dir string, create bool) (Store, error)
 
+// StoreProbe reports whether dir holds a saved world, without creating or
+// modifying anything.
+type StoreProbe func(dir string) (bool, error)
+
 // LayerStore is a store view restricted to one layer; it is handed to
-// settlement and vegetation components so they can persist their deltas.
-// Writes become durable at the next Save. Safe for concurrent use.
+// settlement components so they can persist their deltas. Writes become
+// durable at the next Save. Safe for concurrent use.
 type LayerStore interface {
 	Get(c world.ChunkCoord) ([]byte, bool, error)
-	Put(c world.ChunkCoord, data []byte) error
+	Put(c world.ChunkCoord, data []byte) error // nil deletes
+	// Chunks lists the chunks holding a blob in this layer, in any order.
+	Chunks() ([]world.ChunkCoord, error)
 }
 
 // WorldContext is what a per-world component receives when a world opens.
@@ -72,6 +98,10 @@ type WorldContext struct {
 	Config  world.Config
 	Terrain *terrain.Generator // unmodified generated terrain (no edits, no settlement)
 	Store   LayerStore         // the component's own layer
+	// Corrupt reports a stored chunk delta that could not be read or
+	// decoded. The component skips it (the chunk falls back to generated
+	// content for that layer); the engine lists it in WorldInfo and Stats.
+	Corrupt func(c world.ChunkCoord, err error)
 	// VegetationFactor is the settlement's vegetation factor at a world
 	// position (0 cleared .. 1 natural), set for the vegetation layer when
 	// the settlement implements VegetationFactorer; nil otherwise.
@@ -86,8 +116,11 @@ type VegetationFactorer interface {
 
 // Effect reports what an applied event changed.
 type Effect struct {
-	// Chunks whose content changed; the engine bumps their version and
-	// re-issues them to the client.
+	// Chunks whose content changed; the engine bumps their version,
+	// persists them at the next commit and re-issues them to the client
+	// (also when the client reported the change itself: the re-issued
+	// chunk is authoritative and supersedes any frame generated before the
+	// change that may still be in flight).
 	Chunks []world.ChunkCoord
 	// Structural updates to push (components that detached or were damaged).
 	Structural []proto.StructuralUpdate
@@ -107,18 +140,23 @@ type ChunkFiller interface {
 type Settlement interface {
 	terrain.Modifier
 	ChunkFiller
-	// ApplyEvent applies ObjectMoved, ObjectSpawned, ObjectRemoved,
+	// ApplyEvent applies ObjectMoved, ObjectSpawned (the engine has already
+	// allocated an id when the client sent 0), ObjectRemoved,
 	// ComponentDestroyed, ComponentDamaged and DebrisSettled events.
 	ApplyEvent(ev *proto.Event) (Effect, error)
 	// ResetChunks discards deltas for the given chunks (nil = whole world)
 	// and returns the chunks whose content changed.
 	ResetChunks(cs []world.ChunkCoord) ([]world.ChunkCoord, error)
+	// Flush writes changed chunk deltas to the layer store (called before
+	// every commit).
+	Flush() error
 	// Info adds entries (materials, prop_kinds, settlement summary...) to
 	// WorldInfo.info_json.
 	Info(info map[string]any)
 }
 
-// Vegetation is the vegetation layer.
+// Vegetation is the vegetation layer. It owns the VegetationDestroyed
+// deltas (layer LayerVegetation, written through its LayerStore).
 type Vegetation interface {
 	ChunkFiller
 	// ApplyEvent applies VegetationDestroyed.
