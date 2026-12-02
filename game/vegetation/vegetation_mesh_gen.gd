@@ -1038,7 +1038,7 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 		var rnd: float = c[7]
 		# Cards deep inside a cored crown are hidden by the core: most are
 		# dropped (fewer alpha-tested fragments behind the shell).
-		if has_core and fmod(rnd * 31.0, 1.0) < 0.75 and crown_depth(e, base + up.normalized() * length * 0.5) > core_k * 0.85:
+		if has_core and fmod(rnd * 31.0, 1.0) < 0.75 and crown_depth(e, base + up.normalized() * length * 0.5) > maxf(core_k * 0.9, 0.55):
 			continue
 		var list: Array = by_kind[type] if not (by_kind[type] as Array).is_empty() else sprites
 		var spr: Dictionary = list[int(rnd * 997.0) % list.size()]
