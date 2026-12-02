@@ -85,6 +85,7 @@ const _DEFAULTS: Dictionary = {
 	"shell_cards": 0, "shell_depth": Vector2(0.78, 1.0), "shell_len": 1.0, "shell_branch": 0.6, "clump_r": 0.0,
 	"lod1_every": 5, "lod1_scale": 1.9, "lod1_branch_every": 3, "lod1_branch_scale": 1.45, "lod1_limbs": true,
 	"crown_w": 0.7, "limb_sides": 4, "stems": 1, "stem_spread": 0.4, "evergreen": false,
+	"lobes": 0, "lobe_amp": 0.3,
 }
 
 
@@ -97,14 +98,14 @@ static func form(name: String) -> Dictionary:
 		"oak":
 			# Broad, heavy-limbed, rounded; low crown base, few thick sinuous limbs
 			# spreading near horizontal low down; clumpy foliage.
-			p = {"shell_cards": 340, "core": 0.7, "clump_r": 0.36, "lod1_every": 6, "lod1_branch_every": 4, "lod1_branch_scale": 1.6, "shell_depth": Vector2(0.7, 1.0), "crown_r": 8.6, "crown_base": 0.28, "shell_len": 1.25, "atlas": "oak_leaves", "bark": "oak_bark", "height": 22.0, "r0": 0.42, "leader": 0.62, "lean": 0.45, "shape": SHAPE_SPHERICAL, "asym": 0.3, "l1_n": 10, "l1_top": 0.95, "l1_pitch": Vector2(14.0, 58.0), "l1_droop": 0.12,
+			p = {"lobes": 8, "lobe_amp": 0.26, "shell_cards": 340, "core": 0.7, "clump_r": 0.36, "lod1_every": 6, "lod1_branch_every": 4, "lod1_branch_scale": 1.6, "shell_depth": Vector2(0.7, 1.0), "crown_r": 8.6, "crown_base": 0.28, "shell_len": 1.25, "atlas": "oak_leaves", "bark": "oak_bark", "height": 22.0, "r0": 0.42, "leader": 0.62, "lean": 0.45, "shape": SHAPE_SPHERICAL, "asym": 0.3, "l1_n": 10, "l1_top": 0.95, "l1_pitch": Vector2(14.0, 58.0), "l1_droop": 0.12,
 				"l1_curl": 0.22, "l1_segs": 5, "l1_rb": 0.72, "l2_per_m": 0.95, "l2_spread": 55.0, "l2_up": 0.3, "l2_len": 0.5, "l2_droop": 0.15,
 				"card_len": Vector2(0.8, 1.05), "branch_len": Vector2(1.9, 2.6), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
 				"lod1_scale": 1.9, "crown_w": 0.72}
 		"beech":
 			# Tall smooth grey bole, dense ovoid crown of ascending limbs; foliage
 			# in flat, horizontal layered sprays.
-			p = {"shell_cards": 370, "core": 0.76, "lod1_branch_every": 5, "lod1_branch_scale": 1.7, "shell_branch": 0.85, "clump_r": 0.32, "crown_r": 7.0, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.25, "atlas": "birch_leaves", "bark": "oak_bark", "height": 28.0, "r0": 0.36, "leader": 0.85, "lean": 0.2, "crown_base": 0.36,
+			p = {"lobes": 9, "lobe_amp": 0.32, "shell_cards": 370, "core": 0.76, "lod1_branch_every": 5, "lod1_branch_scale": 1.7, "shell_branch": 0.85, "clump_r": 0.32, "crown_r": 7.0, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.25, "atlas": "birch_leaves", "bark": "oak_bark", "height": 28.0, "r0": 0.36, "leader": 0.85, "lean": 0.2, "crown_base": 0.36,
 				"shape": SHAPE_OVOID, "asym": 0.2, "l1_n": 13, "l1_top": 0.93, "l1_pitch": Vector2(35.0, 68.0), "l1_droop": 0.1, "l1_curl": 0.05,
 				"l1_segs": 4, "l1_rb": 0.55, "l2_per_m": 1.1, "l2_spread": 60.0, "l2_up": 0.05, "l2_len": 0.45, "l2_droop": 0.25,
 				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(2.0, 2.5), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
@@ -112,7 +113,7 @@ static func form(name: String) -> Dictionary:
 		"birch":
 			# Slender white stem to the top, narrow open crown of ascending limbs
 			# arching over at the ends, fine pendulous twigs (hanging sprays).
-			p = {"shell_cards": 270, "core": 0.6, "lod1_limbs": false, "l1_rb": 0.3, "lod1_branch_every": 4, "lod1_branch_scale": 1.6, "crown_r": 3.9, "shell_depth": Vector2(0.65, 1.0), "shell_len": 1.2, "atlas": "birch_leaves", "bark": "oak_bark", "height": 18.0, "r0": 0.2, "leader": 0.97, "lean": 0.4, "crown_base": 0.3,
+			p = {"lobes": 7, "lobe_amp": 0.3, "shell_cards": 270, "core": 0.6, "lod1_limbs": false, "l1_rb": 0.3, "lod1_branch_every": 4, "lod1_branch_scale": 1.6, "crown_r": 3.9, "shell_depth": Vector2(0.65, 1.0), "shell_len": 1.2, "atlas": "birch_leaves", "bark": "oak_bark", "height": 18.0, "r0": 0.2, "leader": 0.97, "lean": 0.4, "crown_base": 0.3,
 				"shape": SHAPE_TEND_FLAME, "asym": 0.3, "l1_n": 18, "l1_top": 0.92, "l1_pitch": Vector2(40.0, 66.0), "l1_droop": 0.65,
 				"l1_curl": 0.0, "l1_segs": 4, "l2_per_m": 1.0, "l2_spread": 40.0, "l2_up": -0.3, "l2_len": 0.55, "l2_droop": 0.9,
 				"hang": 0.7, "card_len": Vector2(0.6, 0.8), "branch_len": Vector2(1.6, 2.1), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
@@ -120,7 +121,7 @@ static func form(name: String) -> Dictionary:
 		"alder":
 			# Single straight stem to the top (excurrent), narrow conical-ovoid
 			# crown of many short, near-horizontal limbs; dark dense foliage.
-			p = {"shell_cards": 340, "core": 0.76, "lod1_branch_every": 5, "lod1_branch_scale": 1.7, "shell_branch": 0.85, "clump_r": 0.3, "lod1_every": 6, "lod1_limbs": false, "crown_r": 4.6, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.2, "atlas": "birch_leaves", "bark": "oak_bark", "height": 20.0, "r0": 0.3, "leader": 0.97, "lean": 0.15, "crown_base": 0.22,
+			p = {"lobes": 8, "lobe_amp": 0.3, "shell_cards": 340, "core": 0.76, "lod1_branch_every": 5, "lod1_branch_scale": 1.7, "shell_branch": 0.85, "clump_r": 0.3, "lod1_every": 6, "lod1_limbs": false, "crown_r": 4.6, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.2, "atlas": "birch_leaves", "bark": "oak_bark", "height": 20.0, "r0": 0.3, "leader": 0.97, "lean": 0.15, "crown_base": 0.22,
 				"shape": SHAPE_TEND_FLAME, "asym": 0.2, "l1_n": 22, "l1_top": 0.94, "l1_pitch": Vector2(10.0, 50.0), "l1_droop": 0.2,
 				"l1_curl": 0.1, "l1_segs": 3, "l1_rb": 0.45, "l2_per_m": 1.1, "l2_spread": 50.0, "l2_up": 0.15, "l2_len": 0.5, "l2_droop": 0.3,
 				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(1.8, 2.3), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
@@ -144,7 +145,7 @@ static func form(name: String) -> Dictionary:
 		"tropical":
 			# Tall buttressed bole, wide flat-topped umbrella crown of a few big
 			# ascending limbs, large leaves.
-			p = {"shell_cards": 330, "core": 0.7, "clump_r": 0.3, "crown_base": 0.5, "lod1_limbs": false, "lod1_branch_every": 4, "lod1_branch_scale": 1.6, "crown_r": 11.0, "l1_pitch": Vector2(25.0, 50.0), "l1_n": 10, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.25, "atlas": "oak_leaves", "bark": "oak_bark", "height": 35.0, "r0": 0.6, "flare": 0.9, "leader": 0.68, "lean": 0.3, "shape": SHAPE_HEMISPHERICAL, "asym": 0.3, "l1_top": 0.92, "l1_droop": 0.1,
+			p = {"lobes": 7, "lobe_amp": 0.26, "shell_cards": 330, "core": 0.7, "clump_r": 0.3, "crown_base": 0.5, "lod1_limbs": false, "lod1_branch_every": 4, "lod1_branch_scale": 1.6, "crown_r": 11.0, "l1_pitch": Vector2(25.0, 50.0), "l1_n": 10, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.25, "atlas": "oak_leaves", "bark": "oak_bark", "height": 35.0, "r0": 0.6, "flare": 0.9, "leader": 0.68, "lean": 0.3, "shape": SHAPE_HEMISPHERICAL, "asym": 0.3, "l1_top": 0.92, "l1_droop": 0.1,
 				"l1_curl": 0.0, "l1_segs": 4, "l1_rb": 0.6, "l2_per_m": 0.9, "l2_spread": 55.0, "l2_up": 0.25, "l2_len": 0.5, "l2_droop": 0.2,
 				"card_len": Vector2(0.85, 1.1), "branch_len": Vector2(2.1, 2.7), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
 				"face_up": 0.6, "lod1_every": 5, "lod1_scale": 1.9, "crown_w": 0.72}
@@ -158,7 +159,7 @@ static func form(name: String) -> Dictionary:
 		"hazel":
 			# Multi-stemmed: many stems from the root arching out, side shoots,
 			# rounded leaves in a dense mound.
-			p = {"core": 0.68, "shell_branch": 0.8, "shell_cards": 130, "clump_r": 0.45, "lod1_every": 6, "lod1_scale": 1.7, "lod1_branch_every": 4, "lod1_branch_scale": 1.45, "lod1_limbs": false, "shell_len": 1.15, "habit": "shrub", "atlas": "birch_leaves", "bark": "oak_bark", "height": 4.0, "stems": 9, "stem_spread": 0.45, "crown_r": 2.0,
+			p = {"lobes": 6, "lobe_amp": 0.26, "core": 0.68, "shell_branch": 0.8, "shell_cards": 130, "clump_r": 0.45, "lod1_every": 6, "lod1_scale": 1.7, "lod1_branch_every": 4, "lod1_branch_scale": 1.45, "lod1_limbs": false, "shell_len": 1.15, "habit": "shrub", "atlas": "birch_leaves", "bark": "oak_bark", "height": 4.0, "stems": 9, "stem_spread": 0.45, "crown_r": 2.0,
 				"shape": SHAPE_SPHERICAL, "crown_base": 0.15, "l1_droop": 0.4, "l2_per_m": 1.0, "l2_len": 0.45, "l2_spread": 50.0, "l2_droop": 0.4,
 				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(1.4, 1.9), "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1, "hang": 0.2,
 				"crown_w": 0.75}
@@ -173,10 +174,10 @@ static func form(name: String) -> Dictionary:
 			p = {"lod1_every": 6, "lod1_scale": 1.7, "lod1_branch_every": 4, "lod1_branch_scale": 1.45, "lod1_limbs": false, "shell_cards": 50, "habit": "shrub", "atlas": "birch_leaves", "bark": "oak_bark", "height": 0.6, "stems": 7, "stem_spread": 2.2, "crown_r": 0.9,
 				"shape": SHAPE_HEMISPHERICAL, "crown_base": 0.0, "l1_droop": 0.5, "l2_per_m": 2.0, "l2_len": 0.4, "l2_spread": 60.0, "l2_droop": 0.3,
 				"card_len": Vector2(0.52, 0.65), "branch_len": Vector2(0.9, 1.1), "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 0, "hang": 0.0,
-				"face_up": 0.9, "core": 0.5, "crown_w": 0.8}
+				"face_up": 0.9, "core": 0.56, "crown_w": 0.8}
 		"tropical_shrub":
 			# Broad evergreen-looking shrub with large leaves, open vase of stems.
-			p = {"clump_r": 0.45, "lod1_every": 6, "lod1_scale": 1.7, "lod1_branch_every": 4, "lod1_branch_scale": 1.45, "lod1_limbs": false, "shell_cards": 80, "habit": "shrub", "atlas": "oak_leaves", "bark": "oak_bark", "height": 3.0, "stems": 7, "stem_spread": 0.75, "crown_r": 1.6,
+			p = {"lobes": 5, "lobe_amp": 0.22, "clump_r": 0.45, "lod1_every": 6, "lod1_scale": 1.7, "lod1_branch_every": 4, "lod1_branch_scale": 1.45, "lod1_limbs": false, "shell_cards": 80, "habit": "shrub", "atlas": "oak_leaves", "bark": "oak_bark", "height": 3.0, "stems": 7, "stem_spread": 0.75, "crown_r": 1.6,
 				"shape": SHAPE_INVERSE, "crown_base": 0.2, "l1_droop": 0.3, "l2_per_m": 1.0, "l2_len": 0.45, "l2_spread": 55.0, "l2_droop": 0.35,
 				"card_len": Vector2(0.8, 1.05), "branch_len": Vector2(1.5, 2.0), "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1, "hang": 0.15,
 				"core": 0.5, "crown_w": 0.75}
@@ -212,6 +213,17 @@ static func skeleton(f: Dictionary, seed: int, variant: int = 0) -> Dictionary:
 		"n": r.randf_range(0.88, 1.12),
 		"base": float(f["crown_base"]) + r.randf_range(-0.03, 0.04),
 	}
+	# Crown lobes (irregular clumps on the outline, reference 2): bumps on the
+	# envelope from their own random stream (the other draws stay as they were).
+	var lobes: Array = []
+	var lr := RandomNumberGenerator.new()
+	lr.seed = seed * 31 + 977
+	var yaw0: float = lr.randf() * TAU
+	for i: int in int(f["lobes"]):
+		# Spread round the crown (golden angle) and up it, jittered.
+		lobes.append([lr.randf_range(0.15, 0.98), yaw0 + float(i) * 2.39996 + lr.randf_range(-0.5, 0.5),
+			float(f["lobe_amp"]) * lr.randf_range(0.55, 1.15), lr.randf_range(0.55, 0.95), lr.randf_range(0.13, 0.22)])
+	v["lobes"] = lobes
 	if float(f["crown_base_closed"]) >= 0.0 and variant >= 2:
 		v["base"] = float(f["crown_base_closed"]) + r.randf_range(-0.05, 0.05)
 	var sk: Dictionary
@@ -300,7 +312,20 @@ static func _branch(start: Vector3, dir: Vector3, length: float, segs: int, droo
 static func _env(f: Dictionary, v: Dictionary, y0: float, y1: float, y: float, yaw: float) -> float:
 	var t: float = (y - y0) / maxf(y1 - y0, 0.01)
 	var asym: float = 1.0 + float(v["asym"]) * cos(yaw - float(v["asym_yaw"]))
-	return float(f["crown_r"]) * float(v["R"]) * shape_ratio(int(f["shape"]), t) * asym
+	return float(f["crown_r"]) * float(v["R"]) * shape_ratio(int(f["shape"]), t) * asym * lobe_factor(v, t, yaw)
+
+
+## Lobed outline: indented between the lobes, bulging on them (1 without lobes).
+static func lobe_factor(v: Dictionary, t: float, yaw: float) -> float:
+	var lobes: Array = v.get("lobes", [])
+	if lobes.is_empty():
+		return 1.0
+	var bump: float = 0.0
+	for lb: Array in lobes:
+		var dy: float = wrapf(yaw - float(lb[1]), -PI, PI) / float(lb[3])
+		var dt: float = (t - float(lb[0])) / float(lb[4])
+		bump = maxf(bump, float(lb[2]) * exp(-(dy * dy + dt * dt)))
+	return 0.86 + bump
 
 
 ## Relative radial position of [param p] in the envelope (0 axis, 1 shell).
@@ -598,7 +623,8 @@ static func _shell_cards(f: Dictionary, v: Dictionary, r: RandomNumberGenerator,
 					ck = k
 			# Far from its clump's surface: sink in (a gap between clumps).
 			var cc_k: Vector3 = (clumps[ck] as Array)[0]
-			target = cc_k + (target - cc_k) * lerpf(1.0, 0.72, smoothstep(1.0, 1.8, cd))
+			# (Not the crown's top cap: sunk there, it opens a hole over the middle.)
+			target = cc_k + (target - cc_k) * lerpf(1.0, 0.72, smoothstep(1.0, 1.8, cd) * (1.0 - smoothstep(0.7, 0.92, d.y)))
 		# Nearest attachment point (grid of 1.5 m cells, rings outwards).
 		var best: int = -1
 		var bd: float = INF
@@ -827,8 +853,8 @@ static func _palm(f: Dictionary, v: Dictionary, r: RandomNumberGenerator) -> Dic
 
 # --- meshes from a skeleton -------------------------------------------------------------
 
-const _ENV_RINGS: int = 8
-const _ENV_SECT: int = 8
+const _ENV_RINGS: int = 10
+const _ENV_SECT: int = 12
 const _ENV_GRID: int = 8
 
 
@@ -886,10 +912,25 @@ static func envelope(sk: Dictionary) -> Dictionary:
 		for sect: int in _ENV_SECT:
 			if rad[ring * _ENV_SECT + sect] < 0.0:
 				rad[ring * _ENV_SECT + sect] = sum / n * 0.8 if n > 0 else 0.3
-	# Grid cells without foliage take the crown top near them (no false "open top").
-	for i: int in top.size():
-		if top[i] == -INF:
-			top[i] = lo
+	# Grid cells without foliage take the highest foliage of their neighbours
+	# (no false "open top" over the crown's middle: main set them to the crown
+	# bottom, so a gap in the cards lit everything below it); cells with no
+	# foliage around them (outside the crown) keep the bottom.
+	var filled: PackedFloat32Array = top.duplicate()
+	for gz: int in _ENV_GRID:
+		for gx: int in _ENV_GRID:
+			var i: int = gz * _ENV_GRID + gx
+			if top[i] != -INF:
+				continue
+			var best: float = -INF
+			for dz: int in range(-1, 2):
+				for dx: int in range(-1, 2):
+					var x: int = gx + dx
+					var z: int = gz + dz
+					if x >= 0 and z >= 0 and x < _ENV_GRID and z < _ENV_GRID:
+						best = maxf(best, top[z * _ENV_GRID + x])
+			filled[i] = best if best != -INF else lo
+	top = filled
 	return {"lo": lo, "hi": hi, "rad": rad, "top": top, "ext": ext}
 
 
@@ -1062,7 +1103,8 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 	# (Not in the near shadow caster: a large alpha-tested hull in every shadow
 	# cascade cost more than it adds to a dappled shadow.)
 	if float(f["core"]) > 0.0 and not e.is_empty() and lod < 2:
-		_add_core(core, e, float(f["core"]), f["core_ao"], vtag)
+		var shrub: bool = str(f["habit"]) == "shrub"
+		_add_core(core, e, float(f["core"]), f["core_ao"], vtag, 8 if shrub else 12, 6 if shrub else 7)
 	return {"bark": bark, "leaves": leaves, "core": core, "height": sk["height"], "trunk_radius": sk["trunk_radius"], "trunk_height": sk["trunk_height"],
 		"crown_c": crown_c, "crown_r": crown_r, "cards": n_cards, "card_min": cmin, "card_max": cmax, "atlas": f["atlas"]}
 
@@ -1112,18 +1154,19 @@ static func _shade_clump_card(acc: MeshAccum, first: int, e: Dictionary, crown_w
 		acc.uv2s[i] = Vector2(tag, acc.uv2s[i].y)
 
 
-## Opaque crown core: a lathe hull (8 sectors x 6 rings + caps, 96
-## triangles) at [param k] of the envelope radius, dark (AO [param ao_range]
+## Opaque crown core: a lathe hull (trees 12 sectors x 7 rings + caps, 168
+## triangles, enough to follow the crown's lobes; shrubs 8 x 6, 96) at [param k] of the envelope radius, dark (AO [param ao_range]
 ## from bottom to top).
-static func _add_core(acc: MeshAccum, e: Dictionary, k: float, ao_range: Vector2, vtag: float) -> void:
-	const RINGS: int = 6
-	const SECT: int = 8
+static func _add_core(acc: MeshAccum, e: Dictionary, k: float, ao_range: Vector2, vtag: float, SECT: int = 12, RINGS: int = 7) -> void:
 	var lo: float = float(e["lo"])
 	var hi: float = float(e["hi"])
 	var y_a: float = lerpf(lo, hi, 0.06)
 	var y_b: float = lerpf(lo, hi, 0.9)
 	var ring_base: Array[int] = []
 	var tag := Vector2(vtag + PART_CORE, 0.5)
+	# Round the core in metres (at the middle ring): continuous texture
+	# coordinates without the planar projection's smears on the sides.
+	var circ: float = TAU * env_radius(e, Vector3(1.0, (y_a + y_b) * 0.5, 0.0)) * k
 	for ring: int in RINGS:
 		var y: float = lerpf(y_a, y_b, float(ring) / (RINGS - 1))
 		ring_base.append(acc.vcount())
@@ -1134,7 +1177,7 @@ static func _add_core(acc: MeshAccum, e: Dictionary, k: float, ao_range: Vector2
 			var p: Vector3 = dir * rr + Vector3(0.0, y, 0.0)
 			var n: Vector3 = (dir + Vector3.UP * 0.4).normalized()
 			var ao: float = lerpf(ao_range.x, ao_range.y, float(ring) / (RINGS - 1))
-			acc.add_vertex_t(p, n, dir.cross(Vector3.UP), 1.0, _core_uv(p), tag, Color(0.25, 0.0, 0.0, ao))
+			acc.add_vertex_t(p, n, dir.cross(Vector3.UP), 1.0, _core_uv(p, float(s) / SECT * circ), tag, Color(0.25, 0.0, 0.0, ao))
 	for ring: int in RINGS - 1:
 		for s: int in SECT:
 			var a0: int = ring_base[ring] + s
@@ -1144,7 +1187,7 @@ static func _add_core(acc: MeshAccum, e: Dictionary, k: float, ao_range: Vector2
 		var ring: int = 0 if cap == 0 else RINGS - 1
 		var y: float = y_a if cap == 0 else y_b
 		var cp := Vector3(0.0, y + (-0.4 if cap == 0 else 0.5) * (hi - lo) * 0.08, 0.0)
-		var c: int = acc.add_vertex_t(cp, Vector3.DOWN if cap == 0 else Vector3.UP, Vector3.RIGHT, 1.0, _core_uv(cp), tag, Color(0.2, 0.0, 0.0, ao_range.x if cap == 0 else ao_range.y))
+		var c: int = acc.add_vertex_t(cp, Vector3.DOWN if cap == 0 else Vector3.UP, Vector3.RIGHT, 1.0, _core_uv(cp, circ * 0.5), tag, Color(0.2, 0.0, 0.0, ao_range.x if cap == 0 else ao_range.y))
 		for s: int in SECT:
 			var i0: int = ring_base[ring] + s
 			var i1: int = i0 + 1
@@ -1156,10 +1199,10 @@ static func _add_core(acc: MeshAccum, e: Dictionary, k: float, ao_range: Vector2
 				acc.add_tri(c, i1, i0)
 
 
-## Core UVs: object position in tiles of the atlas' two twig cells (0.75 m x
-## 1.5 m), continuous; the shader wraps them into the cells.
-static func _core_uv(p: Vector3) -> Vector2:
-	return Vector2((p.x + p.z * 0.7) / 0.75, -p.y / 1.5)
+## Core UVs: metres round the core (cylindrical, one seam) / 0.75 and
+## height / 1.5 (the shader's noise works in metres from these).
+static func _core_uv(p: Vector3, around: float) -> Vector2:
+	return Vector2(around / 0.75, -p.y / 1.5)
 
 
 # --- grass -----------------------------------------------------------------------------

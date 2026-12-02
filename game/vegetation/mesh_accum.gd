@@ -143,7 +143,8 @@ func add_bark_tube(points: PackedVector3Array, radii: PackedFloat32Array, sides:
 			var a: float = TAU * float(s) / float(sides)
 			var n: Vector3 = (bx * cos(a) + by * sin(a)).normalized()
 			var t: Vector3 = (-bx * sin(a) + by * cos(a)).normalized()
-			add_vertex_t(p + n * radii[i], n, t, -1.0, Vector2(float(s) / float(sides) * u_len, vacc), Vector2(0.0, 0.0), Color(sway[i], 0.0, phase, a_o))
+			# UV2.y: the limb radius at this ring (m; the shader darkens thin twigs).
+			add_vertex_t(p + n * radii[i], n, t, -1.0, Vector2(float(s) / float(sides) * u_len, vacc), Vector2(0.0, minf(radii[i], 1.9)), Color(sway[i], 0.0, phase, a_o))
 	for i: int in rings - 1:
 		for s: int in sides:
 			var a0: int = base + i * (sides + 1) + s

@@ -11,7 +11,11 @@
 //                             bark_tile); foliage samples a scanned atlas
 //                             (albedo + alpha with coverage-preserving mips,
 //                             normal map).
-//   foliage_impostor.gdshader FOLIAGE_IMPOSTOR: baked crossed-quad impostors.
+//   foliage_impostor.gdshader FOLIAGE_IMPOSTOR: baked impostors: a camera-facing
+//                             quad about the crown centre showing two baked
+//                             elevation frames (side, 40 degrees up), blended
+//                             by the view elevation; albedo plus a baked
+//                             normal and crown AO, lit like the foliage cards.
 //   foliage_grass.gdshader    FOLIAGE_GRASS: ground cover (grass clumps,
 //                             flowers, herbs, ferns): side-view cards from
 //                             a scanned atlas of 8 cells (GroundAssets /
@@ -61,6 +65,10 @@ uniform float crown_keep = 1.0;   // fraction of LOD0 crown cards drawn (Setting
 uniform int bark_style = 0;                  // 0 scanned bark, 1 birch (white, lenticels, dark foot), 2 smooth grey (beech)
 uniform vec3 backlight_color : source_color = vec3(0.75, 0.85, 0.35);
 uniform float leaf_normal_depth = 0.7;
+// Impostor bake (VegetationSpecies.bake_impostor, unshaded viewport): 1 writes
+// the albedo, 2 the view-space normal (xy) and the crown AO (b); no wind,
+// weather, canopy or cloud shadow. 0 in the game.
+uniform int bake_mode = 0;
 #else
 uniform vec3 base_color : source_color = vec3(0.2, 0.3, 0.1);
 uniform vec3 alt_color : source_color = vec3(0.3, 0.32, 0.12);
@@ -69,9 +77,24 @@ uniform float fade_start = 1.0e6;   // grass distance fade
 uniform float fade_end = 1.0e6;
 #endif
 #if defined(FOLIAGE_IMPOSTOR)
-// One atlas for every species: cell = INSTANCE_CUSTOM.w - 1 (+512 = deciduous).
+// One atlas for every species: INSTANCE_CUSTOM.w - 1 (+512 = deciduous) =
+// species slot * 4 + variant; that variant's two frames are the atlas cells
+// 2 (slot * 4 + variant) and + 1. Instances: origin at the crown centre,
+// basis scale = (crown width, height, crown width) incl. the cell margin.
 uniform vec2 impostor_grid = vec2(1.0);
+uniform sampler2D normal_tex : filter_linear_mipmap, repeat_disable;   // xy normal, b AO (linear data)
+uniform sampler2D imp_albedo : source_color, filter_linear_mipmap, repeat_disable;
+uniform float frame_elev = 0.698132;   // elevation of frame 1 (rad)
+uniform float albedo_gain = 1.2;
 varying float v_imp_dec;
+varying vec4 v_fuv;      // frame 0 / frame 1 UV inside its cell (may leave 0..1: empty)
+varying vec4 v_fcell;    // frame 0 / frame 1 cell origin (atlas UV)
+varying float v_ft;      // frame blend
+varying vec3 v_bx;       // billboard right / up / towards the camera (view space)
+varying vec3 v_by;
+varying vec3 v_bz;
+varying float v_hf;      // height in the quad (0 bottom, 1 top)
+varying float v_canopy;
 #endif
 #if defined(FOLIAGE_GRASS)
 // Ground-cover atlas: 2 x 4 cells; INSTANCE_CUSTOM.w = cell + 1 + rank
@@ -143,15 +166,42 @@ void vertex() {
 	float drag = speed * speed * 0.0025 / stiffness;
 	float t = TIME;
 #if defined(FOLIAGE_IMPOSTOR)
-	// Impostor (unit quads scaled per instance): whole-card lean only, in
-	// proportion to the instance's height.
-	float h01 = clamp(VERTEX.y, 0.0, 1.0);
-	float th = length(m3[1]);
-	VERTEX.xz += wind_obj.xz * drag * h01 * h01 * gust * th * 0.04 * (0.8 + 0.2 * sin(t * 0.9 + phase));
+	// Camera-facing quad about the crown centre (the instance origin). Its
+	// height is the bounding box of the crown tilted to the view elevation,
+	// so frame 0 (side) and frame 1 (frame_elev up) each fill their cell.
+	vec3 ic = MODEL_MATRIX[3].xyz;
+	float sxw = length(m3[0]);
+	float syh = length(m3[1]);
+	vec3 bz = normalize(CAMERA_POSITION_WORLD - ic);
+	vec3 bx = cross(vec3(0.0, 1.0, 0.0), bz);
+	bx = dot(bx, bx) > 1e-6 ? normalize(bx) : vec3(1.0, 0.0, 0.0);
+	vec3 by = cross(bz, bx);
+	float el = clamp(asin(clamp(bz.y, -1.0, 1.0)), 0.0, 1.4);
+	float hq = syh * cos(el) + sxw * sin(el);
+	float hq1 = syh * cos(frame_elev) + sxw * sin(frame_elev);
+	vec3 wq = ic + bx * VERTEX.x * sxw + by * VERTEX.y * hq;
+	float h01 = VERTEX.y + 0.5;
+	wq += vec3(ur_wind.x, 0.0, ur_wind.z) * drag * h01 * h01 * gust * syh * 0.04 * (0.8 + 0.2 * sin(t * 0.9 + phase));
 	float wv = INSTANCE_CUSTOM.w;
 	v_imp_dec = step(511.5, wv);
-	float cell = floor(max(wv - v_imp_dec * 512.0 - 1.0, 0.0) + 0.5);
-	UV = (vec2(mod(cell, impostor_grid.x), floor(cell / impostor_grid.x)) + UV) / impostor_grid;
+	float base_cell = floor(max(wv - v_imp_dec * 512.0 - 1.0, 0.0) + 0.5) * 2.0;
+	v_fcell = vec4(mod(base_cell, impostor_grid.x), floor(base_cell / impostor_grid.x), mod(base_cell + 1.0, impostor_grid.x), floor((base_cell + 1.0) / impostor_grid.x)) / impostor_grid.xyxy;
+	// Mirrored per instance (one baked azimuth).
+	float u = fract(INSTANCE_CUSTOM.x * 7.0) > 0.5 ? 1.0 - UV.x : UV.x;
+	v_fuv = vec4(u, 0.5 - VERTEX.y * hq / syh, u, 0.5 - VERTEX.y * hq / hq1);
+	v_ft = clamp(el / frame_elev, 0.0, 1.0);
+	v_hf = h01;
+	v_canopy = ur_canopy_at(ic - vec3(0.0, syh * 0.5, 0.0) + ur_origin).r;
+	mat3 vm = mat3(VIEW_MATRIX);
+	v_bx = vm * bx;
+	v_by = vm * by;
+	v_bz = vm * bz;
+	v_wpos = wq + ur_origin;
+	v_wnormal = bz;
+	VERTEX = (VIEW_MATRIX * vec4(wq, 1.0)).xyz;
+	NORMAL = v_bz;
+	TANGENT = v_bx;
+	BINORMAL = v_by;
 #else
 	float h01 = clamp(VERTEX.y / tree_height, 0.0, 1.5);
 	// Trunk / main stem bend: quadratic profile, slow oscillation around the mean lean.
@@ -163,8 +213,14 @@ void vertex() {
 	vec3 sway = (side * sin(t * 2.1 + phase + COLOR.b * 6.28) + vec3(0.0, 0.4, 0.0) * sin(t * 1.7 + COLOR.b * 9.0)) * bw * (0.02 + speed * 0.012) / stiffness;
 	// Leaf flutter: fast, small, along the normal.
 	float fl = sin(t * (9.0 + COLOR.b * 7.0) + VERTEX.x * 5.0 + VERTEX.z * 3.0 + phase) * COLOR.g * (0.004 + speed * 0.0035) * gust;
+#if defined(FOLIAGE_TREE)
+	if (bake_mode == 0) {
+#endif
 	VERTEX += bend + sway + NORMAL * fl;
 	VERTEX.y -= length(bend.xz) * length(bend.xz) * 0.5 / max(VERTEX.y + 0.5, 0.5); // keep length
+#if defined(FOLIAGE_TREE)
+	}
+#endif
 #if defined(FOLIAGE_TREE)
 	if (vkill) {
 		VERTEX = vec3(0.0);
@@ -176,8 +232,19 @@ void vertex() {
 		VERTEX = vec3(0.0);   // thinned out with distance: degenerate, never rasterised
 	}
 #endif
+#if !defined(FOLIAGE_IMPOSTOR)
 	v_wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz + ur_origin;
 	v_wnormal = normalize(m3 * NORMAL);
+#endif
+}
+
+vec3 lin_to_srgb(vec3 c) {
+	c = max(c, vec3(0.0));
+	return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+
+vec3 srgb_to_lin(vec3 c) {
+	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
 }
 
 void fragment() {
@@ -206,6 +273,9 @@ void fragment() {
 			float foot = smoothstep(2.4, 0.5, v_obj_y);
 			col = mix(birch, b * vec3(0.6, 0.56, 0.52), foot);
 			depth = mix(0.25, 1.0, foot);
+			// Only the stem and the thick limbs are white: branches thinner than
+			// ~6 cm are the birch's dark grey-brown twig bark.
+			col = mix(b * vec3(0.3, 0.26, 0.23), col, smoothstep(0.03, 0.075, v_rnd));
 		} else if (bark_style == 2) {
 			// Smooth grey bark (beech): the scan only as faint relief and mottling.
 			float mot = texture(detail_tex, buv * vec2(1.5, 0.7)).r;
@@ -214,6 +284,9 @@ void fragment() {
 		}
 		// Moss / lichen on the upward-facing side.
 		col = mix(col, vec3(0.16, 0.2, 0.08), smoothstep(0.7, 0.92, texture(detail_tex, UV * 0.35).r) * 0.35 * clamp(v_wnormal.y + 0.3, 0.0, 1.0));
+		// Thin twigs (UV2.y = limb radius) are darker: in the crown's shade,
+		// no lit side worth the name at this size.
+		col *= mix(0.7, 1.0, smoothstep(0.015, 0.05, v_rnd));
 		rough = 0.9;
 		NORMAL_MAP = texture(bark_normal, buv).rgb;
 		NORMAL_MAP_DEPTH = depth;
@@ -223,19 +296,24 @@ void fragment() {
 		AO_LIGHT_AFFECT = 0.6;
 	} else if (v_part > 1.5) {
 		// Crown core: a dense, dark inner leaf layer (fills the gaps between the
-		// shell cards). UV = object position in branch-sprite tiles, wrapped
-		// into the atlas's branch cell (left half) at real leaf size; the alpha
-		// threshold is lowered so it is mostly closed, with leaf-shaped holes.
-		// Two lookups at unrelated scales and offsets (the max): no visible
-		// tiling lattice with the sparser sprays.
-		vec2 cuv2 = UV * vec2(0.77, 0.71) + vec2(0.31, 0.53);
-		// The two twig cells (right half of the atlas, denser than the branch).
-		vec2 g = vec2(0.4, 0.8);
-		vec4 ct = textureGrad(leaf_albedo, vec2(0.55 + fract(UV.x) * 0.4, 0.1 + fract(UV.y) * 0.8), dFdx(UV) * g, dFdy(UV) * g);
-		vec4 ct2 = textureGrad(leaf_albedo, vec2(0.55 + fract(cuv2.x) * 0.4, 0.1 + fract(cuv2.y) * 0.8), dFdx(cuv2) * g, dFdy(cuv2) * g);
-		ct = ct2.a > ct.a ? ct2 : ct;
-		col = ct.rgb * core_tint;
-		alpha = ct.a * 3.2;
+		// shell cards). Not the atlas sprites tiled over it: their cell margins
+		// and leaf rows repeat with the tiles (a regular lattice of pale dots
+		// and dashes). Colour: the twig cells' mean leaf colour (a high mip),
+		// varied by leaf-scale value noise; holes: that noise plus rotated
+		// clump-scale fbm, two unrelated periods (5 m, 4 m), irregular, ~30 %
+		// open in clumps (gaps between leaf clusters, not a speckle), closed at
+		// a distance (the mips average). UV: metres round the core / 0.75 and
+		// height / 1.5. VegCoverage.core_alpha mirrors the holes
+		// (test_core_holes_not_a_lattice).
+		vec2 cm = UV * vec2(0.75, 1.5);
+		vec4 h1 = texture(detail_tex, cm * 0.2 + vec2(0.13, 0.71));
+		float hn = h1.a * 0.35 + texture(detail_tex, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * cm * 0.25 + vec2(0.57, 0.29)).r * 0.65;
+		vec3 leaf_mean = textureLod(leaf_albedo, vec2(0.75, 0.5), 6.0).rgb;
+		col = leaf_mean * core_tint * mix(0.62, 1.25, h1.a) * mix(0.85, 1.1, h1.g);
+		// Towards the core's outline (grazing view) the gaps grow: the hull's
+		// facets dissolve into ragged clumps instead of a smooth edge.
+		float graze = 1.0 - abs(dot(normalize(NORMAL), VIEW));
+		alpha = smoothstep(0.425, 0.46, hn - 0.16 * graze * graze);
 		if (deciduous > 0.5) {
 			// Bare in winter: the core thins out (dithered) as the leaves fall.
 			col = autumn_tint(col, v_tint, ur_autumn);
@@ -306,10 +384,25 @@ void fragment() {
 	}
 	AO = mix(0.4, 1.0, clamp(COLOR.r * 1.6, 0.0, 1.0)) * ur_canopy_ao(v_canopy);
 #else
-	// Impostor: baked albedo (already contains species colours).
-	vec4 tex = texture(albedo_tex, UV);
+	// Impostor: the two baked frames (albedo with the species' colours; normal
+	// and crown AO), blended by the view elevation; outside a frame's cell is
+	// empty. Lit like the foliage cards (matte, AO dims the sun too).
+	vec2 q0 = v_fuv.xy;
+	vec2 q1 = v_fuv.zw;
+	float in0 = step(0.0, q0.y) * step(q0.y, 1.0);
+	float in1 = step(0.0, q1.y) * step(q1.y, 1.0);
+	vec2 a0 = v_fcell.xy + clamp(q0, 0.002, 0.998) / impostor_grid;
+	vec2 a1 = v_fcell.zw + clamp(q1, 0.002, 0.998) / impostor_grid;
+	vec4 t0 = texture(imp_albedo, a0);
+	vec4 t1 = texture(imp_albedo, a1);
+	t0.a *= in0;
+	t1.a *= in1;
+	vec4 tex = mix(t0, t1, v_ft);
+	vec4 nt = mix(texture(normal_tex, a0), texture(normal_tex, a1), v_ft);
 	alpha = tex.a;
-	col = tex.rgb * mix(0.9, 1.1, v_tint);
+	// albedo_gain: the baked texels average the cards' small bright
+	// highlights away (measured: devtools/veg_specimen.gd lodcmp).
+	col = tex.rgb * albedo_gain * mix(0.92, 1.08, v_tint);
 	if (v_imp_dec > 0.5) {
 		// Seasons on the baked card: autumn tint, bare crowns read as a thin grey-brown twig haze.
 		col = autumn_tint(col, v_tint, ur_autumn);
@@ -318,15 +411,24 @@ void fragment() {
 		float dith = fract(sin(dot(floor(FRAGCOORD.xy), vec2(12.9898, 78.233))) * 43758.5453);
 		alpha *= step(dith, mix(1.0, 0.3, bare));
 	}
-	rough = 0.7;
-	BACKLIGHT = col * translucency * 0.6;
-	AO = 0.85;
-	if (!FRONT_FACING) {
-		NORMAL = -NORMAL;
-	}
+	rough = 0.8;
+	spec = 0.2;
+	vec2 nxy = nt.rg * 2.0 - 1.0;
+	vec3 nb = vec3(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.0)));
+	NORMAL = normalize(nb.x * v_bx + nb.y * v_by + nb.z * v_bz);
+	BACKLIGHT = col * vec3(0.7, 0.8, 0.35) * translucency;
+	AO = nt.b * mix(1.0, ur_canopy_ao(v_canopy), 0.7 * (1.0 - smoothstep(0.35, 0.9, v_hf)));
+	AO_LIGHT_AFFECT = 0.6;
+#endif
+#if defined(FOLIAGE_TREE)
+	vec3 col_bake = col;
 #endif
 	// Snow sits on upward facing foliage; wet surfaces darken and gloss.
+#if defined(FOLIAGE_IMPOSTOR)
+	float up = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y;
+#else
 	float up = dot(normalize(v_wnormal), vec3(0.0, 1.0, 0.0));
+#endif
 	float snow = clamp((ur_snow_cover * 1.5 - (1.0 - up) * 1.2) * 2.0, 0.0, 1.0) * step(0.001, ur_snow_cover);
 	col = mix(col, vec3(0.85, 0.87, 0.9), snow * (bark ? 0.6 : 0.85));
 	col *= mix(1.0, 0.65, wet * (bark ? 0.9 : 0.4));
@@ -340,4 +442,14 @@ void fragment() {
 #endif
 	ALPHA = alpha;
 	ALPHA_SCISSOR_THRESHOLD = alpha_cut;
+#if defined(FOLIAGE_TREE)
+	// The bake's unshaded SubViewport stores ALBEDO as is (no sRGB encode):
+	// albedo is written sRGB-encoded (8-bit precision in the darks), the
+	// normal / AO codes directly.
+	if (bake_mode == 1) {
+		ALBEDO = col_bake;
+	} else if (bake_mode == 2) {
+		ALBEDO = vec3(normalize(NORMAL).xy * 0.5 + 0.5, v_ao);
+	}
+#endif
 }

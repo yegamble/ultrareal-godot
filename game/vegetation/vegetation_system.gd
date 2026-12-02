@@ -390,7 +390,7 @@ func _start_jobs(limit: int) -> void:
 			var sp: VegetationSpecies = species[sid]
 			var base_w: float = sp.impostor_custom_w(0) if sp.impostor_slot >= 0 and sp.impostor != null else 0.0
 			sizes[sid] = [sp.group, sp.size_factor, sp.variant_lods.size(), sp.crowd_variants, sp.collides and sp.kind != VegetationMeshGen.KIND_GRASS,
-				base_w, sp.impostor_size.x, sp.impostor_size.y]
+				base_w, sp.impostor_size.x, sp.impostor_size.y, sp.impostor_cy]
 		c.out = []
 		c.job_gen = c.want_gen
 		c.task = ThreadGuard.task(VegetationSystem._build_job.bind(c.out, c.cx, c.cz, c.species, c.state.duplicate(), c.positions, c.yaw, c.scale, density, sizes), "vegetation chunk")
@@ -500,11 +500,13 @@ static func _build_job(out: Array, cx: int, cz: int, sp: PackedInt32Array, st: P
 			for idx: PackedInt32Array in cell_vs:
 				for i: int in idx:
 					var e: Array = sizes[sp[i]]
-					if e.size() < 8 or float(e[5]) <= 0.0:
+					if e.size() < 9 or float(e[5]) <= 0.0:
 						continue
+					# Unit quad scaled to the crown, origin at the crown centre (the
+					# shader turns it to the camera; no yaw).
 					var sc: float = scale[i] * float(e[1])
-					var b := Basis(Vector3.UP, yaw[i]).scaled(Vector3(sc * float(e[6]), sc * float(e[7]), sc * float(e[6])))
-					var p: Vector3 = pos[i]
+					var b := Basis.IDENTITY.scaled(Vector3(sc * float(e[6]), sc * float(e[7]), sc * float(e[6])))
+					var p: Vector3 = pos[i] + Vector3(0.0, sc * float(e[8]), 0.0)
 					var h: int = hash(Vector3i(cx, cz, i))
 					imp.append_array(PackedFloat32Array([b.x.x, b.y.x, b.z.x, p.x, b.x.y, b.y.y, b.z.y, p.y, b.x.z, b.y.z, b.z.z, p.z,
 						float(h & 0xff) / 255.0, float((h >> 8) & 0xff) / 255.0, sc, float(e[5]) + float(var_of[i])]))
@@ -616,7 +618,8 @@ func _add_lod1(c: ChunkVeg, mesh: Mesh, buf: PackedFloat32Array, cnt: int, base:
 
 ## MultiMesh buffer: 12 floats transform (row-major 3x4) + 4 floats custom
 ## (phase, tint, scale, variant + 1 or 0 without variants).
-## [param sizes]: species id -> [group, size factor, variants, crowd, tree].
+## [param sizes]: species id -> [group, size factor, variants, crowd, tree,
+## impostor custom w of variant 0, impostor width, height, crown centre].
 static func _fill(cx: int, cz: int, idx: PackedInt32Array, sp: PackedInt32Array, pos: PackedVector3Array, yaw: PackedFloat32Array, scale: PackedFloat32Array, sizes: Dictionary, var_of: PackedByteArray = PackedByteArray()) -> PackedFloat32Array:
 	var buf := PackedFloat32Array()
 	buf.resize(idx.size() * 16)
