@@ -528,7 +528,9 @@ func test_variant_choice_per_instance() -> void:
 ## generating; the loaded meshes are identical to the generated ones.
 func test_generated_meshes_cached() -> void:
 	var saved: String = VegetationLibrary.cache_dir
-	VegetationLibrary.cache_dir = "user://veg_cache_test"
+	# Inside the runner's scratch root (never the player's user data).
+	var scratch: String = OS.get_environment(WorldSaves.ENV_SAVE_ROOT)
+	VegetationLibrary.cache_dir = scratch.path_join("veg_cache_test") if scratch != "" else "user://veg_cache_test"
 	if DirAccess.dir_exists_absolute(VegetationLibrary.cache_dir):
 		for f: String in DirAccess.get_files_at(VegetationLibrary.cache_dir):
 			DirAccess.remove_absolute(VegetationLibrary.cache_dir.path_join(f))

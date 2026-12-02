@@ -70,8 +70,10 @@ const SPECS: Array = [
 ## forms, seeds and atlas metadata).
 const GEN_VERSION: int = 2
 ## Generated tree meshes are cached here (plain arrays, compressed), keyed by
-## the generator; "" disables the cache. Not the save directory.
-static var cache_dir: String = "user://cache/vegetation"
+## the generator; "" disables the cache. Not the save directory. "auto":
+## user://cache/vegetation, or <$ULTRAREAL_SAVE_ROOT>/cache/vegetation when
+## the test runner / tools isolate the user data (WorldSaves).
+static var cache_dir: String = "auto"
 ## Last create_default: "cache" or "generated", and its wall time (ms).
 static var last_source: String = ""
 static var last_ms: float = 0.0
@@ -140,8 +142,15 @@ static func cache_key() -> String:
 	return "\n".join(parts).md5_text()
 
 
+static func _cache_dir() -> String:
+	if cache_dir != "auto":
+		return cache_dir
+	var env: String = OS.get_environment(WorldSaves.ENV_SAVE_ROOT)
+	return env.path_join("cache/vegetation") if env != "" else "user://cache/vegetation"
+
+
 static func _cache_path() -> String:
-	return cache_dir.path_join("veg_%s.bin" % cache_key())
+	return _cache_dir().path_join("veg_%s.bin" % cache_key())
 
 
 static func _load_cache() -> Array:
@@ -178,11 +187,12 @@ static func _load_cache() -> Array:
 static func _store_cache(data: Array) -> void:
 	if cache_dir == "":
 		return
-	DirAccess.make_dir_recursive_absolute(cache_dir)
+	var dir: String = _cache_dir()
+	DirAccess.make_dir_recursive_absolute(dir)
 	# Older keys are stale: remove them (keeps the cache to one file).
-	for f: String in DirAccess.get_files_at(cache_dir):
+	for f: String in DirAccess.get_files_at(dir):
 		if f.begins_with("veg_") and f.ends_with(".bin"):
-			DirAccess.remove_absolute(cache_dir.path_join(f))
+			DirAccess.remove_absolute(dir.path_join(f))
 	var raw: Array = []
 	for per: Array in data:
 		var vs: Array = []
