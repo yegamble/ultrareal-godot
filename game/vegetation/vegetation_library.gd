@@ -112,22 +112,20 @@ static func create_default() -> Array[VegetationSpecies]:
 
 ## [SPECS index][variant] -> VegetationSpecies.generate_variant data, on workers.
 static func _generate_all() -> Array:
-	var outs: Array = []
-	var tasks := PackedInt64Array()
-	for sp: Array in SPECS:
-		var per: Array = []
-		for v: int in VegetationMeshGen.VARIANTS:
-			var o: Array = []
-			per.append(o)
-			tasks.append(ThreadGuard.task(VegetationSpecies.generate_job.bind(o, str(sp[2]), int(sp[3]), v), "vegetation species"))
-		outs.append(per)
-	for t: int in tasks:
-		WorkerThreadPool.wait_for_task_completion(t)
+	# Serial, on the calling thread. Generating on several threads at once
+	# (WorkerThreadPool on main, dedicated Threads tried here) crashes now
+	# and then with signal 11 inside GDScript (always at
+	# VegetationMeshGen.shape_ratio), on a cold first start: reproduced
+	# headless on dedicated threads (1 of 11 cold starts at load 14-48) and
+	# windowed on the pool (2 of ~8). The cause is inside the GDScript VM, not
+	# shared state of ours (every job builds its own data); a crash on the
+	# player's first start is worse than ~3 s more once per generator change
+	# (the result is cached). docs/reports/veg-far.md §9.
 	var data: Array = []
-	for per: Array in outs:
+	for sp: Array in SPECS:
 		var vs: Array = []
-		for o: Array in per:
-			vs.append(o[0])
+		for v: int in VegetationMeshGen.VARIANTS:
+			vs.append(VegetationSpecies.generate_variant(str(sp[2]), int(sp[3]), v))
 		data.append(vs)
 	return data
 
@@ -140,6 +138,63 @@ static func cache_key() -> String:
 	for sp: Array in SPECS:
 		parts.append("%s:%d:%s" % [sp[2], sp[3], var_to_str(VegetationMeshGen.form(str(sp[2])))])
 	return "\n".join(parts).md5_text()
+
+
+## Key of the baked impostor atlases: the meshes' key plus what the bake
+## renders with (the foliage shaders, the species' looks).
+static func impostor_cache_key() -> String:
+	var parts: PackedStringArray = [cache_key()]
+	for f: String in ["res://materials/foliage_inc.gdshaderinc", "res://materials/foliage.gdshader"]:
+		parts.append(FileAccess.get_file_as_string(f))
+	for sp: Array in SPECS:
+		parts.append(var_to_str(sp))
+	return "\n".join(parts).md5_text()
+
+
+static func _impostor_cache_path() -> String:
+	return _cache_dir().path_join("imp_%s.bin" % impostor_cache_key())
+
+
+## Loads the baked impostor atlases when the cache matches (true: every
+## species slot is baked; no bake renders needed).
+static func load_impostor_cache() -> bool:
+	if cache_dir == "" or not FileAccess.file_exists(_impostor_cache_path()):
+		return false
+	var fa := FileAccess.open_compressed(_impostor_cache_path(), FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+	if fa == null:
+		return false
+	var raw: Variant = fa.get_var()
+	fa.close()
+	if not raw is Dictionary:
+		return false
+	var d: Dictionary = raw
+	var a: Image = VegetationSpecies.impostor_atlas_image()
+	var n: Image = VegetationSpecies.impostor_normal_image()
+	if not d.get("albedo") is PackedByteArray or not d.get("normal") is PackedByteArray:
+		return false
+	if (d["albedo"] as PackedByteArray).size() != a.get_data().size() or (d["normal"] as PackedByteArray).size() != n.get_data().size():
+		return false
+	VegetationSpecies.impostor_set_atlases(
+		Image.create_from_data(a.get_width(), a.get_height(), false, Image.FORMAT_RGBA8, d["albedo"]),
+		Image.create_from_data(n.get_width(), n.get_height(), false, Image.FORMAT_RGBA8, d["normal"]),
+		SPECS.size())
+	return true
+
+
+## Stores the baked atlases (after every species was baked).
+static func store_impostor_cache() -> void:
+	if cache_dir == "":
+		return
+	var dir: String = _cache_dir()
+	DirAccess.make_dir_recursive_absolute(dir)
+	for f: String in DirAccess.get_files_at(dir):
+		if f.begins_with("imp_") and f.ends_with(".bin"):
+			DirAccess.remove_absolute(dir.path_join(f))
+	var fa := FileAccess.open_compressed(_impostor_cache_path(), FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	if fa == null:
+		return
+	fa.store_var({"albedo": VegetationSpecies.impostor_atlas_image().get_data(), "normal": VegetationSpecies.impostor_normal_image().get_data()})
+	fa.close()
 
 
 static func _cache_dir() -> String:

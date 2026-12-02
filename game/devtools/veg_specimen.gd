@@ -9,6 +9,10 @@ extends SceneTree
 ##   var_<form>  the four shape variants of one form (e.g. var_spruce)
 ##   one_<form>  variant 0 of one form, close; top_<form> the same from above
 ##   stand_<form> a 7 x 7 stand of one form, 4.5 m apart (variants by hash)
+##   lodcmp / lodcmp_hi  LOD1 and the impostor of every species, the same
+##             place and camera (eye level / 35 degrees up, 180 m): prints the
+##             mean colour and pixel coverage of each (LODCMP lines), saves both
+##   atlas     the impostor atlas (as baked, and its mip 3 as the alpha test sees it)
 ##   <view>@winter / @summer  switches the season before that view
 ## Usage (unattended, AGENTS.md): Godot --path game --windowed --resolution 800x450
 ##   -s res://devtools/veg_specimen.gd -- <out_dir> [views,...] [summer|autumn|winter] [width] </dev/null
@@ -21,6 +25,9 @@ var line_w: float = 0.0
 var var_x: Dictionary = {}      # form -> x of its variant row (z = 0)
 var stand_at: Dictionary = {}   # form -> centre of its stand
 var width: int = 1600
+var cmp_lod1: Array[Node3D] = []   # lodcmp: LOD1 of every species (x + 4000)
+var cmp_imp: Array[Node3D] = []    # lodcmp: the impostor at the same place
+var cmp_slot: Array = []           # [name, x, half width, height]
 
 
 func _initialize() -> void:
@@ -54,12 +61,13 @@ func _form_of(s: VegetationSpecies) -> String:
 	return s.name
 
 
-func _mesh(mesh: Mesh, pos: Vector3, yaw: float = 0.0) -> void:
+func _mesh(mesh: Mesh, pos: Vector3, yaw: float = 0.0) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.position = pos
 	mi.rotation.y = yaw
 	root.add_child(mi)
+	return mi
 
 
 func _build_scene() -> void:
@@ -73,6 +81,7 @@ func _build_scene() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.ssao_enabled = true
 	var we := WorldEnvironment.new()
+	we.name = "WorldEnvironment"
 	we.environment = env
 	root.add_child(we)
 	var sun := DirectionalLight3D.new()
@@ -104,6 +113,16 @@ func _build_scene() -> void:
 		_mesh(s.lods[0], Vector3(x + 2000.0, 0.0, 0.0))
 		_mesh(s.lods[1], Vector3(x + 2000.0, 0.0, -30.0))
 		_impostor(s, Vector3(x + 2000.0, 0.0, -60.0))
+		# lodcmp: LOD1 and the impostor at one place (shown one at a time).
+		var l1: MeshInstance3D = _mesh(s.lods[1], Vector3(x + 4000.0, 0.0, 0.0))
+		l1.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		l1.visible = false
+		cmp_lod1.append(l1)
+		var im: MultiMeshInstance3D = _impostor(s, Vector3(x + 4000.0, 0.0, 0.0))
+		im.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		im.visible = false
+		cmp_imp.append(im)
+		cmp_slot.append([s.name, x + 4000.0, s.crown_radius, s.height])
 		x += w * 0.5 + 1.5
 		# Variant row (far away from the line-up).
 		var form: String = _form_of(s)
@@ -118,6 +137,19 @@ func _build_scene() -> void:
 		sx += 200.0
 		_stand(s, centre)
 	line_w = x
+	# lodcmp backdrop: a dark forest-green wall behind the row (in a forest
+	# the background of a crown is other crowns, not the sky; temporal AA
+	# mixes thin twigs with what is behind them).
+	var wall := MeshInstance3D.new()
+	var wm := QuadMesh.new()
+	wm.size = Vector2(400, 120)
+	wall.mesh = wm
+	var wmat := StandardMaterial3D.new()
+	wmat.albedo_color = Color(0.09, 0.12, 0.05)
+	wmat.roughness = 1.0
+	wall.material_override = wmat
+	wall.position = Vector3(4000.0 + x * 0.5, 30.0, -40.0)
+	root.add_child.call_deferred(wall)
 	cam = Camera3D.new()
 	cam.fov = 50.0
 	cam.far = 3000.0
@@ -127,18 +159,19 @@ func _build_scene() -> void:
 
 ## The impostor of variant 0 as the game draws it (a one-instance MultiMesh:
 ## unit quads scaled to the species, its atlas cell in custom.w).
-func _impostor(s: VegetationSpecies, pos: Vector3) -> void:
+func _impostor(s: VegetationSpecies, pos: Vector3) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
 	mm.mesh = s.impostor
 	mm.instance_count = 1
-	mm.set_instance_transform(0, Transform3D(Basis.IDENTITY.scaled(Vector3(s.impostor_size.x, s.impostor_size.y, s.impostor_size.x)), Vector3.ZERO))
+	mm.set_instance_transform(0, Transform3D(Basis.IDENTITY.scaled(Vector3(s.impostor_size.x, s.impostor_size.y, s.impostor_size.x)), Vector3(0.0, s.impostor_cy, 0.0)))
 	mm.set_instance_custom_data(0, Color(0.3, 0.5, 1.0, s.impostor_custom_w(0)))
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.position = pos
 	root.add_child(mmi)
+	return mmi
 
 
 ## A 7 x 7 stand drawn like VegetationSystem draws trees: LOD0 MultiMeshes per
@@ -202,6 +235,12 @@ func _run(views: PackedStringArray) -> void:
 		elif v == "lod":
 			cam.position = Vector3(mid + 2000.0, 16, 150)
 			cam.look_at(Vector3(mid + 2000.0, 9, -25))
+		elif v == "atlas":
+			_save_atlas()
+			continue
+		elif v.begins_with("lodcmp"):
+			await _lodcmp(v, mid + 4000.0, tag)
+			continue
 		elif v == "close":
 			cam.position = Vector3(18, 3, 20)
 			cam.look_at(Vector3(18, 9, 0))
@@ -245,6 +284,102 @@ func _run(views: PackedStringArray) -> void:
 		BenchUtil.save_image(img, out_dir.path_join("specimen_%s.jpg" % tag), width)
 		print("saved ", tag)
 	quit()
+
+
+## LOD1 vs impostor at the same place and camera: per species, the mean
+## colour (sRGB 0-255) and the pixel count of what each draws (pixels that
+## differ from the empty scene).
+func _lodcmp(v: String, cx: float, tag: String) -> void:
+	var d: float = 180.0
+	var elev: float = deg_to_rad(35.0) if v.ends_with("_hi") else deg_to_rad(1.0)
+	cam.position = Vector3(cx, 2.0 + sin(elev) * d, cos(elev) * d)
+	cam.look_at(Vector3(cx, 9.0, 0.0))
+	var shots: Array[Image] = []
+	# _unshaded: albedo only; _nossao: without SSAO (a flat quad gets none).
+	(root.get_node("WorldEnvironment") as WorldEnvironment).environment.ssao_enabled = not v.ends_with("_nossao")
+	for k: int in 3:
+		for n: Node3D in cmp_lod1:
+			n.visible = k == 1
+		for n: Node3D in cmp_imp:
+			n.visible = k == 2
+		for i: int in 40:
+			await process_frame
+		var img: Image
+		if v.contains("_unshaded"):
+			# Albedo: an unshaded SubViewport onto the same world (the root
+			# window's debug draw does not apply).
+			var sv := SubViewport.new()
+			sv.size = Vector2i(1600, 900)
+			sv.world_3d = root.get_world_3d()
+			sv.debug_draw = Viewport.DEBUG_DRAW_UNSHADED
+			sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+			var c2 := Camera3D.new()
+			c2.fov = cam.fov
+			c2.far = cam.far
+			sv.add_child(c2)
+			root.add_child(sv)
+			c2.global_transform = cam.global_transform
+			c2.make_current()
+			for i: int in 4:
+				await RenderingServer.frame_post_draw
+			img = sv.get_texture().get_image()
+			sv.queue_free()
+		else:
+			img = await BenchUtil.capture(self)
+		if img == null:
+			return
+		img.convert(Image.FORMAT_RGB8)
+		if img.get_size() != Vector2i(1600, 900):
+			img.resize(1600, 900)
+		shots.append(img)
+	for n: Node3D in cmp_lod1:
+		n.visible = false
+	for n: Node3D in cmp_imp:
+		n.visible = false
+	(root.get_node("WorldEnvironment") as WorldEnvironment).environment.ssao_enabled = true
+	var w: int = shots[0].get_width()
+	var h: int = shots[0].get_height()
+	var e: PackedByteArray = shots[0].get_data()
+	for sl: Array in cmp_slot:
+		var x0: int = clampi(int(cam.unproject_position(Vector3(float(sl[1]) - float(sl[2]), float(sl[3]) * 0.5, 0.0)).x), 0, w - 1)
+		var x1: int = clampi(int(cam.unproject_position(Vector3(float(sl[1]) + float(sl[2]), float(sl[3]) * 0.5, 0.0)).x), 0, w - 1)
+		var res: Array = []
+		for k: int in [1, 2]:
+			var dd: PackedByteArray = shots[k].get_data()
+			var sum := Vector3.ZERO
+			var n: int = 0
+			for y: int in h:
+				for x: int in range(x0, x1 + 1):
+					var o: int = (y * w + x) * 3
+					if absi(dd[o] - e[o]) + absi(dd[o + 1] - e[o + 1]) + absi(dd[o + 2] - e[o + 2]) > 18:
+						sum += Vector3(dd[o], dd[o + 1], dd[o + 2])
+						n += 1
+			res.append(sum / maxf(n, 1.0))
+			res.append(n)
+		var a: Vector3 = res[0]
+		var b: Vector3 = res[2]
+		print("LODCMP %s %-12s lod1 %5.1f %5.1f %5.1f n %6d | imp %5.1f %5.1f %5.1f n %6d | luma x%.2f cover x%.2f" % [v, sl[0], a.x, a.y, a.z, res[1], b.x, b.y, b.z, res[3],
+			(b.x * 0.3 + b.y * 0.6 + b.z * 0.1) / maxf(a.x * 0.3 + a.y * 0.6 + a.z * 0.1, 1.0), float(res[3]) / maxf(float(res[1]), 1.0)])
+	BenchUtil.save_image(shots[1], out_dir.path_join("specimen_%s_lod1.jpg" % tag), width)
+	BenchUtil.save_image(shots[2], out_dir.path_join("specimen_%s_imp.jpg" % tag), width)
+
+
+## The impostor atlas as baked (PNG) and its mip 3 as the alpha test sees it
+## (texels under the impostor's alpha cut in magenta).
+func _save_atlas() -> void:
+	var img: Image = VegetationSpecies.impostor_atlas_image()
+	if img == null:
+		return
+	img.save_png(out_dir.path_join("atlas.png"))
+	VegetationSpecies.impostor_normal_image().save_png(out_dir.path_join("atlas_normal.png"))
+	var m: Image = VegetationSpecies.impostor_atlas_mip(3)
+	var cut: float = float(VegetationSpecies.impostor_shared_material().get_shader_parameter("alpha_cut"))
+	for y: int in m.get_height():
+		for x: int in m.get_width():
+			var c: Color = m.get_pixel(x, y)
+			m.set_pixel(x, y, Color(c.r, c.g, c.b, 1.0) if c.a >= cut else Color(1.0, 0.0, 1.0, 1.0))
+	m.save_png(out_dir.path_join("atlas_mip3.png"))
+	print("saved atlas")
 
 
 func _by_form(form: String) -> VegetationSpecies:

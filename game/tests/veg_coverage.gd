@@ -158,3 +158,61 @@ static func raster(acc: MeshAccum, al: Array, view: int) -> Vector2:
 			fol += rf
 			span += last - first + 1
 	return Vector2(float(fol) / maxf(hits, 1.0), float(fol) / maxf(span, 1.0))
+
+
+## The crown core's holes as the shader cuts them (foliage_inc.gdshaderinc,
+## crown core): [param m] = surface coordinates in metres; [param detail] =
+## NoiseLib.detail()'s image (mip 0). True = open (a gap in the core).
+static func core_open(detail: Image, m: Vector2) -> bool:
+	var a: float = _tex(detail, Vector2(0.6 * m.x + 0.8 * m.y, -0.8 * m.x + 0.6 * m.y) * 0.67 + Vector2(0.41, 0.17)).a
+	var q := Vector2(0.8 * m.x - 0.6 * m.y, 0.6 * m.x + 0.8 * m.y) * 0.25 + Vector2(0.57, 0.29)
+	var hn: float = a * 0.35 + _tex(detail, q).r * 0.65
+	return smoothstep(0.425, 0.46, hn) < 0.5
+
+
+## main's core holes (the atlas's twig cells tiled every 0.75 x 1.5 m, two
+## lookups, alpha x 3.2): kept to show the lattice metric finds a lattice.
+static func core_open_main(al: Array, m: Vector2) -> bool:
+	var uv := Vector2(m.x / 0.75, m.y / 1.5)
+	var uv2: Vector2 = uv * Vector2(0.77, 0.71) + Vector2(0.31, 0.53)
+	var a: float = maxf(_cell_alpha(al, uv), _cell_alpha(al, uv2))
+	return a * 3.2 < 0.5
+
+
+static func _cell_alpha(al: Array, uv: Vector2) -> float:
+	var alpha: PackedByteArray = al[0]
+	var aw: int = al[1]
+	var ah: int = al[2]
+	var u: float = 0.55 + (uv.x - floorf(uv.x)) * 0.4
+	var v: float = 0.1 + (uv.y - floorf(uv.y)) * 0.8
+	return alpha[clampi(int(v * ah), 0, ah - 1) * aw + clampi(int(u * aw), 0, aw - 1)] / 255.0
+
+
+static func _tex(img: Image, uv: Vector2) -> Color:
+	var s: int = img.get_width()
+	return img.get_pixel(posmod(int(floorf(uv.x * s)), s), posmod(int(floorf(uv.y * img.get_height())), img.get_height()))
+
+
+## Lattice metric of a hole pattern sampled every [param step] m on an n x n
+## grid: the mask's autocorrelation at a shift of exactly (px, py) m divided
+## by its mean over shifts that are not multiples of that period. A tiled
+## pattern with that period scores well above 1; an irregular one ~1.
+static func lattice_score(mask: PackedByteArray, n: int, step: float, period: Vector2) -> float:
+	var at: float = _autocorr(mask, n, roundi(period.x / step), roundi(period.y / step))
+	var others := 0.0
+	var k: int = 0
+	for s: Vector2i in [Vector2i(7, 3), Vector2i(11, 5), Vector2i(4, 13), Vector2i(17, 9), Vector2i(9, 19), Vector2i(23, 2)]:
+		others += _autocorr(mask, n, s.x, s.y)
+		k += 1
+	return at / maxf(others / k, 1e-6)
+
+
+static func _autocorr(mask: PackedByteArray, n: int, dx: int, dy: int) -> float:
+	var both: int = 0
+	var cnt: int = 0
+	for y: int in range(0, n - dy):
+		for x: int in range(0, n - dx):
+			cnt += 1
+			if mask[y * n + x] == 1 and mask[(y + dy) * n + x + dx] == 1:
+				both += 1
+	return float(both) / maxf(cnt, 1.0)

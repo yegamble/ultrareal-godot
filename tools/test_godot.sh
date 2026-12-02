@@ -20,24 +20,35 @@ if [ -z "$godot" ]; then
 fi
 "$godot" --version
 
+# Automated runs never write into the player's user data
+# (~/Library/Application Support/Godot/app_userdata/Ultrareal on macOS; AGENTS.md):
+# Godot's file log goes to a temporary file (--log-file) and saves / caches to a
+# temporary ULTRAREAL_SAVE_ROOT unless the caller set one.
+tmp_root="$(mktemp -d "${TMPDIR:-/tmp}/ultrareal-test.XXXXXX")"
+trap 'rm -rf "$tmp_root"; rm -f "${log:-}"' EXIT
+godot_log=(--log-file "$tmp_root/godot.log")
+if [ -z "${ULTRAREAL_SAVE_ROOT:-}" ]; then
+	export ULTRAREAL_SAVE_ROOT="$tmp_root/saves"
+	mkdir -p "$ULTRAREAL_SAVE_ROOT"
+fi
+
 # First run (fresh checkout / CI): import resources and build the global class
 # cache, otherwise class_name lookups fail. --import exits when done. It may
 # print errors about resources it cannot load yet; the test run is the judge.
 if [ ! -f "$game/.godot/global_script_class_cache.cfg" ] || [ "${GODOT_FORCE_IMPORT:-0}" = 1 ]; then
 	echo "== importing project (first run)"
-	"$godot" --headless --path "$game" --import >/dev/null 2>&1 || true
+	"$godot" --headless "${godot_log[@]}" --path "$game" --import >/dev/null 2>&1 || true
 fi
 # Always refresh the class cache cheaply (new scripts since the last import).
-"$godot" --headless --path "$game" --import >/dev/null 2>&1 || true
+"$godot" --headless "${godot_log[@]}" --path "$game" --import >/dev/null 2>&1 || true
 
 echo "== running tests"
 log="$(mktemp)"
-trap 'rm -f "$log"' EXIT
 set +e
 # Output is capped (a runaway error loop must not fill the disk) and the run is time-limited.
 tmo=()
 if command -v timeout >/dev/null 2>&1; then tmo=(timeout "${GODOT_TEST_TIMEOUT:-900}"); fi
-"${tmo[@]}" "$godot" --headless --path "$game" -s res://tests/run_tests.gd -- "${1:-}" 2>&1 | head -n 20000 | tee "$log"
+"${tmo[@]}" "$godot" --headless "${godot_log[@]}" --path "$game" -s res://tests/run_tests.gd -- "${1:-}" 2>&1 | head -n 20000 | tee "$log"
 status=${PIPESTATUS[0]}
 set -e
 # Script parse errors do not always change the exit code: treat them as failures.

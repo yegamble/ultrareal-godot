@@ -111,7 +111,9 @@ mkdir -p "$runs_dir"
 logs="$root/build/bench/logs"
 mkdir -p "$logs"
 # Refresh the class cache (new scripts) once.
-"$godot" --headless --path "$root/game" --import >/dev/null 2>&1 || true
+# Godot's file log goes here, never into the player's user data (AGENTS.md).
+glog=(--log-file "$logs/godot_file.log")
+"$godot" --headless "${glog[@]}" --path "$root/game" --import >/dev/null 2>&1 || true
 
 letters=(a b c d e f g h i j)
 fail=0
@@ -144,7 +146,7 @@ for ((rep = 0; rep < repeat; rep++)); do
 					win_res=800x450
 					case "$window" in full) win_res=1600x900 ;; *x*) win_res="$window" ;; esac
 					# stdin from /dev/null: Godot force-activates itself when attached to a terminal.
-					"$godot" --path "$root/game" --windowed --resolution "$win_res" -s res://bench/scenario_run.gd -- \
+					"$godot" "${glog[@]}" --path "$root/game" --windowed --resolution "$win_res" -s res://bench/scenario_run.gd -- \
 						"window=${window:-800x450}" "scenario=$s" "preset=$p" "out=$out" "run=$label" "warmup=$warmup" "measure=$measure" \
 						"contended_load=$quiet_load" "--sim-transport=$tr" ${extra[@]+"${extra[@]}"} </dev/null >"$log" 2>&1 &
 					pid=$!
@@ -185,7 +187,7 @@ for ((rep = 0; rep < repeat; rep++)); do
 	done
 done
 if [ "$summary" = 1 ] && [ -z "$pprof" ]; then
-	"$godot" --headless --path "$root/game" -s res://bench/bench_summary.gd -- "$runs_dir" "$root/docs/benchmarks/README.md" 2>&1 | grep -E "bench_summary|ERROR" || true
+	"$godot" --headless "${glog[@]}" --path "$root/game" -s res://bench/bench_summary.gd -- "$runs_dir" "$root/docs/benchmarks/README.md" 2>&1 | grep -E "bench_summary|ERROR" || true
 fi
 echo "BENCH: $total runs, $contended contended, $([ $fail -eq 0 ] && echo "no failures" || echo "some FAILED")"
 exit $fail
