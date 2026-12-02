@@ -27,12 +27,33 @@ given here anyway.
 | `pine_bark_albedo.dds`, `pine_bark_normal.dds` | diffuse + normal (GL), 2K, downsampled to 1024 x 1024 (2 m x 2 m) | Poly Haven "Pine Bark" (Dimitrios Savva) | https://polyhaven.com/a/pine_bark | CC0 |
 | `atlases.json` | sprite outlines, sizes and coverage computed by the tool | project code | `tools/veg_textures/build.py` | project code |
 
+## Ground cover and ground textures (`assets/ground/`)
+
+Derived by `tools/veg_textures/build_ground.py` (same pipeline: pinned URLs
+and SHA-256, crops, composites, coverage-preserving alpha mips, DXT DDS).
+Licence checked on each source page on 2026-12-02: every Poly Haven page
+below states "CC0 1.0 Universal - public domain dedication"; both ambientCG
+pages state the "CC0 license".
+
+| Committed file(s) | Derived from | Source (author) | URL | License |
+|---|---|---|---|---|
+| `ground_cover_albedo.dds`, `ground_cover_dry_albedo.dds` | cells 0-5: four (of five) rendered grass clumps from the diffuse / dry diffuse / alpha maps (2K) | Poly Haven "Grass Medium 01" (Rob Tuytel, Rico Cilliers) | https://polyhaven.com/a/grass_medium_01 | CC0 |
+| `ground_cover_albedo.dds`, `ground_cover_dry_albedo.dds` | cell 4: six scanned ox-eye daisy heads (Color, Opacity, 2K-JPG) on drawn stems | ambientCG "Flower Set 001" | https://ambientcg.com/view?id=FlowerSet001 | CC0 |
+| `ground_cover_albedo.dds`, `ground_cover_dry_albedo.dds` | cells 5-6: two dandelion flower heads (diffuse / alpha, 2K) | Poly Haven "Dandelion 01" (Rob Tuytel, Rico Cilliers) | https://polyhaven.com/a/dandelion_01 | CC0 |
+| `ground_cover_albedo.dds`, `ground_cover_dry_albedo.dds` | cells 5-6: three lesser celandine flowers (diffuse / alpha, 2K) | Poly Haven "Celandine 01" (Rob Tuytel, Rico Cilliers) | https://polyhaven.com/a/celandine_01 | CC0 |
+| `ground_cover_albedo.dds`, `ground_cover_dry_albedo.dds` | cell 6: three wood-sorrel trefoils (diffuse / alpha, 2K) | Poly Haven "Shrub Sorrel 01" (Rico Cilliers) | https://polyhaven.com/a/shrub_sorrel_01 | CC0 |
+| `ground_cover_albedo.dds`, `ground_cover_dry_albedo.dds` | cell 7: five fern fronds (diffuse / alpha, 2K) composited into a fern | Poly Haven "Fern 02" (Rob Tuytel, Rico Cilliers) | https://polyhaven.com/a/fern_02 | CC0 |
+| `meadow_ground_albedo.dds`, `meadow_ground_normal.dds` | Color + NormalGL (2K-JPG), downsampled to 1024 px (1.4 m tile) | ambientCG "Grass 004" | https://ambientcg.com/view?id=Grass004 | CC0 |
+| `leaf_litter_albedo.dds`, `leaf_litter_normal.dds` | diffuse + normal (GL), 2K, downsampled to 1024 px (3 m tile) | Poly Haven "Forest Leaves 02" (Rob Tuytel) | https://polyhaven.com/a/forest_leaves_02 | CC0 |
+| `needle_litter_albedo.dds`, `needle_litter_normal.dds` | diffuse + normal (GL), 2K, downsampled to 1024 px (1.5 m tile) | Poly Haven "Forest Leaves 04" (Rob Tuytel) | https://polyhaven.com/a/forest_leaves_04 | CC0 |
+| `ground.json` | cell boxes, card outline, tile sizes and mean colours computed by the tool | project code | `tools/veg_textures/build_ground.py` | project code |
+
 ## Everything else
 
 | What | Source | License |
 |---|---|---|
 | Noise / detail / normal textures | generated at runtime (`materials/noise_lib.gd`, Godot `FastNoiseLite`) | project code |
-| Grass-blade card texture | painted at runtime (`vegetation/vegetation_textures.gd`) | project code |
+| Grass-blade card texture (the library's grass tuft species; the drawn ground cover uses `assets/ground/`) | painted at runtime (`vegetation/vegetation_textures.gd`) | project code |
 | Tree, bush and grass meshes, impostors | generated at runtime (`vegetation/vegetation_mesh_gen.gd`), impostors rendered at startup | project code |
 | Sky, clouds, stars, moon | shader (`env/sky.gdshader`) | project code |
 | `icon.svg` | hand-written SVG in this repo | project code |
