@@ -77,6 +77,7 @@ func _run() -> void:
 	var trees: Array = _trees()
 	_build_grid(trees)
 	print("trees loaded: %d" % trees.size())
+	print("impostor bake: %.0f ms wall, %.1f ms main-thread CPU; vegetation library %s %.0f ms" % [w.stat_impostor_bake_ms, VegetationSpecies.impostor_bake_cpu_ms, VegetationLibrary.last_source, VegetationLibrary.last_ms])
 	if world_spec.begins_with("forest"):
 		await _forest_shots(sp, trees)
 	else:

@@ -401,11 +401,17 @@ func _register_species(core_species: Array) -> void:
 	_bake_impostors.call_deferred()
 
 
+## Wall time of the impostor bake at load (ms; it renders over a few frames).
+var stat_impostor_bake_ms: float = 0.0
+
+
 func _bake_impostors() -> void:
+	var t0: int = Time.get_ticks_msec()
 	for id: int in vegetation.species.keys():
 		if not is_inside_tree():
 			return
 		await (vegetation.species[id] as VegetationSpecies).bake_impostor(get_tree())
+	stat_impostor_bake_ms = Time.get_ticks_msec() - t0
 	_species_ready = true
 	if is_inside_tree():
 		vegetation.rebuild_all()

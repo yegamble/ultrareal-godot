@@ -481,6 +481,8 @@ static var _imp_nimg: Image         # the normal + AO atlas without mipmaps
 static var _imp_tex: ImageTexture
 static var _imp_ntex: ImageTexture
 static var _imp_baked: Dictionary = {}   # slot -> true
+## Main-thread time spent cutting, resizing and mipmapping baked cells (ms).
+static var impostor_bake_cpu_ms: float = 0.0
 
 
 ## The impostor material every species shares (atlases of baked views;
@@ -633,6 +635,7 @@ func bake_impostor(tree: SceneTree, px: int = 112) -> void:
 			return
 		img.convert(Image.FORMAT_RGBA8)
 		imgs.append(img)
+	var t_cpu: int = Time.get_ticks_usec()
 	var slot_px: float = pitch * ppm
 	for v: int in nv:
 		for k: int in rows:
@@ -650,3 +653,4 @@ func bake_impostor(tree: SceneTree, px: int = 112) -> void:
 				(_imp_img if pass_i == 0 else _imp_nimg).blit_rect(cell, Rect2i(0, 0, n, n), at * n)
 	_imp_tex.update(_mipped(_imp_img))
 	_imp_ntex.update(_mipped(_imp_nimg))
+	impostor_bake_cpu_ms += (Time.get_ticks_usec() - t_cpu) * 0.001
