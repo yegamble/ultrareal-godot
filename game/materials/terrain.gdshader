@@ -60,7 +60,7 @@ uniform vec3 needle_litter_mean : source_color = vec3(0.45, 0.33, 0.22);
 // far forest canopy colour.
 uniform vec3 meadow_tint : source_color = vec3(0.78, 0.8, 0.62);
 uniform vec3 lawn_tint : source_color = vec3(0.74, 0.8, 0.6);
-uniform vec3 litter_tint : source_color = vec3(0.6, 0.58, 0.52);
+uniform vec3 litter_tint : source_color = vec3(0.56, 0.55, 0.5);
 uniform vec3 carpet_color : source_color = vec3(0.17, 0.25, 0.1);
 uniform vec3 carpet_conifer : source_color = vec3(0.12, 0.18, 0.09);
 // Distance (m) over which far forested ground turns to canopy colour.
@@ -174,6 +174,9 @@ void fragment() {
 			lit = mix(lit, la, near);
 			lsn = normalize(mix(vec3(0.0, 0.0, 1.0), ln, near));
 		}
+		// The scans are sun-dried, orange-brown; a shaded floor is browner and
+		// greyer (a quarter less saturated).
+		lit = mix(lit, vec3(dot(lit, vec3(0.3, 0.59, 0.11))), 0.25);
 		lit *= litter_tint * mix(0.85, 1.1, d1.r);
 		// Moss and green undergrowth where light reaches (thinner canopy).
 		lit = mix(lit, grass * 0.75, (1.0 - smoothstep(0.5, 0.9, can.r)) * 0.5);
