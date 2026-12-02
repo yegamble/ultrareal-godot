@@ -180,7 +180,7 @@ static func form(name: String) -> Dictionary:
 			# Clustered: a tall bole forking into a few huge limbs under a wide,
 			# flat umbrella of separate leaf masses.
 			p.merge({"clusters": 16, "cluster_r": 0.25, "cluster_gap": 0.74, "cluster_flat": 0.55, "outer": 0.85, "fork": 0.44, "scaffolds": 4, "scaffold_len": 0.75,
-				"crown_base": 0.42, "crown_r": 14.0, "core": 0.52, "under_share": 0.42, "shell_cards": 620, "shell_branch": 0.5, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0),
+				"crown_base": 0.42, "crown_r": 14.0, "core": 0.45, "under_share": 0.36, "shell_cards": 620, "shell_branch": 0.5, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0),
 				"lat_pitch": Vector2(10.0, 30.0), "lat_bow": 0.05,
 				"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
 		"palm":
