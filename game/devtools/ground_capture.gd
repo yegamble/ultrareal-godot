@@ -401,15 +401,17 @@ func _shot(n: String, pos: Vector3, at: Vector3) -> void:
 	for i: int in 90:
 		await process_frame
 	var img: Image = null
-	for attempt: int in 6:
-		BenchUtil.keep_window_drawable()
+	for attempt: int in 3:
 		img = await BenchUtil.capture(self)
 		if img != null:
 			break
 	if img == null:
-		print("FAILED %s: no frame drawn (window occluded)" % n)
+		print("FAILED %s: no frame drawn (window covered; not fought for: retry later)" % n)
 		return
 	BenchUtil.save_image(img, out_dir.path_join("%s.jpg" % n), 1280)
+	if w.grass.has_method("band_counts"):
+		print("grass %s: tiles %d, scattered per band %s, drawn per band %s, draws %d, prims %d" % [n, w.grass.tile_count(), w.grass.band_counts(), w.grass.drawn_counts(),
+			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])
 	print("saved %s pos=%s at=%s fps=%d" % [n, pos, at, Engine.get_frames_per_second()])
 
 

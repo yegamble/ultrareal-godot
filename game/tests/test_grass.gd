@@ -119,3 +119,36 @@ func test_clear_drops_running_jobs() -> void:
 		if g.pending_count() == 0 and g.tile_count() > 0:
 			break
 	check(g.tile_count() > 0, "tiles rebuilt after clear")
+
+
+func test_band_change_keeps_tiles_until_replaced() -> void:
+	var f: Array = _field()
+	var g: GrassField = f[1]
+	var cam: Camera3D = f[2]
+	g.radius = 40.0
+	g.clear()
+	for i: int in 300:
+		await frames(1)
+		if g.pending_count() == 0 and g.tile_count() > 0:
+			break
+	var before: Dictionary = {}
+	for k: Vector2i in g._tiles:
+		before[k] = int(g._tiles[k]["band"])
+	cam.global_position += Vector3(17, 0, 0)
+	await frames(1)
+	var kept: int = 0
+	var rebanded: int = 0
+	for k: Vector2i in before:
+		if g._tile_dist(k, cam.global_position) < g.radius:
+			check(g._tiles.has(k), "tile %s still drawn while its replacement is built" % k)
+			kept += 1
+			if g.band_for(g._tile_dist(k, cam.global_position)) != before[k]:
+				rebanded += 1
+	check(kept > 0, "tiles stay in range")
+	check(rebanded > 0, "moving changes some tiles' band (%d)" % rebanded)
+	for i: int in 300:
+		await frames(1)
+		if g.pending_count() == 0:
+			break
+	for k: Vector2i in g._tiles:
+		check_eq(int(g._tiles[k]["band"]), g.band_for(g._tile_dist(k, g._cam_pos)), "tile %s rebuilt at its band" % k)

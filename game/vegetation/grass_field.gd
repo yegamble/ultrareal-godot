@@ -193,7 +193,7 @@ func _collect(ms: float) -> void:
 func _start_jobs(cp: Vector3) -> void:
 	while _jobs.size() < max_jobs and not _queue.is_empty():
 		var k: Vector2i = _queue.pop_front()
-		if _tiles.has(k) or _jobs.has(k):
+		if _jobs.has(k):
 			continue
 		var j: TileJob = _make_job(k, cp)
 		j.task = ThreadGuard.task(GrassField.scatter.bind(j), "grass tile")
@@ -235,7 +235,7 @@ func _make_job(k: Vector2i, cp: Vector3) -> TileJob:
 
 
 func _commit_tile(j: TileJob) -> void:
-	if j.gen != _gen or _tiles.has(j.key):
+	if j.gen != _gen or (_tiles.has(j.key) and int((_tiles[j.key] as Dictionary).get("band", -1)) == j.band):
 		return
 	if j.missing and j.count == 0:
 		_queue.append(j.key) # terrain not loaded yet; retry later
@@ -252,6 +252,8 @@ func _commit_tile(j: TileJob) -> void:
 		tile["mm"] = mm
 		tile["inst"] = inst
 		tile["buf"] = j.buf
+	if _tiles.has(j.key):
+		_free_tile(_tiles[j.key])   # replaced (band change)
 	_tiles[j.key] = tile
 	stat_built += 1
 
@@ -265,14 +267,15 @@ func _retarget(cp: Vector3) -> void:
 			if _tile_dist(k, cp) < radius:
 				want[k] = band_for(_tile_dist(k, cp))
 	for k: Vector2i in _tiles.keys():
-		# Out of range, or scattered for another band: free (rebuilt below).
-		if not want.has(k) or int(want[k]) != int((_tiles[k] as Dictionary).get("band", 0)):
+		if not want.has(k):
 			_free_tile(_tiles[k])
 			_tiles.erase(k)
 	_queue.clear()
 	var todo: Array = []
 	for k: Vector2i in want:
-		if not _tiles.has(k):
+		# Missing, or scattered for another band: (re)build; a tile keeps
+		# drawing until its replacement is committed (no holes).
+		if not _tiles.has(k) or int(want[k]) != int((_tiles[k] as Dictionary).get("band", 0)):
 			todo.append(k)
 	todo.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		return Vector2(a - _center).length_squared() < Vector2(b - _center).length_squared())

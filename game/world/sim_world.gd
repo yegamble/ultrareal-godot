@@ -27,8 +27,12 @@ signal origin_shifted(shift: Vector3)
 
 const HORIZON_SHADER: String = """shader_type spatial;
 render_mode cull_disabled, diffuse_lambert, specular_disabled;
+// Land beyond the loaded range: forest canopy and open grass mixed by the
+// loaded land's mean tree cover (CanopyMap), so a forested world does not
+// end in a bare plain (set by SimWorld, linear colour).
+uniform vec3 land_color = vec3(0.13, 0.17, 0.09);
 void fragment() {
-	ALBEDO = vec3(0.13, 0.17, 0.09);
+	ALBEDO = land_color;
 	ROUGHNESS = 1.0;
 	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 }
@@ -92,6 +96,8 @@ var _settings: Node
 var _species_ready: bool = false
 var _horizon: MeshInstance3D
 var _horizon_ring: MeshInstance3D
+var _horizon_mat: ShaderMaterial
+var _horizon_canopy_built: int = -1
 var _min_height: float = INF
 var _interior_light: OmniLight3D
 var _grass_seen: Dictionary = {}
@@ -195,6 +201,7 @@ func _build_horizon() -> void:
 	sh.code = HORIZON_SHADER
 	var m := ShaderMaterial.new()
 	m.shader = sh
+	_horizon_mat = m
 	_horizon.material_override = m
 	_horizon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_horizon)
@@ -220,7 +227,20 @@ func _build_horizon() -> void:
 	_place_horizon()
 
 
+## Horizon land colour (linear) for a mean tree cover: the terrain's far
+## meadow colour and far forest-carpet colour (terrain.gdshader) mixed.
+static func horizon_land_color(cover: float) -> Color:
+	var m: ShaderMaterial = MaterialLibrary.terrain_material()
+	var meadow: Color = (m.get_shader_parameter("meadow_mean") as Color) * Color(0.78, 0.8, 0.62)
+	var carpet := Color(0.15, 0.22, 0.095)
+	return meadow.lerp(carpet, clampf(cover * 1.2, 0.0, 1.0)).srgb_to_linear()
+
+
 func _update_horizon_ring() -> void:
+	if _horizon_mat != null and canopy.stat_built != _horizon_canopy_built:
+		_horizon_canopy_built = canopy.stat_built
+		var c: Color = horizon_land_color(canopy.mean_cover())
+		_horizon_mat.set_shader_parameter("land_color", Vector3(c.r, c.g, c.b))
 	if _horizon_ring == null:
 		return
 	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null

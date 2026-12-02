@@ -205,3 +205,21 @@ func _mean(img: Image) -> Color:
 				acc += c
 				n += 1
 	return acc / maxf(n, 1)
+
+
+func test_horizon_land_follows_tree_cover() -> void:
+	var open: Color = SimWorld.horizon_land_color(0.0)
+	var forest: Color = SimWorld.horizon_land_color(0.9)
+	check(forest.get_luminance() < open.get_luminance() * 0.8, "forested land reads darker than open grass beyond the loaded range")
+	check(forest.g > forest.r and forest.g > forest.b, "forest carpet is green")
+	var m := CanopyMap.new()
+	check_eq(m.mean_cover(), 0.0, "no chunks: open")
+	m.table = _tree_table()
+	add(m)
+	var p: Dictionary = _plants(400, 5)
+	m.set_chunk(0, 0, p)
+	m.set_chunk(1, 0, {"species": PackedInt32Array(), "state": PackedByteArray(), "positions": PackedVector3Array(), "scale": PackedFloat32Array()})
+	m.flush()
+	check(m.mean_cover() > 0.35 and m.mean_cover() < 0.55, "half the land forested: %.2f" % m.mean_cover())
+	m.drop_chunk(0, 0)
+	check_near(m.mean_cover(), 0.0, 1e-4, "dropped forest chunk leaves open land")

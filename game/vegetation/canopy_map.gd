@@ -40,6 +40,8 @@ var _image: Image
 var _tex: ImageTexture
 var _dirty: bool = false
 var _rasters: Dictionary = {}    # Vector2i -> PackedByteArray (RES*RES*2)
+var _means: Dictionary = {}      # Vector2i -> mean cover of the chunk (0..1)
+var _mean_sum: float = 0.0
 var _inst: Dictionary = {}       # Vector2i -> instance dict (for destroy updates)
 var _jobs: Dictionary = {}       # Vector2i -> [task, out Array, gen]
 var _want: Dictionary = {}       # Vector2i -> gen requested
@@ -85,6 +87,8 @@ func drop_chunk(cx: int, cz: int) -> void:
 	_inst.erase(key)
 	_want.erase(key)
 	if _rasters.erase(key):
+		_mean_sum -= float(_means.get(key, 0.0))
+		_means.erase(key)
 		_write_block(key, PackedByteArray())
 
 
@@ -228,8 +232,19 @@ func pending_count() -> int:
 	return _want.size() + _jobs.size()
 
 
+## Mean canopy cover of the loaded chunks (0..1; 0 when none): the land
+## beyond the loaded range is coloured by it (SimWorld's horizon ground).
+func mean_cover() -> float:
+	return clampf(_mean_sum / maxf(_means.size(), 1), 0.0, 1.0) if not _means.is_empty() else 0.0
+
+
 func _commit(key: Vector2i, raster: PackedByteArray) -> void:
 	_rasters[key] = raster
+	var sum: int = 0
+	for k: int in RES * RES:
+		sum += raster[k * 2]
+	_mean_sum += sum / (255.0 * RES * RES) - float(_means.get(key, 0.0))
+	_means[key] = sum / (255.0 * RES * RES)
 	_write_block(key, raster)
 	stat_built += 1
 	chunk_ready.emit(key.x, key.y)
