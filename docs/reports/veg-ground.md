@@ -283,7 +283,8 @@ tests, adapted: the grass field no longer needs a species). One assertion in
 `assets/vegetation/`; it now also accepts `assets/ground/` (LICENSES.md lists
 both).
 
-@@TESTRUN@@
+`tools/test.sh` locally on the final code (merged with main `115c301`): all
+checks passed, Godot 235 passed, 0 failed, 0 skipped.
 
 ## 7. Not verified
 
