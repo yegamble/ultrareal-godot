@@ -85,7 +85,7 @@ uniform vec2 impostor_grid = vec2(1.0);
 uniform sampler2D normal_tex : filter_linear_mipmap, repeat_disable;   // xy normal, b AO (linear data)
 uniform sampler2D imp_albedo : source_color, filter_linear_mipmap, repeat_disable;
 uniform float frame_elev = 0.698132;   // elevation of frame 1 (rad)
-uniform float albedo_gain = 1.2;
+uniform float albedo_gain = 1.4;
 varying float v_imp_dec;
 varying vec4 v_fuv;      // frame 0 / frame 1 UV inside its cell (may leave 0..1: empty)
 varying vec4 v_fcell;    // frame 0 / frame 1 cell origin (atlas UV)
@@ -413,7 +413,8 @@ void fragment() {
 	alpha = tex.a;
 	// albedo_gain: the baked texels average the cards' small bright
 	// highlights away (measured: devtools/veg_specimen.gd lodcmp).
-	col = tex.rgb * albedo_gain * mix(0.92, 1.08, v_tint);
+	// (Conifers' fine needle sprays lose more of them: measured x1.2 more.)
+	col = tex.rgb * albedo_gain * (v_imp_dec > 0.5 ? 1.0 : 1.2) * mix(0.92, 1.08, v_tint);
 	if (v_imp_dec > 0.5) {
 		// Seasons on the baked card: autumn tint, bare crowns read as a thin grey-brown twig haze.
 		col = autumn_tint(col, v_tint, ur_autumn);
