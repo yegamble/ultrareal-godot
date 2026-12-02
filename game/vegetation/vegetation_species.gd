@@ -43,7 +43,10 @@ var stats: Array[Dictionary] = []
 ## A tree or bush from a VegetationMeshGen form. [param look]: leaf_tint,
 ## leaf_tint_alt, bark_tint (Color, sRGB), bark_style (0 scanned, 1 birch),
 ## backlight (Color), stiffness, translucency.
-static func create_tree(species_id: int, species_name: String, kind: int, form_name: String, seed: int, look: Dictionary) -> VegetationSpecies:
+static func create_tree(species_id: int, species_name: String, kind: int, form_name: String, seed: int, look: Dictionary, data: Dictionary = {}) -> VegetationSpecies:
+	if data.is_empty():
+		prepare_assets()
+		data = generate(form_name, seed)
 	var s := VegetationSpecies.new()
 	s.id = species_id
 	s.group = species_id
@@ -68,28 +71,22 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 	m.set_shader_parameter("detail_tex", NoiseLib.detail())
 	s.bark_material = m
 	s.leaf_material = m
-	var sk: Dictionary = VegetationMeshGen.skeleton(f, seed)
-	s.height = sk["height"]
-	s.trunk_radius = sk["trunk_radius"]
-	s.trunk_height = sk["trunk_height"]
-	var lod1: Dictionary = {}
+	s.height = data["height"]
+	s.trunk_radius = data["trunk_radius"]
+	s.trunk_height = data["trunk_height"]
 	for lod: int in 2:
-		var t0: int = Time.get_ticks_usec()
-		var g: Dictionary = VegetationMeshGen.build_from(sk, f, lod)
-		var acc: MeshAccum = g["bark"]
-		acc.append(g["leaves"])
+		var g: Dictionary = data["lods"][lod]
+		var acc: MeshAccum = g["acc"]
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, acc.to_arrays())
 		mesh.surface_set_material(0, m)
 		s.lods.append(mesh)
-		s.stats.append({"tris": acc.tri_count(), "cards": g["cards"], "card_min": g["card_min"], "card_max": g["card_max"], "ms": (Time.get_ticks_usec() - t0) * 0.001})
+		s.stats.append({"tris": acc.tri_count(), "cards": g["cards"], "card_min": g["card_min"], "card_max": g["card_max"], "ms": g["ms"]})
 		if lod == 0:
 			var aabb: AABB = mesh.get_aabb()
 			s.crown_radius = maxf(aabb.size.x, aabb.size.z) * 0.5
-		else:
-			lod1 = g
 	m.set_shader_parameter("tree_height", s.height)
-	s.shadow_mesh = shadow_proxy(lod1["leaves"], s.trunk_radius, s.height)
+	s.shadow_mesh = shadow_proxy(data["lods"][1]["leaves"], s.trunk_radius, s.height)
 	s.collides = s.trunk_radius > 0.05
 	s.impostor_material = _mat(2, Color.WHITE, Color.WHITE, _fallback_impostor_tex(), float(look.get("stiffness", 1.0)))
 	s.impostor_material.set_shader_parameter("tree_height", s.height)
@@ -99,6 +96,37 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 	m.set_shader_parameter("deciduous", seasonal)
 	s.impostor_material.set_shader_parameter("deciduous", seasonal)
 	return s
+
+
+## Loads the atlas metadata and bark sizes [method generate] reads (main
+## thread, before generating on workers: the caches are then read-only).
+static func prepare_assets() -> void:
+	for form_name: String in ["oak", "birch", "spruce", "pine", "hazel"]:
+		var f: Dictionary = VegetationMeshGen.form(form_name)
+		VegetationAssets.sprites(str(f["atlas"]))
+		VegetationAssets.bark_tile_m(str(f["bark"]))
+
+
+## The mesh data of a tree form (plain data, safe on a worker): skeleton,
+## then per LOD the merged bark + foliage accumulator.
+static func generate(form_name: String, seed: int) -> Dictionary:
+	var f: Dictionary = VegetationMeshGen.form(form_name)
+	var sk: Dictionary = VegetationMeshGen.skeleton(f, seed)
+	var lods: Array = []
+	for lod: int in 2:
+		var t0: int = Time.get_ticks_usec()
+		var g: Dictionary = VegetationMeshGen.build_from(sk, f, lod)
+		var acc: MeshAccum = MeshAccum.new()
+		acc.extra = true
+		acc.append(g["bark"])
+		acc.append(g["leaves"])
+		lods.append({"acc": acc, "leaves": g["leaves"], "cards": g["cards"], "card_min": g["card_min"], "card_max": g["card_max"], "ms": (Time.get_ticks_usec() - t0) * 0.001})
+	return {"height": sk["height"], "trunk_radius": sk["trunk_radius"], "trunk_height": sk["trunk_height"], "lods": lods}
+
+
+## Worker entry: [method generate] into out[0].
+static func generate_job(out: Array, form_name: String, seed: int) -> void:
+	out.append(generate(form_name, seed))
 
 
 ## Grass clump (camera-following grass and the core's grass / fern / reed).

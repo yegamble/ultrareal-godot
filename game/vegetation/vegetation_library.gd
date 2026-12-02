@@ -19,23 +19,42 @@ const NAMES: Dictionary = {OAK: "broadleaf_oak", SPRUCE: "conifer_spruce", HAZEL
 ## scanned foliage atlases and bark (VegetationMeshGen.form). Tints are sRGB
 ## multipliers on the scanned albedo (the scans are light spring greens).
 static func create_default() -> Array[VegetationSpecies]:
-	var out: Array[VegetationSpecies] = []
-	out.append(VegetationSpecies.create_tree(OAK, NAMES[OAK], VegetationMeshGen.KIND_BROADLEAF, "oak", 101,
-		{"leaf_tint": Color(0.64, 0.73, 0.5), "leaf_tint_alt": Color(0.74, 0.8, 0.54), "bark_tint": Color(0.95, 0.93, 0.9), "stiffness": 1.0}))
-	out.append(VegetationSpecies.create_tree(SPRUCE, NAMES[SPRUCE], VegetationMeshGen.KIND_CONIFER, "spruce", 202,
-		{"leaf_tint": Color(0.86, 0.9, 0.84), "leaf_tint_alt": Color(0.95, 0.97, 0.88), "bark_tint": Color(0.78, 0.72, 0.7), "stiffness": 1.6,
-		"backlight": Color(0.55, 0.65, 0.3), "translucency": 0.35}))
-	out.append(VegetationSpecies.create_tree(HAZEL_BUSH, NAMES[HAZEL_BUSH], VegetationMeshGen.KIND_BUSH, "hazel", 303,
-		{"leaf_tint": Color(0.78, 0.82, 0.62), "leaf_tint_alt": Color(0.88, 0.88, 0.62), "bark_tint": Color(0.85, 0.8, 0.75), "stiffness": 2.5}))
+	# Tree meshes are generated in parallel on workers (plain data), the
+	# resources are created here on the main thread.
+	var specs: Array = [
+		[OAK, VegetationMeshGen.KIND_BROADLEAF, "oak", 101,
+			{"leaf_tint": Color(0.64, 0.73, 0.5), "leaf_tint_alt": Color(0.74, 0.8, 0.54), "bark_tint": Color(0.95, 0.93, 0.9), "stiffness": 1.0}],
+		[SPRUCE, VegetationMeshGen.KIND_CONIFER, "spruce", 202,
+			{"leaf_tint": Color(0.86, 0.9, 0.84), "leaf_tint_alt": Color(0.95, 0.97, 0.88), "bark_tint": Color(0.78, 0.72, 0.7), "stiffness": 1.6,
+			"backlight": Color(0.55, 0.65, 0.3), "translucency": 0.35}],
+		[HAZEL_BUSH, VegetationMeshGen.KIND_BUSH, "hazel", 303,
+			{"leaf_tint": Color(0.78, 0.82, 0.62), "leaf_tint_alt": Color(0.88, 0.88, 0.62), "bark_tint": Color(0.85, 0.8, 0.75), "stiffness": 2.5}],
+		[BIRCH, VegetationMeshGen.KIND_BROADLEAF, "birch", 505,
+			{"leaf_tint": Color(0.74, 0.8, 0.6), "leaf_tint_alt": Color(0.84, 0.86, 0.62), "bark_style": 1, "stiffness": 0.8}],
+		[PINE, VegetationMeshGen.KIND_CONIFER, "pine", 606,
+			{"leaf_tint": Color(0.82, 0.9, 0.78), "leaf_tint_alt": Color(0.9, 0.95, 0.8), "bark_tint": Color(1.0, 0.92, 0.85), "stiffness": 1.4,
+			"backlight": Color(0.55, 0.65, 0.3), "translucency": 0.35}],
+	]
+	VegetationSpecies.prepare_assets()
+	var outs: Array = []
+	var tasks := PackedInt64Array()
+	for sp: Array in specs:
+		var o: Array = []
+		outs.append(o)
+		tasks.append(ThreadGuard.task(VegetationSpecies.generate_job.bind(o, str(sp[2]), int(sp[3])), "vegetation species"))
+	for t: int in tasks:
+		WorkerThreadPool.wait_for_task_completion(t)
+	var by_id: Dictionary = {}
+	for i: int in specs.size():
+		var sp: Array = specs[i]
+		by_id[sp[0]] = VegetationSpecies.create_tree(sp[0], NAMES[sp[0]], sp[1], sp[2], sp[3], sp[4], (outs[i] as Array)[0])
 	# Grass colours: the sRGB equivalents of the linear values the grass used
 	# before uniforms were passed as Color (same look, now meaning what they say).
-	out.append(VegetationSpecies.create_grass(GRASS_TUFT, NAMES[GRASS_TUFT], 404,
-		Color(0.085, 0.14, 0.035).linear_to_srgb(), Color(0.2, 0.21, 0.08).linear_to_srgb(), VegetationTextures.grass_blades(17), 3.0))
-	out.append(VegetationSpecies.create_tree(BIRCH, NAMES[BIRCH], VegetationMeshGen.KIND_BROADLEAF, "birch", 505,
-		{"leaf_tint": Color(0.74, 0.8, 0.6), "leaf_tint_alt": Color(0.84, 0.86, 0.62), "bark_style": 1, "stiffness": 0.8}))
-	out.append(VegetationSpecies.create_tree(PINE, NAMES[PINE], VegetationMeshGen.KIND_CONIFER, "pine", 606,
-		{"leaf_tint": Color(0.82, 0.9, 0.78), "leaf_tint_alt": Color(0.9, 0.95, 0.8), "bark_tint": Color(1.0, 0.92, 0.85), "stiffness": 1.4,
-		"backlight": Color(0.55, 0.65, 0.3), "translucency": 0.35}))
+	by_id[GRASS_TUFT] = VegetationSpecies.create_grass(GRASS_TUFT, NAMES[GRASS_TUFT], 404,
+		Color(0.085, 0.14, 0.035).linear_to_srgb(), Color(0.2, 0.21, 0.08).linear_to_srgb(), VegetationTextures.grass_blades(17), 3.0)
+	var out: Array[VegetationSpecies] = []
+	for id: int in [OAK, SPRUCE, HAZEL_BUSH, GRASS_TUFT, BIRCH, PINE]:
+		out.append(by_id[id])
 	return out
 
 
