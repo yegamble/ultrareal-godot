@@ -6,6 +6,6 @@
  "req": 1,
  "size": 16,
  "message": {
-  "proto_version": 1
+  "proto_version": 2
  }
 }

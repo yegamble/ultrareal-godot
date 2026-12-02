@@ -27,7 +27,10 @@ var ErrClosed = errors.New("stream: outbox closed")
 //     client falls behind instead of queueing frames without bound. Drops
 //     are tiny and do not count against the bound.
 //
-// Control frames are delivered before bulk frames.
+// Control frames are delivered before bulk frames, except control frames
+// fenced into the bulk lane: PushControlAfter (a StructuralUpdate behind the
+// frames of its chunks) and PushControlBarrier (SaveResult, Bye: behind
+// everything queued before them).
 type Outbox struct {
 	maxBulk int
 
@@ -61,7 +64,7 @@ func (o *Outbox) PushControl(f []byte) {
 	if o.closed {
 		return
 	}
-	o.ctrl.push(f, chunkTag{})
+	o.ctrl.pushKind(f, kindCtrl, chunkTag{})
 	o.signalLocked()
 }
 
@@ -81,7 +84,27 @@ func (o *Outbox) PushControlAfter(f []byte, cs []world.ChunkCoord) {
 	if i := o.bulk.lastTagged(cs); i >= 0 {
 		o.bulk.insertAfter(i, f, o.bulk.tag[i])
 	} else {
-		o.ctrl.push(f, chunkTag{})
+		o.ctrl.pushKind(f, kindCtrl, chunkTag{})
+	}
+	o.signalLocked()
+}
+
+// PushControlBarrier queues a control frame that is delivered only after
+// every frame queued before it, in either lane (a SaveResult or Bye: the
+// client may rely on having received everything the core queued before
+// it). Without queued bulk frames it simply goes to the end of the control
+// lane; otherwise it goes to the end of the bulk lane (no reservation).
+// Control frames queued later may still overtake it. PurgeBulk keeps it.
+func (o *Outbox) PushControlBarrier(f []byte) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.closed {
+		return
+	}
+	if o.bulk.len() == 0 {
+		o.ctrl.pushKind(f, kindCtrl, chunkTag{})
+	} else {
+		o.bulk.pushKind(f, kindCtrl, chunkTag{})
 	}
 	o.signalLocked()
 }
@@ -153,20 +176,29 @@ func (o *Outbox) pushDrop(f []byte, t chunkTag) {
 	o.signalLocked()
 }
 
-// PurgeBulk discards every queued bulk frame (world switch). Reservations
-// held by producers stay valid.
+// PurgeBulk discards every queued ChunkData and ChunkDrop frame (world
+// switch, shutdown). Control frames fenced into the bulk lane
+// (StructuralUpdates, SaveResult, Bye) are not discarded: they move, in
+// their order, to the end of the control lane, so a barrier still follows
+// every StructuralUpdate queued before it. Reservations held by producers
+// stay valid.
 func (o *Outbox) PurgeBulk() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	for {
-		f, isData, ok := o.bulk.pop()
+		f, kind, ok := o.bulk.popKind()
 		if !ok {
 			break
 		}
-		if isData {
+		switch kind {
+		case kindData:
 			o.reserved--
+			o.recycle(f)
+		case kindCtrl:
+			o.ctrl.pushKind(f, kindCtrl, chunkTag{})
+		default:
+			o.recycle(f)
 		}
-		o.recycle(f)
 	}
 	o.signalLocked()
 }
@@ -332,25 +364,32 @@ func (p *bufPool) put(b []byte) {
 	p.mu.Unlock()
 }
 
-// fifo is a slice-backed queue; isData marks frames holding a reservation,
-// tag the chunk a bulk frame belongs to (for PushControlAfter).
+// fifo is a slice-backed queue; kind tells frames holding a reservation
+// (kindData) from drops and fenced control frames, tag the chunk a bulk
+// frame belongs to (for PushControlAfter).
 type fifo struct {
 	buf  [][]byte
-	data []bool
+	kind []uint8
 	tag  []chunkTag
 	head int
 }
+
+// Frame kinds in a fifo.
+const (
+	kindData uint8 = iota // ChunkData holding a reservation
+	kindDrop              // ChunkDrop (bulk lane, no reservation)
+	kindCtrl              // control frame (fenced into the bulk lane, or in the control lane)
+)
 
 type chunkTag struct {
 	c  world.ChunkCoord
 	ok bool
 }
 
-func (q *fifo) push(f []byte, t chunkTag) {
-	q.buf, q.data, q.tag = append(q.buf, f), append(q.data, true), append(q.tag, t)
-}
-func (q *fifo) pushDrop(f []byte, t chunkTag) {
-	q.buf, q.data, q.tag = append(q.buf, f), append(q.data, false), append(q.tag, t)
+func (q *fifo) push(f []byte, t chunkTag)     { q.pushKind(f, kindData, t) }
+func (q *fifo) pushDrop(f []byte, t chunkTag) { q.pushKind(f, kindDrop, t) }
+func (q *fifo) pushKind(f []byte, k uint8, t chunkTag) {
+	q.buf, q.kind, q.tag = append(q.buf, f), append(q.kind, k), append(q.tag, t)
 }
 func (q *fifo) len() int { return len(q.buf) - q.head }
 
@@ -365,10 +404,11 @@ func (q *fifo) lastTagged(cs []world.ChunkCoord) int {
 	return -1
 }
 
-// insertAfter queues f (no reservation) right after index i.
+// insertAfter queues the control frame f (no reservation) right after
+// index i.
 func (q *fifo) insertAfter(i int, f []byte, t chunkTag) {
 	q.buf = slices.Insert(q.buf, i+1, f)
-	q.data = slices.Insert(q.data, i+1, false)
+	q.kind = slices.Insert(q.kind, i+1, kindCtrl)
 	q.tag = slices.Insert(q.tag, i+1, t)
 }
 
@@ -379,21 +419,27 @@ func (q *fifo) peek() ([]byte, bool) {
 	return q.buf[q.head], true
 }
 
-func (q *fifo) pop() ([]byte, bool, bool) {
+// pop removes the first frame; isData reports a reservation.
+func (q *fifo) pop() (f []byte, isData, ok bool) {
+	f, k, ok := q.popKind()
+	return f, k == kindData, ok
+}
+
+func (q *fifo) popKind() ([]byte, uint8, bool) {
 	if q.head == len(q.buf) {
-		return nil, false, false
+		return nil, 0, false
 	}
-	f, d := q.buf[q.head], q.data[q.head]
+	f, k := q.buf[q.head], q.kind[q.head]
 	q.buf[q.head] = nil
 	q.head++
 	if q.head == len(q.buf) {
-		q.buf, q.data, q.tag, q.head = q.buf[:0], q.data[:0], q.tag[:0], 0
+		q.buf, q.kind, q.tag, q.head = q.buf[:0], q.kind[:0], q.tag[:0], 0
 	} else if q.head > 1024 && q.head*2 > len(q.buf) {
 		n := copy(q.buf, q.buf[q.head:])
-		copy(q.data, q.data[q.head:])
+		copy(q.kind, q.kind[q.head:])
 		copy(q.tag, q.tag[q.head:])
 		clear(q.buf[n:])
-		q.buf, q.data, q.tag, q.head = q.buf[:n], q.data[:n], q.tag[:n], 0
+		q.buf, q.kind, q.tag, q.head = q.buf[:n], q.kind[:n], q.tag[:n], 0
 	}
-	return f, d, true
+	return f, k, true
 }

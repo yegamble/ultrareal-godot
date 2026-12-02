@@ -128,7 +128,7 @@ func (w *worldState) generate(ctx context.Context, key stream.Key, secs stream.S
 }
 
 // settlementSections are the sections the settlement layer fills.
-var settlementSections = stream.SectionsOf(proto.SecMesh, proto.SecBuildings, proto.SecProps, proto.SecPoints, proto.SecDebris)
+var settlementSections = stream.SectionsOf(proto.SecMesh, proto.SecBuildings, proto.SecProps, proto.SecPoints, proto.SecDebris, proto.SecMoving)
 
 // keepSections removes the sections of cd that are not in secs.
 func keepSections(cd *proto.ChunkData, secs stream.Sections) {
@@ -152,6 +152,9 @@ func keepSections(cd *proto.ChunkData, secs stream.Sections) {
 	}
 	if !secs.Has(proto.SecDebris) {
 		cd.Debris = nil
+	}
+	if !secs.Has(proto.SecMoving) {
+		cd.Moving = nil
 	}
 	if !secs.Has(proto.SecWater) {
 		cd.Water = nil

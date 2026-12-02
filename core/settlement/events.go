@@ -109,7 +109,7 @@ func (l *Layer) putEntry(c world.ChunkCoord, e propEntry) {
 // Sections changed by settlement events.
 var (
 	propSections     = stream.SectionsOf(proto.SecProps)
-	buildingSections = stream.SectionsOf(proto.SecBuildings, proto.SecDebris)
+	buildingSections = stream.SectionsOf(proto.SecBuildings, proto.SecDebris, proto.SecMoving)
 )
 
 func (l *Layer) moveProp(id world.EntityID, p pose) (sim.Effect, error) {

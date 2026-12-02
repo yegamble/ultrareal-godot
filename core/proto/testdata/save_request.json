@@ -1,0 +1,11 @@
+{
+ "name": "save_request",
+ "type": 147,
+ "type_name": "SaveRequest",
+ "flags": 0,
+ "req": 0,
+ "size": 13,
+ "message": {
+  "kind": 1
+ }
+}

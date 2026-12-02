@@ -16,8 +16,10 @@ import (
 	"io"
 )
 
-// Version is the protocol version carried in Hello / HelloAck.
-const Version uint32 = 1
+// Version is the protocol version carried in Hello / HelloAck. Version 2
+// added in-flight debris (event DebrisMoving, section MOVING, SaveRequest)
+// and the delivery order of SaveResult and Bye (see PROTOCOL.md).
+const Version uint32 = 2
 
 // HeaderSize is the size of the frame header including the u32 length.
 const HeaderSize = 12
@@ -82,6 +84,7 @@ var typeNames = map[Type]string{
 	TypeNpcBatch: "NpcBatch", TypeNpcIdentity: "NpcIdentity", TypeNpcPlace: "NpcPlace", TypeChunkData: "ChunkData", TypeChunkDrop: "ChunkDrop",
 	TypeGetOverview: "GetOverview", TypeOverview: "Overview",
 	TypeObstacles: "Obstacles", TypeGetRoute: "GetRoute", TypeRoute: "Route",
+	TypeSaveRequest: "SaveRequest",
 }
 
 // String returns the message name, or a hex number for unknown types.
@@ -277,6 +280,8 @@ func NewMessage(t Type) Message {
 		return &ChunkData{}
 	case TypeChunkDrop:
 		return &ChunkDrop{}
+	case TypeSaveRequest:
+		return &SaveRequest{}
 	case TypeGetOverview:
 		return &GetOverview{}
 	case TypeOverview:
