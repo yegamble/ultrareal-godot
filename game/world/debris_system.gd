@@ -30,6 +30,13 @@ extends Node3D
 ## Settled bodies are kept up to [member max_bodies]; beyond that the oldest
 ## settled body is handed back to the BuildingSystem, which renders it as a
 ## static instance at its reported pose (same as after a reload).
+##
+## In flight (protocol 2): a body that is not at rest is reported with
+## DebrisMoving (pose, linear and angular velocity) whenever the core must
+## know where it is - before every commit ([method report_in_flight]: save,
+## snapshot clone, quit, the core's autosave request), when a settled body
+## is woken up, and when its chunk is unloaded - so a reload continues the
+## motion instead of dropping the piece again from where it was built.
 
 signal settled(building: int, component: int, xform: Transform3D)
 signal released_to_static(building: int, component: int, xform: Transform3D)
@@ -76,6 +83,7 @@ var stat_settled_reports: int = 0
 var stat_forced: int = 0
 var stat_released_static: int = 0
 var stat_rescued: int = 0
+var stat_moving_reports: int = 0
 
 
 static func key_of(building: int, component: int) -> String:
@@ -220,7 +228,11 @@ func _park(b: SimBody) -> void:
 
 ## Turns a component into a falling body at [param xf] (Godot local space,
 ## orthonormal) with full extents [param size].
-func spawn_component(building: int, component: int, kind: int, material_id: int, size: Vector3, xf: Transform3D, mass_kg: float, impulse: Vector3 = Vector3.ZERO, sink: Node = null) -> SimBody:
+## [param lin] / [param ang]: initial linear / angular velocity (a piece in
+## flight when it was saved); [param quiet]: its contacts never damage
+## buildings (no [param sink]).
+func spawn_component(building: int, component: int, kind: int, material_id: int, size: Vector3, xf: Transform3D, mass_kg: float, impulse: Vector3 = Vector3.ZERO, sink: Node = null,
+		lin: Vector3 = Vector3.ZERO, ang: Vector3 = Vector3.ZERO, quiet: bool = false) -> SimBody:
 	if not ThreadGuard.main("DebrisSystem.spawn_component"):
 		return null
 	var k: String = key_of(building, component)
@@ -239,23 +251,31 @@ func spawn_component(building: int, component: int, kind: int, material_id: int,
 	b.material_id = material_id
 	b.size = size
 	b.shape_id = shape_id
-	b.impact_sink = sink
+	b.quiet = quiet
+	b.impact_sink = null if quiet else sink
 	b.continuous_cd = ccd_debris or minf(size.x, minf(size.y, size.z)) < 0.1
 	b.global_transform = xf
+	b.spawn_xform = xf
+	b.spawn_lin = lin
+	b.spawn_ang = ang
 	b.reset_physics_interpolation()
 	_debris[k] = b
 	stat_spawned += 1
 	if room:
 		active_count()
 		_awake += 1
+		b.linear_velocity = lin
+		b.angular_velocity = ang
 		if impulse != Vector3.ZERO:
 			b.apply_central_impulse(impulse)
 	else:
-		# No slot: wait frozen at the original pose (not reported).
+		# No slot: wait frozen where it is (not reported settled).
 		b.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 		b.freeze = true
 		b.waiting = true
 		b.pending_impulse = impulse
+		b.pending_lin = lin
+		b.pending_ang = ang
 		_waiting.append(b)
 		stat_waited += 1
 	return b
@@ -346,16 +366,48 @@ func release_component(building: int, component: int) -> void:
 
 
 ## Releases every debris body of [param building] (chunk dropped). Sleeping,
-## unreported bodies report their pose first so nothing is lost.
+## unreported bodies report their pose first, moving ones their pose and
+## velocity (DebrisMoving), so nothing is lost: when the chunk comes back
+## they go on from there.
 func release_building(building: int) -> void:
 	for k: String in _debris.keys():
 		var b: SimBody = _debris[k]
 		if b.entity_id != building:
 			continue
-		if not b.reported_settled and b.sleeping:
-			_report(b)
+		if not b.reported_settled:
+			if b.sleeping and not b.freeze:
+				_report(b)
+			else:
+				_report_moving(b)
 		_debris.erase(k)
 		_park(b)
+
+
+## Reports every debris body that is not at rest (not reported settled) as
+## DebrisMoving: its current pose and velocity (a body still waiting for a
+## simulation slot: the velocity it will start with). Called right before
+## the client asks the core to commit, in the same event stream, so the
+## commit holds where every piece is now. Returns the number reported.
+func report_in_flight() -> int:
+	var n: int = 0
+	for k: String in _debris:
+		var b: SimBody = _debris[k]
+		if not b.reported_settled:
+			_report_moving(b)
+			n += 1
+	return n
+
+
+func _report_moving(b: SimBody) -> void:
+	if world == null or world.client == null:
+		return
+	var xf: Transform3D = b.global_transform.orthonormalized()
+	var w: PackedFloat64Array = world.local_to_world(xf.origin)
+	var lin: Vector3 = b.pending_lin if b.waiting else b.linear_velocity
+	var ang: Vector3 = b.pending_ang if b.waiting else b.angular_velocity
+	world.client.events.debris_moving(b.entity_id, b.component, w[0], w[1], w[2], xf.basis.get_rotation_quaternion(), lin, ang,
+		SimProto.MOVING_QUIET if b.quiet else 0)
+	stat_moving_reports += 1
 
 
 func release_all() -> void:
@@ -399,6 +451,8 @@ func _physics_process_body(delta: float) -> void:
 		wb.waiting = false
 		wb.freeze = false
 		wb.sleeping = false
+		wb.linear_velocity = wb.pending_lin
+		wb.angular_velocity = wb.pending_ang
 		if wb.pending_impulse != Vector3.ZERO:
 			wb.apply_central_impulse(wb.pending_impulse)
 		_awake += 1
@@ -415,6 +469,7 @@ func _physics_process_body(delta: float) -> void:
 				b.reported_settled = false   # woken up again: report the new rest pose later
 				b.awake_s = 0.0
 				b.rest_s = 0.0
+				_report_moving(b)   # the stored resting pose is no longer where it is
 			b.awake_s += delta
 			b.rest_s = b.rest_s + delta if is_resting(b) else 0.0
 			if b.rest_s * 1000.0 > max_awake_ms:
@@ -444,7 +499,7 @@ func is_resting(b: SimBody) -> bool:
 ## A body pushed under the terrain (spawned overlapping it, or tunnelling)
 ## is put back on the surface instead of falling forever.
 func _keep_above_ground(b: SimBody) -> void:
-	if world == null or Engine.get_physics_frames() % 10 != (b.get_instance_id() % 10):
+	if world == null or world.terrain == null or Engine.get_physics_frames() % 10 != (b.get_instance_id() % 10):
 		return
 	var p: Vector3 = b.global_position
 	var h: float = world.terrain.height_at(p.x, p.z)

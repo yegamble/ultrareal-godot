@@ -73,6 +73,10 @@ class BChunk:
 	var detail: int = 0
 	var buildings: Array[SimBuilding] = []
 	var debris_pose: Dictionary = {}     # "bid:comp" -> Transform3D relative to the chunk corner
+	## Detached components in flight at the last report (MOVING): "bid:comp" ->
+	## [Transform3D relative to the chunk corner, linear velocity, angular
+	## velocity, flags]. A body spawned for one starts from there.
+	var inflight: Dictionary = {}
 	var rids: Array[RID] = []            # instances and multimeshes to free
 	var instances: Array[RID] = []
 	var groups: Array[RID] = []          # multimesh per group index
@@ -98,6 +102,7 @@ class BuildJob:
 	var states: Array[PackedByteArray] = []
 	var exclude: Dictionary = {}
 	var debris_pose: Dictionary = {}
+	var inflight_pose: Dictionary = {}   # "bid:comp" -> Transform3D (in flight, not yet a body)
 	var open_doors: Dictionary = {}
 	var lit: Dictionary = {}             # "bid:comp" -> window light 0..1
 	var damage_shown: bool = true
@@ -155,6 +160,8 @@ var stat_last_commit_ms: float = 0.0
 var stat_events_damaged: int = 0
 var stat_events_destroyed: int = 0
 var stat_events_door: int = 0
+## Debris bodies spawned from an in-flight record (MOVING) instead of the built pose.
+var stat_resumed: int = 0
 
 
 static func ckey(bidx: int, comp: int) -> int:
@@ -206,6 +213,7 @@ func set_chunk(ch: SimChunkData) -> void:
 		for b: SimBuilding in c.buildings:
 			_bld_chunk[b.id] = key
 		c.debris_pose.clear()
+		c.inflight.clear()   # MOVING belongs to BUILDINGS like DEBRIS
 	if ch.has_debris:
 		c.debris_pose.clear()
 		var corner := Vector3(key.x * 64.0, 0.0, key.y * 64.0)
@@ -213,6 +221,13 @@ func set_chunk(ch: SimChunkData) -> void:
 			var q := Quaternion(ch.debris_rot[i * 4], ch.debris_rot[i * 4 + 1], ch.debris_rot[i * 4 + 2], ch.debris_rot[i * 4 + 3]).normalized()
 			var p := Vector3(float(ch.debris_pos[i * 3] - corner.x), float(ch.debris_pos[i * 3 + 1]), float(ch.debris_pos[i * 3 + 2] - corner.z))
 			c.debris_pose[dkey(ch.debris_building[i], ch.debris_component[i])] = Transform3D(Basis(q), p)
+	if ch.has_moving:
+		c.inflight.clear()
+		var corner := Vector3(key.x * 64.0, 0.0, key.y * 64.0)
+		for i: int in ch.moving_building.size():
+			var q := Quaternion(ch.moving_rot[i * 4], ch.moving_rot[i * 4 + 1], ch.moving_rot[i * 4 + 2], ch.moving_rot[i * 4 + 3]).normalized()
+			var p := Vector3(float(ch.moving_pos[i * 3] - corner.x), float(ch.moving_pos[i * 3 + 1]), float(ch.moving_pos[i * 3 + 2] - corner.z))
+			c.inflight[dkey(ch.moving_building[i], ch.moving_component[i])] = [Transform3D(Basis(q), p), ch.moving_lin[i], ch.moving_ang[i], int(ch.moving_flags[i])]
 	_reconcile_debris(c)
 	if ch.has_buildings:
 		# Doors: the core's persisted state (component flag 8) is authoritative.
@@ -465,6 +480,8 @@ func _start(c: BChunk) -> void:
 				if b.states[i] == STATE_DETACHED and debris.has_debris(b.id, i):
 					j.exclude[dkey(b.id, i)] = true
 	j.debris_pose = c.debris_pose.duplicate()
+	for dk: String in c.inflight:
+		j.inflight_pose[dk] = c.inflight[dk][0]
 	j.open_doors = _open_doors.duplicate()
 	j.lit = _lit.duplicate()
 	j.damage_shown = damaged_visuals
@@ -497,6 +514,8 @@ static func _build_job(j: BuildJob) -> void:
 					frame = j.debris_pose[dk]
 				elif b.material(i) == GLASS:
 					continue   # shattered
+				elif j.inflight_pose.has(dk):
+					frame = j.inflight_pose[dk]   # in flight: where it was reported (falls on from there when simulated)
 				else:
 					frame = bx * b.local_frame(i)   # not settled yet: original pose (falls when simulated)
 			else:
@@ -862,6 +881,8 @@ func component_transform(c: BChunk, b: SimBuilding, i: int) -> Transform3D:
 	var corner: Vector3 = Vector3(c.key.x * 64.0, 0.0, c.key.y * 64.0) - origin
 	if b.states[i] == STATE_DETACHED and c.debris_pose.has(dk):
 		return Transform3D(Basis.IDENTITY, corner) * (c.debris_pose[dk] as Transform3D)
+	if b.states[i] == STATE_DETACHED and c.inflight.has(dk):
+		return Transform3D(Basis.IDENTITY, corner) * (c.inflight[dk][0] as Transform3D)
 	var bx := Transform3D(Basis(Vector3.UP, b.yaw), Vector3(float(b.ox - c.key.x * 64.0), float(b.oy), float(b.oz - c.key.y * 64.0)))
 	var f: Transform3D = Transform3D(Basis.IDENTITY, corner) * bx * b.local_frame(i)
 	if b.kind(i) == SimBuilding.KIND_DOOR and _open_doors.has(dk):
@@ -892,7 +913,16 @@ func _detach(c: BChunk, bi: int, i: int, impulse: Vector3, shatter: bool = true)
 		_detach_wait.erase(dk)
 		_hide(c, k)
 		component_broken.emit(xf.origin, b.material(i), impulse.length(), b.mass(i))
-		debris.spawn_component(b.id, i, b.kind(i), b.material(i), b.size(i), xf, b.mass(i), impulse, self)
+		# A piece in flight at the last report (save, quit, unload) goes on
+		# from there with its velocity, never from where it was built.
+		var fl: Array = c.inflight.get(dk, []) if b.states[i] == STATE_DETACHED else []
+		c.inflight.erase(dk)
+		if fl.is_empty():
+			debris.spawn_component(b.id, i, b.kind(i), b.material(i), b.size(i), xf, b.mass(i), impulse, self)
+		else:
+			debris.spawn_component(b.id, i, b.kind(i), b.material(i), b.size(i), xf, b.mass(i), impulse, self,
+				fl[1], fl[2], (int(fl[3]) & SimProto.MOVING_QUIET) != 0)
+			stat_resumed += 1
 		_spawn_us += Time.get_ticks_usec() - t0
 		return
 	_hide(c, k)

@@ -76,6 +76,14 @@ type Maintainer interface {
 	Recovery() map[string]any
 }
 
+// DebrisTracker is optionally implemented by the Settlement layer.
+// DebrisUnsettled reports whether any detached component lacks a settled
+// pose: debris that may still be moving on the client, whose current state
+// only the client can report (the engine asks for it before an autosave).
+type DebrisTracker interface {
+	DebrisUnsettled() bool
+}
+
 // StoreOpener opens (create = true: creates if missing) the store at dir.
 type StoreOpener func(dir string, create bool) (Store, error)
 

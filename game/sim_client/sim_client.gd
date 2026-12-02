@@ -35,6 +35,15 @@ signal npc_identity(people: Array)
 ## NpcPlace: building / purpose / storey / room per person.
 signal npc_place(places: Array)
 signal bye_received
+## Emitted right before the client asks the core to commit (Save, snapshot
+## clone, Shutdown, the answer to a SaveRequest). Handlers append the state
+## only the client knows to [member events] (SimWorld: debris in flight,
+## DebrisMoving); the batch is flushed before the request, so the commit
+## includes it (the core handles frames in order).
+signal before_commit
+## The core asked for the in-flight report before an autosave (SaveRequest);
+## the client has answered (report + Save kind auto, req 0).
+signal save_requested(kind: int)
 
 enum State { IDLE, CONNECTING, HANDSHAKE, READY, CLOSING, CLOSED, FAILED }
 
@@ -93,6 +102,7 @@ var stat_bytes: int = 0
 var stat_chunks: int = 0
 var stat_events_sent: int = 0
 var stat_report_frames: int = 0
+var stat_save_requests: int = 0
 var stat_pump_ms: float = 0.0          # main-thread drain+dispatch time, last frame
 var stat_pump_ms_max: float = 0.0
 var stat_decode_worker_ms: float = 0.0 # cumulative worker decode time
@@ -218,10 +228,22 @@ func set_viewer(x: float, y: float, z: float, load_radius_m: float, detail_radiu
 	return true
 
 
+## Save: the in-flight report (before_commit) and every pending event go
+## first, so the SaveResult covers everything the client did until now.
 func save(kind: int, save_name: String = "") -> int:
 	var req: int = next_req()
+	_prepare_commit()
 	send_frame(SimProto.encode_save(req, kind, save_name))
 	return req
+
+
+## Reports what only the client knows (before_commit) and sends every
+## pending event now, ahead of a request that commits.
+func _prepare_commit() -> void:
+	if state != State.READY:
+		return
+	before_commit.emit()
+	flush_events()
 
 
 func get_stats() -> int:
@@ -255,8 +277,15 @@ func reset_world() -> int:
 	return req
 
 
+## Pending events go first (a restore discards them with the rest of the
+## current state instead of applying them to the restored world); a clone
+## commits, so it gets the in-flight report like Save.
 func snapshot_op(op: int, name_or_dir: String) -> int:
 	var req: int = next_req()
+	if op == SimProto.SNAP_CLONE:
+		_prepare_commit()
+	else:
+		flush_events()
 	send_frame(SimProto.encode_snapshot_op(req, op, name_or_dir))
 	return req
 
@@ -291,7 +320,7 @@ func shutdown_and_close(timeout_ms: int = 15000) -> bool:
 		return false
 	var got_bye: bool = false
 	if state == State.READY:
-		flush_events()
+		_prepare_commit()
 		var req: int = next_req()
 		state = State.CLOSING
 		transport.send(SimProto.encode_shutdown(req))
@@ -491,6 +520,14 @@ func _dispatch(m: Dictionary) -> void:
 			npc_place.emit(m["places"])
 		SimProto.BYE:
 			bye_received.emit()
+		SimProto.SAVE_REQUEST:
+			# Autosave with debris in flight: report it, then Save (req 0: the
+			# result arrives like the core's own autosave result).
+			if state == State.READY:
+				stat_save_requests += 1
+				_prepare_commit()
+				send_frame(SimProto.encode_save(0, int(m["kind"]), ""))
+				save_requested.emit(int(m["kind"]))
 
 
 func _set_failed(reason: String, was_running: bool) -> void:

@@ -2,6 +2,8 @@ package sim
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -140,5 +142,69 @@ func TestStructuralUpdateNeverOvertakesOlderChunkData(t *testing.T) {
 	}
 	if seen != want {
 		t.Fatalf("client ended with %v, core has %v", seen, want)
+	}
+}
+
+// TestSaveResultAndByeFollowEverythingQueued: SaveResult and Bye are
+// barriers. Requests are processed in order, so when the client reads the
+// SaveResult it already holds every StructuralUpdate caused by the events
+// it sent before the Save, even one fenced behind an older chunk frame in
+// the bulk lane (before protocol version 2 the reply took the control lane
+// and overtook it: a client comparing its state at the SaveResult with the
+// save could miss the last changes). The same holds for Bye. Deterministic:
+// a frame of the building's chunk is queued (unread) before the events, so
+// the StructuralUpdate must wait behind it, and nothing is read before the
+// engine has processed every request.
+func TestSaveResultAndByeFollowEverythingQueued(t *testing.T) {
+	fs := &statefulSettlement{}
+	e := newEngine(t, Options{Settlement: func(context.Context, WorldContext) (Settlement, error) { return fs, nil }})
+	c := newTC(t, e)
+	c.open(proto.OpenCreate, "", suburb)
+	older := proto.AppendMessage(nil, 0, &proto.ChunkDrop{CX: 99, CZ: 99})
+	e.out.PushDropFor(older, world.ChunkCoord{}) // stands for an older frame of chunk (0, 0)
+	c.send(&proto.ReportEvents{Events: []proto.Event{{Kind: proto.EvComponentDestroyed, Building: 5, Component: 1}}})
+	c.send(&proto.Save{Kind: proto.SaveManual})
+	c.send(&proto.ReportEvents{Events: []proto.Event{{Kind: proto.EvComponentDestroyed, Building: 5, Component: 4}}})
+	c.send(&proto.Shutdown{})
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	select { // every request processed: all replies and updates are queued
+	case <-e.Done():
+	case <-ctx.Done():
+		t.Fatal("Shutdown not processed")
+	}
+	var order []string
+	for len(order) == 0 || order[len(order)-1] != "Bye" {
+		f, err := e.Next(ctx)
+		if err != nil {
+			t.Fatalf("after %v: %v", order, err)
+		}
+		fr, _, err := proto.ParseFrame(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := fr.Type.String()
+		if m, err := proto.Decode(fr); err == nil {
+			switch m := m.(type) {
+			case *proto.ChunkDrop:
+				if m.CX == 99 {
+					name = "older"
+				}
+			case *proto.StructuralUpdate:
+				name = fmt.Sprintf("SU%d", m.Changes[0].Component)
+			}
+		}
+		order = append(order, name)
+		e.Recycle(f)
+	}
+	at := func(s string) int {
+		i := slices.Index(order, s)
+		if i < 0 {
+			t.Fatalf("%s not received: %v", s, order)
+		}
+		return i
+	}
+	if !(at("older") < at("SU1") && at("SU1") < at("SaveResult") && at("SaveResult") < at("Bye") && at("SU4") < at("Bye")) {
+		t.Fatalf("delivery order %v: want older < SU1 < SaveResult < Bye and SU4 < Bye", order)
 	}
 }
