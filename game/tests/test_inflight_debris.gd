@@ -123,6 +123,12 @@ func _mid_collapse(transport: String, how: String) -> void:
 	var at_save: PackedByteArray
 	if how == "save":
 		tree.paused = true   # the pause menu: physics stops, the client keeps talking to the core
+		# Contacts of the last physics step report their damage deferred (idle
+		# time) and the client sends it at its next flush: a player clicks
+		# Save some frames after pausing. Without this wait such a report
+		# could be sent after the Save and change the building before the Bye
+		# (seen once in CI: component 110 0 -> 1; the save itself was right).
+		await frames(3)
 		var m: Dictionary = await h.client.wait_reply(h.client.save(SimProto.SAVE_MANUAL), 30000)
 		check(bool(m.get("ok", false)), "Save ok: %s" % str(m.get("error", "no reply")))
 		at_save = w.buildings.get_building(bid).states.duplicate()
