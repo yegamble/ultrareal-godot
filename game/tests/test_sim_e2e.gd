@@ -24,8 +24,10 @@ func _open(transport: String, mode: int, dir: String, persistence: int = 2) -> S
 	return h
 
 
-## [param after_bye] runs once the core has committed and every frame before
-## its Bye was applied (the world still exists): what the save holds.
+## [param after_bye] runs once the core has committed (Bye arrived; the world
+## still exists). Bye is a reply and replies overtake queued bulk frames, so a
+## chunk or a StructuralUpdate fenced behind one can still be in flight: save
+## only once nothing is (see _collapse_over).
 func _save_and_quit(h: SimWorldHarness, after_bye: Callable = Callable()) -> bool:
 	await h.world.get_tree().physics_frame   # flush pending events first
 	h.client.flush_events()
@@ -165,56 +167,44 @@ func _destruction_persists(transport: String) -> void:
 		check_eq(w.buildings.visible_instances(bid, i), 0, "destroyed piece %d hidden at once" % i)
 	var got: bool = await SimHarness.wait_until(self, func() -> bool: return not updates.is_empty() and w.debris.debris_count() > 0, 15000)
 	check(got, "StructuralUpdate applied and detached components became rigid bodies (%d updates, %d bodies)" % [updates.size(), w.debris.debris_count()])
-	var detached: Array = []   # components the core reported as state 2
-	for u: Array in updates:
-		for k: int in (u[0] as PackedInt32Array).size():
-			if (u[1] as PackedByteArray)[k] == 2:
-				detached.append((u[0] as PackedInt32Array)[k])
-	check(detached.size() > 0, "core detached dependent components: %d" % detached.size())
-	# Debris falls and comes to rest in Jolt by itself: every detached body is
-	# asleep (not frozen) and reported DebrisSettled. A forced freeze (25 s
-	# awake or the body cap) also sets reported_settled; it must not pass.
-	# The forced freeze (25 s of simulated resting without sleep) is pushed
-	# out of reach here so the only way to pass is real sleep.
+	# The collapse cascades for seconds after the first update: falling debris
+	# damages what it hits and the core detaches more (often 20-30 more pieces
+	# in later updates). Wait until it is over: every detached piece rests in
+	# Jolt by itself (asleep, not frozen, reported DebrisSettled), and no event,
+	# update or chunk is in flight. A piece still moving when the save is taken
+	# has no resting pose in it; after the reload it falls again from where it
+	# was built and its impacts change the building (docs/reports/reload-flake.md).
+	# The forced freeze (25 s of simulated resting without sleep) is pushed out
+	# of reach so the only way to pass is real sleep.
 	w.debris.max_awake_ms = 600000
 	var forced0: int = w.debris.stat_forced
-	var all_settled: bool = await SimHarness.wait_until(self, func() -> bool:
-		for c: int in detached:
-			var body: SimBody = w.debris.get_debris(bid, c)
-			if body != null and not _asleep_in_jolt(body):
-				return false
-		return true, 120000)
-	var awake: Array = []
-	for c: int in detached:
-		var body: SimBody = w.debris.get_debris(bid, c)
-		if body != null and not _asleep_in_jolt(body):
-			awake.append("%d(sleeping %s freeze %s reported %s)" % [c, body.sleeping, body.freeze, body.reported_settled])
-	check(all_settled, "all debris asleep in Jolt (not frozen) and reported (%d reports, %d forced; not asleep: %s)" % [w.debris.stat_settled_reports, w.debris.stat_forced, str(awake)])
+	var su_count: Array = [0]
+	h.client.structural_update.connect(func(bb: int, _c: PackedInt32Array, _s: PackedByteArray) -> void:
+		if bb == bid:
+			su_count[0] += 1)
+	var t0: int = Time.get_ticks_msec()
+	var over: bool = await _collapse_over(h, bid, su_count, 120000)
+	var detached: Array = _detached_of(w, bid)
+	check(detached.size() > 0, "core detached dependent components: %d" % detached.size())
+	check(over, "collapse over after %d ms: all %d detached pieces asleep in Jolt (not frozen) and reported, nothing in flight (%d reports, %d forced; not at rest: %s)" % [Time.get_ticks_msec() - t0, detached.size(), w.debris.stat_settled_reports, w.debris.stat_forced, str(_not_at_rest(w, bid))])
 	check_eq(w.debris.stat_forced - forced0, 0, "no debris body was force-settled")
-	await _frames(60)   # core applies DebrisSettled and re-issues the chunk
-	# Quiet period: no more events (late impacts, re-settles) before saving.
-	var quiet: int = 0
-	var last_ev: int = h.client.stat_events_sent
-	var qdeadline: int = Time.get_ticks_msec() + 20000
-	while quiet < 90 and Time.get_ticks_msec() < qdeadline:
-		await tree.process_frame
-		quiet = quiet + 1 if h.client.stat_events_sent == last_ev and w.buildings.pending_count() == 0 else 0
-		last_ev = h.client.stat_events_sent
-	# Record what the save holds after the core committed (Shutdown -> Bye;
-	# every StructuralUpdate before the Bye is applied): a late impact or
-	# re-settle between the quiet period and the commit is then included
-	# instead of making the comparison flaky. Poses: bodies still asleep
-	# since their last DebrisSettled report (that report is the saved pose).
+	# Record what the save holds after the core committed (Shutdown -> Bye).
+	# Nothing may move between the save request and the Bye (the client keeps
+	# simulating while it waits); if something does, say what. Poses: bodies
+	# asleep since their last DebrisSettled report (that report is the saved pose).
 	var poses: Dictionary = {}
 	var rec: Dictionary = {}
+	var ev_at_save: int = h.client.stat_events_sent + h.client.events.count
 	await _save_and_quit(h, func() -> void:
 		rec["states"] = w.buildings.get_building(bid).states.duplicate()
-		rec["ev"] = "events quiet-end %d at-bye %d damaged %d quiet %d" % [last_ev, h.client.stat_events_sent, w.buildings.stat_events_damaged, quiet]
-		for c: int in detached:
+		rec["moved"] = _not_at_rest(w, bid)
+		rec["events"] = h.client.stat_events_sent - ev_at_save
+		for c: int in _detached_of(w, bid):
 			var body: SimBody = w.debris.get_debris(bid, c)
 			if body != null and _asleep_in_jolt(body):
 				var xf: Transform3D = body.global_transform.orthonormalized()
 				poses[c] = [w.local_to_world(xf.origin), xf.basis.get_rotation_quaternion()])
+	check((rec.get("moved", ["?"]) as Array).is_empty() and int(rec.get("events", -1)) == 0, "nothing moved between the save and the Bye (not at rest: %s; events sent %d)" % [str(rec.get("moved")), int(rec.get("events", -1))])
 	var before: PackedByteArray = rec.get("states", PackedByteArray())
 	check(before.count(3) >= destroyed.size(), "authoritative data has the removed pieces (%d)" % before.count(3))
 	check(before.count(2) > 0, "authoritative data has detached pieces (%d)" % before.count(2))
@@ -228,8 +218,11 @@ func _destruction_persists(transport: String) -> void:
 		var diff: Array = []
 		for i: int in mini(b2.states.size(), before.size()):
 			if b2.states[i] != before[i]:
-				diff.append("%d:%d->%d" % [i, before[i], b2.states[i]])
-		check(b2.states == before, "same component states after reload (removed %d, detached %d; diff %s; %s)" % [b2.states.count(3), b2.states.count(2), str(diff), rec.get("ev", "")])
+				diff.append("%d(kind %d):%d->%d" % [i, b2.kind(i), before[i], b2.states[i]])
+		# The loaded world starts at rest: no piece falls again, the reloaded
+		# client reported nothing that could have changed the building.
+		check_eq(w2.debris.stat_spawned, 0, "no debris falls again after the reload")
+		check(b2.states == before, "same component states after reload (removed %d, detached %d; diff %s; reloaded client: %d events sent, %d impact damage reports, %d bodies spawned)" % [b2.states.count(3), b2.states.count(2), str(diff), h2.client.stat_events_sent, w2.buildings.stat_events_damaged, w2.debris.stat_spawned])
 		var checked: int = 0
 		for c: int in poses:
 			var pw: Array = w2.buildings.debris_world_pose(bid, c)
@@ -248,6 +241,66 @@ func _destruction_persists(transport: String) -> void:
 			check(not w2.buildings.has_collision(bid, i), "removed piece %d has no collision" % i)
 	await h2.stop()
 	SimHarness.remove_dir(dir)
+
+
+## Components of [param bid] the client holds as detached (state 2).
+static func _detached_of(w: SimWorld, bid: int) -> Array:
+	var out: Array = []
+	var b: SimBuilding = w.buildings.get_building(bid)
+	if b != null:
+		for i: int in b.count():
+			if b.states[i] == BuildingSystem.STATE_DETACHED:
+				out.append(i)
+	return out
+
+
+## Detached components of [param bid] not at rest: a body not asleep in Jolt
+## (or frozen, or not reported), or no body and no reported pose (would fall
+## when built). Each with what it is doing, for the failure message.
+static func _not_at_rest(w: SimWorld, bid: int) -> Array:
+	var out: Array = []
+	for c: int in _detached_of(w, bid):
+		var body: SimBody = w.debris.get_debris(bid, c)
+		if body == null:
+			if w.buildings.debris_world_pose(bid, c).is_empty():
+				out.append("%d(no body, no pose)" % c)
+			continue
+		if _asleep_in_jolt(body):
+			continue
+		var touching: Array = []
+		for o: Node3D in body.get_colliding_bodies():
+			touching.append(str(o.name))
+		var ds: PhysicsDirectBodyState3D = PhysicsServer3D.body_get_direct_state(body.get_rid())
+		if ds != null and w.people != null:
+			for ci: int in ds.get_contact_count():
+				if ds.get_contact_collider_id(ci) == w.people.get_instance_id() and not touching.has("resident"):
+					touching.append("resident")
+		out.append("%d(sleeping %s freeze %s reported %s v %.2f w %.2f at %s touching %s)" % [c, body.sleeping, body.freeze, body.reported_settled,
+			body.linear_velocity.length(), body.angular_velocity.length(), str(body.global_position.snappedf(0.01)), str(touching)])
+	return out
+
+
+## The collapse is over: for [param quiet_frames] frames in a row every
+## detached component of [param bid] is at rest (above), the client sent no
+## event and has none pending, no StructuralUpdate for the building arrived
+## ([param su_count] counts them) and no chunk data waits to be applied or
+## built.
+func _collapse_over(h: SimWorldHarness, bid: int, su_count: Array, timeout_ms: int, quiet_frames: int = 90) -> bool:
+	var w: SimWorld = h.world
+	var quiet: int = 0
+	var last_ev: int = h.client.stat_events_sent
+	var last_su: int = su_count[0]
+	var deadline: int = Time.get_ticks_msec() + timeout_ms
+	while Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		var still: bool = h.client.stat_events_sent == last_ev and h.client.events.is_empty() and su_count[0] == last_su \
+			and w._queue.is_empty() and w.buildings.pending_count() == 0 and _not_at_rest(w, bid).is_empty()
+		quiet = quiet + 1 if still else 0
+		last_ev = h.client.stat_events_sent
+		last_su = su_count[0]
+		if quiet >= quiet_frames:
+			return true
+	return false
 
 
 ## Real rest: Jolt put the body to sleep. A forced freeze (DebrisSystem
