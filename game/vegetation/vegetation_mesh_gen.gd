@@ -93,7 +93,7 @@ const _DEFAULTS: Dictionary = {
 	# carries lateral limbs), scaffold limbs at the fork, lateral limbs'
 	# ascent (degrees) and bow (+ arch up, - sag).
 	"clusters": 0, "cluster_r": 0.3, "cluster_gap": 0.8, "cluster_flat": 0.8, "outer": 0.7,
-	"core_lod1": 1.5, "fork": 0.0, "scaffolds": 3, "scaffold_len": 0.55, "lat_pitch": Vector2(15.0, 45.0), "lat_bow": 0.1, "twigs_per_m": 1.5,
+	"under_share": 0.3, "core_lod1": 1.6, "cluster_core_ao": Vector2(0.6, 0.9), "fork": 0.0, "scaffolds": 3, "scaffold_len": 0.7, "lat_pitch": Vector2(15.0, 45.0), "lat_bow": 0.1, "twigs_per_m": 1.5,
 }
 
 
@@ -112,7 +112,7 @@ static func form(name: String) -> Dictionary:
 				"lod1_scale": 1.9, "crown_w": 0.72}
 			# Clustered crown: an open-grown oak forks low into heavy limbs.
 			p.merge({"clusters": 16, "cluster_r": 0.28, "cluster_gap": 0.74, "cluster_flat": 0.75, "outer": 0.85, "fork": 0.3, "scaffolds": 4,
-				"crown_base": 0.17, "crown_r": 10.5, "core": 0.4, "shell_cards": 620, "shell_branch": 0.5, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0),
+				"crown_base": 0.17, "crown_r": 10.5, "core": 0.3, "shell_cards": 620, "shell_branch": 0.5, "shell_len": 1.4, "shell_depth": Vector2(0.82, 1.0),
 				"lat_pitch": Vector2(4.0, 28.0), "lat_bow": 0.06}, true)
 		"beech":
 			# Tall smooth grey bole, dense ovoid crown of ascending limbs; foliage
@@ -124,8 +124,8 @@ static func form(name: String) -> Dictionary:
 				"face_up": 0.8, "lod1_every": 5, "lod1_scale": 1.9, "crown_w": 0.72}
 			# Clustered: a tall bole forking into ascending limbs; many flat,
 			# layered masses of dense beech-type leaves.
-			p.merge({"clusters": 19, "cluster_r": 0.26, "cluster_gap": 0.76, "cluster_flat": 0.62, "outer": 0.82, "fork": 0.42, "scaffolds": 5, "scaffold_len": 0.6,
-				"crown_base": 0.24, "crown_r": 8.2, "core": 0.4, "shell_cards": 640, "shell_branch": 0.5, "shell_len": 1.2, "shell_depth": Vector2(0.82, 1.0),
+			p.merge({"clusters": 19, "cluster_r": 0.26, "cluster_gap": 0.76, "cluster_flat": 0.62, "outer": 0.82, "fork": 0.42, "scaffolds": 5, "scaffold_len": 0.72,
+				"crown_base": 0.24, "crown_r": 8.2, "core": 0.3, "shell_cards": 640, "shell_branch": 0.5, "shell_len": 1.4, "shell_depth": Vector2(0.82, 1.0),
 				"atlas": "beech_leaves", "face_up": 0.6, "lat_pitch": Vector2(10.0, 40.0), "lat_bow": 0.06}, true)
 		"birch":
 			# Slender white stem to the top, narrow open crown of ascending limbs
@@ -137,8 +137,8 @@ static func form(name: String) -> Dictionary:
 				"lod1_every": 5, "lod1_scale": 1.9, "crown_w": 0.65}
 			# Clustered: limbs rise from the white stem and arch over; small
 			# masses of hanging sprays.
-			p.merge({"clusters": 16, "cluster_r": 0.31, "cluster_gap": 0.78, "cluster_flat": 0.95, "outer": 0.8, "crown_base": 0.32, "crown_r": 4.4, "core": 0.3,
-				"shell_cards": 700, "shell_branch": 0.45, "shell_len": 1.15, "shell_depth": Vector2(0.82, 1.0), "lat_pitch": Vector2(40.0, 65.0), "lat_bow": 0.14}, true)
+			p.merge({"clusters": 16, "cluster_r": 0.31, "cluster_gap": 0.78, "cluster_flat": 0.95, "outer": 0.8, "crown_base": 0.32, "crown_r": 4.4, "core": 0.28,
+				"shell_cards": 700, "shell_branch": 0.45, "shell_len": 1.4, "shell_depth": Vector2(0.82, 1.0), "lat_pitch": Vector2(40.0, 65.0), "lat_bow": 0.14}, true)
 		"alder":
 			# Single straight stem to the top (excurrent), narrow conical-ovoid
 			# crown of many short, near-horizontal limbs; dark dense foliage.
@@ -148,8 +148,8 @@ static func form(name: String) -> Dictionary:
 				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(1.8, 2.3), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
 				"lod1_scale": 1.9, "crown_w": 0.7}
 			# Clustered: short limbs all the way up a straight stem, dense dark masses.
-			p.merge({"clusters": 16, "cluster_r": 0.31, "cluster_gap": 0.76, "cluster_flat": 0.8, "outer": 0.8, "crown_base": 0.2, "crown_r": 4.8, "core": 0.4,
-				"shell_cards": 560, "shell_branch": 0.5, "shell_len": 1.15, "shell_depth": Vector2(0.82, 1.0), "atlas": "beech_leaves", "lat_pitch": Vector2(5.0, 35.0), "lat_bow": 0.05}, true)
+			p.merge({"clusters": 16, "cluster_r": 0.31, "cluster_gap": 0.76, "cluster_flat": 0.8, "outer": 0.8, "crown_base": 0.2, "crown_r": 4.8, "core": 0.3,
+				"shell_cards": 560, "shell_branch": 0.5, "shell_len": 1.35, "shell_depth": Vector2(0.82, 1.0), "atlas": "beech_leaves", "lat_pitch": Vector2(5.0, 35.0), "lat_bow": 0.05}, true)
 		"spruce":
 			# Dense spire: trunk to the top, whorls of limbs drooping and turning up
 			# at the tips, curtains of hanging branchlets; foliage to near the ground
@@ -175,8 +175,8 @@ static func form(name: String) -> Dictionary:
 				"face_up": 0.6, "lod1_every": 5, "lod1_scale": 1.9, "crown_w": 0.72}
 			# Clustered: a tall bole forking into a few huge limbs under a wide,
 			# flat umbrella of separate leaf masses.
-			p.merge({"clusters": 16, "cluster_r": 0.25, "cluster_gap": 0.74, "cluster_flat": 0.55, "outer": 0.85, "fork": 0.44, "scaffolds": 4, "scaffold_len": 0.65,
-				"crown_base": 0.42, "crown_r": 14.0, "core": 0.4, "shell_cards": 680, "shell_branch": 0.5, "shell_len": 1.2, "shell_depth": Vector2(0.82, 1.0),
+			p.merge({"clusters": 16, "cluster_r": 0.25, "cluster_gap": 0.74, "cluster_flat": 0.55, "outer": 0.85, "fork": 0.44, "scaffolds": 4, "scaffold_len": 0.75,
+				"crown_base": 0.42, "crown_r": 14.0, "core": 0.3, "shell_cards": 680, "shell_branch": 0.5, "shell_len": 1.4, "shell_depth": Vector2(0.82, 1.0),
 				"lat_pitch": Vector2(10.0, 30.0), "lat_bow": 0.05}, true)
 		"palm":
 			# Slender curved trunk without branches, a crown of arching pinnate
@@ -589,7 +589,7 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 			if dir.y < 0.42:
 				dir = (Vector3(dir.x, 0.0, dir.z).normalized() * 0.9 + Vector3.UP * 0.42).normalized()
 			var len_s: float = d.length() * float(f["scaffold_len"]) * r.randf_range(0.85, 1.1)
-			var sc: Array = _limb_to(r, F + dir * rF * 0.2, F + dir * len_s, sr, sr * 0.6, 4, 0.08, 0.04 * len_s)
+			var sc: Array = _limb_to(r, F + dir * rF * 0.2, F + dir * len_s, sr, sr * 0.62, 4, 0.11, 0.04 * len_s)
 			var ph: float = r.randf()
 			limbs.append(_limb(sc[0], sc[1], sc[2], ph, 1))
 			var sp: PackedVector3Array = sc[0]
@@ -604,7 +604,7 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 					if dd < bdist:
 						bdist = dd
 						bu = u
-				limb_of[i] = [(_at(sp, bu)[0] as Vector3), sr * 0.6 * sqrt(float(cl[i][1]) * float(cl[i][1]) / share) * 1.1, ph, true]
+				limb_of[i] = [(_at(sp, bu)[0] as Vector3), sr * 0.62 * pow(float(cl[i][1]) * float(cl[i][1]) / share, 0.4) * 1.1, ph, true]
 	for i: int in cl.size():
 		if limb_of[i] != null:
 			continue
@@ -630,7 +630,7 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 		var to_c: Vector3 = c - start
 		var end: Vector3 = c - to_c.normalized() * rc * 0.3
 		var bow: float = float(f["lat_bow"]) * to_c.length()
-		var lb: Array = _limb_to(r, start, end, rs, maxf(rs * 0.35, 0.02), 3, 0.1, bow)
+		var lb: Array = _limb_to(r, start, end, rs, maxf(rs * 0.4, 0.025), 4, 0.13, bow)
 		var ph: float = lo[2]
 		# A limb off a scaffold is a secondary (LOD0 only; LOD1 keeps the
 		# scaffolds and the laterals from the stem).
@@ -835,9 +835,15 @@ static func _shell_cards(f: Dictionary, v: Dictionary, r: RandomNumberGenerator,
 	var branch_frac: float = float(f["shell_branch"])
 	var off: float = r.randf() * TAU
 	for i: int in n_s:
-		# Fibonacci sphere direction (clumps: the lower third left out, the
-		# underside is in the crown's shadow and seen through other clumps).
-		var yy: float = 1.0 - 2.0 * (float(i) + 0.5) / n_s if not clump else 1.0 - 1.55 * (float(i) + 0.5) / n_s
+		# Fibonacci sphere direction (clusters: the whole sphere but sparser
+		# underneath (the share below the equator is [code]under_share[/code]):
+		# seen from below in a stand, the underside must be leaves, not the
+		# cluster's core).
+		var yy: float = 1.0 - 2.0 * (float(i) + 0.5) / n_s
+		if clump:
+			var q: float = (float(i) + 0.5) / n_s
+			var us: float = float(f["under_share"])
+			yy = 1.0 - q / (1.0 - us) if q < 1.0 - us else -(q - (1.0 - us)) / us * 0.92
 		var rr: float = sqrt(maxf(1.0 - yy * yy, 0.0))
 		var a: float = off + golden * i + r.randf_range(-0.2, 0.2)
 		var d := Vector3(cos(a) * rr, yy, sin(a) * rr)
@@ -1400,7 +1406,7 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 			# One small core per foliage cluster (LOD0 6 x 2 rings, LOD1 4 x 2).
 			var ci: int = 0
 			for cl: Array in sk["clumps"]:
-				_add_cluster_core(core, e, cl[0], float(cl[1]), float(cl[2]), float(f["core"]) * (1.0 if lod == 0 else float(f["core_lod1"])), (f["core_ao"] as Vector2) * (1.0 if lod == 0 else 1.3), vtag, 6 if lod == 0 else 4, 2, 0.5 if lod == 0 else 0.25, ci)
+				_add_cluster_core(core, e, cl[0], float(cl[1]), float(cl[2]), float(f["core"]) * (1.0 if lod == 0 else float(f["core_lod1"])), f["cluster_core_ao"], vtag, 6 if lod == 0 else 4, 2, 0.5 if lod == 0 else 0.25, ci)
 				ci += 1
 		else:
 			# LOD0 trees: a finer hull that follows the lobes; LOD1 (60-200 m) and

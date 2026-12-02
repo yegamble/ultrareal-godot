@@ -781,7 +781,8 @@ func test_crown_built_from_clusters() -> void:
 ## is clusters of cards, not its core: under a fifth of the crown's pixels show
 ## a crown core first (main's lathe-hull cores: 0.5-0.73); the outline is lumpy
 ## (row spans at least 18 % short of their convex hull; main's ovals 0.12-0.2)
-## and sky shows between the masses, without turning to lace.
+## and sky shows between the masses, without turning to lace. From below
+## (looking up in a stand) the cores stay hidden as well.
 func test_crown_masses_outline_and_hidden_core() -> void:
 	for form: String in CLUSTERED:
 		var f: Dictionary = VegetationMeshGen.form(form)
@@ -795,6 +796,9 @@ func test_crown_masses_outline_and_hidden_core() -> void:
 			check(float(m["gaps"]) > 0.12 and float(m["gaps"]) < 0.6, "%s view %d: gaps between the masses %.2f" % [form, k, m["gaps"]])
 			conc += float(m["concavity"]) * 0.5
 		check(conc >= 0.18, "%s outline lumpy (concavity %.2f)" % [form, conc])
+		# From below (the forest interior): the clusters' undersides are leaves too.
+		var mb: Dictionary = VegRender.crown_metrics(acc, float(d["height"]), str(f["atlas"]), 0.0, 160, true)
+		check(float(mb["core_seen"]) < 0.25, "%s from below: core seen first on %.2f of the crown" % [form, mb["core_seen"]])
 
 
 ## Believable proportions per species (all variants): crown base (lowest

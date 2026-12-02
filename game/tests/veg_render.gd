@@ -242,9 +242,10 @@ func foliage_mask() -> PackedByteArray:
 ## area of their convex hull (0 for an oval, larger for a lumpy outline),
 ## "gaps": share of the pixels inside the row spans that see through the
 ## crown (sky / ground between the masses), "core_seen": share of the crown's
-## foliage pixels whose first hit is a crown core rather than a card,
+## foliage pixels whose first hit is a crown core rather than a card
+## ([param below]: seen from under the tree, looking up),
 ## "width", "height" (m) and "base" (lowest foliage, m)}.
-static func crown_metrics(acc: MeshAccum, height: float, atlas: String, yaw: float = 0.0, res: int = 200) -> Dictionary:
+static func crown_metrics(acc: MeshAccum, height: float, atlas: String, yaw: float = 0.0, res: int = 200, below: bool = false) -> Dictionary:
 	# Framed on the larger of the height and the width (shrubs are wide).
 	var ext: float = height
 	for p: Vector3 in acc.verts:
@@ -252,6 +253,9 @@ static func crown_metrics(acc: MeshAccum, height: float, atlas: String, yaw: flo
 	var d: float = ext * 6.0
 	var fov: float = rad_to_deg(2.0 * atan(ext * 0.62 / d))
 	var cp := Vector3(sin(yaw) * d, height * 0.5, cos(yaw) * d)
+	if below:
+		# From under the tree looking up (a stand's interior sees crowns so).
+		cp = Vector3(sin(yaw) * d * 0.05, height * 0.5 - d, cos(yaw) * d * 0.05)
 	var vr := VegRender.new(res, res, cp, Vector3(0.0, height * 0.5, 0.0), fov, false)
 	vr.add(acc, Transform3D.IDENTITY, {}, atlas, "oak_bark", 1.0, false)
 	var m_per_px: float = (2.0 * d * tan(deg_to_rad(fov) * 0.5)) / res
