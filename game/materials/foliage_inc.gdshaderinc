@@ -181,7 +181,7 @@ void fragment() {
 		vec2 cu = vec2(fract(UV.x) * 0.5, fract(UV.y) * 0.96 + 0.02);
 		vec4 ct = textureGrad(leaf_albedo, cu, dFdx(UV) * vec2(0.5, 0.96), dFdy(UV) * vec2(0.5, 0.96));
 		col = ct.rgb * core_tint;
-		alpha = ct.a * 2.4;
+		alpha = ct.a * 3.2;
 		if (deciduous > 0.5) {
 			// Bare in winter: the core thins out (dithered) as the leaves fall.
 			col = autumn_tint(col, v_tint, ur_autumn);
