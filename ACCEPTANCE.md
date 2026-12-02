@@ -147,3 +147,15 @@ contradicted carry a **[V2]** note.
 | Chunk apply within budget at Ultra (fast flight) | PARTLY (p99 within; single frames over with water) | vegetation and water meshes built on workers: `test_vegetation:test_chunk_build_runs_on_a_worker`, water test; `unbounded_flythrough` Ultra native headless on a loaded machine (load 8-11): vegetation apply max 41-165 -> 0.1-0.2 ms, apply p99 17-45 -> 9-10 ms; with water p99 1.9-2.7 ms, max 4.9-8.8 ms vs 5 ms budget. Windowed UNVERIFIED |
 | Night readability (moonless) and no lit-window light through walls | IMPROVED; look UNVERIFIED on a calibrated display | A/B captures (report §8): moonless garden luma mean/p10 3.0/0.1 -> 5.8/2.4; room lights with cube shadows (no leak past the window); `test_env`, `test_world_lights`. Cost of cube shadows not measured |
 | Load screen and create screen match the core (wave 3) | PASS | older-generator text says the core upgrades or explains (`test_world_config:test_older_generator_load_text`); `tech_era` marks match the core's `unsupported` for every era on the real core (`test_world_config:test_ipc_core_accepts_every_field`) |
+
+## Rows added by vegetation realism step 1 (docs/reports/veg-realism-1.md)
+| Item | Status | Evidence |
+|---|---|---|
+| Foliage and bark from photo-scanned CC0 sources, licence recorded per file | PASS | `game/assets/LICENSES.md` (6 sources, URLs, CC0 checked on each page); `tools/veg_textures/build.py` rebuilds every committed texture from pinned URLs + SHA-256; `test_vegetation:test_assets_present_and_licensed` (files load with mips, each listed with a CC0 URL, < 35 MB) |
+| Leaves and needles at real size; conifer sprigs instead of planks | PASS (twig cards 0.6-1.1 m; branch cards up to 2.7 m with real-size leaves inside) | `test_vegetation:test_cards_at_real_scale`; atlases.json lengths; captures `docs/screenshots/veg-realism/` |
+| Thin foliage keeps its coverage with distance | PASS | coverage-preserving alpha mips; `test_vegetation:test_alpha_mips_preserve_coverage` |
+| Bark UVs in real units; colours mean what they say | PASS | `test_vegetation:test_bark_uv_scale`; Color instead of Vector3 on source_color uniforms (report §2) |
+| Same seed, same trees | PASS | `test_vegetation:test_tree_meshes_deterministic`; core/veg unchanged |
+| Seasons (leaf fall, autumn, snow) still switch | PASS | `test_vegetation:test_seasons_still_switch`, `test_world_env`; winter capture |
+| Vegetation costs less GPU time than before at High | PASS on the walk (median share 54 % -> 49 %, every interleaved pair cheaper; loaded machine); forest UNVERIFIED | report §4, BENCHMARKS.md |
+| Trees look like the reference video | FAIL (closer: real bark, real-size leaves and sprigs; crowns sparser / more layered than real trees; ground and canopy light unchanged) | report §5-6 |
