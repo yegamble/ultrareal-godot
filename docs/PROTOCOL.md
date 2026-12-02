@@ -124,6 +124,9 @@ Event semantics (details: `docs/reports/core-integration.md`, `docs/reports/core
   frame still queued), so applying frames in arrival order never takes a
   component back to an older state; the re-issued chunk that follows carries
   the new state.
+  Damage reaching 1 detaches a component, except a foundation (kind 0): it
+  rests on the soil, so it is wrecked in place (state 1, health 0) and keeps
+  carrying what stands on it; it never becomes debris.
   ComponentDestroyed also applies to a detached component (2 -> 3, e.g. the
   client shattered a piece of debris): its stored pose is dropped. Fragments of
   destroyed components are not persistent (client-side only).
