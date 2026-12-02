@@ -50,14 +50,24 @@ replaces the five per-shape generators:
    crown centre to the envelope, and at each hit a branch or twig sprite grows
    from the nearest twig point of the skeleton towards the shell, facing
    out. Cards are spent where the crown is seen (its surface, from the side
-   and from above), not evenly along the limbs. Palm: a curved trunk and
-   arching pinnate fronds (rows of leaf sprays on both sides of the rachis).
+   and from above), not evenly along the limbs. **Clumped crowns** (oak,
+   beech, alder, tropical, hazel, tropical shrub; second reference: lumpy
+   masses of rounded foliage clusters): every primary's outer end is a
+   sub-crown centre; each shell point is drawn towards its nearest clump
+   (points far from any clump sink in by up to 28 %: shadowed gaps between
+   clumps) and its card is shaded as part of that clump (normal out of the
+   clump, AO darker on the clump's underside), so a crown reads as rounded lit
+   lumps over dark hollows. Palm: a curved trunk and arching pinnate fronds
+   (rows of leaf sprays on both sides of the rachis).
 6. **Crown core**: a dark, opaque-but-holed lathe hull (96 triangles) at
    `core` x the measured envelope radius, textured with the species' own leaf
    atlas at real leaf size (wrapped into the branch cell, alpha threshold
    lowered so it is mostly closed with leaf-shaped holes). It fills the gaps
    between shell cards: through a gap one sees deeper, darker leaves instead
-   of sky and limbs. Deciduous cores thin out (dithered) with leaf fall.
+   of sky and limbs. Deciduous cores thin out (dithered) with leaf fall. The
+   core is first in the merged mesh (it writes depth before the cards), and
+   cards whose centre lies deeper than the core (hidden behind it) are mostly
+   dropped (75 %).
 7. **Depth-in-crown shading**: the foliage envelope is measured from the
    generated cards (85th-percentile radius per height ring and sector, the
    highest foliage per XZ cell); vertex AO = depth in the crown (min of the
@@ -67,7 +77,9 @@ replaces the five per-shape generators:
 
 LOD1 is built from the same skeleton (every n-th branch / twig card grown
 about its centre, trunk and some limbs, the same core), so the silhouette
-does not change at the 60 m switch.
+does not change at the 60 m switch. A third build of the skeleton, the
+**near shadow caster** (LOD1's limbs, half its cards grown 1.2x, the core
+1.12x), casts the shadows of trees in the LOD0 range.
 
 ### Per-species habits (`VegetationMeshGen.form`)
 
@@ -110,17 +122,26 @@ the open-grown variants (deterministically).
 ### Draw structure (`vegetation_system.gd`)
 
 - LOD0 and LOD1: one MultiMesh per (mesh group, 32 m cell, variant);
-  `INSTANCE_CUSTOM.w` = variant + 1 (impostors pick the variant's baked
-  column; 0 = no variant). Near shadows: the shadows-only second instance of
-  each LOD1 MultiMesh (as before). Mid-range shadows: one crown hull per
-  species built around all variants.
+  `INSTANCE_CUSTOM.w` = variant + 1 (0 = no variant selection).
+- Near shadows (LOD0 range): one shadows-only MultiMesh per group and cell
+  of variant 0's near shadow caster for every tree of the cell (a dappled
+  shadow does not show the variant; one per variant would multiply the
+  shadow-pass draws). Mid-range shadows: one crown hull per species built
+  around all variants' LOD1 foliage, at 72 % of the 85th-percentile radius.
+- **Impostors: one MultiMesh per chunk for every species.** One shared
+  material and texture atlas (8 x 8 cells of 160 px; cell = species slot x 4
+  + variant, baked side views of each variant's LOD0), unit crossed quads
+  scaled per instance to the species' crown width and height;
+  `INSTANCE_CUSTOM.w` = cell + 1 (+512 for deciduous: the season flag is per
+  instance). Before, every species group had its own impostor MultiMesh per
+  chunk; with every core species now its own group that came to ~1,800
+  impostor draws in the forest.
 - Rejected after measuring: a single LOD1 mesh holding all four variants whose
   shader collapses the other variants' vertices (no extra draw calls). The
   walk's primitives went 4.1 M -> 9.8 M (collapsed vertices are still
   transformed and submitted); kept only as a diagnosis switch
   (`VegetationSystem.lod1_merged_variants`). Per-variant shadow hulls in one
   mesh were dropped for the same reason.
-- Impostors: the four variants are baked side by side into one texture.
 
 ### Startup
 
@@ -167,23 +188,26 @@ fill-top drop is the wider, clumped crown with gaps between tuft clumps).
 
 | form | v0 | v1 | v2 | v3 | hull | main LOD0 / LOD1 |
 |---|---|---|---|---|---|---|
-| oak | 3,544 / 1,008 | 3,444 / 1,046 | 3,538 / 1,084 | 3,506 / 1,094 | 104 | 4,500 / 1,080 |
-| spruce | 4,320 / 908 | 4,972 / 1,100 | 2,920 / 692 | 3,024 / 688 | 104 | 4,724 / 992 |
-| birch | 4,062 / 1,124 | 3,586 / 1,076 | 3,754 / 1,096 | 3,400 / 928 | 104 | 3,240 / 820 |
-| pine | 4,240 / 928 | 3,982 / 876 | 4,186 / 916 | 4,008 / 876 | 104 | 3,340 / 544 |
-| beech | 3,858 / 1,072 | 3,732 / 1,048 | 4,132 / 1,188 | 3,734 / 1,092 | 104 | (oak) |
-| alder | 4,614 / 936 | 3,814 / 992 | 4,272 / 1,088 | 3,974 / 1,136 | 104 | (oak) |
-| tropical | 3,842 / 1,200 | 3,846 / 976 | 3,880 / 1,096 | 4,012 / 1,024 | 104 | (oak) |
-| palm | 1,024 / 208 | 1,024 / 208 | 920 / 188 | 1,088 / 224 | 104 | (oak) |
-| hazel | 1,274 / 288 | 1,398 / 312 | 1,234 / 288 | 1,206 / 272 | 96 | 624 / 204 |
-| juniper | 976 / 260 | 1,168 / 288 | 1,086 / 268 | 1,086 / 284 | 96 | (hazel) |
-| willow | 730 / 212 | 716 / 180 | 780 / 188 | 674 / 188 | 96 | (hazel) |
-| tropical_shrub | 934 / 236 | 920 / 244 | 974 / 232 | 960 / 232 | 96 | (hazel) |
+| oak | 3,128 / 876 | 3,028 / 862 | 3,122 / 980 | 3,070 / 946 | 104 | 4,500 / 1,080 |
+| spruce | 3,896 / 836 | 4,348 / 964 | 2,668 / 648 | 2,640 / 616 | 104 | 4,724 / 992 |
+| birch | 3,766 / 1,040 | 3,290 / 1,004 | 3,458 / 1,020 | 3,108 / 844 | 104 | 3,240 / 820 |
+| pine | 4,228 / 916 | 3,974 / 868 | 4,178 / 908 | 3,996 / 864 | 104 | 3,340 / 544 |
+| beech | 3,650 / 932 | 3,508 / 900 | 3,924 / 980 | 3,526 / 900 | 104 | (oak mesh) |
+| alder | 4,446 / 816 | 3,650 / 724 | 4,104 / 768 | 3,810 / 744 | 104 | (oak mesh) |
+| tropical | 3,474 / 1,068 | 3,478 / 768 | 3,512 / 992 | 3,640 / 876 | 104 | (oak mesh) |
+| palm | 1,024 / 208 | 1,024 / 208 | 920 / 188 | 1,088 / 224 | 104 | (oak mesh) |
+| hazel | 1,322 / 328 | 1,450 / 336 | 1,294 / 320 | 1,258 / 304 | 96 | 624 / 204 |
+| juniper | 868 / 228 | 1,096 / 276 | 998 / 248 | 982 / 280 | 96 | (hazel mesh) |
+| willow | 690 / 200 | 692 / 172 | 744 / 180 | 650 / 180 | 96 | (hazel mesh) |
+| tropical_shrub | 890 / 232 | 864 / 216 | 926 / 240 | 908 / 236 | 96 | (hazel mesh) |
+
+Main's hulls were 104 / 96 triangles too, but 0.1 m wide (§3).
 
 ### Startup and memory (headless, `VegetationLibrary.create_default`)
 
 Main: 212-224 ms (2 runs). This branch: first start (generate + write the
-cache) 937-1,083 ms (load 4-8); later starts (cache) 242-250 ms. Vegetation
+cache) 937-1,083 ms (load 4-8); later starts (cache) 232-250 ms (5 runs,
+load 4-10). Vegetation
 mesh data (vertex + index bytes, uncompressed estimate): 2.0 MB in 21 meshes
 -> 16.4 MB in 121 meshes; cache file 8.3 MB on disk.
 
