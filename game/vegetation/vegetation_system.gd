@@ -169,7 +169,7 @@ func register_species(s: VegetationSpecies) -> void:
 
 ## LOD0 crown density (Settings veg_crown): the fraction of LOD0 foliage cards
 ## drawn; the rest collapse in the vertex shader (the crown core keeps the
-## volume). Ultra 1.0 (full crowns), High 0.7, Medium 0.6, Low 0.5.
+## volume). Ultra 1.0 (full crowns), High 0.5, Medium 0.45, Low 0.4.
 func _apply_crown(s: VegetationSpecies) -> void:
 	if s.leaf_material != null and s.kind != VegetationMeshGen.KIND_GRASS:
 		s.leaf_material.set_shader_parameter("crown_keep", crown_keep)
