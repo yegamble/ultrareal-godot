@@ -181,7 +181,9 @@ Godot (headless):
 - Adapted to the new order (found by CI on the first push, not locally):
   `wiring.TestPersistenceSoak`'s helper expected an autosave SaveResult
   before the GetStats reply that followed its Tick; it may now arrive after
-  it and still acknowledges the steps before that Tick. The bridge proof
+  it, so the helper waits for it when Stats shows an autosave ran (a first
+  attempt that relabelled late results failed in CI and was replaced). The
+  bridge proof
   (`bridge/proof`) sends and expects protocol version 2.
 
 ### Results

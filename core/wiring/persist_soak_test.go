@@ -204,24 +204,21 @@ func TestHelperPersistSoak(t *testing.T) {
 		a := float64(step) * 0.7
 		c.Send(&proto.SetViewer{Pos: [3]float64{v.x + 40*math.Cos(a), 0, v.z + 40*math.Sin(a)}, LoadRadiusM: float32(v.r), DetailRadius: float32(v.detail)})
 		c.Barrier()
-		// An autosave's SaveResult is delivered after every frame queued
-		// before it (protocol 2), so it can arrive after the Tick's barrier:
-		// here, during the next step. It covers steps 1..step-1 (the Tick was
-		// handled before this step's events). After a manual save (awaited)
-		// nothing may arrive.
-		if (step-1)%3 == 0 {
-			acks(step-1, "UNEXPECTED")
-		} else {
-			acks(step-1, "AUTOSAVE")
-		}
+		acks(step-1, "UNEXPECTED") // nothing arrives here: saves come from Save or Tick
 		fmt.Printf("STEP %d\n", step)
 		if step%3 == 0 {
 			fmt.Printf("SAVING %d\n", step)
 			c.Send(&proto.Save{Kind: proto.SaveManual})
 			simtest.Await[*proto.SaveResult](c)
 		} else {
+			before := e.Stats().Autosaves
 			c.Send(&proto.Tick{DT: 0.3}) // autosave (0.5 s of tick dt) on the second tick after a save
 			c.Barrier()
+			if e.Stats().Autosaves > before {
+				// Its SaveResult follows every frame queued before it
+				// (protocol 2), so it may come after the barrier's reply.
+				since[*proto.SaveResult](c, seen)
+			}
 		}
 		if step%3 == 0 {
 			acks(step, "MANUAL")
