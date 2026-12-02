@@ -76,8 +76,8 @@ continued motion.
 
 ## 3. Ordering: what a client may rely on
 
-`stream.Outbox.PushControlBarrier`: SaveResult (reply and autosave push) and
-Bye are delivered only after every frame queued before them, in either lane
+`stream.Outbox.PushControlBarrier`: SaveResult (reply and autosave push),
+SaveRequest and Bye are delivered only after every frame queued before them, in either lane
 (control frames, ChunkData, ChunkDrop, fenced StructuralUpdates); frames
 queued later may still overtake them. `PurgeBulk` (world switch, shutdown)
 now keeps control frames fenced into the bulk lane (moved to the control lane
