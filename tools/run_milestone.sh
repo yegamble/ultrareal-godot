@@ -66,9 +66,9 @@ user_args=()
 for phase in play verify; do
 	echo "== $phase ($world)${exe:+ exported: $exe}${transport:+ transport=$transport}"
 	if [ -n "$exe" ]; then
-		cmd=("$exe" ${extra[@]+"${extra[@]}"} -s res://bench/milestone_run.gd -- "$phase" "$out" "$world" ${user_args[@]+"${user_args[@]}"})
+		cmd=("$exe" --log-file "$save_root/godot.log" ${extra[@]+"${extra[@]}"} -s res://bench/milestone_run.gd -- "$phase" "$out" "$world" ${user_args[@]+"${user_args[@]}"})
 	else
-		cmd=("$godot" ${extra[@]+"${extra[@]}"} --path "$root/game" -s res://bench/milestone_run.gd -- "$phase" "$out" "$world" ${user_args[@]+"${user_args[@]}"})
+		cmd=("$godot" --log-file "$save_root/godot.log" ${extra[@]+"${extra[@]}"} --path "$root/game" -s res://bench/milestone_run.gd -- "$phase" "$out" "$world" ${user_args[@]+"${user_args[@]}"})
 	fi
 	${tmo[@]+"${tmo[@]}"} ${launcher[@]+"${launcher[@]}"} "${cmd[@]}" </dev/null >"$out/$phase.full.log" 2>&1
 	rc=$?

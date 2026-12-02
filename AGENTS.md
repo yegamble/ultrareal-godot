@@ -34,7 +34,12 @@ to set the frontmost app, no `caffeinate -u`, no always-on-top, no
 -s res://bench/... -- ... </dev/null` for capture scripts. Every `-s` script run is
 "unattended" (`Unattended`, also `--unattended` or `ULTRAREAL_UNATTENDED=1`): mouse look
 is logical only, the window is unfocusable, small and parked in the bottom-right
-corner, rendering stays 1600x900. Tests that need mouse look inject events. A run
+corner, rendering stays 1600x900. Automated runs also never write into the
+player's user data (`~/Library/Application Support/Godot/app_userdata/Ultrareal`
+on macOS): the tools pass `--log-file` (Godot's file log) and a temporary
+`ULTRAREAL_SAVE_ROOT` (saves, vegetation cache); ad-hoc `Godot` commands do the
+same, or set `HOME` to a scratch directory (moves `user://` as a whole, incl.
+the shader cache of windowed runs). Tests that need mouse look inject events. A run
 whose window was covered is reported as contended (undrawn frames are counted);
 never fight for the screen. `test_unattended.gd` guards the forbidden calls.
 

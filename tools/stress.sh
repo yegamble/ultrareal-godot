@@ -16,11 +16,11 @@ godot="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
 [ -x "$godot" ] || godot="$(command -v godot)"
 logs="$root/build/stress"
 mkdir -p "$logs"
-"$godot" --headless --path "$root/game" --import >/dev/null 2>&1 || true
+"$godot" --headless --log-file "$logs/godot_file.log" --path "$root/game" --import >/dev/null 2>&1 || true
 pass=0; fail=0; crash=0
 for i in $(seq 1 "$runs"); do
 	log="$logs/stress-$i.log"
-	ULTRAREAL_STRESS_S="$secs" ULTRAREAL_NO_SKIP=1 "$godot" --headless --path "$root/game" \
+	ULTRAREAL_STRESS_S="$secs" ULTRAREAL_NO_SKIP=1 "$godot" --headless --log-file "$logs/godot_file.log" --path "$root/game" \
 		-s res://tests/run_tests.gd -- test_native_stream_stress_thread_safety >"$log" 2>&1
 	rc=$?
 	if grep -q "Program crashed\|signal 11\|Caller thread" "$log"; then
