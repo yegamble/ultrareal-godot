@@ -179,6 +179,7 @@ void vertex() {
 void fragment() {
 	vec3 col;
 	float rough;
+	float spec = 0.4;
 	float alpha = 1.0;
 	float wet = clamp(ur_wetness, 0.0, 1.0);
 	bool bark = false;
@@ -229,7 +230,8 @@ void fragment() {
 			float dc = fract(sin(dot(floor(FRAGCOORD.xy), vec2(12.9898, 78.233))) * 43758.5453);
 			alpha *= step(dc, clamp((ur_leaf - 0.3) * 2.5, 0.0, 1.0));
 		}
-		rough = 0.8;
+		rough = 0.9;
+		spec = 0.15;
 		AO = v_ao;
 		BACKLIGHT = col * backlight_color * translucency * 0.3;
 	} else {
@@ -247,7 +249,10 @@ void fragment() {
 			col = autumn_tint(col, fract(v_tint + v_rnd * 0.7), clamp(ur_autumn * (0.75 + fract(v_rnd * 7.0) * 0.5), 0.0, 1.0) * (1.0 - stem));
 			alpha *= max(step(v_rnd * 0.98 + 0.01, ur_leaf), stem);
 		}
-		rough = 0.55;
+		// Leaf cards: matte enough that the blue sky's reflection does not frost
+		// sunlit crowns white (normals lean up and out of the crown).
+		rough = 0.8;
+		spec = 0.2;
 		BACKLIGHT = col * backlight_color * translucency;
 		// Lower crowns inside a stand see less open sky (neighbouring crowns).
 		AO = v_ao * mix(1.0, ur_canopy_ao(v_canopy), 0.7 * (1.0 - smoothstep(0.35, 0.9, v_obj_y / tree_height)));
@@ -315,7 +320,7 @@ void fragment() {
 #if defined(FOLIAGE_GRASS)
 	SPECULAR = 0.25;
 #else
-	SPECULAR = 0.4;
+	SPECULAR = spec;
 #endif
 	ALPHA = alpha;
 	ALPHA_SCISSOR_THRESHOLD = alpha_cut;
