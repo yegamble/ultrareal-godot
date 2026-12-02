@@ -400,7 +400,7 @@ void fragment() {
 			// cards) and less light through the leaves (a pale wash otherwise).
 			rough = 1.0;
 			spec = 0.0;
-			BACKLIGHT *= 0.45;
+			BACKLIGHT *= 0.7;
 		}
 		// Lower crowns inside a stand see less open sky (neighbouring crowns).
 		AO = v_ao * mix(1.0, ur_canopy_ao(v_canopy), 0.7 * (1.0 - smoothstep(0.35, 0.9, v_obj_y / tree_height)));

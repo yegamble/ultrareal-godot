@@ -228,8 +228,7 @@ func add(acc: MeshAccum, xf: Transform3D, look: Dictionary, atlas: String, bark:
 				var vdir: Vector3 = (cam.origin - (wp[i0] * w0 + wp[i1] * w1 + wp[i2] * w2)).normalized()
 				if part == VegetationMeshGen.PART_LEAF and nrm.dot(vdir) < 0.0 and not crown_shaded:
 					nrm = -nrm
-				# Wrapped diffuse (the tree shaders' diffuse_lambert_wrap).
-				var ndl: float = clampf((nrm.dot(sun) + 0.5) / 1.5, 0.0, 1.0)
+				var ndl: float = maxf(nrm.dot(sun), 0.0)
 				var back: float = 0.0
 				if part == VegetationMeshGen.PART_LEAF:
 					back = maxf(-nrm.dot(sun), 0.0) * 0.25

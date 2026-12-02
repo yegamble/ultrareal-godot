@@ -839,7 +839,7 @@ func test_quads_per_preset_one_sided_and_dissolve() -> void:
 ## shaded side (VegRender.shading_metrics ratio < 0.3; main 13ceae0 0.35-0.90,
 ## its masses each with a bright top and dark sides); no hollow centre (the
 ## central third of the crown >= 0.7 foliage); the cluster quads are matte
-## (no sheen at grazing angles) and the trees use wrapped diffuse.
+## (no sheen at grazing angles).
 func test_crown_shaded_as_one_tree_no_hollow_centre() -> void:
 	for form: String in CLUSTERED:
 		var f: Dictionary = VegetationMeshGen.form(form)
@@ -856,8 +856,7 @@ func test_crown_shaded_as_one_tree_no_hollow_centre() -> void:
 	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
 	var cn: String = inc.substr(inc.find("if (v_cn > 0.5) {"), 400)
 	check(cn.contains("rough = 1.0;") and cn.contains("spec = 0.0;"), "crown-shaded quads are matte")
-	for sh_path: String in ["res://materials/foliage.gdshader", "res://materials/foliage_impostor.gdshader"]:
-		check(FileAccess.get_file_as_string(sh_path).contains("diffuse_lambert_wrap"), "%s: wrapped diffuse" % sh_path)
+
 
 
 ## At High (headless CPU render, VegRender.crown_metrics, 4 variants, side

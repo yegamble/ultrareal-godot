@@ -102,7 +102,7 @@ const _DEFAULTS: Dictionary = {
 	# carries lateral limbs), scaffold limbs at the fork, lateral limbs'
 	# ascent (degrees) and bow (+ arch up, - sag).
 	"clusters": 0, "cluster_r": 0.3, "cluster_gap": 0.8, "cluster_flat": 0.8, "outer": 0.7,
-	"under_share": 0.3, "v3": false, "mass_spread": Vector2(0.5, 1.55), "bend": 0.16, "crown_n": 0.72, "inner_rings": 3, "inner_dirs": 6, "quads": 0, "twig_min": 2, "limb_segs": 4, "shell_rings": 6, "shell_dirs": 9, "lod1_inner_thin": false, "inner_scale": 1.3, "leaf_scale_max": 2.0, "quad_size": 1.05, "cluster_cell": 0, "cover_cap": 0.0, "bare_limb": 0.35, "cover_min_len": 4.0, "lat_r_min": 0.03, "core_lod1": 1.5, "cluster_core_ao": Vector2(0.2, 0.4), "fork": 0.0, "scaffolds": 3, "scaffold_len": 0.7, "lat_pitch": Vector2(15.0, 45.0), "lat_bow": 0.1, "twigs_per_m": 1.5,
+	"under_share": 0.3, "v3": false, "mass_spread": Vector2(0.5, 1.35), "bend": 0.16, "crown_n": 0.72, "inner_rings": 3, "inner_dirs": 6, "quads": 0, "twig_min": 2, "limb_segs": 4, "shell_rings": 6, "shell_dirs": 9, "lod1_inner_thin": false, "inner_scale": 1.3, "leaf_scale_max": 2.0, "quad_size": 1.05, "cluster_cell": 0, "cover_cap": 0.0, "bare_limb": 0.35, "cover_min_len": 4.0, "lat_r_min": 0.03, "core_lod1": 1.5, "cluster_core_ao": Vector2(0.2, 0.4), "fork": 0.0, "scaffolds": 3, "scaffold_len": 0.7, "lat_pitch": Vector2(15.0, 45.0), "lat_bow": 0.1, "twigs_per_m": 1.5,
 }
 
 
@@ -130,7 +130,7 @@ static func form(name: String) -> Dictionary:
 				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "twig_min": 1, "twigs_per_m": 0.4, "limb_segs": 3, "clusters": 30, "cluster_r": 0.115, "cluster_gap": 0.45, "outer": 0.3, "cluster_cell": 0, "quad_size": 1.25, "cover_cap": 0.2, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
 			if legacy == 0:
 				# Shaded by the crown, bent and varied quads, real-size leaves, a filled interior.
-				p.merge({"v3": true, "leaf_scale_max": 1.3, "lod1_inner_thin": true}, true)
+				p.merge({"v3": true, "leaf_scale_max": 1.3, "lod1_inner_thin": true, "cover_cap": 0.45, "bare_limb": 0.3, "cover_min_len": 3.0}, true)
 		"beech":
 			# Tall smooth grey bole, dense ovoid crown of ascending limbs; foliage
 			# in flat, horizontal layered sprays.
@@ -797,7 +797,7 @@ static func _fill_shell(f: Dictionary, v: Dictionary, r: RandomNumberGenerator, 
 				var env: float = _env(f, v, y0, y1, y, yaw)
 				var q := Vector3(cos(yaw), 0.0, sin(yaw)) * env * r.randf_range(0.25, 0.55) + Vector3(0.0, y, 0.0)
 				if not _in_cluster(cl, q, flat, 0.8):
-					cl.append([q, rc0 * r.randf_range(1.0, 1.45), false])
+					cl.append([q, rc0 * r.randf_range(1.0, 1.3), false])
 	var top := Vector3(0.0, y1 - rc0 * flat * 0.9, 0.0)
 	if not _in_cluster(cl, top, flat, 0.9):
 		cl.append([top, rc0, true])

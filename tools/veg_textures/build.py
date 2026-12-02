@@ -684,8 +684,12 @@ def compose_cluster(elems: list[Sprite], seed: int, st: dict) -> tuple[Sprite, f
     # Irregular, lobed outline (a round disc reads as a coin from above).
     lobes = [(rng.uniform(0, 2 * math.pi), rng.uniform(*st.get("lobe_amp", (0.03, 0.08))), int(rng.integers(*st.get("lobe_k", (3, 7))))) for _ in range(4)]
 
+    lobe_sum = sum(amp for _, amp, _ in lobes)
+
     def radius(t: float) -> float:
-        return R0 * (1.0 + sum(amp * math.cos(k * (t - ph)) for ph, amp, k in lobes)) * 0.9
+        # Normalised so the largest lobe stays inside the cell (cut at the
+        # cell border it would show as a straight edge).
+        return R0 * (1.0 + sum(amp * math.cos(k * (t - ph)) for ph, amp, k in lobes)) / (1.0 + lobe_sum) * 0.95
 
     yy, xx = np.mgrid[0:N, 0:N].astype(np.float32)
     th = np.arctan2(-(yy - c[1]), xx - c[0])
@@ -885,10 +889,10 @@ def main() -> None:
     # birch (LeafSet024, 1.5 m), tropical (island_tree_01 leaves, 2.4 m).
     stc = {"stem_col": bark_col, "stem_w_m": 0.022, "lobe_amp": (0.08, 0.19), "lobe_k": (2, 6), "edge_bias": 1.25, "rim_skip": 0.45}
     clusters = [
-        compose_cluster(leaf_sprites(src, "oak", oak_boxes), 6101, dict(stc, size_m=3.2, elem_len=(0.085, 0.125), foreshorten=0.55, stem_w_m=0.05)),
-        compose_cluster(leaf_sprites(src, "beech", beech_boxes, green=1.0), 6102, dict(stc, size_m=3.0, elem_len=(0.075, 0.105), foreshorten=0.6, stem_w_m=0.046)),
-        compose_cluster(leaf_sprites(src, "birch", birch_boxes), 6103, dict(stc, size_m=2.2, elem_len=(0.045, 0.065), foreshorten=0.6, stem_w_m=0.03, stem_col=(0.3, 0.24, 0.2))),
-        compose_cluster(leaf_sprites(src, "isl", isl_boxes, green=1.0), 6104, dict(stc, size_m=3.6, elem_len=(0.16, 0.24), foreshorten=0.5, turn=55.0, stem_w_m=0.055)),
+        compose_cluster(leaf_sprites(src, "oak", oak_boxes), 6101, dict(stc, size_m=4.4, elem_len=(0.085, 0.125), foreshorten=0.55, stem_w_m=0.05)),
+        compose_cluster(leaf_sprites(src, "beech", beech_boxes, green=1.0), 6102, dict(stc, size_m=4.0, elem_len=(0.075, 0.105), foreshorten=0.6, stem_w_m=0.046)),
+        compose_cluster(leaf_sprites(src, "birch", birch_boxes), 6103, dict(stc, size_m=3.0, elem_len=(0.045, 0.065), foreshorten=0.6, stem_w_m=0.03, stem_col=(0.3, 0.24, 0.2))),
+        compose_cluster(leaf_sprites(src, "isl", isl_boxes, green=1.0), 6104, dict(stc, size_m=4.8, elem_len=(0.16, 0.24), foreshorten=0.5, turn=55.0, stem_w_m=0.055)),
     ]
     doc["atlases"]["leaf_clusters"] = finish_atlas(*place_cells(clusters, margin=6, layout=CLUSTER_LAYOUT), out, "leaf_clusters", layout=CLUSTER_LAYOUT)
     doc["atlases"]["palm_fronds"] = composed_atlas(leaf_sprites(src, "isl", isl_boxes, green=1.0), [fbranch, frond, dict(frond, droop=18)], 5101, out, "palm_fronds", half=True)
