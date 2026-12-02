@@ -230,10 +230,9 @@ func _build_horizon() -> void:
 ## Horizon land colour (linear) for a mean tree cover: the terrain's far
 ## meadow colour and far forest-carpet colour (terrain.gdshader) mixed.
 static func horizon_land_color(cover: float) -> Color:
-	var m: ShaderMaterial = MaterialLibrary.terrain_material()
-	var meadow: Color = (m.get_shader_parameter("meadow_mean") as Color) * Color(0.78, 0.8, 0.62)
-	var carpet := Color(0.15, 0.22, 0.095)
-	return meadow.lerp(carpet, clampf(cover * 1.2, 0.0, 1.0)).srgb_to_linear()
+	var meadow: Color = GroundCover.card_mean_linear()
+	var carpet: Color = Color(0.15, 0.22, 0.095).srgb_to_linear()
+	return meadow.lerp(carpet, clampf(cover * 1.2, 0.0, 1.0))
 
 
 func _update_horizon_ring() -> void:

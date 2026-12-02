@@ -324,7 +324,8 @@ static func scatter(j: TileJob) -> void:
 			var aux: int = data.aux_at_local(lx, lz) & 3
 			var cover: float = CanopyMap.cover_at(j.canopy, lx, lz)
 			# Dry (soil-weighted) natural ground grows thinner grass.
-			var p: Vector3 = GroundCover.pick(aux, w.r + w.g * 0.55, cover, r1, r2, r3)
+			var patch: float = GroundCover.patch_at(wx, wz, j.seed)
+			var p: Vector3 = GroundCover.pick(aux, w.r + w.g * 0.55, cover, r1, r2, r3, patch)
 			if p.x < 0.0:
 				continue
 			var b := Basis(Vector3.UP, yaw).scaled(Vector3(p.y, p.z, p.y))

@@ -23,6 +23,11 @@ const RANGE_FULL: float = 0.22
 const FAR_DENSITY: float = 0.19
 const FAR_GROWTH: float = 1.6
 
+## Per-instance tint range of the cards (sRGB multipliers on the scans):
+## sunny-day meadow green, a little warm.
+const TINT_A := Color(0.8, 0.95, 0.6)
+const TINT_B := Color(0.92, 1.0, 0.62)
+
 static var _mesh: ArrayMesh
 static var _mat: ShaderMaterial
 
@@ -45,8 +50,8 @@ static func material() -> ShaderMaterial:
 		_mat.set_shader_parameter("cover_albedo_dry", GroundAssets.texture(str(c["albedo_dry"])))
 		_mat.set_shader_parameter("detail_tex", NoiseLib.detail())
 		# Per-instance tint range (sRGB multipliers on the scans).
-		_mat.set_shader_parameter("base_color", Color(0.74, 0.86, 0.62))
-		_mat.set_shader_parameter("alt_color", Color(0.86, 0.92, 0.66))
+		_mat.set_shader_parameter("base_color", TINT_A)
+		_mat.set_shader_parameter("alt_color", TINT_B)
 		_mat.set_shader_parameter("stiffness", 2.5)
 		_mat.set_shader_parameter("tree_height", GroundAssets.card_m().y)
 		_mat.set_shader_parameter("translucency", 0.45)
@@ -96,6 +101,42 @@ static func card_arrays() -> Array:
 	return arrays
 
 
+## Mean linear colour of the grass cards as drawn (scan mean x mean tint x
+## the shader's darker base): what a meadow reads as from a distance.
+static func card_mean_linear() -> Color:
+	var acc := Color(0, 0, 0)
+	var cells: Array = GroundAssets.cover()["cells"]
+	for i: int in GroundAssets.CELL_GRASS:
+		var m: Array = cells[i]["mean_srgb"]
+		acc += Color(float(m[0]), float(m[1]), float(m[2])).srgb_to_linear()
+	acc = acc / float(GroundAssets.CELL_GRASS.size())
+	var t: Color = TINT_A.lerp(TINT_B, 0.5).srgb_to_linear()
+	return Color(acc.r * t.r, acc.g * t.g, acc.b * t.b) * 0.88
+
+
+## Low-frequency value noise (0..1) at world (x, z) metres for a seed:
+## bilinear over a 14 m lattice of hashed values, smoothed. Deterministic and
+## thread-safe (no Resource).
+static func patch_at(x: float, z: float, seed: int) -> float:
+	var fx: float = x / 14.0
+	var fz: float = z / 14.0
+	var ix: int = floori(fx)
+	var iz: int = floori(fz)
+	var tx: float = fx - ix
+	var tz: float = fz - iz
+	tx = tx * tx * (3.0 - 2.0 * tx)
+	tz = tz * tz * (3.0 - 2.0 * tz)
+	var a: float = _lattice(ix, iz, seed)
+	var b: float = _lattice(ix + 1, iz, seed)
+	var c: float = _lattice(ix, iz + 1, seed)
+	var d: float = _lattice(ix + 1, iz + 1, seed)
+	return lerpf(lerpf(a, b, tx), lerpf(c, d, tx), tz)
+
+
+static func _lattice(ix: int, iz: int, seed: int) -> float:
+	return float(hash(Vector3i(ix, iz, seed ^ 0x51f3)) & 0xffff) / 65535.0
+
+
 ## Sets the distance thinning of the shared material for a grass radius.
 static func set_radius(radius: float) -> void:
 	var m: ShaderMaterial = material()
@@ -114,8 +155,11 @@ static func wanted_density(d: float, radius: float) -> float:
 ## What grows at a sample: Vector3(cell, width scale, height scale), or
 ## cell -1 for nothing. [param aux] surface kind (TerrainChunkData.AUX_*),
 ## [param grass_w] the terrain's grass weight, [param cover] canopy cover;
-## [param r1], [param r2], [param r3] uniform randoms (0..1).
-static func pick(aux: int, grass_w: float, cover: float, r1: float, r2: float, r3: float) -> Vector3:
+## [param r1], [param r2], [param r3] uniform randoms (0..1); [param patch]
+## a low-frequency field (0..1, [method patch_at]): flowers grow in drifts
+## where it is high and are rare elsewhere (the overall share stays a few
+## percent).
+static func pick(aux: int, grass_w: float, cover: float, r1: float, r2: float, r3: float, patch: float = 0.5) -> Vector3:
 	if aux == TerrainChunkData.AUX_LAWN:
 		# Mown turf: dense, short, even; daisies in a few percent.
 		if r1 > 0.8 * (1.0 - cover * 0.5):
@@ -142,13 +186,18 @@ static func pick(aux: int, grass_w: float, cover: float, r1: float, r2: float, r
 	if r1 > g * (1.0 - forest * 0.6):
 		return Vector3(-1, 0, 0)
 	var cell2: int
-	if r2 < 0.05:
+	# Drifts: ~4x the mean flower share inside patches, ~1/4 outside; which
+	# flower depends on the patch too (daisy drifts, yellow drifts).
+	var drift: float = lerpf(0.25, 4.0, smoothstep(0.55, 0.8, patch))
+	var fl: float = 0.09 * drift
+	var daisy_share: float = smoothstep(0.35, 0.65, fposmod(patch * 7.31, 1.0))
+	if r2 < fl * daisy_share:
 		cell2 = GroundAssets.CELL_DAISIES
-	elif r2 < 0.09:
+	elif r2 < fl:
 		cell2 = GroundAssets.CELL_YELLOW
-	elif r2 < 0.13:
+	elif r2 < fl + 0.04:
 		cell2 = GroundAssets.CELL_HERBS
-	elif r2 < 0.13 + forest * 0.2:
+	elif r2 < fl + 0.04 + forest * 0.2:
 		cell2 = GroundAssets.CELL_FERN
 	else:
 		cell2 = GroundAssets.CELL_GRASS[int(r2 * 131.0) % 4]

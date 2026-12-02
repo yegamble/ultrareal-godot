@@ -13,6 +13,8 @@ extends SceneTree
 ## trees), snow (the meadow view in January snow), dry (the meadow view at
 ## dormant-season grass, only when asked for).
 ## Usage: Godot --path game -s res://devtools/ground_capture.gd -- <out_dir> [world:seed] [shots|all] [preset]
+## With --headless no image is taken; each shot prints the ground-cover
+## instance counts per density band at its camera instead.
 
 var out_dir: String = "user://ground_capture"
 var game: GameWorldScene
@@ -400,6 +402,18 @@ func _shot(n: String, pos: Vector3, at: Vector3) -> void:
 	await _settle()
 	for i: int in 90:
 		await process_frame
+	if DisplayServer.get_name() == "headless":
+		# Statistics only (no image): ground-cover instances per density band.
+		if w.grass.has_method("band_counts"):
+			print("grass %s: tiles %d, scattered per band %s, drawn per band %s" % [n, w.grass.tile_count(), w.grass.band_counts(), w.grass.drawn_counts()])
+		else:   # older builds (before / after comparisons)
+			var total: int = 0
+			for k: Vector2i in w.grass._tiles:
+				var t: Dictionary = w.grass._tiles[k]
+				if t.has("mm"):
+					total += RenderingServer.multimesh_get_instance_count(t["mm"])
+			print("grass %s: tiles %d, instances %d" % [n, w.grass.tile_count(), total])
+		return
 	var img: Image = null
 	for attempt: int in 3:
 		img = await BenchUtil.capture(self)

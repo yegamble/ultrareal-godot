@@ -75,3 +75,11 @@ static func apply_terrain(m: ShaderMaterial) -> void:
 		m.set_shader_parameter(k + "_normal", texture(str(g["normal"])))
 		m.set_shader_parameter(k + "_tile", float(g["tile_m"]))
 		m.set_shader_parameter(k + "_mean", mean_color(k))
+	# Grass ground matches the grass cards standing on it (hue and
+	# brightness), so the meadow continues seamlessly where the cards end:
+	# tint = card colour / turf scan colour (linear), passed as sRGB.
+	var card: Color = GroundCover.card_mean_linear()
+	var turf: Color = mean_color("meadow").srgb_to_linear()
+	var t := Color(card.r / turf.r, card.g / turf.g, card.b / turf.b)
+	m.set_shader_parameter("meadow_tint", t.linear_to_srgb())
+	m.set_shader_parameter("lawn_tint", (t * 0.92).linear_to_srgb())

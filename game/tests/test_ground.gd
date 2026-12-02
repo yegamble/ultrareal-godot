@@ -139,7 +139,7 @@ func test_lawn_meadow_forest_selection() -> void:
 		var r2: float = rng.randf()
 		var r3: float = rng.randf()
 		var a: Vector3 = GroundCover.pick(TerrainChunkData.AUX_LAWN, 1.0, 0.0, r1, r2, r3)
-		var b: Vector3 = GroundCover.pick(TerrainChunkData.AUX_NATURAL, 1.0, 0.0, r1, r2, r3)
+		var b: Vector3 = GroundCover.pick(TerrainChunkData.AUX_NATURAL, 1.0, 0.0, r1, r2, r3, GroundCover.patch_at(rng.randf() * 2000.0, rng.randf() * 2000.0, 7))
 		var c: Vector3 = GroundCover.pick(TerrainChunkData.AUX_NATURAL, 1.0, 0.95, r1, r2, r3)
 		for pair: Array in [[a, lawn, 0], [b, meadow, 1], [c, forest, 2]]:
 			var v: Vector3 = pair[0]
@@ -159,6 +159,46 @@ func test_lawn_meadow_forest_selection() -> void:
 	check(flowers > 0.06 and flowers < 0.2, "a few percent flowers and herbs in the meadow (%.3f)" % flowers)
 	check(counts[2] < counts[1] * 0.2, "closed forest is mostly bare litter (%d vs %d)" % [counts[2], counts[1]])
 	check(int(forest.get(GroundAssets.CELL_FERN, 0)) > counts[2] * 0.3, "ferns dominate the forest floor")
+
+
+func test_flowers_grow_in_drifts() -> void:
+	# Along a 400 m line: flower share per 8 m segment varies strongly
+	# (drifts), the overall share stays a few percent.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var shares := PackedFloat32Array()
+	var total: int = 0
+	var flowers: int = 0
+	for seg: int in 50:
+		var n: int = 0
+		var f: int = 0
+		for i: int in 300:
+			var x: float = seg * 8.0 + rng.randf() * 8.0
+			var v: Vector3 = GroundCover.pick(TerrainChunkData.AUX_NATURAL, 1.0, 0.0, rng.randf(), rng.randf(), rng.randf(), GroundCover.patch_at(x, 17.0, 7))
+			if v.x >= 0:
+				n += 1
+				if int(v.x) == GroundAssets.CELL_DAISIES or int(v.x) == GroundAssets.CELL_YELLOW:
+					f += 1
+		shares.append(float(f) / maxf(n, 1))
+		total += n
+		flowers += f
+	shares.sort()
+	check(shares[shares.size() - 3] > shares[2] * 6.0, "flower drifts: top segments %.3f vs sparse %.3f" % [shares[shares.size() - 3], shares[2]])
+	check(float(flowers) / total > 0.02 and float(flowers) / total < 0.15, "overall flower share %.3f" % (float(flowers) / total))
+	check_eq(GroundCover.patch_at(123.4, -56.7, 7), GroundCover.patch_at(123.4, -56.7, 7), "patch field deterministic")
+	check(GroundCover.patch_at(123.4, -56.7, 7) != GroundCover.patch_at(123.4, -56.7, 8), "patch field depends on the seed")
+
+
+func test_far_grass_matches_cards() -> void:
+	var m := MaterialLibrary.terrain_material()
+	var tint: Color = (m.get_shader_parameter("meadow_tint") as Color).srgb_to_linear()
+	var turf: Color = (m.get_shader_parameter("meadow_mean") as Color).srgb_to_linear()
+	var far := Color(turf.r * tint.r, turf.g * tint.g, turf.b * tint.b)
+	var card: Color = GroundCover.card_mean_linear()
+	check_near(far.r, card.r, 0.005, "far meadow red = grass cards")
+	check_near(far.g, card.g, 0.005, "far meadow green = grass cards")
+	check_near(far.b, card.b, 0.005, "far meadow blue = grass cards")
+	check(card.g > card.r and card.g > card.b, "meadow reads green (%s)" % card)
 
 
 func test_density_bands_fall_with_distance() -> void:

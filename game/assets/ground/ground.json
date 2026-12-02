@@ -16,6 +16,11 @@
    {
     "coverage": 0.2359,
     "height_m": 0.518,
+    "mean_srgb": [
+     0.3188,
+     0.3489,
+     0.147
+    ],
     "name": "grass_a",
     "rect_px": [
      0,
@@ -28,6 +33,11 @@
    {
     "coverage": 0.071,
     "height_m": 0.4189,
+    "mean_srgb": [
+     0.3211,
+     0.3373,
+     0.1625
+    ],
     "name": "grass_b",
     "rect_px": [
      512,
@@ -40,6 +50,11 @@
    {
     "coverage": 0.1392,
     "height_m": 0.3936,
+    "mean_srgb": [
+     0.3188,
+     0.33,
+     0.1501
+    ],
     "name": "grass_c",
     "rect_px": [
      0,
@@ -52,6 +67,11 @@
    {
     "coverage": 0.1161,
     "height_m": 0.5002,
+    "mean_srgb": [
+     0.3532,
+     0.3639,
+     0.1954
+    ],
     "name": "grass_d",
     "rect_px": [
      512,
@@ -64,6 +84,11 @@
    {
     "coverage": 0.1604,
     "height_m": 0.4951,
+    "mean_srgb": [
+     0.3757,
+     0.3835,
+     0.2349
+    ],
     "name": "daisies",
     "rect_px": [
      0,
@@ -76,6 +101,11 @@
    {
     "coverage": 0.1454,
     "height_m": 0.3936,
+    "mean_srgb": [
+     0.3337,
+     0.3405,
+     0.1461
+    ],
     "name": "yellow_flowers",
     "rect_px": [
      512,
@@ -88,6 +118,11 @@
    {
     "coverage": 0.0842,
     "height_m": 0.2006,
+    "mean_srgb": [
+     0.2789,
+     0.3493,
+     0.1279
+    ],
     "name": "herbs",
     "rect_px": [
      0,
@@ -100,6 +135,11 @@
    {
     "coverage": 0.106,
     "height_m": 0.4951,
+    "mean_srgb": [
+     0.2535,
+     0.3104,
+     0.1005
+    ],
     "name": "fern",
     "rect_px": [
      512,

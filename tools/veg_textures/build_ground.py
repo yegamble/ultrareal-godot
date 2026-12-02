@@ -29,7 +29,7 @@ derived here, reproducibly, from SOURCES:
   needle_litter_{albedo,normal}.dds   Poly Haven forest_leaves_04 (1.5 m tile), 1024 px
   (DXT1 with mips, tileable as scanned.)
 
-  ground.json: per cell the content box, base, coverage; the common card
+  ground.json: per cell the content box, base, coverage, mean colour; the common card
   outline (a hexagon enclosing the opaque texels of every cell, in cell UV,
   so one mesh serves all cells); per ground texture its tile size and mean
   linear colour (the terrain's far colour must match the near texture).
@@ -344,7 +344,10 @@ def main() -> None:
     for i, (x, y, w, h) in enumerate(CELLS):
         cell = a[y:y + h, x:x + w]
         ys, xs = np.nonzero(cell > 0.5)
+        crgb = green[0][y:y + h, x:x + w][cell > 0.5]
+        mean = vb.lin_to_srgb(vb.srgb_to_lin(crgb).mean(0))
         cells.append({"name": CELL_NAMES[i], "rect_px": [x, y, w, h],
+                      "mean_srgb": [round(float(c), 4) for c in mean],
                       "height_m": round(float((CH - MARGIN - ys.min()) * PX_M), 4),
                       "width_m": round(float((xs.max() - xs.min() + 1) * PX_M), 4),
                       "coverage": round(float(np.mean(cell > vb.ALPHA_CUT)), 4)})
