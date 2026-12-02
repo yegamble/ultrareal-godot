@@ -351,7 +351,9 @@ same). `test_controls_live:test_wind_direction_one_convention` reads the
 foliage wind code from `foliage_inc.gdshaderinc`, where it moved.
 `test_species_meshes_have_lods_and_impostors` passes unchanged.
 
-`tools/test.sh` locally: Go all ok; Godot 207 passed, 1 failed:
+`tools/test.sh` locally after merging main (a7dc29f): all checks passed,
+Godot 208 passed, 0 failed, 0 skipped. An earlier full run (before the merge)
+had Godot 207 passed, 1 failed:
 `test_fidelity:test_ipc_highest_fidelity` ("a detached wall becomes a debris
 body", 8.1 s at load ~20); it passed twice in a row when rerun alone (3.0 s).
 It concerns building debris, not vegetation; recorded as a load-dependent
