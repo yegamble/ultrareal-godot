@@ -322,7 +322,13 @@ static func _spray_card(r: RandomNumberGenerator, p: Vector3, twig: Vector3, cc:
 	if hang > 0.0:
 		var down: Vector3 = (Vector3.DOWN + out * 0.55 + _rand_dir(r) * 0.3).normalized()
 		up = up.lerp(down, hang * r.randf_range(0.6, 1.0)).normalized()
-	var face: Vector3 = (out + Vector3.UP * 0.25 + _rand_dir(r) * 0.5).normalized()
+	# Facing mostly up (leaves turn to the light), rolled about the twig;
+	# the crossing card of a branch covers the side view.
+	var side: Vector3 = up.cross(Vector3.UP)
+	side = side.normalized() if side.length_squared() > 1e-4 else Vector3.RIGHT
+	var face: Vector3 = (Vector3.UP + side * r.randf_range(-0.7, 0.7) + out * 0.25 + _rand_dir(r) * 0.2).normalized()
+	if absf(up.y) > 0.7:
+		face = (out + side * r.randf_range(-0.7, 0.7) + _rand_dir(r) * 0.2).normalized()   # hanging: face outwards
 	if type == CARD_BRANCH:
 		up = (twig * 1.2 + up * 0.4).normalized()
 	return [p, up, face, r.randf_range(len_range.x, len_range.y), sway, phase, type, r.randf(), idx]
