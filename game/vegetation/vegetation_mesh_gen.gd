@@ -1498,14 +1498,13 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 		var length: float = c[3]
 		var type: int = c[6]
 		if type == CARD_CLUSTER:
-			# Cluster quads: LOD1 the outward (one-sided) and the horizontal quad
-			# of the crown's clusters and the perpendicular one of about half of
-			# them (not the small limb-cover ones: hidden at 60 m+); the near
-			# shadow caster the outward quad of each.
+			# Cluster quads: LOD1 the three quads High draws of every crown
+			# cluster (the same masses at the 60 m switch; not the small
+			# limb-cover ones, hidden at 60 m+); the near shadow caster the
+			# outward quad of each.
 			var qi: int = c[12]
 			var cover: bool = c.size() > 13 and bool(c[13])
-			var half: bool = fposmod((c[9] as Vector3).x * 7.13 + (c[9] as Vector3).z * 3.71, 2.0) < 1.0
-			if (lod == 1 and ((qi == 1 and not half) or qi >= 3 or cover)) or (lod == 2 and (qi != 0 or cover)):
+			if (lod == 1 and (qi >= 3 or cover)) or (lod == 2 and (qi != 0 or cover)):
 				continue
 		elif lod >= 1:
 			# LOD 2 (near shadow caster): half of LOD1's cards (clustered crowns: a
