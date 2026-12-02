@@ -1105,8 +1105,11 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 	# (Not in the near shadow caster: a large alpha-tested hull in every shadow
 	# cascade cost more than it adds to a dappled shadow.)
 	if float(f["core"]) > 0.0 and not e.is_empty() and lod < 2:
-		var shrub: bool = str(f["habit"]) == "shrub"
-		_add_core(core, e, float(f["core"]), f["core_ao"], vtag, 8 if shrub else 12, 6 if shrub else 7)
+		# LOD0 trees: a finer hull that follows the lobes; LOD1 (60-200 m) and
+		# shrubs: 8 x 6. UV2.y 0.5 = LOD0 core, 0.25 = LOD1 (the shader skips
+		# the leaf-cell detail there).
+		var fine: bool = str(f["habit"]) != "shrub" and lod == 0
+		_add_core(core, e, float(f["core"]), f["core_ao"], vtag, 12 if fine else 8, 7 if fine else 6, 0.5 if lod == 0 else 0.25)
 	return {"bark": bark, "leaves": leaves, "core": core, "height": sk["height"], "trunk_radius": sk["trunk_radius"], "trunk_height": sk["trunk_height"],
 		"crown_c": crown_c, "crown_r": crown_r, "cards": n_cards, "card_min": cmin, "card_max": cmax, "atlas": f["atlas"]}
 
@@ -1159,13 +1162,13 @@ static func _shade_clump_card(acc: MeshAccum, first: int, e: Dictionary, crown_w
 ## Opaque crown core: a lathe hull (trees 12 sectors x 7 rings + caps, 168
 ## triangles, enough to follow the crown's lobes; shrubs 8 x 6, 96) at [param k] of the envelope radius, dark (AO [param ao_range]
 ## from bottom to top).
-static func _add_core(acc: MeshAccum, e: Dictionary, k: float, ao_range: Vector2, vtag: float, SECT: int = 12, RINGS: int = 7) -> void:
+static func _add_core(acc: MeshAccum, e: Dictionary, k: float, ao_range: Vector2, vtag: float, SECT: int = 12, RINGS: int = 7, lod_tag: float = 0.5) -> void:
 	var lo: float = float(e["lo"])
 	var hi: float = float(e["hi"])
 	var y_a: float = lerpf(lo, hi, 0.06)
 	var y_b: float = lerpf(lo, hi, 0.9)
 	var ring_base: Array[int] = []
-	var tag := Vector2(vtag + PART_CORE, 0.5)
+	var tag := Vector2(vtag + PART_CORE, lod_tag)
 	# Round the core in metres (at the middle ring): continuous texture
 	# coordinates without the planar projection's smears on the sides.
 	var circ: float = TAU * env_radius(e, Vector3(1.0, (y_a + y_b) * 0.5, 0.0)) * k

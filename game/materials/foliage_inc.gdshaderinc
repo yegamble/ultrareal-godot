@@ -60,7 +60,8 @@ uniform vec2 bark_tile = vec2(1.0, 2.0);     // metres per bark texture tile (ar
 uniform vec3 leaf_tint : source_color = vec3(1.0);
 uniform vec3 leaf_tint_alt : source_color = vec3(1.0);
 uniform vec3 bark_tint : source_color = vec3(1.0);
-uniform vec3 core_tint : source_color = vec3(0.42, 0.46, 0.36);   // crown core: x blurred leaf colour
+uniform vec3 core_tint : source_color = vec3(0.42, 0.46, 0.36);   // crown core: x the mean leaf colour
+uniform vec3 leaf_mean : source_color = vec3(0.4, 0.5, 0.22);      // the atlas's twig sprites' mean colour (VegetationSpecies)
 uniform float crown_keep = 1.0;   // fraction of LOD0 crown cards drawn (Settings veg_crown)
 uniform int bark_style = 0;                  // 0 scanned bark, 1 birch (white, lenticels, dark foot), 2 smooth grey (beech)
 uniform vec3 backlight_color : source_color = vec3(0.75, 0.85, 0.35);
@@ -310,10 +311,11 @@ void fragment() {
 		vec2 cm = an.y > max(an.x, an.z) ? v_wpos.xz : (an.x > an.z ? v_wpos.zy : v_wpos.xy);
 		vec4 h1 = texture(detail_tex, cm * 0.2 + vec2(0.13, 0.71));
 		float hn = h1.a * 0.35 + texture(detail_tex, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * cm * 0.25 + vec2(0.57, 0.29)).r * 0.65;
-		vec3 leaf_mean = textureLod(leaf_albedo, vec2(0.75, 0.5), 6.0).rgb;
 		// Leaf-sized rounded cells (the noise's cellular channel, 7 cm): lit
-		// centres, dark rims, so the core reads as packed leaves, not a sheet.
-		float cellv = texture(detail_tex, mat2(vec2(0.6, -0.8), vec2(0.8, 0.6)) * cm * 0.67 + vec2(0.41, 0.17)).g;
+		// centres, dark rims, so the core reads as packed leaves, not a sheet
+		// (LOD0 only: UV2.y 0.5; at LOD1's distance it averages to grey-free
+		// mid tone, 0.9).
+		float cellv = v_rnd > 0.4 ? texture(detail_tex, mat2(vec2(0.6, -0.8), vec2(0.8, 0.6)) * cm * 0.67 + vec2(0.41, 0.17)).g : 0.5;
 		col = leaf_mean * core_tint * mix(0.5, 1.3, 1.0 - cellv) * mix(0.8, 1.15, h1.a);
 		// Towards the core's outline (grazing view) the gaps grow: the hull's
 		// facets dissolve into ragged clumps instead of a smooth edge.

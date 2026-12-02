@@ -86,6 +86,7 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 	m.set_shader_parameter("leaf_tint", look.get("leaf_tint", Color.WHITE))
 	m.set_shader_parameter("leaf_tint_alt", look.get("leaf_tint_alt", look.get("leaf_tint", Color.WHITE)))
 	m.set_shader_parameter("core_tint", look.get("core_tint", Color(0.42, 0.46, 0.36)))
+	m.set_shader_parameter("leaf_mean", twig_mean_color(str(f["atlas"])))
 	m.set_shader_parameter("bark_tint", look.get("bark_tint", Color.WHITE))
 	m.set_shader_parameter("bark_style", int(look.get("bark_style", 0)))
 	m.set_shader_parameter("backlight_color", look.get("backlight", Color(0.75, 0.85, 0.35)))
@@ -407,6 +408,38 @@ static func _impostor_mesh(mat: Material) -> ArrayMesh:
 
 
 static var _fallback: ImageTexture
+static var _twig_means: Dictionary = {}
+
+
+## Mean colour (sRGB) of an atlas's leaves in its twig cells (right half),
+## from a small mip: the crown core's base colour (a uniform: no texture
+## fetch per core pixel).
+static func twig_mean_color(atlas: String) -> Color:
+	if _twig_means.has(atlas):
+		return _twig_means[atlas]
+	var c := Color(0.4, 0.5, 0.22)
+	var tex: Texture2D = VegetationAssets.atlas_albedo(atlas)
+	if tex != null:
+		var img: Image = tex.get_image().duplicate()
+		img.decompress()
+		var lv: int = mini(3, img.get_mipmap_count())
+		var w: int = maxi(img.get_width() >> lv, 1)
+		var h: int = maxi(img.get_height() >> lv, 1)
+		var off: int = img.get_mipmap_offset(lv)
+		var d: PackedByteArray = img.get_data()
+		var sum := Vector3.ZERO
+		var n: int = 0
+		for y: int in range(int(h * 0.1), int(h * 0.9)):
+			for x: int in range(int(w * 0.55), int(w * 0.95)):
+				var o: int = off + (y * w + x) * 4
+				if d[o + 3] > 128:
+					sum += Vector3(d[o], d[o + 1], d[o + 2])
+					n += 1
+		if n > 0:
+			sum /= n * 255.0
+			c = Color(sum.x, sum.y, sum.z)
+	_twig_means[atlas] = c
+	return c
 
 
 ## Soft crown silhouette used until (or instead of) a baked impostor (headless).
