@@ -21,7 +21,7 @@ const NAMES: Dictionary = {OAK: "broadleaf_oak", SPRUCE: "conifer_spruce", HAZEL
 static func create_default() -> Array[VegetationSpecies]:
 	var out: Array[VegetationSpecies] = []
 	out.append(VegetationSpecies.create_tree(OAK, NAMES[OAK], VegetationMeshGen.KIND_BROADLEAF, "oak", 101,
-		{"leaf_tint": Color(0.78, 0.84, 0.66), "leaf_tint_alt": Color(0.86, 0.88, 0.66), "bark_tint": Color(0.95, 0.93, 0.9), "stiffness": 1.0}))
+		{"leaf_tint": Color(0.64, 0.73, 0.5), "leaf_tint_alt": Color(0.74, 0.8, 0.54), "bark_tint": Color(0.95, 0.93, 0.9), "stiffness": 1.0}))
 	out.append(VegetationSpecies.create_tree(SPRUCE, NAMES[SPRUCE], VegetationMeshGen.KIND_CONIFER, "spruce", 202,
 		{"leaf_tint": Color(0.86, 0.9, 0.84), "leaf_tint_alt": Color(0.95, 0.97, 0.88), "bark_tint": Color(0.78, 0.72, 0.7), "stiffness": 1.6,
 		"backlight": Color(0.55, 0.65, 0.3), "translucency": 0.35}))
@@ -32,7 +32,7 @@ static func create_default() -> Array[VegetationSpecies]:
 	out.append(VegetationSpecies.create_grass(GRASS_TUFT, NAMES[GRASS_TUFT], 404,
 		Color(0.085, 0.14, 0.035).linear_to_srgb(), Color(0.2, 0.21, 0.08).linear_to_srgb(), VegetationTextures.grass_blades(17), 3.0))
 	out.append(VegetationSpecies.create_tree(BIRCH, NAMES[BIRCH], VegetationMeshGen.KIND_BROADLEAF, "birch", 505,
-		{"leaf_tint": Color(0.82, 0.86, 0.66), "leaf_tint_alt": Color(0.92, 0.92, 0.66), "bark_style": 1, "stiffness": 0.8}))
+		{"leaf_tint": Color(0.74, 0.8, 0.6), "leaf_tint_alt": Color(0.84, 0.86, 0.62), "bark_style": 1, "stiffness": 0.8}))
 	out.append(VegetationSpecies.create_tree(PINE, NAMES[PINE], VegetationMeshGen.KIND_CONIFER, "pine", 606,
 		{"leaf_tint": Color(0.82, 0.9, 0.78), "leaf_tint_alt": Color(0.9, 0.95, 0.8), "bark_tint": Color(1.0, 0.92, 0.85), "stiffness": 1.4,
 		"backlight": Color(0.55, 0.65, 0.3), "translucency": 0.35}))

@@ -138,7 +138,7 @@ void fragment() {
 			float len = texture(detail_tex, vec2(buv.x * 2.0, buv.y * 16.0)).r;
 			float spots = smoothstep(0.66, 0.8, len);
 			float patches = smoothstep(0.6, 0.78, texture(detail_tex, buv * vec2(1.3, 0.5) + 0.37).g);
-			vec3 white = vec3(0.6, 0.59, 0.55) * mix(0.82, 1.0, texture(detail_tex, buv * 3.0).b);
+			vec3 white = vec3(0.47, 0.46, 0.43) * mix(0.82, 1.0, texture(detail_tex, buv * 3.0).b);
 			vec3 birch = mix(white, vec3(0.06, 0.055, 0.05), clamp(spots * 0.95 + patches * 0.55, 0.0, 1.0));
 			float foot = smoothstep(2.4, 0.5, v_obj_y);
 			col = mix(birch, b * vec3(0.6, 0.56, 0.52), foot);

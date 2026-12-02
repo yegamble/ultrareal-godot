@@ -534,8 +534,20 @@ def _sprite_meta(atlas_a: np.ndarray, rect, base_at, length_m: float, kind: str)
     }
 
 
-def cut_sprites(src, key: str, cuts) -> list[Sprite]:
+def greener(rgb: np.ndarray, amount: float) -> np.ndarray:
+    """Turns dry orange / yellow needles of a scan towards living grey-green
+    (keeps luminance): colours whose red exceeds green are pulled to a green
+    hue by [amount]."""
+    lum = (rgb @ np.array([0.3, 0.59, 0.11], np.float32))[..., None]
+    target = lum * np.array([0.82, 1.12, 0.72], np.float32)
+    w = np.clip((rgb[..., 0:1] - rgb[..., 1:2]) * 6.0 + 0.3, 0.0, 1.0) * amount
+    return np.clip(rgb * (1 - w) + target * w, 0, 1)
+
+
+def cut_sprites(src, key: str, cuts, green: float = 0.0) -> list[Sprite]:
     rgb, a, nrm = load_rgb(src[key + "_diff"]), load_gray(src[key + "_alpha"]), load_rgb(src[key + "_nor"])
+    if green > 0.0:
+        rgb = greener(rgb, green)
     out = []
     for c in cuts:
         spr = Sprite.cut(rgb, a, nrm, c["box"], c["seed"], c["base"])
@@ -680,7 +692,7 @@ def main() -> None:
     pine = cut_sprites(src, "pine", [
         {"box": (73, 90, 450, 906), "seed": (278, 895), "base": (278, 904)},
         {"box": (1334, 701, 1918, 1062), "seed": (1349, 960), "base": (1337, 975), "rot": 90.0},
-    ])
+    ], green=0.85)   # the scan's dry orange needles would read rust-brown at distance
     # Pine: needle tufts crowded at the end of a bare shoot; the branch has
     # tufted side shoots along its outer half.
     tuft = {"card_m": 0.92, "axis_m": 0.62, "per_axis": (6, 8), "attach": 0.5, "elem_len": (0.26, 0.4), "taper": 0.2,

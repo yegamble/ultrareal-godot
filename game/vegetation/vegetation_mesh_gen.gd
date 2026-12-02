@@ -31,8 +31,8 @@ static func form(name: String) -> Dictionary:
 	match name:
 		"oak":
 			return {"gen": "broadleaf", "atlas": "oak_leaves", "bark": "oak_bark", "height": 22.0, "clear": 0.3, "leader": 0.78,
-				"r0": 0.42, "crown_r": 5.6, "primaries": 12, "pitch": Vector2(22.0, 58.0), "droop": 0.25, "reach": Vector2(0.75, 1.05),
-				"secondaries": 7, "sec_len": 0.5, "per_sec": 3, "per_prim": 3, "card_len": Vector2(0.8, 1.05), "hang": 0.0,
+				"r0": 0.42, "crown_r": 5.6, "primaries": 12, "pitch": Vector2(32.0, 68.0), "droop": 0.15, "reach": Vector2(0.75, 1.05),
+				"secondaries": 7, "sec_len": 0.55, "per_sec": 4, "per_prim": 3, "card_len": Vector2(0.8, 1.05), "hang": 0.0,
 				"branch_len": Vector2(1.9, 2.7), "branch_per_prim": 4, "lod1_branch_scale": 1.45, "lod1_branch_every": 2, "branch_per_sec": 2,
 				"lod1_every": 4, "lod1_scale": 1.9, "crown_w": 0.7}
 		"birch":
@@ -318,7 +318,9 @@ static func _spray_card(r: RandomNumberGenerator, p: Vector3, twig: Vector3, cc:
 	var out: Vector3 = p - cc
 	out.y *= 0.5
 	out = out.normalized() if out.length_squared() > 1e-4 else Vector3.UP
-	var up: Vector3 = (twig * 0.8 + out * 0.6 + Vector3.UP * 0.35 + _rand_dir(r) * 0.45).normalized()
+	# Twig sprays scatter around their twig point (clumps); branch sprays follow the limb.
+	var spread: float = 0.45 if type == CARD_BRANCH else 0.95
+	var up: Vector3 = (twig * 0.8 + out * 0.6 + Vector3.UP * 0.35 + _rand_dir(r) * spread).normalized()
 	if hang > 0.0:
 		var down: Vector3 = (Vector3.DOWN + out * 0.55 + _rand_dir(r) * 0.3).normalized()
 		up = up.lerp(down, hang * r.randf_range(0.6, 1.0)).normalized()
@@ -367,7 +369,7 @@ static func _spruce(f: Dictionary, r: RandomNumberGenerator) -> Dictionary:
 			var dir: Vector3 = (out + Vector3(0.0, slope, 0.0)).normalized()
 			var phase: float = r.randf()
 			var segs: int = 2 if length > 1.3 else 1
-			var rb: float = clampf(0.012 + length * 0.017, 0.015, 0.08)
+			var rb: float = clampf(0.008 + length * 0.01, 0.012, 0.045)
 			var bl: Array = _branch(at[0] + out * float(at[1]) * 0.6, dir, length, segs, 0.25, 0.28, rb, 0.008, 0.3)
 			limbs.append(_limb(bl[0], bl[1], bl[2], phase, 1))
 			var bp: PackedVector3Array = bl[0]
@@ -436,7 +438,7 @@ static func _pine(f: Dictionary, r: RandomNumberGenerator) -> Dictionary:
 			var length: float = reach * r.randf_range(0.75, 1.15)
 			var dir: Vector3 = (out + Vector3(0.0, lerpf(0.05, 0.75, t) + r.randf_range(-0.1, 0.15), 0.0)).normalized()
 			var phase: float = r.randf()
-			var bl: Array = _branch(at[0], dir, length, 3, 0.18, 0.45, clampf(0.02 + length * 0.022, 0.025, 0.1), 0.012, 0.3)
+			var bl: Array = _branch(at[0], dir, length, 3, 0.18, 0.45, clampf(0.015 + length * 0.012, 0.02, 0.06), 0.01, 0.3)
 			limbs.append(_limb(bl[0], bl[1], bl[2], phase, 1))
 			var pa: Array = _at(bl[0], 0.3)
 			var pbl: Vector2 = f["branch_len"]
