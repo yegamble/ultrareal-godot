@@ -10,7 +10,7 @@ extends RefCounted
 ## are decoded on WorkerThreadPool threads by SimClient; nothing here touches
 ## the scene tree, so every decoder is thread-safe.
 
-const VERSION: int = 1
+const VERSION: int = 2
 const HEADER: int = 12
 const MAX_FRAME: int = 64 << 20
 
@@ -46,6 +46,7 @@ const NPC_PLACE: int = 0x8F
 const CHUNK_DATA: int = 0x90
 const CHUNK_DROP: int = 0x91
 const ROUTE: int = 0x92
+const SAVE_REQUEST: int = 0x93
 
 # Obstacles kinds
 const OBSTACLE_PLAYER: int = 0
@@ -79,6 +80,7 @@ const EV_OBJECT_REMOVED: int = 6
 const EV_VEGETATION_DESTROYED: int = 7
 const EV_DEBRIS_SETTLED: int = 8
 const EV_DOOR_STATE: int = 9
+const EV_DEBRIS_MOVING: int = 10
 
 # ChunkData section tags
 const SEC_TERRAIN: int = 1
@@ -89,6 +91,11 @@ const SEC_PROPS: int = 5
 const SEC_POINTS: int = 6
 const SEC_DEBRIS: int = 7
 const SEC_WATER: int = 8
+const SEC_MOVING: int = 9
+
+## MOVING piece flag: its contacts do not damage buildings (repair of a save
+## written before in-flight debris existed).
+const MOVING_QUIET: int = 1
 
 # Component states
 const STATE_INTACT: int = 0
@@ -136,6 +143,7 @@ static func type_name(t: int) -> String:
 		NPC_PLACE: return "NpcPlace"
 		CHUNK_DATA: return "ChunkData"
 		CHUNK_DROP: return "ChunkDrop"
+		SAVE_REQUEST: return "SaveRequest"
 	return "0x%02x" % t
 
 
@@ -453,6 +461,19 @@ class EventBatch:
 		w.f32(q.x); w.f32(q.y); w.f32(q.z); w.f32(q.w)
 		count += 1
 
+	## A detached component still moving (event 10): world pose and linear /
+	## angular velocity (m/s, rad/s); [param flags] MOVING_QUIET.
+	func debris_moving(building: int, component: int, x: float, y: float, z: float, q: Quaternion, lin: Vector3, ang: Vector3, flags: int) -> void:
+		w.u8(EV_DEBRIS_MOVING)
+		w.u64(building)
+		w.u32(component)
+		w.f64(x); w.f64(y); w.f64(z)
+		w.f32(q.x); w.f32(q.y); w.f32(q.z); w.f32(q.w)
+		w.f32(lin.x); w.f32(lin.y); w.f32(lin.z)
+		w.f32(ang.x); w.f32(ang.y); w.f32(ang.z)
+		w.u8(flags)
+		count += 1
+
 	## Door left open (true) or closed; persisted by the core (event 9).
 	func door_state(building: int, component: int, open: bool) -> void:
 		w.u8(EV_DOOR_STATE)
@@ -551,6 +572,10 @@ static func decode(f: PackedByteArray) -> Dictionary:
 			out["error"] = s[0]
 		BYE:
 			pass
+		SAVE_REQUEST:
+			if f.size() < o + 1:
+				return _err(out, "short SaveRequest")
+			out["kind"] = f[o]
 		SNAPSHOT_RESULT:
 			if f.size() < o + 1:
 				return _err(out, "short SnapshotResult")

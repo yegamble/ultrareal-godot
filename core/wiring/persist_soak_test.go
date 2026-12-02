@@ -211,8 +211,14 @@ func TestHelperPersistSoak(t *testing.T) {
 			c.Send(&proto.Save{Kind: proto.SaveManual})
 			simtest.Await[*proto.SaveResult](c)
 		} else {
+			before := e.Stats().Autosaves
 			c.Send(&proto.Tick{DT: 0.3}) // autosave (0.5 s of tick dt) on the second tick after a save
 			c.Barrier()
+			if e.Stats().Autosaves > before {
+				// Its SaveResult follows every frame queued before it
+				// (protocol 2), so it may come after the barrier's reply.
+				since[*proto.SaveResult](c, seen)
+			}
 		}
 		if step%3 == 0 {
 			acks(step, "MANUAL")

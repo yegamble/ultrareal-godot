@@ -22,6 +22,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -59,6 +60,9 @@ type Layer struct {
 	// legacyGen is the generation whose component indices the stored deltas
 	// use (sim.WorldContext.SettlementIndexGen), 0 = current.
 	legacyGen uint32
+	// repaired counts detached components of legacy records that load gave
+	// a quiet in-flight record (repairLegacyDebris; WorldInfo).
+	repaired int
 
 	// Engine goroutine only.
 	sv     structure.Solver
@@ -70,8 +74,13 @@ type bstate struct {
 	b      *settle.Building
 	model  *structure.Model // full model (exterior + interior), like detail 1
 	st     *structure.State
-	debris map[uint32]pose // settled poses of detached components
-	open   map[uint32]bool // doors left open (DoorState)
+	debris map[uint32]pose   // settled poses of detached components
+	moving map[uint32]moving // detached components in flight (DebrisMoving); never also in debris
+	open   map[uint32]bool   // doors left open (DoorState)
+}
+
+func newBState(b *settle.Building, m *structure.Model) *bstate {
+	return &bstate{b: b, model: m, st: m.NewState(), debris: map[uint32]pose{}, moving: map[uint32]moving{}, open: map[uint32]bool{}}
 }
 
 // bcache holds a building's wire components in their generated state.
@@ -171,6 +180,11 @@ func (l *Layer) VegetationFactor(x, z float64) float64 {
 func (l *Layer) Info(info map[string]any) {
 	info["materials"] = material.Table()
 	info["prop_kinds"] = l.kinds
+	l.mu.RLock()
+	if l.repaired > 0 {
+		info["debris_repaired"] = l.repaired
+	}
+	l.mu.RUnlock()
 	if l.plan == nil || len(l.plan.Roads()) == 0 {
 		return
 	}
@@ -268,14 +282,14 @@ func (l *Layer) stateFor(b *settle.Building) (*bstate, error) {
 	if err != nil {
 		return nil, fmt.Errorf("structure model of building %#x: %w", uint64(b.ID), err)
 	}
-	bs := &bstate{b: b, model: m, st: m.NewState(), debris: map[uint32]pose{}, open: map[uint32]bool{}}
+	bs := newBState(b, m)
 	l.blds[b.ID] = bs
 	return bs, nil
 }
 
 // trivial reports whether bs equals the generated (intact) building.
 func (bs *bstate) trivial() bool {
-	if len(bs.debris) > 0 || len(bs.open) > 0 {
+	if len(bs.debris) > 0 || len(bs.moving) > 0 || len(bs.open) > 0 {
 		return false
 	}
 	for i, s := range bs.st.Status {
@@ -370,6 +384,18 @@ func (l *Layer) remapLegacy(rec *chunkRec) (bool, error) {
 				debris = append(debris, debrisRec{index: uint32(s), pose: d.pose})
 			}
 		}
+		var flying []movingRec
+		for _, m := range br.moving {
+			s, e, err := at(m.index)
+			if err != nil {
+				return false, err
+			}
+			changed = changed || s != int32(m.index) || e-s != 1
+			if e-s == 1 {
+				flying = append(flying, movingRec{index: uint32(s), moving: m.moving})
+			}
+		}
+		br.moving = flying
 		open := br.open[:0:0]
 		for _, k := range br.open {
 			s, _, err := at(k)
@@ -413,12 +439,20 @@ func (l *Layer) applyRec(c world.ChunkCoord, rec chunkRec) error {
 				return fmt.Errorf("%w: building %#x has no component %d", errMismatch, uint64(br.id), d.index)
 			}
 		}
+		for _, mv := range br.moving {
+			if !storedDetached(br, mv.index) {
+				return fmt.Errorf("%w: building %#x component %d in flight but not detached", errMismatch, uint64(br.id), mv.index)
+			}
+			if _, settled := slices.BinarySearchFunc(br.debris, mv.index, func(d debrisRec, k uint32) int { return cmp.Compare(d.index, k) }); settled {
+				return fmt.Errorf("%w: building %#x component %d both settled and in flight", errMismatch, uint64(br.id), mv.index)
+			}
+		}
 		for _, k := range br.open {
 			if !l.isDoor(l.bldIdx[b.ID], k) {
 				return fmt.Errorf("%w: building %#x component %d is not a door", errMismatch, uint64(br.id), k)
 			}
 		}
-		bps = append(bps, pending{&bstate{b: b, model: m, st: m.NewState(), debris: map[uint32]pose{}, open: map[uint32]bool{}}, br})
+		bps = append(bps, pending{newBState(b, m), br})
 	}
 	for _, id := range rec.gone {
 		gi, ok := l.genIdx[id]
@@ -453,6 +487,12 @@ func (l *Layer) applyRec(c world.ChunkCoord, rec chunkRec) error {
 		for _, k := range bp.rec.open {
 			bp.bs.open[k] = true
 		}
+		for _, mv := range bp.rec.moving {
+			bp.bs.moving[mv.index] = mv.moving
+		}
+		if rec.legacy() {
+			l.repaired += l.repairLegacyDebris(bp.bs)
+		}
 		l.blds[bp.bs.b.ID] = bp.bs
 	}
 	for _, id := range rec.gone {
@@ -468,6 +508,72 @@ func (l *Layer) applyRec(c world.ChunkCoord, rec chunkRec) error {
 		}
 	}
 	return nil
+}
+
+// storedDetached reports whether br stores component k as detached.
+func storedDetached(br buildingRec, k uint32) bool {
+	i, ok := slices.BinarySearchFunc(br.comps, k, func(c compState, k uint32) int { return cmp.Compare(c.index, k) })
+	return ok && structure.Status(br.comps[i].status) == structure.Detached
+}
+
+// repairLegacyDebris gives every detached component of bs that has neither
+// a settled pose nor an in-flight record - in a record written before
+// in-flight debris existed (format 1 or 2): a piece that was moving (or
+// waiting to fall) when the save was taken - a quiet in-flight record at
+// its built pose with no velocity. The client drops it from there; its
+// contacts do not damage buildings (proto.MovingQuiet), so the repaired
+// world keeps the stored component states instead of replaying the
+// collapse. It returns the number of components repaired.
+func (l *Layer) repairLegacyDebris(bs *bstate) int {
+	n := 0
+	all := l.wire(l.bldIdx[bs.b.ID]).all
+	for k, s := range bs.st.Status {
+		i := uint32(k)
+		if s != structure.Detached || k >= len(all) {
+			continue
+		}
+		if _, ok := bs.debris[i]; ok {
+			continue
+		}
+		if _, ok := bs.moving[i]; ok {
+			continue
+		}
+		bs.moving[i] = moving{pose: builtPose(bs.b, &all[k]), flags: proto.MovingQuiet}
+		n++
+	}
+	return n
+}
+
+// builtPose is the world pose of component c of building b as generated
+// (the inverse of toLocal: rotation about Y by the building's and the
+// component's yaw).
+func builtPose(b *settle.Building, c *proto.Component) pose {
+	s, co := math.Sincos(b.Yaw)
+	lx, ly, lz := float64(c.Pos[0]), float64(c.Pos[1]), float64(c.Pos[2])
+	half := (b.Yaw + float64(c.Yaw)) / 2
+	return pose{
+		Pos: [3]float64{b.Origin[0] + lx*co + lz*s, b.Origin[1] + ly, b.Origin[2] - lx*s + lz*co},
+		Rot: [4]float32{0, float32(math.Sin(half)), 0, float32(math.Cos(half))},
+	}
+}
+
+// DebrisUnsettled reports whether any building has a detached component
+// without a settled pose: debris that is (or may be) still moving on the
+// client, whose current state only the client knows (sim.DebrisTracker).
+func (l *Layer) DebrisUnsettled() bool {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	for _, bs := range l.blds {
+		for k, s := range bs.st.Status {
+			if s != structure.Detached {
+				continue
+			}
+			if _, ok := bs.debris[uint32(k)]; !ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // originOf returns the chunk a generated prop was generated in.
@@ -495,6 +601,10 @@ func (l *Layer) recLocked(c world.ChunkCoord) chunkRec {
 				br.debris = append(br.debris, debrisRec{index: i, pose: p})
 			}
 			slices.SortFunc(br.debris, func(a, b debrisRec) int { return cmp.Compare(a.index, b.index) })
+			for i, m := range bs.moving {
+				br.moving = append(br.moving, movingRec{index: i, moving: m})
+			}
+			slices.SortFunc(br.moving, func(a, b movingRec) int { return cmp.Compare(a.index, b.index) })
 			for k := range bs.open {
 				br.open = append(br.open, k)
 			}

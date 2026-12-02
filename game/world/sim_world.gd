@@ -317,6 +317,9 @@ func setup(p_client: SimClient, world_info_json: Dictionary, config_json: Dictio
 	client.env_state.connect(_on_env)
 	client.structural_update.connect(_on_structural)
 	client.stats_received.connect(_on_stats)
+	# Before every commit (Save, snapshot clone, quit, the core's autosave
+	# request) the client reports the debris still moving.
+	client.before_commit.connect(debris.report_in_flight)
 	people.setup(self, client)
 	_apply_settings()
 	if _settings == null:
@@ -536,6 +539,15 @@ static func _merge_older(ch: SimChunkData, old: SimChunkData) -> void:
 			ch.debris_component = old.debris_component
 			ch.debris_pos = old.debris_pos
 			ch.debris_rot = old.debris_rot
+		if not ch.has_moving and old.has_moving:
+			ch.has_moving = true
+			ch.moving_building = old.moving_building
+			ch.moving_component = old.moving_component
+			ch.moving_pos = old.moving_pos
+			ch.moving_rot = old.moving_rot
+			ch.moving_lin = old.moving_lin
+			ch.moving_ang = old.moving_ang
+			ch.moving_flags = old.moving_flags
 	if not ch.has_vegetation and old.has_vegetation:
 		ch.has_vegetation = true
 		ch.vegetation = old.vegetation
@@ -588,7 +600,7 @@ func _apply(ch: SimChunkData) -> void:
 	if ch.has_meshes:
 		roads.set_chunk(key, ch.meshes)
 		t = _section_time("meshes", t)
-	if ch.has_buildings or ch.has_debris:
+	if ch.has_buildings or ch.has_debris or ch.has_moving:
 		buildings.set_chunk(ch)
 		t = _section_time("buildings", t)
 	if ch.has_points:

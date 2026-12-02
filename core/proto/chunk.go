@@ -36,6 +36,7 @@ type ChunkData struct {
 	Points     *Points     `json:"points,omitempty"`
 	Debris     *Debris     `json:"debris,omitempty"`
 	Water      *Water      `json:"water,omitempty"`
+	Moving     *Moving     `json:"moving,omitempty"`
 }
 
 // Terrain is section 1. Arrays are row-major (z outer, x inner), N*N samples.
@@ -229,7 +230,7 @@ func (m *ChunkData) AppendPayload(d []byte) []byte {
 	d = appendU8(d, m.Detail)
 	d = appendU32(d, m.Version)
 	nsec := len(m.Meshes)
-	for _, present := range [...]bool{m.Terrain != nil, m.Buildings != nil, m.Vegetation != nil, m.Props != nil, m.Points != nil, m.Debris != nil, m.Water != nil} {
+	for _, present := range [...]bool{m.Terrain != nil, m.Buildings != nil, m.Vegetation != nil, m.Props != nil, m.Points != nil, m.Debris != nil, m.Water != nil, m.Moving != nil} {
 		if present {
 			nsec++
 		}
@@ -302,6 +303,14 @@ func (m *ChunkData) AppendPayload(d []byte) []byte {
 	if w := m.Water; w != nil {
 		d, at = beginSection(d, SecWater)
 		d = w.appendTo(d)
+		d = endSection(d, at)
+	}
+	if mv := m.Moving; mv != nil {
+		d, at = beginSection(d, SecMoving)
+		d = appendU32(d, uint32(len(mv.Pieces)))
+		for i := range mv.Pieces {
+			d = mv.Pieces[i].appendTo(d)
+		}
 		d = endSection(d, at)
 	}
 	return d
@@ -440,6 +449,9 @@ func (m *ChunkData) DecodePayload(p []byte) error {
 		case SecWater:
 			m.Water = &Water{}
 			m.Water.decode(&s)
+		case SecMoving:
+			m.Moving = &Moving{}
+			m.Moving.decode(&s)
 		default:
 			continue // unknown section: skip (forward compatibility)
 		}
@@ -535,8 +547,9 @@ func AppendMessageFlags(dst []byte, req uint32, flags uint16, m Message) []byte 
 
 // MergeChunk applies an update to a chunk as a client does: sections
 // present in upd replace those of old (any MESH replaces all meshes),
-// absent ones are kept, except that DEBRIS belongs to BUILDINGS (BUILDINGS
-// without DEBRIS means no settled debris); position, LOD, detail and
+// absent ones are kept, except that DEBRIS and MOVING belong to BUILDINGS
+// (BUILDINGS without DEBRIS means no settled debris, without MOVING none in
+// flight); position, LOD, detail and
 // version come from upd.
 // The result shares section data with both inputs.
 func MergeChunk(old, upd *ChunkData) *ChunkData {
@@ -551,6 +564,7 @@ func MergeChunk(old, upd *ChunkData) *ChunkData {
 	if upd.Buildings != nil {
 		m.Buildings = upd.Buildings
 		m.Debris = upd.Debris
+		m.Moving = upd.Moving
 	}
 	if upd.Vegetation != nil {
 		m.Vegetation = upd.Vegetation
@@ -566,6 +580,9 @@ func MergeChunk(old, upd *ChunkData) *ChunkData {
 	}
 	if upd.Water != nil {
 		m.Water = upd.Water
+	}
+	if upd.Moving != nil {
+		m.Moving = upd.Moving
 	}
 	return &m
 }
@@ -596,6 +613,9 @@ func (c *ChunkData) SectionTags() []uint16 {
 	}
 	if c.Water != nil {
 		t = append(t, SecWater)
+	}
+	if c.Moving != nil {
+		t = append(t, SecMoving)
 	}
 	return t
 }

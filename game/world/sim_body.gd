@@ -44,6 +44,16 @@ var waiting_for_ground: bool = false
 ## the impulse it gets when it starts falling.
 var waiting: bool = false
 var pending_impulse := Vector3.ZERO
+## Velocity a waiting debris body starts with (in flight when it was saved).
+var pending_lin := Vector3.ZERO
+var pending_ang := Vector3.ZERO
+## Debris: contacts never damage buildings (MOVING_QUIET: repair of an old
+## save); reported again with the flag while it is in flight.
+var quiet: bool = false
+## Debris: the transform and velocity it was spawned with (tests, diagnostics).
+var spawn_xform := Transform3D.IDENTITY
+var spawn_lin := Vector3.ZERO
+var spawn_ang := Vector3.ZERO
 var emit_hits: bool = false
 var hit_min_speed: float = 0.9
 var hit_interval_ms: int = 80
@@ -136,6 +146,9 @@ func configure(p_role: int, p_shape: Shape3D, p_mesh: Mesh, mesh_scale: Vector3,
 	waiting_for_ground = false
 	waiting = false
 	pending_impulse = Vector3.ZERO
+	pending_lin = Vector3.ZERO
+	pending_ang = Vector3.ZERO
+	quiet = false
 	_last_hit_ms = 0
 	_last_impact_ms.clear()
 

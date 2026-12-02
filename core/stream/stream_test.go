@@ -588,6 +588,95 @@ func TestPushControlAfterFencesChunkFrames(t *testing.T) {
 	}
 }
 
+// TestPushControlBarrierFollowsEverythingQueued: a barrier (SaveResult,
+// Bye) is delivered after every frame queued before it in either lane -
+// control frames, chunk data, drops and StructuralUpdates fenced into the
+// bulk lane - while frames queued after it may overtake it; with an empty
+// bulk lane it is an ordinary control frame.
+func TestPushControlBarrierFollowsEverythingQueued(t *testing.T) {
+	o := NewOutbox(8)
+	ctx := context.Background()
+	a, b := world.ChunkCoord{X: 1}, world.ChunkCoord{X: 2}
+	data := func(s string, c world.ChunkCoord) {
+		if err := o.Reserve(ctx); err != nil {
+			t.Fatal(err)
+		}
+		o.PushReservedFor([]byte(s), c)
+	}
+	o.PushControlBarrier([]byte("save0")) // nothing queued: control lane
+	o.PushControl([]byte("env0"))
+	data("a1", a)
+	o.PushControlAfter([]byte("su1"), []world.ChunkCoord{a})
+	data("b1", b)
+	o.PushDropFor([]byte("dropB"), b)
+	o.PushControl([]byte("stats"))
+	o.PushControlBarrier([]byte("save1"))
+	o.PushControl([]byte("env1"))                            // later control frame: may overtake
+	o.PushControlAfter([]byte("su2"), []world.ChunkCoord{a}) // later, fenced behind a1: may overtake
+	data("a2", a)
+	o.PushControlBarrier([]byte("bye"))
+	var got []string
+	for {
+		f, ok := o.TryNext()
+		if !ok {
+			break
+		}
+		got = append(got, string(f))
+	}
+	want := []string{"save0", "env0", "stats", "env1", "a1", "su1", "su2", "b1", "dropB", "save1", "a2", "bye"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("order %v, want %v", got, want)
+	}
+	pos := func(s string) int { return slices.Index(got, s) }
+	for _, before := range []string{"env0", "a1", "su1", "b1", "dropB", "stats"} {
+		if pos(before) > pos("save1") {
+			t.Errorf("%s queued before save1 but delivered after it", before)
+		}
+	}
+	for range 8 { // all reservations returned
+		if err := o.Reserve(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestPurgeBulkKeepsFencedControlFrames: a world switch or shutdown
+// discards queued chunk data and drops (returning their reservations) but
+// keeps StructuralUpdates and barriers fenced into the bulk lane, in order,
+// behind the control frames already queued.
+func TestPurgeBulkKeepsFencedControlFrames(t *testing.T) {
+	o := NewOutbox(4)
+	ctx := context.Background()
+	a := world.ChunkCoord{X: 1}
+	for _, s := range []string{"a1", "a2"} {
+		if err := o.Reserve(ctx); err != nil {
+			t.Fatal(err)
+		}
+		o.PushReservedFor([]byte(s), a)
+	}
+	o.PushControlAfter([]byte("su1"), []world.ChunkCoord{a})
+	o.PushDrop([]byte("drop"))
+	o.PushControlBarrier([]byte("bye"))
+	o.PushControl([]byte("ctl"))
+	o.PurgeBulk()
+	var got []string
+	for {
+		f, ok := o.TryNext()
+		if !ok {
+			break
+		}
+		got = append(got, string(f))
+	}
+	if want := []string{"ctl", "su1", "bye"}; !slices.Equal(got, want) {
+		t.Fatalf("after purge %v, want %v", got, want)
+	}
+	for range 4 {
+		if err := o.Reserve(ctx); err != nil {
+			t.Fatal("reservation of a purged frame not returned")
+		}
+	}
+}
+
 // BenchmarkStreamerThroughput measures scheduling overhead with a trivial
 // generator: chunks/s the pool can push through a consumed outbox.
 func BenchmarkStreamerThroughput(b *testing.B) {

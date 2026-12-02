@@ -1,4 +1,4 @@
-# Core <-> Godot wire protocol (version 1)
+# Core <-> Godot wire protocol (version 2)
 
 The Go core and Godot exchange **frames**: batched, versioned binary buffers.
 The same frames travel over both integration mechanisms:
@@ -65,11 +65,11 @@ Godot keeps a floating origin and never sees large float32 values.
 | 0x02 | OpenWorld | `u8 mode` (0 load, 1 create, 2 create-or-load), `str save_dir` ("" = in-memory), `str config_json` (ignored on load) | 0x82 |
 | 0x03 | SetViewer | `f64 x,y,z`, `f32 load_radius_m`, `f32 detail_radius_m` | none (pushes follow) |
 | 0x05 | ReportEvents | `u32 count`, events (below) | none; may trigger 0x85 / 0x90 |
-| 0x06 | Save | `u8 kind` (0 manual, 1 auto, 2 snapshot), `str name` | 0x86 |
+| 0x06 | Save | `u8 kind` (0 manual, 1 auto, 2 snapshot), `str name` | 0x86 (a barrier, see Delivery order) |
 | 0x07 | GetStats | - | 0x87 |
 | 0x08 | EnvControl | `str json` (`time_scale`, `set_time_of_day_h`, `set_day_of_year`, `weather` override, `paused`) | none |
 | 0x09 | Reset | `u8 scope` (0 chunks, 1 world), `u32 n`, n x (`i32 cx, i32 cz`) | 0x89 |
-| 0x0A | Shutdown | - | 0x8A then exit |
+| 0x0A | Shutdown | - | 0x8A (a barrier) then exit |
 | 0x0B | Tick | `f64 dt_seconds` (real time elapsed; core advances sim time by dt*time_scale) | none |
 | 0x0C | SnapshotOp | `u8 op` (0 list, 1 restore, 2 clone), `str name_or_dir` | 0x8C |
 | 0x0D | GetOverview | `f64 x0, z0, f32 size_m, u16 n` (see Overview) | 0x8B |
@@ -88,6 +88,7 @@ Each: `u8 kind` then
 - 7 VegetationDestroyed: `i32 cx, i32 cz, u32 index`
 - 8 DebrisSettled: `u64 building, u32 component, f64 x,y,z, f32 qx,qy,qz,qw` (final resting pose of a detached component)
 - 9 DoorState: `u64 building, u32 component, u8 open` (1 = left open, 0 = closed; the component must be a door, kind 7)
+- 10 DebrisMoving (version 2): `u64 building, u32 component, f64 x,y,z, f32 qx,qy,qz,qw, f32 vx,vy,vz, f32 wx,wy,wz, u8 flags` (a detached component still moving: world pose of its centre, world linear velocity m/s, angular velocity rad/s; flags bit 0 `quiet`, see MOVING)
 
 The core applies events to the world-state store. Godot/Jolt outcomes are
 authoritative: the core stores resulting states, it never re-simulates them.
@@ -130,6 +131,18 @@ Event semantics (details: `docs/reports/core-integration.md`, `docs/reports/core
   ComponentDestroyed also applies to a detached component (2 -> 3, e.g. the
   client shattered a piece of debris): its stored pose is dropped. Fragments of
   destroyed components are not persistent (client-side only).
+- DebrisMoving (in flight): the core stores the pose, velocities and flags
+  as the component's in-flight record (MOVING section; the BUILDINGS record
+  carries the pose like a settled one), replacing a settled pose; the next
+  DebrisSettled replaces the record, ComponentDestroyed drops it. An intact or
+  damaged component becomes detached (Godot simulates it as debris), like
+  DebrisSettled; for a destroyed component it is an accepted no-op. Rejected:
+  non-finite values, a speed or spin above 1000, unknown flag bits. Clients
+  send it (a) for every debris body not at rest right before a request that
+  commits (Save, SnapshotOp clone, Shutdown, the answer to SaveRequest), in
+  the same stream, so the commit holds where every piece is at that moment;
+  (b) when a body that was reported settled is woken up again (its stored
+  resting pose is stale); (c) for moving bodies of a chunk the client unloads.
 - DoorState: persisted per door; BUILDINGS carries it as component flag 8.
   Doors that detach or are destroyed lose the open state. No StructuralUpdate.
 - Rejected events (unknown ids, out-of-range indices, non-finite values,
@@ -146,12 +159,12 @@ new event kinds to a core whose HelloAck version supports them.
 | 0x81 | HelloAck | `u32 proto_version, u32 gen_version, str core_version` |
 | 0x82 | WorldInfo | `u8 ok, str error, str config_json, str info_json` (info: `sim_time_s`, `spawn:[x,y,z]` (world position on dry ground; y = terrain height), `materials:[{id,name,density,friction,restitution,youngs_modulus,tensile_strength,compressive_strength,shear_strength,flexural_strength,fracture_toughness,yield_strain,ultimate_strain,brittle}]` (SI; `core/material`), `prop_kinds:[{id,name,shape ("box"/"cylinder"/"sphere"),size:[x,y,z],mass,material}]` (`settle.PropKinds`), `species`, `settlement` summary (`settle.Summary`, null without a neighbourhood; when present `spawn` is a sidewalk on the street nearest its centre), `persistence` (`"disabled"`, `"seed_only"`, `"persistent"`, `"historical"`), `viewer` (`{pos, load_radius_m, detail_radius_m}`: the last SetViewer of a loaded world), `fidelity` (client simulation budgets from the config: `physics {level, tick_hz, max_active_bodies, ccd_debris}`, `destruction {level, debris_bodies, fragments_per_component, fragment_lifetime_s, damaged_visuals}`, `environment {level, model}`), `unsupported` (`[{field, value, reason}]`: config values this core accepts but does not implement, e.g. `planet_radius_m`, or a `tech_era` without its own content: only `modern`, `contemporary` and `medieval` have it, `postwar` / `industrial` / free text generate like `modern`, `near_future` like `contemporary`, and the reason says so; empty for normal worlds), `migrated` / on failure `legacy_generation` (see Persistence), `corrupt` (`[{cx,cz,layer,error}]` stored deltas that could not be read: those chunks show generated content for that layer), `recovery` / `compaction` (what opening the save repaired / reclaimed)) |
 | 0x85 | StructuralUpdate | `u64 building, u32 n`, n x (`u32 component, u8 new_state`) - every component whose state the event changed: lost support / broke and must detach (2), damaged or highly utilised (1), destroyed by a ComponentDestroyed (3) |
-| 0x86 | SaveResult | `u8 ok, str error, u64 bytes_written, f32 ms` (also pushed unsolicited with `req` 0 after an autosave) |
+| 0x86 | SaveResult | `u8 ok, str error, u64 bytes_written, f32 ms` (also pushed unsolicited with `req` 0 after an autosave; a barrier, see Delivery order) |
 | 0x87 | Stats | `str json` |
 | 0x88 | EnvState | `f64 sim_time_s, f32 time_of_day_h, f32 day_of_year, f32 sun_dir[3], f32 wind[3] (m/s), f32 temperature_c, f32 humidity, f32 cloud_cover, f32 rain, f32 snow, f32 fog, f32 wetness, f32 snow_depth_m, f32 lightning` (pushed ~4 Hz while ticking and on change; field semantics below) |
 | 0x89 | ResetResult | `u8 ok, str error` |
 | 0x8B | Overview | below ("Overview") |
-| 0x8A | Bye | - |
+| 0x8A | Bye | - (a barrier) |
 | 0x8C | SnapshotResult | `u8 ok, str error, str json` |
 | 0x8D | NpcBatch | `u32 n`, n x (`u64 id, f64 x,y,z, f32 heading, f32 speed, u8 activity, u8 flags`) pushed ~5 Hz for individually simulated NPCs near the viewer; ids absent from a batch have left the active set (semantics: "Population" below) |
 | 0x8E | NpcIdentity | `u32 n`, n x (`u64 id, u64 household, u64 home_building, u64 appearance_seed, u8 sex, u8 age_years, u8 occupation, u8 build, u8 skin, u8 hair_color, u8 hair_style, u8 flags, f32 height_m, u8 top_rgb[3], u8 bottom_rgb[3], str name`) - people entering the active set, pushed before the NpcBatch that first carries them |
@@ -159,6 +172,7 @@ new event kinds to a core whose HelloAck version supports them.
 | 0x90 | ChunkData | below |
 | 0x91 | ChunkDrop | `i32 cx, i32 cz` |
 | 0x92 | Route | `u8 ok, str error, f32 length_m, u32 n`, n x (`f64 x,y,z, u8 kind`) (see Routes) |
+| 0x93 | SaveRequest | `u8 kind` (1 auto), pushed with `req` 0 (version 2; a barrier): the core wants to commit while debris may be in flight; see Persistence |
 
 ### Overview (GetOverview 0x0D / Overview 0x8B)
 
@@ -448,9 +462,22 @@ each: u64 building, u32 component, f64 x,y,z (world position of the component ce
 ```
 The BUILDINGS record of such a component also carries the pose, approximated
 in its building-local `px,py,pz` / `yaw` (rotation about Y only); clients that
-render tumbled debris should use this section. A detached component without a
-DEBRIS entry has not settled yet: it is at its original pose and the client
-lets it fall.
+render tumbled debris should use this section. A detached component with
+neither a DEBRIS nor a MOVING entry has not started to fall: it is at its
+original pose and the client lets it fall from there.
+
+**9 MOVING** (version 2) - detached components in flight at the client's last report (DebrisMoving); sent with the chunk owning the building, whenever BUILDINGS is sent (BUILDINGS without MOVING: none in flight)
+```
+u32 n
+each: u64 building, u32 component, f64 x,y,z (world position of the centre), f32 qx,qy,qz,qw (world rotation),
+      f32 vx,vy,vz (linear velocity, m/s), f32 wx,wy,wz (angular velocity, rad/s), u8 flags (bit 0 quiet)
+```
+The client simulates such a component from this pose with this velocity
+(never from where it was built); its BUILDINGS record carries the pose like
+DEBRIS. Jolt is not deterministic across a reload, so the continued motion is
+plausible, not frame-identical. `quiet`: the piece's contacts must not damage
+buildings (the repair of an older save, see Persistence); a client keeps the
+flag when it reports the piece again.
 
 **8 WATER** - water surfaces (sea, lakes, rivers) on the TERRAIN sample grid; sent with every TERRAIN section of a complete chunk
 ```
@@ -470,6 +497,32 @@ TERRAIN `water_level` keeps its meaning (sea or the highest lake in the chunk; r
 bit is set where the ground lies less than 0.15 m above `level` or in a stream bed. Sea at level 0 covers ground below sea level connected to the open sea; enclosed basins
 narrower than 512 m fill to their spill level like other depressions (gen_version 3). Older clients skip tag 8 by
 its length.
+
+## Delivery order
+
+The core handles client frames strictly in arrival order, one at a time, on
+both transports. Replies normally take the control lane and may overtake
+queued bulk frames (ChunkData, ChunkDrop, and StructuralUpdates fenced behind
+older frames of their chunk). Since version 2, **SaveResult** (reply and
+autosave push), **SaveRequest** and **Bye** are barriers: the core delivers them only after
+every frame it queued before them. A client may rely on this:
+
+- the save covers every frame the client sent before the Save (or the Save
+  answering a SaveRequest, or Shutdown): events, including the in-flight
+  report sent right before it;
+- when SaveResult / Bye arrives, the client has received every
+  StructuralUpdate caused by the frames it sent before the request, so its
+  component states are those of the save (as long as it sent nothing that
+  changes them after the request);
+- no frame after a SaveResult carries building state older than the save
+  (re-issued chunks are generated after the change).
+
+Not guaranteed: ChunkData re-issued for those changes is generated
+asynchronously and may follow the SaveResult (it carries the same states);
+frames queued after the request (e.g. a StructuralUpdate caused by a later
+event, an EnvState push) may still arrive before it; ChunkData / ChunkDrop
+queued at Shutdown may be discarded (the core stops streaming), but
+StructuralUpdates never are.
 
 ## Persistence
 
@@ -497,13 +550,40 @@ nothing) is regenerated by the current generator with its edits kept
 Step 3 -> 4 (ceiling and roof sections) is compatible: building component
 indices are remapped on load (each section takes the stored state of the
 ceiling or roof it was cut from; a settled DEBRIS pose of a sectioned
-ceiling or roof is dropped, so its sections, detached, fall again on the
-client; every other component keeps its state at its shifted index) and the
-result is committed at once. Clients that keep their own per-component
+ceiling or roof is dropped, so its sections, detached without a pose, are
+dropped in place without damage by the repair of pre-version-2 records
+described below; every other component keeps its state at its shifted index)
+and the result is committed at once. Clients that keep their own per-component
 records of a save must not reuse them across a `migrated` load. A save
 newer than the core fails with status `"newer_than_core"`. The core commits on Save, on
 autosave (real-time interval, default 2 min, only with unsaved changes), before
-answering Shutdown and when the connection closes. `Reset` deletes the stored
+answering Shutdown and when the connection closes.
+
+Debris in flight (version 2): detached components that are still moving
+exist only in the client's physics, so every commit needs the client's
+report (DebrisMoving) first. Save, SnapshotOp clone and Shutdown are sent by
+the client, which reports right before them. The autosave is the core's: when
+it is due and some detached component has no settled pose (debris that may be
+moving), a persistent or historical world does not commit blind; the core
+pushes SaveRequest once and the client answers with its report followed by
+Save (kind 1, `req` 0), which commits and is answered with SaveResult `req` 0
+like an autosave. A client that does not answer within the grace period
+(10 s of Tick time; `sim.Options.AutosaveGrace`) gets the autosave without
+the report (Stats `autosave_unanswered`; `save_requests` counts requests):
+moving pieces keep their last reported state, or none. A commit when the
+connection closes without Shutdown (client crash) has no report either.
+Without debris in flight the autosave commits at once as before.
+
+Saves written before version 2 (settlement delta format 1 or 2) hold moving
+pieces as detached without a pose. On load every such piece (detached,
+neither settled nor in flight) gets an in-flight record at its built pose
+with zero velocity and the `quiet` flag: the client drops it in place and its
+contacts do not damage buildings, so the reloaded building keeps the saved
+component states instead of replaying the collapse (WorldInfo `info_json`
+`debris_repaired`: the number of such pieces; the record is written in the
+current format at the next commit that touches the chunk). In current saves
+(format 3) a detached piece with neither record never moved and falls from
+its built pose with normal damage. `Reset` deletes the stored
 deltas of the reset chunks (world: all; seed, config and sim time stay).
 `SnapshotOp`: list -> `{"snapshots":[{name,seq}]}`, restore -> the open world is
 reloaded in place from the snapshot and every chunk around the viewer is
@@ -520,6 +600,12 @@ any unknown type.
 
 ## Versioning
 
-`proto_version` = 1. A core receiving a different major version replies
+`proto_version` = 2. A core receiving a different major version replies
 HelloAck with its own version and ignores everything else; the client must
 show an error. Section tags and event kinds may be added without bumping.
+
+Version 2 (in-flight debris): event 10 DebrisMoving, section 9 MOVING, push
+0x93 SaveRequest, SaveResult and Bye as barriers (Delivery order). The
+version was bumped because a version 2 client must be able to rely on the
+barrier and on a core that answers DebrisMoving and asks before autosaving;
+saves are migrated on load (Persistence), not rejected.

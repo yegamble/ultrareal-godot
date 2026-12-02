@@ -11,7 +11,7 @@ catches it. **UNVERIFIED** = not established by a run, with the reason.
 |---|---|---|
 | 1 | `test_*_destruction_debris_persists_through_reload`: "same component states after reload" (e.g. `112:0->1`) | FIXED in the test: it saved while the collapse was still going on. Not a persistence or ordering bug: the core saved and reloaded exactly what it had, and the client's view at Bye matched it |
 | 2 | same test: debris "not asleep in Jolt" | Two causes. (a) the same unfinished collapse: FIXED in the test. (b) a pile that never sleeps: one case traced, a wrecked foundation (52.7 t) simulated as debris on top of light pieces; FIXED in the core (`core/structure`: a foundation is wrecked in place, never debris). Whether the earlier 120 s cases (CI pieces 43-73, local 11 and 84) had the same cause is UNVERIFIED (not traced) |
-| 3 | a player who saves or quits during a collapse gets a different building after the reload | NOT FIXED (documented DEBRIS behaviour; follow-up in TASKS) |
+| 3 | a player who saves or quits during a collapse gets a different building after the reload | NOT FIXED here (documented DEBRIS behaviour); fixed later in `fix/inflight-debris`, docs/reports/inflight-debris.md |
 | 4 | impact damage on a foundation brought down the whole house | FIXED (core), found while tracing 2 (b) |
 
 ## 1. Reproduction

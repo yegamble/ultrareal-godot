@@ -22,6 +22,8 @@ const meshMaxLOD = 1
 //     (indices are identical at both levels); current state and health;
 //     detached components that settled carry their resting pose;
 //   - DEBRIS (when any sent component has a settled pose);
+//   - MOVING (when any sent component is in flight: last reported pose and
+//     velocity; its BUILDINGS record carries that pose like DEBRIS does);
 //   - MESH (LOD <= 1, chunks with road furniture);
 //   - POINTS (chunks with street furniture);
 //   - PROPS (always at detail 1, so props that left a chunk are cleared):
@@ -58,6 +60,7 @@ func (l *Layer) fillBuildings(c world.ChunkCoord, detail bool, cd *proto.ChunkDa
 	}
 	out := make([]proto.Building, len(bs))
 	var pieces []proto.DebrisPiece
+	var flying []proto.MovingPiece
 	for i, b := range bs {
 		wc := l.wire(l.bldIdx[b.ID])
 		comps, links := wc.head, wc.headLinks
@@ -87,6 +90,16 @@ func (l *Layer) fillBuildings(c world.ChunkCoord, detail bool, cd *proto.ChunkDa
 			}
 			added := pieces[first:]
 			slices.SortFunc(added, func(a, b proto.DebrisPiece) int { return int(a.Component) - int(b.Component) })
+			firstMoving := len(flying)
+			for k, m := range st.moving {
+				if int(k) >= len(comps) {
+					continue // interior debris is not sent at detail 0
+				}
+				comps[k].Pos, comps[k].Yaw = toLocal(b, m.pose)
+				flying = append(flying, proto.MovingPiece{Building: uint64(b.ID), Component: k, Pos: m.Pos, Rot: m.Rot,
+					LinVel: m.lin, AngVel: m.ang, Flags: m.flags})
+			}
+			slices.SortFunc(flying[firstMoving:], func(a, b proto.MovingPiece) int { return int(a.Component) - int(b.Component) })
 		}
 		out[i] = proto.Building{ID: uint64(b.ID), Origin: b.Origin, Yaw: float32(b.Yaw), Style: b.Style,
 			Floors: b.Floors, Flags: b.Flags, Components: comps, Links: links}
@@ -94,6 +107,9 @@ func (l *Layer) fillBuildings(c world.ChunkCoord, detail bool, cd *proto.ChunkDa
 	cd.Buildings = &proto.Buildings{Buildings: out}
 	if len(pieces) > 0 {
 		cd.Debris = &proto.Debris{Pieces: pieces}
+	}
+	if len(flying) > 0 {
+		cd.Moving = &proto.Moving{Pieces: flying}
 	}
 }
 
