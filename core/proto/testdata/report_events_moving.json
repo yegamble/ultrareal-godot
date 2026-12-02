@@ -1,0 +1,90 @@
+{
+ "name": "report_events_moving",
+ "type": 5,
+ "type_name": "ReportEvents",
+ "flags": 0,
+ "req": 14,
+ "size": 172,
+ "message": {
+  "events": [
+   {
+    "kind": 10,
+    "id": "0",
+    "building": "77",
+    "component": 12,
+    "value": 0,
+    "pos": [
+     260.5,
+     7.25,
+     -310
+    ],
+    "rot": [
+     0,
+     0.5,
+     0,
+     0.75
+    ],
+    "sleeping": 0,
+    "radius_m": 0,
+    "delta_m": 0,
+    "obj_kind": 0,
+    "chunk": [
+     0,
+     0
+    ],
+    "index": 0,
+    "open": 0,
+    "lin_vel": [
+     1.5,
+     -9.75,
+     0.25
+    ],
+    "ang_vel": [
+     0.5,
+     0,
+     -2
+    ],
+    "flags": 0
+   },
+   {
+    "kind": 10,
+    "id": "0",
+    "building": "77",
+    "component": 40,
+    "value": 0,
+    "pos": [
+     262,
+     4,
+     -305.75
+    ],
+    "rot": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "sleeping": 0,
+    "radius_m": 0,
+    "delta_m": 0,
+    "obj_kind": 0,
+    "chunk": [
+     0,
+     0
+    ],
+    "index": 0,
+    "open": 0,
+    "lin_vel": [
+     0,
+     0,
+     0
+    ],
+    "ang_vel": [
+     0,
+     0,
+     0
+    ],
+    "flags": 1
+   }
+  ]
+ }
+}

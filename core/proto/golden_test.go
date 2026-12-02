@@ -46,7 +46,7 @@ func terrainSample(n int, water F32) *Terrain {
 
 func goldenCases() []goldenCase {
 	return []goldenCase{
-		{"hello", 1, &Hello{ProtoVersion: 1}},
+		{"hello", 1, &Hello{ProtoVersion: 2}},
 		{"open_world", 2, &OpenWorld{Mode: OpenCreateOrLoad, SaveDir: "saves/w1", ConfigJSON: `{"seed":"42","preset":"suburb"}`}},
 		{"set_viewer", 0, &SetViewer{Pos: [3]float64{1e7 + 0.5, 120.25, -3.75}, LoadRadiusM: 512, DetailRadius: 96}},
 		{"report_events", 3, &ReportEvents{Events: []Event{
@@ -66,7 +66,7 @@ func goldenCases() []goldenCase {
 		{"shutdown", 7, &Shutdown{}},
 		{"tick", 0, &Tick{DT: 0.0166015625}},
 		{"snapshot_op", 8, &SnapshotOp{Op: SnapshotList}},
-		{"hello_ack", 1, &HelloAck{ProtoVersion: 1, GenVersion: 1, CoreVersion: "ultrareal-core test"}},
+		{"hello_ack", 1, &HelloAck{ProtoVersion: 2, GenVersion: 1, CoreVersion: "ultrareal-core test"}},
 		{"world_info", 2, &WorldInfo{OK: true, ConfigJSON: `{"seed":"42"}`, InfoJSON: `{"sim_time_s":0,"spawn":[1.5,20,-2]}`}},
 		{"world_info_error", 2, &WorldInfo{OK: false, Error: "save not found"}},
 		{"structural_update", 0, &StructuralUpdate{Building: 77, Changes: []ComponentChange{{4, 2}, {5, 1}}}},
@@ -163,6 +163,20 @@ func goldenCases() []goldenCase {
 			{Pos: [3]float64{-115, 3.5, 28}, Kind: RouteSidewalk},
 			{Pos: [3]float64{-115, 3.5, 20}, Kind: RouteCrossing},
 		}}},
+		{"report_events_moving", 14, &ReportEvents{Events: []Event{
+			{Kind: EvDebrisMoving, Building: 77, Component: 12, Pos: [3]float64{260.5, 7.25, -310}, Rot: [4]float32{0, 0.5, 0, 0.75},
+				LinVel: [3]float32{1.5, -9.75, 0.25}, AngVel: [3]float32{0.5, 0, -2}, Flags: 0},
+			{Kind: EvDebrisMoving, Building: 77, Component: 40, Pos: [3]float64{262, 4, -305.75}, Rot: [4]float32{0, 0, 0, 1},
+				Flags: MovingQuiet},
+		}}},
+		{"chunk_data_moving", 0, &ChunkData{CX: 4, CZ: -5, LOD: 0, Detail: 1, Version: 14,
+			Debris: &Debris{Pieces: []DebrisPiece{{Building: 77, Component: 12, Pos: [3]float64{260.5, 3.25, -310}, Rot: [4]float32{0.5, 0.5, 0.5, 0.5}}}},
+			Moving: &Moving{Pieces: []MovingPiece{
+				{Building: 77, Component: 40, Pos: [3]float64{262, 4, -305.75}, Rot: [4]float32{0, 0.5, 0, 0.75},
+					LinVel: [3]float32{1.5, -9.75, 0.25}, AngVel: [3]float32{0.5, 0, -2}, Flags: 0},
+				{Building: 77, Component: 41, Pos: [3]float64{263.5, 6.5, -304}, Rot: [4]float32{0, 0, 0, 1}, Flags: MovingQuiet},
+			}}}},
+		{"save_request", 0, &SaveRequest{Kind: SaveAuto}},
 		{"route_error", 13, &Route{OK: false, Error: "no walkway within 50 m of the start", Points: []RoutePoint{}}},
 	}
 }

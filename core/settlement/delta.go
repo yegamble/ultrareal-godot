@@ -6,26 +6,37 @@ import (
 	"fmt"
 	"math"
 
+	"ultrareal/core/proto"
 	"ultrareal/core/world"
 )
 
 // Chunk delta format (store layer sim.LayerSettlement), little-endian, all
 // lists strictly increasing by id / index:
 //
-//	u8  format (1, or 2 when any building has an open door)
+//	u8  format (3; records written before in-flight debris: 1, or 2 when any building has an open door)
 //	u32 nbuildings                     buildings whose origin lies in the chunk and differ from generation
 //	  u64 id
 //	  u32 n, n x (u32 component, u8 status, f64 damage)      components not intact or with damage
 //	  u32 m, m x (u32 component, f64 x,y,z, f32 qx,qy,qz,qw) settled debris poses (world)
-//	  format 2 only: u32 k, k x u32 component                doors left open
+//	  format 2, 3: u32 k, k x u32 component                  doors left open
+//	  format 3:    u32 f, f x (u32 component, f64 x,y,z, f32 qx,qy,qz,qw,
+//	               f32 vx,vy,vz, f32 wx,wy,wz, u8 flags)      debris in flight (DebrisMoving)
 //	u32 ngone, ngone x u64 id         generated props of this chunk that are no longer here (moved away or removed)
 //	u32 nprops                         props now owned by this chunk that differ from generation
 //	  u64 id, u16 kind, u16 flags, f64 x,y,z, f32 qx,qy,qz,qw
 //
 // Only differences from the generated world are stored, never whole chunks.
+//
+// A detached component (status 2) has a settled pose, an in-flight record,
+// or neither. In a format 3 record "neither" means the client never moved
+// it (it was still waiting to fall): it falls from where it was built. In a
+// format 1 or 2 record it means the piece was moving when the save was
+// taken (or waiting; the old format cannot tell): Layer.load repairs it
+// (see repairLegacyDebris).
 const (
-	deltaFormat      = 1
-	deltaFormatDoors = 2 // adds the open-door list per building
+	deltaFormat       = 1
+	deltaFormatDoors  = 2 // adds the open-door list per building
+	deltaFormatMoving = 3 // open doors and in-flight debris for every building; written by this core
 )
 
 var errDelta = errors.New("settlement: corrupt chunk delta")
@@ -48,11 +59,24 @@ type debrisRec struct {
 	pose
 }
 
+// moving is the last reported state of a detached component in flight.
+type moving struct {
+	pose
+	lin, ang [3]float32 // world linear (m/s) and angular (rad/s) velocity
+	flags    uint8      // proto.MovingQuiet
+}
+
+type movingRec struct {
+	index uint32
+	moving
+}
+
 type buildingRec struct {
 	id     world.EntityID
 	comps  []compState
 	debris []debrisRec
 	open   []uint32 // doors left open, increasing
+	moving []movingRec
 }
 
 // propEntry is a prop owned by a chunk whose pose (or existence) differs
@@ -71,10 +95,17 @@ const (
 )
 
 type chunkRec struct {
+	// format is the format the record was decoded from (0: not decoded,
+	// encoded as deltaFormatMoving).
+	format    uint8
 	buildings []buildingRec
 	gone      []world.EntityID
 	props     []propEntry
 }
+
+// legacy reports whether the record was written before in-flight debris
+// existed (format 1 or 2).
+func (r *chunkRec) legacy() bool { return r.format == deltaFormat || r.format == deltaFormatDoors }
 
 func (r *chunkRec) empty() bool {
 	return len(r.buildings) == 0 && len(r.gone) == 0 && len(r.props) == 0
@@ -83,6 +114,7 @@ func (r *chunkRec) empty() bool {
 const (
 	compRecSize   = 4 + 1 + 8
 	debrisRecSize = 4 + 24 + 16
+	movingRecSize = 4 + 24 + 16 + 12 + 12 + 1
 	propRecSize   = 8 + 2 + 2 + 24 + 16
 )
 
@@ -96,12 +128,17 @@ func appendPose(b []byte, p pose) []byte {
 	return b
 }
 
+// encode appends the record in its format: deltaFormatMoving unless it was
+// decoded from a legacy format (round trip; this core never writes those).
 func (r chunkRec) encode(b []byte) []byte {
 	le := binary.LittleEndian
-	format := byte(deltaFormat)
-	for _, br := range r.buildings {
-		if len(br.open) > 0 {
-			format = deltaFormatDoors
+	format := byte(deltaFormatMoving)
+	if r.legacy() {
+		format = deltaFormat
+		for _, br := range r.buildings {
+			if len(br.open) > 0 {
+				format = deltaFormatDoors
+			}
 		}
 	}
 	b = append(b, format)
@@ -119,10 +156,24 @@ func (r chunkRec) encode(b []byte) []byte {
 			b = le.AppendUint32(b, d.index)
 			b = appendPose(b, d.pose)
 		}
-		if format == deltaFormatDoors {
+		if format >= deltaFormatDoors {
 			b = le.AppendUint32(b, uint32(len(br.open)))
 			for _, c := range br.open {
 				b = le.AppendUint32(b, c)
+			}
+		}
+		if format == deltaFormatMoving {
+			b = le.AppendUint32(b, uint32(len(br.moving)))
+			for _, m := range br.moving {
+				b = le.AppendUint32(b, m.index)
+				b = appendPose(b, m.pose)
+				for _, v := range m.lin {
+					b = le.AppendUint32(b, math.Float32bits(v))
+				}
+				for _, v := range m.ang {
+					b = le.AppendUint32(b, math.Float32bits(v))
+				}
+				b = append(b, m.flags)
 			}
 		}
 	}
@@ -211,6 +262,30 @@ func (r *reader) pose() pose {
 	return p
 }
 
+func (r *reader) vec3() [3]float32 { return [3]float32{r.f32(), r.f32(), r.f32()} }
+
+// validMoving checks an in-flight record: a valid pose, finite velocities
+// within proto.MaxDebrisSpeed, known flags.
+func validMoving(m moving) bool {
+	if !finitePose(m.pose) || m.flags&^proto.MovingFlagsMask != 0 {
+		return false
+	}
+	for _, v := range [2][3]float32{m.lin, m.ang} {
+		n := 0.0
+		for _, c := range v {
+			f := float64(c)
+			if math.IsNaN(f) || math.IsInf(f, 0) {
+				return false
+			}
+			n += f * f
+		}
+		if n > proto.MaxDebrisSpeed*proto.MaxDebrisSpeed {
+			return false
+		}
+	}
+	return true
+}
+
 func finitePose(p pose) bool {
 	for _, v := range p.Pos {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
@@ -235,9 +310,10 @@ func decodeRec(b []byte) (chunkRec, error) {
 	var rec chunkRec
 	r := reader{b: b}
 	format := r.u8()
-	if format != deltaFormat && format != deltaFormatDoors {
+	if format != deltaFormat && format != deltaFormatDoors && format != deltaFormatMoving {
 		return rec, fmt.Errorf("%w: unknown format", errDelta)
 	}
+	rec.format = format
 	doors := false
 	nb := r.count(8 + 4 + 4)
 	for i := 0; i < nb && r.err == nil; i++ {
@@ -261,7 +337,7 @@ func decodeRec(b []byte) (chunkRec, error) {
 			}
 			br.debris = append(br.debris, d)
 		}
-		if format == deltaFormatDoors {
+		if format >= deltaFormatDoors {
 			no := r.count(4)
 			for j := 0; j < no && r.err == nil; j++ {
 				c := r.u32()
@@ -271,6 +347,21 @@ func decodeRec(b []byte) (chunkRec, error) {
 				br.open = append(br.open, c)
 			}
 			doors = doors || no > 0
+		}
+		if format == deltaFormatMoving {
+			nm := r.count(movingRecSize)
+			for j := 0; j < nm && r.err == nil; j++ {
+				m := movingRec{index: r.u32()}
+				m.pose = r.pose()
+				m.lin, m.ang, m.flags = r.vec3(), r.vec3(), r.u8()
+				if r.err != nil {
+					break
+				}
+				if (j > 0 && m.index <= br.moving[j-1].index) || !validMoving(m.moving) {
+					return rec, fmt.Errorf("%w: moving debris %d", errDelta, m.index)
+				}
+				br.moving = append(br.moving, m)
+			}
 		}
 		rec.buildings = append(rec.buildings, br)
 	}

@@ -26,6 +26,8 @@ const T_STRESS_ACK := 0xF5
 ## "ultrareal-core native"; GEN_VERSION is core/world.GenVersion.
 const CORE_VERSION_PREFIX := "ultrareal-core"
 const GEN_VERSION := 4
+## core/proto.Version (docs/PROTOCOL.md, Versioning).
+const PROTO_VERSION := 2
 
 
 static func str_bytes(s: String) -> PackedByteArray:
@@ -78,7 +80,7 @@ static func freq(f: PackedByteArray) -> int:
 static func hello(req: int) -> PackedByteArray:
 	var p := PackedByteArray()
 	p.resize(4)
-	p.encode_u32(0, 1)
+	p.encode_u32(0, PROTO_VERSION)
 	return frame(T_HELLO, req, p)
 
 

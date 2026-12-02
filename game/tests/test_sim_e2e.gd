@@ -25,9 +25,10 @@ func _open(transport: String, mode: int, dir: String, persistence: int = 2) -> S
 
 
 ## [param after_bye] runs once the core has committed (Bye arrived; the world
-## still exists). Bye is a reply and replies overtake queued bulk frames, so a
-## chunk or a StructuralUpdate fenced behind one can still be in flight: save
-## only once nothing is (see _collapse_over).
+## still exists). Since protocol 2 SaveResult and Bye follow every frame the
+## core queued before them (docs/PROTOCOL.md, Delivery order); re-issued chunk
+## data may still follow, so the destruction test also waits for a quiet
+## world before it saves (see _collapse_over).
 func _save_and_quit(h: SimWorldHarness, after_bye: Callable = Callable()) -> bool:
 	await h.world.get_tree().physics_frame   # flush pending events first
 	h.client.flush_events()
@@ -171,9 +172,10 @@ func _destruction_persists(transport: String) -> void:
 	# damages what it hits and the core detaches more (often 20-30 more pieces
 	# in later updates). Wait until it is over: every detached piece rests in
 	# Jolt by itself (asleep, not frozen, reported DebrisSettled), and no event,
-	# update or chunk is in flight. A piece still moving when the save is taken
-	# has no resting pose in it; after the reload it falls again from where it
-	# was built and its impacts change the building (docs/reports/reload-flake.md).
+	# update or chunk is in flight. This test is about the collapse at rest
+	# (poses, sleep, nothing falls again); a save taken while pieces still move
+	# stores them in flight and is covered by test_inflight_debris
+	# (docs/reports/reload-flake.md, docs/reports/inflight-debris.md).
 	# The forced freeze (25 s of simulated resting without sleep) is pushed out
 	# of reach so the only way to pass is real sleep.
 	w.debris.max_awake_ms = 600000

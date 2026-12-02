@@ -48,6 +48,18 @@ var debris_component: PackedInt32Array = PackedInt32Array()
 var debris_pos: PackedFloat64Array = PackedFloat64Array()
 var debris_rot: PackedFloat32Array = PackedFloat32Array()
 
+## MOVING (tag 9): detached components in flight at the last report (save,
+## quit, chunk unload): world pose, linear / angular velocity, flags
+## (SimProto.MOVING_QUIET). Belongs to BUILDINGS like DEBRIS.
+var has_moving: bool = false
+var moving_building: PackedInt64Array = PackedInt64Array()
+var moving_component: PackedInt32Array = PackedInt32Array()
+var moving_pos: PackedFloat64Array = PackedFloat64Array()
+var moving_rot: PackedFloat32Array = PackedFloat32Array()
+var moving_lin: PackedVector3Array = PackedVector3Array()
+var moving_ang: PackedVector3Array = PackedVector3Array()
+var moving_flags: PackedByteArray = PackedByteArray()
+
 ## WATER (tag 8): water surface per TERRAIN sample (n = 0: none in this
 ## chunk); level NaN = no water body; kind 0 none, 1 sea, 2 lake, 3 river.
 var has_water: bool = false
@@ -123,6 +135,9 @@ func _section(tag: int, f: PackedByteArray, o: int, length: int) -> String:
 		SimProto.SEC_DEBRIS:
 			has_debris = true
 			return _debris(f, o, length)
+		SimProto.SEC_MOVING:
+			has_moving = true
+			return _moving(f, o, length)
 		SimProto.SEC_WATER:
 			if length < 2:
 				return "short WATER"
@@ -291,6 +306,31 @@ func _debris(f: PackedByteArray, o: int, length: int) -> String:
 		debris_rot[i * 4 + 2] = f.decode_float(o + 44)
 		debris_rot[i * 4 + 3] = f.decode_float(o + 48)
 		o += 52
+	return ""
+
+
+## MOVING: u32 n, n x (u64 building, u32 component, f64 x,y,z, f32 qx,qy,qz,qw,
+## f32 vx,vy,vz, f32 wx,wy,wz, u8 flags) = 77 bytes.
+func _moving(f: PackedByteArray, o: int, length: int) -> String:
+	if length < 4:
+		return "short MOVING"
+	var n: int = f.decode_u32(o)
+	if length < 4 + n * 77:
+		return "truncated MOVING"
+	o += 4
+	moving_building.resize(n); moving_component.resize(n); moving_pos.resize(n * 3); moving_rot.resize(n * 4)
+	moving_lin.resize(n); moving_ang.resize(n); moving_flags.resize(n)
+	for i: int in n:
+		moving_building[i] = f.decode_u64(o)
+		moving_component[i] = f.decode_u32(o + 8)
+		for a: int in 3:
+			moving_pos[i * 3 + a] = f.decode_double(o + 12 + a * 8)
+		for a: int in 4:
+			moving_rot[i * 4 + a] = f.decode_float(o + 36 + a * 4)
+		moving_lin[i] = Vector3(f.decode_float(o + 52), f.decode_float(o + 56), f.decode_float(o + 60))
+		moving_ang[i] = Vector3(f.decode_float(o + 64), f.decode_float(o + 68), f.decode_float(o + 72))
+		moving_flags[i] = f[o + 76]
+		o += 77
 	return ""
 
 

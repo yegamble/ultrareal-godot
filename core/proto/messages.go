@@ -238,6 +238,7 @@ const (
 	EvVegetationDestroyed EventKind = 7
 	EvDebrisSettled       EventKind = 8
 	EvDoorState           EventKind = 9
+	EvDebrisMoving        EventKind = 10
 )
 
 func (k EventKind) String() string {
@@ -260,6 +261,8 @@ func (k EventKind) String() string {
 		return "DebrisSettled"
 	case EvDoorState:
 		return "DoorState"
+	case EvDebrisMoving:
+		return "DebrisMoving"
 	}
 	return fmt.Sprintf("EventKind(%d)", uint8(k))
 }
@@ -279,6 +282,7 @@ var ErrUnknownEvent = fmt.Errorf("%w: unknown event kind", ErrMalformed)
 //	VegetationDestroyed:  Chunk, Index
 //	DebrisSettled:        Building, Component, Pos, Rot
 //	DoorState:            Building, Component, Open (0 closed, 1 open)
+//	DebrisMoving:         Building, Component, Pos, Rot, LinVel, AngVel, Flags
 type Event struct {
 	Kind      EventKind  `json:"kind"`
 	ID        uint64     `json:"id,string"`
@@ -294,6 +298,9 @@ type Event struct {
 	Chunk     [2]int32   `json:"chunk"`
 	Index     uint32     `json:"index"`
 	Open      uint8      `json:"open"`
+	LinVel    [3]float32 `json:"lin_vel"`
+	AngVel    [3]float32 `json:"ang_vel"`
+	Flags     uint8      `json:"flags"`
 }
 
 func appendPos(d []byte, p [3]float64) []byte {
@@ -347,6 +354,14 @@ func (e *Event) appendTo(d []byte) []byte {
 		d = appendU64(d, e.Building)
 		d = appendU32(d, e.Component)
 		d = appendU8(d, e.Open)
+	case EvDebrisMoving:
+		d = appendU64(d, e.Building)
+		d = appendU32(d, e.Component)
+		d = appendPos(d, e.Pos)
+		d = appendQuat(d, e.Rot)
+		d = appendF32s(d, e.LinVel[:])
+		d = appendF32s(d, e.AngVel[:])
+		d = appendU8(d, e.Flags)
 	}
 	return d
 }
@@ -386,6 +401,14 @@ func (e *Event) decode(r *rd) error {
 		e.Building = r.u64()
 		e.Component = r.u32()
 		e.Open = r.u8()
+	case EvDebrisMoving:
+		e.Building = r.u64()
+		e.Component = r.u32()
+		e.Pos = r.pos()
+		e.Rot = r.quat()
+		e.LinVel = r.vec3()
+		e.AngVel = r.vec3()
+		e.Flags = r.u8()
 	default:
 		if r.err == nil {
 			return fmt.Errorf("%w %d", ErrUnknownEvent, uint8(e.Kind))

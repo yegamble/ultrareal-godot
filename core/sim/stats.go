@@ -27,6 +27,8 @@ type StatsReport struct {
 	Persistence    string  `json:"persistence"`
 	Saves          int64   `json:"saves"`
 	Autosaves      int64   `json:"autosaves"`
+	SaveRequests   int64   `json:"save_requests"`       // SaveRequests pushed before an autosave (debris in flight)
+	AutosaveNoAns  int64   `json:"autosave_unanswered"` // autosaves committed without the client's answer
 	SaveErrors     int64   `json:"save_errors"`
 	LastSaveBytes  int64   `json:"last_save_bytes"`
 	LastSaveMs     float64 `json:"last_save_ms"`
@@ -74,6 +76,8 @@ func (e *Engine) Stats() StatsReport {
 		Persistence:       e.stats.persistence.Load().(string),
 		Saves:             e.stats.saves.Load(),
 		Autosaves:         e.stats.autosaves.Load(),
+		SaveRequests:      e.stats.saveRequests.Load(),
+		AutosaveNoAns:     e.stats.saveUnanswered.Load(),
 		SaveErrors:        e.stats.saveErrors.Load(),
 		LastSaveBytes:     e.stats.lastSaveBytes.Load(),
 		LastSaveMs:        float64(e.stats.lastSaveMicros.Load()) / 1000,

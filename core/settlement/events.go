@@ -31,6 +31,10 @@ import (
 //     state changed (2 = detached, 1 = damaged, 3 = removed, 0 never).
 //     A foundation (structure.Ground) is never detached by damage: at
 //     damage 1 it stays in place, damaged, and still carries its load.
+//   - DebrisMoving (detached, in flight: pose, velocity, flags stored,
+//     replacing a settled pose; DebrisSettled replaces it in turn): the
+//     client's report of a piece still moving, at a save or when a settled
+//     piece is woken up.
 //
 // Every event that changes something re-issues the sections it changed of
 // the chunks it changed (BUILDINGS + DEBRIS, or PROPS). Reports that change
@@ -48,7 +52,7 @@ func (l *Layer) ApplyEvent(ev *proto.Event) (sim.Effect, error) {
 		return l.spawnProp(world.EntityID(ev.ID), ev.ObjKind, pose{ev.Pos, ev.Rot})
 	case proto.EvObjectRemoved:
 		return l.removeProp(world.EntityID(ev.ID))
-	case proto.EvComponentDamaged, proto.EvComponentDestroyed, proto.EvDebrisSettled:
+	case proto.EvComponentDamaged, proto.EvComponentDestroyed, proto.EvDebrisSettled, proto.EvDebrisMoving:
 		return l.buildingEvent(ev)
 	case proto.EvDoorState:
 		return l.doorEvent(ev)
@@ -109,7 +113,7 @@ func (l *Layer) putEntry(c world.ChunkCoord, e propEntry) {
 // Sections changed by settlement events.
 var (
 	propSections     = stream.SectionsOf(proto.SecProps)
-	buildingSections = stream.SectionsOf(proto.SecBuildings, proto.SecDebris)
+	buildingSections = stream.SectionsOf(proto.SecBuildings, proto.SecDebris, proto.SecMoving)
 )
 
 func (l *Layer) moveProp(id world.EntityID, p pose) (sim.Effect, error) {
@@ -205,6 +209,7 @@ func (l *Layer) buildingEvent(ev *proto.Event) (sim.Effect, error) {
 	l.before = append(l.before[:0], st.Status...)
 	oldDamage := st.Damage[i]
 	oldPose, hadPose := bs.debris[uint32(i)]
+	oldMove, hadMove := bs.moving[uint32(i)]
 	switch ev.Kind {
 	case proto.EvComponentDamaged:
 		d := float64(ev.Value)
@@ -215,6 +220,7 @@ func (l *Layer) buildingEvent(ev *proto.Event) (sim.Effect, error) {
 	case proto.EvComponentDestroyed:
 		st.Remove(i)
 		delete(bs.debris, uint32(i)) // fragments of a destroyed piece are not persistent
+		delete(bs.moving, uint32(i))
 	case proto.EvDebrisSettled:
 		p := pose{ev.Pos, ev.Rot}
 		if !finitePose(p) {
@@ -227,9 +233,25 @@ func (l *Layer) buildingEvent(ev *proto.Event) (sim.Effect, error) {
 			st.Status[i] = structure.Detached
 		}
 		bs.debris[uint32(i)] = p
+		delete(bs.moving, uint32(i))
+	case proto.EvDebrisMoving:
+		m := moving{pose: pose{ev.Pos, ev.Rot}, lin: ev.LinVel, ang: ev.AngVel, flags: ev.Flags}
+		if !validMoving(m) {
+			return sim.Effect{}, fmt.Errorf("settlement: invalid moving debris %v %v %v %v flags %d", ev.Pos, ev.Rot, ev.LinVel, ev.AngVel, ev.Flags)
+		}
+		if st.Status[i] == structure.Removed {
+			break // destroyed meanwhile (late report)
+		}
+		if st.Status[i].Alive() { // Godot simulates it as debris: it is detached
+			st.Status[i] = structure.Detached
+		}
+		bs.moving[uint32(i)] = m
+		delete(bs.debris, uint32(i))
 	}
 	newPose, hasPose := bs.debris[uint32(i)]
-	if st.Status[i] == l.before[i] && st.Damage[i] == oldDamage && hasPose == hadPose && newPose == oldPose {
+	newMove, hasMove := bs.moving[uint32(i)]
+	if st.Status[i] == l.before[i] && st.Damage[i] == oldDamage && hasPose == hadPose && newPose == oldPose &&
+		hasMove == hadMove && newMove == oldMove {
 		return sim.Effect{}, nil // nothing changed: duplicate or late report
 	}
 	l.sv.Solve(bs.model, st)

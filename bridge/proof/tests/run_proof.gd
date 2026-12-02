@@ -92,7 +92,7 @@ func _test(t: RefCounted) -> void:
 	var ack := await wait_for(t, Proto.T_HELLO_ACK, 1, stash)
 	check(ack.size() > 0, "HelloAck received")
 	if ack.size() > 0:
-		check(ack.decode_u32(12) == 1, "HelloAck proto_version == 1")
+		check(ack.decode_u32(12) == Proto.PROTO_VERSION, "HelloAck proto_version == %d" % Proto.PROTO_VERSION)
 		check(ack.decode_u32(16) == Proto.GEN_VERSION, "HelloAck gen_version == %d" % Proto.GEN_VERSION)
 		check(Proto.read_str(ack, 20).begins_with(Proto.CORE_VERSION_PREFIX), "HelloAck core_version '%s' (real engine)" % Proto.read_str(ack, 20))
 		check(ack.size() == 4 + ack.decode_u32(0), "HelloAck length prefix consistent")
