@@ -127,6 +127,15 @@ func add(acc: MeshAccum, xf: Transform3D, look: Dictionary, atlas: String, bark:
 			continue
 		var part: int = posmod(int(floor(acc.uv2s[i0].x + 0.01)), 4)
 		var rnd: float = acc.uv2s[i0].y
+		var fade: float = 1.0
+		if part == VegetationMeshGen.PART_LEAF and rnd >= 8.0:
+			# Leaf-cluster quad: dissolves edge-on (foliage_inc).
+			rnd -= 8.0
+			var gn: Vector3 = (wp[i1] - wp[i0]).cross(wp[i2] - wp[i0]).normalized()
+			var vd: Vector3 = (cam.origin - wp[i0]).normalized()
+			fade = smoothstep(0.12, 0.42, absf(gn.dot(vd)))
+			if fade <= 0.0:
+				continue
 		if part == VegetationMeshGen.PART_LEAF and rnd >= 4.0:
 			# One-sided cluster quad: dropped when it faces away from the camera
 			# (seen from the crown centre, as foliage_inc does).
@@ -188,7 +197,7 @@ func add(acc: MeshAccum, xf: Transform3D, look: Dictionary, atlas: String, bark:
 					var tx: int = clampi(int(uv.x * aw), 0, aw - 1)
 					var ty: int = clampi(int(uv.y * ah), 0, ah - 1)
 					var o: int = (ty * aw + tx) * 4
-					if adata[o + 3] < 128:
+					if adata[o + 3] * fade < 128.0:
 						continue
 					alb = Color(adata[o] / 255.0, adata[o + 1] / 255.0, adata[o + 2] / 255.0).srgb_to_linear() * leaf_tint
 				elif part == VegetationMeshGen.PART_CORE:

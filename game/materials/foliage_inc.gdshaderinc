@@ -128,6 +128,7 @@ varying float v_part;
 varying float v_rnd;
 varying float v_obj_y;
 varying float v_canopy;   // canopy cover at the trunk (ambient under trees)
+varying float v_cq;       // 1 on leaf-cluster quads
 #endif
 
 void vertex() {
@@ -142,8 +143,11 @@ void vertex() {
 	// the crown, VegetationMeshGen._cluster_quads); then >= 2: a LOD0 card the
 	// crown-density setting may thin out; the rest is the card's random.
 	bool leafpart = v_part > 0.5 && v_part < 1.5;
-	bool one_sided = leafpart && UV2.y >= 4.0;
-	float uvy = UV2.y - (one_sided ? 4.0 : 0.0);
+	// >= 8: a leaf-cluster quad (dissolves edge-on, fragment()).
+	v_cq = (leafpart && UV2.y >= 8.0) ? 1.0 : 0.0;
+	float uvy0 = UV2.y - v_cq * 8.0;
+	bool one_sided = leafpart && uvy0 >= 4.0;
+	float uvy = uvy0 - (one_sided ? 4.0 : 0.0);
 	bool thinnable = uvy >= 2.0;
 	v_rnd = uvy - (thinnable ? 2.0 : 0.0);
 	v_obj_y = VERTEX.y;
@@ -361,6 +365,14 @@ void fragment() {
 		// coverage at the scissor threshold (tools/veg_textures/build.py).
 		vec4 tex = texture(leaf_albedo, UV);
 		alpha = tex.a;
+		if (v_cq > 0.5) {
+			// A leaf-cluster quad seen edge-on is a straight line or a bright
+			// plate: it dissolves from the outline of its leaves as it turns
+			// away (its plane from the screen-space derivatives).
+			vec3 gn = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
+			float facing = abs(dot(gn, normalize(VIEW)));
+			alpha *= smoothstep(0.12, 0.42, facing);
+		}
 		vec3 tint = mix(leaf_tint, leaf_tint_alt, clamp(v_tint * 0.6 + v_rnd * 0.6 - 0.1, 0.0, 1.0));
 		col = tex.rgb * tint;
 		if (deciduous > 0.5) {
