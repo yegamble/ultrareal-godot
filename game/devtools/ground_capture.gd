@@ -48,7 +48,6 @@ func _initialize() -> void:
 	settings.values["vsync"] = false
 	settings.values["show_diagnostics"] = false
 	settings.apply()
-	DisplayServer.window_set_size(Vector2i(1600, 900))
 	var cfg := WorldConfig.from_preset(world_spec.get_slice(":", 0), world_spec.get_slice(":", 1))
 	cfg.data["persistence"] = 0
 	GameSession.pending_config = cfg
