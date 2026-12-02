@@ -53,5 +53,5 @@ func (m *Model) ImpactDamage(i int, impulse float64) float64 {
 // reports whether it destroyed the element. Call Solve afterwards to
 // propagate the consequences.
 func (m *Model) Impact(s *State, i int, impulse float64) bool {
-	return s.AddDamage(i, m.ImpactDamage(i, impulse))
+	return m.AddDamage(s, i, m.ImpactDamage(i, impulse))
 }

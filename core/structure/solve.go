@@ -51,7 +51,8 @@ func (s *State) Remove(i int) bool {
 
 // AddDamage adds d (0..1) to element i's accumulated damage. Damage reduces
 // capacity linearly; at 1 the element is detached. It reports whether the
-// element is now destroyed.
+// element is now destroyed. It does not know the element's class: use
+// Model.AddDamage, which keeps Ground elements in place.
 func (s *State) AddDamage(i int, d float64) bool {
 	if !s.Status[i].Alive() || !(d > 0) {
 		return !s.Status[i].Alive()
@@ -61,6 +62,23 @@ func (s *State) AddDamage(i int, d float64) bool {
 		s.Status[i] = Detached
 		return true
 	}
+	s.Status[i] = Damaged
+	return false
+}
+
+// AddDamage is State.AddDamage for element i of m, except that a Ground
+// element (a foundation resting on the soil) never falls: at damage 1 it is
+// wrecked in place (Damaged, damage 1) and still carries what stands on it,
+// since the soil under it does. It reports whether the element is now
+// destroyed (never for Ground).
+func (m *Model) AddDamage(s *State, i int, d float64) bool {
+	if m.elems[i].Class != Ground {
+		return s.AddDamage(i, d)
+	}
+	if !s.Status[i].Alive() || !(d > 0) {
+		return !s.Status[i].Alive()
+	}
+	s.Damage[i] = math.Min(1, s.Damage[i]+d)
 	s.Status[i] = Damaged
 	return false
 }
@@ -141,7 +159,7 @@ func (sv *Solver) Solve(m *Model, s *State) []Failure {
 	sv.ensure(n)
 	sv.failures = sv.failures[:0]
 	for i := range n {
-		if s.Status[i].Alive() && s.Damage[i] >= 1 {
+		if s.Status[i].Alive() && s.Damage[i] >= 1 && m.elems[i].Class != Ground {
 			sv.fail(s, i, Broken, 1)
 		}
 	}

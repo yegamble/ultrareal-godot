@@ -437,3 +437,48 @@ func TestDoorState(t *testing.T) {
 		t.Fatalf("opening a destroyed door: %+v %v", eff, err)
 	}
 }
+
+// Impact damage reported on a foundation (debris landing on it) wrecks it in
+// place: state 1 with health 0, never detached, and nothing it carries falls.
+// Before, two hard hits detached the reinforced-concrete slab (StructuralUpdate
+// state 2): the client dropped a ~50 t body half inside the terrain onto the
+// debris pile, which then never fell asleep (docs/reports/reload-flake.md).
+func TestDamagedFoundationStaysGrounded(t *testing.T) {
+	l := newTestLayer(t, newMemLayer(), nil)
+	b := l.plan.Buildings()[0]
+	wc := l.wire(0)
+	found := -1
+	for i, c := range wc.all {
+		if c.Kind == uint8(settle.KindFoundation) {
+			found = i
+			break
+		}
+	}
+	if found < 0 {
+		t.Fatal("no foundation")
+	}
+	var changes []proto.ComponentChange
+	for range 3 {
+		eff, err := l.ApplyEvent(&proto.Event{Kind: proto.EvComponentDamaged, Building: uint64(b.ID), Component: uint32(found), Value: 0.5})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, su := range eff.Structural {
+			changes = append(changes, su.Changes...)
+		}
+	}
+	st := l.blds[b.ID].st
+	if st.Status[found] != structure.Damaged || st.Damage[found] != 1 {
+		t.Fatalf("foundation %d: status %d damage %v, want damaged (1) with damage 1", found, st.Status[found], st.Damage[found])
+	}
+	for _, c := range changes {
+		if int(c.Component) != found || c.NewState != uint8(structure.Damaged) {
+			t.Errorf("StructuralUpdate %d -> %d", c.Component, c.NewState)
+		}
+	}
+	for i, s := range st.Status {
+		if i != found && s != structure.Intact {
+			t.Errorf("component %d (kind %d) status %d", i, wc.all[i].Kind, s)
+		}
+	}
+}

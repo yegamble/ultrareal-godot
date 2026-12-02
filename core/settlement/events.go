@@ -29,6 +29,8 @@ import (
 //     stored): the building state is updated, core/structure solves it to
 //     a fixed point and a StructuralUpdate lists every component whose
 //     state changed (2 = detached, 1 = damaged, 3 = removed, 0 never).
+//     A foundation (structure.Ground) is never detached by damage: at
+//     damage 1 it stays in place, damaged, and still carries its load.
 //
 // Every event that changes something re-issues the sections it changed of
 // the chunks it changed (BUILDINGS + DEBRIS, or PROPS). Reports that change
@@ -209,7 +211,7 @@ func (l *Layer) buildingEvent(ev *proto.Event) (sim.Effect, error) {
 		if math.IsNaN(d) || d < 0 {
 			return sim.Effect{}, fmt.Errorf("settlement: damage %v", ev.Value)
 		}
-		st.AddDamage(i, math.Min(d, 1)) // no-op for detached or removed pieces
+		bs.model.AddDamage(st, i, math.Min(d, 1)) // no-op for detached or removed pieces; a foundation is wrecked in place
 	case proto.EvComponentDestroyed:
 		st.Remove(i)
 		delete(bs.debris, uint32(i)) // fragments of a destroyed piece are not persistent
