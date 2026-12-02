@@ -278,4 +278,10 @@ left in `BuildingSystem`).
   also no longer used the settings-rebuild path, so the cause is not
   separated.
 - The known flake `test_sim_e2e:test_native_destruction_debris_persists_through_reload`
-  was not hit; debris was not profiled (the walk spawns none).
+  failed once in this PR's first CI run with the other known signature
+  ("same component states after reload ... diff 112:0->1": one component
+  intact before the reload and damaged after it; the IPC variant passed), and
+  passed locally (`tools/test.sh`, 200/0/0). The changes here touch only
+  render buffers (building instance uploads) and grass; component states
+  and events are not involved. Cause not investigated; debris was not
+  profiled (the walk spawns none).
