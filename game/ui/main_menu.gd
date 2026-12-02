@@ -14,7 +14,7 @@ func _ready() -> void:
 	InputSetup.register()
 	UIKit.full_rect(self)
 	theme = UIKit.theme()
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Unattended.set_pointer_captured(false)
 	var bg := TextureRect.new()
 	bg.texture = _gradient()
 	bg.stretch_mode = TextureRect.STRETCH_SCALE

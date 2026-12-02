@@ -99,8 +99,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		env_controller.call("env_control", {"time_scale": minf(float(env_controller.get("time_scale")) * 2.0, 100.0)})
 	elif event.is_action_pressed("time_slower") and env_controller != null:
 		env_controller.call("env_control", {"time_scale": maxf(float(env_controller.get("time_scale")) * 0.5, 0.1)})
-	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not _any_panel_open():
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed and not Unattended.pointer_captured() and not _any_panel_open():
+		Unattended.set_pointer_captured(true)   # never a real capture in unattended runs
 
 
 func set_paused(p: bool) -> void:
@@ -114,9 +114,11 @@ func _any_panel_open() -> bool:
 
 
 func _update_mouse() -> void:
+	# Real capture only when a person launched the game; tests, benchmarks and
+	# capture tools keep the user's cursor free (see Unattended).
+	Unattended.set_pointer_captured(not _any_panel_open())
 	if DisplayServer.get_name() == "headless":
 		return
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _any_panel_open() else Input.MOUSE_MODE_CAPTURED
 	if player != null:
 		player.tools.input_enabled = not _any_panel_open()
 

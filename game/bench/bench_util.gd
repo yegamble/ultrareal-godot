@@ -3,14 +3,68 @@ extends RefCounted
 ## Helpers shared by the screenshot and benchmark tools.
 
 
-## macOS stops drawing occluded windows (no frame_post_draw), which would stall
-## capture tools when the window is behind other apps. Keep it on top.
-static func keep_window_drawable() -> void:
+## Default render resolution of benchmarks and captures (the benchmark contract).
+const RENDER_SIZE: Vector2i = Vector2i(1600, 900)
+## Default window size: a quarter of the render area, so the run stays out of
+## the developer's way. The scene still renders at the render size (content
+## scale "viewport" mode), so frame cost and captures are unchanged; pass the
+## user arg `window=full` (or `window=WxH`) to show the window at full size.
+const WINDOW_SCALE: float = 0.5
+const CORNER_MARGIN: int = 8
+
+
+## Prepares the window of an unattended (bench, capture, test) run. It never
+## raises the window, never takes focus and never touches the mouse: the window
+## is made unfocusable and parked in the bottom-right corner of its screen at a
+## small size. macOS does not draw a window that is fully covered or
+## minimized; tools that wait for a frame time out and benchmarks count the
+## undrawn frames and mark the run contended. Report that, never fight for the
+## screen (see AGENTS.md).
+static func keep_window_drawable(render_size: Vector2i = RENDER_SIZE) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_ALWAYS_ON_TOP, true)
-	DisplayServer.window_move_to_foreground()
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS, true)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	set_render_size(render_size)
+
+
+## Renders the scene at [param render_size] whatever the window size, and sizes
+## and places the window per the `window=` user arg (default: half of the
+## render size in each direction, bottom-right corner).
+static func set_render_size(render_size: Vector2i) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var root: Window = (Engine.get_main_loop() as SceneTree).root
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
+	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+	root.content_scale_size = render_size
+	var ws: Vector2i = window_size_for(render_size, OS.get_cmdline_user_args())
+	DisplayServer.window_set_size(ws)
+	var screen: Rect2i = DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
+	DisplayServer.window_set_position(screen.end - ws - Vector2i(CORNER_MARGIN, CORNER_MARGIN))
+
+
+## Window size from the `window=` user arg: `full` = the render size, `WxH`
+## explicit, otherwise [constant WINDOW_SCALE] of the render size.
+static func window_size_for(render_size: Vector2i, user_args: PackedStringArray) -> Vector2i:
+	for a: String in user_args:
+		if not a.begins_with("window="):
+			continue
+		var v: String = a.substr(7)
+		if v == "full":
+			return render_size
+		var parts: PackedStringArray = v.split("x")
+		if parts.size() == 2 and parts[0].is_valid_int() and parts[1].is_valid_int():
+			return Vector2i(maxi(64, int(parts[0])), maxi(64, int(parts[1])))
+	return Vector2i(roundi(render_size.x * WINDOW_SCALE), roundi(render_size.y * WINDOW_SCALE))
+
+
+## Render resolution of the root viewport (the content scale size when the
+## window is scaled), for reports.
+static func render_resolution(root: Window) -> Vector2i:
+	if root.content_scale_mode == Window.CONTENT_SCALE_MODE_VIEWPORT and root.content_scale_size != Vector2i.ZERO:
+		return root.content_scale_size
+	return root.size
 
 
 ## Captures the root viewport after the next drawn frame. Returns null on timeout.
