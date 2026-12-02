@@ -29,7 +29,7 @@ func test_ground_assets_manifest_and_licences() -> void:
 	check(not doc.is_empty(), "ground.json loads")
 	var lic: String = FileAccess.get_file_as_string("res://assets/LICENSES.md")
 	var files: PackedStringArray = GroundAssets.files()
-	check_eq(files.size(), 8, "cover albedo green + dry, 3 ground textures x albedo + normal")
+	check_eq(files.size(), 7, "cover albedo green + dry; turf albedo; 2 litters x albedo + normal")
 	for f: String in files:
 		var tex: Texture2D = GroundAssets.texture(f)
 		check(tex != null, "%s loads" % f)

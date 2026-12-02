@@ -19,7 +19,7 @@ extends RefCounted
 const SHADER: Shader = preload("res://materials/foliage_grass.gdshader")
 ## Wanted relative density falls from 1 at RANGE_FULL x radius to
 ## FAR_DENSITY at the radius; survivors grow up to FAR_GROWTH.
-const RANGE_FULL: float = 0.22
+const RANGE_FULL: float = 0.18
 const FAR_DENSITY: float = 0.19
 const FAR_GROWTH: float = 1.6
 

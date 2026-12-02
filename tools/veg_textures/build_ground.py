@@ -24,7 +24,7 @@ derived here, reproducibly, from SOURCES:
   The alpha mip chain preserves coverage per cell at the 0.5 scissor
   threshold (as for the tree atlases).
 
-  meadow_ground_{albedo,normal}.dds   ambientCG Grass004 (1.4 m tile), 1024 px
+  meadow_ground_albedo.dds            ambientCG Grass004 (1.4 m tile), 1024 px
   leaf_litter_{albedo,normal}.dds     Poly Haven forest_leaves_02 (3 m tile), 1024 px
   needle_litter_{albedo,normal}.dds   Poly Haven forest_leaves_04 (1.5 m tile), 1024 px
   (DXT1 with mips, tileable as scanned.)
@@ -80,7 +80,6 @@ SOURCES = {
     "daisy_alpha": ("https://ambientcg.com/get?file=FlowerSet001_2K-JPG.zip", "6828fc75a4aeec23464b09c5e1da2e56d8b26551a7136d395df61421299bbd6f", "FlowerSet001_2K-JPG_Opacity.jpg"),
     "daisy_nor": ("https://ambientcg.com/get?file=FlowerSet001_2K-JPG.zip", "ac53335ae6175c0026ac9b8618428218160b456f1d8de4fba4c8d0ed782aaf35", "FlowerSet001_2K-JPG_NormalGL.jpg"),
     "meadow_diff": ("https://ambientcg.com/get?file=Grass004_2K-JPG.zip", "735b141c8f1972e70a45879424f1238fea9f887324173097785f4ac36e67e9a3", "Grass004_2K-JPG_Color.jpg"),
-    "meadow_nor": ("https://ambientcg.com/get?file=Grass004_2K-JPG.zip", "15ccad231764049d6581a52076d02bb6b627df77895cb0508e4017d8a4877fef", "Grass004_2K-JPG_NormalGL.jpg"),
     "leaf_diff": (f"{PHT}/forest_leaves_02/forest_leaves_02_diffuse_2k.jpg", "9c38b2b151a0415457a6914966422cfca5a546c94674442e5395e0b1e908a196", None),
     "leaf_nor": (f"{PHT}/forest_leaves_02/forest_leaves_02_nor_gl_2k.jpg", "af0346114834c347a8d6a138f6ea16a97b0bec8d6e4db32c24f1c7e482163235", None),
     "needle_diff": (f"{PHT}/forest_leaves_04/forest_leaves_04_diff_2k.jpg", "a4f964eb32909ef9b41dbf4000bde142995711b7b755850f6523eb4d99c4a5d4", None),
@@ -309,14 +308,17 @@ def card_outline(a: np.ndarray) -> list[list[float]]:
     return [[round(float(np.clip(px, 0, CW)) / CW, 5), round(float(np.clip(py, 0, CH)) / CH, 5)] for px, py in poly]
 
 
-def tileable(src, key: str, diff: str, size: int, tile_m: float, out: Path, name: str) -> dict:
+def tileable(src, key: str, diff: str, size: int, tile_m: float, out: Path, name: str, normal: bool = True) -> dict:
     rgb = np.clip(vb.resize(vb.load_rgb(src[key + diff]), size, size), 0, 1)
-    nrm = np.clip(vb.resize(vb.load_rgb(src[key + "_nor"]), size, size), 0, 1)
     vb.write_dds(vb.color_mips(rgb), out / f"{name}_albedo.dds", "dxt1")
-    vb.write_dds(vb.normal_mips(nrm), out / f"{name}_normal.dds", "dxt1")
     lin = vb.srgb_to_lin(rgb).reshape(-1, 3).mean(0)
-    return {"albedo": f"{name}_albedo.dds", "normal": f"{name}_normal.dds", "size": size, "tile_m": tile_m,
-            "mean_linear": [round(float(x), 4) for x in lin], "mean_srgb": [round(float(x), 4) for x in vb.lin_to_srgb(lin)]}
+    d = {"albedo": f"{name}_albedo.dds", "size": size, "tile_m": tile_m,
+         "mean_linear": [round(float(x), 4) for x in lin], "mean_srgb": [round(float(x), 4) for x in vb.lin_to_srgb(lin)]}
+    if normal:
+        nrm = np.clip(vb.resize(vb.load_rgb(src[key + "_nor"]), size, size), 0, 1)
+        vb.write_dds(vb.normal_mips(nrm), out / f"{name}_normal.dds", "dxt1")
+        d["normal"] = f"{name}_normal.dds"
+    return d
 
 
 def main() -> None:
@@ -354,7 +356,9 @@ def main() -> None:
     doc["cover"] = {"albedo": "ground_cover_albedo.dds", "albedo_dry": "ground_cover_dry_albedo.dds",
                     "size": ATLAS, "cell_px": [CW, CH], "card_m": [CARD_M, CARD_M / 2.0], "base_v": round((CH - MARGIN) / CH, 5),
                     "alpha_cut": vb.ALPHA_CUT, "outline_uv": card_outline(a), "cells": cells}
-    doc["ground"]["meadow"] = tileable(src, "meadow", "_diff", 1024, 1.4, out, "meadow_ground")
+    # Turf: albedo only (grass cards carry the relief; measured: the normal
+    # fetch was not worth its GPU time).
+    doc["ground"]["meadow"] = tileable(src, "meadow", "_diff", 1024, 1.4, out, "meadow_ground", normal=False)
     doc["ground"]["leaf_litter"] = tileable(src, "leaf", "_diff", 1024, 3.0, out, "leaf_litter")
     doc["ground"]["needle_litter"] = tileable(src, "needle", "_diff", 1024, 1.5, out, "needle_litter")
     with open(out / "ground.json", "w") as f:

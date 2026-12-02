@@ -26,7 +26,7 @@ const BANDS: PackedFloat32Array = [1.0, 0.55, 0.3]
 var terrain: TerrainRenderer
 var canopy: CanopyMap
 var radius: float = 55.0
-var spacing: float = 0.36       # m between clump samples at full density
+var spacing: float = 0.4       # m between clump samples at full density
 var density: float = 1.0
 var budget_ms: float = 1.5
 var seed: int = 7

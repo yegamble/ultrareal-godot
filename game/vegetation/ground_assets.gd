@@ -6,7 +6,8 @@ extends RefCounted
 ##   physical scale (card_m metres per cell), green and dry albedo (DXT5,
 ##   coverage-preserving alpha mips); cells 0-3 grass clumps,
 ##   4 daisies, 5 yellow flowers, 6 low broadleaf herbs, 7 fern;
-##   tileable ground: meadow (grass turf), leaf litter, needle litter, each
+##   tileable ground: meadow (grass turf, albedo only), leaf litter, needle
+##   litter (albedo + normal), each
 ##   with its tile size and mean colour.
 
 const DIR: String = "res://assets/ground/"
@@ -63,7 +64,8 @@ static func files() -> PackedStringArray:
 	out.append(str(c["albedo_dry"]))
 	for k: String in ["meadow", "leaf_litter", "needle_litter"]:
 		out.append(str(ground(k)["albedo"]))
-		out.append(str(ground(k)["normal"]))
+		if ground(k).has("normal"):
+			out.append(str(ground(k)["normal"]))
 	return out
 
 
@@ -72,7 +74,8 @@ static func apply_terrain(m: ShaderMaterial) -> void:
 	for k: String in ["meadow", "leaf_litter", "needle_litter"]:
 		var g: Dictionary = ground(k)
 		m.set_shader_parameter(k + "_albedo", texture(str(g["albedo"])))
-		m.set_shader_parameter(k + "_normal", texture(str(g["normal"])))
+		if g.has("normal"):
+			m.set_shader_parameter(k + "_normal", texture(str(g["normal"])))
 		m.set_shader_parameter(k + "_tile", float(g["tile_m"]))
 		m.set_shader_parameter(k + "_mean", mean_color(k))
 	# Grass ground matches the grass cards standing on it (hue and

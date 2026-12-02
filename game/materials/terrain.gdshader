@@ -14,7 +14,8 @@
 // Near the camera (within ~150 m) grass ground, lawns and the forest floor
 // use photo-scanned tileable textures (assets/ground, GroundAssets): meadow
 // turf, leaf litter under broadleaf and needle litter under conifer canopy;
-// beyond, the same layers use the textures' mean colours (so far ground
+// (scanned detail within ~55 m; the turf without its normal map, the cards
+// carry the relief) beyond, the same layers use the textures' mean colours (so far ground
 // matches near ground and the grass cards standing on it).
 // The canopy raster (canopy_inc.gdshaderinc, CanopyMap) selects forest floor
 // vs meadow ground, occludes the sky ambient under trees, and beyond the
@@ -25,7 +26,7 @@
 // ~7 texture fetches for a grass pixel; rock (triplanar) and artificial
 // surfaces are evaluated only where their weight is non-zero (coherent
 // branches), fine detail is skipped beyond ~150 m, and the scanned textures
-// are fetched only in the near branch (meadow: 2, forest floor: 2, mixed
+// are fetched only within ~55 m (meadow: 1, forest floor: 2, mixed
 // broadleaf/conifer floor: 4); the canopy raster is one fetch everywhere.
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
@@ -41,10 +42,9 @@ uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D detail_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform float normal_strength = 1.0;
 uniform float tiling_scale = 1.0;
-// Scanned ground (GroundAssets.apply_terrain): albedo (sRGB), normal (GL),
+// Scanned ground (GroundAssets.apply_terrain): albedo (sRGB), normal (GL; litter only),
 // tile size (m) and mean colour (sRGB, the far-distance stand-in).
 uniform sampler2D meadow_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D meadow_normal : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform float meadow_tile = 1.4;
 uniform vec3 meadow_mean : source_color = vec3(0.3, 0.42, 0.18);
 uniform sampler2D leaf_litter_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -134,11 +134,14 @@ void fragment() {
 	float fa = length(fdx);
 	float fb = length(fdy);
 	float foot = min(fa, fb) * pow(max(fa, fb) / max(min(fa, fb), 1e-6), 0.25) * 1024.0;
+	// Scanned detail only where it resolves (fades out 25-55 m; beyond, the
+	// texels are sub-pixel and the mean colour is the same picture for less).
+	float scan = 1.0 - smoothstep(25.0, 55.0, dist);
 	vec2 guv = p.xz / meadow_tile;
-	if (near > 0.0 && forest < 0.99) {
+	if (scan > 0.0 && forest < 0.99) {
+		// Turf: albedo only (the grass cards standing on it carry the relief).
 		float lod = log2(max(foot / meadow_tile, 1e-4));
-		grass_tex = mix(meadow_mean, textureLod(meadow_albedo, guv, lod).rgb, near);
-		sn = textureLod(meadow_normal, guv, lod).xyz * 2.0 - 1.0;
+		grass_tex = mix(meadow_mean, textureLod(meadow_albedo, guv, lod).rgb, scan);
 	}
 	vec3 grass = grass_tex * meadow_tint * mix(vec3(0.85, 0.95, 0.8), vec3(1.12, 1.04, 0.86), smoothstep(0.35, 0.85, macro));
 	// Seasons: dormant / parched grass browns in patches.
@@ -153,7 +156,7 @@ void fragment() {
 	if (forest > 0.01) {
 		vec3 lit = mix(leaf_litter_mean, needle_litter_mean, can.g);
 		vec3 lsn = vec3(0.0, 0.0, 1.0);
-		if (near > 0.0) {
+		if (scan > 0.0) {
 			vec3 la = vec3(0.0);
 			vec3 ln = vec3(0.0);
 			if (can.g < 0.95) {
@@ -171,8 +174,8 @@ void fragment() {
 			// The scans' relief reads weakly once tinted and shaded under a
 			// canopy: a little more local contrast.
 			la = max(lit + (la - lit) * 1.5, vec3(0.0));
-			lit = mix(lit, la, near);
-			lsn = normalize(mix(vec3(0.0, 0.0, 1.0), ln, near));
+			lit = mix(lit, la, scan);
+			lsn = normalize(mix(vec3(0.0, 0.0, 1.0), ln, scan));
 		}
 		// The scans are sun-dried, orange-brown; a shaded floor is browner and
 		// greyer (a quarter less saturated).
@@ -245,7 +248,7 @@ void fragment() {
 	float porosity = 0.7 * bwgt.x + 0.9 * bwgt.y + 0.35 * bwgt.z + 0.85 * bwgt.w;
 	float height = grass_h * bwgt.x + soil_h * bwgt.y + rock_h * bwgt.z + sand_h * bwgt.w;
 	// Grass / litter ground takes its relief from the scanned normal map.
-	vec3 gtn = mix(tn, sn, clamp((bwgt.x + bwgt.y) * near, 0.0, 1.0));
+	vec3 gtn = mix(tn, sn, clamp((bwgt.x + bwgt.y) * scan * forest, 0.0, 1.0));
 	vec3 wn_planar = normalize(n + vec3(gtn.x, 0.0, -gtn.y) * 0.55 * normal_strength * near);
 	vec3 wn = normalize(mix(wn_planar, rock_n, bwgt.z));
 
