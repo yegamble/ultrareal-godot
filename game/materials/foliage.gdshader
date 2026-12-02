@@ -1,5 +1,12 @@
 // Wind-reactive vegetation (trees, bushes, grass, impostors).
 //
+// part 1 (trees, bushes): bark and foliage in ONE surface (one draw per pass);
+// UV2.x selects the part per vertex (0 bark, 1 foliage card), UV2.y is a
+// per-card random. Bark samples scanned tileable bark with UVs in metres
+// (divided by bark_tile); foliage samples a scanned atlas (albedo + alpha with
+// coverage-preserving mips, normal map). Colours passed as Color are sRGB and
+// converted to linear by the engine (source_color).
+//
 // Vertex colour channels written by VegetationMeshGen:
 //   r = sway weight (0 at the trunk base, grows with height / branch distance)
 //   g = leaf flutter weight (1 on leaf cards and grass tips)
@@ -21,10 +28,22 @@ global uniform float ur_leaf;
 global uniform float ur_autumn;
 global uniform float ur_grass_dry;
 
-uniform int part = 0; // 0 bark, 1 leaves, 2 impostor, 3 grass
+uniform int part = 1; // 1 tree (bark + foliage by UV2.x), 2 impostor, 3 grass
 uniform vec3 base_color : source_color = vec3(0.2, 0.3, 0.1);
 uniform vec3 alt_color : source_color = vec3(0.3, 0.32, 0.12);
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
+// Trees: scanned foliage atlas and bark.
+uniform sampler2D leaf_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D leaf_normal : hint_normal, filter_linear_mipmap, repeat_disable;
+uniform sampler2D bark_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D bark_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec2 bark_tile = vec2(1.0, 2.0);     // metres per bark texture tile (around, along)
+uniform vec3 leaf_tint : source_color = vec3(1.0);
+uniform vec3 leaf_tint_alt : source_color = vec3(1.0);
+uniform vec3 bark_tint : source_color = vec3(1.0);
+uniform int bark_style = 0;                  // 0 scanned bark, 1 birch (white, lenticels, dark foot)
+uniform vec3 backlight_color : source_color = vec3(0.75, 0.85, 0.35);
+uniform float leaf_normal_depth = 0.7;
 uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D detail_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform float stiffness = 1.0;      // larger = stiffer (bushes, conifers)
@@ -44,6 +63,9 @@ vec3 autumn_tint(vec3 c, float tint, float amount) {
 }
 
 varying vec3 v_wpos;
+varying float v_part;
+varying float v_rnd;
+varying float v_obj_y;
 varying float v_tint;
 varying float v_ao;
 varying float v_flutter;
@@ -53,6 +75,9 @@ void vertex() {
 	vec3 wp_inst = MODEL_MATRIX[3].xyz + ur_origin;
 	float phase = INSTANCE_CUSTOM.x * 6.2831;
 	v_tint = INSTANCE_CUSTOM.y;
+	v_part = UV2.x;
+	v_rnd = UV2.y;
+	v_obj_y = VERTEX.y;
 	v_ao = COLOR.a;
 	v_flutter = COLOR.g;
 	float speed = length(ur_wind);
@@ -91,17 +116,29 @@ void fragment() {
 	float rough;
 	float alpha = 1.0;
 	float wet = clamp(ur_wetness, 0.0, 1.0);
-	if (part == 0) {
-		// Bark: vertical fissures from stretched noise.
-		vec4 d = texture(detail_tex, vec2(UV.x * 2.0, UV.y * 0.35));
-		vec4 d2 = texture(detail_tex, UV * vec2(5.0, 1.2) + 0.3);
-		float fiss = smoothstep(0.55, 0.85, d.b);
-		col = base_color * mix(0.6, 1.15, d2.a) * (1.0 - fiss * 0.55);
-		col = mix(col, vec3(0.22, 0.26, 0.12), smoothstep(0.65, 0.9, d.r) * 0.35 * (1.0 - v_wnormal.y * 0.5)); // lichen
-		rough = 0.92;
-		vec3 nt = texture(detail_nrm, vec2(UV.x * 2.0, UV.y * 0.35)).xyz * 2.0 - 1.0;
-		NORMAL_MAP = nt * 0.5 + 0.5;
-		NORMAL_MAP_DEPTH = 1.4;
+	if (part != 2 && part != 3 && v_part < 0.5) {
+		// Bark: scanned tileable bark, UVs in metres.
+		vec2 buv = UV / bark_tile;
+		vec3 b = texture(bark_albedo, buv).rgb;
+		col = b * bark_tint;
+		float depth = 1.0;
+		if (bark_style == 1) {
+			// Birch: chalky white with dark horizontal lenticels and patches,
+			// rough dark bark at the foot.
+			float len = texture(detail_tex, vec2(buv.x * 2.0, buv.y * 16.0)).r;
+			float spots = smoothstep(0.66, 0.8, len);
+			float patches = smoothstep(0.6, 0.78, texture(detail_tex, buv * vec2(1.3, 0.5) + 0.37).g);
+			vec3 white = vec3(0.6, 0.59, 0.55) * mix(0.82, 1.0, texture(detail_tex, buv * 3.0).b);
+			vec3 birch = mix(white, vec3(0.06, 0.055, 0.05), clamp(spots * 0.95 + patches * 0.55, 0.0, 1.0));
+			float foot = smoothstep(2.4, 0.5, v_obj_y);
+			col = mix(birch, b * vec3(0.6, 0.56, 0.52), foot);
+			depth = mix(0.25, 1.0, foot);
+		}
+		// Moss / lichen on the upward-facing side.
+		col = mix(col, vec3(0.16, 0.2, 0.08), smoothstep(0.7, 0.92, texture(detail_tex, UV * 0.35).r) * 0.35 * clamp(v_wnormal.y + 0.3, 0.0, 1.0));
+		rough = 0.9;
+		NORMAL_MAP = texture(bark_normal, buv).rgb;
+		NORMAL_MAP_DEPTH = depth;
 		AO = v_ao;
 	} else if (part == 3) {
 		// Grass: darker base, lighter dry tips, per-instance tint.
@@ -141,32 +178,34 @@ void fragment() {
 			NORMAL = -NORMAL;
 		}
 	} else {
-		vec4 tex = texture(albedo_tex, UV);
-		// Preserve coverage in distant mips (alpha-tested foliage otherwise thins out).
-		vec2 px = UV * 256.0;
-		float mip = max(0.0, 0.5 * log2(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px)))));
-		alpha = tex.a * (1.0 + mip * 0.35);
-		vec3 leaf = mix(base_color, alt_color, clamp(v_tint + (tex.r - 0.5) * 0.6, 0.0, 1.0));
-		col = leaf * mix(0.7, 1.15, tex.g);
+		// Foliage card: scanned atlas. The alpha mips already preserve
+		// coverage at the scissor threshold (tools/veg_textures/build.py).
+		vec4 tex = texture(leaf_albedo, UV);
+		alpha = tex.a;
+		vec3 tint = mix(leaf_tint, leaf_tint_alt, clamp(v_tint * 0.6 + v_rnd * 0.6 - 0.1, 0.0, 1.0));
+		col = tex.rgb * tint;
 		if (deciduous > 0.5) {
-			// Autumn colour (varying per tree and within the crown), then leaf
-			// fall: cards drop out in patches as ur_leaf goes to 0 (bare in winter).
+			// Autumn colour (varying per tree and per spray), then leaf fall:
+			// whole sprays drop out as ur_leaf goes to 0 (bare in winter).
 			float n = texture(detail_tex, v_wpos.xz * 0.35 + v_wpos.y * 0.21).r;
-			col = autumn_tint(col, fract(v_tint + n * 0.4), clamp(ur_autumn * (0.75 + n * 0.5), 0.0, 1.0));
-			alpha *= step(n * 0.98 + 0.01, ur_leaf);
+			col = autumn_tint(col, fract(v_tint + v_rnd * 0.5 + n * 0.3), clamp(ur_autumn * (0.75 + n * 0.5), 0.0, 1.0));
+			alpha *= step(v_rnd * 0.9 + n * 0.1 + 0.005, ur_leaf);
 		}
-		rough = 0.62;
-		BACKLIGHT = col * translucency;
+		rough = 0.55;
+		BACKLIGHT = col * backlight_color * translucency;
 		AO = v_ao;
+		NORMAL_MAP = texture(leaf_normal, UV).rgb;
+		NORMAL_MAP_DEPTH = leaf_normal_depth;
 		if (!FRONT_FACING) {
-			NORMAL = -NORMAL; // keep the baked crown normals on both sides
+			NORMAL = -NORMAL; // keep the crown normals on both sides
 		}
 	}
 	// Snow sits on upward facing foliage; wet surfaces darken and gloss.
 	float up = dot(normalize(v_wnormal), vec3(0.0, 1.0, 0.0));
 	float snow = clamp((ur_snow_cover * 1.5 - (1.0 - up) * 1.2) * 2.0, 0.0, 1.0) * step(0.001, ur_snow_cover);
-	col = mix(col, vec3(0.85, 0.87, 0.9), snow * (part == 0 ? 0.6 : 0.85));
-	col *= mix(1.0, 0.65, wet * (part == 0 ? 0.9 : 0.4));
+	bool bark = part != 2 && part != 3 && v_part < 0.5;
+	col = mix(col, vec3(0.85, 0.87, 0.9), snow * (bark ? 0.6 : 0.85));
+	col *= mix(1.0, 0.65, wet * (bark ? 0.9 : 0.4));
 	rough = mix(rough, 0.25, wet * 0.8);
 	ALBEDO = col * ur_cloud_shadow(v_wpos, CAMERA_POSITION_WORLD);
 	ROUGHNESS = rough;

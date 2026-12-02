@@ -13,6 +13,17 @@ extends Node3D
 ## LOD: chunks near the viewer are split into 32 m cells with LOD0 / LOD1
 ## multimeshes and visibility ranges; every chunk has a chunk-wide impostor
 ## multimesh for distance. Ranges come from Settings (veg_lod0/1/far).
+## Species that share generated meshes (core aliases: beech, alder ... on the
+## oak mesh) share one MultiMesh per cell and tier (grouped by
+## VegetationSpecies.group; the per-species size factor is in the instance
+## transform).
+##
+## Shadows: the drawn LOD0 / LOD1 instances cast none. Trees within the LOD0
+## range cast their shadow from the LOD1 mesh (a second, shadows-only instance
+## of the LOD1 MultiMesh: same crown, dappled, ~1/5 of the triangles and
+## alpha-tested area), trees in the LOD1 range from the opaque crown hull
+## (VegetationSpecies.shadow_mesh, shadows-only, no alpha test). Impostors cast
+## none (as before).
 ##
 ## Threading: grouping the instances and filling the MultiMesh buffers (the
 ## per-instance GDScript work, ~10-25 ms for a forest chunk) runs on a worker
@@ -28,9 +39,13 @@ signal instance_destroyed(cx: int, cz: int, index: int)
 
 const CELL: float = 32.0
 ## Render tiers of a chunk's MultiMesh instances (profiling and tests).
-enum { TIER_IMPOSTOR, TIER_GRASS, TIER_LOD0, TIER_LOD1 }
+enum { TIER_IMPOSTOR, TIER_GRASS, TIER_LOD0, TIER_LOD1, TIER_SHADOW_NEAR, TIER_SHADOW_PROXY }
+## Near trees cast their shadow from the LOD1 mesh (see above); false: LOD0
+## casts its own (diagnosis / A-B).
+var lod0_shadow_from_lod1: bool = true
 
 var species: Dictionary = {}   # int -> VegetationSpecies
+var _groups: Dictionary = {}    # group id -> VegetationSpecies (meshes / materials of the group)
 var lod0_range: float = 60.0
 var lod1_range: float = 200.0
 var far_range: float = 1000.0
@@ -51,8 +66,9 @@ class ChunkVeg:
 	var yaw: PackedFloat32Array
 	var scale: PackedFloat32Array
 	var near: bool = false
-	var rids: Array[RID] = []       # multimeshes + instances to free
+	var rids: Array[RID] = []       # pairs [instance, multimesh] (multimesh RID() when shared)
 	var tiers := PackedByteArray()  # per instance (rids[2 i]): TIER_*
+	var casts := PackedByteArray()  # per instance: its RenderingServer.ShadowCastingSetting
 	var counts := PackedInt32Array()  # per instance: MultiMesh instance count
 	var body: RID
 	var shapes: Array[Shape3D] = []
@@ -126,6 +142,8 @@ func _apply_settings() -> void:
 
 func register_species(s: VegetationSpecies) -> void:
 	species[s.id] = s
+	if not _groups.has(s.group):
+		_groups[s.group] = s
 
 
 # --- data in -------------------------------------------------------------------------
@@ -338,9 +356,10 @@ func _start_jobs(limit: int) -> void:
 		var best: Vector2i = pk[1]
 		var c: ChunkVeg = _chunks[best]
 		_dirty.erase(best)
-		var sizes: Dictionary = {}
+		var sizes: Dictionary = {}   # species id -> [group, size factor]
 		for sid: int in species:
-			sizes[sid] = (species[sid] as VegetationSpecies).size_factor
+			var sp: VegetationSpecies = species[sid]
+			sizes[sid] = [sp.group, sp.size_factor]
 		c.out = []
 		c.job_gen = c.want_gen
 		c.task = ThreadGuard.task(VegetationSystem._build_job.bind(c.out, c.cx, c.cz, c.species, c.state.duplicate(), c.positions, c.yaw, c.scale, density, sizes), "vegetation chunk")
@@ -363,10 +382,10 @@ func _build_chunk(c: ChunkVeg) -> void:
 	_dirty[Vector2i(c.cx, c.cz)] = true
 
 
-## Worker: groups the visible instances by species and 32 m cell and fills
+## Worker: groups the visible instances by mesh group and 32 m cell and fills
 ## their MultiMesh buffers. Plain data in, plain data out.
 static func _build_job(out: Array, cx: int, cz: int, sp: PackedInt32Array, st: PackedByteArray, pos: PackedVector3Array, yaw: PackedFloat32Array, scale: PackedFloat32Array, dens: float, sizes: Dictionary) -> void:
-	var groups: Dictionary = {}   # sid -> [PackedInt32Array x 4 cells]
+	var groups: Dictionary = {}   # group -> [PackedInt32Array x 4 cells]
 	for i: int in sp.size():
 		if st[i] != 0:
 			continue
@@ -376,26 +395,26 @@ static func _build_job(out: Array, cx: int, cz: int, sp: PackedInt32Array, st: P
 		var sid: int = sp[i]
 		if not sizes.has(sid):
 			continue
+		var gid: int = int((sizes[sid] as Array)[0])
 		var p: Vector3 = pos[i]
 		var cell: int = (1 if p.x >= CELL else 0) + (2 if p.z >= CELL else 0)
-		if not groups.has(sid):
-			groups[sid] = [PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array()]
-		var cells: Array = groups[sid]
+		if not groups.has(gid):
+			groups[gid] = [PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array()]
+		var cells: Array = groups[gid]
 		var arr: PackedInt32Array = cells[cell]
 		arr.append(i)
 		cells[cell] = arr
-	for sid: int in groups:
-		var cells: Array = groups[sid]
-		var sf: float = float(sizes[sid])
+	for gid: int in groups:
+		var cells: Array = groups[gid]
 		var bufs: Array = []
 		var counts := PackedInt32Array()
 		var all_buf := PackedFloat32Array()
 		for k: int in 4:
-			var b: PackedFloat32Array = _fill(cx, cz, cells[k], pos, yaw, scale, sf)
+			var b: PackedFloat32Array = _fill(cx, cz, cells[k], sp, pos, yaw, scale, sizes)
 			bufs.append(b)
 			counts.append((cells[k] as PackedInt32Array).size())
 			all_buf.append_array(b)
-		out.append([sid, all_buf.size() / 16, all_buf, counts, bufs])
+		out.append([gid, all_buf.size() / 16, all_buf, counts, bufs])
 
 
 ## The RenderingServer side of a finished build.
@@ -405,10 +424,13 @@ func _commit(c: ChunkVeg) -> void:
 	var previous: Array[RID] = c.rids
 	c.rids = []
 	c.tiers = PackedByteArray()
+	c.casts = PackedByteArray()
 	c.counts = PackedInt32Array()
 	c.built_instances = 0
+	var off: int = RenderingServer.SHADOW_CASTING_SETTING_OFF
+	var only: int = RenderingServer.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	for g: Array in c.out:
-		var s: VegetationSpecies = species.get(int(g[0]))
+		var s: VegetationSpecies = _groups.get(int(g[0]))
 		if s == null:
 			continue
 		var n: int = g[1]
@@ -417,10 +439,10 @@ func _commit(c: ChunkVeg) -> void:
 		# Impostor tier for the whole chunk.
 		if s.impostor != null:
 			var far_begin: float = lod1_range if c.near else 0.0
-			_add_mm(c, s.impostor, all_buf, n, base, scenario, far_begin, far_range, false, TIER_IMPOSTOR)
+			_add_mm(c, s.impostor, all_buf, n, base, scenario, far_begin, far_range, off, TIER_IMPOSTOR)
 		if s.kind == VegetationMeshGen.KIND_GRASS:
 			# Grass instances: single LOD, short range.
-			_add_mm(c, s.lods[0], all_buf, n, base, scenario, 0.0, lod0_range, false, TIER_GRASS)
+			_add_mm(c, s.lods[0], all_buf, n, base, scenario, 0.0, lod0_range, off, TIER_GRASS)
 			continue
 		if not c.near:
 			continue
@@ -429,19 +451,28 @@ func _commit(c: ChunkVeg) -> void:
 			if cnt == 0:
 				continue
 			var buf: PackedFloat32Array = (g[4] as Array)[k]
-			_add_mm(c, s.lods[0], buf, cnt, base, scenario, 0.0, lod0_range, true, TIER_LOD0)
-			_add_mm(c, s.lods[1], buf, cnt, base, scenario, lod0_range, lod1_range, true, TIER_LOD1)
-	for rid: RID in previous:
-		RenderingServer.free_rid(rid)
+			var near_cast: int = off if lod0_shadow_from_lod1 else RenderingServer.SHADOW_CASTING_SETTING_ON
+			_add_mm(c, s.lods[0], buf, cnt, base, scenario, 0.0, lod0_range, near_cast, TIER_LOD0)
+			var mm1: RID = _add_mm(c, s.lods[1], buf, cnt, base, scenario, lod0_range, lod1_range, off, TIER_LOD1)
+			if lod0_shadow_from_lod1 and mm1.is_valid():
+				_add_instance(c, mm1, cnt, base, scenario, 0.0, lod0_range, only, TIER_SHADOW_NEAR)
+			if s.shadow_mesh != null:
+				_add_mm(c, s.shadow_mesh, buf, cnt, base, scenario, lod0_range, lod1_range, only, TIER_SHADOW_PROXY)
+	for i: int in range(0, previous.size(), 2):
+		RenderingServer.free_rid(previous[i])
+	for i: int in range(1, previous.size(), 2):
+		if previous[i].is_valid():
+			RenderingServer.free_rid(previous[i])
 
 
 ## MultiMesh buffer: 12 floats transform (row-major 3x4) + 4 floats custom.
-static func _fill(cx: int, cz: int, idx: PackedInt32Array, pos: PackedVector3Array, yaw: PackedFloat32Array, scale: PackedFloat32Array, size_factor: float) -> PackedFloat32Array:
+## [param sizes]: species id -> [group, size factor].
+static func _fill(cx: int, cz: int, idx: PackedInt32Array, sp: PackedInt32Array, pos: PackedVector3Array, yaw: PackedFloat32Array, scale: PackedFloat32Array, sizes: Dictionary) -> PackedFloat32Array:
 	var buf := PackedFloat32Array()
 	buf.resize(idx.size() * 16)
 	var o: int = 0
 	for i: int in idx:
-		var s: float = scale[i] * size_factor
+		var s: float = scale[i] * float((sizes[sp[i]] as Array)[1])
 		var b := Basis(Vector3.UP, yaw[i]).scaled(Vector3(s, s, s))
 		var p: Vector3 = pos[i]
 		buf[o] = b.x.x; buf[o + 1] = b.y.x; buf[o + 2] = b.z.x; buf[o + 3] = p.x
@@ -456,21 +487,33 @@ static func _fill(cx: int, cz: int, idx: PackedInt32Array, pos: PackedVector3Arr
 	return buf
 
 
-func _add_mm(c: ChunkVeg, mesh: Mesh, buf: PackedFloat32Array, count: int, base: Vector3, scenario: RID, vmin: float, vmax: float, shadows: bool, tier: int) -> void:
+## Creates a MultiMesh of [param mesh] and one instance of it; returns the
+## MultiMesh (RID() when nothing was created).
+func _add_mm(c: ChunkVeg, mesh: Mesh, buf: PackedFloat32Array, count: int, base: Vector3, scenario: RID, vmin: float, vmax: float, cast: int, tier: int) -> RID:
 	if count == 0 or mesh == null or vmax <= vmin:
-		return
+		return RID()
 	var mm: RID = RenderingServer.multimesh_create()
 	RenderingServer.multimesh_set_mesh(mm, mesh.get_rid())
 	RenderingServer.multimesh_allocate_data(mm, count, RenderingServer.MULTIMESH_TRANSFORM_3D, false, true)
 	RenderingServer.multimesh_set_buffer(mm, buf)
+	_add_instance(c, mm, count, base, scenario, vmin, vmax, cast, tier)
+	c.rids[c.rids.size() - 1] = mm   # this pair owns the MultiMesh
+	return mm
+
+
+## An instance of an existing MultiMesh (the pair stores RID() for it: the
+## owning pair frees the MultiMesh).
+func _add_instance(c: ChunkVeg, mm: RID, count: int, base: Vector3, scenario: RID, vmin: float, vmax: float, cast: int, tier: int) -> void:
 	var inst: RID = RenderingServer.instance_create2(mm, scenario)
 	RenderingServer.instance_set_transform(inst, Transform3D(Basis.IDENTITY, base))
 	var margin: float = maxf(vmax * 0.06, 4.0)
-	RenderingServer.instance_geometry_set_visibility_range(inst, vmin, vmax, margin if vmin > 0.0 else 0.0, margin, RenderingServer.VISIBILITY_RANGE_FADE_SELF)
-	RenderingServer.instance_geometry_set_cast_shadows_setting(inst, RenderingServer.SHADOW_CASTING_SETTING_ON if shadows else RenderingServer.SHADOW_CASTING_SETTING_OFF)
+	var fade: int = RenderingServer.VISIBILITY_RANGE_FADE_DISABLED if cast == RenderingServer.SHADOW_CASTING_SETTING_SHADOWS_ONLY else RenderingServer.VISIBILITY_RANGE_FADE_SELF
+	RenderingServer.instance_geometry_set_visibility_range(inst, vmin, vmax, margin if vmin > 0.0 else 0.0, margin, fade)
+	RenderingServer.instance_geometry_set_cast_shadows_setting(inst, cast)
 	c.rids.append(inst)
-	c.rids.append(mm)
+	c.rids.append(RID())
 	c.tiers.append(tier)
+	c.casts.append(cast)
 	c.counts.append(count)
 
 
@@ -478,9 +521,14 @@ func _free_chunk(c: ChunkVeg) -> void:
 	if c.task >= 0:
 		_orphans.append(c.task)   # waited once it is done; its result is dropped
 		c.task = -1
-	for rid: RID in c.rids:
-		RenderingServer.free_rid(rid)
+	# Instances first, then the MultiMeshes they share.
+	for i: int in range(0, c.rids.size(), 2):
+		RenderingServer.free_rid(c.rids[i])
+	for i: int in range(1, c.rids.size(), 2):
+		if c.rids[i].is_valid():
+			RenderingServer.free_rid(c.rids[i])
 	c.rids.clear()
+	c.casts = PackedByteArray()
 	c.tiers = PackedByteArray()
 	c.counts = PackedInt32Array()
 	_clear_collision(c)

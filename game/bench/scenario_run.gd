@@ -501,7 +501,7 @@ func _gpu_ab(w: SimWorld, p: PlayerController) -> void:
 
 ## Vegetation MultiMesh instances and instance counts per render tier.
 static func _veg_tier_stats(w: SimWorld) -> Dictionary:
-	var names: PackedStringArray = ["impostor", "grass", "lod0", "lod1"]
+	var names: PackedStringArray = ["impostor", "grass", "lod0", "lod1", "shadow_near", "shadow_proxy"]
 	var out: Dictionary = {}
 	for k: Vector2i in w.vegetation._chunks:
 		var c: Variant = w.vegetation._chunks[k]
@@ -555,14 +555,21 @@ func _toggle(w: SimWorld, what: String, on: bool) -> void:
 				if t.has("inst"):
 					RenderingServer.instance_set_visible(t["inst"], on)
 		"veg", "veg_lod0", "veg_lod1", "veg_imp", "veg_grass", "veg_shadows", "veg_shadows_lod0", "veg_shadows_lod1":
+			# Shadows of the LOD0 range: LOD0 casting itself or the shadows-only
+			# LOD1 instance; of the LOD1 range: LOD1 casting or the crown proxy.
 			var tier: int = ["veg_imp", "veg_grass", "veg_lod0", "veg_lod1"].find(what)
 			for k: Vector2i in w.vegetation._chunks:
 				var c: Variant = w.vegetation._chunks[k]
 				for i: int in c.tiers.size():
 					var t: int = c.tiers[i]
+					var near_t: bool = t == VegetationSystem.TIER_LOD0 or t == VegetationSystem.TIER_SHADOW_NEAR
+					var mid_t: bool = t == VegetationSystem.TIER_LOD1 or t == VegetationSystem.TIER_SHADOW_PROXY
 					if what.begins_with("veg_shadows"):
-						if (t == VegetationSystem.TIER_LOD0 and what != "veg_shadows_lod1") or (t == VegetationSystem.TIER_LOD1 and what != "veg_shadows_lod0"):
-							RenderingServer.instance_geometry_set_cast_shadows_setting(c.rids[i * 2], RenderingServer.SHADOW_CASTING_SETTING_ON if on else RenderingServer.SHADOW_CASTING_SETTING_OFF)
+						if (near_t and what != "veg_shadows_lod1") or (mid_t and what != "veg_shadows_lod0"):
+							if t == VegetationSystem.TIER_SHADOW_NEAR or t == VegetationSystem.TIER_SHADOW_PROXY:
+								RenderingServer.instance_set_visible(c.rids[i * 2], on)
+							else:
+								RenderingServer.instance_geometry_set_cast_shadows_setting(c.rids[i * 2], c.casts[i] if on else RenderingServer.SHADOW_CASTING_SETTING_OFF)
 					elif what == "veg" or t == tier:
 						RenderingServer.instance_set_visible(c.rids[i * 2], on)
 		"buildings", "interiors", "interior_shadows", "bld_shadows":
