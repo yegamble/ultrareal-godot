@@ -681,7 +681,8 @@ def compose_cluster(elems: list[Sprite], seed: int, st: dict) -> tuple[Sprite, f
     n[...] = (0.5, 0.5, 1.0)
     c = np.array([N / 2.0, N / 2.0])
     R0 = S * 0.5 * ppm * 0.92
-    lobes = [(rng.uniform(0, 2 * math.pi), rng.uniform(0.03, 0.08), int(rng.integers(3, 7))) for _ in range(4)]
+    # Irregular, lobed outline (a round disc reads as a coin from above).
+    lobes = [(rng.uniform(0, 2 * math.pi), rng.uniform(*st.get("lobe_amp", (0.03, 0.08))), int(rng.integers(*st.get("lobe_k", (3, 7))))) for _ in range(4)]
 
     def radius(t: float) -> float:
         return R0 * (1.0 + sum(amp * math.cos(k * (t - ph)) for ph, amp, k in lobes)) * 0.9
@@ -697,7 +698,7 @@ def compose_cluster(elems: list[Sprite], seed: int, st: dict) -> tuple[Sprite, f
     # Twigs: a branching network from the base out through the mass (the
     # bare winter twig work: the shader keeps these texels when leaves fall).
     twigs = []
-    for k in range(int(rng.integers(*st.get("twigs", (9, 12))))):
+    for k in range(int(rng.integers(*st.get("twigs", (14, 18))))):
         t = rng.uniform(-0.1, 1.1) * math.pi
         tgt = c + np.array([math.cos(t), -math.sin(t)]) * radius(t) * rng.uniform(0.55, 0.92)
         mid = base + (tgt - base) * 0.45 + np.array([rng.uniform(-14, 14), rng.uniform(-14, 4)])
@@ -718,6 +719,9 @@ def compose_cluster(elems: list[Sprite], seed: int, st: dict) -> tuple[Sprite, f
         for _ in range(100):
             t = rng.uniform(-math.pi, math.pi)
             r = radius(t) * math.sqrt(rng.uniform(0.0, 1.0)) ** st.get("edge_bias", 1.0)
+            # Feathered rim: leaves sparser towards the outline.
+            if r > radius(t) * 0.8 and rng.uniform() < st.get("rim_skip", 0.0):
+                continue
             p = c + np.array([math.cos(t), -math.sin(t)]) * r
             ang = math.degrees(t) + rng.normal(0.0, st.get("turn", 45.0))
             el = elems[int(rng.integers(len(elems)))]
@@ -879,12 +883,12 @@ def main() -> None:
     # cluster, VegetationMeshGen): dense rounded masses of the same scans at
     # real leaf size: oak (LeafSet016, 2.0 m), beech-type (LeafSet001, 1.8 m),
     # birch (LeafSet024, 1.5 m), tropical (island_tree_01 leaves, 2.4 m).
-    stc = {"stem_col": bark_col, "stem_w_m": 0.022}
+    stc = {"stem_col": bark_col, "stem_w_m": 0.022, "lobe_amp": (0.08, 0.19), "lobe_k": (2, 6), "edge_bias": 1.25, "rim_skip": 0.45}
     clusters = [
-        compose_cluster(leaf_sprites(src, "oak", oak_boxes), 6101, dict(stc, size_m=3.2, elem_len=(0.085, 0.125), foreshorten=0.55, stem_w_m=0.03)),
-        compose_cluster(leaf_sprites(src, "beech", beech_boxes, green=1.0), 6102, dict(stc, size_m=3.0, elem_len=(0.075, 0.105), foreshorten=0.6, stem_w_m=0.028)),
-        compose_cluster(leaf_sprites(src, "birch", birch_boxes), 6103, dict(stc, size_m=2.2, elem_len=(0.045, 0.065), foreshorten=0.6, stem_w_m=0.018, stem_col=(0.3, 0.24, 0.2))),
-        compose_cluster(leaf_sprites(src, "isl", isl_boxes, green=1.0), 6104, dict(stc, size_m=3.6, elem_len=(0.16, 0.24), foreshorten=0.5, turn=55.0, stem_w_m=0.035)),
+        compose_cluster(leaf_sprites(src, "oak", oak_boxes), 6101, dict(stc, size_m=3.2, elem_len=(0.085, 0.125), foreshorten=0.55, stem_w_m=0.05)),
+        compose_cluster(leaf_sprites(src, "beech", beech_boxes, green=1.0), 6102, dict(stc, size_m=3.0, elem_len=(0.075, 0.105), foreshorten=0.6, stem_w_m=0.046)),
+        compose_cluster(leaf_sprites(src, "birch", birch_boxes), 6103, dict(stc, size_m=2.2, elem_len=(0.045, 0.065), foreshorten=0.6, stem_w_m=0.03, stem_col=(0.3, 0.24, 0.2))),
+        compose_cluster(leaf_sprites(src, "isl", isl_boxes, green=1.0), 6104, dict(stc, size_m=3.6, elem_len=(0.16, 0.24), foreshorten=0.5, turn=55.0, stem_w_m=0.055)),
     ]
     doc["atlases"]["leaf_clusters"] = finish_atlas(*place_cells(clusters, margin=6, layout=CLUSTER_LAYOUT), out, "leaf_clusters", layout=CLUSTER_LAYOUT)
     doc["atlases"]["palm_fronds"] = composed_atlas(leaf_sprites(src, "isl", isl_boxes, green=1.0), [fbranch, frond, dict(frond, droop=18)], 5101, out, "palm_fronds", half=True)
