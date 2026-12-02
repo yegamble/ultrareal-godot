@@ -126,7 +126,7 @@ static func form(name: String) -> Dictionary:
 					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
 			if legacy == 0:
 				# Leaf-cluster quads (no cores): more, smaller masses, limbs covered.
-				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "clusters": 72, "cluster_r": 0.115, "cluster_gap": 0.45, "outer": 0.84, "cluster_cell": 0, "quad_size": 1.25, "cover_cap": 0.35, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
+				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "clusters": 72, "cluster_r": 0.115, "cluster_gap": 0.45, "outer": 0.78, "cluster_cell": 0, "quad_size": 1.25, "cover_cap": 0.35, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
 		"beech":
 			# Tall smooth grey bole, dense ovoid crown of ascending limbs; foliage
 			# in flat, horizontal layered sprays.
@@ -210,7 +210,7 @@ static func form(name: String) -> Dictionary:
 					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
 			if legacy == 0:
 				# Leaf-cluster quads (no cores): more, smaller masses, limbs covered.
-				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "clusters": 72, "cluster_r": 0.107, "cluster_gap": 0.45, "outer": 0.86, "cluster_cell": 3, "quad_size": 1.25, "cover_cap": 0.35, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
+				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "clusters": 72, "cluster_r": 0.107, "cluster_gap": 0.45, "outer": 0.76, "cluster_cell": 3, "quad_size": 1.25, "cover_cap": 0.35, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
 		"palm":
 			# Slender curved trunk without branches, a crown of arching pinnate
 			# fronds at the top (scanned frond sections, palm_fronds atlas).
@@ -659,12 +659,35 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 	var pts := PackedVector3Array()
 	var sws := PackedFloat32Array()
 	var phs := PackedFloat32Array()
-	for i: int in cl.size():
+	# Leaf-cluster crowns branch progressively: clusters nearest the fork
+	# first; each limb leaves the nearest point of the limbs already built
+	# when that is nearer than its own scaffold / stem point (pool of
+	# [point, radius]), so far clusters fork off nearer clusters' limbs.
+	var hier: bool = int(f["quads"]) > 0
+	var pool: Array = []
+	var order: Array = range(cl.size())
+	if hier:
+		for l: Array in limbs:
+			if int(l[4]) == 1:
+				var lp0: PackedVector3Array = l[0]
+				var lr0: PackedFloat32Array = l[1]
+				for k: int in range(lp0.size() / 2, lp0.size()):
+					pool.append([lp0[k], lr0[k]])
+		order.sort_custom(func(a: int, b: int) -> bool: return (cl[a][0] as Vector3).distance_to(F) < (cl[b][0] as Vector3).distance_to(F))
+	for i: int in order:
 		var c: Vector3 = cl[i][0]
 		var rc: float = cl[i][1]
 		var lo: Array = limb_of[i]
 		var start: Vector3 = lo[0]
 		var rs: float = minf(float(lo[1]), rF * 0.8)
+		if hier:
+			var bd: float = start.distance_to(c)
+			for pe: Array in pool:
+				var dd: float = (pe[0] as Vector3).distance_to(c)
+				if dd < bd and dd > rc * 0.5:
+					bd = dd
+					start = pe[0]
+					rs = minf(rs, float(pe[1]) * 0.75)
 		var to_c: Vector3 = c - start
 		var end: Vector3 = c - to_c.normalized() * rc * 0.3
 		var bow: float = float(f["lat_bow"]) * to_c.length()
@@ -673,7 +696,14 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 		# A limb off a scaffold is a secondary (LOD0 only; LOD1 keeps the
 		# scaffolds and the laterals from the stem).
 		limbs.append(_limb(lb[0], lb[1], lb[2], ph, 2 if bool(lo[3]) else 1))
-		clumps.append([c, rc, flat, ph])
+		if hier:
+			var lbp: PackedVector3Array = lb[0]
+			var lbr: PackedFloat32Array = lb[1]
+			for k: int in range(1, lbp.size() - 1):
+				pool.append([lbp[k], lbr[k]])
+			clumps.append([c, rc, flat, ph, bool(cl[i][2])])
+		else:
+			clumps.append([c, rc, flat, ph])
 		# Twig fan inside the cluster: from the limb's end out towards its
 		# upper and outer surface.
 		var n_tw: int = clampi(roundi(rc * float(f["twigs_per_m"])), 2, 5)
@@ -696,8 +726,9 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 		# 3'. Foliage clusters as a few large intersecting quads of a dense
 		# leaf-cluster cell (leaf_clusters atlas), after covering bare limbs.
 		_cover_limbs(f, r, limbs, cl, clumps, flat, rc0)
-		for i: int in cl.size():
-			_cluster_quads(f, r, cl[i][0], float(cl[i][1]), bool(cl[i][2]), float((clumps[i] as Array)[3]), cards, st, (cl[i] as Array).size() > 3)
+		# (Crown clusters carry their outer flag; limb-cover ones do not.)
+		for e: Array in clumps:
+			_cluster_quads(f, r, e[0], float(e[1]), e.size() > 4 and bool(e[4]), float(e[3]), cards, st, e.size() <= 4)
 		var th2: float = minf(y0, fork_y) + 1.0
 		return {"limbs": limbs, "cards": cards, "clumps": clumps, "height": H, "trunk_radius": float(f["r0"]), "trunk_height": th2}
 	# 3. Cards on every cluster's shell, by area.
