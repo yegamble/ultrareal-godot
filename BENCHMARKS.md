@@ -1,9 +1,33 @@
 # Benchmarks
 
-Reference machine: Apple M2 (8 cores: 4P+4E), 24 GB RAM, integrated GPU (Metal), macOS 26, 2560×1664 display.
+Reference machine: Apple M2 (8 cores: 4P+4E, 10-core GPU), 24 GB RAM, Metal, macOS 26, 2560×1664 display; a MacBook Air (`Mac14,2`, fanless: sustained GPU load can throttle).
 This is a laptop SoC, not the eventual "reference desktop"; desktop numbers are UNVERIFIED until run on one.
 
 Numbers are added only from executed runs, with the command that produced them.
+
+## Game: walk through the suburb at Low / Medium / High, quiet CPU (2026-12-01 evening; details in docs/reports/perf-high-preset.md)
+
+MacBook Air M2 (`Mac14,2`, fanless, 10-core GPU), Godot 4.5.2 Metal Forward+, window 1600x900 (no hiDPI; 3D at 1600x900 x render scale: High 0.85 MetalFX, Medium 0.80 MetalFX, Low 0.67 FSR 1), vsync off. Only agent on the machine: 1-minute load 2.2-4.3 in every run; the owner's desktop shared the GPU (run-to-run spread up to 2x).
+`tools/bench.sh neighbourhood_walk <preset>`: the GetRoute walk (2,263 m walkway loop around the settlement centre of suburb seed 7, 5.5 m/s, eye height, position = f(time)), rendered residents (15-16 active), props (82), vegetation, grass, interiors; 10 s warm-up + 30 s window; only drawn frames counted (0-1 undrawn iterations per run). Before = main `c477e5d` with the same bench script; after = `perf/high-preset`; runs interleaved before/after.
+
+| preset | transport | build | FPS (runs) | frame avg / p50 / p95 / p99 / max ms | main-thread process phase avg / p99 / max ms | draw phase (incl. GPU wait) avg ms |
+|---|---|---|---|---|---|---|
+| High | IPC | before | 13.2, 13.7 | 75.6 / 77.9 / 91.5 / 99.4 / 103 ; 72.9 / 74.0 / 94.0 / 103.7 / 111 | 4.6 / 78.7 / 81.9 ; 4.5 / 73.3 / 80.3 | 69.1 ; 66.5 |
+| High | IPC | after | 15.8, 13.6 | 63.3 / 64.6 / 88.3 / 93.0 / 96 ; 73.5 / 71.2 / 90.1 / 94.0 / 99 | 2.5 / 9.2 / 14.2 ; 3.7 / 12.3 / 14.5 | 59.1 ; 66.7 |
+| High | native | before / after | 14.8 / 13.5 | 67.7 / 63.7 / 108.4 / 117.1 / 126 vs 74.1 / 74.2 / 83.7 / 88.9 / 93 | 3.8 / 61.8 / 71.2 vs 3.0 / 12.7 / 18.3 | 62.2 vs 69.1 |
+| Medium | IPC | before | 8.3, 19.4 | 119.8 / 113.4 / 168.2 / 194.6 / 211 ; 51.6 / 51.6 / 73.7 / 77.4 / 89 | 8.4 / 110 / 189 ; 2.7 / 11.3 / 75.3 | 108.2 ; 47.5 |
+| Medium | IPC | after | 18.2, 22.9 | 55.1 / 52.9 / 74.5 / 88.3 / 93 ; 43.6 / 41.3 / 66.0 / 71.7 / 73 | 2.2 / 8.2 / 11.0 ; 2.0 / 7.5 / 14.1 | 51.3 ; 40.3 |
+| Low | IPC | before | 102.9, 54.2 | 9.7 / 9.5 / 13.3 / 15.0 / 30 ; 18.4 / 17.3 / 32.3 / 36.0 / 43 | 1.0 / 3.7 / 9.9 ; 1.4 / 5.4 / 23.7 | 8.4 ; 16.5 |
+| Low | IPC | after | 98.5, 79.8 | 10.2 / 9.5 / 15.8 / 20.4 / 31 ; 12.5 / 11.0 / 23.3 / 29.2 / 32 | 1.0 / 3.4 / 7.5 ; 1.1 / 4.0 / 6.7 | 8.7 ; 11.0 |
+| Low | native | before / after | 72.8 / 52.9 | 13.7 / 10.4 / 32.3 / 42.3 / 45 vs 18.9 / 17.8 / 29.7 / 33.8 / 39 | 1.1 / 4.6 / 14.9 vs 1.3 / 4.5 / 9.4 | 12.2 vs 16.9 |
+
+**60 FPS at High: FAIL** (13-16 FPS, GPU-bound: draw phase 59-69 ms of a 63-74 ms frame; main-thread CPU work ~9-11 ms). The fixes removed the main-thread stalls (process p99 62-79 -> 9-13 ms at High: a GPU readback in the lit-window update and grass tiles on the main thread); averages differ only by GPU-state noise. Low averages 53-103 FPS. Draw calls / primitives: Low ~910 / 0.84 M, Medium ~2,730 / 2.2 M, High ~4,480 / 3.7 M.
+
+GPU cost at High by in-process interleaved A/B (fixed viewpoints, 3 rounds; ratio = frame with the change / base): vegetation hidden 0.45-0.49, its shadows off 0.69-0.75, LOD1 trees hidden 0.73-0.77; sun shadows off 0.53-0.59; shadow filter 3 -> 1 0.84; atlas 4096 -> 2048 0.85; render scale 0.5 0.67-0.73; SSR / SSIL / SSAO / volumetric fog each 0.90-0.92, all post 0.79; vegetation hidden + all post off 0.30. Buildings, interiors, people, terrain, sky: within noise.
+
+Headless guard (`test_sim_frametime` walk, High, both transports, load 3.5-3.8): world main-thread work avg 0.9-1.1 ms, p99 2.2-2.8 ms; people p99 0.85-0.95 ms.
+
+The windowed figures in the sections below ("Game: people", "Benchmark scenarios") were taken on a loaded or shared machine and before undrawn iterations were excluded; they stay as recorded.
 
 ## Go core: wave 3 (2026-12-01; details and every run in docs/reports/core-wave3.md)
 
