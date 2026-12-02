@@ -1,16 +1,42 @@
 # Third-party assets
 
-None. The presentation layer ships no downloaded textures, models, sounds or
-fonts:
+Only CC0 (public domain dedication) assets are shipped. Every file below is
+*derived* from the listed sources by `tools/veg_textures/build.py` (crops,
+composites, coverage-preserving mips, DXT compression); the tool downloads the
+sources from these URLs, checks their SHA-256 and rebuilds the files
+byte-for-byte reproducibly from them. Raw downloads are not in the repository.
+
+## Vegetation textures (`assets/vegetation/`)
+
+Licence checked on each source page on 2026-12-01: Poly Haven asset pages state
+"CC0 1.0 Universal - public domain dedication, no attribution required"
+(https://polyhaven.com/license: "Our assets are all licensed as CC0 ... You can
+redistribute them"); ambientCG asset pages state the CC0 licence
+(https://ambientcg.com/license: "All ambientCG assets are provided under the
+Creative Commons CC0 1.0 Universal License", "You can include the raw files in
+your project, for example a video game"). No attribution is required; it is
+given here anyway.
+
+| Committed file(s) | Derived from | Source (author) | URL | License |
+|---|---|---|---|---|
+| `spruce_fronds_albedo.dds`, `spruce_fronds_normal.dds` | 4 fir sprigs cut from the twig diffuse / alpha / normal (GL) maps, 2K | Poly Haven "Fir Tree 01" (Rob Tuytel, Rico Cilliers) | https://polyhaven.com/a/fir_tree_01 | CC0 |
+| `pine_tufts_albedo.dds`, `pine_tufts_normal.dds` | 2 pine sprigs from the twig diffuse / alpha / normal (GL) maps, 2K | Poly Haven "Pine Tree 01" (Rob Tuytel, Rico Cilliers) | https://polyhaven.com/a/pine_tree_01 | CC0 |
+| `oak_leaves_albedo.dds`, `oak_leaves_normal.dds` | 6 scanned oak leaves (Color, Opacity, NormalGL, 2K-JPG) composited into sprays | ambientCG "Leaf Set 016" | https://ambientcg.com/view?id=LeafSet016 | CC0 |
+| `birch_leaves_albedo.dds`, `birch_leaves_normal.dds` | 9 scanned leaves (Color, Opacity, NormalGL, 2K-JPG) composited into sprays | ambientCG "Leaf Set 024" | https://ambientcg.com/view?id=LeafSet024 | CC0 |
+| `oak_bark_albedo.dds`, `oak_bark_normal.dds` | diffuse + normal (GL), 2K, downsampled to 512 x 1024 (1 m x 2 m) | Poly Haven "Jolcham Oak Bark 01" (Charlotte Baglioni) | https://polyhaven.com/a/jolcham_oak_bark_01 | CC0 |
+| `pine_bark_albedo.dds`, `pine_bark_normal.dds` | diffuse + normal (GL), 2K, downsampled to 1024 x 1024 (2 m x 2 m) | Poly Haven "Pine Bark" (Dimitrios Savva) | https://polyhaven.com/a/pine_bark | CC0 |
+| `atlases.json` | sprite outlines, sizes and coverage computed by the tool | project code | `tools/veg_textures/build.py` | project code |
+
+## Everything else
 
 | What | Source | License |
 |---|---|---|
 | Noise / detail / normal textures | generated at runtime (`materials/noise_lib.gd`, Godot `FastNoiseLite`) | project code |
-| Leaf, needle and grass-blade card textures | painted at runtime (`vegetation/vegetation_textures.gd`) | project code |
+| Grass-blade card texture | painted at runtime (`vegetation/vegetation_textures.gd`) | project code |
 | Tree, bush and grass meshes, impostors | generated at runtime (`vegetation/vegetation_mesh_gen.gd`), impostors rendered at startup | project code |
 | Sky, clouds, stars, moon | shader (`env/sky.gdshader`) | project code |
 | `icon.svg` | hand-written SVG in this repo | project code |
 | UI font | Godot's built-in default font (part of the engine) and the OS monospace font via `SystemFont` | engine / OS |
 
-If an asset is ever added, record it here with its source URL and license
-(CC0 or similarly permissive only) before committing it.
+Before committing any new asset, record it here with its source URL and
+licence (CC0 or similarly permissive only).

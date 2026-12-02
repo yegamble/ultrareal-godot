@@ -10,29 +10,58 @@ const SPRUCE: int = 1
 const HAZEL_BUSH: int = 2
 const GRASS_TUFT: int = 3
 const BIRCH: int = 4
+const PINE: int = 5
 
-const NAMES: Dictionary = {OAK: "broadleaf_oak", SPRUCE: "conifer_spruce", HAZEL_BUSH: "bush_hazel", GRASS_TUFT: "grass_tuft", BIRCH: "broadleaf_birch"}
+const NAMES: Dictionary = {OAK: "broadleaf_oak", SPRUCE: "conifer_spruce", HAZEL_BUSH: "bush_hazel", GRASS_TUFT: "grass_tuft", BIRCH: "broadleaf_birch", PINE: "conifer_pine"}
 
 
+## Built-in species. Trees and bushes: generated skeletons dressed with
+## scanned foliage atlases and bark (VegetationMeshGen.form). Tints are sRGB
+## multipliers on the scanned albedo (the scans are light spring greens).
 static func create_default() -> Array[VegetationSpecies]:
+	# Tree meshes are generated in parallel on workers (plain data), the
+	# resources are created here on the main thread.
+	var specs: Array = [
+		[OAK, VegetationMeshGen.KIND_BROADLEAF, "oak", 101,
+			{"leaf_tint": Color(0.64, 0.73, 0.5), "leaf_tint_alt": Color(0.74, 0.8, 0.54), "bark_tint": Color(0.95, 0.93, 0.9), "stiffness": 1.0}],
+		[SPRUCE, VegetationMeshGen.KIND_CONIFER, "spruce", 202,
+			{"leaf_tint": Color(0.86, 0.9, 0.84), "leaf_tint_alt": Color(0.95, 0.97, 0.88), "bark_tint": Color(0.78, 0.72, 0.7), "stiffness": 1.6,
+			"backlight": Color(0.55, 0.65, 0.3), "translucency": 0.35}],
+		[HAZEL_BUSH, VegetationMeshGen.KIND_BUSH, "hazel", 303,
+			{"leaf_tint": Color(0.78, 0.82, 0.62), "leaf_tint_alt": Color(0.88, 0.88, 0.62), "bark_tint": Color(0.85, 0.8, 0.75), "stiffness": 2.5}],
+		[BIRCH, VegetationMeshGen.KIND_BROADLEAF, "birch", 505,
+			{"leaf_tint": Color(0.74, 0.8, 0.6), "leaf_tint_alt": Color(0.84, 0.86, 0.62), "bark_style": 1, "stiffness": 0.8}],
+		[PINE, VegetationMeshGen.KIND_CONIFER, "pine", 606,
+			{"leaf_tint": Color(0.82, 0.9, 0.78), "leaf_tint_alt": Color(0.9, 0.95, 0.8), "bark_tint": Color(1.0, 0.92, 0.85), "stiffness": 1.4,
+			"backlight": Color(0.55, 0.65, 0.3), "translucency": 0.35}],
+	]
+	VegetationSpecies.prepare_assets()
+	var outs: Array = []
+	var tasks := PackedInt64Array()
+	for sp: Array in specs:
+		var o: Array = []
+		outs.append(o)
+		tasks.append(ThreadGuard.task(VegetationSpecies.generate_job.bind(o, str(sp[2]), int(sp[3])), "vegetation species"))
+	for t: int in tasks:
+		WorkerThreadPool.wait_for_task_completion(t)
+	var by_id: Dictionary = {}
+	for i: int in specs.size():
+		var sp: Array = specs[i]
+		by_id[sp[0]] = VegetationSpecies.create_tree(sp[0], NAMES[sp[0]], sp[1], sp[2], sp[3], sp[4], (outs[i] as Array)[0])
+	# Grass colours: the sRGB equivalents of the linear values the grass used
+	# before uniforms were passed as Color (same look, now meaning what they say).
+	by_id[GRASS_TUFT] = VegetationSpecies.create_grass(GRASS_TUFT, NAMES[GRASS_TUFT], 404,
+		Color(0.085, 0.14, 0.035).linear_to_srgb(), Color(0.2, 0.21, 0.08).linear_to_srgb(), VegetationTextures.grass_blades(17), 3.0)
 	var out: Array[VegetationSpecies] = []
-	out.append(VegetationSpecies.create(OAK, NAMES[OAK], VegetationMeshGen.KIND_BROADLEAF, 101,
-		Color(0.24, 0.2, 0.16), Color(0.12, 0.2, 0.05), Color(0.2, 0.26, 0.07), VegetationTextures.leaf_cluster(3, 12, 0.32), 1.0))
-	out.append(VegetationSpecies.create(SPRUCE, NAMES[SPRUCE], VegetationMeshGen.KIND_CONIFER, 202,
-		Color(0.22, 0.16, 0.12), Color(0.06, 0.12, 0.06), Color(0.1, 0.16, 0.08), VegetationTextures.needles(5), 1.6))
-	out.append(VegetationSpecies.create(HAZEL_BUSH, NAMES[HAZEL_BUSH], VegetationMeshGen.KIND_BUSH, 303,
-		Color(0.25, 0.2, 0.15), Color(0.14, 0.22, 0.06), Color(0.22, 0.27, 0.08), VegetationTextures.leaf_cluster(9, 16, 0.24), 2.5))
-	out.append(VegetationSpecies.create(GRASS_TUFT, NAMES[GRASS_TUFT], VegetationMeshGen.KIND_GRASS, 404,
-		Color(0.2, 0.2, 0.1), Color(0.085, 0.14, 0.035), Color(0.2, 0.21, 0.08), VegetationTextures.grass_blades(17), 3.0))
-	out.append(VegetationSpecies.create(BIRCH, NAMES[BIRCH], VegetationMeshGen.KIND_BROADLEAF, 505,
-		Color(0.72, 0.7, 0.66), Color(0.2, 0.28, 0.07), Color(0.3, 0.34, 0.09), VegetationTextures.leaf_cluster(13, 14, 0.22), 0.8))
+	for id: int in [OAK, SPRUCE, HAZEL_BUSH, GRASS_TUFT, BIRCH, PINE]:
+		out.append(by_id[id])
 	return out
 
 
 ## Maps the core's species table (WorldInfo.info_json.species: [{id, name,
 ## kind, height_m, trunk_radius_m, ...}], see core/veg/species.go) onto the
-## generated meshes: by name (birch), then by kind (broadleaf/palm -> oak,
-## conifer -> spruce, shrub -> hazel, grass/fern/reed -> grass clump). The
+## generated meshes: by name (birch, pine), then by kind (broadleaf/palm ->
+## oak, conifer -> spruce, shrub -> hazel, grass/fern/reed -> grass clump). The
 ## core's height_m rescales the mesh; trunk_radius_m sizes the collider.
 static func from_core_species(core_list: Array, lib: Array[VegetationSpecies]) -> Array[VegetationSpecies]:
 	var by_id: Dictionary = {}
@@ -48,6 +77,8 @@ static func from_core_species(core_list: Array, lib: Array[VegetationSpecies]) -
 		var base_id: int = OAK
 		if nm.contains("birch"):
 			base_id = BIRCH
+		elif nm.contains("pine") and kind == "conifer":
+			base_id = PINE
 		elif kind == "conifer":
 			base_id = SPRUCE
 		elif kind == "shrub":
