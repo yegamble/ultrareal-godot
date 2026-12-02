@@ -50,9 +50,11 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 - DONE step 4: far trees as matched camera-facing impostors (two elevation frames, baked normal + crown AO, lit like the cards; the grey shards were specular frosting on flat crossed quads), crown-core lattice removed (noise holes instead of tiled sprite margins), lobed crown outlines, dark birch twigs and shaded limbs, mottled horizon canopy (`feat/veg-far`, docs/reports/veg-far.md)
 - DONE beech / alder / hazel: dense beech-type cluster scan (ambientCG LeafSet001); palm frond texture (Poly Haven island_tree_01) (`feat/veg-leafy`)
 - DONE step 5: branching and clustered crowns: forked trunks with heavy limbs, crowns of distinct foliage masses, species proportions, per-cluster cores, headless CPU specimen render and crown metrics, in-process cost A/B against main's crowns (`feat/veg-leafy`, docs/reports/veg-leafy.md)
-- TODO [medium] clustered crowns at High show their cores as dark round lumps (thinned cards): options in docs/reports/veg-leafy.md §8 (no LOD0 cores + no outer thinning + fewer cards; one deep hull behind the clusters; leaf-textured cluster cores); measure each with `scenario_run ... ab=main=-crowns:1`
-- TODO [small] walk vegetation cost x1.016 of main's crowns (forest x0.997): the clustered LOD0 tier; recover ~2 % (fewer LOD0 cards or cheaper card shading)
-- TODO [small] winter line-up capture after the beech / palm leaf recolour (verified headless only)
+- DONE clustered crowns at High showed their cores as dark balls: leaf-cluster quads, no cores, limbs hidden (`fix/veg-crown-masses`, docs/reports/veg-leafy.md Part B)
+- TODO [small] leaf-cluster masses up close read as rounded "pom-poms" with flat lit tops; a lit near-horizontal quad can show as a bright stripe; try a second, irregular cluster cell per species and a softer top quad
+- TODO [small] leaf-cluster crowns are lighter / yellower green than the references (tints tuned for the cored crowns); alder impostor x1.25 at eye level
+- DONE walk vegetation cost: x0.823 of 2b85abd's crowns, forest x0.593 (`fix/veg-crown-masses`)
+- DONE winter line-up capture after the beech / palm recolour (`fix/veg-crown-masses`)
 - TODO [small] specimen close-ups still show cut-out card sprays: denser leaf-cluster sprites for oak (rebuild oak_leaves with the dense composition, no added size)
 - TODO [small] palm fronds from a palm-frond scan (now pinnate rows of birch sprays)
 - DONE dense forest vegetation cost back below the pre-#43 figure (47.1 / 45.9 % vs 47.3 %) without thinner crowns (`feat/veg-far`)

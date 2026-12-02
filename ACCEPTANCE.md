@@ -214,9 +214,22 @@ contradicted carry a **[V2]** note.
 | Trunk divides into visible heavy limbs | PASS | `test_trunk_divides_into_heavy_limbs`; captures lineup_summer, broadleaf_close, lineup_winter |
 | Crown of several distinct foliage masses, sky between them, irregular outline | PASS (10-19 clusters; outline concavity 0.20-0.40 vs main 0.12-0.20) | `test_crown_built_from_clusters`, `test_crown_masses_outline_and_hidden_core`; report §4 |
 | Proportions per species (oak low and wide, tropical umbrella) | PASS (oak width 0.78-1.0 H, base 0.13-0.25 H) | `test_crown_proportions_per_species` |
-| Core hidden, never what one sees | FAIL at High: core first-hit share half of main's (0.23-0.38 vs 0.47-0.83) but shows as dark round lumps in thinned crowns | report §4, §7; captures forest_interior, meadow, oak_close_high |
+| Core hidden, never what one sees | FAIL at High (fixed in part B, below): core first-hit share half of main's (0.23-0.38 vs 0.47-0.83) but shows as dark round lumps in thinned crowns | report §4, §7; captures forest_interior, meadow, oak_close_high |
 | Dense beech-type leaves, palm frond texture (CC0, pinned, < 4 MiB) | PASS (2.50 MiB) | `test_leaf_cluster_atlas_dense_and_sources_pinned`, `test_assets_present_and_licensed`; LICENSES.md |
 | High vegetation GPU cost not above main (in-process vs main's crowns) | walk FAIL (x1.016, inside noise); forest PASS (x0.997) | report §5, BENCHMARKS.md |
 | Far impostors matched to the new crowns | PASS with a caveat (oak eye level x0.74; unchanged spruce x0.76 in the same run) | `veg_specimen.gd lodcmp`; report §6 |
 | Winter: deciduous crowns bare | PASS headless (stem share 0.06-0.10); the winter capture predates the fix for beech / alder / hazel | `test_winter_twigs_present`; capture lineup_winter |
 | Trees look like the references | FAIL (structure much closer; foliage not yet: dark core balls at High, card sprays up close; report §8) | report §8 |
+
+
+## Rows added by vegetation step 5 part B: leaf-cluster crowns (docs/reports/veg-leafy.md Part B)
+| Item | Status | Evidence |
+|---|---|---|
+| At High no core geometry seen | PASS (no cores in clustered LOD0 / LOD1; first-hit core share 0.00 vs 2b85abd 0.10-0.41) | `test_crown_built_from_clusters`, `test_crown_full_at_high_no_core_limbs_hidden` |
+| At High crowns are full leafy masses (fill >= 0.7) | PASS (0.78-0.93 vs 0.43-0.72); close-up masses still rounded "pom-poms" (report §B6) | `test_crown_full_at_high_no_core_limbs_hidden`; captures lineup_summer_high, oak_close_high, forest_interior, meadow |
+| Limbs disappear into foliage (visible wood <= 0.4) | PASS (0.12-0.36 vs 0.39-0.72) | same test; captures |
+| Preset scales quads per cluster (High 3, Ultra 5), never removes clusters | PASS | `test_quads_per_preset_one_sided_and_dissolve` |
+| High vegetation GPU cost not above main 2b85abd | PASS (walk x0.823, forest x0.593, in-process) | report §B4, BENCHMARKS.md |
+| Impostors matched, oak at eye level 0.85-1.2 | PASS for oak (0.99 / 1.10); alder 1.25 at eye level outside | `veg_specimen.gd lodcmp`; report §B5 |
+| Winter line-up bare with twigs | PASS | capture lineup_winter |
+

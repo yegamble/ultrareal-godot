@@ -1,13 +1,164 @@
-# Vegetation realism, step 5: branching and clustered crowns
+# Vegetation realism, step 5: branching and leaf-cluster crowns
 
-Branch `feat/veg-leafy`, 2026-12-02. Status words: PASS / FAIL / UNVERIFIED;
-numbers only from executed runs. Targets: the owner's two reference videos
-(reference 1: Toni Macaroni's Godot forest showcase; reference 2: dark lumpy
-broadleaf masses at a meadow edge). Before = main `02bea1f` (PR #44), captures
-`docs/screenshots/veg-far/`; after = `docs/screenshots/veg-leafy/` (same
-cameras).
+Two PRs, 2026-12-02. Status words: PASS / FAIL / UNVERIFIED; numbers only from
+executed runs. Targets: the owner's two reference videos (reference 1: Toni
+Macaroni's Godot forest showcase; reference 2: dark lumpy broadleaf masses at a
+meadow edge).
 
-## 1. Result
+- **Part B (current, `fix/veg-crown-masses`)**: every foliage cluster is a few
+  large intersecting quads of a dense leaf-cluster scan; no crown cores; limbs
+  hidden in foliage. Captures in `docs/screenshots/veg-leafy/` are this
+  version (same cameras as `docs/screenshots/veg-far/`).
+- Part A (PR #45, main `2b85abd`, kept below for the record): the branching,
+  proportions and cluster placement this builds on; at High its thinned
+  clusters showed their cores as dark balls and long bare limbs.
+
+## B1. Result (Part B)
+
+| Item | Status |
+|---|---|
+| At High no core geometry seen, at any distance | PASS: there is none (no core in LOD0 or LOD1 of the clustered forms, `test_crown_built_from_clusters`); headless first-hit share of core 0.00 from the side and from below at High (2b85abd: 0.10-0.41) |
+| At High every broadleaf crown reads as full leafy masses | PASS by the metrics: crown fill at High 0.78-0.93 for oak, beech, birch, alder, tropical, all variants (2b85abd 0.43-0.72; `test_crown_full_at_high_no_core_limbs_hidden` requires >= 0.7); visually PASS in lineup_summer_high, forest_interior, meadow, broadleaf_close, oak_stand_high; up close (oak_close_high) the masses still read somewhat as rounded "pom-poms" with flat lit tops (§B6) |
+| Limbs disappear into foliage; only trunk, fork and main limbs show | PASS: of the wood in the crown's rows 0.12-0.36 stays visible at High (2b85abd 0.39-0.72; test <= 0.4) |
+| Preset knob scales quads per cluster, never removes clusters | PASS: 5 quads per crown cluster at LOD0, High / Medium / Low keep 3, Ultra 5 (`test_quads_per_preset_one_sided_and_dissolve`) |
+| Vegetation GPU cost at High not above main 2b85abd (in-process `-crowns`, final commit) | PASS: walk x0.823, forest x0.593 (median of 12 interleaved pairs each; §B4) |
+| Far impostors matched (lodcmp; oak at eye level within 0.85-1.2) | PASS for oak (x0.99 eye level, x1.10 at 35 degrees), beech, birch, tropical; alder x1.25 at eye level (1.15 at 35 degrees) just outside, in a run where unchanged pine / hazel read x1.34 (§B5) |
+| Winter line-up with the recolour | PASS: deciduous crowns bare, branching and twig work visible (lineup_winter) |
+| No protocol or core change; generation serial; determinism | PASS |
+
+## B2. How crowns are built now
+
+`VegetationMeshGen._tree_clustered` with `quads` > 0 (oak, beech, birch,
+alder, tropical broadleaf; `form()` merges these over Part A's parameters):
+
+1. **Masses.** Part A's dart-thrown clusters (now mostly inner, 1.3x larger:
+   a leafy backdrop behind the shell), then a **shell fill**: 6 jittered height
+   rings x 9 jittered directions just inside the crown envelope; wherever no
+   mass covers a probe point, an outer mass (0.7-1.3x `cluster_r`) goes
+   there. Long limbs (> 4 m) get a few small cover masses on their outer part
+   (cap 20 % of the masses; 2 quads, LOD0 only). 60-100 masses per tree.
+2. **Branching** as Part A (fork, scaffolds, laterals), but **progressive**:
+   masses nearest the fork first, each limb leaving the nearest point of the
+   limbs already built when that is nearer than its scaffold or stem point,
+   so far masses fork off nearer masses' limbs; one twig per mass, 3-segment
+   limbs. The long wire-like limbs to far clusters are gone.
+3. **Quads.** Each mass is 5 large intersecting quads (`CARD_CLUSTER`) of its
+   species' dense leaf-cluster cell (new `leaf_clusters` atlas), sized 2.5x
+   its radius (capped so leaves are at most 2x their scanned size): quad 0
+   faces out of the crown, quad 1 vertical at right angles, quad 2 near
+   horizontal; quads 3-4 diagonal. High (and Medium, Low) draws 0-2, Ultra all
+   five; LOD1 draws 0-2 of every crown mass (no cover masses), the near shadow
+   caster quad 0. Normals bend out of the mass (crown_w blend), AO = crown
+   depth x the mass's underside, as before.
+4. **One-sided outward quads.** Quad 0 of every outer mass is flagged (UV2.y
+   + 4) and gets one normal for the whole quad; the vertex shader drops the
+   quad when that normal faces away from the camera as seen from the crown
+   centre (the far half of the crown's shell is behind the near half). This
+   halves those quads' fill from any view.
+5. **Edge-on dissolve.** Every cluster quad (UV2.y + 8) fades its alpha with
+   the angle to the view (plane from the screen-space derivatives), so an
+   edge-on quad is not a straight line or a lit plate.
+6. **No cores**, no veg_crown thinning of anything but the diagonal quads.
+
+The impostor bake got a per-species albedo factor (`impostor_gain`, tropical
+0.85) for crowns the shared `albedo_gain` over-brightens.
+
+Triangles LOD0 / LOD1 (variant 0): oak 4,170 / 1,200 (2b85abd 3,410 / 724),
+beech 3,660 / 1,116, birch 3,330 / 816, alder 3,430 / 840, tropical 4,152 /
+1,068 (budgets: LOD0 5,000, LOD1 1,300 for oak / beech, 1,200 others).
+
+## B3. Asset (`tools/veg_textures/build.py`)
+
+| File | Source | Licence | Size |
+|---|---|---|---|
+| `leaf_clusters_albedo.dds`, `leaf_clusters_normal.dds` (1024 px, 4 cells of 512) | dense rounded leaf masses at real leaf size composited from the scanned leaves already used: ambientCG Leaf Set 016 (oak, 1.84 m mass), Leaf Set 001 (beech-type, 1.61 m), Leaf Set 024 (birch, 1.31 m), Poly Haven Island Tree 01 leaves (tropical, 2.24 m); a branching twig network from the base through each mass (the winter twigs); coverage of the outline 0.73-0.78 | CC0 | 1,365.5 + 682.8 KiB |
+
+Added 2.0 MiB (both step-5 PRs together 4.5 MiB, above Part A's 4 MiB aim).
+Same pinned sources (no new downloads); the other atlases rebuild byte for
+byte.
+
+## B4. Cost (in-process against main 2b85abd's crowns)
+
+`scenario_run.gd ... ab=noveg=-veg:1/main=-crowns:1/... crowns_base=1`:
+`VegetationMeshGen.legacy = 1` reproduces 2b85abd's meshes exactly (vertex
+sums of all 12 species, variants 0 and 3, LOD0 and LOD1 identical); `-crowns`
+swaps every vegetation MultiMesh to them. Unattended window, High.
+
+| scenario (final commit 2f28b6e) | vegetation cost new / 2b85abd, median of 12 pairs | per view | frame 2b85abd / new | load |
+|---|---|---|---|---|
+| walk (40 / 140 / 260 m) | **x0.823** | 0.811 (0.797-0.830 in all 4 rounds) / 0.967 / 0.728 | 1.071 | 2.2-2.4 |
+| forest (100 / 500 / 900 m) | **x0.593** (first round, which drifted, dropped: 0.80 / 0.59-0.71 / 0.52-0.59) | 0.687 / 0.654 / 0.560 | 1.175 | 2.2-2.5 |
+
+Draw calls walk 3,323 vs 3,285, primitives 3.47 vs 3.22 M. Calibration runs on
+intermediate code: walk x0.713, forest x0.714. Why it is cheaper than
+2b85abd although its cards cover twice the area at LOD0: 2b85abd's 16-19 small
+alpha-tested cores per tree (hole noise, no early rejection behind them)
+were expensive, and its shadow casters heavier; the one-sided outward quads
+cut the far half of every crown shell.
+
+## B5. Far trees (`veg_specimen.gd lodcmp`, final code)
+
+Impostor / LOD1 luma (eye level / 35 degrees up): oak 0.99 / 1.10, beech 1.10 /
+1.15, birch 1.16 / 1.13, alder 1.25 / 1.15, tropical 1.08 / 1.17; coverage 0.95-1.07.
+Unchanged species in the same run: spruce 0.91 / 0.87, pine 1.34 / 1.12, hazel
+1.34 / 0.96 (pine read 1.15 in an earlier run of the same code), so the run
+carries an offset of about +0.1-0.2; alder is the weakest clustered match.
+
+## B6. Captures and honest view
+
+Same cameras as `docs/screenshots/veg-far/` (lineup: veg_specimen front;
+forest_interior, lod_transition: veg_capture's forest cameras via
+`scenario_run shots=`; meadow, forest_edge: ground_capture; aerial,
+broadleaf_close: veg_capture's suburb cameras via ground_capture `veg_*`):
+lineup_summer (every card), lineup_summer_high, lineup_winter, oak_close_high,
+oak_stand_high, forest_interior, meadow, forest_edge, aerial, broadleaf_close,
+lod_transition.
+
+Against the references:
+
+- **Closer:** at eye level and mid distance broadleaf trees are now full
+  crowns of leafy masses (meadow edge, suburb close-up, forest canopy from
+  below, oak stand); no dark balls, no wires, no core outline anywhere; the
+  winter line-up shows branching and twigs.
+- **Still short:** up close the masses read as rounded, uniform "pom-poms"
+  with flat, brighter tops (the near-horizontal quad), not as the irregular
+  leaf clumps of reference 2; a lit horizontal quad at a shallow angle can
+  show as a bright straight stripe (meadow, top left); crowns are a lighter,
+  yellower green than both references (the scans are spring-light; the tints
+  were tuned for the darker cored crowns); leaves are drawn up to 2x their
+  scanned size, so close up they look large; the forest interior is brighter
+  than reference 1's.
+
+## B7. Tests (Part B)
+
+New: `test_quads_per_preset_one_sided_and_dissolve`,
+`test_crown_full_at_high_no_core_limbs_hidden` (VegRender at High, 4
+variants: core 0, fill >= 0.7, visible wood <= 0.4; from below core 0, fill >=
+0.6). Rewritten: `test_crown_built_from_clusters` (>= 30 masses, sizes vary,
+every mass carries 5 quads (2 for limb cover), no core geometry at LOD0 /
+LOD1). Changed: asset count (7 atlases), budgets (LOD1 1,300 for oak / beech),
+real-scale (cluster quads: leaves <= 2x), winter stems (leaf_clusters),
+coverage fill back to >= 0.55 for clustered crowns, dense-atlas test (leaf
+cluster cells cover > 0.65). `VegRender` mirrors the one-sided culling and the
+edge-on dissolve, has `crown_keep` and `limb_visible`.
+
+## B8. Windowed launches (budget 8; all unattended, scratch HOME, none contended)
+
+1 walk A/B (calibration), 2 specimen look, 3 forest A/B (calibration), 4
+specimen look, 5 walk final A/B, 6 forest final A/B + forest shots, 7
+ground_capture (meadow, forest_edge, aerial, broadleaf_close), 8 specimen
+final (line-ups, close, stand, lodcmp, winter). 8 of 8.
+
+## B9. Not verified
+
+- Medium / Low / Ultra cost (High only); desktop GPUs; Windows / Linux.
+- Impostor match measured windowed only (`lodcmp`).
+
+---
+
+# Part A (PR #45, main 2b85abd): branching and clustered crowns with cores
+
+## A1. Result
 
 | Item | Status |
 |---|---|
@@ -172,6 +323,8 @@ value is this scene's offset; oak at eye level is still the weakest match
 (its baked frames carry the dark cluster cores). PASS with that caveat.
 
 ## 7. Captures (`docs/screenshots/veg-leafy/`)
+
+(The files in `docs/screenshots/veg-leafy/` now show Part B; Part A's versions are in the tree of main 2b85abd.)
 
 | file | camera (tool) | judgement against the references |
 |---|---|---|
