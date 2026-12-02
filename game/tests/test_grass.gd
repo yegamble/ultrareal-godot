@@ -94,9 +94,10 @@ func test_canopy_turns_meadow_into_forest_floor() -> void:
 	shaded.step = open.step
 	shaded.seed = open.seed
 	var full := PackedByteArray()
-	full.resize(CanopyMap.RES * CanopyMap.RES * 2)
+	full.resize(CanopyMap.RES * CanopyMap.RES * CanopyMap.CH)
 	for k: int in CanopyMap.RES * CanopyMap.RES:
-		full[k * 2] = 250
+		full[k * CanopyMap.CH] = 250
+		full[k * CanopyMap.CH + 2] = 250
 	shaded.canopy = full
 	GrassField.scatter(shaded)
 	check(shaded.count < open.count * 0.25, "closed canopy: sparse undergrowth (%d vs %d)" % [shaded.count, open.count])

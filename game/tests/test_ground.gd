@@ -74,13 +74,14 @@ func test_canopy_raster_deterministic() -> void:
 	var p: Dictionary = _plants(400, 7)
 	var a: PackedByteArray = CanopyMap.rasterize(p["species"], p["state"], p["positions"], p["scale"], _tree_table())
 	var b: PackedByteArray = CanopyMap.rasterize(p["species"], p["state"], p["positions"], p["scale"], _tree_table())
-	check_eq(a.size(), CanopyMap.RES * CanopyMap.RES * 2, "RES x RES x (cover, conifer)")
+	check_eq(a.size(), CanopyMap.RES * CanopyMap.RES * CanopyMap.CH, "RES x RES x (cover, conifer, stand)")
 	check_eq(a, b, "same plants, same raster")
 	check_eq(hash(a), hash(CanopyMap.rasterize(p["species"], p["state"], p["positions"], p["scale"], _tree_table())), "stable hash")
 	var dense: float = 0.0
 	for k: int in CanopyMap.RES * CanopyMap.RES:
-		dense += a[k * 2] / 255.0
+		dense += a[k * CanopyMap.CH] / 255.0
 	check(dense / (CanopyMap.RES * CanopyMap.RES) > 0.8, "400 trees on a chunk close the canopy (%.2f)" % (dense / 256.0))
+	check(CanopyMap.cover_at(a, 32, 32, 2) > 0.8, "inside a closed stand the stand cover is high")
 	var q: Dictionary = _plants(400, 8)
 	check(a != CanopyMap.rasterize(q["species"], q["state"], q["positions"], q["scale"], _tree_table()), "other plants, other raster")
 
@@ -96,6 +97,7 @@ func test_canopy_raster_trees_only_and_destroyed() -> void:
 	check(CanopyMap.cover_at(r, 50, 12, 1) > 0.9, "under the spruce: conifer")
 	check(CanopyMap.cover_at(r, 40, 40) < 0.02, "grass clumps make no canopy")
 	check(CanopyMap.cover_at(r, 30, 55) < 0.02, "open ground is open")
+	check(CanopyMap.cover_at(r, 10, 10, 2) < CanopyMap.cover_at(r, 10, 10) * 0.75, "a lone tree is no stand (stand %.2f, cover %.2f)" % [CanopyMap.cover_at(r, 10, 10, 2), CanopyMap.cover_at(r, 10, 10)])
 	st[0] = 1
 	var r2: PackedByteArray = CanopyMap.rasterize(sp, st, pos, sc, _tree_table())
 	check(CanopyMap.cover_at(r2, 10, 10) < 0.02, "a felled tree no longer shades")

@@ -7,8 +7,11 @@ extends Node
 ## Per 64 m chunk a RES x RES raster (4 m cells) of
 ##   r = tree-crown cover 0..1 (soft crown discs, overlaps combine as
 ##       1 - prod(1 - c)),
-##   g = conifer share of that cover 0..1.
-## Chunks are written into one RG8 texture that wraps every SPAN metres of
+##   g = conifer share of that cover 0..1,
+##   b = stand cover: the cover averaged over the 3 x 3 cells around (~12 m),
+##       high only inside a stand, low under a lone yard or street tree
+##       (forest floor needs a stand; a single tree only shades).
+## Chunks are written into one RGB8 texture that wraps every SPAN metres of
 ## world space (toroidal: texel = world position mod SPAN), exposed to shaders
 ## as the global `ur_canopy` (sample at world xz / SPAN, see
 ## materials/canopy_inc.gdshaderinc) with `ur_canopy_on` = 1 while a map is
@@ -28,6 +31,8 @@ const TEX: int = 1024                         # texels per side
 const SPAN: float = TEX * CELL_M              # metres per texture wrap (4096)
 ## Trees lower than this (m) do not count as canopy (shrubs, saplings).
 const MIN_TREE_M: float = 4.5
+## Bytes per raster cell (cover, conifer share, stand cover).
+const CH: int = 3
 
 ## A chunk's raster was (re)built (the grass field re-scatters that chunk).
 signal chunk_ready(cx: int, cz: int)
@@ -51,7 +56,7 @@ var stat_built: int = 0
 
 
 func _init() -> void:
-	_image = Image.create(TEX, TEX, false, Image.FORMAT_RG8)
+	_image = Image.create(TEX, TEX, false, Image.FORMAT_RGB8)
 	_tex = ImageTexture.create_from_image(_image)
 
 
@@ -113,7 +118,7 @@ func chunk_raster(cx: int, cz: int) -> PackedByteArray:
 ## Cover 0..1 (bilinear inside the chunk) at chunk-local (x, z) metres of a
 ## raster from [method rasterize]; 0 for an empty raster.
 static func cover_at(raster: PackedByteArray, x: float, z: float, channel: int = 0) -> float:
-	if raster.size() < RES * RES * 2:
+	if raster.size() < RES * RES * CH:
 		return 0.0
 	var fx: float = clampf(x / CELL_M - 0.5, 0.0, RES - 1.001)
 	var fz: float = clampf(z / CELL_M - 0.5, 0.0, RES - 1.001)
@@ -121,14 +126,14 @@ static func cover_at(raster: PackedByteArray, x: float, z: float, channel: int =
 	var iz: int = int(fz)
 	var tx: float = fx - ix
 	var tz: float = fz - iz
-	var a: float = raster[(iz * RES + ix) * 2 + channel]
-	var b: float = raster[(iz * RES + ix + 1) * 2 + channel]
-	var c: float = raster[((iz + 1) * RES + ix) * 2 + channel]
-	var d: float = raster[((iz + 1) * RES + ix + 1) * 2 + channel]
+	var a: float = raster[(iz * RES + ix) * CH + channel]
+	var b: float = raster[(iz * RES + ix + 1) * CH + channel]
+	var c: float = raster[((iz + 1) * RES + ix) * CH + channel]
+	var d: float = raster[((iz + 1) * RES + ix + 1) * CH + channel]
 	return lerpf(lerpf(a, b, tx), lerpf(c, d, tx), tz) / 255.0
 
 
-## Pure: the RES x RES x (cover, conifer share) raster of one chunk.
+## Pure: the RES x RES x (cover, conifer share, stand cover) raster of one chunk.
 static func rasterize(sp: PackedInt32Array, st: PackedByteArray, pos: PackedVector3Array, scale: PackedFloat32Array, tbl: Dictionary) -> PackedByteArray:
 	var keep := PackedFloat32Array()     # per cell: product of (1 - c)
 	keep.resize(RES * RES)
@@ -162,10 +167,18 @@ static func rasterize(sp: PackedInt32Array, st: PackedByteArray, pos: PackedVect
 				con[k * 2] += c * t[2]
 				con[k * 2 + 1] += c
 	var out := PackedByteArray()
-	out.resize(RES * RES * 2)
+	out.resize(RES * RES * CH)
 	for k: int in RES * RES:
-		out[k * 2] = clampi(roundi((1.0 - keep[k]) * 255.0), 0, 255)
-		out[k * 2 + 1] = clampi(roundi(con[k * 2] / maxf(con[k * 2 + 1], 1e-4) * 255.0), 0, 255) if con[k * 2 + 1] > 0.0 else 0
+		out[k * CH] = clampi(roundi((1.0 - keep[k]) * 255.0), 0, 255)
+		out[k * CH + 1] = clampi(roundi(con[k * 2] / maxf(con[k * 2 + 1], 1e-4) * 255.0), 0, 255) if con[k * 2 + 1] > 0.0 else 0
+	# Stand cover: 3 x 3 mean (edges clamped to the chunk).
+	for j: int in RES:
+		for i: int in RES:
+			var sum: int = 0
+			for dj: int in range(-1, 2):
+				for di: int in range(-1, 2):
+					sum += out[(clampi(j + dj, 0, RES - 1) * RES + clampi(i + di, 0, RES - 1)) * CH]
+			out[(j * RES + i) * CH + 2] = roundi(sum / 9.0)
 	return out
 
 
@@ -242,7 +255,7 @@ func _commit(key: Vector2i, raster: PackedByteArray) -> void:
 	_rasters[key] = raster
 	var sum: int = 0
 	for k: int in RES * RES:
-		sum += raster[k * 2]
+		sum += raster[k * CH]
 	_mean_sum += sum / (255.0 * RES * RES) - float(_means.get(key, 0.0))
 	_means[key] = sum / (255.0 * RES * RES)
 	_write_block(key, raster)
@@ -253,9 +266,9 @@ func _commit(key: Vector2i, raster: PackedByteArray) -> void:
 func _write_block(key: Vector2i, raster: PackedByteArray) -> void:
 	var x0: int = posmod(key.x * RES, TEX)
 	var y0: int = posmod(key.y * RES, TEX)
-	var empty: bool = raster.size() < RES * RES * 2
+	var empty: bool = raster.size() < RES * RES * CH
 	for j: int in RES:
 		for i: int in RES:
-			var k: int = (j * RES + i) * 2
-			_image.set_pixel(x0 + i, y0 + j, Color(0, 0, 0) if empty else Color8(raster[k], raster[k + 1], 0))
+			var k: int = (j * RES + i) * CH
+			_image.set_pixel(x0 + i, y0 + j, Color(0, 0, 0) if empty else Color8(raster[k], raster[k + 1], raster[k + 2]))
 	_dirty = true
