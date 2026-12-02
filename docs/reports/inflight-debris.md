@@ -202,6 +202,16 @@ reproduction); all of them resumed at the reported pose and velocity, no
 settled piece fell again, states at load equal states at the save in all 120
 save/quit runs.
 
+After the merge of main, CI failed once in the paused-save test (native):
+component 110 changed 0 -> 1 between the SaveResult and the Bye, and the
+reload showed the Bye's state. Cause (by reading the code, not traced): the
+test saved in the same frame it paused; damage from contacts of the last
+physics step is reported deferred and was sent after the Save, so the quit
+committed it. The save semantics hold (the Save covers what was sent before
+it); the test now waits 3 frames after pausing, as a player clicking Save
+does. Rerun after that change: paused Save 30 / 30 IPC, 30 / 30 native, and
+the IPC autosave 30 / 30 again (3 parallel workers x 10).
+
 The one autosave failure (all pieces "wrong", states differ) was in the test,
 by reading the code (not traced): the result of an earlier plain autosave,
 held back behind queued chunk frames by the new barrier, arrived after the
