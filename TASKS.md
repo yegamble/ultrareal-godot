@@ -50,11 +50,11 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 - DONE step 4: far trees as matched camera-facing impostors (two elevation frames, baked normal + crown AO, lit like the cards; the grey shards were specular frosting on flat crossed quads), crown-core lattice removed (noise holes instead of tiled sprite margins), lobed crown outlines, dark birch twigs and shaded limbs, mottled horizon canopy (`feat/veg-far`, docs/reports/veg-far.md)
 - TODO [small] beech / alder / hazel use the birch leaf atlas: lacy crowns; add a denser CC0 beech leaf scan (and a hazel one) (the core lattice is fixed in step 4)
 - TODO [small] palm fronds from a palm-frond scan (now pinnate rows of birch sprays)
-- TODO [medium] dense forest at crown height costs +10 % vegetation GPU time vs main at High (walk -10 %): options in docs/reports/veg-crowns.md §5 (lower veg_crown inside closed stands, no LOD1 core in stands)
+- DONE dense forest vegetation cost back below the pre-#43 figure (47.1 / 45.9 % vs 47.3 %) without thinner crowns (`feat/veg-far`)
 - TODO [small] closed-forest spruce variant: trees at chunk edges count fewer neighbours (deterministic, chunk-local); a cross-chunk count would need the neighbours' data at build time
-- TODO [small] impostor bake runs every start (12 SubViewport renders, ~3 frames each); cache the two atlases in user://cache/vegetation keyed with the mesh cache
+- DONE impostor bake cached with the meshes (1.2-1.9 s -> 17-21 ms at load) (`feat/veg-far`)
 - TODO [medium] far forest beyond the loaded terrain is a flat mottled plane: distant relief (Overview heights) and impostor-free canopy to the view distance
-- TODO [small] intermittent crash (signal 11 in GDScript, `VegetationMeshGen.shape_ratio` on a WorkerThreadPool job) seen in 2 of about 8 windowed starts that regenerated the mesh cache (veg_specimen); never headless (32 tries); not reproduced deliberately
+- TODO [small] signal 11 inside GDScript when several threads ran the mesh generator on a cold start (always at `VegetationMeshGen.shape_ratio`); worked around by serial generation in `feat/veg-far` (first start 0.85 -> 1.6 s once); root cause in the engine not found; other GDScript worker jobs (chunk builds) unchanged
 - DONE measure the forest scenario A/B before/after (`feat/veg-crowns` §5)
 - TODO [small] attribute the in-game texture-memory rise (172.7 -> 228.5 MB in the walk; vegetation textures account for ~9 MB)
 
