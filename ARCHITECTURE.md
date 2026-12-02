@@ -80,6 +80,18 @@ client is behind). `ReportEvents` → applied to in-memory chunk deltas (dirty
 set) → structural solve when components change → `StructuralUpdate` /
 re-issued `ChunkData`. `Save` / autosave → dirty deltas written atomically.
 
+Active local physics lives only in Godot, so before every commit the client
+reports what only it knows: debris still in flight (`DebrisMoving`: pose and
+velocity), in the same frame stream right before `Save` / `Shutdown`; the
+core's own autosave asks for it first (`SaveRequest`) when debris may be
+moving. The core handles frames in order and delivers `SaveResult` / `Bye`
+after everything it queued before them, so a save contains everything the
+client sent before it and the client holds the saved component states when
+the result arrives (`docs/PROTOCOL.md`, Delivery order). A reload continues
+the motion from the stored pose and velocity; it is not frame-identical
+(Jolt is not deterministic across runs), but no piece restarts from where it
+was built.
+
 ## Decisions
 
 See `DECISIONS.md`. Status per requirement lives in `ACCEPTANCE.md`; measured

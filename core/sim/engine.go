@@ -1141,6 +1141,7 @@ func (e *Engine) autosave(w *worldState, dt float64) {
 	if err != nil {
 		r.Error = "autosave: " + err.Error()
 		e.sinceSave = 0 // retry after another interval
+		e.saveAsked = false
 	}
 	e.stats.autosaves.Add(1)
 	e.replyBarrier(0, r)
