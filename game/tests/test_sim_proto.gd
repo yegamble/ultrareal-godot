@@ -4,7 +4,7 @@ extends TestCase
 ## byte for byte; core -> client messages are decoded and compared field by
 ## field. A vector without a check here fails test_every_vector_is_covered.
 
-const ENCODED: PackedStringArray = ["hello", "open_world", "set_viewer", "report_events", "report_events_door", "save", "get_stats",
+const ENCODED: PackedStringArray = ["hello", "open_world", "set_viewer", "report_events", "report_events_door", "report_events_moving", "save", "get_stats",
 	"env_control", "reset", "shutdown", "tick", "snapshot_op", "get_overview", "obstacles", "obstacles_clear",
 	"get_route"]
 
@@ -56,7 +56,7 @@ func _encode(n: String) -> PackedByteArray:
 		"set_viewer":
 			var p: Array = m["pos"]
 			return SimProto.encode_set_viewer(req, f(p[0]), f(p[1]), f(p[2]), f(m["load_radius_m"]), f(m["detail_radius_m"]))
-		"report_events", "report_events_door":
+		"report_events", "report_events_door", "report_events_moving":
 			var batch := SimProto.EventBatch.new()
 			for e: Dictionary in m["events"]:
 				var p: Array = e["pos"]
@@ -72,6 +72,8 @@ func _encode(n: String) -> PackedByteArray:
 					7: batch.vegetation_destroyed(int(e["chunk"][0]), int(e["chunk"][1]), int(e["index"]))
 					8: batch.debris_settled(u64(e["building"]), int(e["component"]), f(p[0]), f(p[1]), f(p[2]), q)
 					9: batch.door_state(u64(e["building"]), int(e["component"]), int(e["open"]) != 0)
+					10: batch.debris_moving(u64(e["building"]), int(e["component"]), f(p[0]), f(p[1]), f(p[2]), q,
+						Vector3(f(e["lin_vel"][0]), f(e["lin_vel"][1]), f(e["lin_vel"][2])), Vector3(f(e["ang_vel"][0]), f(e["ang_vel"][1]), f(e["ang_vel"][2])), int(e["flags"]))
 					_: check(false, "unknown event kind %s in golden vector" % str(e["kind"]))
 			return SimProto.encode_report_events(req, batch)
 		"save": return SimProto.encode_save(req, int(m["kind"]), m["name"])
@@ -385,6 +387,28 @@ func test_decode_debris_section() -> void:
 			check_near(c.debris_pos[i * 3 + a], f(w["pos"][a]), 1e-12, "pos f64")
 		for a: int in 4:
 			check_near(c.debris_rot[i * 4 + a], f(w["rot"][a]), 1e-7, "rot")
+
+
+func test_decode_moving_section() -> void:
+	var c: SimChunkData = SimProto.decode(_bin("chunk_data_moving"))["chunk"]
+	var m: Dictionary = _json("chunk_data_moving")["message"]
+	var pieces: Array = m["moving"]["pieces"]
+	check(c.has_moving and c.has_debris, "MOVING and DEBRIS present")
+	check_eq(c.moving_building.size(), pieces.size(), "pieces")
+	for i: int in mini(pieces.size(), c.moving_building.size()):
+		var w: Dictionary = pieces[i]
+		check_eq(c.moving_building[i], u64(w["building"]), "building")
+		check_eq(c.moving_component[i], int(w["component"]), "component")
+		for a: int in 3:
+			check_near(c.moving_pos[i * 3 + a], f(w["pos"][a]), 1e-12, "pos f64")
+			check_near(c.moving_lin[i][a], f(w["lin_vel"][a]), 1e-7, "linear velocity")
+			check_near(c.moving_ang[i][a], f(w["ang_vel"][a]), 1e-7, "angular velocity")
+		for a: int in 4:
+			check_near(c.moving_rot[i * 4 + a], f(w["rot"][a]), 1e-7, "rot")
+		check_eq(int(c.moving_flags[i]), int(w["flags"]), "flags")
+	var r: Dictionary = SimProto.decode(_bin("save_request"))
+	check_eq(int(r["type"]), SimProto.SAVE_REQUEST, "SaveRequest type")
+	check_eq(int(r["kind"]), int(_json("save_request")["message"]["kind"]), "SaveRequest kind")
 
 
 func test_decode_water_section() -> void:
