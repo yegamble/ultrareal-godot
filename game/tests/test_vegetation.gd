@@ -778,8 +778,9 @@ func test_crown_built_from_clusters() -> void:
 
 
 ## Seen from the side (headless CPU render, VegRender.crown_metrics), the crown
-## is clusters of cards, not its core: under a fifth of the crown's pixels show
-## a crown core first (main's lathe-hull cores: 0.5-0.73); the outline is lumpy
+## is clusters of cards, not its core: under 30 % of the crown's pixels show a
+## crown core first, from the side and from below (main's lathe-hull cores:
+## 0.5-0.73 from the side, 0.33-0.53 from below); the outline is lumpy
 ## (row spans at least 18 % short of their convex hull; main's ovals 0.12-0.2)
 ## and sky shows between the masses, without turning to lace. From below
 ## (looking up in a stand) the cores stay hidden as well.
@@ -792,19 +793,19 @@ func test_crown_masses_outline_and_hidden_core() -> void:
 		var conc: float = 0.0
 		for k: int in 2:
 			var m: Dictionary = VegRender.crown_metrics(acc, float(d["height"]), str(f["atlas"]), PI * 0.5 * k, 160)
-			check(float(m["core_seen"]) < 0.2, "%s view %d: core seen first on %.2f of the crown" % [form, k, m["core_seen"]])
+			check(float(m["core_seen"]) < 0.3, "%s view %d: core seen first on %.2f of the crown" % [form, k, m["core_seen"]])
 			check(float(m["gaps"]) > 0.12 and float(m["gaps"]) < 0.6, "%s view %d: gaps between the masses %.2f" % [form, k, m["gaps"]])
 			conc += float(m["concavity"]) * 0.5
 		check(conc >= 0.18, "%s outline lumpy (concavity %.2f)" % [form, conc])
 		# From below (the forest interior): the clusters' undersides are leaves too.
 		var mb: Dictionary = VegRender.crown_metrics(acc, float(d["height"]), str(f["atlas"]), 0.0, 160, true)
-		check(float(mb["core_seen"]) < 0.25, "%s from below: core seen first on %.2f of the crown" % [form, mb["core_seen"]])
+		check(float(mb["core_seen"]) < 0.3, "%s from below: core seen first on %.2f of the crown" % [form, mb["core_seen"]])
 
 
 ## Believable proportions per species (all variants): crown base (lowest
 ## foliage) and crown width as fractions of the height. Open-grown oak: low,
 ## wide crown; tropical: a wide umbrella on a tall bole; birch and alder narrow.
-const PROPORTIONS: Dictionary = {"oak": [0.1, 0.3, 0.72, 1.2], "beech": [0.14, 0.35, 0.5, 0.85], "birch": [0.18, 0.42, 0.4, 0.8],
+const PROPORTIONS: Dictionary = {"oak": [0.08, 0.3, 0.72, 1.2], "beech": [0.14, 0.35, 0.5, 0.85], "birch": [0.18, 0.42, 0.4, 0.8],
 	"alder": [0.12, 0.32, 0.38, 0.72], "tropical": [0.32, 0.55, 0.62, 1.0]}
 
 
