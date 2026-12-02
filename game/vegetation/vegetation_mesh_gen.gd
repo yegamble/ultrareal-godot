@@ -83,7 +83,7 @@ const _DEFAULTS: Dictionary = {
 	"frond_step": 1.6, "hang_frac": 0.4, "inner_keep": 0.45, "inner_rel": 0.6,
 	"core": 0.0, "core_ao": Vector2(0.45, 0.68), "shell_face": 0.55, "limb_tubes": true,
 	"shell_cards": 0, "shell_depth": Vector2(0.78, 1.0), "shell_len": 1.0, "shell_branch": 0.6, "clump_r": 0.0,
-	"lod1_every": 4, "lod1_scale": 1.9, "lod1_branch_every": 2, "lod1_branch_scale": 1.45, "lod1_limbs": true,
+	"lod1_every": 5, "lod1_scale": 1.9, "lod1_branch_every": 3, "lod1_branch_scale": 1.45, "lod1_limbs": true,
 	"crown_w": 0.7, "limb_sides": 4, "stems": 1, "stem_spread": 0.4, "evergreen": false,
 }
 
@@ -97,30 +97,30 @@ static func form(name: String) -> Dictionary:
 		"oak":
 			# Broad, heavy-limbed, rounded; low crown base, few thick sinuous limbs
 			# spreading near horizontal low down; clumpy foliage.
-			p = {"shell_cards": 340, "core": 0.7, "clump_r": 0.36, "lod1_every": 5, "lod1_branch_every": 3, "lod1_branch_scale": 1.6, "shell_depth": Vector2(0.7, 1.0), "crown_r": 8.6, "crown_base": 0.28, "shell_len": 1.25, "atlas": "oak_leaves", "bark": "oak_bark", "height": 22.0, "r0": 0.42, "leader": 0.62, "lean": 0.45, "shape": SHAPE_SPHERICAL, "asym": 0.3, "l1_n": 10, "l1_top": 0.95, "l1_pitch": Vector2(14.0, 58.0), "l1_droop": 0.12,
+			p = {"shell_cards": 340, "core": 0.7, "clump_r": 0.36, "lod1_every": 6, "lod1_branch_every": 4, "lod1_branch_scale": 1.6, "shell_depth": Vector2(0.7, 1.0), "crown_r": 8.6, "crown_base": 0.28, "shell_len": 1.25, "atlas": "oak_leaves", "bark": "oak_bark", "height": 22.0, "r0": 0.42, "leader": 0.62, "lean": 0.45, "shape": SHAPE_SPHERICAL, "asym": 0.3, "l1_n": 10, "l1_top": 0.95, "l1_pitch": Vector2(14.0, 58.0), "l1_droop": 0.12,
 				"l1_curl": 0.22, "l1_segs": 5, "l1_rb": 0.72, "l2_per_m": 0.95, "l2_spread": 55.0, "l2_up": 0.3, "l2_len": 0.5, "l2_droop": 0.15,
 				"card_len": Vector2(0.8, 1.05), "branch_len": Vector2(1.9, 2.6), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
 				"lod1_scale": 1.9, "crown_w": 0.72}
 		"beech":
 			# Tall smooth grey bole, dense ovoid crown of ascending limbs; foliage
 			# in flat, horizontal layered sprays.
-			p = {"shell_cards": 370, "core": 0.76, "lod1_branch_every": 4, "lod1_branch_scale": 1.7, "shell_branch": 0.85, "clump_r": 0.32, "crown_r": 7.0, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.25, "atlas": "birch_leaves", "bark": "oak_bark", "height": 28.0, "r0": 0.36, "leader": 0.85, "lean": 0.2, "crown_base": 0.36,
+			p = {"shell_cards": 370, "core": 0.76, "lod1_branch_every": 5, "lod1_branch_scale": 1.7, "shell_branch": 0.85, "clump_r": 0.32, "crown_r": 7.0, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.25, "atlas": "birch_leaves", "bark": "oak_bark", "height": 28.0, "r0": 0.36, "leader": 0.85, "lean": 0.2, "crown_base": 0.36,
 				"shape": SHAPE_OVOID, "asym": 0.2, "l1_n": 13, "l1_top": 0.93, "l1_pitch": Vector2(35.0, 68.0), "l1_droop": 0.1, "l1_curl": 0.05,
 				"l1_segs": 4, "l1_rb": 0.55, "l2_per_m": 1.1, "l2_spread": 60.0, "l2_up": 0.05, "l2_len": 0.45, "l2_droop": 0.25,
 				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(2.0, 2.5), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
-				"face_up": 0.8, "lod1_every": 4, "lod1_scale": 1.9, "crown_w": 0.72}
+				"face_up": 0.8, "lod1_every": 5, "lod1_scale": 1.9, "crown_w": 0.72}
 		"birch":
 			# Slender white stem to the top, narrow open crown of ascending limbs
 			# arching over at the ends, fine pendulous twigs (hanging sprays).
-			p = {"shell_cards": 270, "core": 0.6, "lod1_limbs": false, "l1_rb": 0.3, "lod1_branch_every": 3, "lod1_branch_scale": 1.6, "crown_r": 3.9, "shell_depth": Vector2(0.65, 1.0), "shell_len": 1.2, "atlas": "birch_leaves", "bark": "oak_bark", "height": 18.0, "r0": 0.2, "leader": 0.97, "lean": 0.4, "crown_base": 0.3,
+			p = {"shell_cards": 270, "core": 0.6, "lod1_limbs": false, "l1_rb": 0.3, "lod1_branch_every": 4, "lod1_branch_scale": 1.6, "crown_r": 3.9, "shell_depth": Vector2(0.65, 1.0), "shell_len": 1.2, "atlas": "birch_leaves", "bark": "oak_bark", "height": 18.0, "r0": 0.2, "leader": 0.97, "lean": 0.4, "crown_base": 0.3,
 				"shape": SHAPE_TEND_FLAME, "asym": 0.3, "l1_n": 18, "l1_top": 0.92, "l1_pitch": Vector2(40.0, 66.0), "l1_droop": 0.65,
 				"l1_curl": 0.0, "l1_segs": 4, "l2_per_m": 1.0, "l2_spread": 40.0, "l2_up": -0.3, "l2_len": 0.55, "l2_droop": 0.9,
 				"hang": 0.7, "card_len": Vector2(0.6, 0.8), "branch_len": Vector2(1.6, 2.1), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
-				"lod1_every": 4, "lod1_scale": 1.9, "crown_w": 0.65}
+				"lod1_every": 5, "lod1_scale": 1.9, "crown_w": 0.65}
 		"alder":
 			# Single straight stem to the top (excurrent), narrow conical-ovoid
 			# crown of many short, near-horizontal limbs; dark dense foliage.
-			p = {"shell_cards": 340, "core": 0.76, "lod1_branch_every": 4, "lod1_branch_scale": 1.7, "shell_branch": 0.85, "clump_r": 0.3, "lod1_every": 5, "lod1_limbs": false, "crown_r": 4.6, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.2, "atlas": "birch_leaves", "bark": "oak_bark", "height": 20.0, "r0": 0.3, "leader": 0.97, "lean": 0.15, "crown_base": 0.22,
+			p = {"shell_cards": 340, "core": 0.76, "lod1_branch_every": 5, "lod1_branch_scale": 1.7, "shell_branch": 0.85, "clump_r": 0.3, "lod1_every": 6, "lod1_limbs": false, "crown_r": 4.6, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.2, "atlas": "birch_leaves", "bark": "oak_bark", "height": 20.0, "r0": 0.3, "leader": 0.97, "lean": 0.15, "crown_base": 0.22,
 				"shape": SHAPE_TEND_FLAME, "asym": 0.2, "l1_n": 22, "l1_top": 0.94, "l1_pitch": Vector2(10.0, 50.0), "l1_droop": 0.2,
 				"l1_curl": 0.1, "l1_segs": 3, "l1_rb": 0.45, "l2_per_m": 1.1, "l2_spread": 50.0, "l2_up": 0.15, "l2_len": 0.5, "l2_droop": 0.3,
 				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(1.8, 2.3), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
@@ -130,7 +130,7 @@ static func form(name: String) -> Dictionary:
 			# at the tips, curtains of hanging branchlets; foliage to near the ground
 			# when open-grown (variants 0, 1), a clear lower trunk in closed forest
 			# (variants 2, 3).
-			p = {"hang_frac": 0.8, "branch_step": 1.3, "lod1_branch_every": 5, "lod1_branch_scale": 1.7, "lod1_every": 6, "core": 0.6, "atlas": "spruce_fronds", "bark": "pine_bark", "height": 30.0, "r0": 0.38, "leader": 1.0, "lean": 0.12, "taper": 0.96, "trunk_segs": 7,
+			p = {"hang_frac": 0.8, "branch_step": 1.3, "lod1_branch_every": 6, "lod1_branch_scale": 1.7, "lod1_every": 7, "core": 0.6, "atlas": "spruce_fronds", "bark": "pine_bark", "height": 30.0, "r0": 0.38, "leader": 1.0, "lean": 0.12, "taper": 0.96, "trunk_segs": 7,
 				"crown_base": 0.04, "crown_base_closed": 0.36, "crown_r": 3.5, "shape": SHAPE_CONICAL, "asym": 0.15, "l1_mode": "whorl",
 				"whorl_dz": 0.85, "per_whorl": 6, "l1_top": 0.985, "l1_pitch": Vector2(-28.0, 30.0), "l1_droop": 0.3, "l1_curl": 0.35, "l1_segs": 2,
 				"foliage": "conifer", "card_len": Vector2(0.6, 0.85), "branch_len": Vector2(1.5, 2.1), "frond_step": 1.0, "limb_tubes": false, "core_ao": Vector2(0.3, 0.5), "lod1_scale": 1.7, "lod1_limbs": false, "crown_w": 0.6,
@@ -140,43 +140,43 @@ static func form(name: String) -> Dictionary:
 			# whorl (some missing), needle tufts in clumps at the shoot ends.
 			p = {"crown_r": 6.4, "l1_reach": Vector2(0.85, 1.2), "crown_base": 0.52, "shape": SHAPE_HEMISPHERICAL, "l1_pitch": Vector2(0.0, 40.0), "core": 0.4, "asym": 0.5, "atlas": "pine_tufts", "bark": "pine_bark", "height": 24.0, "r0": 0.34, "leader": 0.97, "lean": 0.5, "taper": 0.9, "trunk_segs": 8,
 				"l1_mode": "whorl", "whorl_dz": 0.85, "per_whorl": 5,
-				"l1_top": 0.95, "l1_droop": 0.18, "l1_curl": 0.45, "l1_segs": 3, "foliage": "tufts", "card_len": Vector2(0.8, 1.1), "branch_len": Vector2(1.6, 2.3), "lod1_every": 3, "lod1_scale": 1.6, "lod1_branch_scale": 1.2, "lod1_limbs": false, "crown_w": 0.6, "limb_sides": 4, "evergreen": true}
+				"l1_top": 0.95, "l1_droop": 0.18, "l1_curl": 0.45, "l1_segs": 3, "foliage": "tufts", "card_len": Vector2(0.8, 1.1), "branch_len": Vector2(1.6, 2.3), "lod1_every": 4, "lod1_scale": 1.6, "lod1_branch_scale": 1.2, "lod1_limbs": false, "crown_w": 0.6, "limb_sides": 4, "evergreen": true}
 		"tropical":
 			# Tall buttressed bole, wide flat-topped umbrella crown of a few big
 			# ascending limbs, large leaves.
-			p = {"shell_cards": 330, "core": 0.7, "clump_r": 0.3, "crown_base": 0.5, "lod1_limbs": false, "lod1_branch_every": 3, "lod1_branch_scale": 1.6, "crown_r": 11.0, "l1_pitch": Vector2(25.0, 50.0), "l1_n": 10, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.25, "atlas": "oak_leaves", "bark": "oak_bark", "height": 35.0, "r0": 0.6, "flare": 0.9, "leader": 0.68, "lean": 0.3, "shape": SHAPE_HEMISPHERICAL, "asym": 0.3, "l1_top": 0.92, "l1_droop": 0.1,
+			p = {"shell_cards": 330, "core": 0.7, "clump_r": 0.3, "crown_base": 0.5, "lod1_limbs": false, "lod1_branch_every": 4, "lod1_branch_scale": 1.6, "crown_r": 11.0, "l1_pitch": Vector2(25.0, 50.0), "l1_n": 10, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.25, "atlas": "oak_leaves", "bark": "oak_bark", "height": 35.0, "r0": 0.6, "flare": 0.9, "leader": 0.68, "lean": 0.3, "shape": SHAPE_HEMISPHERICAL, "asym": 0.3, "l1_top": 0.92, "l1_droop": 0.1,
 				"l1_curl": 0.0, "l1_segs": 4, "l1_rb": 0.6, "l2_per_m": 0.9, "l2_spread": 55.0, "l2_up": 0.25, "l2_len": 0.5, "l2_droop": 0.2,
 				"card_len": Vector2(0.85, 1.1), "branch_len": Vector2(2.1, 2.7), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
-				"face_up": 0.6, "lod1_every": 4, "lod1_scale": 1.9, "crown_w": 0.72}
+				"face_up": 0.6, "lod1_every": 5, "lod1_scale": 1.9, "crown_w": 0.72}
 		"palm":
 			# Slender curved trunk without branches, a crown of arching pinnate
 			# fronds at the top (pinnate leaf sprays; no palm-specific scan).
 			p = {"habit": "palm", "atlas": "birch_leaves", "bark": "pine_bark", "height": 15.0, "r0": 0.22, "flare": 0.6, "taper": 0.3, "lean": 1.6,
 				"trunk_segs": 8, "crown_base": 0.85, "crown_r": 3.5, "l1_n": 16, "card_len": Vector2(0.6, 0.8), "branch_len": Vector2(1.6, 2.2),
-				"core": 0.0, "lod1_every": 3, "lod1_scale": 1.6, "lod1_branch_every": 2, "lod1_branch_scale": 1.3, "lod1_limbs": false,
+				"core": 0.0, "lod1_every": 4, "lod1_scale": 1.6, "lod1_branch_every": 3, "lod1_branch_scale": 1.3, "lod1_limbs": false,
 				"crown_w": 0.5, "evergreen": false}
 		"hazel":
 			# Multi-stemmed: many stems from the root arching out, side shoots,
 			# rounded leaves in a dense mound.
-			p = {"core": 0.68, "shell_branch": 0.8, "shell_cards": 130, "clump_r": 0.45, "lod1_every": 5, "lod1_scale": 1.7, "lod1_branch_every": 3, "lod1_branch_scale": 1.45, "lod1_limbs": false, "shell_len": 1.15, "habit": "shrub", "atlas": "birch_leaves", "bark": "oak_bark", "height": 4.0, "stems": 9, "stem_spread": 0.45, "crown_r": 2.0,
+			p = {"core": 0.68, "shell_branch": 0.8, "shell_cards": 130, "clump_r": 0.45, "lod1_every": 6, "lod1_scale": 1.7, "lod1_branch_every": 4, "lod1_branch_scale": 1.45, "lod1_limbs": false, "shell_len": 1.15, "habit": "shrub", "atlas": "birch_leaves", "bark": "oak_bark", "height": 4.0, "stems": 9, "stem_spread": 0.45, "crown_r": 2.0,
 				"shape": SHAPE_SPHERICAL, "crown_base": 0.15, "l1_droop": 0.4, "l2_per_m": 1.0, "l2_len": 0.45, "l2_spread": 50.0, "l2_droop": 0.4,
 				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(1.4, 1.9), "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1, "hang": 0.2,
 				"crown_w": 0.75}
 		"juniper":
 			# Evergreen columnar shrub: many tight upright stems, dense sprigs.
-			p = {"lod1_every": 5, "lod1_scale": 1.7, "lod1_branch_every": 3, "lod1_branch_scale": 1.45, "core": 0.45, "shell_cards": 90, "lod1_limbs": false, "habit": "shrub", "atlas": "spruce_fronds", "bark": "pine_bark", "height": 2.5, "stems": 7, "stem_spread": 0.14, "crown_r": 0.9,
+			p = {"lod1_every": 6, "lod1_scale": 1.7, "lod1_branch_every": 4, "lod1_branch_scale": 1.45, "core": 0.45, "shell_cards": 90, "lod1_limbs": false, "habit": "shrub", "atlas": "spruce_fronds", "bark": "pine_bark", "height": 2.5, "stems": 7, "stem_spread": 0.14, "crown_r": 0.9,
 				"shape": SHAPE_FLAME, "crown_base": 0.05, "l1_droop": 0.0, "l2_per_m": 1.6, "l2_len": 0.4, "l2_spread": 35.0, "l2_up": 0.6, "l2_droop": 0.0,
 				"card_len": Vector2(0.58, 0.8), "branch_len": Vector2(1.1, 1.4), "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1, "hang": 0.0,
 				"crown_w": 0.65, "evergreen": true}
 		"willow":
 			# Dwarf willow: a low spreading mat of creeping stems, small leaves.
-			p = {"lod1_every": 5, "lod1_scale": 1.7, "lod1_branch_every": 3, "lod1_branch_scale": 1.45, "lod1_limbs": false, "shell_cards": 50, "habit": "shrub", "atlas": "birch_leaves", "bark": "oak_bark", "height": 0.6, "stems": 7, "stem_spread": 2.2, "crown_r": 0.9,
+			p = {"lod1_every": 6, "lod1_scale": 1.7, "lod1_branch_every": 4, "lod1_branch_scale": 1.45, "lod1_limbs": false, "shell_cards": 50, "habit": "shrub", "atlas": "birch_leaves", "bark": "oak_bark", "height": 0.6, "stems": 7, "stem_spread": 2.2, "crown_r": 0.9,
 				"shape": SHAPE_HEMISPHERICAL, "crown_base": 0.0, "l1_droop": 0.5, "l2_per_m": 2.0, "l2_len": 0.4, "l2_spread": 60.0, "l2_droop": 0.3,
 				"card_len": Vector2(0.52, 0.65), "branch_len": Vector2(0.9, 1.1), "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 0, "hang": 0.0,
 				"face_up": 0.9, "core": 0.5, "crown_w": 0.8}
 		"tropical_shrub":
 			# Broad evergreen-looking shrub with large leaves, open vase of stems.
-			p = {"clump_r": 0.45, "lod1_every": 5, "lod1_scale": 1.7, "lod1_branch_every": 3, "lod1_branch_scale": 1.45, "lod1_limbs": false, "shell_cards": 80, "habit": "shrub", "atlas": "oak_leaves", "bark": "oak_bark", "height": 3.0, "stems": 7, "stem_spread": 0.75, "crown_r": 1.6,
+			p = {"clump_r": 0.45, "lod1_every": 6, "lod1_scale": 1.7, "lod1_branch_every": 4, "lod1_branch_scale": 1.45, "lod1_limbs": false, "shell_cards": 80, "habit": "shrub", "atlas": "oak_leaves", "bark": "oak_bark", "height": 3.0, "stems": 7, "stem_spread": 0.75, "crown_r": 1.6,
 				"shape": SHAPE_INVERSE, "crown_base": 0.2, "l1_droop": 0.3, "l2_per_m": 1.0, "l2_len": 0.45, "l2_spread": 55.0, "l2_droop": 0.35,
 				"card_len": Vector2(0.8, 1.05), "branch_len": Vector2(1.5, 2.0), "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1, "hang": 0.15,
 				"core": 0.5, "crown_w": 0.75}
@@ -942,8 +942,8 @@ static func crown_normal(e: Dictionary, p: Vector3) -> Vector3:
 	return (radial * (1.0 - w_top * 0.6) + Vector3.UP * (0.3 + w_top)).normalized()
 
 
-## [param lod]: 0, 1, or 2 = the near shadow caster (LOD1's limbs, half its
-## cards, a slightly larger core: fewer alpha-tested fragments in the shadow
+## [param lod]: 0, 1, or 2 = the near shadow caster (LOD1's limbs and half
+## its cards grown 1.2x, no core: fewer alpha-tested fragments in the shadow
 ## passes for nearly the same dappled shadow).
 static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 	var bark := MeshAccum.new()
@@ -1058,8 +1058,10 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 		cmin = minf(cmin, length)
 		cmax = maxf(cmax, length)
 	# Crown core: a dark opaque hull inside the shell.
-	if float(f["core"]) > 0.0 and not e.is_empty():
-		_add_core(core, e, float(f["core"]) * (1.12 if lod == 2 else 1.0), f["core_ao"], vtag)
+	# (Not in the near shadow caster: a large alpha-tested hull in every shadow
+	# cascade cost more than it adds to a dappled shadow.)
+	if float(f["core"]) > 0.0 and not e.is_empty() and lod < 2:
+		_add_core(core, e, float(f["core"]), f["core_ao"], vtag)
 	return {"bark": bark, "leaves": leaves, "core": core, "height": sk["height"], "trunk_radius": sk["trunk_radius"], "trunk_height": sk["trunk_height"],
 		"crown_c": crown_c, "crown_r": crown_r, "cards": n_cards, "card_min": cmin, "card_max": cmax, "atlas": f["atlas"]}
 
