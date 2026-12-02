@@ -31,7 +31,6 @@ func _initialize() -> void:
 		width = int(args[3])
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	BenchUtil.keep_window_drawable()
-	DisplayServer.window_set_size(Vector2i(1600, 900))
 	match season:
 		"autumn":
 			RenderingServer.global_shader_parameter_set("ur_autumn", 1.0)
