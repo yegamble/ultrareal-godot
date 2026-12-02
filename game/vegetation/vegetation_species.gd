@@ -21,10 +21,6 @@ var kind: int = VegetationMeshGen.KIND_BROADLEAF
 var lods: Array[ArrayMesh] = []     # index = LOD (0 full, 1 reduced) of variant 0
 ## Per shape variant: [LOD0, LOD1] meshes (trees and shrubs; empty for grass).
 var variant_lods: Array = []
-## The LOD1 meshes of every variant in one mesh (UV2.x tags the variant; the
-## shader keeps the instance's variant, INSTANCE_CUSTOM.w = variant + 1): the
-## LOD1 tier draws one MultiMesh per cell for all variants.
-var lod1_all: ArrayMesh
 ## Generation stats per variant and LOD.
 var variant_stats: Array = []
 var impostor: ArrayMesh             # crossed quads, null for grass
@@ -90,8 +86,6 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 	s.height = v0["height"]
 	s.trunk_radius = v0["trunk_radius"]
 	s.trunk_height = v0["trunk_height"]
-	var lod1_all := MeshAccum.new()
-	lod1_all.extra = true
 	var all_leaves := MeshAccum.new()
 	for vi: int in variants.size():
 		var vd: Dictionary = variants[vi]
@@ -108,15 +102,11 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 			if lod == 0:
 				var aabb: AABB = mesh.get_aabb()
 				s.crown_radius = maxf(s.crown_radius if vi > 0 else 0.0, maxf(maxf(absf(aabb.position.x), absf(aabb.end.x)), maxf(absf(aabb.position.z), absf(aabb.end.z))))
-		lod1_all.append(vd["lods"][1]["acc"])
 		all_leaves.append(vd["lods"][1]["leaves"])
 		s.variant_lods.append(meshes)
 		s.variant_stats.append(vstats)
 	s.lods = s.variant_lods[0]
 	s.stats = s.variant_stats[0]
-	s.lod1_all = ArrayMesh.new()
-	s.lod1_all.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, lod1_all.to_arrays())
-	s.lod1_all.surface_set_material(0, m)
 	m.set_shader_parameter("tree_height", s.height)
 	# One crown hull per species, around every variant's LOD1 foliage (a
 	# coarse shadow caster; per-variant hulls cost vertex work for nothing).
@@ -132,6 +122,26 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 	m.set_shader_parameter("deciduous", seasonal)
 	s.impostor_material.set_shader_parameter("deciduous", seasonal)
 	return s
+
+
+var _lod1_merged: ArrayMesh
+
+
+## Diagnosis (VegetationSystem.lod1_merged_variants): the LOD1 meshes of every
+## variant in one mesh (UV2.x tags the variant; the shader keeps the
+## instance's own, INSTANCE_CUSTOM.w = variant + 1). Built on first use.
+func lod1_merged() -> ArrayMesh:
+	if _lod1_merged == null and not variant_lods.is_empty():
+		var acc := MeshAccum.new()
+		acc.extra = true
+		for v: Array in variant_lods:
+			var a: Array = (v[1] as ArrayMesh).surface_get_arrays(0)
+			acc.append(MeshAccum.from_dict({"v": a[Mesh.ARRAY_VERTEX], "n": a[Mesh.ARRAY_NORMAL], "uv": a[Mesh.ARRAY_TEX_UV], "c": a[Mesh.ARRAY_COLOR],
+				"i": a[Mesh.ARRAY_INDEX], "x": true, "uv2": a[Mesh.ARRAY_TEX_UV2], "t": a[Mesh.ARRAY_TANGENT]}))
+		_lod1_merged = ArrayMesh.new()
+		_lod1_merged.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, acc.to_arrays())
+		_lod1_merged.surface_set_material(0, leaf_material)
+	return _lod1_merged
 
 
 ## Loads the atlas metadata and bark sizes [method generate] reads (main
@@ -309,7 +319,6 @@ func alias(new_id: int, new_name: String, factor: float, trunk_r: float = -1.0) 
 	a.kind = kind
 	a.lods = lods
 	a.variant_lods = variant_lods
-	a.lod1_all = lod1_all
 	a.variant_stats = variant_stats
 	a.crowd_variants = crowd_variants
 	a.impostor = impostor

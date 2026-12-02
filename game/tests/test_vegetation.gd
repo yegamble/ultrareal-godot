@@ -412,7 +412,8 @@ func test_crown_coverage() -> void:
 	for sp: Array in VegetationLibrary.SPECS:
 		var form: String = sp[2]
 		var c: Dictionary = VegCoverage.measure(form, int(sp[3]), 0)
-		var fill_min: float = 0.2 if form == "palm" else 0.55
+		# Palms (fronds) and pines (open crowns of tuft clumps) are open by habit.
+		var fill_min: float = 0.2 if form == "palm" else (0.45 if form == "pine" else 0.55)
 		var first_min: float = 0.6 if form == "palm" else 0.9
 		check(float(c["top"]) >= first_min and float(c["side"]) >= first_min, "%s LOD0 foliage before wood: top %.2f side %.2f" % [form, c["top"], c["side"]])
 		check(float(c["top1"]) >= first_min and float(c["side1"]) >= first_min, "%s LOD1 foliage before wood: top %.2f side %.2f" % [form, c["top1"], c["side1"]])

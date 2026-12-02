@@ -549,7 +549,7 @@ func _commit(c: ChunkVeg) -> void:
 						if not lod1_merged_variants:
 							_add_lod1(c, (s.variant_lods[v] as Array)[1], vb, vc[v], base, scenario, off, only)
 				if lod1_merged_variants:
-					_add_lod1(c, s.lod1_all, buf, cnt, base, scenario, off, only)
+					_add_lod1(c, s.lod1_merged(), buf, cnt, base, scenario, off, only)
 			if s.shadow_mesh != null:
 				_add_mm(c, s.shadow_mesh, buf, cnt, base, scenario, lod0_range, lod1_range, only, TIER_SHADOW_PROXY)
 	for i: int in range(0, previous.size(), 2):

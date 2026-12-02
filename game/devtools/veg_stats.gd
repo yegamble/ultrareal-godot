@@ -26,7 +26,7 @@ func _initialize() -> void:
 		for v: int in s.variant_stats.size():
 			var st: Array = s.variant_stats[v]
 			line += " v%d %5d/%4d (%3d/%3d c, %3.0f ms)" % [v, st[0]["tris"], st[1]["tris"], st[0]["cards"], st[1]["cards"], float(st[0]["ms"]) + float(st[1]["ms"])]
-		line += " | lod1_all %d hull %d" % [_tris(s.lod1_all), _tris(s.shadow_mesh)]
+		line += " | hull %d" % _tris(s.shadow_mesh)
 		print(line)
 		if cov:
 			var form: String = str(VegetationLibrary.SPECS[_spec_index(s.id)][2])
