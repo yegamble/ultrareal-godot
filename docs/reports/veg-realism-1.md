@@ -19,12 +19,13 @@ and their spread is stated.
   show their limbs from above, birch bark is procedural, and the scene around
   the trees (meadow, forest floor, under-canopy light, haze) is untouched and
   is now the most visible difference (§6).
-- **Cost: vegetation costs less GPU time than before at High** in every
-  interleaved pair measured on the final build (§4): walk, vegetation share of
-  the frame 41-65 % before vs 47-54 % after with the whole frame 1.2-1.7x
-  faster, i.e. vegetation's own GPU time down to ~0.45-0.7x; walk benchmark
-  14.0 / 15.6 FPS before vs 19.3 / 17.3 FPS after (interleaved, see §4 for the
-  noise); draw calls 4,450 -> 2,340. Forest scenario: §4.
+- **Cost: vegetation costs less GPU time than before at High** on the walk
+  (§4): its share of the frame went from a median 54 % (7 runs) to 49 %
+  (5 runs), every interleaved before/after pair was cheaper after, and
+  relative to the rest of the frame vegetation now costs ~0.85x of before
+  (~0.7x in milliseconds); walk benchmark 14.0 / 15.6 -> 19.3 / 17.3 FPS;
+  draw calls 4,450 -> 2,340. Measured on a heavily shared machine; the forest
+  scenario: §4.
 - No protocol, core or save change; `core/veg` untouched (its goldens are
   untouched); no preset default changed; no setting's look lowered.
 
@@ -281,12 +282,86 @@ the triangle increase matters most there: UNVERIFIED.
 
 ## 5. Captures (before / after, identical cameras and seed)
 
-FILLED BELOW
+`docs/screenshots/veg-realism/<shot>_{before,after}.jpg`, from
+`game/devtools/veg_capture.gd` (High preset, 1600x900 window, 10:30 on day
+172, clear; winter: day 20, snow). Cameras depend only on the world seed and
+the core's plant list, so both builds see the same view: `forest_interior`
+and `lod_transition` in `forest:7`, the rest in `suburb:7`.
+`game/devtools/veg_specimen.gd` renders every species (LOD0, LOD1 and
+impostor in a row) on a lawn and was used to iterate on shapes.
 
-## 6. What still looks wrong / next step
+| shot | before | after | judgement |
+|---|---|---|---|
+| forest interior | flat grey-blue planks overhead, posts | scanned bark (spruce/pine plated, oak furrowed, birch white with lenticels), sprays and fronds overhead | much better; birch trunks a little bright in direct sun; the floor is still the beige soil + painted grass |
+| single conifer | stylised plank spruce | pine and spruce with sprigs and tufts; the spruce reads as a spruce up close | better up close; crowns sparse from far |
+| single broadleaf | half-metre leaf blobs | real-size oak leaves on sprays, branch structure visible | much better; crowns still lighter and more see-through than a real oak, a little "layered" |
+| trunk close-up | smeared grey post | scanned oak bark at real scale with normal map | much better |
+| aerial | dense blob canopy, uniform | individual crowns, gaps, lighter yellow-green broadleaf canopy | mixed: more realistic structure, less "full"; pine/spruce stands show more trunk and limb than before |
+| winter | ~10 thick spokes per tree | primaries + secondaries, fine twig look | much better |
+| LOD transition (30 m up, 20-300 m) | stylised but full, dark spruce cones | photo foliage, no visible pop at 60 m (dithered fade), impostors match the LOD1 colour | **regression for conifers seen from above**: the stand reads lighter and shows reddish limbs and trunks where the old spruces read as solid dark cones |
 
-FILLED BELOW
+Near shadows: LOD0 trees casting their own shadow vs the shadows-only LOD1
+mesh were compared at the broadleaf and trunk views; the dappled ground
+shadow is close in both and trees stay grounded (comparison not committed;
+LOD0 self-shadows cost +5.4 %).
 
-## 7. Not verified
+## 6. Honest assessment against the reference, and the next step
 
-FILLED BELOW
+Closer, not there. What the reference has that this does not:
+
+1. **Crown density and shape.** Its spruces are dense, dark, drooping cones;
+   ours are narrower and show their limbs, worst seen from above. Its
+   broadleaf trees have full rounded crowns; ours are lighter and somewhat
+   tiered. Cause: card count per tree is capped by the forest's LOD0 load
+   (~1,500 trees within 60 m) and the skeletons are still the simple
+   per-whorl / per-primary ones. Fix in step 3 (parametric skeletons with
+   more, shorter limbs and more branch cards per limb, per-species variants)
+   and a LOD2 billboard cloud so LOD1 can afford more cards.
+2. **The ground and the light under the canopy.** The trees now look better
+   than what they stand on: beige soil, painted grass clumps, no litter, and
+   the under-canopy ambient is still the open sky's (blue-grey). The reference
+   has knee-high meadow, flowers and a dark, green forest interior. This is
+   the most visible difference in every view now. **The next step should take
+   this on first** (research §5: grass cards from scanned clumps, meadow /
+   forest-floor layers, a canopy-density raster for terrain colour, AO and
+   the far forest carpet, fog / saturation grade).
+3. Far distance: impostors are still two crossed quads (no normal, flat from
+   above) and nothing beyond `veg_far`; step 4 (octahedral impostors, forest
+   carpet).
+4. Colour: leaf tints are hand-set sRGB multipliers over spring-green scans;
+   the broadleaf canopy from above reads light yellow-green next to the
+   reference's deeper green. Worth a calibrated pass once the ground and
+   ambient are fixed (the ambient changes how every tint reads).
+
+## 7. Tests
+
+New in `game/tests/test_vegetation.gd`: `test_assets_present_and_licensed`,
+`test_alpha_mips_preserve_coverage`, `test_mesh_budgets_per_lod`,
+`test_cards_at_real_scale`, `test_bark_uv_scale`,
+`test_tree_meshes_deterministic`, `test_seasons_still_switch`,
+`test_multimeshes_grouped_and_shadow_tiers`. Changed assertions:
+`test_core_species_table_mapping` expected a 26 m oak to be 2x "the 13 m
+mesh"; the oak mesh is now generated at the core's nominal 22 m, so the
+factor is 26/22 (the fact it pins - core height rescales the mesh - is the
+same). `test_controls_live:test_wind_direction_one_convention` reads the
+foliage wind code from `foliage_inc.gdshaderinc`, where it moved.
+`test_species_meshes_have_lods_and_impostors` passes unchanged.
+
+`tools/test.sh` locally: Go all ok; Godot 207 passed, 1 failed:
+`test_fidelity:test_ipc_highest_fidelity` ("a detached wall becomes a debris
+body", 8.1 s at load ~20); it passed twice in a row when rerun alone (3.0 s).
+It concerns building debris, not vegetation; recorded as a load-dependent
+flake, cause not investigated.
+
+## 8. Not verified
+
+- Forest scenario GPU cost before/after (window occluded during the
+  attempts; see §4 for any later run).
+- GPU numbers on an idle machine; all runs here shared the CPU (load 3-42)
+  and the GPU with the desktop.
+- Medium / Low / Ultra presets: not measured (no setting was changed; the
+  same meshes and shaders apply).
+- Texture memory rise in the game monitor beyond the vegetation textures.
+- Desktop GPUs, Windows, Linux rendering.
+- Whether the reference uses GI under the canopy (research could not read the
+  author's statements).
