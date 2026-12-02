@@ -18,12 +18,20 @@ const PROXY_SHADER: Shader = preload("res://materials/shadow_proxy.gdshader")
 var id: int = 0
 var name: String = ""
 var kind: int = VegetationMeshGen.KIND_BROADLEAF
-var lods: Array[ArrayMesh] = []     # index = LOD (0 full, 1 reduced)
+var lods: Array[ArrayMesh] = []     # index = LOD (0 full, 1 reduced) of variant 0
+## Per shape variant: [LOD0, LOD1] meshes (trees and shrubs; empty for grass).
+var variant_lods: Array = []
+## The LOD1 meshes of every variant in one mesh (UV2.x tags the variant; the
+## shader keeps the instance's variant, INSTANCE_CUSTOM.w = variant + 1): the
+## LOD1 tier draws one MultiMesh per cell for all variants.
+var lod1_all: ArrayMesh
+## Generation stats per variant and LOD.
+var variant_stats: Array = []
 var impostor: ArrayMesh             # crossed quads, null for grass
 var impostor_material: ShaderMaterial
 var bark_material: ShaderMaterial
 var leaf_material: ShaderMaterial
-var shadow_mesh: ArrayMesh          # opaque crown hull (trees), null for grass
+var shadow_mesh: ArrayMesh          # opaque crown hulls of every variant (UV.x = variant), null for grass
 var height: float = 10.0
 var crown_radius: float = 4.0
 var trunk_radius: float = 0.3
@@ -36,13 +44,18 @@ var size_factor: float = 1.0
 ## Species sharing one generated mesh set share a group (the id of the base
 ## species): VegetationSystem draws a group with one MultiMesh per cell.
 var group: int = 0
+## Instances choose open-grown or closed-forest variants by crowding
+## (forms with a closed crown base, e.g. spruce; see VegetationSystem).
+var crowd_variants: bool = false
 ## Generation stats per LOD: {"tris", "cards", "card_min", "card_max", "ms"}.
 var stats: Array[Dictionary] = []
 
 
 ## A tree or bush from a VegetationMeshGen form. [param look]: leaf_tint,
-## leaf_tint_alt, bark_tint (Color, sRGB), bark_style (0 scanned, 1 birch),
-## backlight (Color), stiffness, translucency.
+## leaf_tint_alt, bark_tint (Color, sRGB), bark_style (0 scanned, 1 birch,
+## 2 smooth grey), backlight (Color), stiffness, translucency, core_tint.
+## [param data]: [method generate] output (all variants), generated here
+## when empty.
 static func create_tree(species_id: int, species_name: String, kind: int, form_name: String, seed: int, look: Dictionary, data: Dictionary = {}) -> VegetationSpecies:
 	if data.is_empty():
 		prepare_assets()
@@ -62,6 +75,7 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 	m.set_shader_parameter("bark_tile", VegetationAssets.bark_tile_m(str(f["bark"])))
 	m.set_shader_parameter("leaf_tint", look.get("leaf_tint", Color.WHITE))
 	m.set_shader_parameter("leaf_tint_alt", look.get("leaf_tint_alt", look.get("leaf_tint", Color.WHITE)))
+	m.set_shader_parameter("core_tint", look.get("core_tint", Color(0.42, 0.46, 0.36)))
 	m.set_shader_parameter("bark_tint", look.get("bark_tint", Color.WHITE))
 	m.set_shader_parameter("bark_style", int(look.get("bark_style", 0)))
 	m.set_shader_parameter("backlight_color", look.get("backlight", Color(0.75, 0.85, 0.35)))
@@ -71,27 +85,47 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 	m.set_shader_parameter("detail_tex", NoiseLib.detail())
 	s.bark_material = m
 	s.leaf_material = m
-	s.height = data["height"]
-	s.trunk_radius = data["trunk_radius"]
-	s.trunk_height = data["trunk_height"]
-	for lod: int in 2:
-		var g: Dictionary = data["lods"][lod]
-		var acc: MeshAccum = g["acc"]
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, acc.to_arrays())
-		mesh.surface_set_material(0, m)
-		s.lods.append(mesh)
-		s.stats.append({"tris": acc.tri_count(), "cards": g["cards"], "card_min": g["card_min"], "card_max": g["card_max"], "ms": g["ms"]})
-		if lod == 0:
-			var aabb: AABB = mesh.get_aabb()
-			s.crown_radius = maxf(aabb.size.x, aabb.size.z) * 0.5
+	var variants: Array = data["variants"]
+	var v0: Dictionary = variants[0]
+	s.height = v0["height"]
+	s.trunk_radius = v0["trunk_radius"]
+	s.trunk_height = v0["trunk_height"]
+	var lod1_all := MeshAccum.new()
+	lod1_all.extra = true
+	var hulls := MeshAccum.new()
+	for vi: int in variants.size():
+		var vd: Dictionary = variants[vi]
+		var meshes: Array[ArrayMesh] = []
+		var vstats: Array[Dictionary] = []
+		for lod: int in 2:
+			var g: Dictionary = vd["lods"][lod]
+			var acc: MeshAccum = g["acc"]
+			var mesh := ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, acc.to_arrays())
+			mesh.surface_set_material(0, m)
+			meshes.append(mesh)
+			vstats.append({"tris": acc.tri_count(), "cards": g["cards"], "card_min": g["card_min"], "card_max": g["card_max"], "ms": g["ms"]})
+			if lod == 0:
+				var aabb: AABB = mesh.get_aabb()
+				s.crown_radius = maxf(s.crown_radius if vi > 0 else 0.0, maxf(maxf(absf(aabb.position.x), absf(aabb.end.x)), maxf(absf(aabb.position.z), absf(aabb.end.z))))
+		lod1_all.append(vd["lods"][1]["acc"])
+		hulls.append(shadow_hull(vd["lods"][1]["leaves"], s.trunk_radius, vi))
+		s.variant_lods.append(meshes)
+		s.variant_stats.append(vstats)
+	s.lods = s.variant_lods[0]
+	s.stats = s.variant_stats[0]
+	s.lod1_all = ArrayMesh.new()
+	s.lod1_all.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, lod1_all.to_arrays())
+	s.lod1_all.surface_set_material(0, m)
 	m.set_shader_parameter("tree_height", s.height)
-	s.shadow_mesh = shadow_proxy(data["lods"][1]["leaves"], s.trunk_radius, s.height)
+	s.shadow_mesh = _proxy_mesh(hulls)
 	s.collides = s.trunk_radius > 0.05
+	s.crowd_variants = float(f["crown_base_closed"]) >= 0.0 and variants.size() >= 4
 	s.impostor_material = _mat(2, Color.WHITE, Color.WHITE, _fallback_impostor_tex(), float(look.get("stiffness", 1.0)))
 	s.impostor_material.set_shader_parameter("tree_height", s.height)
 	s.impostor = _impostor_mesh(s.crown_radius * 1.04, s.height * 1.02, s.impostor_material)
-	# Broadleaf trees and bushes follow the seasons (EnvSystem.seasons); conifers stay green.
+	# Broadleaf trees and bushes follow the seasons (EnvSystem.seasons); conifers
+	# (and evergreen shrubs, which are given KIND_CONIFER) stay green.
 	var seasonal: float = 1.0 if kind == VegetationMeshGen.KIND_BROADLEAF or kind == VegetationMeshGen.KIND_BUSH else 0.0
 	m.set_shader_parameter("deciduous", seasonal)
 	s.impostor_material.set_shader_parameter("deciduous", seasonal)
@@ -101,17 +135,22 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 ## Loads the atlas metadata and bark sizes [method generate] reads (main
 ## thread, before generating on workers: the caches are then read-only).
 static func prepare_assets() -> void:
-	for form_name: String in ["oak", "birch", "spruce", "pine", "hazel"]:
+	for form_name: String in VegetationMeshGen.FORMS:
 		var f: Dictionary = VegetationMeshGen.form(form_name)
 		VegetationAssets.sprites(str(f["atlas"]))
 		VegetationAssets.bark_tile_m(str(f["bark"]))
 
 
-## The mesh data of a tree form (plain data, safe on a worker): skeleton,
-## then per LOD the merged bark + foliage accumulator.
-static func generate(form_name: String, seed: int) -> Dictionary:
+## Seed of a form's variant (variant 0 keeps the form's seed).
+static func variant_seed(seed: int, variant: int) -> int:
+	return seed + variant * 7919
+
+
+## The mesh data of one variant of a tree form (plain data, safe on a
+## worker): skeleton, then per LOD the merged bark + foliage accumulator.
+static func generate_variant(form_name: String, seed: int, variant: int) -> Dictionary:
 	var f: Dictionary = VegetationMeshGen.form(form_name)
-	var sk: Dictionary = VegetationMeshGen.skeleton(f, seed)
+	var sk: Dictionary = VegetationMeshGen.skeleton(f, variant_seed(seed, variant), variant)
 	var lods: Array = []
 	for lod: int in 2:
 		var t0: int = Time.get_ticks_usec()
@@ -124,9 +163,17 @@ static func generate(form_name: String, seed: int) -> Dictionary:
 	return {"height": sk["height"], "trunk_radius": sk["trunk_radius"], "trunk_height": sk["trunk_height"], "lods": lods}
 
 
-## Worker entry: [method generate] into out[0].
-static func generate_job(out: Array, form_name: String, seed: int) -> void:
-	out.append(generate(form_name, seed))
+## Every variant of a form: {"variants": [generate_variant(...) x VARIANTS]}.
+static func generate(form_name: String, seed: int) -> Dictionary:
+	var vs: Array = []
+	for v: int in VegetationMeshGen.VARIANTS:
+		vs.append(generate_variant(form_name, seed, v))
+	return {"variants": vs}
+
+
+## Worker entry: [method generate_variant] into out[0].
+static func generate_job(out: Array, form_name: String, seed: int, variant: int) -> void:
+	out.append(generate_variant(form_name, seed, variant))
 
 
 ## Grass clump (camera-following grass and the core's grass / fern / reed).
@@ -157,8 +204,9 @@ static func create_grass(species_id: int, species_name: String, seed: int, leaf_
 
 ## Opaque shadow caster for mid-distance trees: a lathe hull around the crown
 ## (8 sectors x 6 rings; each vertex at 80 % of the 85th-percentile radius of
-## the foliage in its sector and height band) on a 4-sided trunk prism.
-static func shadow_proxy(leaves: MeshAccum, trunk_r: float, h: float) -> ArrayMesh:
+## the foliage in its sector and height band) on a 4-sided trunk prism. UV.x
+## is the variant (the proxy shader drops the other variants' hulls).
+static func shadow_hull(leaves: MeshAccum, trunk_r: float, variant: int = 0) -> MeshAccum:
 	const SECT: int = 8
 	const RINGS: int = 6
 	var lo: float = INF
@@ -168,14 +216,16 @@ static func shadow_proxy(leaves: MeshAccum, trunk_r: float, h: float) -> ArrayMe
 		hi = maxf(hi, p.y)
 	var acc := MeshAccum.new()
 	if leaves.verts.is_empty() or hi <= lo:
-		return null
+		return acc
 	var bins: Array = []
 	for i: int in RINGS * SECT:
 		bins.append(PackedFloat32Array())
 	for p: Vector3 in leaves.verts:
 		var ring: int = clampi(roundi((p.y - lo) / (hi - lo) * (RINGS - 1)), 0, RINGS - 1)
 		var sect: int = posmod(roundi(atan2(p.z, p.x) / TAU * SECT), SECT)
-		(bins[ring * SECT + sect] as PackedFloat32Array).append(Vector2(p.x, p.z).length())
+		var bin: PackedFloat32Array = bins[ring * SECT + sect]
+		bin.append(Vector2(p.x, p.z).length())
+		bins[ring * SECT + sect] = bin   # packed arrays in an Array are values (main filled copies: hulls were 0.1 m poles)
 	var radius := PackedFloat32Array()
 	for i: int in bins.size():
 		var b: PackedFloat32Array = bins[i]
@@ -196,6 +246,7 @@ static func shadow_proxy(leaves: MeshAccum, trunk_r: float, h: float) -> ArrayMe
 			if radius[ring * SECT + sect] < 0.0:
 				radius[ring * SECT + sect] = sum / n * 0.7 if n > 0 else 0.1
 	var col := Color(0.0, 0.0, 0.0, 1.0)
+	var uv := Vector2(float(variant), 0.0)
 	var ring_base: Array[int] = []
 	for ring: int in RINGS:
 		var y: float = lerpf(lo, hi, float(ring) / (RINGS - 1))
@@ -203,7 +254,7 @@ static func shadow_proxy(leaves: MeshAccum, trunk_r: float, h: float) -> ArrayMe
 		for sect: int in SECT:
 			var a: float = TAU * float(sect) / SECT
 			var rr: float = radius[ring * SECT + sect] * (0.55 if ring == 0 or ring == RINGS - 1 else 1.0)
-			acc.add_vertex(Vector3(cos(a) * rr, y, sin(a) * rr), Vector3(cos(a), 0.0, sin(a)), Vector2.ZERO, col)
+			acc.add_vertex(Vector3(cos(a) * rr, y, sin(a) * rr), Vector3(cos(a), 0.0, sin(a)), uv, col)
 	for ring: int in RINGS - 1:
 		for sect: int in SECT:
 			var a0: int = ring_base[ring] + sect
@@ -214,7 +265,7 @@ static func shadow_proxy(leaves: MeshAccum, trunk_r: float, h: float) -> ArrayMe
 			acc.add_tri(a0, b0, b1)
 	for cap: int in 2:
 		var ring: int = 0 if cap == 0 else RINGS - 1
-		var c: int = acc.add_vertex(Vector3(0.0, lo if cap == 0 else hi, 0.0), Vector3.DOWN if cap == 0 else Vector3.UP, Vector2.ZERO, col)
+		var c: int = acc.add_vertex(Vector3(0.0, lo if cap == 0 else hi, 0.0), Vector3.DOWN if cap == 0 else Vector3.UP, uv, col)
 		for sect: int in SECT:
 			acc.add_tri(c, ring_base[ring] + sect, ring_base[ring] + (sect + 1) % SECT)
 	if trunk_r > 0.05:
@@ -223,13 +274,24 @@ static func shadow_proxy(leaves: MeshAccum, trunk_r: float, h: float) -> ArrayMe
 		for k: int in 4:
 			var a: float = TAU * float(k) / 4.0
 			var d := Vector3(cos(a), 0.0, sin(a))
-			acc.add_vertex(d * trunk_r, d, Vector2.ZERO, col)
-			acc.add_vertex(d * trunk_r * 0.6 + Vector3(0.0, top, 0.0), d, Vector2.ZERO, col)
+			acc.add_vertex(d * trunk_r, d, uv, col)
+			acc.add_vertex(d * trunk_r * 0.6 + Vector3(0.0, top, 0.0), d, uv, col)
 		for k: int in 4:
 			var i0: int = tb + k * 2
 			var i1: int = tb + ((k + 1) % 4) * 2
 			acc.add_tri(i0, i1, i1 + 1)
 			acc.add_tri(i0, i1 + 1, i0 + 1)
+	return acc
+
+
+## One variant's hull as a mesh (tests, tools).
+static func shadow_proxy(leaves: MeshAccum, trunk_r: float, _h: float = 0.0) -> ArrayMesh:
+	return _proxy_mesh(shadow_hull(leaves, trunk_r, 0))
+
+
+static func _proxy_mesh(acc: MeshAccum) -> ArrayMesh:
+	if acc.is_empty():
+		return null
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, acc.to_arrays())
 	var pm := ShaderMaterial.new()
@@ -245,6 +307,10 @@ func alias(new_id: int, new_name: String, factor: float, trunk_r: float = -1.0) 
 	a.name = new_name
 	a.kind = kind
 	a.lods = lods
+	a.variant_lods = variant_lods
+	a.lod1_all = lod1_all
+	a.variant_stats = variant_stats
+	a.crowd_variants = crowd_variants
 	a.impostor = impostor
 	a.impostor_material = impostor_material
 	a.bark_material = bark_material
@@ -310,30 +376,37 @@ static func _fallback_impostor_tex() -> ImageTexture:
 	return _fallback
 
 
-## Renders LOD0 from the side into a texture (unshaded albedo + alpha) and
-## assigns it to the impostor material. Needs a rendering display (skipped headless).
+## Renders the LOD0 of every variant from the side into one texture (the
+## variants side by side; unshaded albedo + alpha) and assigns it to the
+## impostor material, which picks the instance's column (INSTANCE_CUSTOM.w).
+## Needs a rendering display (skipped headless).
 func bake_impostor(tree: SceneTree, px: int = 256) -> void:
 	if impostor == null or DisplayServer.get_name() == "headless":
 		return
 	if impostor_material.has_meta("baked"):
 		return   # aliases share the impostor material: bake once
 	impostor_material.set_meta("baked", true)
+	var meshes: Array = variant_lods if not variant_lods.is_empty() else [lods]
+	var nv: int = meshes.size()
 	var vp := SubViewport.new()
-	vp.size = Vector2i(px, px)
+	vp.size = Vector2i(px * nv, px)
 	vp.transparent_bg = true
 	vp.own_world_3d = true
 	vp.debug_draw = Viewport.DEBUG_DRAW_UNSHADED
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	var mi := MeshInstance3D.new()
-	mi.mesh = lods[0]
+	var half_w: float = crown_radius / size_factor * 1.04
+	var h: float = height / size_factor * 1.02
+	for v: int in nv:
+		var mi := MeshInstance3D.new()
+		mi.mesh = (meshes[v] as Array)[0]
+		mi.position = Vector3((float(v) - (nv - 1) * 0.5) * h, 0.0, 0.0)
+		vp.add_child(mi)
 	# Bake the summer crown (the impostor shader applies the season itself).
 	var seasonal: Variant = leaf_material.get_shader_parameter("deciduous")
 	leaf_material.set_shader_parameter("deciduous", 0.0)
-	vp.add_child(mi)
 	var cam := Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	var half_w: float = crown_radius / size_factor * 1.04
-	var h: float = height / size_factor * 1.02
+	cam.keep_aspect = Camera3D.KEEP_HEIGHT
 	cam.size = h
 	cam.position = Vector3(0.0, h * 0.5, 50.0)
 	cam.near = 1.0
@@ -341,8 +414,6 @@ func bake_impostor(tree: SceneTree, px: int = 256) -> void:
 	vp.add_child(cam)
 	tree.root.add_child(vp)
 	cam.make_current()
-	# The quad is (2*half_w) x h but the capture is square: we keep a square
-	# texture of side h and remap the impostor UVs to the centred slice.
 	for i: int in 3:
 		await RenderingServer.frame_post_draw
 	var img: Image = vp.get_texture().get_image()
@@ -350,10 +421,15 @@ func bake_impostor(tree: SceneTree, px: int = 256) -> void:
 	vp.queue_free()
 	if img == null:
 		return
+	# Each variant occupies a square slot of side h; the quad is (2*half_w) x h,
+	# so keep the centred slice of every slot, side by side.
 	var crop_w: int = clampi(int(float(px) * (2.0 * half_w) / h), 4, px)
-	var x0: int = (px - crop_w) / 2
-	var cropped: Image = img.get_region(Rect2i(x0, 0, crop_w, px))
-	cropped.convert(Image.FORMAT_RGBA8)
-	cropped.fix_alpha_edges()
-	cropped.generate_mipmaps()
-	impostor_material.set_shader_parameter("albedo_tex", ImageTexture.create_from_image(cropped))
+	img.convert(Image.FORMAT_RGBA8)
+	var out := Image.create(crop_w * nv, px, false, Image.FORMAT_RGBA8)
+	for v: int in nv:
+		var x0: int = v * px + (px - crop_w) / 2
+		out.blit_rect(img, Rect2i(x0, 0, crop_w, px), Vector2i(v * crop_w, 0))
+	out.fix_alpha_edges()
+	out.generate_mipmaps()
+	impostor_material.set_shader_parameter("albedo_tex", ImageTexture.create_from_image(out))
+	impostor_material.set_shader_parameter("impostor_variants", float(nv))

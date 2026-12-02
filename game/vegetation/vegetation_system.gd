@@ -13,10 +13,20 @@ extends Node3D
 ## LOD: chunks near the viewer are split into 32 m cells with LOD0 / LOD1
 ## multimeshes and visibility ranges; every chunk has a chunk-wide impostor
 ## multimesh for distance. Ranges come from Settings (veg_lod0/1/far).
-## Species that share generated meshes (core aliases: beech, alder ... on the
-## oak mesh) share one MultiMesh per cell and tier (grouped by
-## VegetationSpecies.group; the per-species size factor is in the instance
-## transform).
+## Species that share generated meshes (core species mapped onto one form)
+## share one MultiMesh per cell and tier (grouped by VegetationSpecies.group;
+## the per-species size factor is in the instance transform).
+##
+## Shape variants: every tree / shrub form has several variants
+## (VegetationMeshGen.VARIANTS); each instance gets one from its stable hash
+## (for spruce-like forms: open-grown variants unless the tree has >= 3 tree
+## neighbours within 4.5 m in its chunk, then the closed-forest ones with a
+## raised crown base; deterministic from the chunk's instance list).
+## INSTANCE_CUSTOM.w = variant + 1. LOD0 draws one MultiMesh per variant
+## (per group and cell); LOD1, the near shadows (LOD1 mesh) and the crown
+## hulls draw one MultiMesh per group and cell of a mesh holding every
+## variant, whose shader keeps the instance's own (so variants add no LOD1
+## draw calls); impostors pick the variant's baked column.
 ##
 ## Shadows: the drawn LOD0 / LOD1 instances cast none. Trees within the LOD0
 ## range cast their shadow from the LOD1 mesh (a second, shadows-only instance
@@ -359,7 +369,7 @@ func _start_jobs(limit: int) -> void:
 		var sizes: Dictionary = {}   # species id -> [group, size factor]
 		for sid: int in species:
 			var sp: VegetationSpecies = species[sid]
-			sizes[sid] = [sp.group, sp.size_factor]
+			sizes[sid] = [sp.group, sp.size_factor, sp.variant_lods.size(), sp.crowd_variants, sp.collides and sp.kind != VegetationMeshGen.KIND_GRASS]
 		c.out = []
 		c.job_gen = c.want_gen
 		c.task = ThreadGuard.task(VegetationSystem._build_job.bind(c.out, c.cx, c.cz, c.species, c.state.duplicate(), c.positions, c.yaw, c.scale, density, sizes), "vegetation chunk")
@@ -382,10 +392,57 @@ func _build_chunk(c: ChunkVeg) -> void:
 	_dirty[Vector2i(c.cx, c.cz)] = true
 
 
-## Worker: groups the visible instances by mesh group and 32 m cell and fills
-## their MultiMesh buffers. Plain data in, plain data out.
+## Crowding radius and neighbour count for the closed-forest variants.
+const CROWD_R: float = 4.5
+const CROWD_N: int = 3
+
+
+## Shape variant of each instance (see the class doc): from the instance hash,
+## and for crowd-aware species from the tree neighbours in the chunk.
+static func variants_for(cx: int, cz: int, sp: PackedInt32Array, st: PackedByteArray, pos: PackedVector3Array, sizes: Dictionary) -> PackedByteArray:
+	var out := PackedByteArray()
+	out.resize(sp.size())
+	var grid: Dictionary = {}   # Vector2i -> PackedInt32Array of tree instances
+	var need: bool = false
+	for i: int in sp.size():
+		var e: Array = sizes.get(sp[i], [])
+		if e.size() < 5 or st[i] != 0:
+			continue
+		if bool(e[3]):
+			need = true
+		if bool(e[4]):
+			var key := Vector2i(floori(pos[i].x / CROWD_R), floori(pos[i].z / CROWD_R))
+			var arr: PackedInt32Array = grid.get(key, PackedInt32Array())
+			arr.append(i)
+			grid[key] = arr
+	for i: int in sp.size():
+		var e: Array = sizes.get(sp[i], [])
+		var nv: int = int(e[2]) if e.size() >= 5 else 0
+		if nv <= 1:
+			continue
+		var h: int = hash(Vector3i(cx, cz, i))
+		if need and bool(e[3]) and nv >= 4:
+			var n: int = 0
+			var p: Vector3 = pos[i]
+			var k0 := Vector2i(floori(p.x / CROWD_R), floori(p.z / CROWD_R))
+			for dz: int in range(-1, 2):
+				for dx: int in range(-1, 2):
+					for j: int in grid.get(k0 + Vector2i(dx, dz), PackedInt32Array()):
+						if j != i and Vector2(pos[j].x - p.x, pos[j].z - p.z).length_squared() < CROWD_R * CROWD_R:
+							n += 1
+			out[i] = (2 if n >= CROWD_N else 0) + ((h >> 16) & 1)
+		else:
+			out[i] = (h >> 16) % nv
+	return out
+
+
+## Worker: groups the visible instances by mesh group, 32 m cell and shape
+## variant and fills their MultiMesh buffers. Plain data in, plain data out:
+## [gid, count, all_buf, cell_counts, cell_bufs, cell_variant_counts,
+## cell_variant_bufs] (a cell's buffer is its variants' buffers in order).
 static func _build_job(out: Array, cx: int, cz: int, sp: PackedInt32Array, st: PackedByteArray, pos: PackedVector3Array, yaw: PackedFloat32Array, scale: PackedFloat32Array, dens: float, sizes: Dictionary) -> void:
-	var groups: Dictionary = {}   # group -> [PackedInt32Array x 4 cells]
+	var var_of: PackedByteArray = variants_for(cx, cz, sp, st, pos, sizes)
+	var groups: Dictionary = {}   # group -> [cell][variant] PackedInt32Array
 	for i: int in sp.size():
 		if st[i] != 0:
 			continue
@@ -395,26 +452,46 @@ static func _build_job(out: Array, cx: int, cz: int, sp: PackedInt32Array, st: P
 		var sid: int = sp[i]
 		if not sizes.has(sid):
 			continue
-		var gid: int = int((sizes[sid] as Array)[0])
+		var e: Array = sizes[sid]
+		var gid: int = int(e[0])
+		var nv: int = maxi(int(e[2]) if e.size() > 2 else 1, 1)
 		var p: Vector3 = pos[i]
 		var cell: int = (1 if p.x >= CELL else 0) + (2 if p.z >= CELL else 0)
 		if not groups.has(gid):
-			groups[gid] = [PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array()]
-		var cells: Array = groups[gid]
-		var arr: PackedInt32Array = cells[cell]
+			var cells: Array = []
+			for k: int in 4:
+				var vs: Array = []
+				for v: int in nv:
+					vs.append(PackedInt32Array())
+				cells.append(vs)
+			groups[gid] = cells
+		var vlist: Array = (groups[gid] as Array)[cell]
+		var v: int = mini(var_of[i], vlist.size() - 1)
+		var arr: PackedInt32Array = vlist[v]
 		arr.append(i)
-		cells[cell] = arr
+		vlist[v] = arr
 	for gid: int in groups:
 		var cells: Array = groups[gid]
 		var bufs: Array = []
 		var counts := PackedInt32Array()
+		var vcounts: Array = []
+		var vbufs: Array = []
 		var all_buf := PackedFloat32Array()
 		for k: int in 4:
-			var b: PackedFloat32Array = _fill(cx, cz, cells[k], sp, pos, yaw, scale, sizes)
-			bufs.append(b)
-			counts.append((cells[k] as PackedInt32Array).size())
-			all_buf.append_array(b)
-		out.append([gid, all_buf.size() / 16, all_buf, counts, bufs])
+			var cb := PackedFloat32Array()
+			var vc := PackedInt32Array()
+			var vb: Array = []
+			for idx: PackedInt32Array in (cells[k] as Array):
+				var b: PackedFloat32Array = _fill(cx, cz, idx, sp, pos, yaw, scale, sizes, var_of)
+				vb.append(b)
+				vc.append(idx.size())
+				cb.append_array(b)
+			bufs.append(cb)
+			counts.append(cb.size() / 16)
+			vcounts.append(vc)
+			vbufs.append(vb)
+			all_buf.append_array(cb)
+		out.append([gid, all_buf.size() / 16, all_buf, counts, bufs, vcounts, vbufs])
 
 
 ## The RenderingServer side of a finished build.
@@ -452,8 +529,17 @@ func _commit(c: ChunkVeg) -> void:
 				continue
 			var buf: PackedFloat32Array = (g[4] as Array)[k]
 			var near_cast: int = off if lod0_shadow_from_lod1 else RenderingServer.SHADOW_CASTING_SETTING_ON
-			_add_mm(c, s.lods[0], buf, cnt, base, scenario, 0.0, lod0_range, near_cast, TIER_LOD0)
-			var mm1: RID = _add_mm(c, s.lods[1], buf, cnt, base, scenario, lod0_range, lod1_range, off, TIER_LOD1)
+			var lod1_mesh: Mesh = s.lods[1]
+			if s.variant_lods.is_empty():
+				_add_mm(c, s.lods[0], buf, cnt, base, scenario, 0.0, lod0_range, near_cast, TIER_LOD0)
+			else:
+				# LOD0: one MultiMesh per variant; LOD1: every variant in one mesh.
+				var vc: PackedInt32Array = (g[5] as Array)[k]
+				for v: int in vc.size():
+					if vc[v] > 0:
+						_add_mm(c, (s.variant_lods[v] as Array)[0], ((g[6] as Array)[k] as Array)[v], vc[v], base, scenario, 0.0, lod0_range, near_cast, TIER_LOD0)
+				lod1_mesh = s.lod1_all
+			var mm1: RID = _add_mm(c, lod1_mesh, buf, cnt, base, scenario, lod0_range, lod1_range, off, TIER_LOD1)
 			if lod0_shadow_from_lod1 and mm1.is_valid():
 				_add_instance(c, mm1, cnt, base, scenario, 0.0, lod0_range, only, TIER_SHADOW_NEAR)
 			if s.shadow_mesh != null:
@@ -465,9 +551,10 @@ func _commit(c: ChunkVeg) -> void:
 			RenderingServer.free_rid(previous[i])
 
 
-## MultiMesh buffer: 12 floats transform (row-major 3x4) + 4 floats custom.
-## [param sizes]: species id -> [group, size factor].
-static func _fill(cx: int, cz: int, idx: PackedInt32Array, sp: PackedInt32Array, pos: PackedVector3Array, yaw: PackedFloat32Array, scale: PackedFloat32Array, sizes: Dictionary) -> PackedFloat32Array:
+## MultiMesh buffer: 12 floats transform (row-major 3x4) + 4 floats custom
+## (phase, tint, scale, variant + 1 or 0 without variants).
+## [param sizes]: species id -> [group, size factor, variants, crowd, tree].
+static func _fill(cx: int, cz: int, idx: PackedInt32Array, sp: PackedInt32Array, pos: PackedVector3Array, yaw: PackedFloat32Array, scale: PackedFloat32Array, sizes: Dictionary, var_of: PackedByteArray = PackedByteArray()) -> PackedFloat32Array:
 	var buf := PackedFloat32Array()
 	buf.resize(idx.size() * 16)
 	var o: int = 0
@@ -482,7 +569,8 @@ static func _fill(cx: int, cz: int, idx: PackedInt32Array, sp: PackedInt32Array,
 		buf[o + 12] = float(h & 0xff) / 255.0
 		buf[o + 13] = float((h >> 8) & 0xff) / 255.0
 		buf[o + 14] = s
-		buf[o + 15] = 0.0
+		var e: Array = sizes[sp[i]]
+		buf[o + 15] = float(var_of[i] + 1) if e.size() > 2 and int(e[2]) > 0 and i < var_of.size() else 0.0
 		o += 16
 	return buf
 

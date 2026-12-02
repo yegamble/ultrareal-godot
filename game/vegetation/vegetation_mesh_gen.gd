@@ -1,20 +1,33 @@
 class_name VegetationMeshGen
 extends RefCounted
-## Procedural vegetation meshes (generated at runtime, deterministic per seed).
+## Procedural vegetation meshes (generated at runtime, deterministic per
+## species, variant and seed).
 ##
-## Trees and bushes: a skeleton (trunk, limbs, and the attachment points of
-## foliage cards) is built once from the form parameters and the seed; each
-## LOD is then built from that one skeleton, so LOD0 and LOD1 share their
-## shape. Foliage cards are cut to the outline of photo-scanned atlas sprites
-## (VegetationAssets: spruce fronds, pine tufts, oak / birch leaf sprays) at
-## real size: a card's length is in metres and its leaves or needles keep
-## their real size. Bark tubes have UVs in metres (whole texture tiles around
-## the circumference). LOD1 keeps every n-th card, scaled up about its centre,
-## and the main limbs only.
+## Trees and shrubs come from ONE parametric skeleton generator in the spirit
+## of Weber & Penn (1995): a trunk (or several stems), recursive branch levels
+## (primaries, secondaries) whose count, angles, curvature, droop and taper are
+## per-species parameters, and a crown envelope (shape function of the height
+## in the crown, times a per-variant one-sided asymmetry) that prunes the
+## limbs so the crown has the species' outline. Foliage cards (photo-scanned
+## atlas sprites at real size, VegetationAssets) are attached by a per-habit
+## rule (conifer limbs with hanging branchlets, pine shoot tufts, broadleaf
+## spray clumps, palm fronds). Every species has [constant VARIANTS] shape
+## variants built from (species, variant): the variant changes the crown
+## radius, asymmetry, lean, droop, branch counts and, for conifers, the crown
+## base (open-grown vs closed-forest).
 ##
+## Full crowns: cards are spent on the crown shell (inner cards are thinned),
+## and an opaque dark "crown core" (a low-poly lathe hull at a fraction of the
+## measured envelope, or small blobs inside each foliage clump) fills what
+## would otherwise be see-through gaps onto limbs and sky. Vertex AO is the
+## depth in the crown (radial and from above, measured on the generated
+## envelope), so crowns have a dark interior and a lit shell.
+##
+## Each LOD is built from the one skeleton, so LOD0 and LOD1 share their shape.
 ## [method build] returns {"bark": MeshAccum, "leaves": MeshAccum, "height",
 ## "trunk_radius", "trunk_height", "crown_c", "crown_r", "cards", "card_min",
-## "card_max", "atlas"}; both accumulators carry tangents and UV2 (part flag).
+## "card_max", "atlas"}; both accumulators carry tangents and UV2 (UV2.x =
+## part + 4 * variant: part 0 bark, 1 foliage card, 2 crown core).
 
 const KIND_BROADLEAF: int = 0
 const KIND_CONIFER: int = 1
@@ -23,161 +36,198 @@ const KIND_GRASS: int = 3
 ## Card types (skeleton cards[6]): a whole-branch sprite or a twig sprite.
 const CARD_BRANCH: int = 0
 const CARD_TWIG: int = 1
+## Mesh parts (UV2.x modulo 4).
+const PART_BARK: int = 0
+const PART_LEAF: int = 1
+const PART_CORE: int = 2
+## Shape variants per species (chosen per instance by VegetationSystem).
+const VARIANTS: int = 4
+## Every tree / shrub form (VegetationLibrary maps the core's species onto these).
+const FORMS: PackedStringArray = ["oak", "beech", "birch", "alder", "spruce", "pine", "tropical", "palm", "hazel", "juniper", "willow", "tropical_shrub"]
 
-## Tree forms. Heights are the core species' nominal heights (core/veg
-## species.go) so a nominal instance is drawn at scale 1 and its cards keep
-## their real size.
+## Crown envelope shapes (radius factor of the height t in the crown, 0..1).
+const SHAPE_CONICAL: int = 0
+const SHAPE_SPHERICAL: int = 1
+const SHAPE_HEMISPHERICAL: int = 2
+const SHAPE_CYLINDRICAL: int = 3
+const SHAPE_TAPERED: int = 4
+const SHAPE_FLAME: int = 5
+const SHAPE_INVERSE: int = 6
+const SHAPE_TEND_FLAME: int = 7
+const SHAPE_OVOID: int = 8
+
+
+static func shape_ratio(shape: int, t: float) -> float:
+	t = clampf(t, 0.0, 1.0)
+	match shape:
+		SHAPE_CONICAL: return 0.08 + 0.92 * pow(1.0 - t, 0.9)
+		SHAPE_SPHERICAL: return 0.25 + 0.75 * sin(PI * t)
+		SHAPE_HEMISPHERICAL: return 0.3 + 0.7 * sin(PI * 0.5 * minf(t * 1.25, 1.0)) * (1.0 if t < 0.8 else (1.0 - t) * 5.0 * 0.6 + 0.4)
+		SHAPE_CYLINDRICAL: return 1.0
+		SHAPE_TAPERED: return 0.5 + 0.5 * (1.0 - t)
+		SHAPE_FLAME: return 0.15 + 0.85 * (t / 0.7 if t <= 0.7 else (1.0 - t) / 0.3)
+		SHAPE_INVERSE: return 0.25 + 0.75 * t
+		SHAPE_TEND_FLAME: return 0.5 + 0.5 * (t / 0.7 if t <= 0.7 else (1.0 - t) / 0.3)
+		SHAPE_OVOID: return 0.2 + 0.8 * sin(PI * pow(t, 0.7))
+	return 1.0
+
+
+const _DEFAULTS: Dictionary = {
+	"habit": "tree", "lean": 0.3, "taper": 0.88, "leader": 0.95, "trunk_segs": 9, "flare": 0.45,
+	"crown_base": 0.3, "crown_base_closed": -1.0, "shape": SHAPE_SPHERICAL, "asym": 0.25,
+	"l1_mode": "spiral", "l1_n": 12, "whorl_dz": 0.9, "per_whorl": 5, "l1_top": 0.9,
+	"l1_pitch": Vector2(30.0, 60.0), "l1_droop": 0.2, "l1_curl": 0.1, "l1_segs": 4, "l1_rb": 0.6, "l1_reach": Vector2(0.85, 1.1),
+	"l2_per_m": 1.2, "l2_spread": 45.0, "l2_up": 0.2, "l2_len": 0.5, "l2_droop": 0.25, "l2_u0": 0.25,
+	"foliage": "spray", "hang": 0.0, "branch_per_l2": 1, "twig_per_l2": 2, "tip_twigs": 2, "branch_per_l1": 2,
+	"frond_step": 1.6, "hang_frac": 0.4, "inner_keep": 0.45, "inner_rel": 0.6,
+	"core": 0.0, "core_ao": Vector2(0.45, 0.68), "shell_face": 0.55, "limb_tubes": true,
+	"shell_cards": 0, "shell_depth": Vector2(0.78, 1.0), "shell_len": 1.0, "shell_branch": 0.6,
+	"lod1_every": 4, "lod1_scale": 1.9, "lod1_branch_every": 2, "lod1_branch_scale": 1.45, "lod1_limbs": true,
+	"crown_w": 0.7, "limb_sides": 4, "stems": 1, "stem_spread": 0.4, "evergreen": false,
+}
+
+
+## Per-species parameters (merged over [constant _DEFAULTS]). Heights are the
+## core species' nominal heights (core/veg species.go) so a nominal instance
+## is drawn at scale 1 and its cards keep their real size.
 static func form(name: String) -> Dictionary:
+	var p: Dictionary = {}
 	match name:
 		"oak":
-			return {"gen": "broadleaf", "atlas": "oak_leaves", "bark": "oak_bark", "height": 22.0, "clear": 0.3, "leader": 0.78,
-				"r0": 0.42, "crown_r": 5.6, "primaries": 12, "pitch": Vector2(32.0, 68.0), "droop": 0.15, "reach": Vector2(0.75, 1.05),
-				"secondaries": 7, "sec_len": 0.55, "per_sec": 4, "per_prim": 3, "card_len": Vector2(0.8, 1.05), "hang": 0.0,
-				"branch_len": Vector2(1.9, 2.7), "branch_per_prim": 4, "lod1_branch_scale": 1.45, "lod1_branch_every": 2, "branch_per_sec": 2,
-				"lod1_every": 4, "lod1_scale": 1.9, "crown_w": 0.7}
+			# Broad, heavy-limbed, rounded; low crown base, few thick sinuous limbs
+			# spreading near horizontal low down; clumpy foliage.
+			p = {"core": 0.66, "shell_depth": Vector2(0.7, 1.0), "crown_r": 8.6, "crown_base": 0.28, "shell_len": 1.25, "shell_cards": 440, "atlas": "oak_leaves", "bark": "oak_bark", "height": 22.0, "r0": 0.42, "leader": 0.62, "lean": 0.45, "shape": SHAPE_SPHERICAL, "asym": 0.3, "l1_n": 10, "l1_top": 0.95, "l1_pitch": Vector2(14.0, 58.0), "l1_droop": 0.12,
+				"l1_curl": 0.22, "l1_segs": 5, "l1_rb": 0.72, "l2_per_m": 0.95, "l2_spread": 55.0, "l2_up": 0.3, "l2_len": 0.5, "l2_droop": 0.15,
+				"card_len": Vector2(0.8, 1.05), "branch_len": Vector2(1.9, 2.6), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
+				"lod1_every": 4, "lod1_scale": 1.9, "crown_w": 0.72}
+		"beech":
+			# Tall smooth grey bole, dense ovoid crown of ascending limbs; foliage
+			# in flat, horizontal layered sprays.
+			p = {"core": 0.66, "crown_r": 7.0, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.25, "shell_cards": 420, "atlas": "birch_leaves", "bark": "oak_bark", "height": 28.0, "r0": 0.36, "leader": 0.85, "lean": 0.2, "crown_base": 0.36,
+				"shape": SHAPE_OVOID, "asym": 0.2, "l1_n": 13, "l1_top": 0.93, "l1_pitch": Vector2(35.0, 68.0), "l1_droop": 0.1, "l1_curl": 0.05,
+				"l1_segs": 4, "l1_rb": 0.55, "l2_per_m": 1.1, "l2_spread": 60.0, "l2_up": 0.05, "l2_len": 0.45, "l2_droop": 0.25,
+				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(2.0, 2.5), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
+				"face_up": 0.8, "lod1_every": 4, "lod1_scale": 1.9, "crown_w": 0.72}
 		"birch":
-			return {"gen": "broadleaf", "atlas": "birch_leaves", "bark": "oak_bark", "height": 18.0, "clear": 0.28, "leader": 0.97,
-				"r0": 0.2, "crown_r": 3.2, "primaries": 18, "pitch": Vector2(38.0, 62.0), "droop": 0.55, "reach": Vector2(0.7, 1.0),
-				"secondaries": 4, "sec_len": 0.55, "per_sec": 2, "per_prim": 2, "card_len": Vector2(0.6, 0.8), "hang": 0.65,
-				"branch_len": Vector2(1.5, 2.1), "branch_per_prim": 3, "lod1_branch_scale": 1.45, "lod1_branch_every": 2, "branch_per_sec": 1,
+			# Slender white stem to the top, narrow open crown of ascending limbs
+			# arching over at the ends, fine pendulous twigs (hanging sprays).
+			p = {"core": 0.55, "crown_r": 3.9, "shell_depth": Vector2(0.65, 1.0), "shell_len": 1.2, "shell_cards": 340, "atlas": "birch_leaves", "bark": "oak_bark", "height": 18.0, "r0": 0.2, "leader": 0.97, "lean": 0.4, "crown_base": 0.3,
+				"shape": SHAPE_TEND_FLAME, "asym": 0.3, "l1_n": 18, "l1_top": 0.92, "l1_pitch": Vector2(40.0, 66.0), "l1_droop": 0.65,
+				"l1_curl": 0.0, "l1_segs": 4, "l1_rb": 0.5, "l2_per_m": 1.0, "l2_spread": 40.0, "l2_up": -0.3, "l2_len": 0.55, "l2_droop": 0.9,
+				"hang": 0.7, "card_len": Vector2(0.6, 0.8), "branch_len": Vector2(1.6, 2.1), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
 				"lod1_every": 4, "lod1_scale": 1.9, "crown_w": 0.65}
+		"alder":
+			# Single straight stem to the top (excurrent), narrow conical-ovoid
+			# crown of many short, near-horizontal limbs; dark dense foliage.
+			p = {"core": 0.66, "crown_r": 4.6, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.2, "shell_cards": 380, "atlas": "birch_leaves", "bark": "oak_bark", "height": 20.0, "r0": 0.3, "leader": 0.97, "lean": 0.15, "crown_base": 0.22,
+				"shape": SHAPE_TEND_FLAME, "asym": 0.2, "l1_n": 22, "l1_top": 0.94, "l1_pitch": Vector2(10.0, 50.0), "l1_droop": 0.2,
+				"l1_curl": 0.1, "l1_segs": 3, "l1_rb": 0.45, "l2_per_m": 1.1, "l2_spread": 50.0, "l2_up": 0.15, "l2_len": 0.5, "l2_droop": 0.3,
+				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(1.8, 2.3), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
+				"lod1_every": 4, "lod1_scale": 1.9, "crown_w": 0.7}
 		"spruce":
-			return {"gen": "spruce", "atlas": "spruce_fronds", "bark": "pine_bark", "height": 30.0, "clear": 0.1, "r0": 0.38,
-				"crown_r": 3.6, "whorl_dz": 0.9, "per_whorl": 6, "frond_step": 1.6, "cross_branch": false, "limb_sides": 3, "lod1_limbs": false, "card_len": Vector2(0.6, 0.85), "hang_frac": 0.45,
-				"branch_len": Vector2(1.5, 2.1), "lod1_every": 4, "lod1_scale": 1.7, "lod1_branch_scale": 1.4, "lod1_branch_every": 2, "crown_w": 0.6}
+			# Dense spire: trunk to the top, whorls of limbs drooping and turning up
+			# at the tips, curtains of hanging branchlets; foliage to near the ground
+			# when open-grown (variants 0, 1), a clear lower trunk in closed forest
+			# (variants 2, 3).
+			p = {"core": 0.6, "lod1_branch_every": 3, "atlas": "spruce_fronds", "bark": "pine_bark", "height": 30.0, "r0": 0.38, "leader": 1.0, "lean": 0.12, "taper": 0.96, "trunk_segs": 7,
+				"crown_base": 0.04, "crown_base_closed": 0.36, "crown_r": 3.5, "shape": SHAPE_CONICAL, "asym": 0.15, "l1_mode": "whorl",
+				"whorl_dz": 0.85, "per_whorl": 6, "l1_top": 0.985, "l1_pitch": Vector2(-28.0, 30.0), "l1_droop": 0.3, "l1_curl": 0.35, "l1_segs": 2,
+				"foliage": "conifer", "card_len": Vector2(0.6, 0.85), "branch_len": Vector2(1.5, 2.1), "frond_step": 1.0, "hang_frac": 0.9,
+				"branch_step": 1.05, "limb_tubes": false, "core_ao": Vector2(0.3, 0.5), "lod1_every": 4, "lod1_scale": 1.7, "lod1_branch_scale": 1.4, "lod1_limbs": false, "crown_w": 0.6,
+				"limb_sides": 3, "evergreen": true}
 		"pine":
-			return {"gen": "pine", "atlas": "pine_tufts", "bark": "pine_bark", "height": 24.0, "clear": 0.56, "r0": 0.34,
-				"crown_r": 3.6, "whorl_dz": 0.75, "per_whorl": 5, "limb_sides": 4, "card_len": Vector2(0.8, 1.1), "branch_len": Vector2(1.6, 2.3),
-				"lod1_every": 3, "lod1_scale": 1.6, "lod1_branch_scale": 1.2, "lod1_limbs": false, "crown_w": 0.6}
+			# Bare lower trunk, open irregular upper crown: few upturned limbs per
+			# whorl (some missing), needle tufts in clumps at the shoot ends.
+			p = {"crown_r": 4.8, "shape": SHAPE_HEMISPHERICAL, "l1_pitch": Vector2(0.0, 40.0), "crown_base": 0.58, "core": 0.4, "asym": 0.5, "atlas": "pine_tufts", "bark": "pine_bark", "height": 24.0, "r0": 0.34, "leader": 0.97, "lean": 0.5, "taper": 0.9, "trunk_segs": 8,
+				"l1_mode": "whorl", "whorl_dz": 0.85, "per_whorl": 5,
+				"l1_top": 0.95, "l1_droop": 0.18, "l1_curl": 0.45, "l1_segs": 3, "l1_reach": Vector2(0.7, 1.15),
+				"foliage": "tufts", "card_len": Vector2(0.8, 1.1), "branch_len": Vector2(1.6, 2.3), "lod1_every": 3, "lod1_scale": 1.6, "lod1_branch_scale": 1.2, "lod1_limbs": false, "crown_w": 0.6, "limb_sides": 4, "evergreen": true}
+		"tropical":
+			# Tall buttressed bole, wide flat-topped umbrella crown of a few big
+			# ascending limbs, large leaves.
+			p = {"crown_r": 11.0, "crown_base": 0.6, "l1_pitch": Vector2(25.0, 50.0), "l1_n": 10, "core": 0.66, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.25, "shell_cards": 420, "atlas": "oak_leaves", "bark": "oak_bark", "height": 35.0, "r0": 0.6, "flare": 0.9, "leader": 0.68, "lean": 0.3, "shape": SHAPE_HEMISPHERICAL, "asym": 0.3, "l1_top": 0.92, "l1_droop": 0.1,
+				"l1_curl": 0.0, "l1_segs": 4, "l1_rb": 0.6, "l2_per_m": 0.9, "l2_spread": 55.0, "l2_up": 0.25, "l2_len": 0.5, "l2_droop": 0.2,
+				"card_len": Vector2(0.85, 1.1), "branch_len": Vector2(2.1, 2.7), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
+				"face_up": 0.6, "lod1_every": 4, "lod1_scale": 1.9, "crown_w": 0.72}
+		"palm":
+			# Slender curved trunk without branches, a crown of arching pinnate
+			# fronds at the top (pinnate leaf sprays; no palm-specific scan).
+			p = {"habit": "palm", "atlas": "birch_leaves", "bark": "pine_bark", "height": 15.0, "r0": 0.22, "flare": 0.6, "taper": 0.3, "lean": 1.6,
+				"trunk_segs": 8, "crown_base": 0.85, "crown_r": 3.5, "l1_n": 16, "card_len": Vector2(0.6, 0.8), "branch_len": Vector2(1.6, 2.2),
+				"core": 0.0, "lod1_every": 3, "lod1_scale": 1.6, "lod1_branch_every": 2, "lod1_branch_scale": 1.3, "lod1_limbs": false,
+				"crown_w": 0.5, "evergreen": false}
 		"hazel":
-			return {"gen": "bush", "atlas": "birch_leaves", "bark": "oak_bark", "height": 3.6, "stems": 8, "card_len": Vector2(0.75, 1.0),
-				"branch_len": Vector2(1.4, 1.9), "lod1_branch_scale": 1.15,
-				"lod1_every": 3, "lod1_scale": 1.6, "crown_w": 0.75}
-	return {}
+			# Multi-stemmed: many stems from the root arching out, side shoots,
+			# rounded leaves in a dense mound.
+			p = {"core": 0.65, "shell_len": 1.15, "shell_cards": 110, "habit": "shrub", "atlas": "birch_leaves", "bark": "oak_bark", "height": 4.0, "stems": 9, "stem_spread": 0.45, "crown_r": 2.0,
+				"shape": SHAPE_SPHERICAL, "crown_base": 0.15, "l1_droop": 0.4, "l2_per_m": 1.0, "l2_len": 0.45, "l2_spread": 50.0, "l2_droop": 0.4,
+				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(1.4, 1.9), "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1, "hang": 0.2,
+				"lod1_every": 3, "lod1_scale": 1.6, "lod1_branch_scale": 1.15, "lod1_branch_every": 1, "crown_w": 0.75}
+		"juniper":
+			# Evergreen columnar shrub: many tight upright stems, dense sprigs.
+			p = {"shell_cards": 70, "habit": "shrub", "atlas": "spruce_fronds", "bark": "pine_bark", "height": 2.5, "stems": 7, "stem_spread": 0.14, "crown_r": 0.9,
+				"shape": SHAPE_FLAME, "crown_base": 0.05, "l1_droop": 0.0, "l2_per_m": 1.6, "l2_len": 0.4, "l2_spread": 35.0, "l2_up": 0.6, "l2_droop": 0.0,
+				"card_len": Vector2(0.55, 0.75), "branch_len": Vector2(1.1, 1.4), "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1, "hang": 0.0,
+				"core": 0.6, "lod1_every": 3, "lod1_scale": 1.5, "lod1_branch_scale": 1.1, "lod1_branch_every": 1, "crown_w": 0.65, "evergreen": true}
+		"willow":
+			# Dwarf willow: a low spreading mat of creeping stems, small leaves.
+			p = {"shell_cards": 50, "habit": "shrub", "atlas": "birch_leaves", "bark": "oak_bark", "height": 0.6, "stems": 7, "stem_spread": 2.2, "crown_r": 0.9,
+				"shape": SHAPE_HEMISPHERICAL, "crown_base": 0.0, "l1_droop": 0.5, "l2_per_m": 2.0, "l2_len": 0.4, "l2_spread": 60.0, "l2_droop": 0.3,
+				"card_len": Vector2(0.5, 0.62), "branch_len": Vector2(0.9, 1.1), "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 0, "hang": 0.0,
+				"face_up": 0.9, "core": 0.5, "lod1_every": 3, "lod1_scale": 1.5, "lod1_branch_scale": 1.1, "lod1_branch_every": 1, "crown_w": 0.8}
+		"tropical_shrub":
+			# Broad evergreen-looking shrub with large leaves, open vase of stems.
+			p = {"shell_cards": 80, "habit": "shrub", "atlas": "oak_leaves", "bark": "oak_bark", "height": 3.0, "stems": 7, "stem_spread": 0.75, "crown_r": 1.6,
+				"shape": SHAPE_INVERSE, "crown_base": 0.2, "l1_droop": 0.3, "l2_per_m": 1.0, "l2_len": 0.45, "l2_spread": 55.0, "l2_droop": 0.35,
+				"card_len": Vector2(0.8, 1.05), "branch_len": Vector2(1.5, 2.0), "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1, "hang": 0.15,
+				"core": 0.5, "lod1_every": 3, "lod1_scale": 1.6, "lod1_branch_scale": 1.15, "lod1_branch_every": 1, "crown_w": 0.75}
+		_:
+			return {}
+	var f: Dictionary = _DEFAULTS.duplicate()
+	f.merge(p, true)
+	f["name"] = name
+	return f
 
 
 ## Tree / bush meshes of [param f] (see [method form]) for [param lod].
-static func build(f: Dictionary, lod: int, seed: int) -> Dictionary:
-	var sk: Dictionary = skeleton(f, seed)
-	return build_from(sk, f, lod)
+static func build(f: Dictionary, lod: int, seed: int, variant: int = 0) -> Dictionary:
+	return build_from(skeleton(f, seed, variant), f, lod)
 
 
 ## The LOD-independent skeleton: {"limbs": [[points, radii, sway, phase,
 ## level]], "cards": [[base, up, face, length, sway, phase, sprite, rnd,
-## lod1]], plus "height", "trunk_radius", "trunk_height"}.
-static func skeleton(f: Dictionary, seed: int) -> Dictionary:
+## lod1]], "clumps": [[centre, radius, sway, phase]], plus "height",
+## "trunk_radius", "trunk_height", "variant"}.
+static func skeleton(f: Dictionary, seed: int, variant: int = 0) -> Dictionary:
+	if f.is_empty():
+		return {}
 	var r := RandomNumberGenerator.new()
 	r.seed = seed
-	match str(f.get("gen", "")):
-		"broadleaf":
-			return _broadleaf(f, r)
-		"spruce":
-			return _spruce(f, r)
-		"pine":
-			return _pine(f, r)
-		"bush":
-			return _bush(f, r)
-	return {}
+	# Variant modifiers (the first draws of the stream).
+	var v: Dictionary = {
+		"R": r.randf_range(0.86, 1.14),
+		"asym": float(f["asym"]) * r.randf_range(0.35, 1.0),
+		"asym_yaw": r.randf() * TAU,
+		"lean": r.randf_range(0.4, 1.5),
+		"droop": r.randf_range(0.8, 1.25),
+		"n": r.randf_range(0.88, 1.12),
+		"base": float(f["crown_base"]) + r.randf_range(-0.03, 0.04),
+	}
+	if float(f["crown_base_closed"]) >= 0.0 and variant >= 2:
+		v["base"] = float(f["crown_base_closed"]) + r.randf_range(-0.05, 0.05)
+	var sk: Dictionary
+	match str(f["habit"]):
+		"shrub":
+			sk = _shrub(f, v, r)
+		"palm":
+			sk = _palm(f, v, r)
+		_:
+			sk = _tree(f, v, r)
+	sk["variant"] = variant
+	return sk
 
 
-static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
-	var bark := MeshAccum.new()
-	bark.extra = true
-	var leaves := MeshAccum.new()
-	leaves.extra = true
-	var sprites: Array[Dictionary] = VegetationAssets.sprites(str(f["atlas"]))
-	var tile_u: float = VegetationAssets.bark_tile_m(str(f["bark"])).x
-	# Crown frame (normals, AO) from the card bases.
-	var lo := Vector3(INF, INF, INF)
-	var hi := -lo
-	for c: Array in sk["cards"]:
-		lo = lo.min(c[0])
-		hi = hi.max(c[0])
-	var crown_c: Vector3 = (lo + hi) * 0.5
-	var crown_r: Vector3 = ((hi - lo) * 0.5).max(Vector3(0.8, 0.8, 0.8))
-	for l: Array in sk["limbs"]:
-		var level: int = l[4]
-		if lod == 1 and (level > 1 or (level == 1 and not bool(f.get("lod1_limbs", true)))):
-			continue
-		var pts: PackedVector3Array = l[0]
-		var rad: PackedFloat32Array = l[1]
-		var sw: PackedFloat32Array = l[2]
-		if lod == 1 and pts.size() > 3:
-			# Every other ring (keep both ends).
-			var p2 := PackedVector3Array()
-			var r2 := PackedFloat32Array()
-			var s2 := PackedFloat32Array()
-			for i: int in pts.size():
-				if i % 2 == 0 or i == pts.size() - 1:
-					p2.append(pts[i])
-					r2.append(rad[i])
-					s2.append(sw[i])
-			pts = p2
-			rad = r2
-			sw = s2
-		var sides: int
-		if level == 0:
-			sides = 10 if lod == 0 else 6
-		elif level == 1:
-			sides = int(f.get("limb_sides", 5)) if lod == 0 else 3
-		else:
-			sides = 3
-		var ao := PackedFloat32Array()
-		for p: Vector3 in pts:
-			ao.append(_ao(p, crown_c, crown_r) if level > 0 else clampf(0.55 + p.y / maxf(crown_c.y, 1.0) * 0.45, 0.55, 1.0))
-		bark.add_bark_tube(pts, rad, sides, sw, float(l[3]), tile_u, ao)
-	var n_cards: int = 0
-	var cmin: float = INF
-	var cmax: float = 0.0
-	var every: int = int(f.get("lod1_every", 3))
-	var grow: float = float(f.get("lod1_scale", 1.8))
-	var crown_w: float = float(f.get("crown_w", 0.7))
-	var grow_b: float = float(f.get("lod1_branch_scale", 1.2))
-	var b_every: int = int(f.get("lod1_branch_every", 1))
-	var cross: bool = bool(f.get("cross_branch", true))
-	var by_kind: Array = [[], []]   # 0 branch sprites, 1 twig sprites
-	for sp: Dictionary in sprites:
-		(by_kind[0 if sp["kind"] == "branch" else 1] as Array).append(sp)
-	for c: Array in sk["cards"]:
-		var base: Vector3 = c[0]
-		var up: Vector3 = c[1]
-		var length: float = c[3]
-		var type: int = c[6]
-		if lod == 1:
-			var g: float = grow_b
-			if type == CARD_BRANCH and int(c[8]) % b_every != 0:
-				continue
-			if type == CARD_TWIG:
-				if int(c[8]) % every != 0:
-					continue
-				g = grow
-			# Grown about the card centre so the crown keeps its size.
-			base -= up * length * (g - 1.0) * 0.5
-			length *= g
-		var rnd: float = c[7]
-		var list: Array = by_kind[type] if not (by_kind[type] as Array).is_empty() else sprites
-		var spr: Dictionary = list[int(rnd * 997.0) % list.size()]
-		var col := Color(float(c[4]), 1.0, float(c[5]), _ao(base + up * length * 0.5, crown_c, crown_r))
-		leaves.add_sprite_card(spr, base, up, c[2], length, crown_c, crown_r, crown_w, col, rnd, fmod(rnd * 13.0, 1.0) > 0.5)
-		if type == CARD_BRANCH and lod == 0 and cross:
-			# A crossing second card (turned ~75 degrees about the branch axis)
-			# so a branch reads from the side as well as from above.
-			var face2: Vector3 = (c[2] as Vector3).rotated(up.normalized(), deg_to_rad(75.0 if rnd < 0.5 else -75.0))
-			var spr2: Dictionary = list[(int(rnd * 997.0) + 1) % list.size()]
-			leaves.add_sprite_card(spr2, base, up, face2, length * 0.85, crown_c, crown_r, crown_w, col, fmod(rnd * 7.0, 1.0), fmod(rnd * 29.0, 1.0) > 0.5)
-			n_cards += 1
-		n_cards += 1
-		cmin = minf(cmin, length)
-		cmax = maxf(cmax, length)
-	return {"bark": bark, "leaves": leaves, "height": sk["height"], "trunk_radius": sk["trunk_radius"], "trunk_height": sk["trunk_height"],
-		"crown_c": crown_c, "crown_r": crown_r, "cards": n_cards, "card_min": cmin, "card_max": cmax, "atlas": f["atlas"]}
-
-
-## Baked crown occlusion: darker deep inside and low in the crown.
-static func _ao(p: Vector3, c: Vector3, r: Vector3) -> float:
-	var rel: Vector3 = (p - c) / r
-	return lerpf(0.42, 1.0, clampf(rel.length(), 0.0, 1.0)) * clampf(0.7 + rel.y * 0.3, 0.45, 1.0)
-
+# --- shared helpers -------------------------------------------------------------------
 
 static func _limb(pts: PackedVector3Array, radii: PackedFloat32Array, sway: PackedFloat32Array, phase: float, level: int) -> Array:
 	return [pts, radii, sway, phase, level]
@@ -198,7 +248,7 @@ static func _rand_dir(r: RandomNumberGenerator) -> Vector3:
 
 ## Trunk polyline from the ground to [param top] with a sinuous lean and a
 ## root flare; radius tapers from [param r0].
-static func _trunk(r: RandomNumberGenerator, top: float, r0: float, segs: int, lean_amt: float, taper: float) -> Array:
+static func _trunk(r: RandomNumberGenerator, top: float, r0: float, segs: int, lean_amt: float, taper: float, flare: float = 0.45, base := Vector3.ZERO, dir := Vector3.UP) -> Array:
 	var lean := Vector3(r.randf_range(-lean_amt, lean_amt), 0.0, r.randf_range(-lean_amt, lean_amt))
 	var ph: float = r.randf() * TAU
 	var pts := PackedVector3Array()
@@ -207,8 +257,9 @@ static func _trunk(r: RandomNumberGenerator, top: float, r0: float, segs: int, l
 	for i: int in segs + 1:
 		var t: float = float(i) / segs
 		var y: float = t * top
-		pts.append(lean * t * t + Vector3(sin(t * 5.0 + ph) * 0.06, y, cos(t * 4.0 + ph) * 0.06))
-		rad.append(maxf(r0 * (1.0 - taper * t) + r0 * 0.45 * exp(-y * 2.5), 0.02))
+		var wob := Vector3(sin(t * 5.0 + ph) * 0.06, 0.0, cos(t * 4.0 + ph) * 0.06)
+		pts.append(base + dir * y + lean * t * t + wob)
+		rad.append(maxf(r0 * (1.0 - taper * t) + r0 * flare * exp(-y * 2.5), 0.02))
 		sw.append(t * 0.35)
 	return [pts, rad, sw]
 
@@ -246,75 +297,34 @@ static func _branch(start: Vector3, dir: Vector3, length: float, segs: int, droo
 	return [pts, rad, sw]
 
 
-# --- broadleaf (oak, birch) ------------------------------------------------------------
+## Crown envelope radius at height [param y] towards [param yaw] (metres).
+static func _env(f: Dictionary, v: Dictionary, y0: float, y1: float, y: float, yaw: float) -> float:
+	var t: float = (y - y0) / maxf(y1 - y0, 0.01)
+	var asym: float = 1.0 + float(v["asym"]) * cos(yaw - float(v["asym_yaw"]))
+	return float(f["crown_r"]) * float(v["R"]) * shape_ratio(int(f["shape"]), t) * asym
 
-static func _broadleaf(f: Dictionary, r: RandomNumberGenerator) -> Dictionary:
-	var H: float = f["height"]
-	var R: float = f["crown_r"]
-	var y0: float = H * float(f["clear"])
-	var limbs: Array = []
-	var cards: Array = []
-	var tr: Array = _trunk(r, H * float(f["leader"]), float(f["r0"]), 9, 0.35, 0.88)
-	limbs.append(_limb(tr[0], tr[1], tr[2], r.randf(), 0))
-	var cc := Vector3(0.0, (y0 + H) * 0.5, 0.0)
-	var ch: float = (H - y0) * 0.5
-	var n_p: int = f["primaries"]
-	var hang: float = f["hang"]
-	var card_i: int = 0
-	var pitch: Vector2 = f["pitch"]
-	var reach: Vector2 = f["reach"]
-	var card_len: Vector2 = f["card_len"]
-	for i: int in n_p:
-		var y: float = lerpf(y0 + 0.4, H * 0.86, (float(i) + r.randf_range(0.1, 0.9)) / n_p)
-		var at: Array = _trunk_at(tr, y)
-		var yaw: float = float(i) * 2.39996 + r.randf_range(-0.35, 0.35)
-		var hrel: float = (y - y0) / maxf(H - y0, 1.0)
-		var pt: float = deg_to_rad(lerpf(pitch.x, pitch.y, hrel) + r.randf_range(-8.0, 8.0))
-		var dir := Vector3(cos(yaw) * cos(pt), sin(pt), sin(yaw) * cos(pt))
-		var env: float = sqrt(maxf(0.0, 1.0 - pow((y - cc.y) / ch, 2.0)))
-		var length: float = R * lerpf(reach.x, reach.y, env) * r.randf_range(0.85, 1.1) + 0.6
-		var phase: float = r.randf()
-		var rb: float = float(at[1]) * 0.62
-		var b: Array = _branch(at[0], dir, length, 5, float(f["droop"]), 0.1, rb, 0.03, 0.3)
-		limbs.append(_limb(b[0], b[1], b[2], phase, 1))
-		var bp: PackedVector3Array = b[0]
-		# Secondary limbs with leaf sprays along their outer part.
-		for s: int in int(f["secondaries"]):
-			var u: float = lerpf(0.28, 0.92, (float(s) + r.randf_range(0.0, 0.8)) / float(f["secondaries"]))
-			var a: Array = _at(bp, u)
-			var side: Vector3 = (a[1] as Vector3).cross(Vector3.UP).normalized() * (1.0 if s % 2 == 0 else -1.0)
-			var sd: Vector3 = ((a[1] as Vector3) + side * r.randf_range(0.5, 1.1) + Vector3(0.0, r.randf_range(-0.1, 0.5), 0.0)).normalized()
-			var sl: float = length * float(f["sec_len"]) * (1.1 - 0.55 * u) * r.randf_range(0.8, 1.15)
-			var sb: Array = _branch(a[0], sd, sl, 1, float(f["droop"]) * 1.3, 0.05, maxf(rb * (1.0 - u) * 0.55, 0.018), 0.01, lerpf(0.3, 1.0, u))
-			limbs.append(_limb(sb[0], sb[1], sb[2], phase, 2))
-			var blen: Vector2 = f["branch_len"]
-			for q: int in int(f.get("branch_per_sec", 1)):
-				var sq: Array = _at(sb[0], 0.45 * q)
-				cards.append(_spray_card(r, sq[0], sd, cc, hang * 0.6, blen, lerpf(0.3, 1.0, u), phase, card_i, CARD_BRANCH))
-				card_i += 1
-			for k: int in int(f["per_sec"]):
-				var v: float = lerpf(0.3, 1.0, (float(k) + r.randf_range(0.2, 0.9)) / float(f["per_sec"]))
-				var sa: Array = _at(sb[0], v)
-				cards.append(_spray_card(r, sa[0], sa[1], cc, hang, card_len, (sb[2] as PackedFloat32Array)[mini(int(v * 2.0), 2)], phase, card_i))
-				card_i += 1
-		# Branch sprays and twig sprays on the primary itself (inner foliage and the tip).
-		for k: int in int(f["branch_per_prim"]):
-			var v: float = lerpf(0.3, 0.75, (float(k) + r.randf_range(0.2, 0.8)) / float(f["branch_per_prim"]))
-			var pa: Array = _at(bp, v)
-			cards.append(_spray_card(r, pa[0], pa[1], cc, hang * 0.6, f["branch_len"], lerpf(0.3, 1.0, v), phase, card_i, CARD_BRANCH))
-			card_i += 1
-		for k: int in int(f["per_prim"]):
-			var v: float = lerpf(0.35, 1.0, (float(k) + r.randf_range(0.3, 1.0)) / float(f["per_prim"]))
-			var pa: Array = _at(bp, v)
-			cards.append(_spray_card(r, pa[0], pa[1], cc, hang, card_len, lerpf(0.3, 1.0, v), phase, card_i))
-			card_i += 1
-	return {"limbs": limbs, "cards": cards, "height": H, "trunk_radius": float(f["r0"]), "trunk_height": y0 + 1.0}
+
+## Relative radial position of [param p] in the envelope (0 axis, 1 shell).
+static func _rel(f: Dictionary, v: Dictionary, y0: float, y1: float, p: Vector3) -> float:
+	var rr: float = Vector2(p.x, p.z).length()
+	return rr / maxf(_env(f, v, y0, y1, p.y, atan2(p.z, p.x)), 0.05)
+
+
+## Shortens a limb so its tip stays inside the envelope (Weber-Penn pruning).
+static func _prune(f: Dictionary, v: Dictionary, y0: float, y1: float, start: Vector3, dir: Vector3, length: float, slack: float) -> float:
+	var l: float = length
+	for k: int in 5:
+		var tip: Vector3 = start + dir.normalized() * l
+		if tip.y <= y1 * 1.02 and _rel(f, v, y0, y1, tip) <= slack:
+			break
+		l *= 0.82
+	return l
 
 
 ## One leaf spray card at a twig point: pointing outwards (up and away from
 ## the crown centre, along the twig), facing outwards; [param hang] turns it
 ## towards hanging down (birch).
-static func _spray_card(r: RandomNumberGenerator, p: Vector3, twig: Vector3, cc: Vector3, hang: float, len_range: Vector2, sway: float, phase: float, idx: int, type: int = CARD_TWIG) -> Array:
+static func _spray_card(r: RandomNumberGenerator, p: Vector3, twig: Vector3, cc: Vector3, hang: float, len_range: Vector2, sway: float, phase: float, idx: int, type: int = CARD_TWIG, face_up: float = 0.0, shell: float = 0.0) -> Array:
 	var out: Vector3 = p - cc
 	out.y *= 0.5
 	out = out.normalized() if out.length_squared() > 1e-4 else Vector3.UP
@@ -324,182 +334,709 @@ static func _spray_card(r: RandomNumberGenerator, p: Vector3, twig: Vector3, cc:
 	if hang > 0.0:
 		var down: Vector3 = (Vector3.DOWN + out * 0.55 + _rand_dir(r) * 0.3).normalized()
 		up = up.lerp(down, hang * r.randf_range(0.6, 1.0)).normalized()
-	# Facing mostly up (leaves turn to the light), rolled about the twig;
-	# the crossing card of a branch covers the side view.
+	elif face_up > 0.0:
+		up = Vector3(up.x, up.y * (1.0 - face_up * 0.8), up.z).normalized()
+	# Facing mostly up (leaves turn to the light), rolled about the twig.
 	var side: Vector3 = up.cross(Vector3.UP)
 	side = side.normalized() if side.length_squared() > 1e-4 else Vector3.RIGHT
-	var face: Vector3 = (Vector3.UP + side * r.randf_range(-0.7, 0.7) + out * 0.25 + _rand_dir(r) * 0.2).normalized()
+	var face: Vector3 = (Vector3.UP + side * r.randf_range(-0.7, 0.7) * (1.0 - face_up * 0.7) + out * 0.25 + _rand_dir(r) * 0.2).normalized()
 	if absf(up.y) > 0.7:
 		face = (out + side * r.randf_range(-0.7, 0.7) + _rand_dir(r) * 0.2).normalized()   # hanging: face outwards
 	if type == CARD_BRANCH:
 		up = (twig * 1.2 + up * 0.4).normalized()
+	if shell > 0.0:
+		# On the crown shell: the card faces out of the crown (largest area seen
+		# from outside), its axis turned towards the shell tangent.
+		var o3: Vector3 = (p - cc)
+		o3 = o3.normalized() if o3.length_squared() > 1e-4 else Vector3.UP
+		face = (face * (1.0 - shell) + (o3 + _rand_dir(r) * 0.35).normalized() * shell).normalized()
+		var t: Vector3 = up - face * up.dot(face) * 0.85
+		if t.length_squared() > 1e-4:
+			up = t.normalized()
 	return [p, up, face, r.randf_range(len_range.x, len_range.y), sway, phase, type, r.randf(), idx]
 
 
-# --- conifers ------------------------------------------------------------------------
+# --- trees (trunk + recursive branch levels) -----------------------------------------
 
-## Spruce: straight trunk to the top, whorls of drooping limbs with
-## upturned tips; fronds along each limb (flat and fanned out to the sides,
-## some hanging below the limb), one at the tip.
-static func _spruce(f: Dictionary, r: RandomNumberGenerator) -> Dictionary:
+static func _tree(f: Dictionary, v: Dictionary, r: RandomNumberGenerator) -> Dictionary:
 	var H: float = f["height"]
+	var y0: float = H * float(v["base"])
+	var y1: float = H
 	var limbs: Array = []
 	var cards: Array = []
-	var tr: Array = _trunk(r, H, float(f["r0"]), 7, 0.15, 0.96)
+	var clumps: Array = []
+	var tr: Array = _trunk(r, H * float(f["leader"]), float(f["r0"]), int(f["trunk_segs"]), float(f["lean"]) * float(v["lean"]), float(f["taper"]), float(f["flare"]))
 	limbs.append(_limb(tr[0], tr[1], tr[2], r.randf(), 0))
-	var y0: float = H * float(f["clear"])
-	var dz: float = f["whorl_dz"]
-	var n_w: int = int((H - 0.4 - y0) / dz)
-	var card_len: Vector2 = f["card_len"]
-	var card_i: int = 0
-	var twist: float = 0.0
-	for w: int in n_w:
-		var y: float = y0 + (float(w) + r.randf_range(0.0, 0.3)) * dz
-		var t: float = (y - y0) / (H - y0)
-		var reach: float = float(f["crown_r"]) * pow(1.0 - t, 0.92) + 0.25
-		var nb: int = int(f["per_whorl"]) if t < 0.85 else 4
-		twist += 0.9 + r.randf_range(0.0, 0.6)
+	var cc := Vector3(0.0, (y0 + y1) * 0.5, 0.0)
+	var st: Dictionary = {"card_i": 0}
+	var pitch: Vector2 = f["l1_pitch"]
+	var reach: Vector2 = f["l1_reach"]
+	var top: float = H * float(f["l1_top"])
+	var trunk_top: float = H * float(f["leader"])
+	# Level-1 positions: whorls (conifers) or a golden-angle spiral.
+	var spots: Array = []   # [y, yaw]
+	if str(f["l1_mode"]) == "whorl":
+		var dz: float = float(f["whorl_dz"]) / float(v["n"])
+		var twist: float = r.randf() * TAU
+		var y: float = y0 + r.randf_range(0.0, 0.3) * dz
+		while y < top:
+			var t: float = (y - y0) / maxf(y1 - y0, 0.01)
+			var nb: int = int(f["per_whorl"]) - (1 if r.randf() < 0.35 else 0) - (1 if t > 0.88 else 0)
+			twist += 0.9 + r.randf_range(0.0, 0.7)
+			for b: int in maxi(nb, 2):
+				spots.append([y, twist + TAU * float(b) / maxi(nb, 2) + r.randf_range(-0.3, 0.3)])
+			y += dz * r.randf_range(0.8, 1.2)
+	else:
+		var n1: int = maxi(3, roundi(float(f["l1_n"]) * float(v["n"])))
+		for i: int in n1:
+			var y: float = lerpf(y0 + 0.3, top, (float(i) + r.randf_range(0.1, 0.9)) / n1)
+			spots.append([y, float(i) * 2.39996 + r.randf_range(-0.35, 0.35)])
+	for sp: Array in spots:
+		var y: float = minf(float(sp[0]), trunk_top - 0.2)
+		var yaw: float = sp[1]
+		var t: float = clampf((float(sp[0]) - y0) / maxf(y1 - y0, 0.01), 0.0, 1.0)
 		var at: Array = _trunk_at(tr, y)
-		for b: int in nb:
-			var yaw: float = twist + TAU * float(b) / nb + r.randf_range(-0.25, 0.25)
-			var out := Vector3(cos(yaw), 0.0, sin(yaw))
-			var length: float = reach * r.randf_range(0.85, 1.1)
-			# Lower limbs slope down, upper ones rise; tips turn up.
-			var slope: float = lerpf(-0.42, 0.35, pow(t, 0.8)) + r.randf_range(-0.08, 0.08)
-			var dir: Vector3 = (out + Vector3(0.0, slope, 0.0)).normalized()
-			var phase: float = r.randf()
-			var segs: int = 2 if length > 1.3 else 1
-			var rb: float = clampf(0.008 + length * 0.01, 0.012, 0.045)
-			var bl: Array = _branch(at[0] + out * float(at[1]) * 0.6, dir, length, segs, 0.25, 0.28, rb, 0.008, 0.3)
-			limbs.append(_limb(bl[0], bl[1], bl[2], phase, 1))
-			var bp: PackedVector3Array = bl[0]
-			# Whole-branch cards along the limb (flat, fanned a little), then
-			# fronds: hanging ones below the limb and one at the tip.
-			var blen: Vector2 = f["branch_len"]
-			var n_b: int = maxi(1, ceili(length / 1.9))
-			for k: int in n_b:
-				var u: float = lerpf(0.05, 0.55, float(k) / maxf(n_b - 1, 1)) if n_b > 1 else 0.08
-				var a: Array = _at(bp, u)
-				var side: Vector3 = (a[1] as Vector3).cross(Vector3.UP).normalized() * (1.0 if (k + b) % 2 == 0 else -1.0)
-				var up: Vector3 = ((a[1] as Vector3) + side * r.randf_range(0.0, 0.25)).normalized()
-				var face: Vector3 = (Vector3.UP + side * r.randf_range(-0.6, 0.6) + _rand_dir(r) * 0.2).normalized()
-				var bl_len: float = minf(clampf(length * (1.0 - u) * 1.15, blen.x * 0.5, blen.y), length * 1.2 + 0.3)
-				cards.append([a[0], up, face, bl_len, lerpf(0.35, 1.0, u), phase, CARD_BRANCH, r.randf(), card_i])
-				card_i += 1
-			var nf: int = maxi(1, roundi(length / float(f["frond_step"])))
-			for k: int in nf + 1:
-				var u: float = 1.0 if k == nf else lerpf(0.22, 0.95, (float(k) + r.randf_range(0.0, 0.7)) / nf)
-				var a: Array = _at(bp, u)
-				var bdir: Vector3 = a[1]
-				var side: Vector3 = bdir.cross(Vector3.UP).normalized() * (1.0 if (k + b) % 2 == 0 else -1.0)
-				var up: Vector3
-				var face: Vector3
-				var hanging: bool = k < nf and r.randf() < float(f["hang_frac"]) * (1.3 - t)
-				if k == nf:
-					up = (bdir + Vector3.UP * 0.15 + _rand_dir(r) * 0.15).normalized()
-					face = (Vector3.UP + _rand_dir(r) * 0.3).normalized()
-				elif hanging:
-					up = (Vector3.DOWN * 0.85 + bdir * 0.35 + side * 0.25 + _rand_dir(r) * 0.15).normalized()
-					face = (out + _rand_dir(r) * 0.3).normalized()
-				else:
-					up = (bdir * 0.75 + side * r.randf_range(0.35, 0.8) + Vector3(0.0, r.randf_range(-0.25, 0.05), 0.0)).normalized()
-					face = (Vector3.UP + out * 0.35 + _rand_dir(r) * 0.35).normalized()
-				var sw: float = lerpf(0.35, 1.0, u)
-				cards.append([a[0], up, face, r.randf_range(card_len.x, card_len.y) * lerpf(1.0, 0.75, t), sw, phase, CARD_TWIG, r.randf(), card_i])
-				card_i += 1
-	return {"limbs": limbs, "cards": cards, "height": H, "trunk_radius": float(f["r0"]), "trunk_height": H * 0.8}
+		var start: Vector3 = at[0]
+		var pt: float = deg_to_rad(lerpf(pitch.x, pitch.y, t) + r.randf_range(-7.0, 7.0))
+		var out := Vector3(cos(yaw), 0.0, sin(yaw))
+		var dir := Vector3(cos(yaw) * cos(pt), sin(pt), sin(yaw) * cos(pt))
+		# Length: the tip lands near the envelope (horizontal reach / cos pitch).
+		var env: float = _env(f, v, y0, y1, float(sp[0]), yaw)
+		var length: float = env / maxf(cos(pt), 0.45) * r.randf_range(reach.x, reach.y) + 0.25
+		length = _prune(f, v, y0, y1, start, dir, length, 1.08)
+		var phase: float = r.randf()
+		var droop: float = float(f["l1_droop"]) * float(v["droop"])
+		match str(f["foliage"]):
+			"conifer":
+				_conifer_limb(f, r, start, out, dir, length, t, at[1], phase, droop, limbs, cards, st)
+			"tufts":
+				_pine_limb(f, r, start, out, dir, length, t, phase, droop, limbs, cards, clumps, st)
+			_:
+				_broadleaf_limb(f, v, r, y0, y1, cc, start, dir, length, at[1], phase, droop, limbs, cards, clumps, st)
+	if int(f["shell_cards"]) > 0:
+		_shell_fill(f, v, r, y0, y1, cc, limbs, cards, st)
+	var th: float = y0 + 1.0
+	if str(f["foliage"]) == "conifer":
+		th = H * 0.8
+	elif str(f["foliage"]) == "tufts":
+		th = y0
+	return {"limbs": limbs, "cards": cards, "clumps": clumps, "height": H, "trunk_radius": float(f["r0"]), "trunk_height": th}
 
 
-## Pine: tall clear bole, a rounded crown of upward-curving limbs with a
-## few side shoots, needle tufts crowded at the shoot ends.
-static func _pine(f: Dictionary, r: RandomNumberGenerator) -> Dictionary:
+## Broadleaf primary: a heavy limb with secondaries along its outer part;
+## spray clumps at the secondaries (inner ones thinned), branch sprays along
+## the limbs, a clump of twig sprays at every tip (the crown shell).
+static func _broadleaf_limb(f: Dictionary, v: Dictionary, r: RandomNumberGenerator, y0: float, y1: float, cc: Vector3, start: Vector3, dir: Vector3, length: float,
+		r_par: float, phase: float, droop: float, limbs: Array, cards: Array, clumps: Array, st: Dictionary) -> void:
+	var rb: float = r_par * float(f["l1_rb"])
+	var b: Array = _branch(start, dir, length, int(f["l1_segs"]), droop, float(f["l1_curl"]), rb, 0.03, 0.3)
+	limbs.append(_limb(b[0], b[1], b[2], phase, 1))
+	var bp: PackedVector3Array = b[0]
+	var hang: float = f["hang"]
+	var card_len: Vector2 = f["card_len"]
+	var blen: Vector2 = f["branch_len"]
+	var face_up: float = float(f.get("face_up", 0.0))
+	var n2: int = maxi(2, roundi(length * float(f["l2_per_m"])))
+	var spread: float = tan(deg_to_rad(float(f["l2_spread"])))
+	for s: int in n2:
+		var u: float = lerpf(float(f["l2_u0"]), 0.95, (float(s) + r.randf_range(0.0, 0.8)) / n2)
+		var a: Array = _at(bp, u)
+		var pd: Vector3 = a[1]
+		var side: Vector3 = pd.cross(Vector3.UP)
+		side = (side.normalized() if side.length_squared() > 1e-4 else Vector3.RIGHT) * (1.0 if s % 2 == 0 else -1.0)
+		var sd: Vector3 = (pd + side * spread * r.randf_range(0.7, 1.2) + Vector3(0.0, float(f["l2_up"]) + r.randf_range(-0.15, 0.25), 0.0)).normalized()
+		var sl: float = length * float(f["l2_len"]) * (1.15 - 0.6 * u) * r.randf_range(0.8, 1.15)
+		sl = _prune(f, v, y0, y1, a[0], sd, sl, 1.12)
+		var sb: Array = _branch(a[0], sd, sl, 1, float(f["l2_droop"]), 0.05, maxf(rb * (1.0 - u) * 0.5, 0.016), 0.008, lerpf(0.3, 1.0, u))
+		limbs.append(_limb(sb[0], sb[1], sb[2], phase, 2))
+		var sp: PackedVector3Array = sb[0]
+		var tip: Vector3 = sp[sp.size() - 1]
+		var rel: float = _rel(f, v, y0, y1, tip)
+		# Inner secondaries carry fewer cards (they are hidden by the shell).
+		var inner: bool = rel < float(f["inner_rel"])
+		if inner and r.randf() > float(f["inner_keep"]):
+			continue
+		var sw: float = lerpf(0.3, 1.0, u)
+		for q: int in int(f["branch_per_l2"]):
+			var sq: Array = _at(sp, 0.15 + 0.4 * q)
+			cards.append(_spray_card(r, sq[0], sd, cc, hang * 0.6, blen, sw, phase, _idx(st), CARD_BRANCH, face_up))
+		for k: int in int(f["twig_per_l2"]):
+			var vv: float = lerpf(0.35, 0.85, (float(k) + r.randf_range(0.2, 0.9)) / float(f["twig_per_l2"]))
+			var sa: Array = _at(sp, vv)
+			cards.append(_spray_card(r, sa[0], sa[1], cc, hang, card_len, sw, phase, _idx(st), CARD_TWIG, face_up, float(f["shell_face"])))
+		if not inner:
+			for k: int in int(f["tip_twigs"]):
+				cards.append(_spray_card(r, tip, (sd + _rand_dir(r) * 0.4).normalized(), cc, hang, card_len, 1.0, phase, _idx(st), CARD_TWIG, face_up, float(f["shell_face"])))
+	# Branch sprays along the primary itself and a clump at its tip.
+	for k: int in int(f["branch_per_l1"]):
+		var vv: float = lerpf(0.35, 0.75, (float(k) + r.randf_range(0.2, 0.8)) / maxf(float(f["branch_per_l1"]), 1.0))
+		var pa: Array = _at(bp, vv)
+		cards.append(_spray_card(r, pa[0], pa[1], cc, hang * 0.6, blen, lerpf(0.3, 1.0, vv), phase, _idx(st), CARD_BRANCH, face_up))
+	var ptip: Vector3 = bp[bp.size() - 1]
+	for k: int in int(f["tip_twigs"]) + 1:
+		cards.append(_spray_card(r, ptip, (dir + _rand_dir(r) * 0.4).normalized(), cc, hang, card_len, 1.0, phase, _idx(st), CARD_TWIG, face_up, float(f["shell_face"])))
+
+
+## Crown shell fill: [code]shell_cards[/code] directions spread evenly over
+## the sphere (Fibonacci) are cast from the crown centre to the envelope; at
+## each hit (pushed in to [code]shell_depth[/code]) a twig spray grows from
+## the nearest twig point of the skeleton towards the shell, facing out (a
+## whole-branch sprite for [code]shell_branch[/code] of them, else a twig
+## spray: real-size leaves; branch sprites cover the most per card). This
+## spends cards where the crown is seen (its surface, from the side and from
+## above) instead of along the limbs, so the crown reads full.
+static func _shell_fill(f: Dictionary, v: Dictionary, r: RandomNumberGenerator, y0: float, y1: float, cc: Vector3, limbs: Array, cards: Array, st: Dictionary) -> void:
+	# Attachment points: limb polylines resampled every ~0.5 m (outer half only).
+	var pts := PackedVector3Array()
+	var sws := PackedFloat32Array()
+	var phs := PackedFloat32Array()
+	for l: Array in limbs:
+		if int(l[4]) < 1:
+			continue
+		var lp: PackedVector3Array = l[0]
+		var lw: PackedFloat32Array = l[2]
+		for i: int in lp.size() - 1:
+			var seg: float = lp[i].distance_to(lp[i + 1])
+			var n: int = maxi(1, ceili(seg / 0.5))
+			for k: int in n:
+				var q: Vector3 = lp[i].lerp(lp[i + 1], float(k) / n)
+				if _rel(f, v, y0, y1, q) < 0.35:
+					continue
+				pts.append(q)
+				sws.append(lerpf(lw[i], lw[i + 1], float(k) / n))
+				phs.append(float(l[3]))
+		pts.append(lp[lp.size() - 1])
+		sws.append(lw[lw.size() - 1])
+		phs.append(float(l[3]))
+	if pts.is_empty():
+		return
+	var n_s: int = int(f["shell_cards"])
+	var depth: Vector2 = f["shell_depth"]
+	var card_len: Vector2 = f["card_len"]
+	var scale: float = float(f["shell_len"])
+	var face_up: float = float(f.get("face_up", 0.0))
+	var hang: float = f["hang"]
+	var blen: Vector2 = f["branch_len"]
+	var branch_frac: float = float(f["shell_branch"])
+	var golden: float = PI * (3.0 - sqrt(5.0))
+	var off: float = r.randf() * TAU
+	for i: int in n_s:
+		# Fibonacci sphere direction, squashed to the crown's proportions.
+		var yy: float = 1.0 - 2.0 * (float(i) + 0.5) / n_s
+		var rr: float = sqrt(maxf(1.0 - yy * yy, 0.0))
+		var a: float = off + golden * i + r.randf_range(-0.2, 0.2)
+		var d := Vector3(cos(a) * rr, yy, sin(a) * rr)
+		# March out to the envelope.
+		var lo_s: float = 0.0
+		var hi_s: float = (y1 - y0) + float(f["crown_r"]) * 2.0
+		for it: int in 14:
+			var mid: float = (lo_s + hi_s) * 0.5
+			var q: Vector3 = cc + d * mid
+			if q.y > y1 or q.y < y0 - 0.3 or _rel(f, v, y0, y1, q) > 1.0:
+				hi_s = mid
+			else:
+				lo_s = mid
+		if lo_s < 0.3:
+			continue
+		var target: Vector3 = cc + d * lo_s * r.randf_range(depth.x, depth.y)
+		# Nearest attachment point.
+		var best: int = 0
+		var bd: float = INF
+		for k: int in pts.size():
+			var dd: float = pts[k].distance_squared_to(target)
+			if dd < bd:
+				bd = dd
+				best = k
+		var type: int = CARD_BRANCH if r.randf() < branch_frac else CARD_TWIG
+		var length: float = r.randf_range(blen.x, blen.y) if type == CARD_BRANCH else r.randf_range(card_len.x, card_len.y) * scale
+		var from: Vector3 = pts[best]
+		var axis: Vector3 = target - from
+		var dist: float = axis.length()
+		axis = (axis / dist) if dist > 0.05 else (target - cc).normalized()
+		# The spray starts on its twig and reaches towards the shell point.
+		var reach: float = length * (0.65 if type == CARD_BRANCH else 1.0)
+		var base: Vector3 = from if dist <= reach else target - axis * reach
+		var out: Vector3 = (target - cc).normalized()
+		var up: Vector3 = (axis * 0.7 + out * 0.3 + Vector3.UP * 0.15).normalized()
+		if hang > 0.0:
+			up = up.lerp((Vector3.DOWN + out * 0.5 + _rand_dir(r) * 0.25).normalized(), hang * r.randf_range(0.5, 1.0)).normalized()
+		var face: Vector3 = (out + Vector3.UP * (0.3 + face_up) + _rand_dir(r) * 0.4).normalized()
+		cards.append([base, up, face, length, maxf(sws[best], 0.6), phs[best], type, r.randf(), _idx(st)])
+
+
+static func _idx(st: Dictionary) -> int:
+	var i: int = st["card_i"]
+	st["card_i"] = i + 1
+	return i
+
+
+## Spruce limb: slopes down low in the crown and up near the top, tip turned
+## up. Whole-branch cards along it in pairs rolled to a shallow V (they read
+## from above and from the side; the sprites draw the limb's own stem), the
+## curtains of hanging branchlets below it (fewer near the top) and a frond
+## at the tip.
+static func _conifer_limb(f: Dictionary, r: RandomNumberGenerator, start: Vector3, out: Vector3, dir: Vector3, length: float, t: float, r_par: float,
+		phase: float, droop: float, limbs: Array, cards: Array, st: Dictionary) -> void:
+	var segs: int = 2 if length > 1.3 else 1
+	var rb: float = clampf(0.008 + length * 0.01, 0.012, 0.045)
+	var bl: Array = _branch(start + out * r_par * 0.6, dir, length, segs, droop, float(f["l1_curl"]), rb, 0.008, 0.3)
+	limbs.append(_limb(bl[0], bl[1], bl[2], phase, 1))
+	var bp: PackedVector3Array = bl[0]
+	var blen: Vector2 = f["branch_len"]
+	var card_len: Vector2 = f["card_len"]
+	var step: float = float(f.get("branch_step", 1.1))
+	var n_b: int = maxi(1, ceili(length / step))
+	for k: int in n_b:
+		var u: float = (float(k) / n_b) * 0.85
+		var a: Array = _at(bp, u)
+		var ad: Vector3 = a[1]
+		var side: Vector3 = ad.cross(Vector3.UP)
+		side = side.normalized() if side.length_squared() > 1e-4 else Vector3.RIGHT
+		var bl_len: float = clampf(length * (1.0 - u) * 1.12, blen.x * 0.45, blen.y)
+		# The first card of a limb is a V pair (both sides rolled ~35 degrees),
+		# the outer ones alternate sides.
+		var rolls: Array = [-0.7, 0.7] if k == 0 else [0.7 if k % 2 == 0 else -0.7]
+		for roll: float in rolls:
+			var face: Vector3 = (Vector3.UP + side * roll + _rand_dir(r) * 0.2).normalized()
+			var up: Vector3 = (ad + side * roll * 0.15 + Vector3(0.0, r.randf_range(-0.08, 0.04), 0.0)).normalized()
+			cards.append([a[0], up, face, bl_len, lerpf(0.35, 1.0, u), phase, CARD_BRANCH, r.randf(), _idx(st)])
+	# Hanging branchlets (the curtains of a Norway spruce) and the tip frond.
+	var nf: int = maxi(1, roundi(length * float(f["hang_frac"]) * (1.2 - t * 0.7) / float(f["frond_step"])))
+	for k: int in nf:
+		var u: float = lerpf(0.3, 0.95, (float(k) + r.randf_range(0.2, 0.8)) / nf)
+		var a: Array = _at(bp, u)
+		var bdir: Vector3 = a[1]
+		var side: Vector3 = bdir.cross(Vector3.UP).normalized() * (1.0 if k % 2 == 0 else -1.0)
+		var up: Vector3 = (Vector3.DOWN * 0.85 + bdir * 0.3 + side * 0.3 + _rand_dir(r) * 0.15).normalized()
+		var face: Vector3 = (out + side * 0.5 + _rand_dir(r) * 0.3).normalized()
+		cards.append([a[0], up, face, r.randf_range(card_len.x, card_len.y) * lerpf(1.0, 0.8, t), lerpf(0.35, 1.0, u), phase, CARD_TWIG, r.randf(), _idx(st)])
+	var tip: Array = _at(bp, 1.0)
+	cards.append([tip[0], ((tip[1] as Vector3) + Vector3.UP * 0.15 + _rand_dir(r) * 0.15).normalized(), (Vector3.UP + out * 0.4 + _rand_dir(r) * 0.3).normalized(),
+		r.randf_range(card_len.x, card_len.y) * lerpf(1.0, 0.8, t), 1.0, phase, CARD_TWIG, r.randf(), _idx(st)])
+
+
+## Pine limb: upturned, with a few side shoots; needle tufts clumped at the
+## shoot ends around a small dark core (the open, cloudy pine crown).
+static func _pine_limb(f: Dictionary, r: RandomNumberGenerator, start: Vector3, out: Vector3, dir: Vector3, length: float, t: float, phase: float, droop: float,
+		limbs: Array, cards: Array, clumps: Array, st: Dictionary) -> void:
+	var bl: Array = _branch(start, dir, length, int(f["l1_segs"]), droop, float(f["l1_curl"]), clampf(0.015 + length * 0.012, 0.02, 0.06), 0.01, 0.3)
+	limbs.append(_limb(bl[0], bl[1], bl[2], phase, 1))
+	var pa: Array = _at(bl[0], 0.3)
+	var pbl: Vector2 = f["branch_len"]
+	var card_len: Vector2 = f["card_len"]
+	cards.append([pa[0], ((pa[1] as Vector3) + Vector3.UP * 0.2).normalized(), (Vector3.UP + out * 0.4 + _rand_dir(r) * 0.3).normalized(),
+		clampf(length * 0.85, pbl.x * 0.6, pbl.y), 0.6, phase, CARD_BRANCH, r.randf(), _idx(st)])
+	var tips: Array = [[bl[0], 1.0]]
+	var n_side: int = 2 if length > 1.5 else 1
+	for s: int in n_side:
+		var u: float = r.randf_range(0.45, 0.8)
+		var a: Array = _at(bl[0], u)
+		var side: Vector3 = (a[1] as Vector3).cross(Vector3.UP).normalized() * (1.0 if s == 0 else -1.0)
+		var sd: Vector3 = ((a[1] as Vector3) + side * r.randf_range(0.5, 1.0) + Vector3.UP * 0.3).normalized()
+		var sb: Array = _branch(a[0], sd, length * r.randf_range(0.3, 0.45), 1, 0.1, 0.4, 0.02, 0.008, lerpf(0.3, 1.0, u))
+		limbs.append(_limb(sb[0], sb[1], sb[2], phase, 2))
+		tips.append([sb[0], lerpf(0.3, 1.0, u)])
+	for tp: Array in tips:
+		var pts: PackedVector3Array = tp[0]
+		var tip: Vector3 = pts[pts.size() - 1]
+		var tdir: Vector3 = (pts[pts.size() - 1] - pts[pts.size() - 2]).normalized()
+		# A tuft clump: shoots radiating up and out around the shoot end, each
+		# facing out of the clump (a pom-pom that reads from every side).
+		var n_t: int = 3 if pts.size() > 2 else 2
+		var spin: float = r.randf() * TAU
+		for k: int in n_t:
+			var a: Array = _at(pts, 1.0 - 0.12 * k)
+			var ang: float = spin + TAU * float(k) / n_t
+			var radial: Vector3 = Vector3(cos(ang), 0.0, sin(ang))
+			var up: Vector3 = (tdir * 0.7 + Vector3.UP * 0.5 + radial * 0.6 + _rand_dir(r) * 0.25).normalized()
+			var face: Vector3 = (radial + out * 0.5 + Vector3.UP * 0.3 + _rand_dir(r) * 0.3).normalized()
+			cards.append([a[0], up, face, r.randf_range(card_len.x, card_len.y), float(tp[1]), phase, CARD_TWIG, r.randf(), _idx(st)])
+
+
+# --- shrubs and palms -----------------------------------------------------------------
+
+## Shrub: many stems from the root, spread by [code]stem_spread[/code] (0
+## upright, > 1 creeping), with side shoots; foliage like a broadleaf limb.
+static func _shrub(f: Dictionary, v: Dictionary, r: RandomNumberGenerator) -> Dictionary:
 	var H: float = f["height"]
 	var limbs: Array = []
 	var cards: Array = []
-	var tr: Array = _trunk(r, H * 0.97, float(f["r0"]), 8, 0.5, 0.9)
-	limbs.append(_limb(tr[0], tr[1], tr[2], r.randf(), 0))
-	var y0: float = H * float(f["clear"])
-	var dz: float = f["whorl_dz"]
-	var n_w: int = int((H * 0.95 - y0) / dz)
+	var clumps: Array = []
+	var y0: float = H * float(v["base"])
+	var cc := Vector3(0.0, H * 0.5, 0.0)
+	var st: Dictionary = {"card_i": 0}
+	var n: int = maxi(3, roundi(float(f["stems"]) * float(v["n"])))
+	var spread: float = f["stem_spread"]
 	var card_len: Vector2 = f["card_len"]
-	var card_i: int = 0
-	var twist: float = 0.0
-	for w: int in n_w:
-		var y: float = y0 + (float(w) + r.randf_range(0.0, 0.4)) * dz
-		var t: float = (y - y0) / (H * 0.95 - y0)
-		# Widest in the lower middle of the crown, rounded top.
-		var reach: float = float(f["crown_r"]) * (0.35 + 0.75 * sin(PI * clampf(0.15 + t * 0.85, 0.0, 1.0))) * (1.0 - 0.3 * t)
-		var nb: int = int(f["per_whorl"]) - (1 if r.randf() < 0.4 else 0)
-		twist += 1.3 + r.randf_range(0.0, 0.8)
-		var at: Array = _trunk_at(tr, y)
-		for b: int in nb:
-			var yaw: float = twist + TAU * float(b) / nb + r.randf_range(-0.4, 0.4)
-			var out := Vector3(cos(yaw), 0.0, sin(yaw))
-			var length: float = reach * r.randf_range(0.75, 1.15)
-			var dir: Vector3 = (out + Vector3(0.0, lerpf(0.05, 0.75, t) + r.randf_range(-0.1, 0.15), 0.0)).normalized()
-			var phase: float = r.randf()
-			var bl: Array = _branch(at[0], dir, length, 3, 0.18, 0.45, clampf(0.015 + length * 0.012, 0.02, 0.06), 0.01, 0.3)
-			limbs.append(_limb(bl[0], bl[1], bl[2], phase, 1))
-			var pa: Array = _at(bl[0], 0.3)
-			var pbl: Vector2 = f["branch_len"]
-			cards.append([pa[0], ((pa[1] as Vector3) + Vector3.UP * 0.2).normalized(), (Vector3.UP + out * 0.4 + _rand_dir(r) * 0.3).normalized(),
-				clampf(length * 0.85, pbl.x * 0.6, pbl.y), 0.6, phase, CARD_BRANCH, r.randf(), card_i])
-			card_i += 1
-			var tips: Array = [[bl[0], 1.0]]
-			for s: int in 2:
-				var u: float = r.randf_range(0.45, 0.8)
-				var a: Array = _at(bl[0], u)
-				var side: Vector3 = (a[1] as Vector3).cross(Vector3.UP).normalized() * (1.0 if s == 0 else -1.0)
-				var sd: Vector3 = ((a[1] as Vector3) + side * r.randf_range(0.5, 1.0) + Vector3.UP * 0.3).normalized()
-				var sb: Array = _branch(a[0], sd, length * r.randf_range(0.3, 0.45), 1, 0.1, 0.4, 0.02, 0.008, lerpf(0.3, 1.0, u))
-				limbs.append(_limb(sb[0], sb[1], sb[2], phase, 2))
-				tips.append([sb[0], lerpf(0.3, 1.0, u)])
-			for tp: Array in tips:
-				var pts: PackedVector3Array = tp[0]
-				var n_t: int = 2 if pts.size() > 2 else 1
-				for k: int in n_t:
-					var a: Array = _at(pts, 1.0 - 0.22 * k)
-					var up: Vector3 = ((a[1] as Vector3) + Vector3.UP * 0.55 + _rand_dir(r) * 0.55).normalized()
-					var face: Vector3 = (Vector3.UP * 0.6 + out * 0.6 + _rand_dir(r) * 0.6).normalized()
-					cards.append([a[0], up, face, r.randf_range(card_len.x, card_len.y), float(tp[1]), phase, CARD_TWIG, r.randf(), card_i])
-					card_i += 1
-	return {"limbs": limbs, "cards": cards, "height": H, "trunk_radius": float(f["r0"]), "trunk_height": y0}
-
-
-## Bush (hazel): many stems from the root, arching out, with side shoots;
-## leaf sprays along their outer two thirds.
-static func _bush(f: Dictionary, r: RandomNumberGenerator) -> Dictionary:
-	var H: float = f["height"]
-	var limbs: Array = []
-	var cards: Array = []
-	var cc := Vector3(0.0, H * 0.55, 0.0)
-	var card_len: Vector2 = f["card_len"]
-	var card_i: int = 0
-	for s: int in int(f["stems"]):
+	var blen: Vector2 = f["branch_len"]
+	var face_up: float = float(f.get("face_up", 0.0))
+	for s: int in n:
 		var yaw: float = float(s) * 2.39996 + r.randf_range(-0.3, 0.3)
 		var out := Vector3(cos(yaw), 0.0, sin(yaw))
-		var dir: Vector3 = (out * r.randf_range(0.25, 0.55) + Vector3.UP).normalized()
+		var dir: Vector3 = (out * spread * r.randf_range(0.6, 1.3) + Vector3.UP).normalized()
 		var phase: float = r.randf()
-		var st: Array = _branch(out * 0.08, dir, H * r.randf_range(0.8, 1.05), 3, 0.35, 0.0, 0.035, 0.01, 0.0)
-		limbs.append(_limb(st[0], st[1], st[2], phase, 1))
-		var sa: Array = _at(st[0], 0.3)
-		cards.append(_spray_card(r, sa[0], sa[1], cc, 0.2, f["branch_len"], 0.5, phase, card_i, CARD_BRANCH))
-		card_i += 1
-		var paths: Array = [st[0]]
-		for k: int in 2:
-			var a: Array = _at(st[0], r.randf_range(0.35, 0.7))
-			var side: Vector3 = (a[1] as Vector3).cross(Vector3.UP).normalized() * (1.0 if k == 0 else -1.0)
-			var sb: Array = _branch(a[0], ((a[1] as Vector3) + side * 0.8 + out * 0.3).normalized(), H * 0.35, 1, 0.4, 0.0, 0.015, 0.006, 0.5)
+		# A creeping stem reaches the crown radius, an upright one the height.
+		var reach: float = lerpf(H, float(f["crown_r"]) * float(v["R"]), clampf(spread * 0.6, 0.0, 1.0))
+		var length: float = reach * r.randf_range(0.8, 1.05) * (1.0 + float(v["asym"]) * cos(yaw - float(v["asym_yaw"])))
+		var stem: Array = _branch(out * 0.06, dir, length, 3, float(f["l1_droop"]) * float(v["droop"]), 0.0, clampf(H * 0.009, 0.01, 0.04), 0.006, 0.0)
+		limbs.append(_limb(stem[0], stem[1], stem[2], phase, 1))
+		var sp0: PackedVector3Array = stem[0]
+		if int(f["branch_per_l1"]) > 0:
+			var sa: Array = _at(sp0, 0.4)
+			cards.append(_spray_card(r, sa[0], sa[1], cc, float(f["hang"]), blen, 0.5, phase, _idx(st), CARD_BRANCH, face_up))
+		var paths: Array = [sp0]
+		var n2: int = maxi(1, roundi(length * float(f["l2_per_m"])))
+		for k: int in n2:
+			var a: Array = _at(sp0, lerpf(0.35, 0.85, (float(k) + r.randf_range(0.0, 0.8)) / n2))
+			var side: Vector3 = (a[1] as Vector3).cross(Vector3.UP)
+			side = (side.normalized() if side.length_squared() > 1e-4 else Vector3.RIGHT) * (1.0 if k % 2 == 0 else -1.0)
+			var sd: Vector3 = ((a[1] as Vector3) + side * tan(deg_to_rad(float(f["l2_spread"]))) + out * 0.3 + Vector3.UP * float(f["l2_up"])).normalized()
+			var sb: Array = _branch(a[0], sd, length * float(f["l2_len"]), 1, float(f["l2_droop"]), 0.0, 0.012, 0.005, 0.5)
 			limbs.append(_limb(sb[0], sb[1], sb[2], phase, 2))
 			paths.append(sb[0])
 		for pi: int in paths.size():
-			var n_c: int = 3 if pi == 0 else 2
+			var pp: PackedVector3Array = paths[pi]
+			var n_c: int = (2 if pi == 0 else int(f["twig_per_l2"]))
 			for k: int in n_c:
-				var v: float = lerpf(0.35, 1.0, (float(k) + r.randf_range(0.2, 0.9)) / n_c)
-				var a: Array = _at(paths[pi], v)
-				cards.append(_spray_card(r, a[0], a[1], cc, 0.25, card_len, lerpf(0.3, 1.0, v), phase, card_i))
-				card_i += 1
-	return {"limbs": limbs, "cards": cards, "height": H, "trunk_radius": 0.0, "trunk_height": 0.0}
+				var vv: float = lerpf(0.35, 0.9, (float(k) + r.randf_range(0.2, 0.9)) / n_c)
+				var a: Array = _at(pp, vv)
+				cards.append(_spray_card(r, a[0], a[1], cc, float(f["hang"]), card_len, lerpf(0.3, 1.0, vv), phase, _idx(st), CARD_TWIG, face_up, float(f["shell_face"])))
+			for k: int in int(f["tip_twigs"]):
+				cards.append(_spray_card(r, pp[pp.size() - 1], (dir + _rand_dir(r) * 0.4).normalized(), cc, float(f["hang"]), card_len, 1.0, phase, _idx(st), CARD_TWIG, face_up, float(f["shell_face"])))
+	if int(f["shell_cards"]) > 0:
+		_shell_fill(f, v, r, y0, H, cc, limbs, cards, st)
+	return {"limbs": limbs, "cards": cards, "clumps": clumps, "height": H, "trunk_radius": 0.0, "trunk_height": 0.0}
+
+
+## Palm: a slender curved trunk and a crown of arching fronds; each frond is a
+## pinnate pair of leaf-spray rows (cards angled up from the rachis on both
+## sides, a V seen end-on), the oldest fronds hanging.
+static func _palm(f: Dictionary, v: Dictionary, r: RandomNumberGenerator) -> Dictionary:
+	var H: float = f["height"]
+	var limbs: Array = []
+	var cards: Array = []
+	var st: Dictionary = {"card_i": 0}
+	var tr: Array = _trunk(r, H * 0.9, float(f["r0"]), int(f["trunk_segs"]), float(f["lean"]) * float(v["lean"]), float(f["taper"]), float(f["flare"]))
+	limbs.append(_limb(tr[0], tr[1], tr[2], r.randf(), 0))
+	var tp: PackedVector3Array = tr[0]
+	var crown: Vector3 = tp[tp.size() - 1]
+	var n: int = maxi(8, roundi(float(f["l1_n"]) * float(v["n"])))
+	var blen: Vector2 = f["branch_len"]
+	for i: int in n:
+		var age: float = float(i) / n
+		var yaw: float = float(i) * 2.39996 + r.randf_range(-0.25, 0.25)
+		var pt: float = deg_to_rad(lerpf(62.0, -10.0, age) + r.randf_range(-8.0, 8.0))
+		var dir := Vector3(cos(yaw) * cos(pt), sin(pt), sin(yaw) * cos(pt))
+		var length: float = float(f["crown_r"]) * float(v["R"]) * r.randf_range(0.85, 1.1) * lerpf(0.8, 1.1, age)
+		var phase: float = r.randf()
+		var fr: Array = _branch(crown, dir, length, 4, lerpf(0.45, 0.95, age) * float(v["droop"]), 0.0, 0.05, 0.012, 0.5)
+		limbs.append(_limb(fr[0], fr[1], fr[2], phase, 1))
+		var fp: PackedVector3Array = fr[0]
+		var nk: int = maxi(2, roundi(length / 1.4))
+		for k: int in nk:
+			var u: float = lerpf(0.12, 0.7, float(k) / maxf(nk - 1, 1))
+			var a: Array = _at(fp, u)
+			var rd: Vector3 = a[1]
+			var side: Vector3 = rd.cross(Vector3.UP)
+			side = side.normalized() if side.length_squared() > 1e-4 else Vector3.RIGHT
+			for sgn: float in [-1.0, 1.0]:
+				# Leaflet row: along the rachis, tilted 35 degrees up from it on its side.
+				var face: Vector3 = (Vector3.UP * 0.8 - side * sgn * 0.55).normalized()
+				var up: Vector3 = (rd + side * sgn * 0.25).normalized()
+				cards.append([a[0], up, face, minf(r.randf_range(blen.x, blen.y), length * (1.0 - u) * 1.1 + 0.4), lerpf(0.5, 1.0, u), phase, CARD_BRANCH, r.randf(), _idx(st)])
+	return {"limbs": limbs, "cards": cards, "clumps": [], "height": H, "trunk_radius": float(f["r0"]), "trunk_height": H * 0.85}
+
+
+# --- meshes from a skeleton -------------------------------------------------------------
+
+const _ENV_RINGS: int = 8
+const _ENV_SECT: int = 8
+const _ENV_GRID: int = 8
+
+
+## The measured foliage envelope of a skeleton (from its card bases and
+## tips): per height ring and sector the 85th-percentile radius, and per XZ
+## grid cell the highest foliage point. Used for AO, crown normals and the
+## core; LOD-independent so both LODs shade alike.
+static func envelope(sk: Dictionary) -> Dictionary:
+	var pts := PackedVector3Array()
+	for c: Array in sk["cards"]:
+		var b: Vector3 = c[0]
+		var u: Vector3 = (c[1] as Vector3).normalized()
+		pts.append(b)
+		pts.append(b + u * float(c[3]) * 0.6)
+		pts.append(b + u * float(c[3]))
+	var lo: float = INF
+	var hi: float = -INF
+	var ext: float = 0.3
+	for p: Vector3 in pts:
+		lo = minf(lo, p.y)
+		hi = maxf(hi, p.y)
+		ext = maxf(ext, maxf(absf(p.x), absf(p.z)))
+	if pts.is_empty():
+		return {}
+	hi = maxf(hi, lo + 0.2)
+	var bins: Array = []
+	for i: int in _ENV_RINGS * _ENV_SECT:
+		bins.append(PackedFloat32Array())
+	var top := PackedFloat32Array()
+	top.resize(_ENV_GRID * _ENV_GRID)
+	top.fill(-INF)
+	for p: Vector3 in pts:
+		var ring: int = clampi(int((p.y - lo) / (hi - lo) * _ENV_RINGS), 0, _ENV_RINGS - 1)
+		var sect: int = posmod(int(floor((atan2(p.z, p.x) / TAU + 0.5) * _ENV_SECT)), _ENV_SECT)
+		var bin: PackedFloat32Array = bins[ring * _ENV_SECT + sect]
+		bin.append(Vector2(p.x, p.z).length())
+		bins[ring * _ENV_SECT + sect] = bin   # packed arrays in an Array are values
+		var gi: int = _grid_i(p, ext)
+		top[gi] = maxf(top[gi], p.y)
+	var rad := PackedFloat32Array()
+	rad.resize(_ENV_RINGS * _ENV_SECT)
+	for ring: int in _ENV_RINGS:
+		var sum: float = 0.0
+		var n: int = 0
+		for sect: int in _ENV_SECT:
+			var b: PackedFloat32Array = bins[ring * _ENV_SECT + sect]
+			if b.is_empty():
+				rad[ring * _ENV_SECT + sect] = -1.0
+				continue
+			b.sort()
+			var v: float = b[mini(int(b.size() * 0.85), b.size() - 1)]
+			rad[ring * _ENV_SECT + sect] = v
+			sum += v
+			n += 1
+		for sect: int in _ENV_SECT:
+			if rad[ring * _ENV_SECT + sect] < 0.0:
+				rad[ring * _ENV_SECT + sect] = sum / n * 0.8 if n > 0 else 0.3
+	# Grid cells without foliage take the crown top near them (no false "open top").
+	for i: int in top.size():
+		if top[i] == -INF:
+			top[i] = lo
+	return {"lo": lo, "hi": hi, "rad": rad, "top": top, "ext": ext}
+
+
+static func _grid_i(p: Vector3, ext: float) -> int:
+	var gx: int = clampi(int((p.x / ext * 0.5 + 0.5) * _ENV_GRID), 0, _ENV_GRID - 1)
+	var gz: int = clampi(int((p.z / ext * 0.5 + 0.5) * _ENV_GRID), 0, _ENV_GRID - 1)
+	return gz * _ENV_GRID + gx
+
+
+## Envelope radius at a point's height and direction (bilinear in ring/sector).
+static func env_radius(e: Dictionary, p: Vector3) -> float:
+	var rad: PackedFloat32Array = e["rad"]
+	var fy: float = clampf((p.y - float(e["lo"])) / (float(e["hi"]) - float(e["lo"])) * _ENV_RINGS - 0.5, 0.0, _ENV_RINGS - 1.0)
+	var fa: float = (atan2(p.z, p.x) / TAU + 0.5) * _ENV_SECT - 0.5
+	var r0: int = mini(int(fy), _ENV_RINGS - 2)
+	var ty: float = fy - r0
+	var s0: int = posmod(int(floor(fa)), _ENV_SECT)
+	var s1: int = (s0 + 1) % _ENV_SECT
+	var ta: float = fa - floor(fa)
+	var a: float = lerpf(rad[r0 * _ENV_SECT + s0], rad[r0 * _ENV_SECT + s1], ta)
+	var b: float = lerpf(rad[(r0 + 1) * _ENV_SECT + s0], rad[(r0 + 1) * _ENV_SECT + s1], ta)
+	return maxf(lerpf(a, b, ty), 0.15)
+
+
+## Depth in the crown, 0 on the shell (seen from the side or from above) to
+## 1 deep inside.
+static func crown_depth(e: Dictionary, p: Vector3) -> float:
+	var span: float = float(e["hi"]) - float(e["lo"])
+	var d_side: float = clampf(1.0 - Vector2(p.x, p.z).length() / env_radius(e, p), 0.0, 1.0)
+	var top: float = (e["top"] as PackedFloat32Array)[_grid_i(p, float(e["ext"]))]
+	var d_top: float = clampf((top - p.y) / maxf(span * 0.45, 0.5), 0.0, 1.0)
+	return minf(d_side, d_top)
+
+
+## Vertex AO from the depth in the crown: lit shell, dark interior, the lower
+## crown a little darker (light comes from above).
+static func crown_ao(e: Dictionary, p: Vector3) -> float:
+	var d: float = crown_depth(e, p)
+	var v: float = clampf((p.y - float(e["lo"])) / maxf(float(e["hi"]) - float(e["lo"]), 0.1), 0.0, 1.0)
+	return lerpf(1.0, 0.26, pow(d, 0.8)) * lerpf(0.74, 1.0, minf(v * 1.4, 1.0))
+
+
+## Crown normal: outwards from the axis, turning up near the crown top.
+static func crown_normal(e: Dictionary, p: Vector3) -> Vector3:
+	var radial := Vector3(p.x, 0.0, p.z)
+	radial = radial.normalized() if radial.length_squared() > 1e-4 else Vector3.ZERO
+	var top: float = (e["top"] as PackedFloat32Array)[_grid_i(p, float(e["ext"]))]
+	var span: float = float(e["hi"]) - float(e["lo"])
+	var w_top: float = 1.0 - clampf((top - p.y) / maxf(span * 0.25, 0.4), 0.0, 1.0)
+	return (radial * (1.0 - w_top * 0.6) + Vector3.UP * (0.3 + w_top)).normalized()
+
+
+static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
+	var bark := MeshAccum.new()
+	bark.extra = true
+	var leaves := MeshAccum.new()
+	leaves.extra = true
+	var variant: int = int(sk.get("variant", 0))
+	var vtag: float = 4.0 * variant
+	var sprites: Array[Dictionary] = VegetationAssets.sprites(str(f["atlas"]))
+	var tile_u: float = VegetationAssets.bark_tile_m(str(f["bark"])).x
+	var e: Dictionary = envelope(sk)
+	var lo := Vector3(INF, INF, INF)
+	var hi := -lo
+	for c: Array in sk["cards"]:
+		lo = lo.min(c[0])
+		hi = hi.max(c[0])
+	var crown_c: Vector3 = (lo + hi) * 0.5
+	var crown_r: Vector3 = ((hi - lo) * 0.5).max(Vector3(0.8, 0.8, 0.8))
+	# Bark: trunk and limbs (LOD1: trunk and, per form, the primaries).
+	for l: Array in sk["limbs"]:
+		var level: int = l[4]
+		if lod == 1 and (level > 1 or (level == 1 and not bool(f["lod1_limbs"]))):
+			continue
+		if level > 0 and not bool(f["limb_tubes"]):
+			continue   # the branch sprites draw their own stems
+		var pts: PackedVector3Array = l[0]
+		var rad: PackedFloat32Array = l[1]
+		var sw: PackedFloat32Array = l[2]
+		if lod == 1 and pts.size() > 3:
+			var p2 := PackedVector3Array()
+			var r2 := PackedFloat32Array()
+			var s2 := PackedFloat32Array()
+			for i: int in pts.size():
+				if i % 2 == 0 or i == pts.size() - 1:
+					p2.append(pts[i])
+					r2.append(rad[i])
+					s2.append(sw[i])
+			pts = p2
+			rad = r2
+			sw = s2
+		var sides: int
+		if level == 0:
+			sides = 10 if lod == 0 else 6
+		elif level == 1:
+			sides = int(f["limb_sides"]) if lod == 0 else 3
+		else:
+			sides = 3
+		var ao := PackedFloat32Array()
+		var lo_y: float = float(e.get("lo", 1e9))
+		for p: Vector3 in pts:
+			var below: float = clampf(0.55 + p.y / maxf(lo_y, 1.0) * 0.45, 0.55, 1.0)
+			ao.append(below if (level == 0 and p.y < lo_y) or e.is_empty() else minf(below, crown_ao(e, p)))
+		var first: int = bark.vcount()
+		bark.add_bark_tube(pts, rad, sides, sw, float(l[3]), tile_u, ao)
+		_tag(bark, first, vtag)
+	# Foliage cards.
+	var n_cards: int = 0
+	var cmin: float = INF
+	var cmax: float = 0.0
+	var every: int = int(f["lod1_every"])
+	var grow: float = float(f["lod1_scale"])
+	var crown_w: float = float(f["crown_w"])
+	var grow_b: float = float(f["lod1_branch_scale"])
+	var b_every: int = int(f["lod1_branch_every"])
+	var by_kind: Array = [[], []]   # 0 branch sprites, 1 twig sprites
+	for sp: Dictionary in sprites:
+		(by_kind[0 if sp["kind"] == "branch" else 1] as Array).append(sp)
+	for c: Array in sk["cards"]:
+		var base: Vector3 = c[0]
+		var up: Vector3 = c[1]
+		var length: float = c[3]
+		var type: int = c[6]
+		if lod == 1:
+			var g: float = grow_b
+			if type == CARD_BRANCH and int(c[8]) % b_every != 0:
+				continue
+			if type == CARD_TWIG:
+				if int(c[8]) % every != 0:
+					continue
+				g = grow
+			# Grown about the card centre so the crown keeps its size.
+			base -= up.normalized() * length * (g - 1.0) * 0.5
+			length *= g
+		var rnd: float = c[7]
+		var list: Array = by_kind[type] if not (by_kind[type] as Array).is_empty() else sprites
+		var spr: Dictionary = list[int(rnd * 997.0) % list.size()]
+		var col := Color(float(c[4]), 1.0, float(c[5]), 1.0)
+		var first: int = leaves.vcount()
+		leaves.add_sprite_card(spr, base, up, c[2], length, crown_c, crown_r, 0.0, col, rnd, fmod(rnd * 13.0, 1.0) > 0.5)
+		_shade_card(leaves, first, e, crown_w, vtag + PART_LEAF)
+		n_cards += 1
+		cmin = minf(cmin, length)
+		cmax = maxf(cmax, length)
+	# Crown core: a dark opaque hull inside the shell.
+	if float(f["core"]) > 0.0 and not e.is_empty():
+		_add_core(leaves, e, float(f["core"]), f["core_ao"], vtag)
+	return {"bark": bark, "leaves": leaves, "height": sk["height"], "trunk_radius": sk["trunk_radius"], "trunk_height": sk["trunk_height"],
+		"crown_c": crown_c, "crown_r": crown_r, "cards": n_cards, "card_min": cmin, "card_max": cmax, "atlas": f["atlas"]}
+
+
+## UV2.x of vertices from [param first] on: part + 4 * variant.
+static func _tag(acc: MeshAccum, first: int, tag: float) -> void:
+	for i: int in range(first, acc.vcount()):
+		acc.uv2s[i] = Vector2(tag + acc.uv2s[i].x, acc.uv2s[i].y)
+
+
+## Crown shading of a card (vertices from [param first]): its normal blends
+## the crown normal with the card normal (turned outwards), AO is the depth in
+## the crown; UV2.x = part tag.
+static func _shade_card(acc: MeshAccum, first: int, e: Dictionary, crown_w: float, tag: float) -> void:
+	for i: int in range(first, acc.vcount()):
+		var p: Vector3 = acc.verts[i]
+		var fn: Vector3 = acc.normals[i]
+		var col: Color = acc.colors[i]
+		if e.is_empty():
+			acc.uv2s[i] = Vector2(tag, acc.uv2s[i].y)
+			continue
+		var cn: Vector3 = crown_normal(e, p)
+		if fn.dot(cn) < 0.0:
+			fn = -fn
+		acc.normals[i] = (cn * crown_w + fn * (1.0 - crown_w)).normalized()
+		col.a = crown_ao(e, p)
+		acc.colors[i] = col
+		acc.uv2s[i] = Vector2(tag, acc.uv2s[i].y)
+
+
+## Opaque crown core: a lathe hull (8 sectors x 6 rings + caps, 96
+## triangles) at [param k] of the envelope radius, dark (AO [param ao_range]
+## from bottom to top).
+static func _add_core(acc: MeshAccum, e: Dictionary, k: float, ao_range: Vector2, vtag: float) -> void:
+	const RINGS: int = 6
+	const SECT: int = 8
+	var lo: float = float(e["lo"])
+	var hi: float = float(e["hi"])
+	var y_a: float = lerpf(lo, hi, 0.06)
+	var y_b: float = lerpf(lo, hi, 0.9)
+	var ring_base: Array[int] = []
+	var tag := Vector2(vtag + PART_CORE, 0.5)
+	for ring: int in RINGS:
+		var y: float = lerpf(y_a, y_b, float(ring) / (RINGS - 1))
+		ring_base.append(acc.vcount())
+		for s: int in SECT + 1:
+			var a: float = TAU * float(s % SECT) / SECT - PI + PI / SECT
+			var dir := Vector3(cos(a), 0.0, sin(a))
+			var rr: float = env_radius(e, Vector3(dir.x, y, dir.z)) * k * (0.6 if ring == 0 or ring == RINGS - 1 else 1.0)
+			var p: Vector3 = dir * rr + Vector3(0.0, y, 0.0)
+			var n: Vector3 = (dir + Vector3.UP * 0.4).normalized()
+			var ao: float = lerpf(ao_range.x, ao_range.y, float(ring) / (RINGS - 1))
+			acc.add_vertex_t(p, n, dir.cross(Vector3.UP), 1.0, _core_uv(p), tag, Color(0.25, 0.0, 0.0, ao))
+	for ring: int in RINGS - 1:
+		for s: int in SECT:
+			var a0: int = ring_base[ring] + s
+			var b0: int = ring_base[ring + 1] + s
+			acc._quad_outward(a0, a0 + 1, b0 + 1, b0)
+	for cap: int in 2:
+		var ring: int = 0 if cap == 0 else RINGS - 1
+		var y: float = y_a if cap == 0 else y_b
+		var cp := Vector3(0.0, y + (-0.4 if cap == 0 else 0.5) * (hi - lo) * 0.08, 0.0)
+		var c: int = acc.add_vertex_t(cp, Vector3.DOWN if cap == 0 else Vector3.UP, Vector3.RIGHT, 1.0, _core_uv(cp), tag, Color(0.2, 0.0, 0.0, ao_range.x if cap == 0 else ao_range.y))
+		for s: int in SECT:
+			var i0: int = ring_base[ring] + s
+			var i1: int = i0 + 1
+			# Winding: outward (down for the bottom cap, up for the top).
+			var fn: Vector3 = (acc.verts[i1] - acc.verts[c]).cross(acc.verts[i0] - acc.verts[c])
+			if fn.dot(acc.normals[c]) >= 0.0:
+				acc.add_tri(c, i0, i1)
+			else:
+				acc.add_tri(c, i1, i0)
+
+
+## Core UVs: object position in branch-sprite tiles (about 1.2 m x 2.4 m,
+## the branch cell's size), continuous; the shader wraps them into the cell.
+static func _core_uv(p: Vector3) -> Vector2:
+	return Vector2((p.x + p.z * 0.7) / 1.2, -p.y / 2.4)
 
 
 # --- grass -----------------------------------------------------------------------------

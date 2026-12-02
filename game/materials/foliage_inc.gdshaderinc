@@ -2,8 +2,11 @@
 // tree pixel does not pay for the registers of the grass / impostor code):
 //   foliage.gdshader          FOLIAGE_TREE: trees and bushes; bark and foliage
 //                             in ONE surface (one draw per pass), UV2.x selects
-//                             the part per vertex (0 bark, 1 foliage card),
-//                             UV2.y is a per-card random. Bark samples scanned
+//                             the part per vertex (UV2.x = part + 4 * variant;
+//                             part 0 bark, 1 foliage card, 2 crown core),
+//                             UV2.y is a per-card random. A mesh may hold several
+//                             shape variants: a MultiMesh instance keeps only
+//                             its own (INSTANCE_CUSTOM.w = variant + 1; 0 keeps all). Bark samples scanned
 //                             tileable bark with UVs in metres (divided by
 //                             bark_tile); foliage samples a scanned atlas
 //                             (albedo + alpha with coverage-preserving mips,
@@ -18,7 +21,8 @@
 //   g = leaf flutter weight (1 on leaf cards and grass tips)
 //   b = per-branch phase (0..1)
 //   a = baked crown occlusion (1 = open)
-// INSTANCE_CUSTOM (MultiMesh): x = instance phase, y = tint variation, z = scale.
+// INSTANCE_CUSTOM (MultiMesh): x = instance phase, y = tint variation, z = scale,
+// w = shape variant + 1 (trees; 0 = no selection).
 // Wind comes from the `ur_wind` global (m/s, world space). Bending force grows
 // with the square of wind speed (drag), with travelling gusts sampled from a
 // noise texture scrolled by the integrated wind (`ur_wind_offset`).
@@ -48,7 +52,8 @@ uniform vec2 bark_tile = vec2(1.0, 2.0);     // metres per bark texture tile (ar
 uniform vec3 leaf_tint : source_color = vec3(1.0);
 uniform vec3 leaf_tint_alt : source_color = vec3(1.0);
 uniform vec3 bark_tint : source_color = vec3(1.0);
-uniform int bark_style = 0;                  // 0 scanned bark, 1 birch (white, lenticels, dark foot)
+uniform vec3 core_tint : source_color = vec3(0.42, 0.46, 0.36);   // crown core: x blurred leaf colour
+uniform int bark_style = 0;                  // 0 scanned bark, 1 birch (white, lenticels, dark foot), 2 smooth grey (beech)
 uniform vec3 backlight_color : source_color = vec3(0.75, 0.85, 0.35);
 uniform float leaf_normal_depth = 0.7;
 #else
@@ -57,6 +62,9 @@ uniform vec3 alt_color : source_color = vec3(0.3, 0.32, 0.12);
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform float fade_start = 1.0e6;   // grass distance fade
 uniform float fade_end = 1.0e6;
+#endif
+#if defined(FOLIAGE_IMPOSTOR)
+uniform float impostor_variants = 1.0;  // baked variant columns side by side
 #endif
 
 // Autumn tint of a leaf colour: per-instance yellow / orange / red.
@@ -82,9 +90,12 @@ void vertex() {
 	v_tint = INSTANCE_CUSTOM.y;
 	v_ao = COLOR.a;
 #if defined(FOLIAGE_TREE)
-	v_part = UV2.x;
+	float vtag = floor(UV2.x * 0.25 + 0.01);
+	v_part = UV2.x - vtag * 4.0;
 	v_rnd = UV2.y;
 	v_obj_y = VERTEX.y;
+	// Another variant's geometry: collapse to a point (culled as degenerate).
+	bool vkill = INSTANCE_CUSTOM.w > 0.5 && abs(vtag - (INSTANCE_CUSTOM.w - 1.0)) > 0.5;
 #endif
 	float speed = length(ur_wind);
 	// Travelling gusts: low-frequency noise advected with the wind.
@@ -100,6 +111,8 @@ void vertex() {
 	// Impostor: whole-card lean only.
 	float h01 = clamp(VERTEX.y / tree_height, 0.0, 1.0);
 	VERTEX.xz += wind_obj.xz * drag * h01 * h01 * gust * tree_height * 0.04 * (0.8 + 0.2 * sin(t * 0.9 + phase));
+	float nvar = max(impostor_variants, 1.0);
+	UV.x = (UV.x + floor(clamp(INSTANCE_CUSTOM.w - 1.0, 0.0, nvar - 1.0) + 0.5)) / nvar;
 #else
 	float h01 = clamp(VERTEX.y / tree_height, 0.0, 1.5);
 	// Trunk / main stem bend: quadratic profile, slow oscillation around the mean lean.
@@ -113,6 +126,11 @@ void vertex() {
 	float fl = sin(t * (9.0 + COLOR.b * 7.0) + VERTEX.x * 5.0 + VERTEX.z * 3.0 + phase) * COLOR.g * (0.004 + speed * 0.0035) * gust;
 	VERTEX += bend + sway + NORMAL * fl;
 	VERTEX.y -= length(bend.xz) * length(bend.xz) * 0.5 / max(VERTEX.y + 0.5, 0.5); // keep length
+#if defined(FOLIAGE_TREE)
+	if (vkill) {
+		VERTEX = vec3(0.0);
+	}
+#endif
 #endif
 	v_wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz + ur_origin;
 	v_wnormal = normalize(m3 * NORMAL);
@@ -143,6 +161,11 @@ void fragment() {
 			float foot = smoothstep(2.4, 0.5, v_obj_y);
 			col = mix(birch, b * vec3(0.6, 0.56, 0.52), foot);
 			depth = mix(0.25, 1.0, foot);
+		} else if (bark_style == 2) {
+			// Smooth grey bark (beech): the scan only as faint relief and mottling.
+			float mot = texture(detail_tex, buv * vec2(1.5, 0.7)).r;
+			col = vec3(0.34, 0.34, 0.32) * mix(0.8, 1.12, mot) * mix(vec3(1.0), b / max(dot(b, vec3(0.333)), 0.02) * 0.35 + 0.65, 0.5);
+			depth = 0.2;
 		}
 		// Moss / lichen on the upward-facing side.
 		col = mix(col, vec3(0.16, 0.2, 0.08), smoothstep(0.7, 0.92, texture(detail_tex, UV * 0.35).r) * 0.35 * clamp(v_wnormal.y + 0.3, 0.0, 1.0));
@@ -150,6 +173,24 @@ void fragment() {
 		NORMAL_MAP = texture(bark_normal, buv).rgb;
 		NORMAL_MAP_DEPTH = depth;
 		AO = v_ao;
+	} else if (v_part > 1.5) {
+		// Crown core: a dense, dark inner leaf layer (fills the gaps between the
+		// shell cards). UV = object position in branch-sprite tiles, wrapped
+		// into the atlas's branch cell (left half) at real leaf size; the alpha
+		// threshold is lowered so it is mostly closed, with leaf-shaped holes.
+		vec2 cu = vec2(fract(UV.x) * 0.5, fract(UV.y) * 0.96 + 0.02);
+		vec4 ct = textureGrad(leaf_albedo, cu, dFdx(UV) * vec2(0.5, 0.96), dFdy(UV) * vec2(0.5, 0.96));
+		col = ct.rgb * core_tint;
+		alpha = ct.a * 2.4;
+		if (deciduous > 0.5) {
+			// Bare in winter: the core thins out (dithered) as the leaves fall.
+			col = autumn_tint(col, v_tint, ur_autumn);
+			float dc = fract(sin(dot(floor(FRAGCOORD.xy), vec2(12.9898, 78.233))) * 43758.5453);
+			alpha *= step(dc, clamp((ur_leaf - 0.3) * 2.5, 0.0, 1.0));
+		}
+		rough = 0.8;
+		AO = v_ao;
+		BACKLIGHT = col * backlight_color * translucency * 0.3;
 	} else {
 		// Foliage card: scanned atlas. The alpha mips already preserve
 		// coverage at the scissor threshold (tools/veg_textures/build.py).
@@ -159,9 +200,11 @@ void fragment() {
 		col = tex.rgb * tint;
 		if (deciduous > 0.5) {
 			// Autumn colour (varying per tree and per spray), then leaf fall:
-			// whole sprays drop out as ur_leaf goes to 0 (bare in winter).
-			col = autumn_tint(col, fract(v_tint + v_rnd * 0.7), clamp(ur_autumn * (0.75 + fract(v_rnd * 7.0) * 0.5), 0.0, 1.0));
-			alpha *= step(v_rnd * 0.98 + 0.01, ur_leaf);
+			// whole sprays drop out as ur_leaf goes to 0, leaving their twigs (the
+			// brown stems of the scanned sprays) as the fine winter twig work.
+			float stem = step(tex.g, tex.r * 1.04 + 0.01);
+			col = autumn_tint(col, fract(v_tint + v_rnd * 0.7), clamp(ur_autumn * (0.75 + fract(v_rnd * 7.0) * 0.5), 0.0, 1.0) * (1.0 - stem));
+			alpha *= max(step(v_rnd * 0.98 + 0.01, ur_leaf), stem);
 		}
 		rough = 0.55;
 		BACKLIGHT = col * backlight_color * translucency;
