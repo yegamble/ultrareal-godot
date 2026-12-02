@@ -9,7 +9,9 @@ extends SceneTree
 ##   var_<form>  the four shape variants of one form (e.g. var_spruce)
 ##   one_<form>  variant 0 of one form, close; top_<form> the same from above
 ##   stand_<form> a 7 x 7 stand of one form, 4.5 m apart (variants by hash)
-## Usage: Godot --path game -s res://devtools/veg_specimen.gd -- <out_dir> [views,...] [summer|autumn|winter] [width]
+##   <view>@winter / @summer  switches the season before that view
+## Usage (unattended, AGENTS.md): Godot --path game --windowed --resolution 800x450
+##   -s res://devtools/veg_specimen.gd -- <out_dir> [views,...] [summer|autumn|winter] [width] </dev/null
 
 var out_dir: String = "user://veg_specimen"
 var cam: Camera3D
@@ -182,7 +184,15 @@ func _run(views: PackedStringArray) -> void:
 	for s: VegetationSpecies in lib:
 		await s.bake_impostor(self)
 	var mid: float = line_w * 0.5
-	for v: String in views:
+	for vv: String in views:
+		# "<view>@winter" / "@summer": switch the season for that view.
+		var v: String = vv.get_slice("@", 0)
+		var tag: String = vv.replace("@", "_")
+		if vv.ends_with("@winter"):
+			RenderingServer.global_shader_parameter_set("ur_leaf", 0.0)
+			RenderingServer.global_shader_parameter_set("ur_autumn", 0.0)
+		elif vv.ends_with("@summer"):
+			RenderingServer.global_shader_parameter_set("ur_leaf", 1.0)
 		if v == "front":
 			cam.position = Vector3(mid, 8, line_w * 0.5)
 			cam.look_at(Vector3(mid, 12, 0))
@@ -232,8 +242,8 @@ func _run(views: PackedStringArray) -> void:
 		for i: int in 30:
 			await process_frame
 		var img: Image = await BenchUtil.capture(self)
-		BenchUtil.save_image(img, out_dir.path_join("specimen_%s.jpg" % v), width)
-		print("saved ", v)
+		BenchUtil.save_image(img, out_dir.path_join("specimen_%s.jpg" % tag), width)
+		print("saved ", tag)
 	quit()
 
 
