@@ -65,13 +65,50 @@ const SPECS: Array = [
 ]
 
 
+## Bump when the generator changes in a way the cache key cannot see (the
+## key also hashes the generator sources when they are readable, and the
+## forms, seeds and atlas metadata).
+const GEN_VERSION: int = 1
+## Generated tree meshes are cached here (plain arrays, compressed), keyed by
+## the generator; "" disables the cache. Not the save directory.
+static var cache_dir: String = "user://cache/vegetation"
+## Last create_default: "cache" or "generated", and its wall time (ms).
+static var last_source: String = ""
+static var last_ms: float = 0.0
+
+
 ## Built-in species, index = id: trees and shrubs from the parametric
 ## generator (VegetationMeshGen.form, VARIANTS shape variants each) dressed
-## with scanned foliage atlases and bark, plus the grass clump.
+## with scanned foliage atlases and bark, plus the grass clump. The mesh data
+## comes from the disk cache when its key matches, else every (species,
+## variant) is generated in parallel on workers (plain data) and cached; the
+## resources are created here on the main thread.
 static func create_default() -> Array[VegetationSpecies]:
-	# Every (species, variant) is generated in parallel on workers (plain
-	# data); the resources are created here on the main thread.
+	var t0: int = Time.get_ticks_usec()
 	VegetationSpecies.prepare_assets()
+	var data: Array = _load_cache()
+	last_source = "cache"
+	if data.is_empty():
+		last_source = "generated"
+		data = _generate_all()
+		_store_cache(data)
+	var by_id: Dictionary = {}
+	for i: int in SPECS.size():
+		var sp: Array = SPECS[i]
+		by_id[sp[0]] = VegetationSpecies.create_tree(sp[0], NAMES[sp[0]], sp[1], sp[2], sp[3], sp[4], {"variants": data[i]})
+	# Grass colours: the sRGB equivalents of the linear values the grass used
+	# before uniforms were passed as Color (same look, now meaning what they say).
+	by_id[GRASS_TUFT] = VegetationSpecies.create_grass(GRASS_TUFT, NAMES[GRASS_TUFT], 404,
+		Color(0.085, 0.14, 0.035).linear_to_srgb(), Color(0.2, 0.21, 0.08).linear_to_srgb(), VegetationTextures.grass_blades(17), 3.0)
+	var out: Array[VegetationSpecies] = []
+	for id: int in by_id.size():
+		out.append(by_id[id])
+	last_ms = (Time.get_ticks_usec() - t0) * 0.001
+	return out
+
+
+## [SPECS index][variant] -> VegetationSpecies.generate_variant data, on workers.
+static func _generate_all() -> Array:
 	var outs: Array = []
 	var tasks := PackedInt64Array()
 	for sp: Array in SPECS:
@@ -83,21 +120,88 @@ static func create_default() -> Array[VegetationSpecies]:
 		outs.append(per)
 	for t: int in tasks:
 		WorkerThreadPool.wait_for_task_completion(t)
-	var by_id: Dictionary = {}
-	for i: int in SPECS.size():
-		var sp: Array = SPECS[i]
-		var variants: Array = []
-		for o: Array in outs[i]:
-			variants.append(o[0])
-		by_id[sp[0]] = VegetationSpecies.create_tree(sp[0], NAMES[sp[0]], sp[1], sp[2], sp[3], sp[4], {"variants": variants})
-	# Grass colours: the sRGB equivalents of the linear values the grass used
-	# before uniforms were passed as Color (same look, now meaning what they say).
-	by_id[GRASS_TUFT] = VegetationSpecies.create_grass(GRASS_TUFT, NAMES[GRASS_TUFT], 404,
-		Color(0.085, 0.14, 0.035).linear_to_srgb(), Color(0.2, 0.21, 0.08).linear_to_srgb(), VegetationTextures.grass_blades(17), 3.0)
-	var out: Array[VegetationSpecies] = []
-	for id: int in by_id.size():
-		out.append(by_id[id])
-	return out
+	var data: Array = []
+	for per: Array in outs:
+		var vs: Array = []
+		for o: Array in per:
+			vs.append(o[0])
+		data.append(vs)
+	return data
+
+
+## Cache key: generator version, sources (when readable), forms, seeds, atlases.
+static func cache_key() -> String:
+	var parts: PackedStringArray = [str(GEN_VERSION), str(VegetationMeshGen.VARIANTS), JSON.stringify(VegetationAssets.doc())]
+	for f: String in ["res://vegetation/vegetation_mesh_gen.gd", "res://vegetation/mesh_accum.gd", "res://vegetation/vegetation_species.gd"]:
+		parts.append(FileAccess.get_file_as_string(f))
+	for sp: Array in SPECS:
+		parts.append("%s:%d:%s" % [sp[2], sp[3], var_to_str(VegetationMeshGen.form(str(sp[2])))])
+	return "\n".join(parts).md5_text()
+
+
+static func _cache_path() -> String:
+	return cache_dir.path_join("veg_%s.bin" % cache_key())
+
+
+static func _load_cache() -> Array:
+	if cache_dir == "" or not FileAccess.file_exists(_cache_path()):
+		return []
+	var fa := FileAccess.open_compressed(_cache_path(), FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+	if fa == null:
+		return []
+	var raw: Variant = fa.get_var()
+	fa.close()
+	if not raw is Array or (raw as Array).size() != SPECS.size():
+		return []
+	var data: Array = []
+	for per: Variant in raw:
+		if not per is Array or (per as Array).size() != VegetationMeshGen.VARIANTS:
+			return []
+		var vs: Array = []
+		for vd: Variant in per:
+			var d: Dictionary = (vd as Dictionary).duplicate()
+			var lods: Array = []
+			for g: Dictionary in d["lods"]:
+				var gg: Dictionary = g.duplicate()
+				gg["acc"] = MeshAccum.from_dict(g["acc"])
+				gg["leaves"] = MeshAccum.from_dict(g["leaves"])
+				lods.append(gg)
+			d["lods"] = lods
+			vs.append(d)
+		data.append(vs)
+	return data
+
+
+static func _store_cache(data: Array) -> void:
+	if cache_dir == "":
+		return
+	DirAccess.make_dir_recursive_absolute(cache_dir)
+	# Older keys are stale: remove them (keeps the cache to one file).
+	for f: String in DirAccess.get_files_at(cache_dir):
+		if f.begins_with("veg_") and f.ends_with(".bin"):
+			DirAccess.remove_absolute(cache_dir.path_join(f))
+	var raw: Array = []
+	for per: Array in data:
+		var vs: Array = []
+		for vd: Dictionary in per:
+			var d: Dictionary = vd.duplicate()
+			var lods: Array = []
+			for g: Dictionary in vd["lods"]:
+				var gg: Dictionary = g.duplicate()
+				gg["acc"] = (g["acc"] as MeshAccum).to_dict()
+				# LOD1 foliage is needed for the shadow hull; LOD0's is not.
+				gg["leaves"] = (g["leaves"] as MeshAccum).to_dict() if lods.size() == 1 else MeshAccum.new().to_dict()
+				lods.append(gg)
+			d["lods"] = lods
+			vs.append(d)
+		raw.append(vs)
+	var tmp: String = _cache_path() + ".tmp"
+	var fa := FileAccess.open_compressed(tmp, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	if fa == null:
+		return
+	fa.store_var(raw)
+	fa.close()
+	DirAccess.rename_absolute(tmp, _cache_path())
 
 
 ## Built-in species id for a core species (WorldInfo.info_json.species

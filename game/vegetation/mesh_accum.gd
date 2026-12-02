@@ -59,6 +59,24 @@ func append(o: MeshAccum) -> void:
 		indices.append(i + off)
 
 
+## Plain-data copy (disk cache of generated meshes).
+func to_dict() -> Dictionary:
+	return {"v": verts, "n": normals, "uv": uvs, "c": colors, "i": indices, "x": extra, "uv2": uv2s, "t": tangents}
+
+
+static func from_dict(d: Dictionary) -> MeshAccum:
+	var a := MeshAccum.new()
+	a.verts = d["v"]
+	a.normals = d["n"]
+	a.uvs = d["uv"]
+	a.colors = d["c"]
+	a.indices = d["i"]
+	a.extra = d["x"]
+	a.uv2s = d["uv2"]
+	a.tangents = d["t"]
+	return a
+
+
 func tri_count() -> int:
 	return indices.size() / 3
 

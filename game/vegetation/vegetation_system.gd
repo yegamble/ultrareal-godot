@@ -22,11 +22,10 @@ extends Node3D
 ## (for spruce-like forms: open-grown variants unless the tree has >= 3 tree
 ## neighbours within 4.5 m in its chunk, then the closed-forest ones with a
 ## raised crown base; deterministic from the chunk's instance list).
-## INSTANCE_CUSTOM.w = variant + 1. LOD0 draws one MultiMesh per variant
-## (per group and cell); LOD1, the near shadows (LOD1 mesh) and the crown
-## hulls draw one MultiMesh per group and cell of a mesh holding every
-## variant, whose shader keeps the instance's own (so variants add no LOD1
-## draw calls); impostors pick the variant's baked column.
+## INSTANCE_CUSTOM.w = variant + 1. LOD0, LOD1 and the near shadows (LOD1
+## mesh) draw one MultiMesh per variant (per group and cell); the crown hull
+## is one per species (built from all variants) and impostors pick the
+## variant's baked column.
 ##
 ## Shadows: the drawn LOD0 / LOD1 instances cast none. Trees within the LOD0
 ## range cast their shadow from the LOD1 mesh (a second, shadows-only instance
@@ -53,6 +52,11 @@ enum { TIER_IMPOSTOR, TIER_GRASS, TIER_LOD0, TIER_LOD1, TIER_SHADOW_NEAR, TIER_S
 ## Near trees cast their shadow from the LOD1 mesh (see above); false: LOD0
 ## casts its own (diagnosis / A-B).
 var lod0_shadow_from_lod1: bool = true
+## Diagnosis / A-B: draw LOD1 (and the near shadows) from one mesh holding
+## every shape variant (the shader collapses the other variants' vertices)
+## instead of one MultiMesh per variant. Measured more expensive (the GPU
+## still transforms the collapsed vertices: 4x the LOD1 primitives), so off.
+var lod1_merged_variants: bool = false
 
 var species: Dictionary = {}   # int -> VegetationSpecies
 var _groups: Dictionary = {}    # group id -> VegetationSpecies (meshes / materials of the group)
@@ -406,7 +410,9 @@ static func variants_for(cx: int, cz: int, sp: PackedInt32Array, st: PackedByteA
 	var need: bool = false
 	for i: int in sp.size():
 		var e: Array = sizes.get(sp[i], [])
-		if e.size() < 5 or st[i] != 0:
+		# Destroyed trees still count: a tree's variant never changes when a
+		# neighbour falls (only the chunk's own, fixed instance list is used).
+		if e.size() < 5:
 			continue
 		if bool(e[3]):
 			need = true
@@ -529,19 +535,21 @@ func _commit(c: ChunkVeg) -> void:
 				continue
 			var buf: PackedFloat32Array = (g[4] as Array)[k]
 			var near_cast: int = off if lod0_shadow_from_lod1 else RenderingServer.SHADOW_CASTING_SETTING_ON
-			var lod1_mesh: Mesh = s.lods[1]
 			if s.variant_lods.is_empty():
 				_add_mm(c, s.lods[0], buf, cnt, base, scenario, 0.0, lod0_range, near_cast, TIER_LOD0)
+				_add_lod1(c, s.lods[1], buf, cnt, base, scenario, off, only)
 			else:
-				# LOD0: one MultiMesh per variant; LOD1: every variant in one mesh.
+				# One MultiMesh per variant for LOD0 and LOD1 (+ its near-shadow
+				# instance); or, merged (diagnosis), LOD1 of every variant in one mesh.
 				var vc: PackedInt32Array = (g[5] as Array)[k]
 				for v: int in vc.size():
 					if vc[v] > 0:
-						_add_mm(c, (s.variant_lods[v] as Array)[0], ((g[6] as Array)[k] as Array)[v], vc[v], base, scenario, 0.0, lod0_range, near_cast, TIER_LOD0)
-				lod1_mesh = s.lod1_all
-			var mm1: RID = _add_mm(c, lod1_mesh, buf, cnt, base, scenario, lod0_range, lod1_range, off, TIER_LOD1)
-			if lod0_shadow_from_lod1 and mm1.is_valid():
-				_add_instance(c, mm1, cnt, base, scenario, 0.0, lod0_range, only, TIER_SHADOW_NEAR)
+						var vb: PackedFloat32Array = ((g[6] as Array)[k] as Array)[v]
+						_add_mm(c, (s.variant_lods[v] as Array)[0], vb, vc[v], base, scenario, 0.0, lod0_range, near_cast, TIER_LOD0)
+						if not lod1_merged_variants:
+							_add_lod1(c, (s.variant_lods[v] as Array)[1], vb, vc[v], base, scenario, off, only)
+				if lod1_merged_variants:
+					_add_lod1(c, s.lod1_all, buf, cnt, base, scenario, off, only)
 			if s.shadow_mesh != null:
 				_add_mm(c, s.shadow_mesh, buf, cnt, base, scenario, lod0_range, lod1_range, only, TIER_SHADOW_PROXY)
 	for i: int in range(0, previous.size(), 2):
@@ -549,6 +557,13 @@ func _commit(c: ChunkVeg) -> void:
 	for i: int in range(1, previous.size(), 2):
 		if previous[i].is_valid():
 			RenderingServer.free_rid(previous[i])
+
+
+## LOD1 MultiMesh and, for the LOD0 range, its shadows-only instance.
+func _add_lod1(c: ChunkVeg, mesh: Mesh, buf: PackedFloat32Array, cnt: int, base: Vector3, scenario: RID, off: int, only: int) -> void:
+	var mm1: RID = _add_mm(c, mesh, buf, cnt, base, scenario, lod0_range, lod1_range, off, TIER_LOD1)
+	if lod0_shadow_from_lod1 and mm1.is_valid():
+		_add_instance(c, mm1, cnt, base, scenario, 0.0, lod0_range, only, TIER_SHADOW_NEAR)
 
 
 ## MultiMesh buffer: 12 floats transform (row-major 3x4) + 4 floats custom

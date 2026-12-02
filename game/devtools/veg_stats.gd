@@ -16,7 +16,7 @@ func _initialize() -> void:
 			only = a.split(",")
 	var t0: int = Time.get_ticks_usec()
 	var lib: Array[VegetationSpecies] = VegetationLibrary.create_default()
-	print("library generated in %.0f ms (%d species x %d variants)" % [(Time.get_ticks_usec() - t0) * 0.001, lib.size() - 1, VegetationMeshGen.VARIANTS])
+	print("library %s in %.0f ms (%d species x %d variants)" % [VegetationLibrary.last_source, (Time.get_ticks_usec() - t0) * 0.001, lib.size() - 1, VegetationMeshGen.VARIANTS])
 	for s: VegetationSpecies in lib:
 		if s.kind == VegetationMeshGen.KIND_GRASS:
 			continue

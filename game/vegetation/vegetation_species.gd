@@ -31,7 +31,7 @@ var impostor: ArrayMesh             # crossed quads, null for grass
 var impostor_material: ShaderMaterial
 var bark_material: ShaderMaterial
 var leaf_material: ShaderMaterial
-var shadow_mesh: ArrayMesh          # opaque crown hulls of every variant (UV.x = variant), null for grass
+var shadow_mesh: ArrayMesh          # opaque crown hull around every variant, null for grass
 var height: float = 10.0
 var crown_radius: float = 4.0
 var trunk_radius: float = 0.3
@@ -92,7 +92,7 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 	s.trunk_height = v0["trunk_height"]
 	var lod1_all := MeshAccum.new()
 	lod1_all.extra = true
-	var hulls := MeshAccum.new()
+	var all_leaves := MeshAccum.new()
 	for vi: int in variants.size():
 		var vd: Dictionary = variants[vi]
 		var meshes: Array[ArrayMesh] = []
@@ -109,7 +109,7 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 				var aabb: AABB = mesh.get_aabb()
 				s.crown_radius = maxf(s.crown_radius if vi > 0 else 0.0, maxf(maxf(absf(aabb.position.x), absf(aabb.end.x)), maxf(absf(aabb.position.z), absf(aabb.end.z))))
 		lod1_all.append(vd["lods"][1]["acc"])
-		hulls.append(shadow_hull(vd["lods"][1]["leaves"], s.trunk_radius, vi))
+		all_leaves.append(vd["lods"][1]["leaves"])
 		s.variant_lods.append(meshes)
 		s.variant_stats.append(vstats)
 	s.lods = s.variant_lods[0]
@@ -118,7 +118,9 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 	s.lod1_all.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, lod1_all.to_arrays())
 	s.lod1_all.surface_set_material(0, m)
 	m.set_shader_parameter("tree_height", s.height)
-	s.shadow_mesh = _proxy_mesh(hulls)
+	# One crown hull per species, around every variant's LOD1 foliage (a
+	# coarse shadow caster; per-variant hulls cost vertex work for nothing).
+	s.shadow_mesh = _proxy_mesh(shadow_hull(all_leaves, s.trunk_radius))
 	s.collides = s.trunk_radius > 0.05
 	s.crowd_variants = float(f["crown_base_closed"]) >= 0.0 and variants.size() >= 4
 	s.impostor_material = _mat(2, Color.WHITE, Color.WHITE, _fallback_impostor_tex(), float(look.get("stiffness", 1.0)))
@@ -204,9 +206,8 @@ static func create_grass(species_id: int, species_name: String, seed: int, leaf_
 
 ## Opaque shadow caster for mid-distance trees: a lathe hull around the crown
 ## (8 sectors x 6 rings; each vertex at 80 % of the 85th-percentile radius of
-## the foliage in its sector and height band) on a 4-sided trunk prism. UV.x
-## is the variant (the proxy shader drops the other variants' hulls).
-static func shadow_hull(leaves: MeshAccum, trunk_r: float, variant: int = 0) -> MeshAccum:
+## the foliage in its sector and height band) on a 4-sided trunk prism.
+static func shadow_hull(leaves: MeshAccum, trunk_r: float) -> MeshAccum:
 	const SECT: int = 8
 	const RINGS: int = 6
 	var lo: float = INF
@@ -246,7 +247,7 @@ static func shadow_hull(leaves: MeshAccum, trunk_r: float, variant: int = 0) -> 
 			if radius[ring * SECT + sect] < 0.0:
 				radius[ring * SECT + sect] = sum / n * 0.7 if n > 0 else 0.1
 	var col := Color(0.0, 0.0, 0.0, 1.0)
-	var uv := Vector2(float(variant), 0.0)
+	var uv := Vector2.ZERO
 	var ring_base: Array[int] = []
 	for ring: int in RINGS:
 		var y: float = lerpf(lo, hi, float(ring) / (RINGS - 1))
@@ -286,7 +287,7 @@ static func shadow_hull(leaves: MeshAccum, trunk_r: float, variant: int = 0) -> 
 
 ## One variant's hull as a mesh (tests, tools).
 static func shadow_proxy(leaves: MeshAccum, trunk_r: float, _h: float = 0.0) -> ArrayMesh:
-	return _proxy_mesh(shadow_hull(leaves, trunk_r, 0))
+	return _proxy_mesh(shadow_hull(leaves, trunk_r))
 
 
 static func _proxy_mesh(acc: MeshAccum) -> ArrayMesh:
