@@ -53,7 +53,6 @@ func _ready() -> void:
 	grass = GrassField.new()
 	grass.name = "GrassField"
 	grass.terrain = terrain
-	grass.tuft = vegetation.species[VegetationLibrary.GRASS_TUFT]
 	add_child(grass)
 	terrain.chunk_built.connect(_on_chunk_built)
 

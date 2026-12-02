@@ -13,6 +13,12 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Game: ground, meadow and light under trees at High, before / after (2026-12-02; details in docs/reports/veg-ground.md)
+
+In-process A/B (`scenario_run.gd scenario=neighbourhood_walk preset=high ab=nograss=-grass:1/noterrain=-terrain:1/noground=-grass:1,-terrain:1/noveg=-veg:1 ab_reps=4 ab_views=40,90,140,200,260`), unattended window, one process per build, alternated, load 1.5-3.4. Before = main `115c301`. Ground (grass field + terrain) = base x (1 - no-ground ratio): main 9.2 / 10.0 ms, branch 10.3 / 9.5 ms (mean 9.6 vs 9.9 ms); whole frame main 69.96 / 71.25 ms, branch 68.38 / 69.98 ms. Ratios main: no grass 0.915 / 0.916, no terrain 0.882 / 0.901, no ground 0.868 / 0.860; branch: 0.880 / 0.923, 0.906 / 0.906, 0.850 / 0.864. Draw calls median 2,270 vs 2,266, primitives 3.65 vs 3.68 M.
+
+Walk benchmark (`tools/bench.sh neighbourhood_walk high --repeat=1`, IPC, alternated, load 2.1-2.8): main 17.9 (bimodal: p50 34.5 ms, p99 438 ms) / 14.5 FPS, branch 13.3 / 14.8 FPS; clean pair 14.5 vs 14.8 FPS (avg 69.1 vs 67.5 ms, p95 85.0 vs 95.2 ms). Texture memory 228.5 -> 238.6 MB (ground assets 6.0 MiB DXT + canopy raster 4 MiB). Ground-cover instances at High (meadow view, final code): 23,162 / 3,687 / 3,584 scattered per density band, 15,347 / 1,663 / 2,255 drawn.
+
 ## Game: vegetation at High, before / after scanned foliage (2026-12-02; details in docs/reports/veg-realism-1.md)
 
 Same machine and method as below, but the CPU was shared with another agent (1-minute load 3-42) and the GPU with the desktop; ratios inside one process are the trustworthy numbers.

@@ -172,7 +172,7 @@ func test_assets_present_and_licensed() -> void:
 	for l: String in lic.split("\n"):
 		for word: String in l.split("`"):
 			if word.ends_with(".dds"):
-				check(FileAccess.file_exists("res://assets/vegetation/" + word), "licensed file %s exists" % word)
+				check(FileAccess.file_exists("res://assets/vegetation/" + word) or FileAccess.file_exists("res://assets/ground/" + word), "licensed file %s exists" % word)
 	var total: int = 0
 	for f: String in DirAccess.get_files_at("res://assets/vegetation"):
 		total += FileAccess.get_file_as_bytes("res://assets/vegetation/" + f).size()

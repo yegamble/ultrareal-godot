@@ -5,7 +5,8 @@ extends Node3D
 ##   ChunkData TERRAIN    -> TerrainRenderer (budgeted worker builds, HeightMapShape3D)
 ##             MESH       -> RoadMeshes
 ##             BUILDINGS/DEBRIS -> BuildingSystem (+ DebrisSystem)
-##             VEGETATION -> VegetationSystem (species from WorldInfo)
+##             VEGETATION -> VegetationSystem (species from WorldInfo) + CanopyMap
+##                           (canopy raster: forest floor, under-canopy light, far forest)
 ##             PROPS      -> PropSystem
 ##             POINTS     -> StreetFurniture
 ##   ChunkDrop -> every system drops the chunk
@@ -26,8 +27,12 @@ signal origin_shifted(shift: Vector3)
 
 const HORIZON_SHADER: String = """shader_type spatial;
 render_mode cull_disabled, diffuse_lambert, specular_disabled;
+// Land beyond the loaded range: forest canopy and open grass mixed by the
+// loaded land's mean tree cover (CanopyMap), so a forested world does not
+// end in a bare plain (set by SimWorld, linear colour).
+uniform vec3 land_color = vec3(0.13, 0.17, 0.09);
 void fragment() {
-	ALBEDO = vec3(0.13, 0.17, 0.09);
+	ALBEDO = land_color;
 	ROUGHNESS = 1.0;
 	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 }
@@ -57,6 +62,7 @@ var env: EnvSystem
 var terrain: TerrainRenderer
 var vegetation: VegetationSystem
 var grass: GrassField
+var canopy: CanopyMap
 var roads: RoadMeshes
 var buildings: BuildingSystem
 var debris: DebrisSystem
@@ -90,6 +96,8 @@ var _settings: Node
 var _species_ready: bool = false
 var _horizon: MeshInstance3D
 var _horizon_ring: MeshInstance3D
+var _horizon_mat: ShaderMaterial
+var _horizon_canopy_built: int = -1
 var _min_height: float = INF
 var _interior_light: OmniLight3D
 var _grass_seen: Dictionary = {}
@@ -119,10 +127,16 @@ func _ready() -> void:
 	vegetation = VegetationSystem.new()
 	vegetation.name = "VegetationSystem"
 	add_child(vegetation)
+	canopy = CanopyMap.new()
+	canopy.name = "CanopyMap"
+	add_child(canopy)
+	vegetation.instance_destroyed.connect(canopy.destroy_instance)
 	grass = GrassField.new()
 	grass.name = "GrassField"
 	grass.terrain = terrain
+	grass.canopy = canopy
 	add_child(grass)
+	canopy.chunk_ready.connect(grass.invalidate_chunk)
 	roads = RoadMeshes.new()
 	roads.name = "RoadMeshes"
 	add_child(roads)
@@ -187,6 +201,7 @@ func _build_horizon() -> void:
 	sh.code = HORIZON_SHADER
 	var m := ShaderMaterial.new()
 	m.shader = sh
+	_horizon_mat = m
 	_horizon.material_override = m
 	_horizon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_horizon)
@@ -212,7 +227,19 @@ func _build_horizon() -> void:
 	_place_horizon()
 
 
+## Horizon land colour (linear) for a mean tree cover: the terrain's far
+## meadow colour and far forest-carpet colour (terrain.gdshader) mixed.
+static func horizon_land_color(cover: float) -> Color:
+	var meadow: Color = GroundCover.card_mean_linear()
+	var carpet: Color = Color(0.15, 0.22, 0.095).srgb_to_linear()
+	return meadow.lerp(carpet, clampf(cover * 1.2, 0.0, 1.0))
+
+
 func _update_horizon_ring() -> void:
+	if _horizon_mat != null and canopy.stat_built != _horizon_canopy_built:
+		_horizon_canopy_built = canopy.stat_built
+		var c: Color = horizon_land_color(canopy.mean_cover())
+		_horizon_mat.set_shader_parameter("land_color", Vector3(c.r, c.g, c.b))
 	if _horizon_ring == null:
 		return
 	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
@@ -340,13 +367,12 @@ func _register_species(core_species: Array) -> void:
 	var lib: Array[VegetationSpecies] = VegetationLibrary.create_default()
 	var mapped: Array[VegetationSpecies] = VegetationLibrary.from_core_species(core_species, lib) if not core_species.is_empty() else lib
 	for s: VegetationSpecies in mapped:
-		vegetation.register_species(s)
-	for s: VegetationSpecies in mapped:
+		# The core's ground plants (grass / fern / reed) draw the same scanned
+		# ground-cover cards as the grass field.
 		if s.kind == VegetationMeshGen.KIND_GRASS:
-			grass.tuft = s
-			break
-	if grass.tuft == null and vegetation.species.has(VegetationLibrary.GRASS_TUFT):
-		grass.tuft = vegetation.species[VegetationLibrary.GRASS_TUFT]
+			s.lods = [GroundCover.mesh()]
+		vegetation.register_species(s)
+	canopy.set_species(vegetation.species)
 	_bake_impostors.call_deferred()
 
 
@@ -596,6 +622,7 @@ func _apply(ch: SimChunkData) -> void:
 	var t: int = Time.get_ticks_usec()
 	if ch.has_vegetation:
 		vegetation.set_chunk(key.x, key.y, ch.vegetation)
+		canopy.set_chunk(key.x, key.y, ch.vegetation)
 		t = _section_time("vegetation", t)
 	if ch.has_meshes:
 		roads.set_chunk(key, ch.meshes)
@@ -629,6 +656,7 @@ func flush() -> void:
 	_apply_pending(1e9)
 	terrain.flush()
 	vegetation.flush()
+	canopy.flush()
 	water.flush()
 	buildings.flush()
 
@@ -654,6 +682,7 @@ func _on_drop(cx: int, cz: int) -> void:
 	_grass_seen.erase(key)
 	terrain.drop_chunk(cx, cz)
 	vegetation.drop_chunk(cx, cz)
+	canopy.drop_chunk(cx, cz)
 	roads.drop_chunk(key)
 	buildings.drop_chunk(key)
 	furniture.drop_chunk(key)
@@ -692,6 +721,9 @@ func _on_stats(json_text: String) -> void:
 
 
 func _on_terrain_built(key: Vector2i) -> void:
+	var td: TerrainChunkData = terrain.get_chunk_data(key.x, key.y)
+	if td != null:
+		canopy.set_terrain(td)
 	# An edited chunk replaced its collision: keep the player and props on top.
 	if viewer is CharacterBody3D:
 		var p: Vector3 = viewer.global_position
