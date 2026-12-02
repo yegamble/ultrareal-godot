@@ -172,7 +172,7 @@ new event kinds to a core whose HelloAck version supports them.
 | 0x90 | ChunkData | below |
 | 0x91 | ChunkDrop | `i32 cx, i32 cz` |
 | 0x92 | Route | `u8 ok, str error, f32 length_m, u32 n`, n x (`f64 x,y,z, u8 kind`) (see Routes) |
-| 0x93 | SaveRequest | `u8 kind` (1 auto), pushed with `req` 0 (version 2): the core wants to commit while debris may be in flight; see Persistence |
+| 0x93 | SaveRequest | `u8 kind` (1 auto), pushed with `req` 0 (version 2; a barrier): the core wants to commit while debris may be in flight; see Persistence |
 
 ### Overview (GetOverview 0x0D / Overview 0x8B)
 
@@ -504,7 +504,7 @@ The core handles client frames strictly in arrival order, one at a time, on
 both transports. Replies normally take the control lane and may overtake
 queued bulk frames (ChunkData, ChunkDrop, and StructuralUpdates fenced behind
 older frames of their chunk). Since version 2, **SaveResult** (reply and
-autosave push) and **Bye** are barriers: the core delivers them only after
+autosave push), **SaveRequest** and **Bye** are barriers: the core delivers them only after
 every frame it queued before them. A client may rely on this:
 
 - the save covers every frame the client sent before the Save (or the Save

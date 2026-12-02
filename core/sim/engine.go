@@ -1127,7 +1127,8 @@ func (e *Engine) autosave(w *worldState, dt float64) {
 			if !e.saveAsked {
 				e.saveAsked = true
 				e.stats.saveRequests.Add(1)
-				e.reply(0, &proto.SaveRequest{Kind: proto.SaveAuto})
+				// A barrier too: it follows the result of an earlier autosave.
+				e.replyBarrier(0, &proto.SaveRequest{Kind: proto.SaveAuto})
 			}
 			return
 		}

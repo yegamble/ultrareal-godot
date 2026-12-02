@@ -236,7 +236,7 @@ func test_ipc_autosave_mid_collapse_includes_pieces_in_flight() -> void:
 	await SimHarness.wait_until(self, func() -> bool: return w.debris.debris_count() > 0, 15000)
 	await physics_frames(roundi(SAVE_AFTER_S * Engine.physics_ticks_per_second * 0.5))
 	var flying: Dictionary = {}
-	var asked: Array = [0]
+	var asked: Array = [0, 0]   # requests answered, autosave results seen when the first was answered
 	h.client.before_commit.connect(func() -> void:
 		flying.clear()
 		for c: int in _detached(w, bid):
@@ -244,11 +244,14 @@ func test_ipc_autosave_mid_collapse_includes_pieces_in_flight() -> void:
 			if body != null and not body.reported_settled:
 				flying[c] = _world_pose(w, body.global_transform))
 	h.client.save_requested.connect(func(_k: int) -> void:
+		if asked[0] == 0:
+			asked[1] = results.size()
 		asked[0] += 1
 		tree.paused = true)   # hold the world still until the result is in
-	var n0: int = results.size()
-	var got: bool = await SimHarness.wait_until(self, func() -> bool: return asked[0] > 0 and results.size() > n0, 20000)
-	check(got, "autosave during the collapse went through SaveRequest (%d requests, %d autosave results)" % [asked[0], results.size() - n0])
+	# The result of the answer (an earlier plain autosave's result can still be
+	# on its way: it waits behind queued chunk frames, so count only later ones).
+	var got: bool = await SimHarness.wait_until(self, func() -> bool: return asked[0] > 0 and results.size() > int(asked[1]), 20000)
+	check(got, "autosave during the collapse went through SaveRequest (%d requests, %d autosave results after it)" % [asked[0], results.size() - int(asked[1])])
 	var at_save: PackedByteArray = w.buildings.get_building(bid).states.duplicate()
 	check(bool(results.back().get("ok", false)) if not results.is_empty() else false, "autosave ok")
 	var t: SimIpcTransport = h.client.transport

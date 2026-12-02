@@ -181,7 +181,29 @@ Godot (headless):
 
 ### Results
 
-LOOP_RESULTS
+Loops: 3 parallel headless Godot processes, 10 runs each of
+`test_inflight_debris` (1-minute load 6-10 with other agents' work):
+
+| test | IPC | native |
+|---|---|---|
+| save mid-collapse (paused Save, then quit) | 30 / 30 | 30 / 30 |
+| quit mid-collapse | 30 / 30 | 30 / 30 |
+| autosave mid-collapse (SaveRequest) | 29 / 30, then 30 / 30 after the fix below | - (no autosave override in the native library) |
+
+Pieces in flight at the save: 53-55 in every run (54-55 in PR #37's
+reproduction); all of them resumed at the reported pose and velocity, no
+settled piece fell again, states at load equal states at the save in all 120
+save/quit runs.
+
+The one autosave failure (all pieces "wrong", states differ) was in the test,
+by reading the code (not traced): the result of an earlier plain autosave,
+held back behind queued chunk frames by the new barrier, arrived after the
+test started counting, so the test took it for the answer's result, paused,
+and killed the core before the answer was committed; the reload showed the
+older autosave. Fixed by making SaveRequest a barrier as well (it now follows
+any earlier SaveResult) and counting only results after the answer; then
+30 / 30 (the save/quit rows ran on the build before this change, which does
+not touch their path).
 
 Full Godot suite once (before the loops): 208 passed, 0 failed, 0 skipped
 (ULTRAREAL_NO_SKIP=1). `go test ./...`: all packages ok.
