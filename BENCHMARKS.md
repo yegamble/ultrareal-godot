@@ -5,6 +5,13 @@ This is a laptop SoC, not the eventual "reference desktop"; desktop numbers are 
 
 Numbers are added only from executed runs, with the command that produced them.
 
+## Game: vegetation at High, before / after scanned foliage (2026-12-02; details in docs/reports/veg-realism-1.md)
+
+Same machine and method as below, but the CPU was shared with another agent (1-minute load 3-42) and the GPU with the desktop; ratios inside one process are the trustworthy numbers.
+In-process A/B (`scenario_run.gd ... ab=noveg=-veg:1 ab_reps=4`, walk viewpoints 40 / 140 / 260 m), vegetation share of the frame = 1 - hidden / base: before (`5e794a6`) 51-65 %, median 54 % (7 runs); after 44-54 %, median 49 % (5 runs); every interleaved before/after pair cheaper after; vegetation cost relative to the rest of the frame 1.15 -> 0.97 (median), in ms inside a run 41 -> 28 ms (median).
+`tools/bench.sh neighbourhood_walk high --repeat=1`, interleaved: before 14.0 / 15.6 FPS (frame avg 71.4 / 64.0 ms, draw calls 4,447 / 4,408), after 19.3 / 17.3 FPS (51.8 / 58.0 ms, 2,336 / 2,354 draw calls; the last run contended at its end). Primitives 3.6 M -> 3.8 M.
+Triangles LOD0 / LOD1: oak 1,128 / 294 -> 4,500 / 1,080; spruce 712 / 130 -> 4,724 / 992; pine (was the spruce mesh) 3,340 / 544; birch 1,128 / 294 -> 3,240 / 820; hazel 212 / 84 -> 624 / 204; crown shadow hulls 96-104. Species generation (headless, `VegetationLibrary.create_default`): first call 1,067 -> 638 ms, warm 11 -> 72-78 ms (workers). Vegetation textures 4.4 -> 13.2 MB GPU memory. Forest scenario: not measured (window occluded during the attempts).
+
 ## Game: walk through the suburb at Low / Medium / High, quiet CPU (2026-12-01 evening; details in docs/reports/perf-high-preset.md)
 
 MacBook Air M2 (`Mac14,2`, fanless, 10-core GPU), Godot 4.5.2 Metal Forward+, window 1600x900 (no hiDPI; 3D at 1600x900 x render scale: High 0.85 MetalFX, Medium 0.80 MetalFX, Low 0.67 FSR 1), vsync off. Only agent on the machine: 1-minute load 2.2-4.3 in every run; the owner's desktop shared the GPU (run-to-run spread up to 2x).
