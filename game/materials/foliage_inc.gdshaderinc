@@ -378,7 +378,10 @@ void fragment() {
 			// away (its plane from the screen-space derivatives).
 			vec3 gn = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
 			float facing = abs(dot(gn, normalize(VIEW)));
-			alpha *= smoothstep(0.12, 0.42, facing);
+			// Crown-shaded (bent) quads: the fade threshold is broken up by
+			// leaf-scale noise, so the cut follows leaves, not a straight line.
+			float fn_ = v_cn > 0.5 ? texture(detail_tex, UV * 6.0).r - 0.5 : 0.0;
+			alpha *= smoothstep(0.12, 0.42, facing + fn_ * 0.35);
 		}
 		vec3 tint = mix(leaf_tint, leaf_tint_alt, clamp(v_tint * 0.6 + v_rnd * 0.6 - 0.1, 0.0, 1.0));
 		col = tex.rgb * tint;

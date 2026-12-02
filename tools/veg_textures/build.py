@@ -887,7 +887,7 @@ def main() -> None:
     # cluster, VegetationMeshGen): dense rounded masses of the same scans at
     # real leaf size: oak (LeafSet016, 2.0 m), beech-type (LeafSet001, 1.8 m),
     # birch (LeafSet024, 1.5 m), tropical (island_tree_01 leaves, 2.4 m).
-    stc = {"stem_col": bark_col, "stem_w_m": 0.022, "lobe_amp": (0.08, 0.19), "lobe_k": (2, 6), "edge_bias": 1.25, "rim_skip": 0.45}
+    stc = {"stem_col": bark_col, "stem_w_m": 0.022, "lobe_amp": (0.04, 0.1), "lobe_k": (3, 8), "edge_bias": 1.25, "rim_skip": 0.45}
     clusters = [
         compose_cluster(leaf_sprites(src, "oak", oak_boxes), 6101, dict(stc, size_m=4.4, elem_len=(0.085, 0.125), foreshorten=0.55, stem_w_m=0.05)),
         compose_cluster(leaf_sprites(src, "beech", beech_boxes, green=1.0), 6102, dict(stc, size_m=4.0, elem_len=(0.075, 0.105), foreshorten=0.6, stem_w_m=0.046)),

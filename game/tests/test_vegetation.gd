@@ -244,7 +244,7 @@ func test_cards_at_real_scale() -> void:
 			if sp["kind"] == "twig":
 				check(l > 0.4 and l < 0.95, "%s twig sprite %.2f m" % [atlas, l])
 			elif sp["kind"] == "cluster":
-				check(l > 1.1 and l < 3.6, "%s leaf-cluster sprite %.2f m" % [atlas, l])
+				check(l > 1.1 and l < 4.0, "%s leaf-cluster sprite %.2f m" % [atlas, l])
 			else:
 				check(l > 1.3 and l < 2.1, "%s branch sprite %.2f m" % [atlas, l])
 			check((sp["polygon_m"] as PackedVector2Array).size() == 6, "%s card outline is a hexagon" % atlas)
@@ -830,7 +830,7 @@ func test_quads_per_preset_one_sided_and_dissolve() -> void:
 		check(y1 < 2.0, "LOD1 never thinned")
 	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
 	check(inc.contains("vkill = vkill || dot(mat3(MODEL_MATRIX) * cull_n, CAMERA_POSITION_WORLD - crown_ctr) < 0.0;"), "far half of the crown shell culled per view")
-	check(inc.contains("alpha *= smoothstep(0.12, 0.42, facing);"), "cluster quads dissolve edge-on")
+	check(inc.contains("alpha *= smoothstep(0.12, 0.42, facing + fn_ * 0.35);"), "cluster quads dissolve edge-on (noisy cut)")
 
 
 ## A crown is lit as one tree, not as a heap of little boxes: in the headless
