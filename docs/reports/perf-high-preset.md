@@ -50,6 +50,18 @@ Medium does not (18-23 FPS).
   and the vegetation tier bookkeeping the profiler reads), so both builds are
   measured identically.
 
+- **Window, focus and cursor (since fix/unattended-runs, 2026-12-02).** Bench
+  and capture runs no longer force their window on top or to the foreground
+  and never capture the mouse: the window is unfocusable, 800x450 in the
+  bottom-right screen corner, and the scene renders at 1600x900 through the
+  root's content scale ("viewport" mode; `resolution` in the JSON is the
+  render size, `window_size` the window). `tools/bench.sh --window=full`
+  shows the 1600x900 window. A run whose window was covered counts undrawn
+  frames and is marked contended; it is rerun with `--redo-contended`, never
+  forced back on screen. Godot 4.5.2 on macOS still activates itself once
+  when its main window first appears (`show_window` calls
+  `activateIgnoringOtherApps`); nothing re-activates it afterwards.
+
 ### Two measurement problems found and fixed
 
 1. **Undrawn iterations were counted as frames.** macOS does not draw a

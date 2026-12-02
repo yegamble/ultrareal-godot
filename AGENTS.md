@@ -22,6 +22,22 @@ Read `ARCHITECTURE.md` and `docs/PROTOCOL.md` first. They are the contract.
 - Disk is tight on the dev machine (~5 GB free): no downloads over 200 MB
   without need, clean up build and benchmark artifacts, keep them out of git.
 
+## Automated runs share the owner's desktop
+
+Tests, benchmarks and screenshot captures run on the machine someone is using.
+They must never capture, hide or move the mouse, take focus, raise or
+re-raise a window, go full screen or simulate user activity (no `osascript`
+to set the frontmost app, no `caffeinate -u`, no always-on-top, no
+`window_move_to_foreground`). Use the provided tools and flags:
+`tools/test.sh` / `tools/test_godot.sh` (headless), `tools/bench.sh`,
+`tools/run_milestone.sh`, and `Godot --path game --windowed --resolution 800x450
+-s res://bench/... -- ... </dev/null` for capture scripts. Every `-s` script run is
+"unattended" (`Unattended`, also `--unattended` or `ULTRAREAL_UNATTENDED=1`): mouse look
+is logical only, the window is unfocusable, small and parked in the bottom-right
+corner, rendering stays 1600x900. Tests that need mouse look inject events. A run
+whose window was covered is reported as contended (undrawn frames are counted);
+never fight for the screen. `test_unattended.gd` guards the forbidden calls.
+
 ## Go standards (core/)
 
 - Idiomatic modern Go, stdlib first; each new dependency needs a license and

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Named benchmark scenarios on the REAL core (game scene + SimClient), windowed
-# 1600x900, vsync off. One Godot process per run; each run writes a small JSON
+# Named benchmark scenarios on the REAL core (game scene + SimClient), rendered
+# at 1600x900 in a small unfocusable window (800x450) parked in the bottom-right
+# screen corner, vsync off. The run never takes focus, raises its window or
+# touches the mouse (unattended mode, see AGENTS.md). One Godot process per run; each run writes a small JSON
 # file to docs/benchmarks/runs/ and the Markdown summary docs/benchmarks/README.md
 # is regenerated at the end.
 #
@@ -26,10 +28,12 @@
 #   --runs-dir=DIR       where run JSON files go (default docs/benchmarks/runs)
 #   --timeout=S          kill a run after S seconds (default 420)
 #   --no-summary         do not regenerate the Markdown summary
+#   --window=full|WxH    window size (default 800x450; the render size is always 1600x900)
 # Needs tools/build_core.sh first (native transport: the library too).
-# Exits non-zero if any run fails. The window is kept always-on-top (macOS stops
-# drawing occluded windows). Contended runs are not failures; the summary keeps
-# them out of the representative table.
+# Exits non-zero if any run fails. macOS stops drawing a fully covered window:
+# the run counts undrawn frames and is marked contended instead of fighting for
+# the screen. Contended runs are not failures; the summary keeps them out of
+# the representative table.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 godot="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
@@ -53,6 +57,8 @@ pprof_out=""
 runs_dir="$root/docs/benchmarks/runs"
 run_timeout=420
 summary=1
+window=""
+export ULTRAREAL_UNATTENDED=1   # never capture the mouse, take focus or raise the window
 for a in "$@"; do
 	case "$a" in
 		--repeat=*) repeat="${a#--repeat=}" ;;
@@ -70,6 +76,7 @@ for a in "$@"; do
 		--runs-dir=*) runs_dir="${a#--runs-dir=}" ;;
 		--timeout=*) run_timeout="${a#--timeout=}" ;;
 		--no-summary) summary=0 ;;
+		--window=*) window="${a#--window=}" ;;
 		*) echo "bench.sh: unknown option $a" >&2; exit 2 ;;
 	esac
 done
@@ -134,9 +141,12 @@ for ((rep = 0; rep < repeat; rep++)); do
 					rm -f "$out"
 					echo "== [$total] $name  (load $(sysctl -n vm.loadavg 2>/dev/null || cut -d' ' -f1-3 /proc/loadavg))"
 					log="$logs/$name.log"
-					"$godot" --path "$root/game" --windowed --resolution 1600x900 -s res://bench/scenario_run.gd -- \
-						"scenario=$s" "preset=$p" "out=$out" "run=$label" "warmup=$warmup" "measure=$measure" \
-						"contended_load=$quiet_load" "--sim-transport=$tr" ${extra[@]+"${extra[@]}"} >"$log" 2>&1 &
+					win_res=800x450
+					case "$window" in full) win_res=1600x900 ;; *x*) win_res="$window" ;; esac
+					# stdin from /dev/null: Godot force-activates itself when attached to a terminal.
+					"$godot" --path "$root/game" --windowed --resolution "$win_res" -s res://bench/scenario_run.gd -- \
+						"window=${window:-800x450}" "scenario=$s" "preset=$p" "out=$out" "run=$label" "warmup=$warmup" "measure=$measure" \
+						"contended_load=$quiet_load" "--sim-transport=$tr" ${extra[@]+"${extra[@]}"} </dev/null >"$log" 2>&1 &
 					pid=$!
 					waited=0
 					while kill -0 "$pid" 2>/dev/null; do

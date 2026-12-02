@@ -18,6 +18,9 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$root/build/milestone"
 case "${1:-}" in --*|"") ;; *) out="$1"; shift ;; esac
 godot="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
+# Unattended: never capture the mouse, take focus or raise the window (AGENTS.md).
+# The `-s` script main loop alone already implies it; the variable is belt and braces.
+export ULTRAREAL_UNATTENDED=1
 extra=()
 exe=""
 clean=0
@@ -47,7 +50,7 @@ command -v cygpath >/dev/null 2>&1 && save_root_env="$(cygpath -w "$save_root")"
 export ULTRAREAL_SAVE_ROOT="$save_root_env"
 launcher=()
 if [ "$clean" = 1 ]; then
-	launcher=(env -i "HOME=$HOME" "PATH=/usr/bin:/bin:/usr/sbin:/sbin" "ULTRAREAL_SAVE_ROOT=$save_root_env")
+	launcher=(env -i "HOME=$HOME" "PATH=/usr/bin:/bin:/usr/sbin:/sbin" "ULTRAREAL_SAVE_ROOT=$save_root_env" "ULTRAREAL_UNATTENDED=1")
 	[ -n "${DISPLAY:-}" ] && launcher+=("DISPLAY=$DISPLAY")
 	[ -n "${XDG_RUNTIME_DIR:-}" ] && launcher+=("XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR")
 	# Windows needs its system variables to start any process.
@@ -67,7 +70,7 @@ for phase in play verify; do
 	else
 		cmd=("$godot" ${extra[@]+"${extra[@]}"} --path "$root/game" -s res://bench/milestone_run.gd -- "$phase" "$out" "$world" ${user_args[@]+"${user_args[@]}"})
 	fi
-	${tmo[@]+"${tmo[@]}"} ${launcher[@]+"${launcher[@]}"} "${cmd[@]}" >"$out/$phase.full.log" 2>&1
+	${tmo[@]+"${tmo[@]}"} ${launcher[@]+"${launcher[@]}"} "${cmd[@]}" </dev/null >"$out/$phase.full.log" 2>&1
 	rc=$?
 	grep -E "MILESTONE|SCRIPT ERROR|Parse Error|SimClient" "$out/$phase.full.log" | tee "$out/$phase.log"
 	if [ "$rc" -ne 0 ] || grep -q "FAIL\|SCRIPT ERROR\|Parse Error" "$out/$phase.log" || ! grep -q "MILESTONE $phase done: 0 failures" "$out/$phase.log"; then
