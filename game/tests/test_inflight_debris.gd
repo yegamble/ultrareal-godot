@@ -127,7 +127,7 @@ func _mid_collapse(transport: String, how: String) -> void:
 		# time) and the client sends it at its next flush: a player clicks
 		# Save some frames after pausing. Without this wait such a report
 		# could be sent after the Save and change the building before the Bye
-		# (seen once in CI: component 110 0 -> 1; the save itself was right).
+		# (seen once in CI: component 110 changed 0 -> 1 between SaveResult and Bye).
 		await frames(3)
 		var m: Dictionary = await h.client.wait_reply(h.client.save(SimProto.SAVE_MANUAL), 30000)
 		check(bool(m.get("ok", false)), "Save ok: %s" % str(m.get("error", "no reply")))
