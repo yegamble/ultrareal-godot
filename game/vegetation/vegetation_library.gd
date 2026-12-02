@@ -112,22 +112,20 @@ static func create_default() -> Array[VegetationSpecies]:
 
 ## [SPECS index][variant] -> VegetationSpecies.generate_variant data, on workers.
 static func _generate_all() -> Array:
-	var outs: Array = []
-	var tasks := PackedInt64Array()
-	for sp: Array in SPECS:
-		var per: Array = []
-		for v: int in VegetationMeshGen.VARIANTS:
-			var o: Array = []
-			per.append(o)
-			tasks.append(ThreadGuard.task(VegetationSpecies.generate_job.bind(o, str(sp[2]), int(sp[3]), v), "vegetation species"))
-		outs.append(per)
-	for t: int in tasks:
-		WorkerThreadPool.wait_for_task_completion(t)
+	# Serial, on the calling thread. Generating on several threads at once
+	# (WorkerThreadPool on main, dedicated Threads tried here) crashes now
+	# and then with signal 11 inside GDScript (always at
+	# VegetationMeshGen.shape_ratio), on a cold first start: reproduced
+	# headless on dedicated threads (1 of 11 cold starts at load 14-48) and
+	# windowed on the pool (2 of ~8). The cause is inside the GDScript VM, not
+	# shared state of ours (every job builds its own data); a crash on the
+	# player's first start is worse than ~3 s more once per generator change
+	# (the result is cached). docs/reports/veg-far.md §9.
 	var data: Array = []
-	for per: Array in outs:
+	for sp: Array in SPECS:
 		var vs: Array = []
-		for o: Array in per:
-			vs.append(o[0])
+		for v: int in VegetationMeshGen.VARIANTS:
+			vs.append(VegetationSpecies.generate_variant(str(sp[2]), int(sp[3]), v))
 		data.append(vs)
 	return data
 

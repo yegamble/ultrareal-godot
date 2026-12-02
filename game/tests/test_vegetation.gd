@@ -674,3 +674,36 @@ func test_birch_twigs_not_white() -> void:
 	check(thin > 0 and thick > 0, "birch has thin limbs (%d) and a thick stem (%d) by UV2.y radius" % [thin, thick])
 	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
 	check(inc.contains("col = mix(b * vec3(0.3, 0.26, 0.23), col, smoothstep(0.03, 0.075, v_rnd));"), "birch white only on the stem and thick limbs")
+
+
+## Mesh generation runs serially on the calling thread (generating on
+## several threads crashed now and then inside GDScript on cold first starts,
+## signal 11): repeated regeneration gives the per-variant result every time,
+## and does not need the WorkerThreadPool (finishes while every worker is busy).
+func test_generation_serial_repeatable() -> void:
+	VegetationSpecies.prepare_assets()
+	var want: Array = []
+	for si: int in [0, 1, 3]:
+		var sp: Array = VegetationLibrary.SPECS[si]
+		var d: Dictionary = VegetationSpecies.generate_variant(str(sp[2]), int(sp[3]), 1)
+		want.append(_gen_sum(d))
+	var busy := PackedInt64Array()
+	for k: int in OS.get_processor_count() * 2:
+		busy.append(WorkerThreadPool.add_task(func() -> void: OS.delay_msec(400)))
+	for rep: int in 3:
+		var data: Array = VegetationLibrary._generate_all()
+		check_eq(data.size(), VegetationLibrary.SPECS.size(), "every species generated (round %d)" % rep)
+		var k: int = 0
+		for si: int in [0, 1, 3]:
+			check_eq(_gen_sum(data[si][1]), want[k], "round %d species %d variant 1 equals the serial build" % [rep, si])
+			k += 1
+	for t: int in busy:
+		WorkerThreadPool.wait_for_task_completion(t)
+
+
+func _gen_sum(d: Dictionary) -> String:
+	var acc: MeshAccum = (d["lods"] as Array)[0]["acc"]
+	var s := Vector3.ZERO
+	for p: Vector3 in acc.verts:
+		s += p
+	return "%d %d %.3f %.3f %.3f" % [acc.verts.size(), acc.indices.size(), s.x, s.y, s.z]
