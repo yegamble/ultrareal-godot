@@ -27,6 +27,8 @@ extends Node3D
 signal instance_destroyed(cx: int, cz: int, index: int)
 
 const CELL: float = 32.0
+## Render tiers of a chunk's MultiMesh instances (profiling and tests).
+enum { TIER_IMPOSTOR, TIER_GRASS, TIER_LOD0, TIER_LOD1 }
 
 var species: Dictionary = {}   # int -> VegetationSpecies
 var lod0_range: float = 60.0
@@ -50,6 +52,8 @@ class ChunkVeg:
 	var scale: PackedFloat32Array
 	var near: bool = false
 	var rids: Array[RID] = []       # multimeshes + instances to free
+	var tiers := PackedByteArray()  # per instance (rids[2 i]): TIER_*
+	var counts := PackedInt32Array()  # per instance: MultiMesh instance count
 	var body: RID
 	var shapes: Array[Shape3D] = []
 	var body_index: PackedInt32Array # shape idx -> instance idx
@@ -400,6 +404,8 @@ func _commit(c: ChunkVeg) -> void:
 	var base: Vector3 = _chunk_origin(c)
 	var previous: Array[RID] = c.rids
 	c.rids = []
+	c.tiers = PackedByteArray()
+	c.counts = PackedInt32Array()
 	c.built_instances = 0
 	for g: Array in c.out:
 		var s: VegetationSpecies = species.get(int(g[0]))
@@ -411,10 +417,10 @@ func _commit(c: ChunkVeg) -> void:
 		# Impostor tier for the whole chunk.
 		if s.impostor != null:
 			var far_begin: float = lod1_range if c.near else 0.0
-			_add_mm(c, s.impostor, all_buf, n, base, scenario, far_begin, far_range, false)
+			_add_mm(c, s.impostor, all_buf, n, base, scenario, far_begin, far_range, false, TIER_IMPOSTOR)
 		if s.kind == VegetationMeshGen.KIND_GRASS:
 			# Grass instances: single LOD, short range.
-			_add_mm(c, s.lods[0], all_buf, n, base, scenario, 0.0, lod0_range, false)
+			_add_mm(c, s.lods[0], all_buf, n, base, scenario, 0.0, lod0_range, false, TIER_GRASS)
 			continue
 		if not c.near:
 			continue
@@ -423,8 +429,8 @@ func _commit(c: ChunkVeg) -> void:
 			if cnt == 0:
 				continue
 			var buf: PackedFloat32Array = (g[4] as Array)[k]
-			_add_mm(c, s.lods[0], buf, cnt, base, scenario, 0.0, lod0_range, true)
-			_add_mm(c, s.lods[1], buf, cnt, base, scenario, lod0_range, lod1_range, true)
+			_add_mm(c, s.lods[0], buf, cnt, base, scenario, 0.0, lod0_range, true, TIER_LOD0)
+			_add_mm(c, s.lods[1], buf, cnt, base, scenario, lod0_range, lod1_range, true, TIER_LOD1)
 	for rid: RID in previous:
 		RenderingServer.free_rid(rid)
 
@@ -450,7 +456,7 @@ static func _fill(cx: int, cz: int, idx: PackedInt32Array, pos: PackedVector3Arr
 	return buf
 
 
-func _add_mm(c: ChunkVeg, mesh: Mesh, buf: PackedFloat32Array, count: int, base: Vector3, scenario: RID, vmin: float, vmax: float, shadows: bool) -> void:
+func _add_mm(c: ChunkVeg, mesh: Mesh, buf: PackedFloat32Array, count: int, base: Vector3, scenario: RID, vmin: float, vmax: float, shadows: bool, tier: int) -> void:
 	if count == 0 or mesh == null or vmax <= vmin:
 		return
 	var mm: RID = RenderingServer.multimesh_create()
@@ -464,6 +470,8 @@ func _add_mm(c: ChunkVeg, mesh: Mesh, buf: PackedFloat32Array, count: int, base:
 	RenderingServer.instance_geometry_set_cast_shadows_setting(inst, RenderingServer.SHADOW_CASTING_SETTING_ON if shadows else RenderingServer.SHADOW_CASTING_SETTING_OFF)
 	c.rids.append(inst)
 	c.rids.append(mm)
+	c.tiers.append(tier)
+	c.counts.append(count)
 
 
 func _free_chunk(c: ChunkVeg) -> void:
@@ -473,6 +481,8 @@ func _free_chunk(c: ChunkVeg) -> void:
 	for rid: RID in c.rids:
 		RenderingServer.free_rid(rid)
 	c.rids.clear()
+	c.tiers = PackedByteArray()
+	c.counts = PackedInt32Array()
 	_clear_collision(c)
 
 

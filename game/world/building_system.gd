@@ -84,6 +84,7 @@ class BChunk:
 	var shape_of: Dictionary = {}        # ckey -> shape index
 	var disabled: Dictionary = {}        # ckey -> true (shape disabled)
 	var hidden: Dictionary = {}          # ckey -> true (instances zeroed)
+	var dirty_groups: Dictionary = {}    # group index -> true: CPU copy changed, upload pending
 	var task: int = -1
 	var job: BuildJob
 	var dirty: bool = true
@@ -115,6 +116,10 @@ class GroupData:
 	var keys: PackedInt32Array = PackedInt32Array()
 
 var _chunks: Dictionary = {}          # Vector2i -> BChunk
+var _dirty_chunks: Dictionary = {}    # Vector2i -> true: chunks with groups to upload
+var _upload_hooked: bool = false
+## Group buffers uploaded after single-instance changes (see [method upload_instances]).
+var stat_group_uploads: int = 0
 var _bld_chunk: Dictionary = {}       # building id -> Vector2i
 var _body_chunk: Dictionary = {}      # body RID -> Vector2i
 var _open_doors: Dictionary = {}      # "bid:comp" -> true
@@ -161,6 +166,9 @@ static func dkey(building: int, comp: int) -> String:
 
 
 func _exit_tree() -> void:
+	if RenderingServer.frame_pre_draw.is_connected(upload_instances):
+		RenderingServer.frame_pre_draw.disconnect(upload_instances)
+	_upload_hooked = false
 	for k: Vector2i in _chunks.keys():
 		var c: BChunk = _chunks[k]
 		if c.task >= 0:
@@ -321,6 +329,7 @@ func _process(delta: float) -> void:
 
 
 func _process_body(_delta: float) -> void:
+	upload_instances()   # normally done before drawing; this catches frames that were not drawn
 	_spawn_waiting()
 	pump(budget_ms)
 	var now: int = Time.get_ticks_msec()
@@ -434,7 +443,8 @@ func flush() -> void:
 				_commit(c)
 				any = true
 		if not any:
-			return
+			break
+	upload_instances()
 
 
 func _viewer_world_chunk() -> Vector3:
@@ -699,6 +709,7 @@ func _commit(c: BChunk) -> void:
 	c.groups = []
 	c.group_keys = j.group_keys
 	c.group_data = j.groups
+	c.dirty_groups.clear()
 	c.slots = {}
 	var scenario: RID = get_world_3d().scenario
 	for gi: int in j.group_keys.size():
@@ -786,6 +797,7 @@ func _free_render(c: BChunk) -> void:
 	c.groups.clear()
 	c.group_keys = PackedInt32Array()
 	c.group_data = []
+	c.dirty_groups.clear()
 	c.slots.clear()
 
 
@@ -838,7 +850,7 @@ func _hide(c: BChunk, k: int) -> void:
 	for p: int in sl:
 		var gi: int = p >> 20
 		if gi < c.groups.size():
-			RenderingServer.multimesh_instance_set_transform(c.groups[gi], p & 0xFFFFF, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
+			_set_instance_transform(c, gi, p & 0xFFFFF, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
 	if c.body.is_valid() and c.shape_of.has(k):
 		PhysicsServer3D.body_set_shape_disabled(c.body, int(c.shape_of[k]), true)
 		c.disabled[k] = true
@@ -1121,7 +1133,7 @@ func toggle_door(hit: Dictionary) -> bool:
 		for n: int in sl.size():
 			var p: int = sl[n]
 			if used[n] == 0 and (p >> 20) < c.group_keys.size() and c.group_keys[p >> 20] == gk:
-				RenderingServer.multimesh_instance_set_transform(c.groups[p >> 20], p & 0xFFFFF, part[1])
+				_set_instance_transform(c, p >> 20, p & 0xFFFFF, part[1])
 				used[n] = 1
 				break
 	if c.body.is_valid() and c.shape_of.has(k):
@@ -1178,13 +1190,62 @@ func _refresh_custom(c: BChunk, bi: int, i: int) -> void:
 	for p: int in (c.slots.get(k, PackedInt32Array()) as PackedInt32Array):
 		var gi: int = p >> 20
 		if gi < c.groups.size():
-			var ii: int = p & 0xFFFFF
-			RenderingServer.multimesh_instance_set_custom_data(c.groups[gi], ii, cd)
-			var o: int = ii * FLOATS_PER_INSTANCE + 12
-			c.group_data[gi].buf[o] = cd.r
-			c.group_data[gi].buf[o + 1] = cd.g
-			c.group_data[gi].buf[o + 2] = cd.b
-			c.group_data[gi].buf[o + 3] = cd.a
+			var o: int = (p & 0xFFFFF) * FLOATS_PER_INSTANCE + 12
+			var gd: GroupData = c.group_data[gi]
+			gd.buf[o] = cd.r
+			gd.buf[o + 1] = cd.g
+			gd.buf[o + 2] = cd.b
+			gd.buf[o + 3] = cd.a
+			_mark_group(c, gi)
+
+
+# --- instance writes ------------------------------------------------------------------
+# Single instances change through the CPU copy of their group's buffer, and a
+# changed group is uploaded whole once per frame (multimesh_set_buffer, right
+# before drawing). RenderingServer.multimesh_instance_set_* would first read
+# the MultiMesh back from the GPU the first time it is used on a MultiMesh
+# (RD MeshStorage::_multimesh_make_local: buffer_get_data, a full GPU sync):
+# 30-45 ms main-thread stalls when residents changed which windows are lit.
+
+func _set_instance_transform(c: BChunk, gi: int, ii: int, xf: Transform3D) -> void:
+	var gd: GroupData = c.group_data[gi]
+	var o: int = ii * FLOATS_PER_INSTANCE
+	var b: Basis = xf.basis
+	gd.buf[o] = b.x.x; gd.buf[o + 1] = b.y.x; gd.buf[o + 2] = b.z.x; gd.buf[o + 3] = xf.origin.x
+	gd.buf[o + 4] = b.x.y; gd.buf[o + 5] = b.y.y; gd.buf[o + 6] = b.z.y; gd.buf[o + 7] = xf.origin.y
+	gd.buf[o + 8] = b.x.z; gd.buf[o + 9] = b.y.z; gd.buf[o + 10] = b.z.z; gd.buf[o + 11] = xf.origin.z
+	_mark_group(c, gi)
+
+
+func _mark_group(c: BChunk, gi: int) -> void:
+	c.dirty_groups[gi] = true
+	_dirty_chunks[c.key] = true
+	if not _upload_hooked:
+		_upload_hooked = true
+		if not RenderingServer.frame_pre_draw.is_connected(upload_instances):
+			RenderingServer.frame_pre_draw.connect(upload_instances, CONNECT_ONE_SHOT)
+
+
+## Uploads every changed group buffer (once per frame, before drawing; tests
+## and [method flush] call it directly). Returns the number of uploads.
+func upload_instances() -> int:
+	_upload_hooked = false
+	if _dirty_chunks.is_empty():
+		return 0
+	var n: int = 0
+	for key: Vector2i in _dirty_chunks:
+		var c: BChunk = _chunks.get(key)
+		if c == null:
+			continue
+		for gi: int in c.dirty_groups:
+			if gi < c.groups.size() and gi < c.group_data.size():
+				RenderingServer.multimesh_set_buffer(c.groups[gi], c.group_data[gi].buf)
+				n += 1
+		c.dirty_groups.clear()
+	_dirty_chunks.clear()
+	stat_group_uploads += n
+	FrameProbe.count(&"building_group_uploads", n)
+	return n
 
 
 ## Custom data of a component's first visible instance as last written to
