@@ -484,6 +484,8 @@ func bake_impostor(tree: SceneTree, px: int = 256) -> void:
 	# Bake the summer crown (the impostor shader applies the season itself).
 	var seasonal: Variant = leaf_material.get_shader_parameter("deciduous")
 	leaf_material.set_shader_parameter("deciduous", 0.0)
+	var keep: Variant = leaf_material.get_shader_parameter("crown_keep")
+	leaf_material.set_shader_parameter("crown_keep", 1.0)
 	var cam := Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	cam.keep_aspect = Camera3D.KEEP_HEIGHT
@@ -498,6 +500,7 @@ func bake_impostor(tree: SceneTree, px: int = 256) -> void:
 		await RenderingServer.frame_post_draw
 	var img: Image = vp.get_texture().get_image()
 	leaf_material.set_shader_parameter("deciduous", seasonal)
+	leaf_material.set_shader_parameter("crown_keep", keep if keep != null else 1.0)
 	vp.queue_free()
 	if img == null:
 		return

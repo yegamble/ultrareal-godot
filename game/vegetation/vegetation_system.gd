@@ -66,6 +66,7 @@ var lod0_range: float = 60.0
 var lod1_range: float = 200.0
 var far_range: float = 1000.0
 var density: float = 1.0       # 0..1 fraction of instances shown (quality)
+var crown_keep: float = 1.0    # 0..1 fraction of LOD0 crown cards drawn (quality)
 var collision_radius: float = 48.0
 var collision_layer: int = 2
 var origin: Vector3 = Vector3.ZERO
@@ -152,6 +153,9 @@ func _apply_settings() -> void:
 	lod1_range = _settings.get_f("veg_lod1")
 	far_range = _settings.get_f("veg_far")
 	density = _settings.get_f("veg_density")
+	crown_keep = _settings.get_f("veg_crown") if _settings.values.has("veg_crown") else 1.0
+	for gid: int in _groups:
+		_apply_crown((_groups[gid] as VegetationSpecies))
 	near_tier_radius = lod1_range + 64.0
 	rebuild_all()
 
@@ -160,6 +164,15 @@ func register_species(s: VegetationSpecies) -> void:
 	species[s.id] = s
 	if not _groups.has(s.group):
 		_groups[s.group] = s
+	_apply_crown(s)
+
+
+## LOD0 crown density (Settings veg_crown): the fraction of LOD0 foliage cards
+## drawn; the rest collapse in the vertex shader (the crown core keeps the
+## volume). Ultra 1.0 (full crowns), High 0.7, Medium 0.6, Low 0.5.
+func _apply_crown(s: VegetationSpecies) -> void:
+	if s.leaf_material != null and s.kind != VegetationMeshGen.KIND_GRASS:
+		s.leaf_material.set_shader_parameter("crown_keep", crown_keep)
 
 
 # --- data in -------------------------------------------------------------------------

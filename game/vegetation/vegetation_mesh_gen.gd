@@ -1045,6 +1045,11 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 		var col := Color(float(c[4]), 1.0, float(c[5]), 1.0)
 		var first: int = leaves.vcount()
 		leaves.add_sprite_card(spr, base, up, c[2], length, crown_c, crown_r, 0.0, col, rnd, fmod(rnd * 13.0, 1.0) > 0.5)
+		if lod == 0:
+			# LOD0 cards can be thinned by the crown-density setting
+			# (veg_crown: UV2.y >= 2 marks them, see foliage_inc).
+			for i: int in range(first, leaves.vcount()):
+				leaves.uv2s[i] = Vector2(leaves.uv2s[i].x, leaves.uv2s[i].y + 2.0)
 		if c.size() > 10:
 			_shade_clump_card(leaves, first, e, crown_w, vtag + PART_LEAF, c[9], float(c[10]))
 		else:

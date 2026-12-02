@@ -57,6 +57,7 @@ uniform vec3 leaf_tint : source_color = vec3(1.0);
 uniform vec3 leaf_tint_alt : source_color = vec3(1.0);
 uniform vec3 bark_tint : source_color = vec3(1.0);
 uniform vec3 core_tint : source_color = vec3(0.42, 0.46, 0.36);   // crown core: x blurred leaf colour
+uniform float crown_keep = 1.0;   // fraction of LOD0 crown cards drawn (Settings veg_crown)
 uniform int bark_style = 0;                  // 0 scanned bark, 1 birch (white, lenticels, dark foot), 2 smooth grey (beech)
 uniform vec3 backlight_color : source_color = vec3(0.75, 0.85, 0.35);
 uniform float leaf_normal_depth = 0.7;
@@ -113,10 +114,13 @@ void vertex() {
 #if defined(FOLIAGE_TREE)
 	float vtag = floor(UV2.x * 0.25 + 0.01);
 	v_part = UV2.x - vtag * 4.0;
-	v_rnd = UV2.y;
+	// UV2.y >= 2: a LOD0 card the crown-density setting may thin out.
+	bool thinnable = UV2.y >= 2.0;
+	v_rnd = UV2.y - (thinnable ? 2.0 : 0.0);
 	v_obj_y = VERTEX.y;
-	// Another variant's geometry: collapse to a point (culled as degenerate).
-	bool vkill = INSTANCE_CUSTOM.w > 0.5 && abs(vtag - (INSTANCE_CUSTOM.w - 1.0)) > 0.5;
+	// Another variant's geometry, or a thinned card: collapse to a point
+	// (culled as degenerate, no fragment work).
+	bool vkill = (INSTANCE_CUSTOM.w > 0.5 && abs(vtag - (INSTANCE_CUSTOM.w - 1.0)) > 0.5) || (thinnable && fract(v_rnd * 17.31) >= crown_keep);
 	v_canopy = ur_canopy_at(wp_inst).r;
 #endif
 #if defined(FOLIAGE_GRASS)

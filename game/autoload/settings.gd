@@ -32,7 +32,7 @@ const PRESETS: Array[Dictionary] = [
 		"glow": true, "auto_exposure": true,
 		"shadow_size": 2048, "shadow_filter": 1, "shadow_distance": 120.0, "shadow_splits": 2,
 		"view_distance": 1500.0, "terrain_radius": 384.0, "lod_threshold": 4.0,
-		"veg_density": 0.4, "veg_lod0": 30.0, "veg_lod1": 90.0, "veg_far": 450.0, "grass_radius": 25.0,
+		"veg_crown": 0.5, "veg_density": 0.4, "veg_lod0": 30.0, "veg_lod1": 90.0, "veg_far": 450.0, "grass_radius": 25.0,
 		"cloud_steps": 6, "precip_particles": 4000, "debris_cap": 32, "mesh_budget_ms": 2.0, "physics_hz": 60,
 	},
 	{ # MEDIUM: temporal upscaling from 80% (MetalFX on Apple, FSR 2.2 elsewhere).
@@ -42,7 +42,7 @@ const PRESETS: Array[Dictionary] = [
 		"glow": true, "auto_exposure": true,
 		"shadow_size": 4096, "shadow_filter": 2, "shadow_distance": 200.0, "shadow_splits": 4,
 		"view_distance": 3000.0, "terrain_radius": 640.0, "lod_threshold": 2.0,
-		"veg_density": 0.7, "veg_lod0": 45.0, "veg_lod1": 140.0, "veg_far": 700.0, "grass_radius": 40.0,
+		"veg_crown": 0.6, "veg_density": 0.7, "veg_lod0": 45.0, "veg_lod1": 140.0, "veg_far": 700.0, "grass_radius": 40.0,
 		"cloud_steps": 10, "precip_particles": 8000, "debris_cap": 64, "mesh_budget_ms": 3.0, "physics_hz": 60,
 	},
 	{ # HIGH: temporal upscaling from 85% (MetalFX on Apple, FSR 2.2 elsewhere).
@@ -52,7 +52,7 @@ const PRESETS: Array[Dictionary] = [
 		"glow": true, "auto_exposure": true,
 		"shadow_size": 4096, "shadow_filter": 3, "shadow_distance": 300.0, "shadow_splits": 4,
 		"view_distance": 5000.0, "terrain_radius": 896.0, "lod_threshold": 1.0,
-		"veg_density": 1.0, "veg_lod0": 60.0, "veg_lod1": 200.0, "veg_far": 1000.0, "grass_radius": 55.0,
+		"veg_crown": 0.7, "veg_density": 1.0, "veg_lod0": 60.0, "veg_lod1": 200.0, "veg_far": 1000.0, "grass_radius": 55.0,
 		"cloud_steps": 16, "precip_particles": 12000, "debris_cap": 128, "mesh_budget_ms": 4.0, "physics_hz": 60,
 	},
 	{ # ULTRA
@@ -62,7 +62,7 @@ const PRESETS: Array[Dictionary] = [
 		"glow": true, "auto_exposure": true,
 		"shadow_size": 8192, "shadow_filter": 3, "shadow_distance": 400.0, "shadow_splits": 4,
 		"view_distance": 8000.0, "terrain_radius": 1280.0, "lod_threshold": 0.75,
-		"veg_density": 1.0, "veg_lod0": 80.0, "veg_lod1": 280.0, "veg_far": 1500.0, "grass_radius": 70.0,
+		"veg_crown": 1.0, "veg_density": 1.0, "veg_lod0": 80.0, "veg_lod1": 280.0, "veg_far": 1500.0, "grass_radius": 70.0,
 		"cloud_steps": 24, "precip_particles": 20000, "debris_cap": 256, "mesh_budget_ms": 5.0, "physics_hz": 60,
 	},
 	{ # EXPERIMENTAL: everything maxed, higher physics rate.
@@ -72,7 +72,7 @@ const PRESETS: Array[Dictionary] = [
 		"glow": true, "auto_exposure": true,
 		"shadow_size": 16384, "shadow_filter": 5, "shadow_distance": 700.0, "shadow_splits": 4,
 		"view_distance": 16000.0, "terrain_radius": 2048.0, "lod_threshold": 0.5,
-		"veg_density": 1.0, "veg_lod0": 120.0, "veg_lod1": 400.0, "veg_far": 2500.0, "grass_radius": 100.0,
+		"veg_crown": 1.0, "veg_density": 1.0, "veg_lod0": 120.0, "veg_lod1": 400.0, "veg_far": 2500.0, "grass_radius": 100.0,
 		"cloud_steps": 40, "precip_particles": 40000, "debris_cap": 512, "mesh_budget_ms": 6.0, "physics_hz": 120,
 	},
 ]

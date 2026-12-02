@@ -14,7 +14,7 @@ const RANGES: Dictionary = {
 	"render_scale": [0.5, 1.0, 0.05], "msaa": [0, 3, 1], "ssao_quality": [0, 4, 1], "ssr_steps": [8, 256, 8],
 	"fog_volume_size": [32, 256, 16], "shadow_size": [1024, 16384, 1024], "shadow_filter": [0, 5, 1],
 	"shadow_distance": [50.0, 1000.0, 10.0], "shadow_splits": [2, 4, 2], "view_distance": [500.0, 20000.0, 100.0],
-	"terrain_radius": [128.0, 4096.0, 64.0], "lod_threshold": [0.25, 8.0, 0.25], "veg_density": [0.0, 1.0, 0.05],
+	"terrain_radius": [128.0, 4096.0, 64.0], "lod_threshold": [0.25, 8.0, 0.25], "veg_density": [0.0, 1.0, 0.05], "veg_crown": [0.3, 1.0, 0.05],
 	"veg_lod0": [10.0, 200.0, 5.0], "veg_lod1": [40.0, 600.0, 10.0], "veg_far": [100.0, 4000.0, 50.0],
 	"grass_radius": [0.0, 150.0, 5.0], "cloud_steps": [0, 64, 2], "precip_particles": [0, 60000, 1000],
 	"mesh_budget_ms": [0.5, 16.0, 0.5], "debris_cap": [8, 1024, 8], "physics_hz": [30, 240, 10], "fov": [50.0, 110.0, 1.0],
