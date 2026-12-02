@@ -99,7 +99,13 @@ func TestDeltaRoundTrip(t *testing.T) {
 		{gone: []world.EntityID{3, 9}},
 		{buildings: []buildingRec{{id: 5, comps: []compState{{0, 3, 1}, {7, 1, 0.25}}, debris: []debrisRec{{7, pose{[3]float64{1, 2, 3}, [4]float32{0, 0, 0, 1}}}}}},
 			props: []propEntry{{ID: 2, Kind: 1, Flags: 1, pose: pose{[3]float64{-5, 0.5, 9}, [4]float32{0, 1, 0, 0}}}, {ID: world.RuntimeIDBit | 4, Kind: 0, Flags: 2, pose: pose{[3]float64{1, 1, 1}, [4]float32{0.5, 0.5, 0.5, 0.5}}}}},
-		{buildings: []buildingRec{{id: 5, open: []uint32{4, 9}}, {id: 6, comps: []compState{{1, 1, 0.5}}}}}, // format 2 (doors)
+		{buildings: []buildingRec{{id: 5, open: []uint32{4, 9}}, {id: 6, comps: []compState{{1, 1, 0.5}}}}},
+		{buildings: []buildingRec{{id: 5, comps: []compState{{2, 2, 0}, {3, 2, 0.5}, {7, 2, 0}}, debris: []debrisRec{{3, pose{[3]float64{1, 2, 3}, [4]float32{0, 0, 0, 1}}}},
+			moving: []movingRec{{2, moving{pose{[3]float64{4, 5, 6}, [4]float32{0, 1, 0, 0}}, [3]float32{1, -9.5, 0.25}, [3]float32{0, 2, 0}, 0}},
+				{7, moving{pose{[3]float64{-4, 5, 6}, [4]float32{0, 0, 0, 1}}, [3]float32{}, [3]float32{}, proto.MovingQuiet}}}}}},
+		// Records written before in-flight debris round-trip in their own format.
+		{format: deltaFormat, buildings: []buildingRec{{id: 5, comps: []compState{{7, 2, 0}}}}},
+		{format: deltaFormatDoors, buildings: []buildingRec{{id: 5, open: []uint32{4, 9}}}},
 	}
 	for i, r := range recs {
 		b := r.encode(nil)
@@ -114,6 +120,9 @@ func TestDeltaRoundTrip(t *testing.T) {
 }
 
 func normalize(r chunkRec) chunkRec {
+	if r.format == deltaFormatMoving {
+		r.format = 0 // written by this core
+	}
 	if len(r.buildings) == 0 {
 		r.buildings = nil
 	}
@@ -146,6 +155,16 @@ func TestDecodeRejects(t *testing.T) {
 	noDoors := chunkRec{buildings: []buildingRec{{id: 1, comps: []compState{{0, 1, 0.5}}}}}.encode(nil)
 	noDoors = append(append([]byte{deltaFormatDoors}, noDoors[1:]...), 0, 0, 0, 0)
 	cases["format 2 without doors (not canonical)"] = noDoors
+	mv := func(m moving) []byte {
+		return chunkRec{buildings: []buildingRec{{id: 1, comps: []compState{{0, 2, 0}}, moving: []movingRec{{0, m}}}}}.encode(nil)
+	}
+	q := [4]float32{0, 0, 0, 1}
+	cases["moving nan velocity"] = mv(moving{pose{[3]float64{1, 2, 3}, q}, [3]float32{float32(math.NaN()), 0, 0}, [3]float32{}, 0})
+	cases["moving too fast"] = mv(moving{pose{[3]float64{1, 2, 3}, q}, [3]float32{2000, 0, 0}, [3]float32{}, 0})
+	cases["moving unknown flag"] = mv(moving{pose{[3]float64{1, 2, 3}, q}, [3]float32{}, [3]float32{}, 4})
+	cases["moving zero quaternion"] = mv(moving{pose{[3]float64{1, 2, 3}, [4]float32{}}, [3]float32{}, [3]float32{}, 0})
+	twice := chunkRec{buildings: []buildingRec{{id: 1, moving: []movingRec{{3, moving{pose: pose{Rot: q}}}, {3, moving{pose: pose{Rot: q}}}}}}}.encode(nil)
+	cases["moving unordered"] = twice
 	for name, b := range cases {
 		if _, err := decodeRec(b); err == nil {
 			t.Errorf("%s: decoded", name)
@@ -157,6 +176,8 @@ func FuzzDecodeDelta(f *testing.F) {
 	f.Add(chunkRec{gone: []world.EntityID{1}}.encode(nil))
 	f.Add(chunkRec{buildings: []buildingRec{{id: 5, comps: []compState{{1, 2, 0.5}}}}}.encode(nil))
 	f.Add(chunkRec{buildings: []buildingRec{{id: 5, open: []uint32{2}}}}.encode(nil))
+	f.Add(chunkRec{buildings: []buildingRec{{id: 5, comps: []compState{{1, 2, 0}}, moving: []movingRec{{1, moving{pose{[3]float64{1, 2, 3}, [4]float32{0, 0, 0, 1}}, [3]float32{1, 2, 3}, [3]float32{}, 1}}}}}}.encode(nil))
+	f.Add(chunkRec{format: deltaFormatDoors, buildings: []buildingRec{{id: 5, open: []uint32{2}}}}.encode(nil))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		r, err := decodeRec(b)
 		if err != nil {

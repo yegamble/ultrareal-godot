@@ -28,6 +28,10 @@ import (
 // DefaultAutosave is the default real-time interval between autosaves.
 const DefaultAutosave = 2 * time.Minute
 
+// DefaultAutosaveGrace is how long (real time) an autosave waits for the
+// client's answer to its SaveRequest before it commits without it.
+const DefaultAutosaveGrace = 10 * time.Second
+
 // Options configure an Engine. The zero value is valid: in-memory worlds
 // only, bare terrain, no environment model.
 type Options struct {
@@ -49,6 +53,10 @@ type Options struct {
 	// of a persistent world with unsaved changes. 0 = DefaultAutosave,
 	// negative disables autosave.
 	AutosaveInterval time.Duration
+	// AutosaveGrace is how long an autosave with debris in flight waits
+	// for the client's in-flight report and Save after its SaveRequest
+	// (0 = DefaultAutosaveGrace).
+	AutosaveGrace time.Duration
 
 	// GenSteps is the registry of generation-version migration steps
 	// (nil = DefaultGenSteps; tests inject their own).
@@ -101,6 +109,7 @@ type Engine struct {
 	timeScale float64
 	paused    bool
 	sinceSave float64 // real seconds since the last commit (autosave clock)
+	saveAsked bool    // a SaveRequest is waiting for the client's Save (reset by any commit)
 	evBuf     []byte
 	changeBuf []stream.Change
 	structBuf []pendingStructural
@@ -117,6 +126,7 @@ type counters struct {
 	eventsNoop                       atomic.Int64
 	obstaclesInvalid                 atomic.Int64
 	saves, autosaves, saveErrors     atomic.Int64
+	saveRequests, saveUnanswered     atomic.Int64
 	lastSaveBytes                    atomic.Int64
 	lastSaveMicros                   atomic.Int64
 	corrupt                          atomic.Int64
@@ -144,6 +154,9 @@ func New(opts Options) *Engine {
 	}
 	if opts.AutosaveInterval == 0 {
 		opts.AutosaveInterval = DefaultAutosave
+	}
+	if opts.AutosaveGrace <= 0 {
+		opts.AutosaveGrace = DefaultAutosaveGrace
 	}
 	lg := opts.Logger
 	if lg == nil {
@@ -258,6 +271,14 @@ func (e *Engine) reply(req uint32, m proto.Message) {
 	e.out.PushControl(proto.AppendMessage(e.out.GetBuf(), req, m))
 }
 
+// replyBarrier queues a reply that the client receives only after every
+// frame queued before it (SaveResult, Bye; see stream.Outbox.PushControlBarrier).
+// Requests are processed in order, so the client then holds every
+// StructuralUpdate caused by the requests it sent before this one.
+func (e *Engine) replyBarrier(req uint32, m proto.Message) {
+	e.out.PushControlBarrier(proto.AppendMessage(e.out.GetBuf(), req, m))
+}
+
 func (e *Engine) process(raw []byte) {
 	f, n, err := proto.ParseFrame(raw)
 	if err != nil || n != len(raw) {
@@ -300,7 +321,7 @@ func (e *Engine) process(raw []byte) {
 	case *proto.ReportEvents:
 		e.reportEvents(m.Events)
 	case *proto.Save:
-		e.reply(f.Req, e.save(m))
+		e.replyBarrier(f.Req, e.save(m))
 	case *proto.GetStats:
 		e.reply(f.Req, &proto.Stats{JSON: e.statsJSON()})
 	case *proto.EnvControl:
@@ -313,7 +334,7 @@ func (e *Engine) process(raw []byte) {
 				e.log.Warn("save on shutdown failed", "err", err)
 			}
 		}
-		e.reply(f.Req, &proto.Bye{})
+		e.replyBarrier(f.Req, &proto.Bye{})
 		e.shutdown = true
 		close(e.done)
 	case *proto.Tick:
@@ -748,6 +769,7 @@ func (e *Engine) commit(w *worldState, kind uint8, name string) (int64, error) {
 	e.stats.lastSaveBytes.Store(n)
 	e.stats.lastSaveMicros.Store(time.Since(start).Microseconds())
 	e.sinceSave = 0
+	e.saveAsked = false
 	return n, nil
 }
 
@@ -814,6 +836,9 @@ func (e *Engine) save(m *proto.Save) *proto.SaveResult {
 	}
 	start := time.Now()
 	n, err := e.commit(w, m.Kind, m.Name)
+	if m.Kind == proto.SaveAuto {
+		e.stats.autosaves.Add(1) // the client's answer to a SaveRequest
+	}
 	if err == nil && sn != nil {
 		w.storeMu.Lock()
 		err = sn.TakeSnapshot(m.Name)
@@ -1083,10 +1108,31 @@ func (e *Engine) tick(dt float64) {
 // autosave commits a persistent world with unsaved changes once the real
 // time since the last commit reaches the autosave interval, and pushes the
 // result as an unsolicited SaveResult (req 0).
+//
+// Debris in flight (detached pieces without a settled pose) is simulated by
+// the client, so only the client knows where it is now. Then the core
+// pushes a SaveRequest instead and the client answers with its in-flight
+// report (DebrisMoving) followed by Save (kind auto, req 0), which commits
+// and replies like this autosave would. A client that does not answer
+// within AutosaveGrace gets the autosave without the report (Stats
+// autosave_unanswered): the pieces keep their last reported state.
 func (e *Engine) autosave(w *worldState, dt float64) {
 	e.sinceSave += dt
 	if !w.disk || e.opts.AutosaveInterval < 0 || e.sinceSave < e.opts.AutosaveInterval.Seconds() || w.changes == w.savedChanges {
 		return
+	}
+	if t, ok := w.settle.(DebrisTracker); ok && t.DebrisUnsettled() {
+		if e.sinceSave < (e.opts.AutosaveInterval + e.opts.AutosaveGrace).Seconds() {
+			if !e.saveAsked {
+				e.saveAsked = true
+				e.stats.saveRequests.Add(1)
+				e.reply(0, &proto.SaveRequest{Kind: proto.SaveAuto})
+			}
+			return
+		}
+	}
+	if e.saveAsked {
+		e.stats.saveUnanswered.Add(1)
 	}
 	start := time.Now()
 	n, err := e.commit(w, proto.SaveAuto, "autosave")
@@ -1096,7 +1142,7 @@ func (e *Engine) autosave(w *worldState, dt float64) {
 		e.sinceSave = 0 // retry after another interval
 	}
 	e.stats.autosaves.Add(1)
-	e.reply(0, r)
+	e.replyBarrier(0, r)
 }
 
 func (e *Engine) snapshot(m *proto.SnapshotOp) *proto.SnapshotResult {
