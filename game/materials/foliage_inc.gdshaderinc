@@ -320,9 +320,12 @@ void fragment() {
 		float cellv = v_rnd > 0.4 ? h1.g : 0.5;
 		col = leaf_mean * core_tint * mix(0.5, 1.3, 1.0 - cellv) * mix(0.8, 1.15, h1.a);
 		// Towards the core's outline (grazing view) the gaps grow: the hull's
-		// facets dissolve into ragged clumps instead of a smooth edge.
+		// facets dissolve into ragged clumps instead of a smooth edge. The small
+		// cores of clustered crowns (UV2.y 0.75 / 0.35) dissolve harder: they
+		// must never show as a ball's outline.
 		float graze = 1.0 - abs(dot(normalize(NORMAL), VIEW));
-		alpha = smoothstep(0.425, 0.46, hn - 0.16 * graze * graze);
+		float clc = (v_rnd > 0.7 || (v_rnd > 0.3 && v_rnd < 0.4)) ? 1.0 : 0.0;
+		alpha = smoothstep(0.425, 0.46, hn - (0.16 + 0.22 * clc) * graze * graze);
 		if (deciduous > 0.5) {
 			// Bare in winter: the core thins out (dithered) as the leaves fall.
 			col = autumn_tint(col, v_tint, ur_autumn);

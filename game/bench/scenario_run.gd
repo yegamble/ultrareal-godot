@@ -54,6 +54,11 @@ var ab_configs: String = ""
 var ab_reps: int = 3
 var ab_views: String = "40,140,260"
 var hide: String = ""
+## After an A/B run: save devtools/veg_capture.gd's look shots of this world
+## (forest: forest_interior, lod_transition; else aerial) into this directory,
+## same cameras (VegShots), same light (clear, 21 June, 10:30), so one launch
+## gives the cost and the look of one build.
+var shots_dir: String = ""
 
 var game: GameWorldScene
 var settings: Node
@@ -95,6 +100,7 @@ func _initialize() -> void:
 			"ab": ab_configs = v
 			"ab_reps": ab_reps = int(v)
 			"ab_views": ab_views = v
+			"shots": shots_dir = v
 	t_launch_ms = Time.get_ticks_msec()
 	BenchUtil.keep_window_drawable()
 	_run.call_deferred()
@@ -439,6 +445,8 @@ func _gpu_ab(w: SimWorld, p: PlayerController) -> void:
 			var parsed: Variant = JSON.parse_string(item.get_slice(":", 1))
 			kv[item.get_slice(":", 0)] = parsed if parsed != null else item.get_slice(":", 1)
 		configs.append([nm, kv])
+	if ab_configs.contains("-crowns"):
+		_swap_crowns(w, false)   # generate main's meshes before any segment is timed
 	var base_values: Dictionary = settings.values.duplicate()
 	var res: Dictionary = {}
 	for c: Array in configs:
@@ -495,6 +503,8 @@ func _gpu_ab(w: SimWorld, p: PlayerController) -> void:
 		out[c[0]] = {"settings": c[1], "median_ms": FrameStats.percentile(abs_ms, 0.5), "rel_to_base": FrameStats.percentile(rel, 0.5), "segments": segs}
 		print("AB %-14s %7.2f ms  x%.3f" % [c[0], FrameStats.percentile(abs_ms, 0.5), FrameStats.percentile(rel, 0.5)])
 	_write({"ok": true, "scenario": scenario, "preset": preset_name, "ab": out, "veg_tiers": _veg_tier_stats(w), "load_avg": _load_avg(), "timestamp": Time.get_datetime_string_from_system(true), "git_commit": _git_commit()})
+	if shots_dir != "":
+		await _veg_shots(w)
 	await game._shutdown()
 	quit(0)
 
@@ -543,6 +553,95 @@ func _apply_render_only(w: SimWorld) -> void:
 
 
 ## Diagnosis toggles (hide RenderingServer instances or switch their shadows).
+## devtools/veg_capture.gd's shots of this world (see [member shots_dir]).
+func _veg_shots(w: SimWorld) -> void:
+	DirAccess.make_dir_recursive_absolute(shots_dir)
+	var cam := Camera3D.new()
+	cam.far = 6000.0
+	cam.fov = 70.0
+	game.add_child(cam)
+	cam.make_current()
+	game.ui.hud.visible = false
+	w.viewer = cam
+	var sp: Vector3 = w.world_to_local(w.spawn_world[0], w.spawn_world[1], w.spawn_world[2])
+	game.env_controller.env_control({"weather": "clear", "set_day_of_year": 172.0, "set_time_of_day_h": 10.5})
+	game.env_controller.env_control({"time_scale": 120.0})
+	for i: int in 90:
+		await process_frame
+	game.env_controller.env_control({"time_scale": 1.0})
+	game.env_controller.env_control({"set_time_of_day_h": 10.5})
+	for i: int in 30:
+		await process_frame
+	cam.global_position = sp + Vector3(0, 2, 0)
+	await _shots_settle(w)
+	var trees: Array = VegShots.trees(w)
+	var cams: Array = VegShots.forest_cameras(w, sp, trees, VegShots.grid(trees)) if _world_preset() == "forest" else [VegShots.aerial_camera(w, sp)]
+	for c: Array in cams:
+		cam.global_position = c[1]
+		cam.look_at(c[2])
+		await _shots_settle(w)
+		for i: int in 90:
+			await process_frame
+		var img: Image = await BenchUtil.capture(self)
+		if img == null:
+			print("SHOT FAILED %s: no frame drawn (window covered)" % c[0])
+			continue
+		BenchUtil.save_image(img, shots_dir.path_join("%s.jpg" % c[0]), 1280)
+		print("saved %s pos=%s at=%s fps=%d" % [c[0], c[1], c[2], Engine.get_frames_per_second()])
+
+
+func _shots_settle(w: SimWorld) -> void:
+	var t0: int = Time.get_ticks_msec()
+	var frames: int = 0
+	while frames < 90 or ((w.terrain.pending_count() > 0 or w.buildings.pending_count() > 0 or w._queue.size() > 0 or w.vegetation.pending_builds() > 0) and Time.get_ticks_msec() - t0 < 40000):
+		await process_frame
+		frames += 1
+
+
+var _crown_map: Dictionary = {}       # mesh RID of the running build -> main's (legacy) mesh RID
+var _legacy_lib: Array[VegetationSpecies] = []
+
+
+## Swaps every vegetation MultiMesh to main's (legacy) meshes of the same
+## species, variant and LOD ([param legacy] true) or back. The legacy library is
+## generated on first use (VegetationMeshGen.legacy, reproduces main's meshes).
+func _swap_crowns(w: SimWorld, legacy: bool) -> void:
+	if _legacy_lib.is_empty():
+		VegetationMeshGen.legacy = true
+		_legacy_lib = VegetationLibrary.create_default()
+		VegetationMeshGen.legacy = false
+		var groups: Dictionary = {}
+		for sid: int in w.vegetation.species:
+			var s: VegetationSpecies = w.vegetation.species[sid]
+			groups[s.group] = s
+		for gid: int in groups:
+			var s: VegetationSpecies = groups[gid]
+			if s.kind == VegetationMeshGen.KIND_GRASS or gid >= _legacy_lib.size():
+				continue
+			var l: VegetationSpecies = _legacy_lib[gid]
+			w.vegetation._apply_crown(l)
+			for v: int in mini(s.variant_lods.size(), l.variant_lods.size()):
+				for k: int in 2:
+					_crown_map[((s.variant_lods[v] as Array)[k] as Mesh).get_rid()] = ((l.variant_lods[v] as Array)[k] as Mesh).get_rid()
+			for k: int in mini(s.lods.size(), l.lods.size()):
+				_crown_map[s.lods[k].get_rid()] = l.lods[k].get_rid()
+			if s.shadow_near_mesh != null and l.shadow_near_mesh != null:
+				_crown_map[s.shadow_near_mesh.get_rid()] = l.shadow_near_mesh.get_rid()
+			if s.shadow_mesh != null and l.shadow_mesh != null:
+				_crown_map[s.shadow_mesh.get_rid()] = l.shadow_mesh.get_rid()
+		notes.append("crowns A/B: %d meshes mapped to main's" % _crown_map.size())
+	var swapped: int = 0
+	for key: Vector2i in w.vegetation._chunks:
+		var c: Variant = w.vegetation._chunks[key]
+		for mm: RID in c.mesh_of:
+			var orig: RID = c.mesh_of[mm]
+			if _crown_map.has(orig):
+				RenderingServer.multimesh_set_mesh(mm, _crown_map[orig] if legacy else orig)
+				swapped += 1
+	if legacy:
+		print("CROWNS legacy: %d multimeshes" % swapped)
+
+
 func _toggle(w: SimWorld, what: String, on: bool) -> void:
 	match what:
 		"people":
@@ -572,6 +671,12 @@ func _toggle(w: SimWorld, what: String, on: bool) -> void:
 								RenderingServer.instance_geometry_set_cast_shadows_setting(c.rids[i * 2], c.casts[i] if on else RenderingServer.SHADOW_CASTING_SETTING_OFF)
 					elif what == "veg" or t == tier:
 						RenderingServer.instance_set_visible(c.rids[i * 2], on)
+		"crowns":
+			# Off: main 02bea1f's broadleaf crowns (VegetationMeshGen.legacy:
+			# lathe-hull cores, no clusters) on the same instances, so the new
+			# and the old trees are compared inside one process (A/B config
+			# "main=-crowns:1"). Impostors stay the new bake.
+			_swap_crowns(w, not on)
 		"veg_near_lod1_shadow":
 			# Off: trees in the LOD0 range cast their own (LOD0) shadow instead
 			# of the shadows-only LOD1 instance (what the near shadow costs).

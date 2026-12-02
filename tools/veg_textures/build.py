@@ -14,7 +14,13 @@ listed in SOURCES (URL + SHA-256; licences in game/assets/LICENSES.md):
     oak_leaves      four ~1 m twig sprays composited from the six scanned oak
                     leaves of ambientCG LeafSet016, leaves at real size (8.5-12.5 cm)
     birch_leaves    four ~0.7 m pendulous sprays from the nine leaves of
-                    ambientCG LeafSet024 (4-6 cm; birch, and hazel scaled up)
+                    ambientCG LeafSet024 (4-6 cm; birch)
+    beech_leaves    a 1.75 m leafy branch tip and two ~0.7 m DENSE leaf clusters
+                    from the six hornbeam/beech-type leaves of ambientCG
+                    LeafSet001 (8-11.5 cm; beech, alder, hazel)
+    palm_fronds     a 1.85 m pinnate frond and two ~0.95 m frond sections, the
+                    leaflets narrowed from the eight leaves of Poly Haven
+                    island_tree_01 (leaves map); stored at 512 x 512 (half)
   each as <name>_albedo.dds (DXT5: sRGB colour + alpha) and <name>_normal.dds
   (DXT1, OpenGL convention). The alpha mip chain preserves coverage: every mip
   level's alpha is scaled per cell so that the fraction of texels passing the
@@ -77,6 +83,12 @@ SOURCES = {
     "birch_color": ("https://ambientcg.com/get?file=LeafSet024_2K-JPG.zip", "da791cef092ad05f1409e41b5cfd83fc7cfc068ffc656ef775f1b94e2d9f166d", "LeafSet024_2K-JPG_Color.jpg"),
     "birch_opacity": ("https://ambientcg.com/get?file=LeafSet024_2K-JPG.zip", "9b473ec80076da82e1969e3bb898f5fb18643c8c2f9afcddae6f4750b9f098b7", "LeafSet024_2K-JPG_Opacity.jpg"),
     "birch_nor": ("https://ambientcg.com/get?file=LeafSet024_2K-JPG.zip", "db4078cb793e3495c435a9822975e3dc9242e6a832ce74764ce94fe63384842a", "LeafSet024_2K-JPG_NormalGL.jpg"),
+    "beech_color": ("https://ambientcg.com/get?file=LeafSet001_2K-JPG.zip", "4b3a05cc9c2de7c8b67086f588b64a9fe907bc37018628f7c3662f7a96eb1132", "LeafSet001_2K-JPG_Color.jpg"),
+    "beech_opacity": ("https://ambientcg.com/get?file=LeafSet001_2K-JPG.zip", "dbc7b7a57bf4a2a1f07291371f0fcf8d09ed4d4feb82c574c017eb3e037d5988", "LeafSet001_2K-JPG_Opacity.jpg"),
+    "beech_nor": ("https://ambientcg.com/get?file=LeafSet001_2K-JPG.zip", "ef211f991503720988bcc0c9e083ce1cac308d34672f529d076d964895171470", "LeafSet001_2K-JPG_NormalGL.jpg"),
+    "isl_color": (f"{PH}/Models/jpg/2k/island_tree_01/island_tree_01_leaves_diff_2k.jpg", "e5c56ca13525aed76572852da5f69ae87cbee9e15abe2e1eff23adf92975f14a", None),
+    "isl_opacity": (f"{PH}/Models/jpg/2k/island_tree_01/island_tree_01_leaves_alpha_2k.jpg", "d202ec020ad2dda57a9d36cfd4045e530146f8793bd46ce3ab779e7845fb28f5", None),
+    "isl_nor": (f"{PH}/Models/jpg/2k/island_tree_01/island_tree_01_leaves_nor_gl_2k.jpg", "efa74b8b59a7466a295bf210505560002990183817b6c33663f3ec0dd438dd73", None),
 }
 
 ATLAS = 1024
@@ -544,6 +556,17 @@ def greener(rgb: np.ndarray, amount: float) -> np.ndarray:
     return np.clip(rgb * (1 - w) + target * w, 0, 1)
 
 
+def leafier(rgb: np.ndarray) -> np.ndarray:
+    """Keeps a leaf scan clearly green (green at least 12 % above red; the
+    shader's winter test counts red >= green as bare twig): olive / yellowish
+    texels are pulled to a green hue of the same luminance, in proportion to
+    how far they fall short."""
+    lum = (rgb @ np.array([0.3, 0.59, 0.11], np.float32))[..., None]
+    target = lum * np.array([0.82, 1.12, 0.72], np.float32)
+    w = np.clip((rgb[..., 0:1] * 1.12 - rgb[..., 1:2]) * 8.0 + 0.2, 0.0, 1.0)
+    return np.clip(rgb * (1 - w) + target * w, 0, 1)
+
+
 def cut_sprites(src, key: str, cuts, green: float = 0.0) -> list[Sprite]:
     rgb, a, nrm = load_rgb(src[key + "_diff"]), load_gray(src[key + "_alpha"]), load_rgb(src[key + "_nor"])
     if green > 0.0:
@@ -557,8 +580,12 @@ def cut_sprites(src, key: str, cuts, green: float = 0.0) -> list[Sprite]:
     return out
 
 
-def leaf_sprites(src, key: str, boxes) -> list[Sprite]:
+def leaf_sprites(src, key: str, boxes, green: float = 0.0) -> list[Sprite]:
+    """[green] > 0: leafier() (leaves whose red reaches their green would be
+    taken for the bare twig by the shader's winter test: red >= green)."""
     rgb, a, nrm = load_rgb(src[key + "_color"]), load_gray(src[key + "_opacity"]), load_rgb(src[key + "_nor"])
+    if green > 0.0:
+        rgb = leafier(rgb)
     out = []
     for (x0, y0, x1, y1, bx, by) in boxes:
         out.append(Sprite.cut(rgb, a, nrm, (x0, y0, x1, y1), (bx, by - 30), (bx, by)))
@@ -620,7 +647,7 @@ def compose(elems: list[Sprite], seed: int, st: dict) -> tuple[Sprite, float]:
             el = elems[int(rng.integers(len(elems)))]
             ln = rng.uniform(*st["elem_len"]) * (1.0 - st.get("taper", 0.0) * u)
             scale = ln * ppm / max(el.base[1], 1)
-            spr = el.transformed(dir_ang + spread - 90.0, scale, scale_x=rng.uniform(st.get("foreshorten", 0.6), 1.0), mirror=bool(rng.integers(2)))
+            spr = el.transformed(dir_ang + spread - 90.0, scale, scale_x=rng.uniform(st.get("foreshorten", 0.6), 1.0) * st.get("narrow", 1.0), mirror=bool(rng.integers(2)))
             (back if rng.uniform() < st["back_frac"] else front).append((spr, p, rng.uniform(0.6, 0.78)))
     for spr, p, tint in back:
         paste(rgb, a, n, spr, (p[0], p[1]), tint=tint)
@@ -632,19 +659,32 @@ def compose(elems: list[Sprite], seed: int, st: dict) -> tuple[Sprite, float]:
     return Sprite(rgb, a, n, (base[0], base[1])), (base[1] - top) / ppm
 
 
-def composed_atlas(elems: list[Sprite], styles: list[dict], seed: int, out: Path, name: str) -> dict:
+def composed_atlas(elems: list[Sprite], styles: list[dict], seed: int, out: Path, name: str, half: bool = False) -> dict:
     sprites = [compose(elems, seed + i * 17, st) for i, st in enumerate(styles)]
-    return finish_atlas(*place_cells(sprites, margin=10), out, name)
+    return finish_atlas(*place_cells(sprites, margin=10), out, name, half=half)
 
 
-def finish_atlas(rgb, a, n, meta, out: Path, name: str) -> dict:
+def finish_atlas(rgb, a, n, meta, out: Path, name: str, half: bool = False) -> dict:
+    """[half]: the atlas is stored at 512 x 512 (box-filtered from the 1024
+    layout; UVs and outlines are unchanged, texels are twice the size)."""
     rgb = bleed(rgb, a)
-    levels = coverage_mips(rgb, a, LAYOUT)
+    layout = LAYOUT
+    if half:
+        rgb, a = box2(srgb_to_lin(rgb) * a[..., None]), box2(a)
+        rgb = lin_to_srgb(rgb / np.maximum(a[..., None], 1e-6))
+        rgb = bleed(rgb, a)
+        n = box2(n * 2.0 - 1.0)
+        n = n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6) * 0.5 + 0.5
+        layout = [(x // 2, y // 2, w // 2, h // 2, k) for x, y, w, h, k in LAYOUT]
+        for m in meta:
+            m["m_per_px"] = round(m["m_per_px"] * 2.0, 7)
+            m["cell_px"] = [v // 2 for v in m["cell_px"]]
+    levels = coverage_mips(rgb, a, layout)
     write_dds([np.concatenate([c, al[..., None]], axis=-1) for c, al in levels], out / f"{name}_albedo.dds", "dxt5")
     write_dds(normal_mips(n), out / f"{name}_normal.dds", "dxt1")
     preview = np.concatenate([rgb * a[..., None] + 0.5 * (1 - a[..., None]), np.ones_like(a)[..., None]], axis=-1)
     _PREVIEWS[name] = preview
-    return {"albedo": f"{name}_albedo.dds", "normal": f"{name}_normal.dds", "size": ATLAS, "alpha_cut": ALPHA_CUT, "sprites": meta,
+    return {"albedo": f"{name}_albedo.dds", "normal": f"{name}_normal.dds", "size": ATLAS // 2 if half else ATLAS, "alpha_cut": ALPHA_CUT, "sprites": meta,
             "coverage_by_mip": [round(float(np.mean(al > ALPHA_CUT)), 4) for _, al in levels[:8]]}
 
 
@@ -721,6 +761,31 @@ def main() -> None:
     bbranch = dict(bspray, card_m=0.85, axis_m=1.5, per_axis=(18, 22), stem_w_m=0.014, droop=34, shoots=(9, 10), shoot_at=(0.12, 0.88),
                    shoot_len=(0.25, 0.38), per_shoot=(14, 18))
     doc["atlases"]["birch_leaves"] = composed_atlas(leaf_sprites(src, "birch", birch_boxes), [bbranch, bspray, dict(bspray, droop=35)], 2402, out, "birch_leaves")
+    # Beech (also alder and hazel): six scanned hornbeam/beech-type leaves of
+    # ambientCG LeafSet001 (pinnate veins, serrate), 6.5-9.5 cm, packed into
+    # DENSE leafy clusters (many short shoots, overlapping leaves, the inner
+    # ones darker): the cards of the clustered crowns read as leaf masses, not
+    # lace. A 1.6 m leafy branch tip and two ~0.75 m clusters.
+    beech_boxes = [(127, 67, 494, 942, 319, 931), (784, 67, 1070, 942, 900, 756), (1407, 67, 1750, 942, 1677, 937),
+                   (145, 1128, 486, 1946, 348, 1889), (816, 1128, 1185, 1946, 981, 1941), (1490, 1128, 1810, 1946, 1676, 1916)]
+    dspray = {"card_m": 0.85, "axis_m": 0.6, "per_axis": (16, 18), "attach": 0.05, "elem_len": (0.08, 0.115), "taper": 0.15,
+              "spread": (25, 70), "tip_spread": 35, "back_frac": 0.5, "foreshorten": 0.7, "stem_w_m": 0.007, "stem_col": (0.3, 0.24, 0.2), "curl": 9,
+              "shoots": (10, 11), "shoot_at": (0.05, 0.85), "shoot_len": (0.3, 0.46), "shoot_angle": (30, 75), "per_shoot": (16, 20)}
+    dbranch = dict(dspray, card_m=1.0, axis_m=1.5, per_axis=(36, 40), stem_w_m=0.018, shoots=(18, 19), shoot_at=(0.04, 0.92),
+                   shoot_len=(0.2, 0.32), per_shoot=(22, 26), droop=6)
+    doc["atlases"]["beech_leaves"] = composed_atlas(leaf_sprites(src, "beech", beech_boxes, green=1.0), [dbranch, dspray, dict(dspray, droop=14)], 3301, out, "beech_leaves")
+    # Palm: pinnate frond sections composited from the eight scanned leaves of
+    # Poly Haven island_tree_01 (leaves map) as leaflets, narrowed to palm
+    # pinnae (0.3-0.6 m) along a yellow-green rachis on both sides; a 1.7 m
+    # frond and two 0.8 m sections. Stored at 512 px (fronds are large and seen
+    # from below or afar; keeps the added size small).
+    isl_boxes = [(30, 38, 301, 1049, 123, 1044), (334, 38, 694, 1049, 559, 801), (736, 38, 992, 1049, 845, 738), (1056, 38, 1333, 1049, 1217, 741),
+                 (1418, 38, 1674, 1049, 1540, 846), (32, 1178, 376, 2048, 166, 2047), (441, 1178, 730, 2048, 649, 2047), (862, 1178, 1153, 2048, 1007, 2047)]
+    frond = {"card_m": 0.95, "axis_m": 0.74, "per_axis": (19, 21), "attach": 0.04, "elem_len": (0.3, 0.4), "taper": 0.45,
+             "spread": (55, 72), "tip_spread": 12, "back_frac": 0.3, "foreshorten": 0.85, "narrow": 0.3, "stem_w_m": 0.016,
+             "stem_col": (0.42, 0.4, 0.24), "curl": 3, "droop": 6}
+    fbranch = dict(frond, card_m=1.0, axis_m=1.65, per_axis=(40, 44), elem_len=(0.42, 0.58), stem_w_m=0.03)
+    doc["atlases"]["palm_fronds"] = composed_atlas(leaf_sprites(src, "isl", isl_boxes, green=1.0), [fbranch, frond, dict(frond, droop=18)], 5101, out, "palm_fronds", half=True)
     doc["bark"]["oak_bark"] = bark(src, "oakbark", 512, 1024, (1.0, 2.0), out, "oak_bark")
     doc["bark"]["pine_bark"] = bark(src, "pinebark", 1024, 1024, (2.0, 2.0), out, "pine_bark")
     with open(out / "atlases.json", "w") as f:

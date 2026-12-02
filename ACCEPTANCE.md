@@ -206,3 +206,17 @@ contradicted carry a **[V2]** note.
 | No crash on a first start that generates the meshes | PASS for the serial path (0 of 23 cold starts); root cause in the engine UNVERIFIED | `test_generation_serial_repeatable`; report §9 |
 | Automated runs do not write the player's user data | PASS for the tools (log file and saves redirected; Godot still creates the empty user directory) | `tools/test_godot.sh`, AGENTS.md |
 | Trees look like the references | FAIL (closer: matched far canopy, no lattice, darker interiors; no distant relief / haze, crowns not leaf clusters; report §8) | report §8 |
+
+
+## Rows added by vegetation step 5: branching and clustered crowns (docs/reports/veg-leafy.md)
+| Item | Status | Evidence |
+|---|---|---|
+| Trunk divides into visible heavy limbs | PASS | `test_trunk_divides_into_heavy_limbs`; captures lineup_summer, broadleaf_close, lineup_winter |
+| Crown of several distinct foliage masses, sky between them, irregular outline | PASS (10-19 clusters; outline concavity 0.20-0.40 vs main 0.12-0.20) | `test_crown_built_from_clusters`, `test_crown_masses_outline_and_hidden_core`; report §4 |
+| Proportions per species (oak low and wide, tropical umbrella) | PASS (oak width 0.78-1.0 H, base 0.13-0.25 H) | `test_crown_proportions_per_species` |
+| Core hidden, never what one sees | FAIL at High: core first-hit share half of main's (0.23-0.38 vs 0.47-0.83) but shows as dark round lumps in thinned crowns | report §4, §7; captures forest_interior, meadow, oak_close_high |
+| Dense beech-type leaves, palm frond texture (CC0, pinned, < 4 MiB) | PASS (2.50 MiB) | `test_leaf_cluster_atlas_dense_and_sources_pinned`, `test_assets_present_and_licensed`; LICENSES.md |
+| High vegetation GPU cost not above main (in-process vs main's crowns) | walk FAIL (x1.016, inside noise); forest PASS (x0.997) | report §5, BENCHMARKS.md |
+| Far impostors matched to the new crowns | PASS with a caveat (oak eye level x0.74; unchanged spruce x0.76 in the same run) | `veg_specimen.gd lodcmp`; report §6 |
+| Winter: deciduous crowns bare | PASS headless (stem share 0.06-0.10); the winter capture predates the fix for beech / alder / hazel | `test_winter_twigs_present`; capture lineup_winter |
+| Trees look like the references | FAIL (structure much closer; foliage not yet: dark core balls at High, card sprays up close; report §8) | report §8 |

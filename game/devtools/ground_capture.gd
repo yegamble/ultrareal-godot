@@ -11,8 +11,11 @@ extends SceneTree
 ## (70 m up over the settlement), meadow (eye level on the most open natural
 ## ground, looking towards trees), forest_edge (from that ground towards the
 ## trees), snow (the meadow view in January snow), dry (the meadow view at
-## dormant-season grass, only when asked for).
-## Usage: Godot --path game -s res://devtools/ground_capture.gd -- <out_dir> [world:seed] [shots|all] [preset]
+## dormant-season grass, only when asked for), veg_aerial and
+## veg_broadleaf_close (devtools/veg_capture.gd's aerial and broadleaf_close
+## cameras, VegShots; only when asked for).
+## Usage: Godot --path game -s res://devtools/ground_capture.gd -- <out_dir> [world:seed] [shots|all] [preset] [then=<world:seed>]
+## (then=: after the shots, a second world in the same launch, see _second_world).
 ## With --headless no image is taken; each shot prints the ground-cover
 ## instance counts per density band at its camera instead.
 
@@ -22,6 +25,7 @@ var cam: Camera3D
 var filters: PackedStringArray = ["all"]
 var w: SimWorld
 var world_spec: String = "forest:7"
+var then_spec: String = ""   # second world (arg then=<world:seed>)
 var _saves_dir: String = ""
 
 const GRID: float = 8.0
@@ -40,6 +44,9 @@ func _initialize() -> void:
 	var preset: int = 2
 	if args.size() > 3:
 		preset = ["low", "medium", "high", "ultra"].find(args[3])
+	for a: String in args:
+		if a.begins_with("then="):
+			then_spec = a.substr(5)
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	BenchUtil.keep_window_drawable()
 	var settings: Node = root.get_node("Settings")
@@ -60,7 +67,7 @@ func _initialize() -> void:
 
 func _want(n: String) -> bool:
 	for f: String in filters:
-		if f == n or (f == "all" and n != "dry"):
+		if f == n or (f == "all" and n != "dry" and not n.begins_with("veg_")):
 			return true
 	return false
 
@@ -91,9 +98,57 @@ func _run() -> void:
 	else:
 		await _suburb_shots(sp)
 		await _open_shots(sp, trees)
+		# devtools/veg_capture.gd's suburb tree views, same cameras (VegShots),
+		# so one launch takes the meadow and those.
+		if _want("veg_aerial") or _want("veg_broadleaf_close"):
+			var vt: Array = VegShots.trees(w)
+			var ac: Array = VegShots.aerial_camera(w, sp)
+			await _shot("veg_aerial", ac[1], ac[2])
+			var b: Array = VegShots.isolated(vt, VegShots.grid(vt), sp, ["oak", "beech", "alder"])
+			if not b.is_empty():
+				var tc: Array = VegShots.tree_camera(w, b, 0.95, 0.45)
+				await _shot("veg_broadleaf_close", tc[0], tc[1])
+	if then_spec != "":
+		await _second_world()
 	print("done")
 	await game._shutdown()
 	quit()
+
+
+## A second world in the same launch (arg "then=<world:seed>"): the old game
+## is shut down and freed, the new one loaded with the same settings; takes
+## devtools/veg_capture.gd's forest views there (veg_forest_interior,
+## veg_lod_transition: VegShots cameras, same light).
+func _second_world() -> void:
+	await game._shutdown()
+	game.queue_free()
+	for i: int in 10:
+		await process_frame
+	world_spec = then_spec
+	var cfg := WorldConfig.from_preset(world_spec.get_slice(":", 0), world_spec.get_slice(":", 1))
+	cfg.data["persistence"] = 0
+	GameSession.pending_config = cfg
+	GameSession.pending_name = "ground2"
+	GameSession.pending_save = ""
+	game = (load("res://scenes/game_world.tscn") as PackedScene).instantiate()
+	root.add_child(game)
+	await game.world_ready
+	w = game.world
+	cam = Camera3D.new()
+	cam.far = 6000.0
+	cam.fov = 70.0
+	game.add_child(cam)
+	cam.make_current()
+	game.player.set_physics_process(false)
+	game.ui.hud.visible = false
+	w.viewer = cam
+	var sp: Vector3 = w.world_to_local(w.spawn_world[0], w.spawn_world[1], w.spawn_world[2])
+	await _env({"weather": "clear", "set_day_of_year": 172.0, "set_time_of_day_h": 10.5})
+	cam.global_position = sp + Vector3(0, 2, 0)
+	await _settle()
+	var vt: Array = VegShots.trees(w)
+	for c: Array in VegShots.forest_cameras(w, sp, vt, VegShots.grid(vt)):
+		await _shot("veg_" + str(c[0]), c[1], c[2])
 
 
 func _forest_shots(sp: Vector3, trees: Array) -> void:
