@@ -17,8 +17,15 @@ full rounded masses, no skeleton shows through.
   birch 0.75 -> 0.97, oak 0.92 -> 0.99, pine 0.84 -> 0.91; crown fill
   (foliage over the silhouette span) spruce 0.41 -> 0.88, birch 0.30 -> 0.72,
   oak 0.62 -> 0.83.
-- **GPU cost at High: see §5** (walk measured on a quiet machine before the
-  measuring had to stop; forest partly UNVERIFIED).
+- **GPU cost at High (§5)**: walk vegetation share 45.5 % (main e573f46,
+  median of 3) -> 43.0 % (2 runs), vegetation cost -10 %: PASS. Forest (dense
+  stands at crown height) 47.3 % -> 49.6 % (2 runs each), vegetation cost
+  +10 %: FAIL; reported, with the trade.
+  High draws half of the LOD0 crown cards (new `veg_crown` setting per
+  preset); Ultra keeps the full crowns.
+- **Sunlit crowns no longer frost white**: leaf cards had roughness 0.55 and
+  specular 0.4, so the blue sky's reflection washed sunlit crowns (and
+  shrubs) pale blue-white; now 0.8 / 0.2 (core 0.9 / 0.15).
 - No protocol, core or save change; `core/veg` untouched; no preset default
   changed. Tree collision unchanged (capsule from the core trunk radius and
   the species' trunk height; every variant keeps the species' base radius).
@@ -213,4 +220,62 @@ mesh data (vertex + index bytes, uncompressed estimate): 2.0 MB in 21 meshes
 
 ### GPU at High
 
-GPU_SECTION
+Method: `bench/scenario_run.gd` in-process A/B (`ab=noveg=-veg:1/...`,
+4 rounds, walk viewpoints 40 / 140 / 260 m, forest 100 / 500 / 900 m),
+unattended window (AGENTS.md), one process per build and scenario, main =
+`e573f46` (with the ground PR) in its own worktree, runs alternated, load
+1.6-3.3 (some earlier runs up to 8; runs at load 98-132 discarded), every
+segment with drawn frames (22-107 per segment). Vegetation share = 1 -
+hidden / base inside one process; the fanless M2's clock drifts by up to 2x
+between processes, so only these ratios are compared.
+
+| scenario | main share (runs) | this branch, final (runs) | vegetation cost vs the rest of the frame |
+|---|---|---|---|
+| walk | 45.5, 45.1, 49.0 % (median 45.5 %) | 43.0, 43.0 % | 0.83 -> 0.75 (**-10 %**, PASS) |
+| forest | 46.9, 47.7 % (median 47.3 %) | 48.7, 50.4 % (median 49.6 %) | 0.90 -> 0.98 (**+10 %**, FAIL) |
+
+(Runs against the older main 158cb4a / 115c301 earlier in the day, same
+method: walk 45.4, 45.9 %, forest 44.2, 45.3 %.)
+
+Per tier on the walk (frame with the tier hidden / base; main -> branch):
+LOD0 0.894 -> 0.998 (High draws half of the LOD0 crown cards, see below),
+LOD1 0.874 -> 0.908, all vegetation shadows 0.928 -> 0.931, impostors 0.957 ->
+0.963, grass 0.997 -> 1.001. Forest (final): LOD1 0.854, shadows 0.869 (main
+0.843-0.850), impostors 0.973 (main 0.954).
+
+How it got there (each step measured; numbers are the walk veg share unless
+noted): the first full-crown version cost more than main (walk 47.5-48.5 %,
+forest up to 50.9 %, draw calls in the forest 2,546 -> 4,434). Fixes, in
+order: LOD1 per variant instead of the collapsed-vertex merged mesh (4.1 M ->
+9.8 M primitives avoided); one near-shadow MultiMesh per cell; every
+species' impostors in one atlas and one MultiMesh per chunk (forest draw calls
+4,434 -> ~2,900); matte leaves (no cost change); LOD0 crown density per
+preset (`veg_crown`, below); the near shadow caster without the core and
+sparser LOD1 cards (the core fills LOD1): shadows 0.883 -> 0.931, walk 48.4
+-> 43.0 %.
+
+**`veg_crown` (new Settings key, per preset)**: the fraction of LOD0 crown
+cards drawn; the others collapse in the vertex shader (no fragment work), the
+crown core keeps the volume. Ultra 1.0 and Experimental 1.0 (full crowns),
+High 0.5, Medium 0.45, Low 0.4 (slider 0.3-1.0 in the settings screen). The
+walk measurement with every LOD0 card drawn at High ranges (no thinning):
+47.5 % (one run); with 0.5: 48.4 % before the shadow change and 43.0 % after
+it. The thinning alone changed the walk little; the shadow caster's core and
+LOD1 cards were the cost.
+
+**Forest (dense stands, 18 m flight at crown height): FAIL, +10 % vegetation
+cost** against main. The remaining extra is in LOD0/LOD1 crown fill (cores and
+fuller shells seen edge-on at crown height); shadows and impostors are
+cheaper than main. Recommended trade if the forest must match main: a lower
+`veg_crown` and no crown core at LOD1 inside closed stands (both visible as
+thinner crowns), or accept it for the look (the walk, the default game
+situation, is cheaper than main).
+
+**Shadows, honestly**: main's mid-range (60-200 m) shadows came from crown
+hulls that were 0.1 m wide (§3), i.e. nearly absent. With real hulls the
+mid-range shadows cost 0.2-1.4 % of the frame here (`nomid`: 0.994-1.008
+walk, 0.987-1.011 forest; main 0.987-0.991), within noise of main.
+
+Draw calls (average over the A/B viewpoints, final): walk 2,797 -> 3,283
+(+17 %), forest 2,562 -> 2,925 (+14 %). Primitives: walk 3.69 M -> 3.27 M,
+forest 4.02 M -> 3.20 M.
