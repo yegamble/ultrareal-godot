@@ -24,7 +24,7 @@ fi
 # (~/Library/Application Support/Godot/app_userdata/Ultrareal on macOS; AGENTS.md):
 # Godot's file log goes to a temporary file (--log-file) and saves / caches to a
 # temporary ULTRAREAL_SAVE_ROOT unless the caller set one.
-tmp_root="$(mktemp -d -t ultrareal-test)"
+tmp_root="$(mktemp -d "${TMPDIR:-/tmp}/ultrareal-test.XXXXXX")"
 trap 'rm -rf "$tmp_root"; rm -f "${log:-}"' EXIT
 godot_log=(--log-file "$tmp_root/godot.log")
 if [ -z "${ULTRAREAL_SAVE_ROOT:-}" ]; then
