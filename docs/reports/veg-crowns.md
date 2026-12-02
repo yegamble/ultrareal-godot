@@ -18,9 +18,9 @@ full rounded masses, no skeleton shows through.
   (foliage over the silhouette span) spruce 0.41 -> 0.88, birch 0.30 -> 0.72,
   oak 0.62 -> 0.83.
 - **GPU cost at High (§5)**: walk vegetation share 45.5 % (main e573f46,
-  median of 3) -> 43.0 % (2 runs), vegetation cost -10 %: PASS. Forest (dense
-  stands at crown height) 47.3 % -> 49.6 % (2 runs each), vegetation cost
-  +10 %: FAIL; reported, with the trade.
+  median of 3) -> 43.0 % (median of 4), vegetation cost -10 %: PASS. Forest
+  (dense stands at crown height) 47.3 % -> 49.5 % (2 / 4 runs), vegetation
+  cost +9 %: FAIL; reported, with the trade.
   High draws half of the LOD0 crown cards (new `veg_crown` setting per
   preset); Ultra keeps the full crowns.
 - **Sunlit crowns no longer frost white**: leaf cards had roughness 0.55 and
@@ -195,19 +195,21 @@ fill-top drop is the wider, clumped crown with gaps between tuft clumps).
 
 | form | v0 | v1 | v2 | v3 | hull | main LOD0 / LOD1 |
 |---|---|---|---|---|---|---|
-| oak | 3,128 / 876 | 3,028 / 862 | 3,122 / 980 | 3,070 / 946 | 104 | 4,500 / 1,080 |
-| spruce | 3,896 / 836 | 4,348 / 964 | 2,668 / 648 | 2,640 / 616 | 104 | 4,724 / 992 |
-| birch | 3,766 / 1,040 | 3,290 / 1,004 | 3,458 / 1,020 | 3,108 / 844 | 104 | 3,240 / 820 |
-| pine | 4,228 / 916 | 3,974 / 868 | 4,178 / 908 | 3,996 / 864 | 104 | 3,340 / 544 |
-| beech | 3,650 / 932 | 3,508 / 900 | 3,924 / 980 | 3,526 / 900 | 104 | (oak mesh) |
-| alder | 4,446 / 816 | 3,650 / 724 | 4,104 / 768 | 3,810 / 744 | 104 | (oak mesh) |
-| tropical | 3,474 / 1,068 | 3,478 / 768 | 3,512 / 992 | 3,640 / 876 | 104 | (oak mesh) |
-| palm | 1,024 / 208 | 1,024 / 208 | 920 / 188 | 1,088 / 224 | 104 | (oak mesh) |
-| hazel | 1,322 / 328 | 1,450 / 336 | 1,294 / 320 | 1,258 / 304 | 96 | 624 / 204 |
-| juniper | 868 / 228 | 1,096 / 276 | 998 / 248 | 982 / 280 | 96 | (hazel mesh) |
-| willow | 690 / 200 | 692 / 172 | 744 / 180 | 650 / 180 | 96 | (hazel mesh) |
-| tropical_shrub | 890 / 232 | 864 / 216 | 926 / 240 | 908 / 236 | 96 | (hazel mesh) |
+| oak | 3,128 / 812 | 3,028 / 750 | 3,122 / 736 | 3,070 / 730 | 104 | 4,500 / 1,080 |
+| spruce | 3,896 / 708 | 4,348 / 744 | 2,668 / 476 | 2,640 / 516 | 104 | 4,724 / 992 |
+| birch | 3,766 / 668 | 3,290 / 604 | 3,458 / 620 | 3,108 / 636 | 104 | 3,240 / 820 |
+| pine | 4,228 / 456 | 3,974 / 636 | 4,178 / 668 | 3,996 / 448 | 104 | 3,340 / 544 |
+| beech | 3,650 / 804 | 3,508 / 772 | 3,924 / 852 | 3,526 / 780 | 104 | (oak mesh) |
+| alder | 4,446 / 708 | 3,650 / 548 | 4,104 / 600 | 3,810 / 508 | 104 | (oak mesh) |
+| tropical | 3,474 / 716 | 3,478 / 668 | 3,512 / 680 | 3,640 / 724 | 104 | (oak mesh) |
+| palm | 1,024 / 156 | 1,024 / 156 | 920 / 144 | 1,088 / 168 | 104 | (oak mesh) |
+| hazel | 1,322 / 276 | 1,450 / 292 | 1,294 / 280 | 1,258 / 280 | 96 | 624 / 204 |
+| juniper | 868 / 192 | 1,096 / 224 | 998 / 220 | 982 / 192 | 96 | (hazel mesh) |
+| willow | 690 / 156 | 692 / 176 | 744 / 172 | 650 / 172 | 96 | (hazel mesh) |
+| tropical_shrub | 890 / 188 | 864 / 196 | 926 / 228 | 908 / 204 | 96 | (hazel mesh) |
 
+At High half of the LOD0 crown cards of cored crowns collapse (`veg_crown`
+0.5); the triangle counts above are the meshes (Ultra draws them all).
 Main's hulls were 104 / 96 triangles too, but 0.1 m wide (§3).
 
 ### Startup and memory (headless, `VegetationLibrary.create_default`)
@@ -231,8 +233,11 @@ between processes, so only these ratios are compared.
 
 | scenario | main share (runs) | this branch, final (runs) | vegetation cost vs the rest of the frame |
 |---|---|---|---|
-| walk | 45.5, 45.1, 49.0 % (median 45.5 %) | 43.0, 43.0 % | 0.83 -> 0.75 (**-10 %**, PASS) |
-| forest | 46.9, 47.7 % (median 47.3 %) | 48.7, 50.4 % (median 49.6 %) | 0.90 -> 0.98 (**+10 %**, FAIL) |
+| walk | 45.5, 45.1, 49.0 % (median 45.5 %) | 43.0, 43.0, 43.3, 42.5 % (median 43.0 %) | 0.83 -> 0.75 (**-10 %**, PASS) |
+| forest | 46.9, 47.7 % (median 47.3 %) | 48.7, 50.4, 49.4, 49.5 % (median 49.5 %) | 0.90 -> 0.98 (**+9 %**, FAIL) |
+
+The last two branch runs of each row are the final code (pine and juniper
+keep all LOD0 cards; crown AO dims the sun; core from the twig cells).
 
 (Runs against the older main 158cb4a / 115c301 earlier in the day, same
 method: walk 45.4, 45.9 %, forest 44.2, 45.3 %.)
@@ -257,13 +262,15 @@ sparser LOD1 cards (the core fills LOD1): shadows 0.883 -> 0.931, walk 48.4
 **`veg_crown` (new Settings key, per preset)**: the fraction of LOD0 crown
 cards drawn; the others collapse in the vertex shader (no fragment work), the
 crown core keeps the volume. Ultra 1.0 and Experimental 1.0 (full crowns),
-High 0.5, Medium 0.45, Low 0.4 (slider 0.3-1.0 in the settings screen). The
+High 0.5, Medium 0.45, Low 0.4 (slider 0.3-1.0 in the settings screen);
+open crowns (pine, juniper: core < 0.5) are never thinned (their limbs would
+show). The
 walk measurement with every LOD0 card drawn at High ranges (no thinning):
 47.5 % (one run); with 0.5: 48.4 % before the shadow change and 43.0 % after
 it. The thinning alone changed the walk little; the shadow caster's core and
 LOD1 cards were the cost.
 
-**Forest (dense stands, 18 m flight at crown height): FAIL, +10 % vegetation
+**Forest (dense stands, 18 m flight at crown height): FAIL, +9 % vegetation
 cost** against main. The remaining extra is in LOD0/LOD1 crown fill (cores and
 fuller shells seen edge-on at crown height); shadows and impostors are
 cheaper than main. Recommended trade if the forest must match main: a lower
@@ -279,3 +286,71 @@ walk, 0.987-1.011 forest; main 0.987-0.991), within noise of main.
 Draw calls (average over the A/B viewpoints, final): walk 2,797 -> 3,283
 (+17 %), forest 2,562 -> 2,925 (+14 %). Primitives: walk 3.69 M -> 3.27 M,
 forest 4.02 M -> 3.20 M.
+
+## 6. Look: shading fixes
+
+- **Frosted crowns** (main and the first version of this branch): sunlit
+  crowns and shrubs read pale blue-white. Cause: leaf cards had roughness
+  0.55 and specular 0.4 and their normals lean up and out of the crown, so the
+  blue sky's reflection (Fresnel) washed them out, worst against the light.
+  Now roughness 0.8 / specular 0.2 (core 0.9 / 0.15): saturated mid-to-dark
+  greens with small highlights. Verified with captures from the same camera
+  (meadow, forest edge; main: `docs/screenshots/veg-ground/meadow_after.jpg`,
+  `forest_edge_after.jpg`).
+- **Dark interiors**: the crown AO (depth in the crown) also dims direct
+  sunlight (`AO_LIGHT_AFFECT` 0.6 leaves and limbs, 0.8 core), so limbs and
+  cards inside a crown are shadowed, not sunlit; crowns read as a lit shell
+  over a dark interior, closer to both references.
+
+## 7. Captures (`docs/screenshots/veg-crowns/`, High, same cameras as main)
+
+Final code. "Before" is on main: `docs/screenshots/veg-realism/<shot>_after.jpg`
+(PR #39's trees; taken before the ground PR, so the ground differs) and
+`docs/screenshots/veg-ground/<shot>_after.jpg` (main e573f46, current ground).
+
+| file | camera (tool) | judgement against the references |
+|---|---|---|
+| forest_interior | veg_capture forest:7 | fuller, saturated broadleaf and pine foliage at eye level; birches still show long white arching limbs (thinner than main) |
+| lod_transition | veg_capture forest:7 | crowns from above read as dark green masses; some limbs of near trees still visible at High (half the LOD0 cards); no visible pop at 60 m |
+| aerial | veg_capture suburb:7 | the clearest gain: dense, dark, lumpy broadleaf crowns instead of light thin ones |
+| broadleaf_close | veg_capture suburb:7 | full, varied crowns (variants visible), no skeleton |
+| conifer_close | veg_capture suburb:7 | pines and spruces with dense crowns |
+| trunk_close | veg_capture suburb:7 | unchanged bark |
+| winter | veg_capture suburb:7 | bare crowns with fine twigs (the sprays' stems), spruces green |
+| forest_floor | ground_capture forest:7 (main: veg-ground/forest_floor_after) | foliage now at eye level looking downslope, a juniper/hazel layer; birches still white trunks with some arching limbs |
+| meadow, forest_edge | ground_capture suburb:7 | no frosting; dark green edge with shrubs stepping down |
+| lineup_summer, lineup_winter | veg_specimen (all 12 species, variant 0) | oak, spruce, birch, pine, beech, alder, tropical, palm, hazel, juniper, dwarf willow, tropical shrub; winter: deciduous bare with twigs, conifers green |
+
+Honest assessment: much closer to reference 1 and 2 (full dark crowns,
+spruces as dense cones, crowns from above are masses, stands not cloned).
+Still short: beech / alder / hazel look lacy and their core shows a regular
+pattern (they borrow the birch atlas; a beech scan is a follow-up), the palm
+has no frond texture, birch limbs read as white arcs in the forest interior,
+the forest scenario costs more than main, and the line-up's crowns are
+smoother ovals than the references' irregular ones.
+
+## 8. Tests
+
+New in `game/tests/test_vegetation.gd`: `test_variants_deterministic_and_distinct`,
+`test_every_core_species_has_its_own_form`, `test_crown_coverage` (VegCoverage,
+`game/tests/veg_coverage.gd`), `test_crown_ao_from_depth`,
+`test_winter_twigs_present`, `test_variant_choice_per_instance` (incl. a
+felled neighbour does not change a variant), `test_generated_meshes_cached`.
+Changed (the fact changed): `test_mesh_budgets_per_lod` (every species and
+variant, hull <= 128, near shadow caster lighter than LOD1),
+`test_cards_at_real_scale` (all forms), `test_multimeshes_grouped_and_shadow_tiers`
+(beech has its own group; per-variant LOD0/LOD1 MultiMeshes; one near-shadow
+and one hull MultiMesh per group and cell; one impostor MultiMesh per chunk
+with each instance's atlas cell), `test_seasons_still_switch` and
+`test_world_env:test_deciduous_flag_per_species` (impostors share one
+material, the season flag is per instance).
+
+## 9. Not verified
+
+- Medium / Low / Ultra GPU cost (only High measured); Ultra draws every LOD0
+  card (the walk with every card at High ranges measured 47.5 %, one run, on
+  an earlier version).
+- Desktop GPUs, Windows / Linux.
+- Startup on a clean machine without other agents (runs at load 2-10).
+- Texture memory in the game monitor (impostor atlas 1280 x 1280 RGBA8 with
+  mips ~8.7 MB replaces per-species impostor textures).

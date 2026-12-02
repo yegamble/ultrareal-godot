@@ -46,9 +46,13 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 - DONE step 2: ground, meadow and light under the canopy: scanned CC0 ground cover (grass clumps, daisies, yellow flowers, herbs, ferns) and turf / leaf / needle litter, client canopy raster (cover, conifer share, stand, settled) for forest floor, under-canopy ambient, far forest carpet and the horizon colour, flowers in drifts, far meadow colour from the cards, grade (`feat/veg-ground`, docs/reports/veg-ground.md)
 - TODO [small] measure the ground at Low / Medium / Ultra and in the forest scenario (only the High walk measured)
 - TODO [medium] forest interior still light: a moss / understory layer and darker lower crowns; distant relief beyond the loaded terrain (Overview heights for a far terrain mesh) so the horizon is not a plane
-- TODO step 3 [large]: parametric skeletons for all 15 core species (beech, alder, juniper, fern, reed, palm have their own forms), 3-4 variants per species picked by the instance hash, fuller rounded broadleaf crowns, LOD2 billboard cloud, twig cards for winter crowns
+- DONE step 3: parametric Weber-Penn style skeletons with per-species habits for all 12 core trees and shrubs, 4 shape variants each (spruce: closed-forest variants by crowding), shell-filled clumped crowns over a leafy core, depth-in-crown shading, matte leaves (no more frosted crowns), one impostor atlas for every species, startup mesh cache, `veg_crown` LOD0 crown density per preset (`feat/veg-crowns`, docs/reports/veg-crowns.md)
+- TODO [small] beech / alder / hazel use the birch leaf atlas: lacy crowns and a visible lattice in their core; add a denser CC0 beech leaf scan (and a hazel one)
+- TODO [small] palm fronds from a palm-frond scan (now pinnate rows of birch sprays)
+- TODO [medium] dense forest at crown height costs +10 % vegetation GPU time vs main at High (walk -10 %): options in docs/reports/veg-crowns.md §5 (lower veg_crown inside closed stands, no LOD1 core in stands)
+- TODO [small] closed-forest spruce variant: trees at chunk edges count fewer neighbours (deterministic, chunk-local); a cross-chunk count would need the neighbours' data at build time
 - TODO step 4 [medium-large]: octahedral impostors (albedo + normal, baked at startup, cached in user://) replacing the 2-quad impostor; far forest carpet to the view distance
-- TODO [small] measure the forest scenario A/B before/after (not measured in step 1: window occluded); the forest draws ~1,500 LOD0 trees within 60 m
+- DONE measure the forest scenario A/B before/after (`feat/veg-crowns` §5)
 - TODO [small] attribute the in-game texture-memory rise (172.7 -> 228.5 MB in the walk; vegetation textures account for ~9 MB)
 
 ## Open findings from verification-2 (main @ 90c474f; severity, size)
