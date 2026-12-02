@@ -57,7 +57,7 @@ static func render(runs: Array[Dictionary]) -> String:
 	s += "Do not edit by hand. Medians over the runs in each table; `n` = runs. Window 1600x900, vsync off.\n"
 	s += "1% / 0.1% low = 1000 / p99 / p99.9 frame time. Budget use = average stage time / per-frame budget (Settings `mesh_budget_ms`).\n"
 	s += "GC = core GC pauses during the measurement window (count / total ms). Load = 1-minute load average at window start (min-max over runs).\n"
-	s += "A run is **contended** when the 1-minute load average at its window start or end exceeded the threshold recorded in the run (default 12 on this 8-core M2): other jobs were competing for CPU/GPU. Contended runs are not representative and are listed only in their own table.\n\n"
+	s += "A run is **contended** when the 1-minute load average at its window start or end exceeded the threshold recorded in the run (default 12 on this 8-core M2): other jobs were competing for CPU/GPU. Since 2026-12-01 (perf/high-preset) a run is also contended when its window was not drawn for more than 2 % of the main-loop iterations (macOS does not draw occluded windows; those iterations are not frames and are not measured). Contended runs are not representative and are listed only in their own table.\n\n"
 	s += "## Representative runs (not contended)\n\n"
 	s += _table(quiet) if not quiet.is_empty() else "None.\n"
 	s += "\n## Contended runs (NOT representative)\n\n"
@@ -128,13 +128,19 @@ static func _every_run(runs: Array[Dictionary]) -> String:
 				int(last_e.get("fragments", 0)), int(d.get("debris_settled_reports", 0)), int(d.get("debris_forced_settles", 0)), int(d.get("debris_cap", 0))])
 		if r.has("walk"):
 			var wk: Dictionary = r["walk"]
-			extra.append("walked %.0f m, %d waypoints reached, %d skipped (stuck)" % [float(wk.get("distance_m", 0)), int(wk.get("reached_index", 0)) - int(wk.get("waypoints_skipped_stuck", 0)), int(wk.get("waypoints_skipped_stuck", 0))])
+			if wk.has("distance_in_window_m"):
+				extra.append("walked %.0f m of a %.0f m GetRoute loop" % [float(wk.get("distance_in_window_m", 0)), float(wk.get("path_length_m", 0))])
+			else:   # runs before the GetRoute walk (streetlight route)
+				extra.append("walked %.0f m, %d waypoints reached, %d skipped (stuck)" % [float(wk.get("distance_m", 0)), int(wk.get("reached_index", 0)) - int(wk.get("waypoints_skipped_stuck", 0)), int(wk.get("waypoints_skipped_stuck", 0))])
 		if r.has("env"):
 			var e: Dictionary = r["env"]
 			extra.append("env %.1f h, rain %.2f, clouds %.2f, lights %s" % [float(e.get("time_of_day_h", 0)), float(e.get("rain", 0)), float(e.get("cloud_cover", 0)), str(e.get("streetlights_on", false))])
 		var npc: Dictionary = r.get("npc", {})
 		if int(npc.get("batches", 0)) > 0:
-			extra.append("NpcBatch %d (max %d people, not rendered)" % [int(npc.get("batches", 0)), int(npc.get("max_people_in_batch", 0))])
+			extra.append("NpcBatch %d (max %d people, %s)" % [int(npc.get("batches", 0)), int(npc.get("max_people_in_batch", 0)),
+				("rendered: near rigs max %d, crowd max %d" % [int(npc.get("near_rigs_max", 0)), int(npc.get("crowd_max", 0))]) if bool(npc.get("rendered", false)) else "not rendered"])
+		if r.has("iterations_undrawn"):
+			extra.append("%d frames drawn, %d main-loop iterations not drawn (occluded window)%s" % [int(r.get("frames_drawn", 0)), int(r.get("iterations_undrawn", 0)), ": not representative" if bool(r.get("window_occluded", false)) else ""])
 		var gm: int = int(r.get("frames_without_ground_under_viewer", 0))
 		if gm > 0:
 			extra.append("%d frames over unloaded terrain" % gm)
