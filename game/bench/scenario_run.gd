@@ -439,6 +439,8 @@ func _gpu_ab(w: SimWorld, p: PlayerController) -> void:
 			var parsed: Variant = JSON.parse_string(item.get_slice(":", 1))
 			kv[item.get_slice(":", 0)] = parsed if parsed != null else item.get_slice(":", 1)
 		configs.append([nm, kv])
+	if ab_configs.contains("-crowns"):
+		_swap_crowns(w, false)   # generate main's meshes before any segment is timed
 	var base_values: Dictionary = settings.values.duplicate()
 	var res: Dictionary = {}
 	for c: Array in configs:
@@ -543,6 +545,50 @@ func _apply_render_only(w: SimWorld) -> void:
 
 
 ## Diagnosis toggles (hide RenderingServer instances or switch their shadows).
+var _crown_map: Dictionary = {}       # mesh RID of the running build -> main's (legacy) mesh RID
+var _legacy_lib: Array[VegetationSpecies] = []
+
+
+## Swaps every vegetation MultiMesh to main's (legacy) meshes of the same
+## species, variant and LOD ([param legacy] true) or back. The legacy library is
+## generated on first use (VegetationMeshGen.legacy, reproduces main's meshes).
+func _swap_crowns(w: SimWorld, legacy: bool) -> void:
+	if _legacy_lib.is_empty():
+		VegetationMeshGen.legacy = true
+		_legacy_lib = VegetationLibrary.create_default()
+		VegetationMeshGen.legacy = false
+		var groups: Dictionary = {}
+		for sid: int in w.vegetation.species:
+			var s: VegetationSpecies = w.vegetation.species[sid]
+			groups[s.group] = s
+		for gid: int in groups:
+			var s: VegetationSpecies = groups[gid]
+			if s.kind == VegetationMeshGen.KIND_GRASS or gid >= _legacy_lib.size():
+				continue
+			var l: VegetationSpecies = _legacy_lib[gid]
+			w.vegetation._apply_crown(l)
+			for v: int in mini(s.variant_lods.size(), l.variant_lods.size()):
+				for k: int in 2:
+					_crown_map[((s.variant_lods[v] as Array)[k] as Mesh).get_rid()] = ((l.variant_lods[v] as Array)[k] as Mesh).get_rid()
+			for k: int in mini(s.lods.size(), l.lods.size()):
+				_crown_map[s.lods[k].get_rid()] = l.lods[k].get_rid()
+			if s.shadow_near_mesh != null and l.shadow_near_mesh != null:
+				_crown_map[s.shadow_near_mesh.get_rid()] = l.shadow_near_mesh.get_rid()
+			if s.shadow_mesh != null and l.shadow_mesh != null:
+				_crown_map[s.shadow_mesh.get_rid()] = l.shadow_mesh.get_rid()
+		notes.append("crowns A/B: %d meshes mapped to main's" % _crown_map.size())
+	var swapped: int = 0
+	for key: Vector2i in w.vegetation._chunks:
+		var c: Variant = w.vegetation._chunks[key]
+		for mm: RID in c.mesh_of:
+			var orig: RID = c.mesh_of[mm]
+			if _crown_map.has(orig):
+				RenderingServer.multimesh_set_mesh(mm, _crown_map[orig] if legacy else orig)
+				swapped += 1
+	if legacy:
+		print("CROWNS legacy: %d multimeshes" % swapped)
+
+
 func _toggle(w: SimWorld, what: String, on: bool) -> void:
 	match what:
 		"people":
@@ -572,6 +618,12 @@ func _toggle(w: SimWorld, what: String, on: bool) -> void:
 								RenderingServer.instance_geometry_set_cast_shadows_setting(c.rids[i * 2], c.casts[i] if on else RenderingServer.SHADOW_CASTING_SETTING_OFF)
 					elif what == "veg" or t == tier:
 						RenderingServer.instance_set_visible(c.rids[i * 2], on)
+		"crowns":
+			# Off: main 02bea1f's broadleaf crowns (VegetationMeshGen.legacy:
+			# lathe-hull cores, no clusters) on the same instances, so the new
+			# and the old trees are compared inside one process (A/B config
+			# "main=-crowns:1"). Impostors stay the new bake.
+			_swap_crowns(w, not on)
 		"veg_near_lod1_shadow":
 			# Off: trees in the LOD0 range cast their own (LOD0) shadow instead
 			# of the shadows-only LOD1 instance (what the near shadow costs).

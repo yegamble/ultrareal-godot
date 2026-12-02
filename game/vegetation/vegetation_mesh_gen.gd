@@ -43,6 +43,11 @@ const PART_LEAF: int = 1
 const PART_CORE: int = 2
 ## Shape variants per species (chosen per instance by VegetationSystem).
 const VARIANTS: int = 4
+## Diagnosis (bench/scenario_run.gd "-crowns" toggle): true makes [method form]
+## return main 02bea1f's broadleaf forms (lathe-hull crowns, no clusters, birch
+## atlas for hazel, the old palm), so both generations can be compared in one
+## process. Never set in the game.
+static var legacy: bool = false
 ## Every tree / shrub form (VegetationLibrary maps the core's species onto these).
 const FORMS: PackedStringArray = ["oak", "beech", "birch", "alder", "spruce", "pine", "tropical", "palm", "hazel", "juniper", "willow", "tropical_shrub"]
 
@@ -111,10 +116,11 @@ static func form(name: String) -> Dictionary:
 				"card_len": Vector2(0.8, 1.05), "branch_len": Vector2(1.9, 2.6), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
 				"lod1_scale": 1.9, "crown_w": 0.72}
 			# Clustered crown: an open-grown oak forks low into heavy limbs.
-			p.merge({"clusters": 16, "cluster_r": 0.28, "cluster_gap": 0.74, "cluster_flat": 0.75, "outer": 0.85, "fork": 0.3, "scaffolds": 4,
-				"crown_base": 0.17, "crown_r": 10.5, "core": 0.52, "shell_cards": 560, "shell_branch": 0.5, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0),
-				"lat_pitch": Vector2(4.0, 28.0), "lat_bow": 0.06,
-				"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
+			if not legacy:
+				p.merge({"clusters": 16, "cluster_r": 0.28, "cluster_gap": 0.74, "cluster_flat": 0.75, "outer": 0.85, "fork": 0.3, "scaffolds": 4,
+					"crown_base": 0.17, "crown_r": 10.5, "core": 0.52, "shell_cards": 560, "shell_branch": 0.5, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0),
+					"lat_pitch": Vector2(4.0, 28.0), "lat_bow": 0.06,
+					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
 		"beech":
 			# Tall smooth grey bole, dense ovoid crown of ascending limbs; foliage
 			# in flat, horizontal layered sprays.
@@ -125,10 +131,11 @@ static func form(name: String) -> Dictionary:
 				"face_up": 0.8, "lod1_every": 5, "lod1_scale": 1.9, "crown_w": 0.72}
 			# Clustered: a tall bole forking into ascending limbs; many flat,
 			# layered masses of dense beech-type leaves.
-			p.merge({"clusters": 19, "cluster_r": 0.26, "cluster_gap": 0.76, "cluster_flat": 0.62, "outer": 0.82, "fork": 0.42, "scaffolds": 5, "scaffold_len": 0.72,
-				"crown_base": 0.24, "crown_r": 8.2, "core": 0.52, "shell_cards": 580, "shell_branch": 0.5, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0),
-				"atlas": "beech_leaves", "face_up": 0.6, "lat_pitch": Vector2(10.0, 40.0), "lat_bow": 0.06,
-				"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
+			if not legacy:
+				p.merge({"clusters": 19, "cluster_r": 0.26, "cluster_gap": 0.76, "cluster_flat": 0.62, "outer": 0.82, "fork": 0.42, "scaffolds": 5, "scaffold_len": 0.72,
+					"crown_base": 0.24, "crown_r": 8.2, "core": 0.52, "shell_cards": 580, "shell_branch": 0.5, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0),
+					"atlas": "beech_leaves", "face_up": 0.6, "lat_pitch": Vector2(10.0, 40.0), "lat_bow": 0.06,
+					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
 		"birch":
 			# Slender white stem to the top, narrow open crown of ascending limbs
 			# arching over at the ends, fine pendulous twigs (hanging sprays).
@@ -139,9 +146,10 @@ static func form(name: String) -> Dictionary:
 				"lod1_every": 5, "lod1_scale": 1.9, "crown_w": 0.65}
 			# Clustered: limbs rise from the white stem and arch over; small
 			# masses of hanging sprays.
-			p.merge({"clusters": 16, "cluster_r": 0.31, "cluster_gap": 0.78, "cluster_flat": 0.95, "outer": 0.8, "crown_base": 0.32, "crown_r": 4.4, "core": 0.48,
-				"shell_cards": 640, "shell_branch": 0.45, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0), "lat_pitch": Vector2(40.0, 65.0), "lat_bow": 0.14,
-				"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
+			if not legacy:
+				p.merge({"clusters": 16, "cluster_r": 0.31, "cluster_gap": 0.78, "cluster_flat": 0.95, "outer": 0.8, "crown_base": 0.32, "crown_r": 4.4, "core": 0.48,
+					"shell_cards": 640, "shell_branch": 0.45, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0), "lat_pitch": Vector2(40.0, 65.0), "lat_bow": 0.14,
+					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
 		"alder":
 			# Single straight stem to the top (excurrent), narrow conical-ovoid
 			# crown of many short, near-horizontal limbs; dark dense foliage.
@@ -151,9 +159,10 @@ static func form(name: String) -> Dictionary:
 				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(1.8, 2.3), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
 				"lod1_scale": 1.9, "crown_w": 0.7}
 			# Clustered: short limbs all the way up a straight stem, dense dark masses.
-			p.merge({"clusters": 16, "cluster_r": 0.31, "cluster_gap": 0.76, "cluster_flat": 0.8, "outer": 0.8, "crown_base": 0.2, "crown_r": 4.8, "core": 0.52,
-				"shell_cards": 510, "shell_branch": 0.5, "shell_len": 1.2, "shell_depth": Vector2(0.82, 1.0), "atlas": "beech_leaves", "lat_pitch": Vector2(5.0, 35.0), "lat_bow": 0.05,
-				"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
+			if not legacy:
+				p.merge({"clusters": 16, "cluster_r": 0.31, "cluster_gap": 0.76, "cluster_flat": 0.8, "outer": 0.8, "crown_base": 0.2, "crown_r": 4.8, "core": 0.52,
+					"shell_cards": 510, "shell_branch": 0.5, "shell_len": 1.2, "shell_depth": Vector2(0.82, 1.0), "atlas": "beech_leaves", "lat_pitch": Vector2(5.0, 35.0), "lat_bow": 0.05,
+					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
 		"spruce":
 			# Dense spire: trunk to the top, whorls of limbs drooping and turning up
 			# at the tips, curtains of hanging branchlets; foliage to near the ground
@@ -179,21 +188,25 @@ static func form(name: String) -> Dictionary:
 				"face_up": 0.6, "lod1_every": 5, "lod1_scale": 1.9, "crown_w": 0.72}
 			# Clustered: a tall bole forking into a few huge limbs under a wide,
 			# flat umbrella of separate leaf masses.
-			p.merge({"clusters": 16, "cluster_r": 0.25, "cluster_gap": 0.74, "cluster_flat": 0.55, "outer": 0.85, "fork": 0.44, "scaffolds": 4, "scaffold_len": 0.75,
-				"crown_base": 0.42, "crown_r": 14.0, "core": 0.45, "under_share": 0.36, "shell_cards": 620, "shell_branch": 0.5, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0),
-				"lat_pitch": Vector2(10.0, 30.0), "lat_bow": 0.05,
-				"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
+			if not legacy:
+				p.merge({"clusters": 16, "cluster_r": 0.25, "cluster_gap": 0.74, "cluster_flat": 0.55, "outer": 0.85, "fork": 0.44, "scaffolds": 4, "scaffold_len": 0.75,
+					"crown_base": 0.42, "crown_r": 14.0, "core": 0.45, "under_share": 0.36, "shell_cards": 620, "shell_branch": 0.5, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0),
+					"lat_pitch": Vector2(10.0, 30.0), "lat_bow": 0.05,
+					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
 		"palm":
 			# Slender curved trunk without branches, a crown of arching pinnate
-			# fronds at the top (pinnate leaf sprays; no palm-specific scan).
+			# fronds at the top (scanned frond sections, palm_fronds atlas).
 			p = {"habit": "palm", "atlas": "palm_fronds", "bark": "pine_bark", "height": 15.0, "r0": 0.22, "flare": 0.6, "taper": 0.3, "lean": 1.6,
 				"trunk_segs": 8, "crown_base": 0.85, "crown_r": 4.4, "l1_n": 16, "card_len": Vector2(0.85, 1.15), "branch_len": Vector2(1.8, 2.4),
 				"core": 0.0, "lod1_every": 4, "lod1_scale": 1.6, "lod1_branch_every": 3, "lod1_branch_scale": 1.3, "lod1_limbs": false,
 				"crown_w": 0.5, "evergreen": false}
+			if legacy:
+				# main 02bea1f: rows of birch leaf sprays along the rachis.
+				p.merge({"atlas": "birch_leaves", "crown_r": 3.5, "card_len": Vector2(0.6, 0.8), "branch_len": Vector2(1.6, 2.2), "legacy_palm": true}, true)
 		"hazel":
 			# Multi-stemmed: many stems from the root arching out, side shoots,
 			# rounded leaves in a dense mound.
-			p = {"lobes": 6, "lobe_amp": 0.26, "core": 0.68, "shell_branch": 0.8, "shell_cards": 130, "clump_r": 0.45, "lod1_every": 6, "lod1_scale": 1.7, "lod1_branch_every": 4, "lod1_branch_scale": 1.45, "lod1_limbs": false, "shell_len": 1.15, "habit": "shrub", "atlas": "beech_leaves", "bark": "oak_bark", "height": 4.0, "stems": 9, "stem_spread": 0.45, "crown_r": 2.0,
+			p = {"lobes": 6, "lobe_amp": 0.26, "core": 0.68, "shell_branch": 0.8, "shell_cards": 130, "clump_r": 0.45, "lod1_every": 6, "lod1_scale": 1.7, "lod1_branch_every": 4, "lod1_branch_scale": 1.45, "lod1_limbs": false, "shell_len": 1.15, "habit": "shrub", "atlas": "birch_leaves" if legacy else "beech_leaves", "bark": "oak_bark", "height": 4.0, "stems": 9, "stem_spread": 0.45, "crown_r": 2.0,
 				"shape": SHAPE_SPHERICAL, "crown_base": 0.15, "l1_droop": 0.4, "l2_per_m": 1.0, "l2_len": 0.45, "l2_spread": 50.0, "l2_droop": 0.4,
 				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(1.4, 1.9), "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1, "hang": 0.2,
 				"crown_w": 0.75}
@@ -1117,6 +1130,21 @@ static func _palm(f: Dictionary, v: Dictionary, r: RandomNumberGenerator) -> Dic
 		var fr: Array = _branch(crown, dir, length, 4, lerpf(0.45, 0.95, age) * float(v["droop"]), 0.0, 0.05, 0.012, 0.5)
 		limbs.append(_limb(fr[0], fr[1], fr[2], phase, 1))
 		var fp: PackedVector3Array = fr[0]
+		if bool(f.get("legacy_palm", false)):
+			# main 02bea1f (diagnosis: VegetationMeshGen.legacy): two rows of
+			# leaf sprays per step along the rachis.
+			var nk0: int = maxi(2, roundi(length / 1.4))
+			for k: int in nk0:
+				var u: float = lerpf(0.12, 0.7, float(k) / maxf(nk0 - 1, 1))
+				var a: Array = _at(fp, u)
+				var rd: Vector3 = a[1]
+				var side: Vector3 = rd.cross(Vector3.UP)
+				side = side.normalized() if side.length_squared() > 1e-4 else Vector3.RIGHT
+				for sgn: float in [-1.0, 1.0]:
+					var face: Vector3 = (Vector3.UP * 0.8 - side * sgn * 0.55).normalized()
+					var up: Vector3 = (rd + side * sgn * 0.25).normalized()
+					cards.append([a[0], up, face, minf(r.randf_range(blen.x, blen.y), length * (1.0 - u) * 1.1 + 0.4), lerpf(0.5, 1.0, u), phase, CARD_BRANCH, r.randf(), _idx(st)])
+			continue
 		# Frond: scanned pinnate frond sections (leaflets on both sides of the
 		# rachis, palm_fronds atlas) chained along the arching rachis, two per
 		# step rolled to a shallow V (the leaflets' keel seen end-on).

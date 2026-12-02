@@ -87,6 +87,7 @@ class ChunkVeg:
 	var tiers := PackedByteArray()  # per instance (rids[2 i]): TIER_*
 	var casts := PackedByteArray()  # per instance: its RenderingServer.ShadowCastingSetting
 	var counts := PackedInt32Array()  # per instance: MultiMesh instance count
+	var mesh_of: Dictionary = {}    # owned MultiMesh RID -> the mesh RID it was built with (diagnosis swaps)
 	var body: RID
 	var shapes: Array[Shape3D] = []
 	var body_index: PackedInt32Array # shape idx -> instance idx
@@ -551,6 +552,7 @@ func _commit(c: ChunkVeg) -> void:
 	c.tiers = PackedByteArray()
 	c.casts = PackedByteArray()
 	c.counts = PackedInt32Array()
+	c.mesh_of = {}
 	c.built_instances = 0
 	var off: int = RenderingServer.SHADOW_CASTING_SETTING_OFF
 	var only: int = RenderingServer.SHADOW_CASTING_SETTING_SHADOWS_ONLY
@@ -650,6 +652,7 @@ func _add_mm(c: ChunkVeg, mesh: Mesh, buf: PackedFloat32Array, count: int, base:
 	RenderingServer.multimesh_set_mesh(mm, mesh.get_rid())
 	RenderingServer.multimesh_allocate_data(mm, count, RenderingServer.MULTIMESH_TRANSFORM_3D, false, true)
 	RenderingServer.multimesh_set_buffer(mm, buf)
+	c.mesh_of[mm] = mesh.get_rid()
 	_add_instance(c, mm, count, base, scenario, vmin, vmax, cast, tier)
 	c.rids[c.rids.size() - 1] = mm   # this pair owns the MultiMesh
 	return mm
