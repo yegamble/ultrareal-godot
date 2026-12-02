@@ -4,10 +4,11 @@ extends SceneTree
 ## scripted camera/player path, a warm-up and then a fixed measurement window.
 ##
 ## Usage (normally through tools/bench.sh):
-##   Godot --path game --resolution 1600x900 -s res://bench/scenario_run.gd -- \
+##   Godot --path game --windowed --resolution 800x450 -s res://bench/scenario_run.gd -- \
 ##     scenario=<name> preset=<low|medium|high|ultra> out=<file.json> \
 ##     [warmup=10] [measure=35] [run=a] [pprof=127.0.0.1:6060 pprof_out=<dir>] \
-##     [--sim-transport=ipc|native]
+##     [--sim-transport=ipc|native] [window=full|WxH]  </dev/null
+## Renders at 1600x900 whatever the window size (BenchUtil.set_render_size).
 ## Scenarios: see SCENARIOS. Writes one JSON document (no per-frame arrays) and
 ## prints `BENCH_RESULT <json>`. Exit code 0 = measured, 1 = failed.
 ##
@@ -127,8 +128,7 @@ func _run() -> void:
 		settings.values[kv.get_slice(":", 0)] = parsed if parsed != null else kv.get_slice(":", 1)
 		notes.append("override %s" % kv)
 	settings.apply()
-	if DisplayServer.get_name() != "headless":
-		DisplayServer.window_set_size(Vector2i(1600, 900))
+	BenchUtil.set_render_size(BenchUtil.RENDER_SIZE)   # renders 1600x900; small window unless window=full
 	var load_start: String = _load_avg()
 	var cfg: WorldConfig = WorldConfig.from_preset(_world_preset(), SEED)
 	cfg.data["persistence"] = 0   # in memory: no disk writes from benchmarks
@@ -349,7 +349,7 @@ func _run() -> void:
 		"load_1m_start": l0, "load_1m_end": l1, "scenario": scenario, "preset": preset_name.capitalize(), "run": run_label,
 		"timestamp": Time.get_datetime_string_from_system(true), "git_commit": _git_commit(),
 		"transport": game.client.transport_name, "world_preset": _world_preset(), "seed": SEED,
-		"resolution": [root.size.x, root.size.y], "window_size": [DisplayServer.window_get_size().x, DisplayServer.window_get_size().y] if DisplayServer.get_name() != "headless" else [0, 0],
+		"resolution": [BenchUtil.render_resolution(root).x, BenchUtil.render_resolution(root).y], "window_size": [DisplayServer.window_get_size().x, DisplayServer.window_get_size().y] if DisplayServer.get_name() != "headless" else [0, 0],
 		"screen_scale": DisplayServer.screen_get_scale() if DisplayServer.get_name() != "headless" else 1.0,
 		"vsync": DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED if DisplayServer.get_name() != "headless" else false,
 		"headless": DisplayServer.get_name() == "headless",

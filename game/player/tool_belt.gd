@@ -53,7 +53,7 @@ func select(index: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not input_enabled or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not (event is InputEventJoypadButton or event is InputEventJoypadMotion):
+	if not input_enabled or not Unattended.pointer_captured() and not (event is InputEventJoypadButton or event is InputEventJoypadMotion):
 		return
 	if select_from_event(event):
 		return
