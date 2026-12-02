@@ -6,7 +6,9 @@ extends SceneTree
 ##
 ## Shots (world "forest"): forest_interior, lod_transition. World "suburb":
 ## conifer_close, broadleaf_close, trunk_close, aerial, winter.
-## Usage: Godot --path game -s res://devtools/veg_capture.gd -- <out_dir> [world:seed] [shots|all] [preset]
+## Usage: Godot --path game -s res://devtools/veg_capture.gd -- <out_dir> [world:seed] [shots|all] [preset] [lod0_self_shadow]
+## (the last flag makes LOD0 trees cast their own shadows, for comparison
+## with the default LOD1-mesh near shadows).
 
 var out_dir: String = "user://veg_capture"
 var game: GameWorldScene
@@ -58,6 +60,9 @@ func _want(n: String) -> bool:
 func _run() -> void:
 	await game.world_ready
 	w = game.world
+	if OS.get_cmdline_user_args().has("lod0_self_shadow"):
+		w.vegetation.lod0_shadow_from_lod1 = false
+		w.vegetation.rebuild_all()
 	cam = Camera3D.new()
 	cam.far = 6000.0
 	cam.fov = 70.0

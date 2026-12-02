@@ -572,6 +572,16 @@ func _toggle(w: SimWorld, what: String, on: bool) -> void:
 								RenderingServer.instance_geometry_set_cast_shadows_setting(c.rids[i * 2], c.casts[i] if on else RenderingServer.SHADOW_CASTING_SETTING_OFF)
 					elif what == "veg" or t == tier:
 						RenderingServer.instance_set_visible(c.rids[i * 2], on)
+		"veg_near_lod1_shadow":
+			# Off: trees in the LOD0 range cast their own (LOD0) shadow instead
+			# of the shadows-only LOD1 instance (what the near shadow costs).
+			for k: Vector2i in w.vegetation._chunks:
+				var c: Variant = w.vegetation._chunks[k]
+				for i: int in c.tiers.size():
+					if c.tiers[i] == VegetationSystem.TIER_SHADOW_NEAR:
+						RenderingServer.instance_set_visible(c.rids[i * 2], on)
+					elif c.tiers[i] == VegetationSystem.TIER_LOD0:
+						RenderingServer.instance_geometry_set_cast_shadows_setting(c.rids[i * 2], c.casts[i] if on else RenderingServer.SHADOW_CASTING_SETTING_ON)
 		"buildings", "interiors", "interior_shadows", "bld_shadows":
 			for k: Vector2i in w.buildings._chunks:
 				var c: Variant = w.buildings._chunks[k]
