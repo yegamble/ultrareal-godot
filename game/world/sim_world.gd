@@ -31,8 +31,26 @@ render_mode cull_disabled, diffuse_lambert, specular_disabled;
 // loaded land's mean tree cover (CanopyMap), so a forested world does not
 // end in a bare plain (set by SimWorld, linear colour).
 uniform vec3 land_color = vec3(0.13, 0.17, 0.09);
+// Canopy mottle: crown-sized light / dark patches (value noise in world
+// metres) so the land beyond the loaded forest continues its texture instead
+// of a flat band; faded out where the patches get smaller than a pixel.
+uniform float mottle = 0.0;
+float h21(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x), u.y);
+}
 void fragment() {
-	ALBEDO = land_color;
+	vec2 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xz;
+	vec2 q = wp / 9.0;
+	float fine = 1.0 - smoothstep(0.25, 0.8, length(fwidth(q)));
+	float coarse = 1.0 - smoothstep(0.25, 0.8, length(fwidth(q / 4.0)));
+	float n = (vnoise(q) - 0.5) * 0.65 * fine + (vnoise(q / 4.0 + 7.3) - 0.5) * 0.5 * coarse;
+	ALBEDO = land_color * (1.0 + mottle * n * 1.4);
 	ROUGHNESS = 1.0;
 	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 }
@@ -97,6 +115,7 @@ var _species_ready: bool = false
 var _horizon: MeshInstance3D
 var _horizon_ring: MeshInstance3D
 var _horizon_mat: ShaderMaterial
+var _horizon_ring_mat: ShaderMaterial
 var _horizon_canopy_built: int = -1
 var _min_height: float = INF
 var _interior_light: OmniLight3D
@@ -220,7 +239,9 @@ func _build_horizon() -> void:
 	cm.radial_segments = 48
 	cm.rings = 1
 	_horizon_ring.mesh = cm
-	_horizon_ring.material_override = m
+	# The ring wall has no mottle (it would streak vertically).
+	_horizon_ring_mat = m.duplicate()
+	_horizon_ring.material_override = _horizon_ring_mat
 	_horizon_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_horizon_ring.extra_cull_margin = 1.0e6
 	add_child(_horizon_ring)
@@ -240,6 +261,9 @@ func _update_horizon_ring() -> void:
 		_horizon_canopy_built = canopy.stat_built
 		var c: Color = horizon_land_color(canopy.mean_cover())
 		_horizon_mat.set_shader_parameter("land_color", Vector3(c.r, c.g, c.b))
+		_horizon_mat.set_shader_parameter("mottle", clampf(canopy.mean_cover() * 1.5, 0.0, 1.0))
+		if _horizon_ring_mat != null:
+			_horizon_ring_mat.set_shader_parameter("land_color", Vector3(c.r, c.g, c.b))
 	if _horizon_ring == null:
 		return
 	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null

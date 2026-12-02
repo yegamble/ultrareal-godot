@@ -302,14 +302,16 @@ void fragment() {
 		// varied by leaf-scale value noise; holes: that noise plus rotated
 		// clump-scale fbm, two unrelated periods (5 m, 4 m), irregular, ~30 %
 		// open in clumps (gaps between leaf clusters, not a speckle), closed at
-		// a distance (the mips average). UV: metres round the core / 0.75 and
-		// height / 1.5. VegCoverage.core_alpha mirrors the holes
+		// a distance (the mips average). Coordinates: world metres projected
+		// along the surface's dominant axis (no smears on any side or the
+		// underside). VegCoverage.core_alpha mirrors the holes
 		// (test_core_holes_not_a_lattice).
-		vec2 cm = UV * vec2(0.75, 1.5);
+		vec3 an = abs(v_wnormal);
+		vec2 cm = an.y > max(an.x, an.z) ? v_wpos.xz : (an.x > an.z ? v_wpos.zy : v_wpos.xy);
 		vec4 h1 = texture(detail_tex, cm * 0.2 + vec2(0.13, 0.71));
 		float hn = h1.a * 0.35 + texture(detail_tex, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * cm * 0.25 + vec2(0.57, 0.29)).r * 0.65;
 		vec3 leaf_mean = textureLod(leaf_albedo, vec2(0.75, 0.5), 6.0).rgb;
-		col = leaf_mean * core_tint * mix(0.62, 1.25, h1.a) * mix(0.85, 1.1, h1.g);
+		col = leaf_mean * core_tint * mix(0.62, 1.2, h1.a) * mix(0.85, 1.1, h1.g);
 		// Towards the core's outline (grazing view) the gaps grow: the hull's
 		// facets dissolve into ragged clumps instead of a smooth edge.
 		float graze = 1.0 - abs(dot(normalize(NORMAL), VIEW));
@@ -322,9 +324,15 @@ void fragment() {
 		}
 		rough = 0.9;
 		spec = 0.15;
-		AO = v_ao;
+		// The underside is in the crown's own shadow (seen from below in a
+		// stand it must not read as a lit sheet), and the lower crown in a
+		// stand sees little sky (as the cards).
+		AO = v_ao * mix(0.5, 1.0, smoothstep(-0.8, 0.1, v_wnormal.y)) * mix(1.0, ur_canopy_ao(v_canopy), 0.7 * (1.0 - smoothstep(0.35, 0.9, v_obj_y / tree_height)));
 		AO_LIGHT_AFFECT = 0.8;
-		BACKLIGHT = col * backlight_color * translucency * 0.3;
+		// Seen from below: a thick dark mass (no light through it), not a lit sheet.
+		float under = smoothstep(-0.8, 0.1, v_wnormal.y);
+		col *= mix(0.55, 1.0, under);
+		BACKLIGHT = col * backlight_color * translucency * 0.3 * smoothstep(-0.3, 0.4, v_wnormal.y);
 	} else {
 		// Foliage card: scanned atlas. The alpha mips already preserve
 		// coverage at the scissor threshold (tools/veg_textures/build.py).

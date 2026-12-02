@@ -1040,7 +1040,9 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 		var lo_y: float = float(e.get("lo", 1e9))
 		for p: Vector3 in pts:
 			var below: float = clampf(0.55 + p.y / maxf(lo_y, 1.0) * 0.45, 0.55, 1.0)
-			ao.append(below if (level == 0 and p.y < lo_y) or e.is_empty() else minf(below, crown_ao(e, p)))
+			# Limbs run under the leaves of their own branch: shaded below the
+			# crown AO of their position (they read as pale sticks otherwise).
+			ao.append(below if (level == 0 and p.y < lo_y) or e.is_empty() else minf(below, crown_ao(e, p) * (0.6 if level > 0 else 1.0)))
 		var first: int = bark.vcount()
 		bark.add_bark_tube(pts, rad, sides, sw, float(l[3]), tile_u, ao)
 		_tag(bark, first, vtag)

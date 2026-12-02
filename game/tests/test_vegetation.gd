@@ -368,6 +368,17 @@ func test_multimeshes_grouped_and_shadow_tiers() -> void:
 		got.sort()
 		want.sort()
 		check_eq(got, want, "impostor cells: each instance's species slot and variant")
+		# Camera-facing quads: origin at the crown centre, no yaw in the basis.
+		var oy := PackedFloat32Array()
+		var wy := PackedFloat32Array()
+		for k: int in 8:
+			oy.append(snappedf(ib[k * 16 + 7], 0.001))
+			check(absf(ib[k * 16 + 1]) < 1e-5 and absf(ib[k * 16 + 8]) < 1e-5, "impostor basis is not rotated")
+			var spk: VegetationSpecies = vs.species[inst["species"][k]]
+			wy.append(snappedf(spk.size_factor * spk.impostor_cy, 0.001))
+		oy.sort()
+		wy.sort()
+		check_eq(oy, wy, "impostor origin at the crown centre")
 	check_eq(int(per_tier.get(VegetationSystem.TIER_SHADOW_NEAR, 0)), 3, "near shadows: one LOD1 MultiMesh per group and cell (variant 0 for all)")
 	check_eq(int(per_tier.get(VegetationSystem.TIER_SHADOW_PROXY, 0)), 3, "mid shadows from one crown hull per group and cell")
 	check_eq(c.built_instances, 8, "all instances built")
@@ -551,3 +562,115 @@ func test_generated_meshes_cached() -> void:
 		DirAccess.remove_absolute(VegetationLibrary.cache_dir.path_join(f))
 	DirAccess.remove_absolute(VegetationLibrary.cache_dir)
 	VegetationLibrary.cache_dir = saved
+
+
+## Impostors (VegetationSpecies): one camera-facing unit quad; per variant two
+## atlas cells (side, IMPOSTOR_ELEV up), all distinct and inside the grid; the
+## quad covers the LOD0 crown; frame 1's quad is the tilted bounding box.
+func test_impostor_frames_cells_and_framing() -> void:
+	var lib: Array[VegetationSpecies] = VegetationLibrary.create_default()
+	var seen: Dictionary = {}
+	var grid: Vector2i = VegetationSpecies.IMPOSTOR_GRID
+	for s: VegetationSpecies in lib:
+		if s.kind == VegetationMeshGen.KIND_GRASS:
+			continue
+		check_eq(_tris(s.impostor), 2, "%s impostor is one quad" % s.name)
+		var aabb: AABB = s.impostor.custom_aabb
+		check(aabb.size.x >= 4.0 and aabb.size.z >= 4.0, "impostor AABB covers the quad turned to the camera")
+		for v: int in VegetationMeshGen.VARIANTS:
+			var l0: AABB = ((s.variant_lods[v] as Array)[0] as ArrayMesh).get_aabb()
+			check(l0.position.y >= s.impostor_cy - s.impostor_size.y * 0.5 - 0.01 and l0.end.y <= s.impostor_cy + s.impostor_size.y * 0.5 + 0.01, "%s v%d fits the impostor height" % [s.name, v])
+			check(maxf(maxf(-l0.position.x, l0.end.x), maxf(-l0.position.z, l0.end.z)) <= s.impostor_size.x * 0.5 + 0.01, "%s v%d fits the impostor width" % [s.name, v])
+			for fr: int in VegetationSpecies.IMPOSTOR_FRAMES:
+				var ci: int = s.impostor_cell(v, fr)
+				check(ci >= 0 and ci < grid.x * grid.y, "cell inside the atlas")
+				check(not seen.has(ci), "%s v%d frame %d has its own cell" % [s.name, v, fr])
+				seen[ci] = true
+			# The shader's cell of frame 0 from custom.w: (w - 1) * 2.
+			check_eq(int(s.impostor_custom_w(v)) % 512 - 1, s.impostor_cell(v, 0) / 2, "custom.w selects the variant's frames")
+		var e: float = VegetationSpecies.IMPOSTOR_ELEV
+		check(is_equal_approx(s.impostor_frame_height(1), s.impostor_size.y * cos(e) + s.impostor_size.x * sin(e)), "frame 1 quad = crown box tilted by the frame elevation")
+	var mat: ShaderMaterial = VegetationSpecies.impostor_shared_material()
+	check(mat.get_shader_parameter("normal_tex") != null and mat.get_shader_parameter("imp_albedo") != null, "albedo and normal + AO atlases")
+	# Lit like the foliage cards (the grey frosting came from specular 0.4 /
+	# roughness 0.7 on the impostor): matte, crown AO also dims the sun.
+	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
+	var imp: String = inc.substr(inc.find("// Impostor: the two baked frames"))
+	check(imp.contains("rough = 0.8;") and imp.contains("spec = 0.2;") and imp.contains("AO_LIGHT_AFFECT = 0.6;"), "impostor shading matches the cards")
+
+
+## Crown core holes: irregular (no lattice at the old sprite tile period),
+## about a third open; the metric does find main's tiled-sprite lattice.
+func test_core_holes_not_a_lattice() -> void:
+	var img: Image = NoiseLib.detail().get_image().duplicate()
+	img.clear_mipmaps()
+	var al: Array = VegCoverage.atlas_alpha("birch_leaves")
+	var n: int = 140
+	var st: float = 0.05
+	var scores: Array = []
+	for which: int in 2:
+		var mask := PackedByteArray()
+		mask.resize(n * n)
+		var open: int = 0
+		for y: int in n:
+			for x: int in n:
+				var m := Vector2(x * st, y * st)
+				var o: bool = VegCoverage.core_open(img, m) if which == 0 else VegCoverage.core_open_main(al, m)
+				mask[y * n + x] = 1 if o else 0
+				open += 1 if o else 0
+		if which == 0:
+			var frac: float = float(open) / (n * n)
+			check(frac > 0.2 and frac < 0.4, "core about a third open (%.2f)" % frac)
+		scores.append(maxf(VegCoverage.lattice_score(mask, n, st, Vector2(0.75, 0.0)), VegCoverage.lattice_score(mask, n, st, Vector2(0.0, 1.5))))
+	check(float(scores[0]) < 1.1, "no lattice in the core holes (score %.2f)" % scores[0])
+	check(float(scores[1]) > 1.15, "the metric finds main's tiled-sprite lattice (score %.2f)" % scores[1])
+	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
+	check(inc.contains("float hn = h1.a * 0.35 + texture(detail_tex, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * cm * 0.25 + vec2(0.57, 0.29)).r * 0.65;") and inc.contains("alpha = smoothstep(0.425, 0.46, hn"), "the shader cuts the holes VegCoverage.core_open mirrors")
+
+
+## Lobed crowns: the outline of a broadleaf crown bulges and dips round the
+## crown (not a smooth oval); conifers keep their smooth spire.
+func test_crown_outline_lobed() -> void:
+	for form: String in ["oak", "beech", "birch", "alder"]:
+		var f: Dictionary = VegetationMeshGen.form(form)
+		var sk: Dictionary = VegetationMeshGen.skeleton(f, 101, 0)
+		var lo: float = INF
+		var hi: float = 0.0
+		for k: int in 24:
+			var lf: float = VegetationMeshGen.lobe_factor(_lobes_of(f, 101), 0.6, TAU * k / 24.0)
+			lo = minf(lo, lf)
+			hi = maxf(hi, lf)
+		check(hi / lo > 1.15, "%s outline varies round the crown (%.2f)" % [form, hi / lo])
+		check(not (sk["cards"] as Array).is_empty(), "%s has cards" % form)
+	check_eq(VegetationMeshGen.lobe_factor(_lobes_of(VegetationMeshGen.form("spruce"), 202), 0.5, 1.0), 1.0, "spruce has no lobes")
+
+
+func _lobes_of(f: Dictionary, seed: int) -> Dictionary:
+	# The variant dictionary's lobes as skeleton() draws them (own stream).
+	var lr := RandomNumberGenerator.new()
+	lr.seed = seed * 31 + 977
+	var lobes: Array = []
+	var yaw0: float = lr.randf() * TAU
+	for i: int in int(f["lobes"]):
+		lobes.append([lr.randf_range(0.15, 0.98), yaw0 + float(i) * 2.39996 + lr.randf_range(-0.5, 0.5),
+			float(f["lobe_amp"]) * lr.randf_range(0.55, 1.15), lr.randf_range(0.55, 0.95), lr.randf_range(0.13, 0.22)])
+	return {"lobes": lobes}
+
+
+## Birch: bark vertices carry their limb radius (UV2.y) and the shader keeps
+## only the stem and thick limbs white (thin limbs read as dark twigs).
+func test_birch_twigs_not_white() -> void:
+	var f: Dictionary = VegetationMeshGen.form("birch")
+	var g: Dictionary = VegetationMeshGen.build(f, 0, 505, 0)
+	var bark: MeshAccum = g["bark"]
+	var thin: int = 0
+	var thick: int = 0
+	for uv2: Vector2 in bark.uv2s:
+		check(uv2.y < 2.0, "bark is never a thinnable card")
+		if uv2.y < 0.03:
+			thin += 1
+		elif uv2.y > 0.1:
+			thick += 1
+	check(thin > 0 and thick > 0, "birch has thin limbs (%d) and a thick stem (%d) by UV2.y radius" % [thin, thick])
+	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
+	check(inc.contains("col = mix(b * vec3(0.3, 0.26, 0.23), col, smoothstep(0.03, 0.075, v_rnd));"), "birch white only on the stem and thick limbs")
