@@ -398,3 +398,39 @@ func BenchmarkSolve(b *testing.B) {
 		})
 	}
 }
+
+// A foundation rests on the soil: impacts can wreck it (damage 1, health 0)
+// but it never becomes falling debris and keeps carrying what stands on it.
+// Before, damage 1 detached it: the client simulated the 50 t slab as a
+// rigid body embedded in the terrain, and everything it carried lost support
+// (docs/reports/reload-flake.md).
+func TestGroundElementNeverFalls(t *testing.T) {
+	e, l := room()
+	m := mustModel(t, e, l)
+	var sv Solver
+	s := m.NewState()
+	if m.Impact(s, rG, 1e9) {
+		t.Error("an impact destroyed the foundation")
+	}
+	if m.AddDamage(s, rG, 1) {
+		t.Error("damage destroyed the foundation")
+	}
+	if s.Status[rG] != Damaged || s.Damage[rG] != 1 {
+		t.Fatalf("foundation status %d damage %v, want damaged with damage 1", s.Status[rG], s.Damage[rG])
+	}
+	if fs := sv.Solve(m, s); len(fs) != 0 {
+		t.Fatalf("wrecked foundation failed or brought down %v", failedSet(fs))
+	}
+	for i, st := range s.Status {
+		if i != rG && st != Intact {
+			t.Errorf("element %d status %d", i, st)
+		}
+	}
+	// A wall on it still breaks from damage as before.
+	if !m.AddDamage(s, rL, 1) {
+		t.Error("damage 1 did not destroy a wall")
+	}
+	if fs := sv.Solve(m, s); !slices.Contains(failedSet(fs), rL) && s.Status[rL] != Detached {
+		t.Errorf("wall status %d", s.Status[rL])
+	}
+}
