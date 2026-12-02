@@ -309,13 +309,15 @@ void fragment() {
 		// (test_core_holes_not_a_lattice).
 		vec3 an = abs(v_wnormal);
 		vec2 cm = an.y > max(an.x, an.z) ? v_wpos.xz : (an.x > an.z ? v_wpos.zy : v_wpos.xy);
-		vec4 h1 = texture(detail_tex, cm * 0.2 + vec2(0.13, 0.71));
+		// Two fetches: leaf scale (value noise .a for the hole edges, cellular
+		// .g for the leaf cells) and clump scale (fbm .r).
+		vec4 h1 = texture(detail_tex, mat2(vec2(0.6, -0.8), vec2(0.8, 0.6)) * cm * 0.67 + vec2(0.41, 0.17));
 		float hn = h1.a * 0.35 + texture(detail_tex, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * cm * 0.25 + vec2(0.57, 0.29)).r * 0.65;
 		// Leaf-sized rounded cells (the noise's cellular channel, 7 cm): lit
 		// centres, dark rims, so the core reads as packed leaves, not a sheet
 		// (LOD0 only: UV2.y 0.5; at LOD1's distance it averages to grey-free
 		// mid tone, 0.9).
-		float cellv = v_rnd > 0.4 ? texture(detail_tex, mat2(vec2(0.6, -0.8), vec2(0.8, 0.6)) * cm * 0.67 + vec2(0.41, 0.17)).g : 0.5;
+		float cellv = v_rnd > 0.4 ? h1.g : 0.5;
 		col = leaf_mean * core_tint * mix(0.5, 1.3, 1.0 - cellv) * mix(0.8, 1.15, h1.a);
 		// Towards the core's outline (grazing view) the gaps grow: the hull's
 		// facets dissolve into ragged clumps instead of a smooth edge.
@@ -406,12 +408,14 @@ void fragment() {
 	float in1 = step(0.0, q1.y) * step(q1.y, 1.0);
 	vec2 a0 = v_fcell.xy + clamp(q0, 0.002, 0.998) / impostor_grid;
 	vec2 a1 = v_fcell.zw + clamp(q1, 0.002, 0.998) / impostor_grid;
-	vec4 t0 = texture(imp_albedo, a0);
-	vec4 t1 = texture(imp_albedo, a1);
-	t0.a *= in0;
-	t1.a *= in1;
-	vec4 tex = mix(t0, t1, v_ft);
-	vec4 nt = mix(texture(normal_tex, a0), texture(normal_tex, a1), v_ft);
+	// One frame per pixel, chosen by a stable dither against the blend
+	// weight (temporal AA smooths it): one albedo and one normal fetch.
+	float fd = fract(sin(dot(floor(FRAGCOORD.xy), vec2(12.9898, 78.233))) * 43758.5453);
+	bool f1 = fd < v_ft;
+	vec2 af = f1 ? a1 : a0;
+	vec4 tex = texture(imp_albedo, af);
+	tex.a *= f1 ? in1 : in0;
+	vec4 nt = texture(normal_tex, af);
 	alpha = tex.a;
 	// albedo_gain: the baked texels average the cards' small bright
 	// highlights away (measured: devtools/veg_specimen.gd lodcmp).

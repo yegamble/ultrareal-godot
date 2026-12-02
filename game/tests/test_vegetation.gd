@@ -625,7 +625,7 @@ func test_core_holes_not_a_lattice() -> void:
 	check(float(scores[0]) < 1.1, "no lattice in the core holes (score %.2f)" % scores[0])
 	check(float(scores[1]) > 1.15, "the metric finds main's tiled-sprite lattice (score %.2f)" % scores[1])
 	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
-	check(inc.contains("float hn = h1.a * 0.35 + texture(detail_tex, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * cm * 0.25 + vec2(0.57, 0.29)).r * 0.65;") and inc.contains("alpha = smoothstep(0.425, 0.46, hn"), "the shader cuts the holes VegCoverage.core_open mirrors")
+	check(inc.contains("vec4 h1 = texture(detail_tex, mat2(vec2(0.6, -0.8), vec2(0.8, 0.6)) * cm * 0.67 + vec2(0.41, 0.17));") and inc.contains("float hn = h1.a * 0.35 + texture(detail_tex, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * cm * 0.25 + vec2(0.57, 0.29)).r * 0.65;") and inc.contains("alpha = smoothstep(0.425, 0.46, hn"), "the shader cuts the holes VegCoverage.core_open mirrors")
 
 
 ## Lobed crowns: the outline of a broadleaf crown bulges and dips round the

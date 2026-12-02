@@ -35,6 +35,7 @@ uniform vec3 land_color = vec3(0.13, 0.17, 0.09);
 // metres) so the land beyond the loaded forest continues its texture instead
 // of a flat band; faded out where the patches get smaller than a pixel.
 uniform float mottle = 0.0;
+global uniform vec3 ur_origin;   // world = render position + ur_origin (no jump on rebase)
 float h21(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
@@ -45,7 +46,7 @@ float vnoise(vec2 p) {
 	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 void fragment() {
-	vec2 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xz;
+	vec2 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xz + ur_origin.xz;
 	vec2 q = wp / 9.0;
 	float fine = 1.0 - smoothstep(0.25, 0.8, length(fwidth(q)));
 	float coarse = 1.0 - smoothstep(0.25, 0.8, length(fwidth(q / 4.0)));

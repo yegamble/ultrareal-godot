@@ -164,7 +164,7 @@ static func raster(acc: MeshAccum, al: Array, view: int) -> Vector2:
 ## crown core): [param m] = surface coordinates in metres; [param detail] =
 ## NoiseLib.detail()'s image (mip 0). True = open (a gap in the core).
 static func core_open(detail: Image, m: Vector2) -> bool:
-	var a: float = _tex(detail, m * 0.2 + Vector2(0.13, 0.71)).a
+	var a: float = _tex(detail, Vector2(0.6 * m.x + 0.8 * m.y, -0.8 * m.x + 0.6 * m.y) * 0.67 + Vector2(0.41, 0.17)).a
 	var q := Vector2(0.8 * m.x - 0.6 * m.y, 0.6 * m.x + 0.8 * m.y) * 0.25 + Vector2(0.57, 0.29)
 	var hn: float = a * 0.35 + _tex(detail, q).r * 0.65
 	return smoothstep(0.425, 0.46, hn) < 0.5
