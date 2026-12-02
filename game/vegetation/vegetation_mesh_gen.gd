@@ -942,6 +942,9 @@ static func crown_normal(e: Dictionary, p: Vector3) -> Vector3:
 	return (radial * (1.0 - w_top * 0.6) + Vector3.UP * (0.3 + w_top)).normalized()
 
 
+## [param lod]: 0, 1, or 2 = the near shadow caster (LOD1's limbs, half its
+## cards, a slightly larger core: fewer alpha-tested fragments in the shadow
+## passes for nearly the same dappled shadow).
 static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 	var bark := MeshAccum.new()
 	bark.extra = true
@@ -966,14 +969,14 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 	# Bark: trunk and limbs (LOD1: trunk and, per form, the primaries).
 	for l: Array in sk["limbs"]:
 		var level: int = l[4]
-		if lod == 1 and (level > 1 or (level == 1 and not bool(f["lod1_limbs"]))):
+		if lod >= 1 and (level > 1 or (level == 1 and not bool(f["lod1_limbs"]))):
 			continue
 		if level > 0 and not bool(f["limb_tubes"]):
 			continue   # the branch sprites draw their own stems
 		var pts: PackedVector3Array = l[0]
 		var rad: PackedFloat32Array = l[1]
 		var sw: PackedFloat32Array = l[2]
-		if lod == 1 and pts.size() > 3:
+		if lod >= 1 and pts.size() > 3:
 			var p2 := PackedVector3Array()
 			var r2 := PackedFloat32Array()
 			var s2 := PackedFloat32Array()
@@ -1017,14 +1020,16 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 		var up: Vector3 = c[1]
 		var length: float = c[3]
 		var type: int = c[6]
-		if lod == 1:
-			var g: float = grow_b
-			if type == CARD_BRANCH and int(c[8]) % b_every != 0:
+		if lod >= 1:
+			# LOD 2 (near shadow caster): half of LOD1's cards, grown a little more.
+			var k: int = 2 if lod == 2 else 1
+			var g: float = grow_b * (1.2 if lod == 2 else 1.0)
+			if type == CARD_BRANCH and int(c[8]) % (b_every * k) != 0:
 				continue
 			if type == CARD_TWIG:
-				if int(c[8]) % every != 0:
+				if int(c[8]) % (every * k) != 0:
 					continue
-				g = grow
+				g = grow * (1.2 if lod == 2 else 1.0)
 			# Grown about the card centre so the crown keeps its size.
 			base -= up.normalized() * length * (g - 1.0) * 0.5
 			length *= g
@@ -1043,7 +1048,7 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 		cmax = maxf(cmax, length)
 	# Crown core: a dark opaque hull inside the shell.
 	if float(f["core"]) > 0.0 and not e.is_empty():
-		_add_core(core, e, float(f["core"]), f["core_ao"], vtag)
+		_add_core(core, e, float(f["core"]) * (1.12 if lod == 2 else 1.0), f["core_ao"], vtag)
 	return {"bark": bark, "leaves": leaves, "core": core, "height": sk["height"], "trunk_radius": sk["trunk_radius"], "trunk_height": sk["trunk_height"],
 		"crown_c": crown_c, "crown_r": crown_r, "cards": n_cards, "card_min": cmin, "card_max": cmax, "atlas": f["atlas"]}
 

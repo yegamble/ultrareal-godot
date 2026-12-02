@@ -68,7 +68,7 @@ const SPECS: Array = [
 ## Bump when the generator changes in a way the cache key cannot see (the
 ## key also hashes the generator sources when they are readable, and the
 ## forms, seeds and atlas metadata).
-const GEN_VERSION: int = 1
+const GEN_VERSION: int = 2
 ## Generated tree meshes are cached here (plain arrays, compressed), keyed by
 ## the generator; "" disables the cache. Not the save directory.
 static var cache_dir: String = "user://cache/vegetation"
@@ -167,6 +167,8 @@ static func _load_cache() -> Array:
 				gg["leaves"] = MeshAccum.from_dict(g["leaves"])
 				lods.append(gg)
 			d["lods"] = lods
+			if d.has("shadow"):
+				d["shadow"] = MeshAccum.from_dict(d["shadow"])
 			vs.append(d)
 		data.append(vs)
 	return data
@@ -193,6 +195,8 @@ static func _store_cache(data: Array) -> void:
 				gg["leaves"] = (g["leaves"] as MeshAccum).to_dict() if lods.size() == 1 else MeshAccum.new().to_dict()
 				lods.append(gg)
 			d["lods"] = lods
+			if vd.has("shadow"):
+				d["shadow"] = (vd["shadow"] as MeshAccum).to_dict()
 			vs.append(d)
 		raw.append(vs)
 	var tmp: String = _cache_path() + ".tmp"

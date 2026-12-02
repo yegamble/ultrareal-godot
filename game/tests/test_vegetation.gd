@@ -228,6 +228,7 @@ func test_mesh_budgets_per_lod() -> void:
 		check(s.lods[0].get_surface_count() == 1 and s.lods[1].get_surface_count() == 1, "%s bark + foliage in one surface" % form)
 		check(s.shadow_mesh != null and _tris(s.shadow_mesh) <= 128, "%s shadow hull is small (%d)" % [form, _tris(s.shadow_mesh)])
 		check(s.leaf_material == s.bark_material, "%s one material" % form)
+		check(s.shadow_near_mesh != null and _tris(s.shadow_near_mesh) < _tris(s.lods[1]), "%s near shadow caster lighter than LOD1 (%d)" % [form, _tris(s.shadow_near_mesh) if s.shadow_near_mesh != null else -1])
 
 
 ## Real scale: twig cards (leaf sprays, sprigs, tufts) are 0.4-1.1 m and

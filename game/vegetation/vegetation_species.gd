@@ -28,6 +28,9 @@ var impostor_material: ShaderMaterial
 var bark_material: ShaderMaterial
 var leaf_material: ShaderMaterial
 var shadow_mesh: ArrayMesh          # opaque crown hull around every variant, null for grass
+## Near shadow caster (trees within the LOD0 range): variant 0's LOD1 with half
+## its cards and a slightly larger core (VegetationMeshGen.build_from lod 2).
+var shadow_near_mesh: ArrayMesh
 var height: float = 10.0
 var crown_radius: float = 4.0
 var trunk_radius: float = 0.3
@@ -106,6 +109,10 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 		s.variant_lods.append(meshes)
 		s.variant_stats.append(vstats)
 	s.lods = s.variant_lods[0]
+	if v0.has("shadow"):
+		s.shadow_near_mesh = ArrayMesh.new()
+		s.shadow_near_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, (v0["shadow"] as MeshAccum).to_arrays())
+		s.shadow_near_mesh.surface_set_material(0, m)
 	s.stats = s.variant_stats[0]
 	m.set_shader_parameter("tree_height", s.height)
 	# One crown hull per species, around every variant's LOD1 foliage (a
@@ -175,7 +182,17 @@ static func generate_variant(form_name: String, seed: int, variant: int) -> Dict
 		acc.append(g["bark"])
 		acc.append(g["leaves"])
 		lods.append({"acc": acc, "leaves": g["leaves"], "cards": g["cards"], "card_min": g["card_min"], "card_max": g["card_max"], "ms": (Time.get_ticks_usec() - t0) * 0.001})
-	return {"height": sk["height"], "trunk_radius": sk["trunk_radius"], "trunk_height": sk["trunk_height"], "lods": lods}
+	var out: Dictionary = {"height": sk["height"], "trunk_radius": sk["trunk_radius"], "trunk_height": sk["trunk_height"], "lods": lods}
+	if variant == 0:
+		# The near shadow caster (cast for every variant of a cell).
+		var gs: Dictionary = VegetationMeshGen.build_from(sk, f, 2)
+		var sacc := MeshAccum.new()
+		sacc.extra = true
+		sacc.append(gs["core"])
+		sacc.append(gs["bark"])
+		sacc.append(gs["leaves"])
+		out["shadow"] = sacc
+	return out
 
 
 ## Every variant of a form: {"variants": [generate_variant(...) x VARIANTS]}.
@@ -218,7 +235,7 @@ static func create_grass(species_id: int, species_name: String, seed: int, leaf_
 
 
 ## Opaque shadow caster for mid-distance trees: a lathe hull around the crown
-## (8 sectors x 6 rings; each vertex at 80 % of the 85th-percentile radius of
+## (8 sectors x 6 rings; each vertex at 72 % of the 85th-percentile radius of
 ## the foliage in its sector and height band) on a 4-sided trunk prism.
 static func shadow_hull(leaves: MeshAccum, trunk_r: float) -> MeshAccum:
 	const SECT: int = 8
@@ -247,7 +264,7 @@ static func shadow_hull(leaves: MeshAccum, trunk_r: float) -> MeshAccum:
 			radius.append(-1.0)
 			continue
 		b.sort()
-		radius.append(b[mini(int(b.size() * 0.85), b.size() - 1)] * 0.8)
+		radius.append(b[mini(int(b.size() * 0.85), b.size() - 1)] * 0.72)
 	# Empty bins take the mean of their ring (or a thin core).
 	for ring: int in RINGS:
 		var sum: float = 0.0
@@ -321,6 +338,7 @@ func alias(new_id: int, new_name: String, factor: float, trunk_r: float = -1.0) 
 	a.name = new_name
 	a.kind = kind
 	a.lods = lods
+	a.shadow_near_mesh = shadow_near_mesh
 	a.variant_lods = variant_lods
 	a.variant_stats = variant_stats
 	a.crowd_variants = crowd_variants

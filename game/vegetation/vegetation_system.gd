@@ -558,11 +558,12 @@ func _commit(c: ChunkVeg) -> void:
 				if lod1_merged_variants:
 					_add_lod1(c, s.lod1_merged(), buf, cnt, base, scenario, off, only)
 				elif lod0_shadow_from_lod1:
-					# Near shadows: every tree of the cell casts from variant 0's LOD1
-					# (one shadows-only MultiMesh instead of one per variant: the
-					# shadow passes are the bulk of the draws; a dappled shadow does
-					# not show the variant).
-					_add_mm(c, (s.variant_lods[0] as Array)[1], (g[7] as Array)[k], cnt, base, scenario, 0.0, lod0_range, only, TIER_SHADOW_NEAR)
+					# Near shadows: every tree of the cell casts from variant 0's
+					# shadow caster (LOD1 with half its cards; one shadows-only
+					# MultiMesh instead of one per variant: the shadow passes are the
+					# bulk of the draws; a dappled shadow does not show the variant).
+					var smesh: Mesh = s.shadow_near_mesh if s.shadow_near_mesh != null else (s.variant_lods[0] as Array)[1]
+					_add_mm(c, smesh, (g[7] as Array)[k], cnt, base, scenario, 0.0, lod0_range, only, TIER_SHADOW_NEAR)
 			if s.shadow_mesh != null:
 				_add_mm(c, s.shadow_mesh, buf, cnt, base, scenario, lod0_range, lod1_range, only, TIER_SHADOW_PROXY)
 	for i: int in range(0, previous.size(), 2):
