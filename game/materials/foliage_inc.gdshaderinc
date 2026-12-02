@@ -70,6 +70,7 @@ uniform float leaf_normal_depth = 0.7;
 // the albedo, 2 the view-space normal (xy) and the crown AO (b); no wind,
 // weather, canopy or cloud shadow. 0 in the game.
 uniform int bake_mode = 0;
+uniform float bake_gain = 1.0;   // impostor bake: albedo scale per species (VegetationSpecies.impostor_gain)
 #else
 uniform vec3 base_color : source_color = vec3(0.2, 0.3, 0.1);
 uniform vec3 alt_color : source_color = vec3(0.3, 0.32, 0.12);
@@ -498,7 +499,7 @@ void fragment() {
 	// albedo is written sRGB-encoded (8-bit precision in the darks), the
 	// normal / AO codes directly.
 	if (bake_mode == 1) {
-		ALBEDO = col_bake;
+		ALBEDO = col_bake * bake_gain;
 	} else if (bake_mode == 2) {
 		ALBEDO = vec3(normalize(NORMAL).xy * 0.5 + 0.5, v_ao);
 	}
