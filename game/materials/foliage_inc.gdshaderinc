@@ -219,13 +219,21 @@ void fragment() {
 		NORMAL_MAP_DEPTH = depth;
 		// Under the stand's canopy the lower trunk sees little open sky.
 		AO = v_ao * mix(1.0, ur_canopy_ao(v_canopy), 1.0 - smoothstep(0.25, 0.75, v_obj_y / tree_height));
+		// Limbs inside the crown are shaded by it: the crown AO dims the sun too.
+		AO_LIGHT_AFFECT = 0.6;
 	} else if (v_part > 1.5) {
 		// Crown core: a dense, dark inner leaf layer (fills the gaps between the
 		// shell cards). UV = object position in branch-sprite tiles, wrapped
 		// into the atlas's branch cell (left half) at real leaf size; the alpha
 		// threshold is lowered so it is mostly closed, with leaf-shaped holes.
-		vec2 cu = vec2(fract(UV.x) * 0.5, fract(UV.y) * 0.96 + 0.02);
-		vec4 ct = textureGrad(leaf_albedo, cu, dFdx(UV) * vec2(0.5, 0.96), dFdy(UV) * vec2(0.5, 0.96));
+		// Two lookups at unrelated scales and offsets (the max): no visible
+		// tiling lattice with the sparser sprays.
+		vec2 cuv2 = UV * vec2(0.77, 0.71) + vec2(0.31, 0.53);
+		// The two twig cells (right half of the atlas, denser than the branch).
+		vec2 g = vec2(0.4, 0.8);
+		vec4 ct = textureGrad(leaf_albedo, vec2(0.55 + fract(UV.x) * 0.4, 0.1 + fract(UV.y) * 0.8), dFdx(UV) * g, dFdy(UV) * g);
+		vec4 ct2 = textureGrad(leaf_albedo, vec2(0.55 + fract(cuv2.x) * 0.4, 0.1 + fract(cuv2.y) * 0.8), dFdx(cuv2) * g, dFdy(cuv2) * g);
+		ct = ct2.a > ct.a ? ct2 : ct;
 		col = ct.rgb * core_tint;
 		alpha = ct.a * 3.2;
 		if (deciduous > 0.5) {
@@ -237,6 +245,7 @@ void fragment() {
 		rough = 0.9;
 		spec = 0.15;
 		AO = v_ao;
+		AO_LIGHT_AFFECT = 0.8;
 		BACKLIGHT = col * backlight_color * translucency * 0.3;
 	} else {
 		// Foliage card: scanned atlas. The alpha mips already preserve
@@ -260,6 +269,9 @@ void fragment() {
 		BACKLIGHT = col * backlight_color * translucency;
 		// Lower crowns inside a stand see less open sky (neighbouring crowns).
 		AO = v_ao * mix(1.0, ur_canopy_ao(v_canopy), 0.7 * (1.0 - smoothstep(0.35, 0.9, v_obj_y / tree_height)));
+		// Depth in the crown dims the sun as well as the sky: a lit shell over
+		// a dark interior (the references' dark green crowns).
+		AO_LIGHT_AFFECT = 0.6;
 		NORMAL_MAP = texture(leaf_normal, UV).rgb;
 		NORMAL_MAP_DEPTH = leaf_normal_depth;
 		if (!FRONT_FACING) {

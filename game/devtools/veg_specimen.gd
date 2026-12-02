@@ -194,7 +194,7 @@ func _run(views: PackedStringArray) -> void:
 		elif vv.ends_with("@summer"):
 			RenderingServer.global_shader_parameter_set("ur_leaf", 1.0)
 		if v == "front":
-			cam.position = Vector3(mid, 8, line_w * 0.5)
+			cam.position = Vector3(mid, 8, line_w * 0.66)
 			cam.look_at(Vector3(mid, 12, 0))
 		elif v == "top":
 			cam.position = Vector3(mid, 95, 60)

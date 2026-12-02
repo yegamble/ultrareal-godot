@@ -1156,10 +1156,10 @@ static func _add_core(acc: MeshAccum, e: Dictionary, k: float, ao_range: Vector2
 				acc.add_tri(c, i1, i0)
 
 
-## Core UVs: object position in branch-sprite tiles (about 1.2 m x 2.4 m,
-## the branch cell's size), continuous; the shader wraps them into the cell.
+## Core UVs: object position in tiles of the atlas' two twig cells (0.75 m x
+## 1.5 m), continuous; the shader wraps them into the cells.
 static func _core_uv(p: Vector3) -> Vector2:
-	return Vector2((p.x + p.z * 0.7) / 1.2, -p.y / 2.4)
+	return Vector2((p.x + p.z * 0.7) / 0.75, -p.y / 1.5)
 
 
 # --- grass -----------------------------------------------------------------------------
