@@ -322,8 +322,11 @@ static func scatter(j: TileJob) -> void:
 				continue
 			var w: Color = data.splat_at_local(lx, lz)
 			var aux: int = data.aux_at_local(lx, lz) & 3
-			# Stand cover caps the cover: a lone tree does not make forest floor.
+			# Stand cover caps the cover (a lone tree does not make forest
+			# floor), settled ground keeps grass (as the terrain's
+			# ur_forest_floor).
 			var cover: float = minf(CanopyMap.cover_at(j.canopy, lx, lz), CanopyMap.cover_at(j.canopy, lx, lz, 2) * 1.15)
+			cover *= 1.0 - smoothstep(0.04, 0.2, CanopyMap.cover_at(j.canopy, lx, lz, 3))
 			# Dry (soil-weighted) natural ground grows thinner grass.
 			var patch: float = GroundCover.patch_at(wx, wz, j.seed)
 			var p: Vector3 = GroundCover.pick(aux, w.r + w.g * 0.55, cover, r1, r2, r3, patch)

@@ -117,8 +117,10 @@ void fragment() {
 
 	// Canopy above this point: cover, conifer share, stand cover. Forest
 	// floor needs a stand (a lone yard or street tree only shades the grass).
-	vec3 can = ur_canopy_at(p);
-	float forest = smoothstep(0.38, 0.8, min(can.r, can.b * 1.15));
+	// In a settlement (roads, sidewalks, lawns near) yards under trees stay
+	// grassed.
+	vec4 can = ur_canopy_at(p);
+	float forest = ur_forest_floor(can);
 
 	// Grass ground: scanned turf near, its mean colour far; macro patches of
 	// greener / yellower grass and the ~1.7 m octave on top break the tile.

@@ -721,6 +721,9 @@ func _on_stats(json_text: String) -> void:
 
 
 func _on_terrain_built(key: Vector2i) -> void:
+	var td: TerrainChunkData = terrain.get_chunk_data(key.x, key.y)
+	if td != null:
+		canopy.set_terrain(td)
 	# An edited chunk replaced its collision: keep the player and props on top.
 	if viewer is CharacterBody3D:
 		var p: Vector3 = viewer.global_position

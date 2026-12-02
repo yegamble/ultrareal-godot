@@ -265,3 +265,39 @@ func test_horizon_land_follows_tree_cover() -> void:
 	check(m.mean_cover() > 0.35 and m.mean_cover() < 0.55, "half the land forested: %.2f" % m.mean_cover())
 	m.drop_chunk(0, 0)
 	check_near(m.mean_cover(), 0.0, 1e-4, "dropped forest chunk leaves open land")
+
+
+func test_settlement_keeps_grass_under_trees() -> void:
+	var d := TerrainChunkData.new()
+	d.allocate(65)
+	for k: int in d.n * d.n:
+		# West half natural (a wood), east half lawns and a road (a settlement).
+		d.aux[k] = TerrainChunkData.AUX_NATURAL if (k % d.n) < 32 else (TerrainChunkData.AUX_ROAD if (k / d.n) % 16 == 0 else TerrainChunkData.AUX_LAWN)
+	var s: PackedByteArray = CanopyMap.settled_raster(d)
+	check_eq(s.size(), CanopyMap.RES * CanopyMap.RES, "one value per cell")
+	check_eq(s[5 * CanopyMap.RES + 1], 0, "deep in the wood: not settled")
+	check(s[5 * CanopyMap.RES + 14] > 200, "among lawns: settled (%d)" % s[5 * CanopyMap.RES + 14])
+	check_eq(CanopyMap.settled_raster(null), CanopyMap.settled_raster(null), "no terrain: zeros")
+	var m := CanopyMap.new()
+	add(m)
+	m.table = _tree_table()
+	var p: Dictionary = _plants(500, 9)
+	m.set_terrain(d)
+	m.set_chunk(0, 0, p)
+	m.flush()
+	var r: PackedByteArray = m.chunk_raster(0, 0)
+	check(CanopyMap.cover_at(r, 56, 20, 3) > 0.8 and CanopyMap.cover_at(r, 56, 20) > 0.8, "settled yard under closed crowns")
+	# The grass field's rule: no forest floor in the settled half.
+	var d2: TerrainChunkData = d
+	var j := GrassField.TileJob.new()
+	j.key = Vector2i(3, 1)   # x 48-64: the settled half
+	j.data = d2
+	j.step = 0.42
+	j.seed = 7
+	j.canopy = r
+	GrassField.scatter(j)
+	var ferns: int = 0
+	for i: int in j.count:
+		if int(j.buf[i * 16 + 15]) - 1 == GroundAssets.CELL_FERN:
+			ferns += 1
+	check(j.count > 300 and ferns == 0, "lawns under street trees: turf, no ferns (%d clumps, %d ferns)" % [j.count, ferns])

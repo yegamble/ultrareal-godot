@@ -10,8 +10,11 @@ extends Node
 ##   g = conifer share of that cover 0..1,
 ##   b = stand cover: the cover averaged over the 3 x 3 cells around (~12 m),
 ##       high only inside a stand, low under a lone yard or street tree
-##       (forest floor needs a stand; a single tree only shades).
-## Chunks are written into one RGB8 texture that wraps every SPAN metres of
+##       (forest floor needs a stand; a single tree only shades),
+##   a = settled: share of roads, sidewalks and lawns within ~10 m (from the
+##       chunk's TERRAIN aux, [method set_terrain]): wooded yards and street
+##       trees in a settlement keep grass under them, not forest litter.
+## Chunks are written into one RGBA8 texture that wraps every SPAN metres of
 ## world space (toroidal: texel = world position mod SPAN), exposed to shaders
 ## as the global `ur_canopy` (sample at world xz / SPAN, see
 ## materials/canopy_inc.gdshaderinc) with `ur_canopy_on` = 1 while a map is
@@ -31,8 +34,8 @@ const TEX: int = 1024                         # texels per side
 const SPAN: float = TEX * CELL_M              # metres per texture wrap (4096)
 ## Trees lower than this (m) do not count as canopy (shrubs, saplings).
 const MIN_TREE_M: float = 4.5
-## Bytes per raster cell (cover, conifer share, stand cover).
-const CH: int = 3
+## Bytes per raster cell (cover, conifer share, stand cover, settled).
+const CH: int = 4
 
 ## A chunk's raster was (re)built (the grass field re-scatters that chunk).
 signal chunk_ready(cx: int, cz: int)
@@ -48,6 +51,7 @@ var _rasters: Dictionary = {}    # Vector2i -> PackedByteArray (RES*RES*2)
 var _means: Dictionary = {}      # Vector2i -> mean cover of the chunk (0..1)
 var _mean_sum: float = 0.0
 var _inst: Dictionary = {}       # Vector2i -> instance dict (for destroy updates)
+var _terrain: Dictionary = {}    # Vector2i -> TerrainChunkData (aux for the settled channel)
 var _jobs: Dictionary = {}       # Vector2i -> [task, out Array, gen]
 var _want: Dictionary = {}       # Vector2i -> gen requested
 var _gen: int = 0
@@ -56,7 +60,7 @@ var stat_built: int = 0
 
 
 func _init() -> void:
-	_image = Image.create(TEX, TEX, false, Image.FORMAT_RGB8)
+	_image = Image.create(TEX, TEX, false, Image.FORMAT_RGBA8)
 	_tex = ImageTexture.create_from_image(_image)
 
 
@@ -87,9 +91,18 @@ func set_chunk(cx: int, cz: int, inst: Dictionary) -> void:
 	_request(key)
 
 
+## The chunk's terrain (its aux surface kinds feed the settled channel).
+func set_terrain(data: TerrainChunkData) -> void:
+	var key := data.key()
+	_terrain[key] = data
+	if _inst.has(key):
+		_request(key)
+
+
 func drop_chunk(cx: int, cz: int) -> void:
 	var key := Vector2i(cx, cz)
 	_inst.erase(key)
+	_terrain.erase(key)
 	_want.erase(key)
 	if _rasters.erase(key):
 		_mean_sum -= float(_means.get(key, 0.0))
@@ -133,7 +146,8 @@ static func cover_at(raster: PackedByteArray, x: float, z: float, channel: int =
 	return lerpf(lerpf(a, b, tx), lerpf(c, d, tx), tz) / 255.0
 
 
-## Pure: the RES x RES x (cover, conifer share, stand cover) raster of one chunk.
+## Pure: the RES x RES x (cover, conifer share, stand cover, settled = 0)
+## raster of one chunk ([method _job] fills settled from the terrain).
 static func rasterize(sp: PackedInt32Array, st: PackedByteArray, pos: PackedVector3Array, scale: PackedFloat32Array, tbl: Dictionary) -> PackedByteArray:
 	var keep := PackedFloat32Array()     # per cell: product of (1 - c)
 	keep.resize(RES * RES)
@@ -182,8 +196,40 @@ static func rasterize(sp: PackedInt32Array, st: PackedByteArray, pos: PackedVect
 	return out
 
 
-static func _job(out: Array, sp: PackedInt32Array, st: PackedByteArray, pos: PackedVector3Array, scale: PackedFloat32Array, tbl: Dictionary) -> void:
-	out.append(rasterize(sp, st, pos, scale, tbl))
+static func _job(out: Array, sp: PackedInt32Array, st: PackedByteArray, pos: PackedVector3Array, scale: PackedFloat32Array, tbl: Dictionary, terrain: TerrainChunkData) -> void:
+	var r: PackedByteArray = rasterize(sp, st, pos, scale, tbl)
+	var settled: PackedByteArray = settled_raster(terrain)
+	for k: int in RES * RES:
+		r[k * CH + 3] = settled[k]
+	out.append(r)
+
+
+## Pure: per raster cell the share (0..255) of road, sidewalk and lawn
+## samples within ~10 m (2 m sampling, 5 x 5 cell box blur clamped to the
+## chunk); all zero without terrain data.
+static func settled_raster(d: TerrainChunkData) -> PackedByteArray:
+	var out := PackedByteArray()
+	out.resize(RES * RES)
+	if d == null:
+		return out
+	var cell := PackedFloat32Array()
+	cell.resize(RES * RES)
+	for j: int in RES:
+		for i: int in RES:
+			var n: int = 0
+			for sj: int in 2:
+				for si: int in 2:
+					if (d.aux_at_local((i + 0.25 + si * 0.5) * CELL_M, (j + 0.25 + sj * 0.5) * CELL_M) & 3) != TerrainChunkData.AUX_NATURAL:
+						n += 1
+			cell[j * RES + i] = n * 0.25
+	for j: int in RES:
+		for i: int in RES:
+			var sum: float = 0.0
+			for dj: int in range(-2, 3):
+				for di: int in range(-2, 3):
+					sum += cell[clampi(j + dj, 0, RES - 1) * RES + clampi(i + di, 0, RES - 1)]
+			out[j * RES + i] = clampi(roundi(sum / 25.0 * 255.0), 0, 255)
+	return out
 
 
 func _request(key: Vector2i) -> void:
@@ -212,7 +258,7 @@ func pump() -> void:
 			_want.erase(key)
 			continue
 		var out: Array = []
-		var task: int = ThreadGuard.task(CanopyMap._job.bind(out, d["species"], (d["state"] as PackedByteArray).duplicate(), d["positions"], d["scale"], table.duplicate()), "canopy chunk")
+		var task: int = ThreadGuard.task(CanopyMap._job.bind(out, d["species"], (d["state"] as PackedByteArray).duplicate(), d["positions"], d["scale"], table.duplicate(), _terrain.get(key)), "canopy chunk")
 		_jobs[key] = [task, out, _want[key]]
 	if _dirty:
 		_dirty = false
@@ -270,5 +316,5 @@ func _write_block(key: Vector2i, raster: PackedByteArray) -> void:
 	for j: int in RES:
 		for i: int in RES:
 			var k: int = (j * RES + i) * CH
-			_image.set_pixel(x0 + i, y0 + j, Color(0, 0, 0) if empty else Color8(raster[k], raster[k + 1], raster[k + 2]))
+			_image.set_pixel(x0 + i, y0 + j, Color(0, 0, 0, 0) if empty else Color8(raster[k], raster[k + 1], raster[k + 2], raster[k + 3]))
 	_dirty = true
