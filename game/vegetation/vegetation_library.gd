@@ -96,6 +96,7 @@ static func create_default() -> Array[VegetationSpecies]:
 	for i: int in SPECS.size():
 		var sp: Array = SPECS[i]
 		by_id[sp[0]] = VegetationSpecies.create_tree(sp[0], NAMES[sp[0]], sp[1], sp[2], sp[3], sp[4], {"variants": data[i]})
+		(by_id[sp[0]] as VegetationSpecies).impostor_slot = i
 	# Grass colours: the sRGB equivalents of the linear values the grass used
 	# before uniforms were passed as Color (same look, now meaning what they say).
 	by_id[GRASS_TUFT] = VegetationSpecies.create_grass(GRASS_TUFT, NAMES[GRASS_TUFT], 404,

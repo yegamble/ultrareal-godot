@@ -26,7 +26,8 @@ extends Node3D
 ## variant (per group and cell); the near shadows cast every tree of a cell
 ## from variant 0's LOD1 mesh (one MultiMesh), the crown hull is one per
 ## species (built from all variants) and impostors pick the variant's baked
-## column.
+## cell in one atlas shared by every species (one impostor MultiMesh per
+## chunk).
 ##
 ## Shadows: the drawn LOD0 / LOD1 instances cast none. Trees within the LOD0
 ## range cast their shadow from the LOD1 mesh (a second, shadows-only instance
@@ -374,7 +375,9 @@ func _start_jobs(limit: int) -> void:
 		var sizes: Dictionary = {}   # species id -> [group, size factor]
 		for sid: int in species:
 			var sp: VegetationSpecies = species[sid]
-			sizes[sid] = [sp.group, sp.size_factor, sp.variant_lods.size(), sp.crowd_variants, sp.collides and sp.kind != VegetationMeshGen.KIND_GRASS]
+			var base_w: float = sp.impostor_custom_w(0) if sp.impostor_slot >= 0 and sp.impostor != null else 0.0
+			sizes[sid] = [sp.group, sp.size_factor, sp.variant_lods.size(), sp.crowd_variants, sp.collides and sp.kind != VegetationMeshGen.KIND_GRASS,
+				base_w, sp.impostor_size.x, sp.impostor_size.y]
 		c.out = []
 		c.job_gen = c.want_gen
 		c.task = ThreadGuard.task(VegetationSystem._build_job.bind(c.out, c.cx, c.cz, c.species, c.state.duplicate(), c.positions, c.yaw, c.scale, density, sizes), "vegetation chunk")
@@ -477,6 +480,23 @@ static func _build_job(out: Array, cx: int, cz: int, sp: PackedInt32Array, st: P
 		var arr: PackedInt32Array = vlist[v]
 		arr.append(i)
 		vlist[v] = arr
+	# Impostors of every species in one buffer (one MultiMesh per chunk).
+	var imp := PackedFloat32Array()
+	for gid: int in groups:
+		for cell_vs: Array in (groups[gid] as Array):
+			for idx: PackedInt32Array in cell_vs:
+				for i: int in idx:
+					var e: Array = sizes[sp[i]]
+					if e.size() < 8 or float(e[5]) <= 0.0:
+						continue
+					var sc: float = scale[i] * float(e[1])
+					var b := Basis(Vector3.UP, yaw[i]).scaled(Vector3(sc * float(e[6]), sc * float(e[7]), sc * float(e[6])))
+					var p: Vector3 = pos[i]
+					var h: int = hash(Vector3i(cx, cz, i))
+					imp.append_array(PackedFloat32Array([b.x.x, b.y.x, b.z.x, p.x, b.x.y, b.y.y, b.z.y, p.y, b.x.z, b.y.z, b.z.z, p.z,
+						float(h & 0xff) / 255.0, float((h >> 8) & 0xff) / 255.0, sc, float(e[5]) + float(var_of[i])]))
+	if not imp.is_empty():
+		out.append(["impostors", imp.size() / 16, imp])
 	for gid: int in groups:
 		var cells: Array = groups[gid]
 		var bufs: Array = []
@@ -520,16 +540,17 @@ func _commit(c: ChunkVeg) -> void:
 	var off: int = RenderingServer.SHADOW_CASTING_SETTING_OFF
 	var only: int = RenderingServer.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	for g: Array in c.out:
+		if g[0] is String:
+			# Impostor tier: every species of the chunk in one MultiMesh.
+			var far_begin: float = lod1_range if c.near else 0.0
+			_add_mm(c, VegetationSpecies.impostor_unit_mesh(), g[2], int(g[1]), base, scenario, far_begin, far_range, off, TIER_IMPOSTOR)
+			continue
 		var s: VegetationSpecies = _groups.get(int(g[0]))
 		if s == null:
 			continue
 		var n: int = g[1]
 		c.built_instances += n
 		var all_buf: PackedFloat32Array = g[2]
-		# Impostor tier for the whole chunk.
-		if s.impostor != null:
-			var far_begin: float = lod1_range if c.near else 0.0
-			_add_mm(c, s.impostor, all_buf, n, base, scenario, far_begin, far_range, off, TIER_IMPOSTOR)
 		if s.kind == VegetationMeshGen.KIND_GRASS:
 			# Grass instances: single LOD, short range.
 			_add_mm(c, s.lods[0], all_buf, n, base, scenario, 0.0, lod0_range, off, TIER_GRASS)

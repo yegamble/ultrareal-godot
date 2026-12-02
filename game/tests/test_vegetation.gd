@@ -307,7 +307,8 @@ func test_seasons_still_switch() -> void:
 			continue
 		var want: float = 1.0 if s.kind != VegetationMeshGen.KIND_CONIFER else 0.0
 		check_eq(float(s.leaf_material.get_shader_parameter("deciduous")), want, "%s deciduous %d" % [s.name, int(want)])
-		check_eq(float(s.impostor_material.get_shader_parameter("deciduous")), want, "%s impostor deciduous %d" % [s.name, int(want)])
+		# Impostors share one material: the season flag travels per instance.
+		check_eq(s.impostor_deciduous, want > 0.5, "%s impostor deciduous %d" % [s.name, int(want)])
 
 
 ## Draw structure: every core tree species has its own form (beech no longer
@@ -353,7 +354,20 @@ func test_multimeshes_grouped_and_shadow_tiers() -> void:
 	check(pairs.size() > 3, "the instances use several variants (%d group/variant pairs)" % pairs.size())
 	check_eq(int(per_tier.get(VegetationSystem.TIER_LOD0, 0)), pairs.size(), "one LOD0 MultiMesh per group, cell and variant")
 	check_eq(int(per_tier.get(VegetationSystem.TIER_LOD1, 0)), pairs.size(), "one LOD1 MultiMesh per group, cell and variant")
-	check_eq(int(per_tier.get(VegetationSystem.TIER_IMPOSTOR, 0)), 3, "one impostor MultiMesh per group")
+	check_eq(int(per_tier.get(VegetationSystem.TIER_IMPOSTOR, 0)), 1, "one impostor MultiMesh per chunk (every species in one atlas)")
+	for i: int in c.tiers.size():
+		if c.tiers[i] != VegetationSystem.TIER_IMPOSTOR:
+			continue
+		var ib: PackedFloat32Array = RenderingServer.multimesh_get_buffer(c.rids[i * 2 + 1])
+		check_eq(ib.size() / 16, 8, "every tree has an impostor instance")
+		var got := PackedFloat32Array()
+		var want := PackedFloat32Array()
+		for k: int in 8:
+			got.append(ib[k * 16 + 15])
+			want.append((vs.species[inst["species"][k]] as VegetationSpecies).impostor_custom_w(var_of[k]))
+		got.sort()
+		want.sort()
+		check_eq(got, want, "impostor cells: each instance's species slot and variant")
 	check_eq(int(per_tier.get(VegetationSystem.TIER_SHADOW_NEAR, 0)), 3, "near shadows: one LOD1 MultiMesh per group and cell (variant 0 for all)")
 	check_eq(int(per_tier.get(VegetationSystem.TIER_SHADOW_PROXY, 0)), 3, "mid shadows from one crown hull per group and cell")
 	check_eq(c.built_instances, 8, "all instances built")

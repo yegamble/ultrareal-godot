@@ -101,7 +101,7 @@ func _build_scene() -> void:
 		_mesh(s.lods[0], Vector3(x, 0.0, 0.0))
 		_mesh(s.lods[0], Vector3(x + 2000.0, 0.0, 0.0))
 		_mesh(s.lods[1], Vector3(x + 2000.0, 0.0, -30.0))
-		_mesh(s.impostor, Vector3(x + 2000.0, 0.0, -60.0))
+		_impostor(s, Vector3(x + 2000.0, 0.0, -60.0))
 		x += w * 0.5 + 1.5
 		# Variant row (far away from the line-up).
 		var form: String = _form_of(s)
@@ -123,10 +123,26 @@ func _build_scene() -> void:
 	cam.make_current()
 
 
+## The impostor of variant 0 as the game draws it (a one-instance MultiMesh:
+## unit quads scaled to the species, its atlas cell in custom.w).
+func _impostor(s: VegetationSpecies, pos: Vector3) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = s.impostor
+	mm.instance_count = 1
+	mm.set_instance_transform(0, Transform3D(Basis.IDENTITY.scaled(Vector3(s.impostor_size.x, s.impostor_size.y, s.impostor_size.x)), Vector3.ZERO))
+	mm.set_instance_custom_data(0, Color(0.3, 0.5, 1.0, s.impostor_custom_w(0)))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.position = pos
+	root.add_child(mmi)
+
+
 ## A 7 x 7 stand drawn like VegetationSystem draws trees: LOD0 MultiMeshes per
 ## variant with INSTANCE_CUSTOM.w = variant + 1, variants from the hash.
 func _stand(s: VegetationSpecies, centre: Vector3) -> void:
-	var sizes: Dictionary = {s.id: [s.id, 1.0, s.variant_lods.size(), s.crowd_variants, s.collides]}
+	var sizes: Dictionary = {s.id: [s.id, 1.0, s.variant_lods.size(), s.crowd_variants, s.collides, 0.0, 1.0, 1.0]}
 	var sp := PackedInt32Array()
 	var st := PackedByteArray()
 	var pos := PackedVector3Array()

@@ -64,7 +64,9 @@ uniform float fade_start = 1.0e6;   // grass distance fade
 uniform float fade_end = 1.0e6;
 #endif
 #if defined(FOLIAGE_IMPOSTOR)
-uniform float impostor_variants = 1.0;  // baked variant columns side by side
+// One atlas for every species: cell = INSTANCE_CUSTOM.w - 1 (+512 = deciduous).
+uniform vec2 impostor_grid = vec2(1.0);
+varying float v_imp_dec;
 #endif
 
 // Autumn tint of a leaf colour: per-instance yellow / orange / red.
@@ -108,11 +110,15 @@ void vertex() {
 	float drag = speed * speed * 0.0025 / stiffness;
 	float t = TIME;
 #if defined(FOLIAGE_IMPOSTOR)
-	// Impostor: whole-card lean only.
-	float h01 = clamp(VERTEX.y / tree_height, 0.0, 1.0);
-	VERTEX.xz += wind_obj.xz * drag * h01 * h01 * gust * tree_height * 0.04 * (0.8 + 0.2 * sin(t * 0.9 + phase));
-	float nvar = max(impostor_variants, 1.0);
-	UV.x = (UV.x + floor(clamp(INSTANCE_CUSTOM.w - 1.0, 0.0, nvar - 1.0) + 0.5)) / nvar;
+	// Impostor (unit quads scaled per instance): whole-card lean only, in
+	// proportion to the instance's height.
+	float h01 = clamp(VERTEX.y, 0.0, 1.0);
+	float th = length(m3[1]);
+	VERTEX.xz += wind_obj.xz * drag * h01 * h01 * gust * th * 0.04 * (0.8 + 0.2 * sin(t * 0.9 + phase));
+	float wv = INSTANCE_CUSTOM.w;
+	v_imp_dec = step(511.5, wv);
+	float cell = floor(max(wv - v_imp_dec * 512.0 - 1.0, 0.0) + 0.5);
+	UV = (vec2(mod(cell, impostor_grid.x), floor(cell / impostor_grid.x)) + UV) / impostor_grid;
 #else
 	float h01 = clamp(VERTEX.y / tree_height, 0.0, 1.5);
 	// Trunk / main stem bend: quadratic profile, slow oscillation around the mean lean.
@@ -239,7 +245,7 @@ void fragment() {
 	vec4 tex = texture(albedo_tex, UV);
 	alpha = tex.a;
 	col = tex.rgb * mix(0.9, 1.1, v_tint);
-	if (deciduous > 0.5) {
+	if (v_imp_dec > 0.5) {
 		// Seasons on the baked card: autumn tint, bare crowns read as a thin grey-brown twig haze.
 		col = autumn_tint(col, v_tint, ur_autumn);
 		float bare = 1.0 - ur_leaf;

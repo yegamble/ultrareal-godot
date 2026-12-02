@@ -23,8 +23,15 @@ var lods: Array[ArrayMesh] = []     # index = LOD (0 full, 1 reduced) of variant
 var variant_lods: Array = []
 ## Generation stats per variant and LOD.
 var variant_stats: Array = []
-var impostor: ArrayMesh             # crossed quads, null for grass
-var impostor_material: ShaderMaterial
+var impostor: ArrayMesh             # crossed unit quads shared by every species, null for grass
+var impostor_material: ShaderMaterial   # the shared impostor material (one atlas)
+## Impostors of every species are one MultiMesh per chunk: one material, one
+## texture atlas of IMPOSTOR_GRID cells (cell = slot * VARIANTS + variant),
+## unit quads scaled per instance by [member impostor_size] (mesh units:
+## width, height); INSTANCE_CUSTOM.w = cell + 1 (+ 512 when deciduous).
+var impostor_slot: int = -1
+var impostor_size := Vector2.ONE
+var impostor_deciduous: bool = false
 var bark_material: ShaderMaterial
 var leaf_material: ShaderMaterial
 var shadow_mesh: ArrayMesh          # opaque crown hull around every variant, null for grass
@@ -120,14 +127,14 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 	s.shadow_mesh = _proxy_mesh(shadow_hull(all_leaves, s.trunk_radius))
 	s.collides = s.trunk_radius > 0.05
 	s.crowd_variants = float(f["crown_base_closed"]) >= 0.0 and variants.size() >= 4
-	s.impostor_material = _mat(2, Color.WHITE, Color.WHITE, _fallback_impostor_tex(), float(look.get("stiffness", 1.0)))
-	s.impostor_material.set_shader_parameter("tree_height", s.height)
-	s.impostor = _impostor_mesh(s.crown_radius * 1.04, s.height * 1.02, s.impostor_material)
+	s.impostor_material = impostor_shared_material()
+	s.impostor = impostor_unit_mesh()
+	s.impostor_size = Vector2(s.crown_radius * 2.08, s.height * 1.02)
 	# Broadleaf trees and bushes follow the seasons (EnvSystem.seasons); conifers
 	# (and evergreen shrubs, which are given KIND_CONIFER) stay green.
 	var seasonal: float = 1.0 if kind == VegetationMeshGen.KIND_BROADLEAF or kind == VegetationMeshGen.KIND_BUSH else 0.0
 	m.set_shader_parameter("deciduous", seasonal)
-	s.impostor_material.set_shader_parameter("deciduous", seasonal)
+	s.impostor_deciduous = seasonal > 0.5
 	return s
 
 
@@ -344,6 +351,9 @@ func alias(new_id: int, new_name: String, factor: float, trunk_r: float = -1.0) 
 	a.crowd_variants = crowd_variants
 	a.impostor = impostor
 	a.impostor_material = impostor_material
+	a.impostor_slot = impostor_slot
+	a.impostor_size = impostor_size
+	a.impostor_deciduous = impostor_deciduous
 	a.bark_material = bark_material
 	a.leaf_material = leaf_material
 	a.shadow_mesh = shadow_mesh
@@ -407,16 +417,55 @@ static func _fallback_impostor_tex() -> ImageTexture:
 	return _fallback
 
 
-## Renders the LOD0 of every variant from the side into one texture (the
-## variants side by side; unshaded albedo + alpha) and assigns it to the
-## impostor material, which picks the instance's column (INSTANCE_CUSTOM.w).
+const IMPOSTOR_GRID := Vector2i(8, 8)
+const IMPOSTOR_CELL: int = 160
+static var _imp_mat: ShaderMaterial
+static var _imp_mesh: ArrayMesh
+static var _imp_img: Image          # the atlas without mipmaps (cells are blitted in)
+static var _imp_tex: ImageTexture
+static var _imp_baked: Dictionary = {}   # slot -> true
+
+
+## The impostor material every species shares (atlas of baked side views;
+## until a species is baked its cells hold a soft crown silhouette).
+static func impostor_shared_material() -> ShaderMaterial:
+	if _imp_mat == null:
+		_imp_img = Image.create(IMPOSTOR_GRID.x * IMPOSTOR_CELL, IMPOSTOR_GRID.y * IMPOSTOR_CELL, false, Image.FORMAT_RGBA8)
+		var fb: Image = _fallback_impostor_tex().get_image()
+		fb.clear_mipmaps()
+		fb.resize(IMPOSTOR_CELL, IMPOSTOR_CELL, Image.INTERPOLATE_BILINEAR)
+		for cy: int in IMPOSTOR_GRID.y:
+			for cx: int in IMPOSTOR_GRID.x:
+				_imp_img.blit_rect(fb, Rect2i(0, 0, IMPOSTOR_CELL, IMPOSTOR_CELL), Vector2i(cx, cy) * IMPOSTOR_CELL)
+		var mipped: Image = _imp_img.duplicate()
+		mipped.generate_mipmaps()
+		_imp_tex = ImageTexture.create_from_image(mipped)
+		_imp_mat = _mat(2, Color.WHITE, Color.WHITE, _imp_tex, 1.0)
+		_imp_mat.set_shader_parameter("impostor_grid", Vector2(IMPOSTOR_GRID))
+	return _imp_mat
+
+
+## Two crossed unit quads (1 wide, 1 high) with the shared material.
+static func impostor_unit_mesh() -> ArrayMesh:
+	if _imp_mesh == null:
+		_imp_mesh = _impostor_mesh(0.5, 1.0, impostor_shared_material())
+	return _imp_mesh
+
+
+## INSTANCE_CUSTOM.w of an impostor instance of [param variant].
+func impostor_custom_w(variant: int) -> float:
+	return float(impostor_slot * VegetationMeshGen.VARIANTS + variant + 1 + (512 if impostor_deciduous else 0))
+
+
+## Renders the LOD0 of every variant from the side and blits each into the
+## species' cells of the shared impostor atlas (unshaded albedo + alpha).
 ## Needs a rendering display (skipped headless).
 func bake_impostor(tree: SceneTree, px: int = 256) -> void:
-	if impostor == null or DisplayServer.get_name() == "headless":
+	if impostor == null or impostor_slot < 0 or DisplayServer.get_name() == "headless":
 		return
-	if impostor_material.has_meta("baked"):
-		return   # aliases share the impostor material: bake once
-	impostor_material.set_meta("baked", true)
+	if _imp_baked.has(impostor_slot):
+		return   # aliases share the slot: bake once
+	_imp_baked[impostor_slot] = true
 	var meshes: Array = variant_lods if not variant_lods.is_empty() else [lods]
 	var nv: int = meshes.size()
 	var vp := SubViewport.new()
@@ -425,8 +474,8 @@ func bake_impostor(tree: SceneTree, px: int = 256) -> void:
 	vp.own_world_3d = true
 	vp.debug_draw = Viewport.DEBUG_DRAW_UNSHADED
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	var half_w: float = crown_radius / size_factor * 1.04
-	var h: float = height / size_factor * 1.02
+	var half_w: float = impostor_size.x * 0.5
+	var h: float = impostor_size.y
 	for v: int in nv:
 		var mi := MeshInstance3D.new()
 		mi.mesh = (meshes[v] as Array)[0]
@@ -452,15 +501,16 @@ func bake_impostor(tree: SceneTree, px: int = 256) -> void:
 	vp.queue_free()
 	if img == null:
 		return
-	# Each variant occupies a square slot of side h; the quad is (2*half_w) x h,
-	# so keep the centred slice of every slot, side by side.
+	# Each variant occupies a square slot of side h; the quad is (2*half_w) x h:
+	# its centred slice is scaled into the variant's atlas cell.
 	var crop_w: int = clampi(int(float(px) * (2.0 * half_w) / h), 4, px)
 	img.convert(Image.FORMAT_RGBA8)
-	var out := Image.create(crop_w * nv, px, false, Image.FORMAT_RGBA8)
 	for v: int in nv:
-		var x0: int = v * px + (px - crop_w) / 2
-		out.blit_rect(img, Rect2i(x0, 0, crop_w, px), Vector2i(v * crop_w, 0))
-	out.fix_alpha_edges()
-	out.generate_mipmaps()
-	impostor_material.set_shader_parameter("albedo_tex", ImageTexture.create_from_image(out))
-	impostor_material.set_shader_parameter("impostor_variants", float(nv))
+		var cell: Image = img.get_region(Rect2i(v * px + (px - crop_w) / 2, 0, crop_w, px))
+		cell.resize(IMPOSTOR_CELL, IMPOSTOR_CELL, Image.INTERPOLATE_LANCZOS)
+		cell.fix_alpha_edges()
+		var ci: int = impostor_slot * VegetationMeshGen.VARIANTS + v
+		_imp_img.blit_rect(cell, Rect2i(0, 0, IMPOSTOR_CELL, IMPOSTOR_CELL), Vector2i(ci % IMPOSTOR_GRID.x, ci / IMPOSTOR_GRID.x) * IMPOSTOR_CELL)
+	var mipped: Image = _imp_img.duplicate()
+	mipped.generate_mipmaps()
+	_imp_tex.update(mipped)

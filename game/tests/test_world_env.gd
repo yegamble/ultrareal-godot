@@ -52,8 +52,9 @@ func test_deciduous_flag_per_species() -> void:
 	for sp: VegetationSpecies in lib:
 		var want: float = 1.0 if sp.kind == VegetationMeshGen.KIND_BROADLEAF or sp.kind == VegetationMeshGen.KIND_BUSH else 0.0
 		check_near(float(sp.leaf_material.get_shader_parameter("deciduous")), want, 1e-6, "%s leaves seasonal=%d" % [sp.name, int(want)])
-		if sp.impostor_material != null:
-			check_near(float(sp.impostor_material.get_shader_parameter("deciduous")), want, 1e-6, "%s impostor seasonal" % sp.name)
+		if sp.impostor != null:
+			# One impostor material for every species: the flag is per instance.
+			check_eq(sp.impostor_deciduous, want > 0.5, "%s impostor seasonal" % sp.name)
 
 
 func test_project_declares_world_quality_globals() -> void:
