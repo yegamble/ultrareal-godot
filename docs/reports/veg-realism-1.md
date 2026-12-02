@@ -274,11 +274,15 @@ monitor in the walk read 172.7 -> 228.5 MB; the other ~47 MB of that
 difference is not attributed (UNVERIFIED; candidates: impostor textures,
 render targets).
 
-Forest scenario: not measured. Its runs and the final capture attempts got
-no drawn frames for ~40 min (the window was occluded on the owner's desktop:
-`AB base 0.00 ms`), and one partially drawn run (13 % share) was discarded.
-The forest is the case with the most LOD0 trees (~1,500 within 60 m), so
-the triangle increase matters most there: UNVERIFIED.
+Forest scenario (`scenario=forest`, the 18 m-high flight over the 2 km
+forest, viewpoints 100 / 500 / 900 m): **UNVERIFIED**. The window was
+occluded on the owner's desktop for most of the attempts (segments with no
+drawn frame: `median_ms -1`); the only usable data is the 100 m viewpoint,
+vegetation share 28 % and 51 % in two before segments, 44-58 % in four after
+segments (primitives in view 3.6-3.8 M before, 2.2-3.9 M after). That is
+not enough to say whether vegetation got cheaper there. The forest is the case
+with the most LOD0 trees (~1,500 within 60 m) and therefore where the
+higher triangle count per tree matters most.
 
 ## 5. Captures (before / after, identical cameras and seed)
 
@@ -355,8 +359,8 @@ flake, cause not investigated.
 
 ## 8. Not verified
 
-- Forest scenario GPU cost before/after (window occluded during the
-  attempts; see §4 for any later run).
+- Forest scenario GPU cost before/after (window occluded during most of the
+  attempts; partial data in §4 is inconclusive).
 - GPU numbers on an idle machine; all runs here shared the CPU (load 3-42)
   and the GPU with the desktop.
 - Medium / Low / Ultra presets: not measured (no setting was changed; the
