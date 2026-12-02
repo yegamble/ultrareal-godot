@@ -14,6 +14,7 @@ extends SceneTree
 ##             mean colour and pixel coverage of each (LODCMP lines), saves both
 ##   atlas     the impostor atlas (as baked, and its mip 3 as the alpha test sees it)
 ##   <view>@winter / @summer  switches the season before that view
+##   <view>@high / @full  LOD0 crown density of the High preset (veg_crown 0.5) / all cards
 ## Usage (unattended, AGENTS.md): Godot --path game --windowed --resolution 800x450
 ##   -s res://devtools/veg_specimen.gd -- <out_dir> [views,...] [summer|autumn|winter] [width] </dev/null
 
@@ -226,6 +227,12 @@ func _run(views: PackedStringArray) -> void:
 			RenderingServer.global_shader_parameter_set("ur_autumn", 0.0)
 		elif vv.ends_with("@summer"):
 			RenderingServer.global_shader_parameter_set("ur_leaf", 1.0)
+		# "@high" / "@full": the LOD0 crown density of the High preset
+		# (Settings veg_crown 0.5) or every card (Ultra).
+		if vv.ends_with("@high") or vv.ends_with("@full"):
+			for s: VegetationSpecies in lib:
+				if s.leaf_material != null and s.kind != VegetationMeshGen.KIND_GRASS:
+					s.leaf_material.set_shader_parameter("crown_keep", 0.5 if vv.ends_with("@high") else 1.0)
 		if v == "front":
 			cam.position = Vector3(mid, 8, line_w * 0.66)
 			cam.look_at(Vector3(mid, 12, 0))

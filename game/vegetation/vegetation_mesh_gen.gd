@@ -98,7 +98,7 @@ const _DEFAULTS: Dictionary = {
 	# carries lateral limbs), scaffold limbs at the fork, lateral limbs'
 	# ascent (degrees) and bow (+ arch up, - sag).
 	"clusters": 0, "cluster_r": 0.3, "cluster_gap": 0.8, "cluster_flat": 0.8, "outer": 0.7,
-	"under_share": 0.3, "core_lod1": 1.5, "cluster_core_ao": Vector2(0.5, 0.8), "fork": 0.0, "scaffolds": 3, "scaffold_len": 0.7, "lat_pitch": Vector2(15.0, 45.0), "lat_bow": 0.1, "twigs_per_m": 1.5,
+	"under_share": 0.3, "core_lod1": 1.5, "cluster_core_ao": Vector2(0.2, 0.4), "fork": 0.0, "scaffolds": 3, "scaffold_len": 0.7, "lat_pitch": Vector2(15.0, 45.0), "lat_bow": 0.1, "twigs_per_m": 1.5,
 }
 
 
@@ -1444,7 +1444,7 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 			# One small core per foliage cluster (LOD0 6 x 2 rings, LOD1 4 x 2).
 			var ci: int = 0
 			for cl: Array in sk["clumps"]:
-				_add_cluster_core(core, e, cl[0], float(cl[1]), float(cl[2]), minf(float(f["core"]) * (1.0 if lod == 0 else float(f["core_lod1"])), 0.85), f["cluster_core_ao"], vtag, 6 if lod == 0 else 4, 2, 0.5 if lod == 0 else 0.25, ci)
+				_add_cluster_core(core, e, cl[0], float(cl[1]), float(cl[2]), minf(float(f["core"]) * (1.0 if lod == 0 else float(f["core_lod1"])), 0.85), f["cluster_core_ao"], vtag, 6 if lod == 0 else 4, 2, 0.75 if lod == 0 else 0.35, ci)
 				ci += 1
 		else:
 			# LOD0 trees: a finer hull that follows the lobes; LOD1 (60-200 m) and
@@ -1548,7 +1548,9 @@ static func _add_core(acc: MeshAccum, e: Dictionary, k: float, ao_range: Vector2
 				acc.add_tri(c, i1, i0)
 
 
-## Core of one foliage cluster: a small irregular ellipsoid (lathe of
+## Core of one foliage cluster (UV2.y: 0.75 LOD0, 0.35 LOD1: the shader
+## dissolves its outline into holes and keeps it dark, a shadowed interior
+## between the cards, never a lit ball): a small irregular ellipsoid (lathe of
 ## [param SECT] sectors x [param RINGS] rings between two poles) at
 ## [param k] x the cluster radius, squashed by [param flat]; dark (AO
 ## [param ao_range] from its underside to its top, darker deeper in the
