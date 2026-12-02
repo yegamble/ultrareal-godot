@@ -129,6 +129,10 @@ func add(acc: MeshAccum, xf: Transform3D, look: Dictionary, atlas: String, bark:
 		var part: int = posmod(int(floor(acc.uv2s[i0].x + 0.01)), 4)
 		var rnd: float = acc.uv2s[i0].y
 		var fade: float = 1.0
+		var crown_shaded: bool = false
+		if part == VegetationMeshGen.PART_LEAF and rnd >= 16.0:
+			rnd -= 16.0
+			crown_shaded = true
 		if part == VegetationMeshGen.PART_LEAF and rnd >= 8.0:
 			# Leaf-cluster quad: dissolves edge-on (foliage_inc).
 			rnd -= 8.0
@@ -141,7 +145,10 @@ func add(acc: MeshAccum, xf: Transform3D, look: Dictionary, atlas: String, bark:
 			# One-sided cluster quad: dropped when it faces away from the camera
 			# (seen from the crown centre, as foliage_inc does).
 			rnd -= 4.0
-			if (wn[i0]).dot(cam.origin - (xf * Vector3(0.0, top_y * 0.6, 0.0))) < 0.0:
+			var cull_n: Vector3 = wn[i0]
+			if crown_shaded:
+				cull_n = xf.basis * Vector3(acc.tangents[i0 * 4], acc.tangents[i0 * 4 + 1], acc.tangents[i0 * 4 + 2])
+			if cull_n.dot(cam.origin - (xf * Vector3(0.0, top_y * 0.6, 0.0))) < 0.0:
 				continue
 		if rnd >= 2.0:
 			rnd -= 2.0
@@ -219,9 +226,10 @@ func add(acc: MeshAccum, xf: Transform3D, look: Dictionary, atlas: String, bark:
 					if rnd < 0.03:
 						alb *= 0.7
 				var vdir: Vector3 = (cam.origin - (wp[i0] * w0 + wp[i1] * w1 + wp[i2] * w2)).normalized()
-				if part == VegetationMeshGen.PART_LEAF and nrm.dot(vdir) < 0.0:
+				if part == VegetationMeshGen.PART_LEAF and nrm.dot(vdir) < 0.0 and not crown_shaded:
 					nrm = -nrm
-				var ndl: float = maxf(nrm.dot(sun), 0.0)
+				# Wrapped diffuse (the tree shaders' diffuse_lambert_wrap).
+				var ndl: float = clampf((nrm.dot(sun) + 0.5) / 1.5, 0.0, 1.0)
 				var back: float = 0.0
 				if part == VegetationMeshGen.PART_LEAF:
 					back = maxf(-nrm.dot(sun), 0.0) * 0.25
@@ -373,8 +381,103 @@ static func crown_metrics(acc: MeshAccum, height: float, atlas: String, yaw: flo
 			lo_r = minf(lo_r, sm[(i + j) % BINS])
 		if is_max and sm[i] - maxf(lo_l, lo_r) >= 0.04 * mean:
 			masses += 1
+	# Central third of the crown (middle third of its width and of its height):
+	# share that is foliage (a hollow ring of masses scores low).
+	var cfol: int = 0
+	var cn: int = 0
+	var cx0: int = xmin + (xmax - xmin) / 3
+	var cx1: int = xmax - (xmax - xmin) / 3
+	var cy0: int = top + (bottom - top) / 3
+	var cy1: int = bottom - (bottom - top) / 3
+	for y: int in range(cy0, cy1 + 1):
+		for x: int in range(cx0, cx1 + 1):
+			cn += 1
+			var kk: int = vr.kind[y * n + x]
+			if kk == 1 or kk == 3:
+				cfol += 1
 	return {"masses": masses, "concavity": 1.0 - float(span_area) / maxf(hull_area, 1.0), "gaps": 1.0 - float(fol) / maxf(span_area, 1.0),
+		"centre_fill": float(cfol) / maxf(cn, 1.0),
 		"core_seen": float(core) / fol, "bark_seen": float(bark_in) / maxf(span_area, 1.0),
 		"limb_visible": float(bark_in) / maxf(wood_rows, 1.0), "width": (xmax - xmin + 1) * m_per_px, "height": (bottom - top + 1) * m_per_px,
 		"base": height * 0.5 + (n * 0.5 - (bottom + 1)) * m_per_px}
+
+
+## Shading of a crown (side view, shaded render, [param keep] crown density):
+## the foliage luminance split into a crown-scale part (blurred over ~1/5 of
+## the crown) and a mass-scale part (a ~2 px blur minus the crown-scale one).
+## {"mass": std of the mass-scale part, "crown": spread (p90 - p10) of the
+## crown-scale part, "ratio": mass / crown}. A crown lit as one volume (a lit
+## and a shaded side) has a small ratio; masses each lit as a little box
+## (bright top, dark sides, the "popcorn" look) a large one.
+static func shading_metrics(acc: MeshAccum, height: float, atlas: String, look: Dictionary, keep: float = 0.5, res: int = 160) -> Dictionary:
+	var ext: float = height
+	for p: Vector3 in acc.verts:
+		ext = maxf(ext, maxf(absf(p.x), absf(p.z)) * 2.0)
+	var d: float = ext * 6.0
+	var fov: float = rad_to_deg(2.0 * atan(ext * 0.62 / d))
+	var vr := VegRender.new(res, res, Vector3(d * 0.5, height * 0.55, d * 0.866), Vector3(0.0, height * 0.55, 0.0), fov, false)
+	vr.crown_keep = keep
+	vr.add(acc, Transform3D.IDENTITY, look, atlas, "oak_bark", 1.0, false)
+	var n: int = res
+	var lum := PackedFloat32Array()
+	lum.resize(n * n)
+	var m := PackedFloat32Array()
+	m.resize(n * n)
+	var xmin: int = n
+	var xmax: int = -1
+	for i: int in n * n:
+		if vr.kind[i] == 1:
+			lum[i] = vr.rgb[i * 3] * 0.3 + vr.rgb[i * 3 + 1] * 0.59 + vr.rgb[i * 3 + 2] * 0.11
+			m[i] = 1.0
+			xmin = mini(xmin, i % n)
+			xmax = maxi(xmax, i % n)
+	if xmax < 0:
+		return {}
+	var big: int = maxi(3, (xmax - xmin) / 10)
+	var small_l: PackedFloat32Array = _masked_blur(lum, m, n, 2)
+	var big_l: PackedFloat32Array = _masked_blur(lum, m, n, big)
+	var res_v := PackedFloat32Array()
+	var cr := PackedFloat32Array()
+	for i: int in n * n:
+		if m[i] > 0.5:
+			res_v.append(small_l[i] - big_l[i])
+			cr.append(big_l[i])
+	var mean: float = 0.0
+	for x: float in res_v:
+		mean += x / res_v.size()
+	var var_: float = 0.0
+	for x: float in res_v:
+		var_ += (x - mean) * (x - mean) / res_v.size()
+	cr.sort()
+	var spread: float = cr[int(cr.size() * 0.9)] - cr[int(cr.size() * 0.1)]
+	return {"mass": sqrt(var_), "crown": spread, "ratio": sqrt(var_) / maxf(spread, 1e-4)}
+
+
+## Box blur of [param v] over the pixels where [param m] is 1 (normalised by
+## the mask), radius [param r], via summed-area tables.
+static func _masked_blur(v: PackedFloat32Array, m: PackedFloat32Array, n: int, r: int) -> PackedFloat32Array:
+	var sv := PackedFloat64Array()
+	var sm := PackedFloat64Array()
+	sv.resize((n + 1) * (n + 1))
+	sm.resize((n + 1) * (n + 1))
+	for y: int in n:
+		var rv: float = 0.0
+		var rm: float = 0.0
+		for x: int in n:
+			rv += v[y * n + x] * m[y * n + x]
+			rm += m[y * n + x]
+			sv[(y + 1) * (n + 1) + x + 1] = sv[y * (n + 1) + x + 1] + rv
+			sm[(y + 1) * (n + 1) + x + 1] = sm[y * (n + 1) + x + 1] + rm
+	var out := PackedFloat32Array()
+	out.resize(n * n)
+	for y: int in n:
+		for x: int in n:
+			var x0: int = maxi(x - r, 0)
+			var x1: int = mini(x + r + 1, n)
+			var y0: int = maxi(y - r, 0)
+			var y1: int = mini(y + r + 1, n)
+			var a: float = sv[y1 * (n + 1) + x1] - sv[y0 * (n + 1) + x1] - sv[y1 * (n + 1) + x0] + sv[y0 * (n + 1) + x0]
+			var b: float = sm[y1 * (n + 1) + x1] - sm[y0 * (n + 1) + x1] - sm[y1 * (n + 1) + x0] + sm[y0 * (n + 1) + x0]
+			out[y * n + x] = a / maxf(b, 1e-6)
+	return out
 

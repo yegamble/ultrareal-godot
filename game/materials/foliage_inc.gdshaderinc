@@ -130,6 +130,7 @@ varying float v_rnd;
 varying float v_obj_y;
 varying float v_canopy;   // canopy cover at the trunk (ambient under trees)
 varying float v_cq;       // 1 on leaf-cluster quads
+varying float v_cn;       // 1 on crown-shaded leaf-cluster quads (normals = the crown's)
 #endif
 
 void vertex() {
@@ -145,8 +146,12 @@ void vertex() {
 	// crown-density setting may thin out; the rest is the card's random.
 	bool leafpart = v_part > 0.5 && v_part < 1.5;
 	// >= 8: a leaf-cluster quad (dissolves edge-on, fragment()).
-	v_cq = (leafpart && UV2.y >= 8.0) ? 1.0 : 0.0;
-	float uvy0 = UV2.y - v_cq * 8.0;
+	// >= 16: crown-shaded cluster quad (its tangent holds the one-sided
+	// culling direction; no normal map, normals kept on both faces).
+	v_cn = (leafpart && UV2.y >= 16.0) ? 1.0 : 0.0;
+	float uvy16 = UV2.y - v_cn * 16.0;
+	v_cq = (leafpart && uvy16 >= 8.0) ? 1.0 : 0.0;
+	float uvy0 = uvy16 - v_cq * 8.0;
 	bool one_sided = leafpart && uvy0 >= 4.0;
 	float uvy = uvy0 - (one_sided ? 4.0 : 0.0);
 	bool thinnable = uvy >= 2.0;
@@ -161,7 +166,8 @@ void vertex() {
 		// the view direction is taken from the crown centre, so every vertex
 		// of a quad decides alike).
 		vec3 crown_ctr = (MODEL_MATRIX * vec4(0.0, tree_height * 0.6, 0.0, 1.0)).xyz;
-		vkill = vkill || dot(mat3(MODEL_MATRIX) * NORMAL, CAMERA_POSITION_WORLD - crown_ctr) < 0.0;
+		vec3 cull_n = v_cn > 0.5 ? TANGENT : NORMAL;
+		vkill = vkill || dot(mat3(MODEL_MATRIX) * cull_n, CAMERA_POSITION_WORLD - crown_ctr) < 0.0;
 	}
 	v_canopy = ur_canopy_at(wp_inst).r;
 #endif
@@ -389,14 +395,21 @@ void fragment() {
 		rough = 0.8;
 		spec = 0.2;
 		BACKLIGHT = col * backlight_color * translucency;
+		if (v_cn > 0.5) {
+			// Crown-shaded cluster quads: fully matte (no sky sheen on grazing
+			// cards) and less light through the leaves (a pale wash otherwise).
+			rough = 1.0;
+			spec = 0.0;
+			BACKLIGHT *= 0.45;
+		}
 		// Lower crowns inside a stand see less open sky (neighbouring crowns).
 		AO = v_ao * mix(1.0, ur_canopy_ao(v_canopy), 0.7 * (1.0 - smoothstep(0.35, 0.9, v_obj_y / tree_height)));
 		// Depth in the crown dims the sun as well as the sky: a lit shell over
 		// a dark interior (the references' dark green crowns).
 		AO_LIGHT_AFFECT = 0.6;
-		NORMAL_MAP = texture(leaf_normal, UV).rgb;
+		NORMAL_MAP = v_cn > 0.5 ? vec3(0.5, 0.5, 1.0) : texture(leaf_normal, UV).rgb;
 		NORMAL_MAP_DEPTH = leaf_normal_depth;
-		if (!FRONT_FACING) {
+		if (!FRONT_FACING && v_cn < 0.5) {
 			NORMAL = -NORMAL; // keep the crown normals on both sides
 		}
 	}

@@ -25,11 +25,12 @@ const NAMES: Dictionary = {OAK: "broadleaf_oak", SPRUCE: "conifer_spruce", HAZEL
 
 ## Built-in tree / shrub species: [id, kind, VegetationMeshGen form, seed,
 ## look]. Tints are sRGB multipliers on the scanned albedo (the scans are light
-## spring greens); core_tint colours the dark crown core. Juniper is an
+## spring greens; broadleaf tints pull them to the references' deep, slightly
+## blue green, the alt tint warmer); core_tint colours the dark crown core. Juniper is an
 ## evergreen conifer shrub: KIND_CONIFER here (no leaf fall), sized as a shrub.
 const SPECS: Array = [
 	[OAK, VegetationMeshGen.KIND_BROADLEAF, "oak", 101,
-		{"leaf_tint": Color(0.64, 0.73, 0.5), "leaf_tint_alt": Color(0.74, 0.8, 0.54), "bark_tint": Color(0.95, 0.93, 0.9), "stiffness": 1.0,
+		{"leaf_tint": Color(0.46, 0.58, 0.48), "leaf_tint_alt": Color(0.6, 0.66, 0.44), "bark_tint": Color(0.95, 0.93, 0.9), "stiffness": 1.0,
 		"core_tint": Color(0.54, 0.62, 0.42)}],
 	[SPRUCE, VegetationMeshGen.KIND_CONIFER, "spruce", 202,
 		{"leaf_tint": Color(0.8, 0.86, 0.8), "leaf_tint_alt": Color(0.9, 0.94, 0.86), "bark_tint": Color(0.78, 0.72, 0.7), "stiffness": 1.6,
@@ -38,17 +39,17 @@ const SPECS: Array = [
 		{"leaf_tint": Color(0.78, 0.82, 0.62), "leaf_tint_alt": Color(0.88, 0.88, 0.62), "bark_tint": Color(0.85, 0.8, 0.75), "stiffness": 2.5,
 		"core_tint": Color(0.66, 0.70, 0.53)}],
 	[BIRCH, VegetationMeshGen.KIND_BROADLEAF, "birch", 505,
-		{"leaf_tint": Color(0.74, 0.8, 0.6), "leaf_tint_alt": Color(0.84, 0.86, 0.62), "bark_style": 1, "stiffness": 0.8, "core_tint": Color(0.63, 0.68, 0.51)}],
+		{"leaf_tint": Color(0.56, 0.67, 0.54), "leaf_tint_alt": Color(0.68, 0.74, 0.52), "bark_style": 1, "stiffness": 0.8, "core_tint": Color(0.63, 0.68, 0.51)}],
 	[PINE, VegetationMeshGen.KIND_CONIFER, "pine", 606,
 		{"leaf_tint": Color(0.82, 0.9, 0.78), "leaf_tint_alt": Color(0.9, 0.95, 0.8), "bark_tint": Color(1.0, 0.92, 0.85), "stiffness": 1.4,
 		"backlight": Color(0.55, 0.65, 0.3), "translucency": 0.35, "core_tint": Color(0.70, 0.77, 0.66)}],
 	[BEECH, VegetationMeshGen.KIND_BROADLEAF, "beech", 707,
-		{"leaf_tint": Color(0.66, 0.78, 0.5), "leaf_tint_alt": Color(0.76, 0.84, 0.52), "bark_style": 2, "stiffness": 1.0, "core_tint": Color(0.56, 0.66, 0.42)}],
+		{"leaf_tint": Color(0.5, 0.64, 0.5), "leaf_tint_alt": Color(0.62, 0.7, 0.47), "bark_style": 2, "stiffness": 1.0, "core_tint": Color(0.56, 0.66, 0.42)}],
 	[ALDER, VegetationMeshGen.KIND_BROADLEAF, "alder", 808,
-		{"leaf_tint": Color(0.56, 0.66, 0.46), "leaf_tint_alt": Color(0.62, 0.7, 0.48), "bark_tint": Color(0.62, 0.6, 0.58), "stiffness": 1.0,
+		{"leaf_tint": Color(0.45, 0.57, 0.46), "leaf_tint_alt": Color(0.53, 0.62, 0.43), "bark_tint": Color(0.62, 0.6, 0.58), "stiffness": 1.0,
 		"core_tint": Color(0.48, 0.56, 0.39)}],
 	[TROPICAL, VegetationMeshGen.KIND_BROADLEAF, "tropical", 909,
-		{"leaf_tint": Color(0.5, 0.68, 0.42), "leaf_tint_alt": Color(0.58, 0.74, 0.44), "bark_tint": Color(0.85, 0.82, 0.78), "stiffness": 1.2, "impostor_gain": 0.85,
+		{"leaf_tint": Color(0.44, 0.62, 0.45), "leaf_tint_alt": Color(0.53, 0.67, 0.43), "bark_tint": Color(0.85, 0.82, 0.78), "stiffness": 1.2, "impostor_gain": 0.85,
 		"core_tint": Color(0.42, 0.58, 0.36)}],
 	[PALM, VegetationMeshGen.KIND_BROADLEAF, "palm", 1010,
 		{"leaf_tint": Color(0.62, 0.74, 0.46), "leaf_tint_alt": Color(0.7, 0.78, 0.48), "bark_tint": Color(0.9, 0.86, 0.8), "stiffness": 1.3,
