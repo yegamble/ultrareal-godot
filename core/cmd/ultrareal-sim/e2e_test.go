@@ -121,7 +121,8 @@ func TestExecBinaryPersistenceEndToEnd(t *testing.T) {
 	}
 	view(c)
 
-	// Damage a building until part of it collapses.
+	// Break walls of a building until part of it collapses (a wrecked
+	// foundation stays in place and carries on, so walls it is).
 	var bc world.ChunkCoord
 	var b proto.Building
 	for k, d := range c.Data {
@@ -134,7 +135,7 @@ func TestExecBinaryPersistenceEndToEnd(t *testing.T) {
 	}
 	detached := map[uint32]bool{}
 	for i, cp := range b.Components {
-		if cp.Kind != 0 || len(detached) > 0 {
+		if cp.Kind != 1 || len(detached) > 0 {
 			continue
 		}
 		c.Send(&proto.ReportEvents{Events: []proto.Event{{Kind: proto.EvComponentDamaged, Building: b.ID, Component: uint32(i), Value: 1}}})
