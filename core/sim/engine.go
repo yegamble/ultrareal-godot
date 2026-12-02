@@ -1121,7 +1121,8 @@ func (e *Engine) autosave(w *worldState, dt float64) {
 	if !w.disk || e.opts.AutosaveInterval < 0 || e.sinceSave < e.opts.AutosaveInterval.Seconds() || w.changes == w.savedChanges {
 		return
 	}
-	if t, ok := w.settle.(DebrisTracker); ok && t.DebrisUnsettled() {
+	// Seed-only worlds do not store world changes: nothing to ask for.
+	if t, ok := w.settle.(DebrisTracker); ok && w.mode >= world.PersistPersistent && t.DebrisUnsettled() {
 		if e.sinceSave < (e.opts.AutosaveInterval + e.opts.AutosaveGrace).Seconds() {
 			if !e.saveAsked {
 				e.saveAsked = true
