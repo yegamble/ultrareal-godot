@@ -345,6 +345,6 @@ func test_wind_direction_one_convention() -> void:
 	# like the foliage gust noise.
 	var precip: String = FileAccess.get_file_as_string("res://env/precipitation.gdshader")
 	check(precip.contains("+ ur_wind * wind_coupling"), "rain/snow velocity follows the wind")
-	for f: String in ["res://env/sky.gdshader", "res://materials/weather_inc.gdshaderinc", "res://materials/foliage.gdshader"]:
+	for f: String in ["res://env/sky.gdshader", "res://materials/weather_inc.gdshaderinc", "res://materials/foliage_inc.gdshaderinc"]:
 		var src: String = FileAccess.get_file_as_string(f)
 		check(src.contains("- ur_wind_offset") and not src.contains("+ ur_wind_offset"), "%s advects downwind" % f.get_file())

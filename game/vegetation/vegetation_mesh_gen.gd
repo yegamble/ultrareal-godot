@@ -33,22 +33,22 @@ static func form(name: String) -> Dictionary:
 			return {"gen": "broadleaf", "atlas": "oak_leaves", "bark": "oak_bark", "height": 22.0, "clear": 0.3, "leader": 0.78,
 				"r0": 0.42, "crown_r": 5.6, "primaries": 12, "pitch": Vector2(22.0, 58.0), "droop": 0.25, "reach": Vector2(0.75, 1.05),
 				"secondaries": 7, "sec_len": 0.5, "per_sec": 3, "per_prim": 3, "card_len": Vector2(0.8, 1.05), "hang": 0.0,
-				"branch_len": Vector2(1.9, 2.7), "branch_per_prim": 4, "lod1_branch_scale": 1.25, "branch_per_sec": 2,
+				"branch_len": Vector2(1.9, 2.7), "branch_per_prim": 4, "lod1_branch_scale": 1.45, "lod1_branch_every": 2, "branch_per_sec": 2,
 				"lod1_every": 4, "lod1_scale": 1.9, "crown_w": 0.7}
 		"birch":
 			return {"gen": "broadleaf", "atlas": "birch_leaves", "bark": "oak_bark", "height": 18.0, "clear": 0.28, "leader": 0.97,
 				"r0": 0.2, "crown_r": 3.2, "primaries": 18, "pitch": Vector2(38.0, 62.0), "droop": 0.55, "reach": Vector2(0.7, 1.0),
 				"secondaries": 4, "sec_len": 0.55, "per_sec": 2, "per_prim": 2, "card_len": Vector2(0.6, 0.8), "hang": 0.65,
-				"branch_len": Vector2(1.5, 2.1), "branch_per_prim": 3, "lod1_branch_scale": 1.25, "branch_per_sec": 1,
+				"branch_len": Vector2(1.5, 2.1), "branch_per_prim": 3, "lod1_branch_scale": 1.45, "lod1_branch_every": 2, "branch_per_sec": 1,
 				"lod1_every": 4, "lod1_scale": 1.9, "crown_w": 0.65}
 		"spruce":
 			return {"gen": "spruce", "atlas": "spruce_fronds", "bark": "pine_bark", "height": 30.0, "clear": 0.1, "r0": 0.38,
-				"crown_r": 3.6, "whorl_dz": 0.9, "per_whorl": 6, "frond_step": 1.6, "lod1_limbs": false, "card_len": Vector2(0.6, 0.85), "hang_frac": 0.45,
-				"branch_len": Vector2(1.5, 2.1), "lod1_every": 4, "lod1_scale": 1.7, "lod1_branch_scale": 1.2, "crown_w": 0.6}
+				"crown_r": 3.6, "whorl_dz": 0.9, "per_whorl": 6, "frond_step": 1.6, "cross_branch": false, "limb_sides": 3, "lod1_limbs": false, "card_len": Vector2(0.6, 0.85), "hang_frac": 0.45,
+				"branch_len": Vector2(1.5, 2.1), "lod1_every": 4, "lod1_scale": 1.7, "lod1_branch_scale": 1.4, "lod1_branch_every": 2, "crown_w": 0.6}
 		"pine":
 			return {"gen": "pine", "atlas": "pine_tufts", "bark": "pine_bark", "height": 24.0, "clear": 0.56, "r0": 0.34,
-				"crown_r": 3.6, "whorl_dz": 0.75, "per_whorl": 5, "card_len": Vector2(0.8, 1.1), "branch_len": Vector2(1.6, 2.3),
-				"lod1_every": 3, "lod1_scale": 1.6, "lod1_branch_scale": 1.2, "crown_w": 0.6}
+				"crown_r": 3.6, "whorl_dz": 0.75, "per_whorl": 5, "limb_sides": 4, "card_len": Vector2(0.8, 1.1), "branch_len": Vector2(1.6, 2.3),
+				"lod1_every": 3, "lod1_scale": 1.6, "lod1_branch_scale": 1.2, "lod1_limbs": false, "crown_w": 0.6}
 		"hazel":
 			return {"gen": "bush", "atlas": "birch_leaves", "bark": "oak_bark", "height": 3.6, "stems": 8, "card_len": Vector2(0.75, 1.0),
 				"branch_len": Vector2(1.4, 1.9), "lod1_branch_scale": 1.15,
@@ -119,7 +119,7 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 		if level == 0:
 			sides = 10 if lod == 0 else 6
 		elif level == 1:
-			sides = 5 if lod == 0 else 3
+			sides = int(f.get("limb_sides", 5)) if lod == 0 else 3
 		else:
 			sides = 3
 		var ao := PackedFloat32Array()
@@ -133,6 +133,8 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 	var grow: float = float(f.get("lod1_scale", 1.8))
 	var crown_w: float = float(f.get("crown_w", 0.7))
 	var grow_b: float = float(f.get("lod1_branch_scale", 1.2))
+	var b_every: int = int(f.get("lod1_branch_every", 1))
+	var cross: bool = bool(f.get("cross_branch", true))
 	var by_kind: Array = [[], []]   # 0 branch sprites, 1 twig sprites
 	for sp: Dictionary in sprites:
 		(by_kind[0 if sp["kind"] == "branch" else 1] as Array).append(sp)
@@ -143,6 +145,8 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 		var type: int = c[6]
 		if lod == 1:
 			var g: float = grow_b
+			if type == CARD_BRANCH and int(c[8]) % b_every != 0:
+				continue
 			if type == CARD_TWIG:
 				if int(c[8]) % every != 0:
 					continue
@@ -155,7 +159,7 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 		var spr: Dictionary = list[int(rnd * 997.0) % list.size()]
 		var col := Color(float(c[4]), 1.0, float(c[5]), _ao(base + up * length * 0.5, crown_c, crown_r))
 		leaves.add_sprite_card(spr, base, up, c[2], length, crown_c, crown_r, crown_w, col, rnd, fmod(rnd * 13.0, 1.0) > 0.5)
-		if type == CARD_BRANCH and lod == 0:
+		if type == CARD_BRANCH and lod == 0 and cross:
 			# A crossing second card (turned ~75 degrees about the branch axis)
 			# so a branch reads from the side as well as from above.
 			var face2: Vector3 = (c[2] as Vector3).rotated(up.normalized(), deg_to_rad(75.0 if rnd < 0.5 else -75.0))

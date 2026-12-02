@@ -4,13 +4,15 @@ extends RefCounted
 ## materials and the physical proxy used for near collision.
 ##
 ## Trees and bushes draw bark and foliage as ONE surface with one material
-## (foliage.gdshader part 1, the part chosen per vertex): one draw per pass
+## (foliage.gdshader, the part chosen per vertex): one draw per pass
 ## instead of two. [member bark_material] and [member leaf_material] are that
 ## same material. [member shadow_mesh] is a closed, opaque low-poly hull of the
 ## LOD1 crown and trunk that casts the shadow of mid-distance trees (LOD1
 ## itself casts none).
 
 const FOLIAGE_SHADER: Shader = preload("res://materials/foliage.gdshader")
+const IMPOSTOR_SHADER: Shader = preload("res://materials/foliage_impostor.gdshader")
+const GRASS_SHADER: Shader = preload("res://materials/foliage_grass.gdshader")
 const PROXY_SHADER: Shader = preload("res://materials/shadow_proxy.gdshader")
 
 var id: int = 0
@@ -50,7 +52,6 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 	var f: Dictionary = VegetationMeshGen.form(form_name)
 	var m := ShaderMaterial.new()
 	m.shader = FOLIAGE_SHADER
-	m.set_shader_parameter("part", 1)
 	m.set_shader_parameter("leaf_albedo", VegetationAssets.atlas_albedo(str(f["atlas"])))
 	m.set_shader_parameter("leaf_normal", VegetationAssets.atlas_normal(str(f["atlas"])))
 	m.set_shader_parameter("bark_albedo", VegetationAssets.bark_albedo(str(f["bark"])))
@@ -65,7 +66,6 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 	m.set_shader_parameter("stiffness", float(look.get("stiffness", 1.0)))
 	m.set_shader_parameter("alpha_cut", 0.5)
 	m.set_shader_parameter("detail_tex", NoiseLib.detail())
-	m.set_shader_parameter("detail_nrm", NoiseLib.detail_normal())
 	s.bark_material = m
 	s.leaf_material = m
 	var sk: Dictionary = VegetationMeshGen.skeleton(f, seed)
@@ -235,15 +235,13 @@ func alias(new_id: int, new_name: String, factor: float, trunk_r: float = -1.0) 
 
 static func _mat(part: int, a: Color, b: Color, tex: Texture2D, stiffness: float) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = FOLIAGE_SHADER
-	m.set_shader_parameter("part", part)
+	m.shader = IMPOSTOR_SHADER if part == 2 else GRASS_SHADER
 	# Color, not Vector3: a Color on a source_color uniform is sRGB and the
 	# engine converts it to linear; a Vector3 would be used as linear as is.
 	m.set_shader_parameter("base_color", a)
 	m.set_shader_parameter("alt_color", b)
 	m.set_shader_parameter("stiffness", stiffness)
 	m.set_shader_parameter("detail_tex", NoiseLib.detail())
-	m.set_shader_parameter("detail_nrm", NoiseLib.detail_normal())
 	if tex != null:
 		m.set_shader_parameter("albedo_tex", tex)
 	return m
