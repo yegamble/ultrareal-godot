@@ -43,7 +43,9 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 
 ## Vegetation (plan: research in docs/reports/veg-realism-1.md)
 - DONE step 1: scanned CC0 foliage atlases and bark on the procedural skeletons, real-scale cards, colour fix, merged surfaces, per-part shaders, grouped MultiMeshes, cheaper shadows (`feat/veg-realism-1`)
-- TODO step 2 [medium]: ground, meadow and light under the canopy (scanned meadow / forest-floor layers, grass cards from Poly Haven grass_medium_01, canopy-density raster for terrain colour, ambient occlusion and far "forest carpet", fog / saturation grade); the trees now look better than what they stand on
+- DONE step 2: ground, meadow and light under the canopy: scanned CC0 ground cover (grass clumps, daisies, yellow flowers, herbs, ferns) and turf / leaf / needle litter, client canopy raster (cover, conifer share, stand, settled) for forest floor, under-canopy ambient, far forest carpet and the horizon colour, flowers in drifts, far meadow colour from the cards, grade (`feat/veg-ground`, docs/reports/veg-ground.md)
+- TODO [small] measure the ground at Low / Medium / Ultra and in the forest scenario (only the High walk measured)
+- TODO [medium] forest interior still light: a moss / understory layer and darker lower crowns; distant relief beyond the loaded terrain (Overview heights for a far terrain mesh) so the horizon is not a plane
 - TODO step 3 [large]: parametric skeletons for all 15 core species (beech, alder, juniper, fern, reed, palm have their own forms), 3-4 variants per species picked by the instance hash, fuller rounded broadleaf crowns, LOD2 billboard cloud, twig cards for winter crowns
 - TODO step 4 [medium-large]: octahedral impostors (albedo + normal, baked at startup, cached in user://) replacing the 2-quad impostor; far forest carpet to the view distance
 - TODO [small] measure the forest scenario A/B before/after (not measured in step 1: window occluded); the forest draws ~1,500 LOD0 trees within 60 m

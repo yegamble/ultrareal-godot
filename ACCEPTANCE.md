@@ -166,3 +166,14 @@ contradicted carry a **[V2]** note.
 | Seasons (leaf fall, autumn, snow) still switch | PASS | `test_vegetation:test_seasons_still_switch`, `test_world_env`; winter capture |
 | Vegetation costs less GPU time than before at High | PASS on the walk (median share 54 % -> 49 %, every interleaved pair cheaper; loaded machine); forest UNVERIFIED | report §4, BENCHMARKS.md |
 | Trees look like the reference video | FAIL (closer: real bark, real-size leaves and sprigs; crowns sparser / more layered than real trees; ground and canopy light unchanged) | report §5-6 |
+
+## Rows added by vegetation step 2: ground, meadow, light under trees (docs/reports/veg-ground.md)
+| Item | Status | Evidence |
+|---|---|---|
+| Ground cover and ground textures from photo-scanned CC0 sources, licence recorded per file, under 15 MB | PASS (6.0 MiB) | `game/assets/LICENSES.md` (9 sources, CC0 checked on each page); `tools/veg_textures/build_ground.py` rebuilds every file byte for byte from pinned URLs + SHA-256; `test_ground:test_ground_assets_manifest_and_licences` |
+| Canopy raster from the core's plant list, deterministic, no protocol change | PASS | `test_ground:test_canopy_raster_deterministic`, `test_canopy_raster_trees_only_and_destroyed`, `test_canopy_map_node_streams_chunks`, `test_settlement_keeps_grass_under_trees`; `core/veg` and protocol untouched |
+| Lawn vs meadow vs forest floor; flowers in drifts; density falls with distance | PASS | `test_ground:test_lawn_meadow_forest_selection`, `test_flowers_grow_in_drifts`, `test_density_bands_fall_with_distance`; `test_grass:test_canopy_turns_meadow_into_forest_floor`, `test_band_change_keeps_tiles_until_replaced` |
+| Far meadow matches the grass cards; horizon land follows tree cover | PASS | `test_ground:test_far_grass_matches_cards`, `test_horizon_land_follows_tree_cover`; captures `docs/screenshots/veg-ground/` |
+| Seasons (dry grass, snow) and wind still work on the ground | PASS | `test_ground:test_seasons_keep_working`; snow capture; dry capture (not committed) |
+| High walk frame not more expensive than main | PASS within the noise (ground 9.6 -> 9.9 ms, frame -1.3 to -1.6 ms, walk 14.5 vs 14.8 FPS clean pair); Low / Medium / Ultra and the forest scenario UNVERIFIED | report §3, BENCHMARKS.md |
+| Ground looks like the references | FAIL (much closer: continuous meadow with flower drifts, litter and ferns under stands, sky ambient occluded under canopy, canopy-green horizon; forest interior still light, no distant relief, grass thinner at 30-55 m) | report §5 |
