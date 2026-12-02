@@ -22,10 +22,11 @@ extends Node3D
 ## (for spruce-like forms: open-grown variants unless the tree has >= 3 tree
 ## neighbours within 4.5 m in its chunk, then the closed-forest ones with a
 ## raised crown base; deterministic from the chunk's instance list).
-## INSTANCE_CUSTOM.w = variant + 1. LOD0, LOD1 and the near shadows (LOD1
-## mesh) draw one MultiMesh per variant (per group and cell); the crown hull
-## is one per species (built from all variants) and impostors pick the
-## variant's baked column.
+## INSTANCE_CUSTOM.w = variant + 1. LOD0 and LOD1 draw one MultiMesh per
+## variant (per group and cell); the near shadows cast every tree of a cell
+## from variant 0's LOD1 mesh (one MultiMesh), the crown hull is one per
+## species (built from all variants) and impostors pick the variant's baked
+## column.
 ##
 ## Shadows: the drawn LOD0 / LOD1 instances cast none. Trees within the LOD0
 ## range cast their shadow from the LOD1 mesh (a second, shadows-only instance
@@ -482,6 +483,7 @@ static func _build_job(out: Array, cx: int, cz: int, sp: PackedInt32Array, st: P
 		var counts := PackedInt32Array()
 		var vcounts: Array = []
 		var vbufs: Array = []
+		var sbufs: Array = []   # per cell: every instance as variant 0 (near shadows)
 		var all_buf := PackedFloat32Array()
 		for k: int in 4:
 			var cb := PackedFloat32Array()
@@ -494,10 +496,15 @@ static func _build_job(out: Array, cx: int, cz: int, sp: PackedInt32Array, st: P
 				cb.append_array(b)
 			bufs.append(cb)
 			counts.append(cb.size() / 16)
+			var sb: PackedFloat32Array = cb.duplicate()
+			for o: int in range(15, sb.size(), 16):
+				if sb[o] > 0.0:
+					sb[o] = 1.0
+			sbufs.append(sb)
 			vcounts.append(vc)
 			vbufs.append(vb)
 			all_buf.append_array(cb)
-		out.append([gid, all_buf.size() / 16, all_buf, counts, bufs, vcounts, vbufs])
+		out.append([gid, all_buf.size() / 16, all_buf, counts, bufs, vcounts, vbufs, sbufs])
 
 
 ## The RenderingServer side of a finished build.
@@ -547,9 +554,15 @@ func _commit(c: ChunkVeg) -> void:
 						var vb: PackedFloat32Array = ((g[6] as Array)[k] as Array)[v]
 						_add_mm(c, (s.variant_lods[v] as Array)[0], vb, vc[v], base, scenario, 0.0, lod0_range, near_cast, TIER_LOD0)
 						if not lod1_merged_variants:
-							_add_lod1(c, (s.variant_lods[v] as Array)[1], vb, vc[v], base, scenario, off, only)
+							_add_lod1(c, (s.variant_lods[v] as Array)[1], vb, vc[v], base, scenario, off, only, false)
 				if lod1_merged_variants:
 					_add_lod1(c, s.lod1_merged(), buf, cnt, base, scenario, off, only)
+				elif lod0_shadow_from_lod1:
+					# Near shadows: every tree of the cell casts from variant 0's LOD1
+					# (one shadows-only MultiMesh instead of one per variant: the
+					# shadow passes are the bulk of the draws; a dappled shadow does
+					# not show the variant).
+					_add_mm(c, (s.variant_lods[0] as Array)[1], (g[7] as Array)[k], cnt, base, scenario, 0.0, lod0_range, only, TIER_SHADOW_NEAR)
 			if s.shadow_mesh != null:
 				_add_mm(c, s.shadow_mesh, buf, cnt, base, scenario, lod0_range, lod1_range, only, TIER_SHADOW_PROXY)
 	for i: int in range(0, previous.size(), 2):
@@ -560,9 +573,9 @@ func _commit(c: ChunkVeg) -> void:
 
 
 ## LOD1 MultiMesh and, for the LOD0 range, its shadows-only instance.
-func _add_lod1(c: ChunkVeg, mesh: Mesh, buf: PackedFloat32Array, cnt: int, base: Vector3, scenario: RID, off: int, only: int) -> void:
+func _add_lod1(c: ChunkVeg, mesh: Mesh, buf: PackedFloat32Array, cnt: int, base: Vector3, scenario: RID, off: int, only: int, near_shadow: bool = true) -> void:
 	var mm1: RID = _add_mm(c, mesh, buf, cnt, base, scenario, lod0_range, lod1_range, off, TIER_LOD1)
-	if lod0_shadow_from_lod1 and mm1.is_valid():
+	if near_shadow and lod0_shadow_from_lod1 and mm1.is_valid():
 		_add_instance(c, mm1, cnt, base, scenario, 0.0, lod0_range, only, TIER_SHADOW_NEAR)
 
 

@@ -24,7 +24,8 @@ extends RefCounted
 ## envelope), so crowns have a dark interior and a lit shell.
 ##
 ## Each LOD is built from the one skeleton, so LOD0 and LOD1 share their shape.
-## [method build] returns {"bark": MeshAccum, "leaves": MeshAccum, "height",
+## [method build] returns {"bark": MeshAccum, "leaves": MeshAccum, "core":
+## MeshAccum (the crown core, drawn first in the merged mesh), "height",
 ## "trunk_radius", "trunk_height", "crown_c", "crown_r", "cards", "card_min",
 ## "card_max", "atlas"}; both accumulators carry tangents and UV2 (UV2.x =
 ## part + 4 * variant: part 0 bark, 1 foliage card, 2 crown core).
@@ -946,6 +947,8 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 	bark.extra = true
 	var leaves := MeshAccum.new()
 	leaves.extra = true
+	var core := MeshAccum.new()
+	core.extra = true
 	var variant: int = int(sk.get("variant", 0))
 	var vtag: float = 4.0 * variant
 	var sprites: Array[Dictionary] = VegetationAssets.sprites(str(f["atlas"]))
@@ -1040,8 +1043,8 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 		cmax = maxf(cmax, length)
 	# Crown core: a dark opaque hull inside the shell.
 	if float(f["core"]) > 0.0 and not e.is_empty():
-		_add_core(leaves, e, float(f["core"]), f["core_ao"], vtag)
-	return {"bark": bark, "leaves": leaves, "height": sk["height"], "trunk_radius": sk["trunk_radius"], "trunk_height": sk["trunk_height"],
+		_add_core(core, e, float(f["core"]), f["core_ao"], vtag)
+	return {"bark": bark, "leaves": leaves, "core": core, "height": sk["height"], "trunk_radius": sk["trunk_radius"], "trunk_height": sk["trunk_height"],
 		"crown_c": crown_c, "crown_r": crown_r, "cards": n_cards, "card_min": cmin, "card_max": cmax, "atlas": f["atlas"]}
 
 

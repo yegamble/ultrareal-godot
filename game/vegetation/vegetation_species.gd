@@ -169,6 +169,9 @@ static func generate_variant(form_name: String, seed: int, variant: int) -> Dict
 		var g: Dictionary = VegetationMeshGen.build_from(sk, f, lod)
 		var acc: MeshAccum = MeshAccum.new()
 		acc.extra = true
+		# Core first: it writes depth early, so cards behind it fail the
+		# depth test before their alpha-tested fragment work.
+		acc.append(g["core"])
 		acc.append(g["bark"])
 		acc.append(g["leaves"])
 		lods.append({"acc": acc, "leaves": g["leaves"], "cards": g["cards"], "card_min": g["card_min"], "card_max": g["card_max"], "ms": (Time.get_ticks_usec() - t0) * 0.001})

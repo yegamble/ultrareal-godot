@@ -23,6 +23,7 @@ static func measure(form_name: String, seed: int, variant: int) -> Dictionary:
 		var g: Dictionary = VegetationMeshGen.build_from(sk, f, lod)
 		var acc := MeshAccum.new()
 		acc.extra = true
+		acc.append(g["core"])
 		acc.append(g["bark"])
 		acc.append(g["leaves"])
 		var al: Array = atlas_alpha(str(f["atlas"]))

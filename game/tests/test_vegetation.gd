@@ -311,9 +311,9 @@ func test_seasons_still_switch() -> void:
 
 ## Draw structure: every core tree species has its own form (beech no longer
 ## shares the oak MultiMesh); LOD0 and LOD1 draw one MultiMesh per shape
-## variant per group and cell; drawn LOD0/LOD1 cast no shadows, each LOD1
-## MultiMesh has a second, shadows-only instance for the LOD0 range and one
-## crown hull per group and cell casts for the LOD1 range. Every instance
+## variant per group and cell; drawn LOD0/LOD1 cast no shadows, a
+## shadows-only LOD1 MultiMesh per group and cell casts for the LOD0 range and
+## one crown hull per group and cell for the LOD1 range. Every instance
 ## carries its variant + 1 in custom.w.
 func test_multimeshes_grouped_and_shadow_tiers() -> void:
 	var lib: Array[VegetationSpecies] = VegetationLibrary.create_default()
@@ -353,7 +353,7 @@ func test_multimeshes_grouped_and_shadow_tiers() -> void:
 	check_eq(int(per_tier.get(VegetationSystem.TIER_LOD0, 0)), pairs.size(), "one LOD0 MultiMesh per group, cell and variant")
 	check_eq(int(per_tier.get(VegetationSystem.TIER_LOD1, 0)), pairs.size(), "one LOD1 MultiMesh per group, cell and variant")
 	check_eq(int(per_tier.get(VegetationSystem.TIER_IMPOSTOR, 0)), 3, "one impostor MultiMesh per group")
-	check_eq(int(per_tier.get(VegetationSystem.TIER_SHADOW_NEAR, 0)), pairs.size(), "near shadows from LOD1")
+	check_eq(int(per_tier.get(VegetationSystem.TIER_SHADOW_NEAR, 0)), 3, "near shadows: one LOD1 MultiMesh per group and cell (variant 0 for all)")
 	check_eq(int(per_tier.get(VegetationSystem.TIER_SHADOW_PROXY, 0)), 3, "mid shadows from one crown hull per group and cell")
 	check_eq(c.built_instances, 8, "all instances built")
 	# custom.w = variant + 1, and a LOD1 MultiMesh holds one variant.
@@ -514,8 +514,9 @@ func test_variant_choice_per_instance() -> void:
 func test_generated_meshes_cached() -> void:
 	var saved: String = VegetationLibrary.cache_dir
 	VegetationLibrary.cache_dir = "user://veg_cache_test"
-	for f: String in DirAccess.get_files_at(VegetationLibrary.cache_dir):
-		DirAccess.remove_absolute(VegetationLibrary.cache_dir.path_join(f))
+	if DirAccess.dir_exists_absolute(VegetationLibrary.cache_dir):
+		for f: String in DirAccess.get_files_at(VegetationLibrary.cache_dir):
+			DirAccess.remove_absolute(VegetationLibrary.cache_dir.path_join(f))
 	var a: Array[VegetationSpecies] = VegetationLibrary.create_default()
 	check_eq(VegetationLibrary.last_source, "generated", "first start generates")
 	var b: Array[VegetationSpecies] = VegetationLibrary.create_default()
