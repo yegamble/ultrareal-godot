@@ -192,3 +192,17 @@ contradicted carry a **[V2]** note.
 | Startup | PASS with the cache (232-250 ms vs main 212-224 ms; first start ~1 s) | report §5 |
 | Trees look like the references | FAIL (much closer: full dark crowns, cone spruces, crowns as masses from above; see report §7) | report §7 |
 
+
+## Rows added by vegetation step 4: far trees (docs/reports/veg-far.md)
+| Item | Status | Evidence |
+|---|---|---|
+| Mid and far trees: same green rounded crowns as near ones, no grey, colour / brightness match at the LOD1 -> impostor switch | PASS (impostor / LOD1 luma 0.83-1.22 per tree species, coverage 0.83-1.07, side and 35 degrees up) | `veg_specimen.gd lodcmp` (report §2); capture aerial; `test_impostor_frames_cells_and_framing` |
+| Far forest continuous to the end of the loaded land | PASS; beyond it a flat mottled plane (no relief, little haze) | captures aerial, lod_transition |
+| No lattice in the crown cores | PASS (lattice score 1.01-1.07, main 1.20-1.23) | `test_core_holes_not_a_lattice`; capture lineup_summer |
+| Crown outlines broken by clumps | PASS for oak / tropical / shrubs; beech / alder still near-oval | `test_crown_outline_lobed`; lineup_summer |
+| Forest interior: limbs not bright white, shaded | PASS (foliage still lacy at High) | `test_birch_twigs_not_white`; capture forest_interior |
+| Dense forest vegetation GPU cost at most pre-#43 | PASS (47.1 / 45.9 % vs pre-#43 47.3 %, main 48.6 / 48.7 %) | report §5, BENCHMARKS.md |
+| High walk vegetation GPU cost not above main | PASS (41.9 / 42.1 / 41.5 % vs main 42.3 / 45.7 / 42.9 %) | report §5 |
+| No crash on a first start that generates the meshes | PASS for the serial path (0 of 23 cold starts); root cause in the engine UNVERIFIED | `test_generation_serial_repeatable`; report §9 |
+| Automated runs do not write the player's user data | PASS for the tools (log file and saves redirected; Godot still creates the empty user directory) | `tools/test_godot.sh`, AGENTS.md |
+| Trees look like the references | FAIL (closer: matched far canopy, no lattice, darker interiors; no distant relief / haze, crowns not leaf clusters; report §8) | report §8 |
