@@ -101,7 +101,7 @@ const _DEFAULTS: Dictionary = {
 	# carries lateral limbs), scaffold limbs at the fork, lateral limbs'
 	# ascent (degrees) and bow (+ arch up, - sag).
 	"clusters": 0, "cluster_r": 0.3, "cluster_gap": 0.8, "cluster_flat": 0.8, "outer": 0.7,
-	"under_share": 0.3, "quads": 0, "shell_rings": 6, "shell_dirs": 9, "lod1_inner_thin": false, "inner_scale": 1.3, "leaf_scale_max": 2.0, "quad_size": 1.05, "cluster_cell": 0, "cover_cap": 0.0, "bare_limb": 0.35, "cover_min_len": 4.0, "lat_r_min": 0.03, "core_lod1": 1.5, "cluster_core_ao": Vector2(0.2, 0.4), "fork": 0.0, "scaffolds": 3, "scaffold_len": 0.7, "lat_pitch": Vector2(15.0, 45.0), "lat_bow": 0.1, "twigs_per_m": 1.5,
+	"under_share": 0.3, "quads": 0, "twig_min": 2, "limb_segs": 4, "shell_rings": 6, "shell_dirs": 9, "lod1_inner_thin": false, "inner_scale": 1.3, "leaf_scale_max": 2.0, "quad_size": 1.05, "cluster_cell": 0, "cover_cap": 0.0, "bare_limb": 0.35, "cover_min_len": 4.0, "lat_r_min": 0.03, "core_lod1": 1.5, "cluster_core_ao": Vector2(0.2, 0.4), "fork": 0.0, "scaffolds": 3, "scaffold_len": 0.7, "lat_pitch": Vector2(15.0, 45.0), "lat_bow": 0.1, "twigs_per_m": 1.5,
 }
 
 
@@ -126,7 +126,7 @@ static func form(name: String) -> Dictionary:
 					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
 			if legacy == 0:
 				# Leaf-cluster quads (no cores): more, smaller masses, limbs covered.
-				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "clusters": 30, "cluster_r": 0.115, "cluster_gap": 0.45, "outer": 0.3, "cluster_cell": 0, "quad_size": 1.25, "cover_cap": 0.2, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
+				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "twig_min": 1, "twigs_per_m": 0.4, "limb_segs": 3, "clusters": 30, "cluster_r": 0.115, "cluster_gap": 0.45, "outer": 0.3, "cluster_cell": 0, "quad_size": 1.25, "cover_cap": 0.2, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
 		"beech":
 			# Tall smooth grey bole, dense ovoid crown of ascending limbs; foliage
 			# in flat, horizontal layered sprays.
@@ -144,7 +144,7 @@ static func form(name: String) -> Dictionary:
 					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
 			if legacy == 0:
 				# Leaf-cluster quads (no cores): more, smaller masses, limbs covered.
-				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "clusters": 24, "cluster_r": 0.15, "cluster_gap": 0.45, "outer": 0.3, "cluster_cell": 1, "quad_size": 1.3, "cover_cap": 0.2, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
+				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "twig_min": 1, "twigs_per_m": 0.4, "limb_segs": 3, "clusters": 24, "cluster_r": 0.15, "cluster_gap": 0.45, "outer": 0.3, "cluster_cell": 1, "quad_size": 1.3, "cover_cap": 0.2, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
 		"birch":
 			# Slender white stem to the top, narrow open crown of ascending limbs
 			# arching over at the ends, fine pendulous twigs (hanging sprays).
@@ -161,7 +161,7 @@ static func form(name: String) -> Dictionary:
 					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
 			if legacy == 0:
 				# Leaf-cluster quads (no cores): more, smaller masses, limbs covered.
-				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "clusters": 14, "cluster_r": 0.2, "cluster_gap": 0.48, "outer": 0.4, "cluster_cell": 2, "cover_cap": 0.2, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
+				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "twig_min": 1, "twigs_per_m": 0.4, "limb_segs": 3, "clusters": 14, "cluster_r": 0.2, "cluster_gap": 0.48, "outer": 0.4, "cluster_cell": 2, "cover_cap": 0.2, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
 		"alder":
 			# Single straight stem to the top (excurrent), narrow conical-ovoid
 			# crown of many short, near-horizontal limbs; dark dense foliage.
@@ -177,7 +177,7 @@ static func form(name: String) -> Dictionary:
 					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
 			if legacy == 0:
 				# Leaf-cluster quads (no cores): more, smaller masses, limbs covered.
-				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "clusters": 14, "cluster_r": 0.2, "cluster_gap": 0.48, "outer": 0.4, "cluster_cell": 1, "cover_cap": 0.2, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
+				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "twig_min": 1, "twigs_per_m": 0.4, "limb_segs": 3, "clusters": 14, "cluster_r": 0.2, "cluster_gap": 0.48, "outer": 0.4, "cluster_cell": 1, "cover_cap": 0.2, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
 		"spruce":
 			# Dense spire: trunk to the top, whorls of limbs drooping and turning up
 			# at the tips, curtains of hanging branchlets; foliage to near the ground
@@ -210,7 +210,7 @@ static func form(name: String) -> Dictionary:
 					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
 			if legacy == 0:
 				# Leaf-cluster quads (no cores): more, smaller masses, limbs covered.
-				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "clusters": 30, "cluster_r": 0.107, "cluster_gap": 0.45, "outer": 0.3, "cluster_cell": 3, "quad_size": 1.25, "cover_cap": 0.2, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
+				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "twig_min": 1, "twigs_per_m": 0.4, "limb_segs": 3, "clusters": 30, "cluster_r": 0.107, "cluster_gap": 0.45, "outer": 0.3, "cluster_cell": 3, "quad_size": 1.25, "cover_cap": 0.2, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
 		"palm":
 			# Slender curved trunk without branches, a crown of arching pinnate
 			# fronds at the top (scanned frond sections, palm_fronds atlas).
@@ -693,7 +693,7 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 		var to_c: Vector3 = c - start
 		var end: Vector3 = c - to_c.normalized() * rc * 0.3
 		var bow: float = float(f["lat_bow"]) * to_c.length()
-		var lb: Array = _limb_to(r, start, end, rs, maxf(rs * 0.4, 0.025), 4, 0.13, bow)
+		var lb: Array = _limb_to(r, start, end, rs, maxf(rs * 0.4, 0.025), int(f["limb_segs"]), 0.13, bow)
 		var ph: float = lo[2]
 		# A limb off a scaffold is a secondary (LOD0 only; LOD1 keeps the
 		# scaffolds and the laterals from the stem).
@@ -708,7 +708,7 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 			clumps.append([c, rc, flat, ph])
 		# Twig fan inside the cluster: from the limb's end out towards its
 		# upper and outer surface.
-		var n_tw: int = clampi(roundi(rc * float(f["twigs_per_m"])), 2, 5)
+		var n_tw: int = clampi(roundi(rc * float(f["twigs_per_m"])), int(f["twig_min"]), 5)
 		var out: Vector3 = Vector3(c.x, 0.0, c.z).normalized() if Vector2(c.x, c.z).length() > 0.3 else Vector3.UP
 		for k: int in n_tw:
 			var yy: float = 1.0 - 1.4 * (float(k) + 0.5) / n_tw

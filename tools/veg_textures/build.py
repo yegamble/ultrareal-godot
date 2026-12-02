@@ -694,12 +694,21 @@ def compose_cluster(elems: list[Sprite], seed: int, st: dict) -> tuple[Sprite, f
     # The stem base below the whole mass (placement crops below the base).
     base = np.array([N / 2.0 + rng.uniform(-6, 6), min(c[1] + radius(-math.pi / 2) + 0.03 * ppm, N - 2.0)])
     # Twigs from the base into the mass.
+    # Twigs: a branching network from the base out through the mass (the
+    # bare winter twig work: the shader keeps these texels when leaves fall).
     twigs = []
-    for k in range(int(rng.integers(*st.get("twigs", (6, 9))))):
-        t = rng.uniform(0.15, 0.85) * math.pi + (0 if k % 2 else 0)
-        tgt = c + np.array([math.cos(t), -math.sin(t)]) * radius(t) * rng.uniform(0.4, 0.8)
-        mid = base + (tgt - base) * 0.5 + np.array([rng.uniform(-12, 12), rng.uniform(-12, 4)])
-        twigs.append(np.array([base, mid, tgt]))
+    for k in range(int(rng.integers(*st.get("twigs", (9, 12))))):
+        t = rng.uniform(-0.1, 1.1) * math.pi
+        tgt = c + np.array([math.cos(t), -math.sin(t)]) * radius(t) * rng.uniform(0.55, 0.92)
+        mid = base + (tgt - base) * 0.45 + np.array([rng.uniform(-14, 14), rng.uniform(-14, 4)])
+        twigs.append((np.array([base, mid, tgt]), 1.0))
+        for j in range(2):
+            u = rng.uniform(0.45, 0.85)
+            p0 = mid + (tgt - mid) * u if u > 0.5 else base + (mid - base) * (u * 2.0)
+            ang = math.atan2(-(tgt - mid)[1], (tgt - mid)[0]) + (1 if j else -1) * rng.uniform(0.5, 1.0)
+            ln = np.linalg.norm(tgt - mid) * rng.uniform(0.35, 0.6)
+            p1 = p0 + np.array([math.cos(ang), -math.sin(ang)]) * ln
+            twigs.append((np.array([p0, p0 + (p1 - p0) * 0.5, p1]), 0.5))
     back, front = [], []
     target = st.get("cover", 0.88)
     count = 0
@@ -729,8 +738,8 @@ def compose_cluster(elems: list[Sprite], seed: int, st: dict) -> tuple[Sprite, f
             break
     for spr, p, tint in back:
         paste(rgb, a, n, spr, (p[0], p[1]), tint=tint)
-    for tw in twigs:
-        draw_stem(rgb, a, n, tw, st["stem_w_m"] * ppm, st["stem_w_m"] * 0.4 * ppm, st["stem_col"])
+    for tw, wsc in twigs:
+        draw_stem(rgb, a, n, tw, st["stem_w_m"] * ppm * wsc, st["stem_w_m"] * 0.35 * ppm * wsc, st["stem_col"])
     for spr, p, tint in front:
         paste(rgb, a, n, spr, (p[0], p[1]), tint=tint)
     top = float(np.nonzero(a > 0.2)[0].min())
