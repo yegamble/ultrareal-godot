@@ -75,9 +75,11 @@ run says so.
 | `unbounded_flythrough` | continent preset (unbounded), seed 7 | straight line from the spawn heading 17° off +X, 70 m above the (smoothed) terrain | 120 m/s | chunk generation throughput and LOD under fast travel, floating-origin rebases, generation latency |
 
 People: the core population runs in every suburb scenario (NpcBatch pushes are
-received and counted), but **the game does not render people yet** (no NPC
-rendering on main; `docs/reports/game-sim-client.md` section 6). The walk
-measures the core population active near the viewer, not drawn characters.
+received and counted), but **the game did not render people yet** when this matrix ran (no NPC
+rendering on main then; `docs/reports/game-sim-client.md` section 6). The walk
+measured the core population active near the viewer, not drawn characters.
+People are rendered since `feat/game-people-visuals`; see
+docs/reports/perf-high-preset.md for walk runs with them.
 
 ### Results (executed)
 
@@ -204,6 +206,13 @@ the bench script on the scene's SimClient before it connects). It captures a
   occluded windows stop drawing on macOS. Rendering resolution is
   1600x900 x render scale. The root viewport reports 1600x900 on the 2x
   display.
+- **Update (perf/high-preset, docs/reports/perf-high-preset.md):** the walk
+  now follows a walkway loop from the core (GetRoute) with the position a
+  function of time, and residents are rendered. Runs count only drawn frames:
+  macOS skips rendering for an occluded window while the main loop keeps
+  iterating, and such iterations were counted as frames before; whether the
+  numbers in this report were affected is not verified (their windows were
+  kept on top). The paragraph below describes the old walk.
 - **neighbourhood_walk is not reproducible.** The route is built from the
   streetlights loaded at warm-up start, and the walker uses real physics. In
   about half of the runs it got stuck within 6-20 m (7-9 waypoints skipped,

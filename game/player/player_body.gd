@@ -99,6 +99,12 @@ func foot_ground(x: float, z: float, hint: float) -> float:
 
 
 func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"player_body.proc", t0)
+
+
+func _process_body(delta: float) -> void:
 	if _task >= 0 and WorkerThreadPool.is_task_completed(_task):
 		_finish_build()
 	if player == null or not rig.visible:

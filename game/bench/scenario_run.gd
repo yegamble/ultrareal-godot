@@ -19,6 +19,9 @@ const PRESETS: PackedStringArray = ["low", "medium", "high", "ultra"]
 const SEED: String = "7"
 ## Buildings collapsed by destruction_stress.
 const DESTROY_BUILDINGS: int = 6
+## neighbourhood_walk: eye height above the walkway and the side of the square walked around the settlement centre.
+const WALK_EYE_M: float = 1.65
+const WALK_SQUARE_M: float = 240.0
 ## Debris/physics timeline sample interval (destruction_stress), seconds.
 const TIMELINE_DT: float = 0.5
 
@@ -33,6 +36,23 @@ var pprof_out: String = ""
 ## A run is "contended" (not representative) when the 1-minute load average
 ## at window start or end exceeds this (8-core M2: other jobs compete).
 var contended_load: float = 12.0
+## Optional per-frame CSV (diagnosis only; not written by default).
+var frames_out: String = ""
+## Ablation (diagnosis): Settings overrides after the preset, "key:value;key:value"
+## (values parsed as JSON), and systems to hide/stop, "people;grass;vegetation;...".
+var overrides: String = ""
+var _ph := PackedInt64Array()
+## Diagnosis: the window ends after measure_s of steady drawn frames (wall
+## time at most 6x), so ablations survive an intermittently occluded window.
+var drawn_window: bool = false
+## In-process A/B profiler (diagnosis, see [method _gpu_ab]): configurations
+## "name=key:value,key:value/name2=..." (values JSON; keys are Settings keys
+## or toggles of [method _toggle]), repetitions, and path distances (m) of the
+## fixed viewpoints "d1,d2,...".
+var ab_configs: String = ""
+var ab_reps: int = 3
+var ab_views: String = "40,140,260"
+var hide: String = ""
 
 var game: GameWorldScene
 var settings: Node
@@ -45,12 +65,7 @@ var route: Array[Vector3] = []          # anchor-relative waypoints
 var route_len: float = 0.0
 var speed: float = 30.0
 var alt_smooth: float = NAN
-var walk_idx: int = 0
-var walk_skips: int = 0
-var walk_dist: float = 0.0
-var walk_last := Vector3.ZERO
-var walk_progress_t: float = 0.0
-var walk_progress_pos := Vector3.ZERO
+var walk: WalkRoute
 var ground_missing_frames: int = 0
 var npc_batches: int = 0
 var npc_max: int = 0
@@ -72,6 +87,13 @@ func _initialize() -> void:
 			"pprof": pprof_addr = v
 			"pprof_out": pprof_out = v
 			"contended_load": contended_load = float(v)
+			"frames_out": frames_out = v
+			"set": overrides = v
+			"hide": hide = v
+			"drawn_window": drawn_window = v == "1"
+			"ab": ab_configs = v
+			"ab_reps": ab_reps = int(v)
+			"ab_views": ab_views = v
 	t_launch_ms = Time.get_ticks_msec()
 	BenchUtil.keep_window_drawable()
 	_run.call_deferred()
@@ -100,6 +122,10 @@ func _run() -> void:
 	settings.values["vsync"] = false
 	settings.values["max_fps"] = 0
 	settings.values["show_diagnostics"] = false
+	for kv: String in overrides.split(";", false):
+		var parsed: Variant = JSON.parse_string(kv.get_slice(":", 1))
+		settings.values[kv.get_slice(":", 0)] = parsed if parsed != null else kv.get_slice(":", 1)
+		notes.append("override %s" % kv)
 	settings.apply()
 	if DisplayServer.get_name() != "headless":
 		DisplayServer.window_set_size(Vector2i(1600, 900))
@@ -121,6 +147,15 @@ func _run() -> void:
 	var w: SimWorld = game.world
 	var p: PlayerController = game.player
 	game.ui.hud.visible = false
+	for n: String in hide.split(";", false):
+		var node: Node = w.get_node_or_null(n)
+		if node == null:
+			notes.append("hide: no SimWorld child %s" % n)
+			continue
+		if node is Node3D:
+			(node as Node3D).visible = false
+		node.process_mode = Node.PROCESS_MODE_DISABLED
+		notes.append("hidden %s" % n)
 	game.client.npc_batch.connect(_on_npc)
 	await _setup_scenario(w, p)
 	# Warm-up: follow the scenario's path (streaming, shader compiles).
@@ -131,6 +166,9 @@ func _run() -> void:
 			await _fail("core failed during warm-up: %s" % game.error_text)
 			return
 		_drive(w, p, float(Time.get_ticks_usec() - t0) / 1e6, 0.0)
+	if ab_configs != "":
+		await _gpu_ab(w, p)
+		return
 	# Snapshot before the window (out-of-window work: ps / sysctl / stats).
 	var stats0: Dictionary = await _fresh_stats(w)
 	var rss0: Dictionary = _rss()
@@ -170,19 +208,85 @@ func _run() -> void:
 	var tw0: float = warmup_s
 	game.client.stat_dispatch_max_ms.clear()
 	w.stat_apply_section_max_ms.clear()
+	# Main-thread time per system (FrameProbe), engine process / physics time,
+	# viewport render CPU / GPU time and people counts, per frame.
+	var vp_rid: RID = root.get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp_rid, true)
+	FrameProbe.set_enabled(true)
+	var probe: Dictionary = {}      # label -> PackedFloat32Array (ms per frame)
+	var probe_counts: Dictionary = {}   # label -> PackedFloat32Array
+	var r_cpu := PackedFloat32Array()
+	var iterations_undrawn: int = 0
+	var iterations_unsteady: int = 0
+	var drawn_prev: bool = false
+	var steady_s: float = 0.0
+	var ppl := PackedFloat32Array()
+	var ppl_near := PackedFloat32Array()
+	var ppl_crowd := PackedFloat32Array()
+	# Main-loop phases from engine signals: physics (first physics_frame ->
+	# process_frame), process (process_frame -> frame_pre_draw), draw
+	# (frame_pre_draw -> frame_post_draw), and the rest (post_draw -> next
+	# physics: swap / GPU wait / input).
+	_ph = PackedInt64Array([0, 0, 0, 0, 0])
+	var on_phys := func() -> void:
+		if _ph[0] == 0:
+			_ph[0] = Time.get_ticks_usec()
+	var on_pre := func() -> void: _ph[2] = Time.get_ticks_usec()
+	var on_post := func() -> void: _ph[3] = Time.get_ticks_usec()
+	physics_frame.connect(on_phys)
+	RenderingServer.frame_pre_draw.connect(on_pre)
+	RenderingServer.frame_post_draw.connect(on_post)
+	var ph_phys := PackedFloat32Array()
+	var ph_proc := PackedFloat32Array()
+	var ph_draw := PackedFloat32Array()
+	var ph_wait := PackedFloat32Array()
+	var prev_proc: int = 0
 	var start: int = Time.get_ticks_usec()
 	var last: int = start
 	while true:
 		await process_frame
+		var tp: int = Time.get_ticks_usec()
+		# Was the previous iteration drawn? macOS does not draw occluded windows
+		# (another Space, a full-screen app on top): those iterations do no
+		# rendering at all and are not frames. They are counted, not measured.
+		var drawn: bool = prev_proc > 0 and _ph[2] > prev_proc and _ph[3] >= _ph[2]
+		if drawn and drawn_prev:
+			ph_proc.append((_ph[2] - prev_proc) * 0.001)
+			ph_draw.append((_ph[3] - _ph[2]) * 0.001)
+			var p0: int = _ph[0] if _ph[0] > _ph[3] else tp
+			ph_wait.append((p0 - _ph[3]) * 0.001)
+			ph_phys.append((tp - p0) * 0.001)
+		prev_proc = tp
+		_ph[0] = 0
 		var now: int = Time.get_ticks_usec()
 		var t: float = float(now - start) / 1e6
-		if t > measure_s:
+		if (not drawn_window and t > measure_s) or (drawn_window and (steady_s > measure_s or t > measure_s * 6.0)):
 			break
 		if not _alive():
 			await _fail("core failed during measurement at %.1f s: %s" % [t, game.error_text])
 			return
-		frame_ms.append(float(now - last) * 0.001)
+		var interval: float = float(now - last) * 0.001
 		last = now
+		# A frame drawn right after an undrawn iteration found an idle GPU: it
+		# is not a steady-state frame either.
+		var steady: bool = drawn and drawn_prev
+		drawn_prev = drawn
+		if not steady:
+			iterations_undrawn += 0 if drawn else 1
+			iterations_unsteady += 1 if drawn else 0
+			FrameProbe.take()
+			FrameProbe.take_counts()
+			_drive(w, p, tw0 + t, t)
+			continue
+		frame_ms.append(interval)
+		steady_s += interval * 0.001
+		var nf: int = frame_ms.size()
+		_probe_append(probe, FrameProbe.take(), nf, 0.001)
+		_probe_append(probe_counts, FrameProbe.take_counts(), nf, 1.0)
+		r_cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(vp_rid) + RenderingServer.get_frame_setup_time_cpu())
+		ppl.append(w.people.count())
+		ppl_near.append(w.people.stat_near)
+		ppl_crowd.append(w.people.stat_crowd)
 		_drive(w, p, tw0 + t, t)
 		pump.append(game.client.stat_pump_ms)
 		apply.append(w.stat_apply_ms)
@@ -204,6 +308,19 @@ func _run() -> void:
 			bodies_awake_max = maxi(bodies_awake_max, int(e["awake_total"]))
 			timeline.append(e)
 	var dur: float = float(last - start) / 1e6
+	physics_frame.disconnect(on_phys)
+	RenderingServer.frame_pre_draw.disconnect(on_pre)
+	RenderingServer.frame_post_draw.disconnect(on_post)
+	if frames_out != "":
+		probe[&"~phase_physics"] = _pad(ph_phys, frame_ms.size())
+		probe[&"~phase_process"] = _pad(ph_proc, frame_ms.size())
+		probe[&"~phase_draw"] = _pad(ph_draw, frame_ms.size())
+		probe[&"~phase_wait"] = _pad(ph_wait, frame_ms.size())
+		_write_frames_csv(frames_out, frame_ms, r_cpu, ppl, ppl_near, ppl_crowd, probe)
+		for k: StringName in [&"~phase_physics", &"~phase_process", &"~phase_draw", &"~phase_wait"]:
+			probe.erase(k)
+	FrameProbe.set_enabled(false)
+	RenderingServer.viewport_set_measure_render_time(vp_rid, false)
 	# After the window: snapshot again.
 	var rss1: Dictionary = _rss()
 	var load1: String = _load_avg()
@@ -221,10 +338,14 @@ func _run() -> void:
 	fs["fps_01pct_low_avg"] = _low_avg_fps(sorted, 0.001)
 	var chunks: int = game.client.stat_chunks - chunks0
 	var applied: int = w.stat_chunks_applied - applied0
+	var occluded: bool = iterations_undrawn > int(0.02 * float(frame_ms.size() + iterations_undrawn)) and not drawn_window
 	var l0: float = _load1(load0)
 	var l1: float = _load1(load1)
 	var res: Dictionary = {
-		"ok": true, "contended": maxf(l0, l1) > contended_load, "contended_threshold": contended_load,
+		# A run is not representative when the machine was loaded or the window
+		# was not drawn for more than 2 % of the main-loop iterations.
+		"ok": true, "contended": maxf(l0, l1) > contended_load or occluded, "contended_threshold": contended_load,
+		"window_occluded": occluded, "iterations_undrawn": iterations_undrawn, "frames_after_undrawn": iterations_unsteady, "frames_drawn": frame_ms.size(),
 		"load_1m_start": l0, "load_1m_end": l1, "scenario": scenario, "preset": preset_name.capitalize(), "run": run_label,
 		"timestamp": Time.get_datetime_string_from_system(true), "git_commit": _git_commit(),
 		"transport": game.client.transport_name, "world_preset": _world_preset(), "seed": SEED,
@@ -271,7 +392,13 @@ func _run() -> void:
 		},
 		"world": w.summary(),
 		"npc": {"batches": npc_batches, "max_people_in_batch": npc_max, "avg_people_per_batch": float(npc_sum) / maxf(npc_batches, 1),
-			"rendered": false},
+			"rendered": true, "people_avg": _avg(ppl), "people_max": _maxf(ppl), "near_rigs_avg": _avg(ppl_near), "near_rigs_max": _maxf(ppl_near),
+			"crowd_avg": _avg(ppl_crowd), "crowd_max": _maxf(ppl_crowd)},
+		# Main thread per frame: engine totals (Godot's own monitors, ms) and the
+		# game's systems (FrameProbe labels "<script>.proc" / ".phys", ms).
+		"main_thread": {"phase_physics_ms": _ms_summary(ph_phys), "phase_process_ms": _ms_summary(ph_proc), "phase_draw_ms": _ms_summary(ph_draw), "phase_wait_ms": _ms_summary(ph_wait),
+			"render_cpu_ms": _ms_summary(r_cpu),
+			"systems_ms": _probe_summary(probe), "counts": _probe_summary(probe_counts)},
 		"timeline": timeline,
 		"notes": notes,
 	}
@@ -282,7 +409,7 @@ func _run() -> void:
 		res["destruction"]["debris_forced_settles"] = w.debris.stat_forced
 		res["destruction"]["debris_cap"] = w.debris.max_active
 	if scenario == "neighbourhood_walk":
-		res["walk"] = {"distance_m": walk_dist, "waypoints": route.size(), "waypoints_skipped_stuck": walk_skips, "reached_index": walk_idx}
+		res["walk"] = {"distance_in_window_m": dur * speed, "route_points": walk.size(), "route_length_m": walk.core_length_m, "path_length_m": walk.length_m, "failed_legs": walk.failed_legs}
 	if scenario == "weather_night" and w.last_env != null:
 		res["env"] = {"time_of_day_h": w.last_env.time_of_day_h, "sun_dir_y": w.last_env.sun_dir.y, "rain": w.last_env.rain, "cloud_cover": w.last_env.cloud_cover,
 			"lightning": w.last_env.lightning, "streetlights_on": w.furniture.lights_on}
@@ -290,6 +417,180 @@ func _run() -> void:
 	print("BENCH_RESULT " + JSON.stringify(res))
 	await game._shutdown()
 	quit(0)
+
+
+# --- in-process A/B profiler -------------------------------------------------------------
+
+## Frame cost per configuration with everything else fixed: at each viewpoint
+## (a path distance, camera held still) every configuration is applied in
+## turn, [member ab_reps] rounds, interleaved (A B C A B C ...) so slow drifts
+## (thermals, other GPU clients) hit every configuration alike; each segment
+## settles 0.6 s, then records 2.5 s of steady drawn frames. Writes
+## {"ab": {config: {median_ms, segments: [...]}}} and quits. Windowed only:
+## the frame time of a GPU-bound frame is the GPU's (Metal has no timestamps
+## in Godot 4.5).
+func _gpu_ab(w: SimWorld, p: PlayerController) -> void:
+	var configs: Array = []   # [name, {key: value}]
+	configs.append(["base", {}])
+	for part: String in ab_configs.split("/", false):
+		var nm: String = part.get_slice("=", 0)
+		var kv: Dictionary = {}
+		for item: String in part.substr(nm.length() + 1).split(",", false):
+			var parsed: Variant = JSON.parse_string(item.get_slice(":", 1))
+			kv[item.get_slice(":", 0)] = parsed if parsed != null else item.get_slice(":", 1)
+		configs.append([nm, kv])
+	var base_values: Dictionary = settings.values.duplicate()
+	var res: Dictionary = {}
+	for c: Array in configs:
+		res[c[0]] = []
+	var on_post := func() -> void: _ph[3] = Time.get_ticks_usec()
+	RenderingServer.frame_post_draw.connect(on_post)
+	_ph = PackedInt64Array([0, 0, 0, 0, 0])
+	for vd: String in ab_views.split(",", false):
+		# Stream and settle at the viewpoint.
+		var d: float = float(vd)
+		var t_view: float = d / maxf(speed, 0.1)
+		for i: int in 240:
+			_drive(w, p, t_view, 0.0)
+			await process_frame
+		for rep: int in ab_reps:
+			for c: Array in configs:
+				_apply_ab(w, base_values, c[1], true)
+				var ms := PackedFloat32Array()
+				var t0: int = Time.get_ticks_usec()
+				var last: int = 0
+				var prev_draw: int = 0
+				while true:
+					_drive(w, p, t_view, 0.0)
+					await process_frame
+					var now: int = Time.get_ticks_usec()
+					var drew: bool = _ph[3] > last and last > 0
+					if drew and prev_draw > 0 and now - t0 > 600000:
+						ms.append((now - last) * 0.001)
+					prev_draw = 1 if drew else 0
+					last = now
+					if ms.size() > 0 and now - t0 > 3100000 or now - t0 > 15000000:
+						break
+				_apply_ab(w, base_values, c[1], false)
+				var sorted: PackedFloat32Array = ms.duplicate()
+				sorted.sort()
+				(res[c[0]] as Array).append({"view_m": d, "rep": rep, "frames": ms.size(), "median_ms": FrameStats.percentile(sorted, 0.5) if not sorted.is_empty() else -1.0,
+					"draws": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), "prims": Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)})
+	RenderingServer.frame_post_draw.disconnect(on_post)
+	# Summary: per config, the median over segments of (segment median / the
+	# base median of the same view and round), and the plain median ms.
+	var out: Dictionary = {}
+	for c: Array in configs:
+		var segs: Array = res[c[0]]
+		var rel := PackedFloat32Array()
+		var abs_ms := PackedFloat32Array()
+		for k: int in segs.size():
+			var b: Dictionary = (res["base"] as Array)[k]
+			var m: float = float(segs[k]["median_ms"])
+			if m > 0.0 and float(b["median_ms"]) > 0.0:
+				rel.append(m / float(b["median_ms"]))
+				abs_ms.append(m)
+		rel.sort()
+		abs_ms.sort()
+		out[c[0]] = {"settings": c[1], "median_ms": FrameStats.percentile(abs_ms, 0.5), "rel_to_base": FrameStats.percentile(rel, 0.5), "segments": segs}
+		print("AB %-14s %7.2f ms  x%.3f" % [c[0], FrameStats.percentile(abs_ms, 0.5), FrameStats.percentile(rel, 0.5)])
+	_write({"ok": true, "scenario": scenario, "preset": preset_name, "ab": out, "veg_tiers": _veg_tier_stats(w), "load_avg": _load_avg(), "timestamp": Time.get_datetime_string_from_system(true), "git_commit": _git_commit()})
+	await game._shutdown()
+	quit(0)
+
+
+## Vegetation MultiMesh instances and instance counts per render tier.
+static func _veg_tier_stats(w: SimWorld) -> Dictionary:
+	var names: PackedStringArray = ["impostor", "grass", "lod0", "lod1"]
+	var out: Dictionary = {}
+	for k: Vector2i in w.vegetation._chunks:
+		var c: Variant = w.vegetation._chunks[k]
+		for i: int in c.tiers.size():
+			var nm: String = names[c.tiers[i]]
+			var e: Array = out.get(nm, [0, 0])
+			e[0] += 1
+			e[1] += c.counts[i]
+			out[nm] = e
+	print("VEG tiers [multimeshes, instances]: %s" % out)
+	return out
+
+
+func _apply_ab(w: SimWorld, base_values: Dictionary, kv: Dictionary, on: bool) -> void:
+	var touched_settings: bool = false
+	for k: String in kv:
+		if k.begins_with("-"):
+			_toggle(w, k.substr(1), not on)
+		elif settings.values.has(k):
+			settings.values[k] = kv[k] if on else base_values[k]
+			touched_settings = true
+	if touched_settings:
+		_apply_render_only(w)
+
+
+## Settings.apply() without its `changed` signal: vegetation, grass and
+## people rebuild on `changed`, which would put streaming work into the
+## segments. Only rendering state (viewport, shadows, environment, sun, sky).
+func _apply_render_only(w: SimWorld) -> void:
+	settings.apply_to_viewport(root)
+	RenderingServer.directional_shadow_atlas_set_size(settings.get_i("shadow_size"), true)
+	RenderingServer.directional_soft_shadow_filter_set_quality(settings.get_i("shadow_filter") as RenderingServer.ShadowQuality)
+	RenderingServer.positional_soft_shadow_filter_set_quality(clampi(settings.get_i("shadow_filter") - 1, 0, 5) as RenderingServer.ShadowQuality)
+	RenderingServer.environment_set_ssao_quality(settings.get_i("ssao_quality") as RenderingServer.EnvironmentSSAOQuality, settings.get_i("ssao_quality") < 3, 0.5, 2, 50.0, 300.0)
+	RenderingServer.environment_set_ssil_quality(settings.get_i("ssao_quality") as RenderingServer.EnvironmentSSILQuality, settings.get_i("ssao_quality") < 3, 0.5, 4, 50.0, 300.0)
+	var fv: int = settings.get_i("fog_volume_size")
+	RenderingServer.environment_set_volumetric_fog_volume_size(fv, fv)
+	w.env._on_settings_changed()
+
+
+## Diagnosis toggles (hide RenderingServer instances or switch their shadows).
+func _toggle(w: SimWorld, what: String, on: bool) -> void:
+	match what:
+		"people":
+			w.people.visible = on
+			for inst: RID in w.people.crowd._inst:
+				RenderingServer.instance_set_visible(inst, on)
+		"grass":
+			for k: Vector2i in w.grass._tiles:
+				var t: Dictionary = w.grass._tiles[k]
+				if t.has("inst"):
+					RenderingServer.instance_set_visible(t["inst"], on)
+		"veg", "veg_lod0", "veg_lod1", "veg_imp", "veg_grass", "veg_shadows", "veg_shadows_lod0", "veg_shadows_lod1":
+			var tier: int = ["veg_imp", "veg_grass", "veg_lod0", "veg_lod1"].find(what)
+			for k: Vector2i in w.vegetation._chunks:
+				var c: Variant = w.vegetation._chunks[k]
+				for i: int in c.tiers.size():
+					var t: int = c.tiers[i]
+					if what.begins_with("veg_shadows"):
+						if (t == VegetationSystem.TIER_LOD0 and what != "veg_shadows_lod1") or (t == VegetationSystem.TIER_LOD1 and what != "veg_shadows_lod0"):
+							RenderingServer.instance_geometry_set_cast_shadows_setting(c.rids[i * 2], RenderingServer.SHADOW_CASTING_SETTING_ON if on else RenderingServer.SHADOW_CASTING_SETTING_OFF)
+					elif what == "veg" or t == tier:
+						RenderingServer.instance_set_visible(c.rids[i * 2], on)
+		"buildings", "interiors", "interior_shadows", "bld_shadows":
+			for k: Vector2i in w.buildings._chunks:
+				var c: Variant = w.buildings._chunks[k]
+				for gi: int in c.instances.size():
+					var interior: bool = (c.group_keys[gi] & BuildingSystem.INTERIOR_BIT) != 0
+					var glass: bool = ((c.group_keys[gi] & (BuildingSystem.INTERIOR_BIT - 1)) / 1024) == BuildingSystem.GLASS
+					if what == "buildings" or (what == "interiors" and interior):
+						RenderingServer.instance_set_visible(c.instances[gi], on)
+					elif not glass and ((what == "interior_shadows" and interior) or what == "bld_shadows"):
+						RenderingServer.instance_geometry_set_cast_shadows_setting(c.instances[gi], RenderingServer.SHADOW_CASTING_SETTING_ON if on else RenderingServer.SHADOW_CASTING_SETTING_OFF)
+		"terrain":
+			for k: Vector2i in w.terrain._chunks:
+				var c: Variant = w.terrain._chunks[k]
+				if c.instance.is_valid():
+					RenderingServer.instance_set_visible(c.instance, on)
+		"furniture":
+			for k: Variant in w.furniture._chunks:
+				var c: Variant = w.furniture._chunks[k]
+				for i: int in range(0, c.rids.size(), 2):
+					RenderingServer.instance_set_visible(c.rids[i], on)
+		"sun_shadows":
+			w.env.sun.shadow_enabled = on
+		"sky":
+			w.env.environment.background_mode = Environment.BG_SKY if on else Environment.BG_COLOR
+		_:
+			notes.append("ab: unknown toggle %s" % what)
 
 
 # --- scenarios -----------------------------------------------------------------------
@@ -349,20 +650,23 @@ func _setup_scenario(w: SimWorld, p: PlayerController) -> void:
 			var cw: PackedFloat64Array = w.local_to_world(c)
 			route = [Vector3(cw[0] - anchor[0], cw[1] - anchor[1], cw[2] - anchor[2])]
 		"neighbourhood_walk":
-			# Jog (sprint, 5.5 m/s) at ground level along the streetlights near the spawn.
+			# First-person eye height along walkway routes from the core (GetRoute):
+			# spawn -> the corners of a 240 m square around the settlement centre and
+			# around it, jogging pace. Kinematic (position = f(time)), so every run
+			# and every preset sees the same camera path.
 			speed = p.run_speed
-			p.set_mode(PlayerController.CameraMode.FIRST_PERSON)
-			route = _lamp_route(w, 300.0)
-			walk_last = p.global_position
-			walk_progress_pos = p.global_position
-			if route.size() < 3:
-				notes.append("few streetlights near the spawn (%d): square route used" % route.size())
-				route = [Vector3(60, 0, 0), Vector3(60, 0, 60), Vector3(0, 0, 60), Vector3(0, 0, 0)]
-			Input.action_press("move_forward")
-			Input.action_press("sprint")
+			p.set_mode(PlayerController.CameraMode.FREE_FLIGHT)
+			walk = await WalkRoute.fetch(game.client, sp[0], sp[2], float(town[0]), float(town[1]), WALK_SQUARE_M)
+			if walk.size() < 2:
+				await _fail("no walkway route from the core (GetRoute)")
+				return
+			if walk.failed_legs > 0:
+				notes.append("walk: %d legs without a route" % walk.failed_legs)
 	route_len = 0.0
 	for i: int in route.size() - 1:
 		route_len += route[i].distance_to(route[i + 1])
+	if walk != null:
+		route_len = walk.length_m
 	await process_frame
 
 
@@ -403,66 +707,18 @@ func _drive(w: SimWorld, p: PlayerController, t: float, _tm: float) -> void:
 
 
 func _drive_walk(w: SimWorld, p: PlayerController, t: float) -> void:
-	var pos: Vector3 = p.global_position
-	walk_dist += Vector2(pos.x - walk_last.x, pos.z - walk_last.z).length()
-	walk_last = pos
-	if route.is_empty():
-		return
-	var target: Vector3 = _local(w, route[walk_idx % route.size()])
-	var to: Vector2 = Vector2(target.x - pos.x, target.z - pos.z)
-	if to.length() < 2.5:
-		walk_idx += 1
-		walk_progress_t = t
-		walk_progress_pos = pos
-		return
-	p.yaw = atan2(-to.x, -to.y)
-	p.pitch = -0.05
-	# Stuck (house, fence, steep bank): jump once, then skip the waypoint.
-	if pos.distance_to(walk_progress_pos) > 1.0:
-		walk_progress_t = t
-		walk_progress_pos = pos
-	elif t - walk_progress_t > 1.2 and t - walk_progress_t < 1.3:
-		Input.action_press("jump")
-	elif t - walk_progress_t > 3.0:
-		walk_idx += 1
-		walk_skips += 1
-		walk_progress_t = t
-		walk_progress_pos = pos
-	if Input.is_action_pressed("jump") and t - walk_progress_t > 1.4:
-		Input.action_release("jump")
-	if is_nan(w.terrain.height_at(pos.x, pos.z)):
+	var d: float = t * speed
+	var e: PackedFloat64Array = walk.at(d)
+	var ah: PackedFloat64Array = walk.at(d + 6.0)
+	var eye: Vector3 = w.world_to_local(e[0], e[1] + WALK_EYE_M, e[2])
+	var ahead: Vector3 = w.world_to_local(ah[0], ah[1] + WALK_EYE_M, ah[2])
+	var look: Vector3 = Vector3(ahead.x - eye.x, 0.0, ahead.z - eye.z)
+	if look.length() < 0.01:
+		look = Vector3(0, 0, -1)
+	look = (look.normalized() + Vector3(0, -0.06, 0)).normalized()
+	_place(w, p, eye, look)
+	if is_nan(w.terrain.height_at(eye.x, eye.z)):
 		ground_missing_frames += 1
-
-
-## Streetlights within [param radius] m of the player, ordered as a greedy
-## nearest-neighbour walk from the player (anchor-relative world offsets).
-func _lamp_route(w: SimWorld, radius: float) -> Array[Vector3]:
-	var pts: Array[Vector3] = []
-	for key: Vector2i in w.furniture._chunks:
-		var c: Variant = w.furniture._chunks[key]
-		var kinds: PackedInt32Array = c.kinds
-		var pos: PackedVector3Array = c.pos
-		for i: int in kinds.size():
-			if kinds[i] != StreetFurniture.KIND_STREETLIGHT:
-				continue
-			var o := Vector3(key.x * 64.0 + pos[i].x - anchor[0], 0.0, key.y * 64.0 + pos[i].z - anchor[2])
-			if Vector2(o.x, o.z).length() <= radius:
-				pts.append(o)
-	pts.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.x < b.x or (a.x == b.x and a.z < b.z))
-	var out: Array[Vector3] = []
-	var cur := Vector3.ZERO
-	while not pts.is_empty() and out.size() < 60:
-		var best: int = 0
-		var bd: float = INF
-		for i: int in pts.size():
-			var d: float = Vector2(pts[i].x - cur.x, pts[i].z - cur.z).length()
-			if d < bd:
-				bd = d
-				best = i
-		cur = pts[best]
-		out.append(cur)
-		pts.remove_at(best)
-	return out
 
 
 func _nearest_buildings(w: SimWorld, local_pos: Vector3, n: int) -> Array[SimBuilding]:
@@ -631,6 +887,57 @@ static func _ms_summary(a: PackedFloat32Array) -> Dictionary:
 	for k: String in ["avg_fps", "min_fps", "fps_1pct_low"]:
 		d.erase(k)
 	return d
+
+
+static func _pad(a: PackedFloat32Array, n: int) -> PackedFloat32Array:
+	var o := PackedFloat32Array()
+	o.resize(n - a.size())
+	o.append_array(a)
+	return o
+
+
+static func _write_frames_csv(path: String, frame_ms: PackedFloat32Array, r_cpu: PackedFloat32Array, ppl: PackedFloat32Array, near: PackedFloat32Array, crowd: PackedFloat32Array, probe: Dictionary) -> void:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return
+	var keys: Array = probe.keys()
+	keys.sort()
+	var head: PackedStringArray = ["frame_ms", "render_cpu_ms", "people", "near", "crowd"]
+	for k: Variant in keys:
+		head.append(str(k))
+	f.store_line(",".join(head))
+	for i: int in frame_ms.size():
+		var row: PackedStringArray = ["%.2f" % frame_ms[i], "%.2f" % r_cpu[i], str(int(ppl[i])), str(int(near[i])), str(int(crowd[i]))]
+		for k: Variant in keys:
+			row.append("%.2f" % (probe[k] as PackedFloat32Array)[i])
+		f.store_line(",".join(row))
+	f.close()
+
+
+## Appends this frame's FrameProbe values (scaled) to per-label series of
+## [param n] frames (labels absent in a frame read 0).
+static func _probe_append(acc: Dictionary, frame: Dictionary, n: int, scale: float) -> void:
+	for k: Variant in frame:
+		if not acc.has(k):
+			var a := PackedFloat32Array()
+			a.resize(n - 1)
+			acc[k] = a
+	for k: Variant in acc:
+		var a: PackedFloat32Array = acc[k]
+		a.append(float(frame.get(k, 0)) * scale)
+		acc[k] = a
+
+
+## {label: {avg_ms, p50_ms, p95_ms, p99_ms, max_ms}} sorted by label.
+static func _probe_summary(acc: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	var keys: Array = acc.keys()
+	keys.sort()
+	for k: Variant in keys:
+		var d: Dictionary = _ms_summary(acc[k])
+		d.erase("frames")
+		out[str(k)] = d
+	return out
 
 
 static func _avg(a: PackedFloat32Array) -> float:

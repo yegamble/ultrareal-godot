@@ -195,7 +195,13 @@ func _report_moved(id: int, b: SimBody, sleeping: bool) -> void:
 	_owner[id] = world.chunk_of_local(xf.origin)
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_physics_process_body(delta)
+	FrameProbe.end(&"prop_system.phys", t0)
+
+
+func _physics_process_body(_delta: float) -> void:
 	var now: int = Time.get_ticks_msec()
 	for id: int in _props:
 		var b: SimBody = _props[id]

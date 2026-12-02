@@ -268,6 +268,12 @@ func _on_settings_changed() -> void:
 
 
 func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"env_system.proc", t0)
+
+
+func _process_body(delta: float) -> void:
 	if not _has_state:
 		return
 	_apply_visuals(delta)

@@ -200,7 +200,13 @@ func _wait_ground() -> void:
 		_overlay_label.text = "Streaming the world...  %d chunks" % world.terrain.loaded_keys().size()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"game_world.proc", t0)
+
+
+func _process_body(_delta: float) -> void:
 	if loading or player == null or world == null:
 		return
 	# Keep the walking player from falling before collision under them exists

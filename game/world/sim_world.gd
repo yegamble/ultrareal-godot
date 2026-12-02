@@ -434,7 +434,13 @@ func phys_material(id: int) -> PhysicsMaterial:
 
 # --- frame loop ----------------------------------------------------------------------
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"sim_world.proc", t0)
+
+
+func _process_body(_delta: float) -> void:
 	if client == null:
 		return
 	_check_rebase()

@@ -1,5 +1,5 @@
 extends TestCase
-## Frame-time run: fly a scripted path across the 1 km² suburb at the Low
+## Frame-time runs on the real core. Flight: fly a scripted path across the 1 km² suburb at the Low
 ## preset while the core streams, and record frame-time percentiles plus the
 ## per-frame main-thread budget use (frame drain/dispatch, section apply,
 ## terrain commit, building commit, people). Prints `FRAMETIME {json}`.
@@ -118,6 +118,128 @@ func _flight(transport: String) -> void:
 	check(pump_p99 < budget * 4.0, "drain p99 %.1f ms within 4x its %.1f ms budget" % [pump_p99, budget])
 	check(apply_p99 < w.apply_budget_ms * 4.0, "apply p99 %.1f ms within 4x its %.1f ms budget" % [apply_p99, w.apply_budget_ms])
 	check(res["chunks_received"] > 50, "streamed while flying: %d chunks" % res["chunks_received"])
+	await h.stop()
+	_restore(settings, saved_preset)
+
+
+## Walk through the neighbourhood at the High preset (people, props,
+## vegetation, grass, interiors within the detail radius) along walkway
+## routes from the core (GetRoute, [WalkRoute]), 5.5 m/s at eye height.
+## Headless CI cannot measure FPS; it guards the main thread instead: every
+## per-frame callback of the world is timed ([FrameProbe]) and the sum, the
+## systems that used to stall, and the operation counts stay within budgets
+## (locally ~10x below them; CI runners are slower and shared).
+func test_ipc_frametime_walk_people() -> void:
+	await _walk("ipc")
+
+
+func test_native_frametime_walk_people() -> void:
+	await _walk("native")
+
+
+## Budgets of the walk guard (ms, headless main thread).
+const WALK_OWN_P99_MS: float = 40.0
+const WALK_SYSTEM_P99_MS: Dictionary = {&"people_system.proc": 12.0, &"grass_field.proc": 6.0, &"vegetation_system.proc": 25.0, &"building_system.proc": 25.0}
+## A single people step longer than this was a GPU readback or a sync build.
+const WALK_PEOPLE_MAX_MS: float = 60.0
+
+
+func _walk(transport: String) -> void:
+	var why: String = SimHarness.unavailable(transport)
+	if why != "" and skip(why):
+		return
+	var settings: Node = tree.root.get_node_or_null("Settings")
+	var saved_preset: int = -1
+	if settings != null:
+		saved_preset = settings.get_i("preset")
+		settings.apply_preset(2)   # High
+	var h := SimWorldHarness.new(self)
+	# The load radius stays at 384 m (not High's 896 m) to bound CI time; the
+	# walk's own systems run at High.
+	if not await h.start(transport, SimProto.MODE_CREATE, "", SimHarness.config_json("suburb", "7"), 384.0):
+		_restore(settings, saved_preset)
+		return
+	check(await h.settle(90000), "initial area streamed")
+	var w: SimWorld = h.world
+	var st: Variant = w.info.get("settlement")
+	var town: Array = (st as Dictionary).get("center", [w.spawn_world[0], w.spawn_world[2]]) if st is Dictionary else [w.spawn_world[0], w.spawn_world[2]]
+	var route: WalkRoute = await WalkRoute.fetch(h.client, w.spawn_world[0], w.spawn_world[2], float(town[0]), float(town[1]))
+	if not check(route.size() > 10 and route.length_m > 300.0, "walk route from the core: %d points, %.0f m, %d failed legs" % [route.size(), route.length_m, route.failed_legs]):
+		await h.stop()
+		_restore(settings, saved_preset)
+		return
+	var dur_s: float = float(OS.get_environment("ULTRAREAL_WALK_S")) if OS.get_environment("ULTRAREAL_WALK_S") != "" else 25.0
+	var speed: float = 5.5
+	var frame_ms := PackedFloat32Array()
+	var own := PackedFloat32Array()
+	var per: Dictionary = {}   # label -> PackedFloat32Array
+	var visible_max: int = 0
+	var props_max: int = 0
+	var uploads_max: int = 0
+	var stalls: Array = []
+	var hb := StallDetector.new()
+	hb.start()
+	FrameProbe.set_enabled(true)
+	var t_start: int = Time.get_ticks_usec()
+	var last: int = t_start
+	while true:
+		await tree.process_frame
+		var now: int = Time.get_ticks_usec()
+		var t: float = float(now - t_start) / 1e6
+		if t > dur_s:
+			break
+		var fms: float = float(now - last) * 0.001
+		last = now
+		frame_ms.append(fms)
+		var e: PackedFloat64Array = route.at(t * speed)
+		var ah: PackedFloat64Array = route.at(t * speed + 6.0)
+		h.viewer.global_position = w.world_to_local(e[0], e[1] + 1.65, e[2])
+		var look: Vector3 = w.world_to_local(ah[0], ah[1] + 1.55, ah[2])
+		if look.distance_to(h.viewer.global_position) > 0.1:
+			h.viewer.look_at(look)
+		var fr: Dictionary = FrameProbe.take()
+		var cnt: Dictionary = FrameProbe.take_counts()
+		var o: float = 0.0
+		for k: Variant in fr:
+			var ms: float = float(fr[k]) * 0.001
+			if not str(k).begins_with("people."):   # sub-steps of people_system.proc
+				o += ms
+			if WALK_SYSTEM_P99_MS.has(k):
+				var a: PackedFloat32Array = per.get(k, PackedFloat32Array())
+				a.append(ms)
+				per[k] = a
+		own.append(o)
+		uploads_max = maxi(uploads_max, int(cnt.get(&"building_group_uploads", 0)))
+		visible_max = maxi(visible_max, w.people.stat_near + w.people.stat_crowd)
+		props_max = maxi(props_max, w.props.count())
+		if fms > STALL_MS:
+			stalls.append([snappedf(fms, 0.1), snappedf(o, 0.1), snappedf(hb.max_late_ms(now - int(fms * 1000.0), now), 0.1)])
+	FrameProbe.set_enabled(false)
+	hb.stop()
+	var sys: Dictionary = {}
+	for k: Variant in per:
+		sys[str(k)] = FrameStats.summarize(per[k])
+	var res: Dictionary = {
+		"preset": "High", "transport": transport, "duration_s": dur_s, "frames": frame_ms.size(), "route_m": route.length_m,
+		"frame_ms": FrameStats.summarize(frame_ms), "own_main_thread_ms": FrameStats.summarize(own), "systems_ms": sys,
+		"people_visible_max": visible_max, "props_max": props_max, "group_uploads_max_per_frame": uploads_max,
+		"stalls": stalls, "load_avg": _load_avg(), "world": w.summary(),
+	}
+	print("WALK " + JSON.stringify(res))
+	check(visible_max > 0, "residents rendered on the walk (near + crowd max %d)" % visible_max)
+	check(props_max > 0, "props loaded on the walk (%d)" % props_max)
+	var own_p99: float = float((res["own_main_thread_ms"] as Dictionary).get("p99_ms", 0.0))
+	check(own_p99 < WALK_OWN_P99_MS, "the world's main-thread work p99 %.1f ms < %.0f ms" % [own_p99, WALK_OWN_P99_MS])
+	for k: Variant in WALK_SYSTEM_P99_MS:
+		if sys.has(str(k)):
+			var p99: float = float((sys[str(k)] as Dictionary).get("p99_ms", 0.0))
+			check(p99 < float(WALK_SYSTEM_P99_MS[k]), "%s p99 %.2f ms < %.0f ms" % [k, p99, float(WALK_SYSTEM_P99_MS[k])])
+	if sys.has("people_system.proc"):
+		var pmax: float = float((sys["people_system.proc"] as Dictionary).get("max_ms", 0.0))
+		check(pmax < WALK_PEOPLE_MAX_MS, "people step never stalls: max %.1f ms < %.0f ms" % [pmax, WALK_PEOPLE_MAX_MS])
+	check(uploads_max <= 64, "building instance changes batched per group: at most %d uploads in a frame" % uploads_max)
+	var ours: Array = stalls.filter(func(sl: Array) -> bool: return StallDetector.is_game_stall(float(sl[0]), float(sl[1]), float(sl[2])))
+	check(ours.is_empty(), "no frame over %.0f ms while the process was being scheduled: %s" % [STALL_MS, str(ours)])
 	await h.stop()
 	_restore(settings, saved_preset)
 

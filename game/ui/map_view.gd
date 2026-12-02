@@ -140,6 +140,12 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"map_view.proc", t0)
+
+
+func _process_body(delta: float) -> void:
 	if not visible:
 		return
 	var pan := Input.get_vector("move_left", "move_right", "move_forward", "move_back")

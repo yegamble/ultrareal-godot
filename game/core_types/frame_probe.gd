@@ -1,0 +1,55 @@
+class_name FrameProbe
+extends RefCounted
+## Main-thread time per system and frame, for benchmarks and the frame-time
+## guard. Off by default: [method begin] returns 0 and [method end] returns at
+## once, so the hooks in the per-frame callbacks cost one static bool test.
+##
+##   var t: int = FrameProbe.begin()
+##   ... work ...
+##   FrameProbe.end(&"people", t)
+##
+## While enabled, [member frame] accumulates microseconds per label for the
+## current frame and [member counts] accumulates operation counters
+## ([method count]); the reader takes and clears them once per frame
+## ([method take]). Only the main thread may call it (no locking).
+
+static var enabled: bool = false
+## label -> microseconds spent in the current frame.
+static var frame: Dictionary = {}
+## label -> operations counted in the current frame.
+static var counts: Dictionary = {}
+
+
+static func begin() -> int:
+	return Time.get_ticks_usec() if enabled else 0
+
+
+static func end(label: StringName, t0: int) -> void:
+	if not enabled or t0 == 0:
+		return
+	frame[label] = int(frame.get(label, 0)) + (Time.get_ticks_usec() - t0)
+
+
+static func count(label: StringName, n: int = 1) -> void:
+	if enabled:
+		counts[label] = int(counts.get(label, 0)) + n
+
+
+## Returns this frame's {label: usec} and starts a new frame.
+static func take() -> Dictionary:
+	var d: Dictionary = frame
+	frame = {}
+	return d
+
+
+## Returns this frame's {label: count} and starts a new frame.
+static func take_counts() -> Dictionary:
+	var d: Dictionary = counts
+	counts = {}
+	return d
+
+
+static func set_enabled(on: bool) -> void:
+	enabled = on
+	frame = {}
+	counts = {}

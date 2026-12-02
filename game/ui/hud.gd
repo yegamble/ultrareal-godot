@@ -127,6 +127,12 @@ func _draw_crosshair() -> void:
 
 
 func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"hud.proc", t0)
+
+
+func _process_body(delta: float) -> void:
 	_accum += delta
 	if _accum < 0.1:
 		return

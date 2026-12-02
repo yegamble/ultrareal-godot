@@ -53,7 +53,13 @@ func _exit_tree() -> void:
 	RenderingServer.global_shader_parameter_set(&"ur_shelter_rect", Vector4(0, 0, 0, 0))
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"shelter_map.proc", t0)
+
+
+func _process_body(_delta: float) -> void:
 	if buildings == null:
 		return
 	if _task >= 0:

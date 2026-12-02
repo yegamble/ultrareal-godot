@@ -125,3 +125,43 @@ func test_lit_windows_day_night_on_building_system() -> void:
 	var cd3: Variant = bs.instance_custom(3003, 2)
 	check(cd3 is Color and is_equal_approx((cd3 as Color).g, 1.0), "kitchen window lit after the chunk rebuild (%s)" % str(cd3))
 	check_eq(bs.lit_window_count(3003), 1, "one lit window")
+
+
+## Instance changes (lit windows, hidden components) go to the CPU copy of
+## the group buffer and are uploaded whole, once per frame: per-instance
+## RenderingServer setters read the MultiMesh back from the GPU first (a full
+## GPU sync, 30-45 ms stalls on the walk at High). The upload carries exactly
+## the CPU copy.
+func test_instance_changes_are_uploaded_in_batches() -> void:
+	var bs := BuildingSystem.new()
+	add(bs)
+	var ch := SimChunkData.new()
+	ch.detail = 1
+	ch.has_buildings = true
+	var b: SimBuilding = _occupied_house(3004)
+	b.ox = 32.0
+	b.oz = 32.0
+	ch.buildings = [b]
+	bs.set_chunk(ch)
+	bs.flush()
+	var up0: int = bs.stat_group_uploads
+	bs.set_occupancy(3004, [{"storey": 0, "room": 1, "awake": true}])
+	bs.set_occupancy(3004, [{"storey": 0, "room": 1, "awake": true}, {"storey": 1, "room": 4, "awake": true}])
+	check_eq(bs.stat_group_uploads, up0, "nothing uploaded until the frame's upload")
+	var n: int = bs.upload_instances()
+	check(n >= 1, "changed groups uploaded once: %d" % n)
+	check_eq(bs.upload_instances(), 0, "nothing left to upload")
+	var c: Variant = bs._chunks[bs._bld_chunk[3004]]
+	var sl: PackedInt32Array = c.slots[BuildingSystem.ckey(0, 1)]
+	var gi: int = sl[0] >> 20
+	var ii: int = sl[0] & 0xFFFFF
+	var gpu: PackedFloat32Array = RenderingServer.multimesh_get_buffer(c.groups[gi])
+	var o: int = ii * BuildingSystem.FLOATS_PER_INSTANCE + 12
+	check(gpu.size() == c.group_data[gi].buf.size() and is_equal_approx(gpu[o + 1], 1.0), "the MultiMesh holds the lit window (%s)" % str(gpu.slice(o, o + 4)))
+	# Hiding a component zeroes its instance in the same buffer.
+	bs._hide(c, BuildingSystem.ckey(0, 2))
+	bs.upload_instances()
+	var sl2: PackedInt32Array = c.slots[BuildingSystem.ckey(0, 2)]
+	var buf2: PackedFloat32Array = RenderingServer.multimesh_get_buffer(c.groups[sl2[0] >> 20])
+	var o2: int = (sl2[0] & 0xFFFFF) * BuildingSystem.FLOATS_PER_INSTANCE
+	check(is_zero_approx(buf2[o2]) and is_zero_approx(buf2[o2 + 5]) and is_zero_approx(buf2[o2 + 10]), "hidden instance has zero scale")

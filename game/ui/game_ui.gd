@@ -146,7 +146,13 @@ func notice_text() -> String:
 	return _notice.text if _notice.visible else ""
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	var t0: int = FrameProbe.begin()
+	_process_body(delta)
+	FrameProbe.end(&"game_ui.proc", t0)
+
+
+func _process_body(_delta: float) -> void:
 	if _notice.visible and Time.get_ticks_msec() > _notice_until:
 		_notice.visible = false
 	if map_view.visible and player != null and map_feed == null:
