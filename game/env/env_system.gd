@@ -168,7 +168,7 @@ func _build() -> void:
 	environment.sdfgi_energy = 0.9
 	environment.fog_enabled = true
 	environment.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	environment.fog_aerial_perspective = 0.85
+	environment.fog_aerial_perspective = 0.7
 	environment.fog_sun_scatter = 0.15
 	environment.fog_sky_affect = 0.0
 	environment.volumetric_fog_anisotropy = 0.55
@@ -177,7 +177,7 @@ func _build() -> void:
 	environment.volumetric_fog_sky_affect = 0.0
 	environment.volumetric_fog_detail_spread = 1.6
 	environment.adjustment_enabled = true
-	environment.adjustment_saturation = 1.05
+	environment.adjustment_saturation = 1.12
 
 	camera_attributes = CameraAttributesPractical.new()
 	camera_attributes.auto_exposure_enabled = true

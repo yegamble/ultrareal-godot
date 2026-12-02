@@ -1,33 +1,45 @@
 class_name GrassField
 extends Node3D
-## Client-side grass detail: tufts scattered around the camera in 16 m tiles,
-## placed from the loaded terrain's height + splat (grass weight, lawn aux),
-## rendered as one MultiMesh per tile. Purely visual (no collision); the core
-## is not involved, as is standard for ground cover. Tiles are scattered on
-## WorkerThreadPool (at most [member max_jobs] at once, nearest first) from
-## the tile's TerrainChunkData (a 16 m tile lies inside one 64 m chunk; the
-## data object is replaced, never mutated, when the chunk changes); the main
-## thread only creates the RIDs, within [member budget_ms], and recycles
+## Client-side ground cover: scanned grass clumps, flowers, herbs and ferns
+## ([GroundCover], [GroundAssets]) scattered around the camera in 16 m tiles,
+## placed from the loaded terrain's height + splat (grass weight, lawn aux)
+## and the canopy raster ([CanopyMap]: forest floor vs meadow), rendered as
+## one MultiMesh per tile without shadows. Purely visual (no collision); the
+## core is not involved, as is standard for ground cover.
+##
+## Density: each tile is scattered at the density band of its nearest point
+## to the camera (BANDS: relative density 1 / 0.55 / 0.3 of the base
+## spacing) and rebuilt when its band changes; within a tile the shader thins
+## instances continuously with distance (by a per-instance rank) and grows the
+## survivors, so there are no band edges and far clumps are fewer but larger.
+##
+## Tiles are scattered on WorkerThreadPool (at most [member max_jobs] at once,
+## nearest first) from the tile's TerrainChunkData and canopy raster (a 16 m
+## tile lies inside one 64 m chunk; both are replaced, never mutated); the
+## main thread only creates the RIDs, within [member budget_ms], and recycles
 ## tiles as the camera moves.
 
 const TILE: float = 16.0
+## Relative clump density of the tile bands (1 = [member spacing]).
+const BANDS: PackedFloat32Array = [1.0, 0.55, 0.3]
 
 var terrain: TerrainRenderer
-var tuft: VegetationSpecies
+var canopy: CanopyMap
 var radius: float = 55.0
-var spacing: float = 0.42        # m between clumps at full density
+var spacing: float = 0.36       # m between clump samples at full density
 var density: float = 1.0
 var budget_ms: float = 1.5
 var seed: int = 7
 
 var max_jobs: int = 2
 
-var _tiles: Dictionary = {}      # Vector2i -> {"mm": RID, "inst": RID}
+var _tiles: Dictionary = {}      # Vector2i -> {"mm": RID, "inst": RID, "band": int, "count": int}
 var _center := Vector2i(1 << 30, 0)
 var _queue: Array[Vector2i] = []
 var _settings: Node
 var _jobs: Dictionary = {}       # Vector2i -> TileJob (running)
 var _gen: int = 0                # bumped by clear(): results of older jobs are dropped
+var _cam_pos := Vector3.ZERO
 ## Tiles scattered (worker jobs finished and committed).
 var stat_built: int = 0
 
@@ -36,9 +48,10 @@ class TileJob:
 	var key: Vector2i
 	var gen: int
 	var data: TerrainChunkData
+	var canopy := PackedByteArray()
 	var origin: Vector3
 	var step: float
-	var far: bool
+	var band: int = 0
 	var seed: int
 	var task: int = -1
 	var buf := PackedFloat32Array()
@@ -51,11 +64,14 @@ func _ready() -> void:
 	if _settings != null:
 		_settings.changed.connect(_apply_settings)
 		_apply_settings()
+	else:
+		GroundCover.set_radius(radius)
 
 
 func _apply_settings() -> void:
 	radius = _settings.get_f("grass_radius")
 	density = _settings.get_f("veg_density")
+	GroundCover.set_radius(radius)
 	clear()
 
 
@@ -88,6 +104,34 @@ func tile_count() -> int:
 	return _tiles.size()
 
 
+## Scattered clumps per density band of the current tiles (before the
+## shader's distance thinning).
+func band_counts() -> PackedInt32Array:
+	var out := PackedInt32Array([0, 0, 0])
+	for k: Vector2i in _tiles:
+		var t: Dictionary = _tiles[k]
+		out[int(t.get("band", 0))] += int(t.get("count", 0))
+	return out
+
+
+## Clumps the shader keeps (not thinned) per band, for the camera position
+## the tiles were last retargeted to (expected values, from each instance's
+## rank and distance; stats / benchmarks).
+func drawn_counts() -> PackedInt32Array:
+	var out := PackedInt32Array([0, 0, 0])
+	for k: Vector2i in _tiles:
+		var t: Dictionary = _tiles[k]
+		if not t.has("mm"):
+			continue
+		var buf: PackedFloat32Array = t["buf"]
+		var lvl: float = BANDS[int(t["band"])]
+		for i: int in range(0, buf.size(), 16):
+			var d: float = Vector2(buf[i + 3] - _cam_pos.x, buf[i + 11] - _cam_pos.z).length()
+			if fposmod(buf[i + 15], 1.0) * lvl <= GroundCover.wanted_density(d, radius):
+				out[int(t["band"])] += 1
+	return out
+
+
 ## Forces a rebuild of tiles overlapping a terrain edit.
 func invalidate_around(local_pos: Vector3, r: float) -> void:
 	for k: Vector2i in _tiles.keys():
@@ -98,6 +142,20 @@ func invalidate_around(local_pos: Vector3, r: float) -> void:
 			_queue.push_front(k)
 
 
+## Rebuilds the tiles of a world chunk (its canopy raster arrived / changed).
+func invalidate_chunk(cx: int, cz: int) -> void:
+	if terrain == null:
+		return
+	var s: float = TerrainChunkData.CHUNK_SIZE_M
+	var c := Vector3(cx * s + s * 0.5, 0.0, cz * s + s * 0.5) - terrain.origin
+	for k: Vector2i in _tiles.keys():
+		var tc := Vector2((k.x + 0.5) * TILE, (k.y + 0.5) * TILE)
+		if absf(tc.x - c.x) < s * 0.5 and absf(tc.y - c.z) < s * 0.5:
+			_free_tile(_tiles[k])
+			_tiles.erase(k)
+			_queue.append(k)
+
+
 func _process(delta: float) -> void:
 	var t0: int = FrameProbe.begin()
 	_process_body(delta)
@@ -106,12 +164,13 @@ func _process(delta: float) -> void:
 
 func _process_body(_delta: float) -> void:
 	var cam: Camera3D = get_viewport().get_camera_3d()
-	if cam == null or terrain == null or tuft == null:
+	if cam == null or terrain == null:
 		return
 	var cp: Vector3 = cam.global_position
 	var center := Vector2i(floori(cp.x / TILE), floori(cp.z / TILE))
 	if center != _center:
 		_center = center
+		_cam_pos = cp
 		_retarget(cp)
 	_collect(budget_ms)
 	_start_jobs(cp)
@@ -141,18 +200,37 @@ func _start_jobs(cp: Vector3) -> void:
 		_jobs[k] = j
 
 
+## Density band (index into BANDS) for a tile whose nearest point is
+## [param d] metres from the camera: the sparsest band still at least as
+## dense as the shader wants anywhere in the tile.
+func band_for(d: float) -> int:
+	var want: float = GroundCover.wanted_density(d, radius)
+	for b: int in range(BANDS.size() - 1, -1, -1):
+		if BANDS[b] >= want - 1e-4:
+			return b
+	return 0
+
+
+func _tile_dist(k: Vector2i, cp: Vector3) -> float:
+	var dx: float = maxf(maxf(k.x * TILE - cp.x, cp.x - (k.x + 1) * TILE), 0.0)
+	var dz: float = maxf(maxf(k.y * TILE - cp.z, cp.z - (k.y + 1) * TILE), 0.0)
+	return sqrt(dx * dx + dz * dz)
+
+
 func _make_job(k: Vector2i, cp: Vector3) -> TileJob:
-	var c := Vector2((k.x + 0.5) * TILE, (k.y + 0.5) * TILE)
 	var j := TileJob.new()
 	j.key = k
 	j.gen = _gen
-	j.far = c.distance_to(Vector2(cp.x, cp.z)) > radius * 0.55
-	j.step = spacing / sqrt(maxf(density, 0.05)) * (1.6 if j.far else 1.0)
+	j.band = band_for(_tile_dist(k, cp))
+	j.step = spacing / sqrt(maxf(density * BANDS[j.band], 0.02))
 	j.seed = seed
 	j.origin = terrain.origin
-	var wx: float = c.x + terrain.origin.x
-	var wz: float = c.y + terrain.origin.z
-	j.data = terrain.get_chunk_data(floori(wx / TerrainChunkData.CHUNK_SIZE_M), floori(wz / TerrainChunkData.CHUNK_SIZE_M))
+	var c := Vector2((k.x + 0.5) * TILE, (k.y + 0.5) * TILE)
+	var cx: int = floori((c.x + terrain.origin.x) / TerrainChunkData.CHUNK_SIZE_M)
+	var cz: int = floori((c.y + terrain.origin.z) / TerrainChunkData.CHUNK_SIZE_M)
+	j.data = terrain.get_chunk_data(cx, cz)
+	if canopy != null:
+		j.canopy = canopy.chunk_raster(cx, cz)
 	return j
 
 
@@ -162,15 +240,18 @@ func _commit_tile(j: TileJob) -> void:
 	if j.missing and j.count == 0:
 		_queue.append(j.key) # terrain not loaded yet; retry later
 		return
-	var tile: Dictionary = {}
+	var tile: Dictionary = {"band": j.band, "count": j.count}
 	if j.count > 0:
 		var mm: RID = RenderingServer.multimesh_create()
-		RenderingServer.multimesh_set_mesh(mm, tuft.lods[0].get_rid())
+		RenderingServer.multimesh_set_mesh(mm, GroundCover.mesh().get_rid())
 		RenderingServer.multimesh_allocate_data(mm, j.count, RenderingServer.MULTIMESH_TRANSFORM_3D, false, true)
 		RenderingServer.multimesh_set_buffer(mm, j.buf)
 		var inst: RID = RenderingServer.instance_create2(mm, get_world_3d().scenario)
 		RenderingServer.instance_geometry_set_cast_shadows_setting(inst, RenderingServer.SHADOW_CASTING_SETTING_OFF)
-		tile = {"mm": mm, "inst": inst}
+		RenderingServer.instance_geometry_set_shader_parameter(inst, &"tile_density", BANDS[j.band])
+		tile["mm"] = mm
+		tile["inst"] = inst
+		tile["buf"] = j.buf
 	_tiles[j.key] = tile
 	stat_built += 1
 
@@ -181,11 +262,11 @@ func _retarget(cp: Vector3) -> void:
 	for dz: int in range(-r, r + 1):
 		for dx: int in range(-r, r + 1):
 			var k := Vector2i(_center.x + dx, _center.y + dz)
-			var c := Vector2((k.x + 0.5) * TILE, (k.y + 0.5) * TILE)
-			if c.distance_to(Vector2(cp.x, cp.z)) < radius + TILE * 0.7:
-				want[k] = true
+			if _tile_dist(k, cp) < radius:
+				want[k] = band_for(_tile_dist(k, cp))
 	for k: Vector2i in _tiles.keys():
-		if not want.has(k):
+		# Out of range, or scattered for another band: free (rebuilt below).
+		if not want.has(k) or int(want[k]) != int((_tiles[k] as Dictionary).get("band", 0)):
 			_free_tile(_tiles[k])
 			_tiles.erase(k)
 	_queue.clear()
@@ -200,7 +281,8 @@ func _retarget(cp: Vector3) -> void:
 
 
 ## Worker: scatters one tile from its chunk's data (plain data only). The
-## result depends only on the tile key, seed, density and terrain data.
+## result depends only on the tile key, seed, band, density, terrain data and
+## canopy raster.
 static func scatter(j: TileJob) -> void:
 	var n: int = int(TILE / j.step)
 	var rng := RandomNumberGenerator.new()
@@ -217,6 +299,13 @@ static func scatter(j: TileJob) -> void:
 		for i: int in n:
 			var x: float = x0 + (i + rng.randf()) * step
 			var z: float = z0 + (jj + rng.randf()) * step
+			var r1: float = rng.randf()
+			var r2: float = rng.randf()
+			var r3: float = rng.randf()
+			var yaw: float = rng.randf() * TAU
+			var rank: float = rng.randf()
+			var phase: float = rng.randf()
+			var tint: float = rng.randf()
 			if data == null:
 				j.missing = true
 				continue
@@ -230,24 +319,19 @@ static func scatter(j: TileJob) -> void:
 				continue
 			var w: Color = data.splat_at_local(lx, lz)
 			var aux: int = data.aux_at_local(lx, lz) & 3
-			var g: float = w.r
-			if aux == TerrainChunkData.AUX_LAWN:
-				g = 1.0
-			elif aux != TerrainChunkData.AUX_NATURAL:
-				g = 0.0
-			if rng.randf() > g * g:
+			var cover: float = CanopyMap.cover_at(j.canopy, lx, lz)
+			# Dry (soil-weighted) natural ground grows thinner grass.
+			var p: Vector3 = GroundCover.pick(aux, w.r + w.g * 0.55, cover, r1, r2, r3)
+			if p.x < 0.0:
 				continue
-			var s: float = rng.randf_range(0.6, 1.2) * (1.3 if j.far else 1.0)
-			if aux == TerrainChunkData.AUX_LAWN:
-				s *= 0.45 # mown
-			var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s))
+			var b := Basis(Vector3.UP, yaw).scaled(Vector3(p.y, p.z, p.y))
 			buf[o] = b.x.x; buf[o + 1] = b.y.x; buf[o + 2] = b.z.x; buf[o + 3] = x
 			buf[o + 4] = b.x.y; buf[o + 5] = b.y.y; buf[o + 6] = b.z.y; buf[o + 7] = h - 0.03
 			buf[o + 8] = b.x.z; buf[o + 9] = b.y.z; buf[o + 10] = b.z.z; buf[o + 11] = z
-			buf[o + 12] = rng.randf()
-			buf[o + 13] = rng.randf()
-			buf[o + 14] = s
-			buf[o + 15] = 0.0
+			buf[o + 12] = phase
+			buf[o + 13] = tint
+			buf[o + 14] = p.y
+			buf[o + 15] = p.x + 1.0 + rank * 0.999
 			o += 16
 			count += 1
 	buf.resize(count * 16)

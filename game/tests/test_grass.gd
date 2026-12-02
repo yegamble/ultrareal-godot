@@ -27,10 +27,6 @@ func _field() -> Array:
 	cam.global_position = Vector3(32, 3, 32)
 	var g := GrassField.new()
 	g.terrain = r
-	g.tuft = VegetationLibrary.create_default()[0]
-	for s: VegetationSpecies in VegetationLibrary.create_default():
-		if s.kind == VegetationMeshGen.KIND_GRASS:
-			g.tuft = s
 	add(g)
 	g.radius = 20.0   # after _ready (Settings): every wanted tile lies in chunk (0, 0)
 	return [r, g, cam]
@@ -67,6 +63,12 @@ func test_scatter_is_deterministic_and_reads_only_the_snapshot() -> void:
 	GrassField.scatter(a)
 	GrassField.scatter(b)
 	check(a.count > 100, "a lawn tile gets tufts: %d" % a.count)
+	var cells := {}
+	for i: int in a.count:
+		var w: float = a.buf[i * 16 + 15]
+		check(w >= 1.0 and w < 1.0 + GroundAssets.CELLS, "custom.w = cell + 1 + rank")
+		cells[int(w) - 1] = true
+	check(cells.size() >= 3, "several atlas cells used: %s" % str(cells.keys()))
 	check_eq(a.buf, b.buf, "same tile, same tufts")
 	check_eq(a.buf.size(), a.count * 16, "buffer sized to the count")
 	var m := GrassField.TileJob.new()
@@ -74,6 +76,35 @@ func test_scatter_is_deterministic_and_reads_only_the_snapshot() -> void:
 	m.step = a.step
 	GrassField.scatter(m)
 	check(m.missing and m.count == 0, "no terrain data: retried later, nothing placed")
+
+
+func test_canopy_turns_meadow_into_forest_floor() -> void:
+	var d: TerrainChunkData = _lawn_chunk(0, 0)
+	for k: int in d.n * d.n:
+		d.aux[k] = TerrainChunkData.AUX_NATURAL
+	var open := GrassField.TileJob.new()
+	open.key = Vector2i(1, 1)
+	open.data = d
+	open.step = 0.42
+	open.seed = 7
+	GrassField.scatter(open)
+	var shaded := GrassField.TileJob.new()
+	shaded.key = open.key
+	shaded.data = d
+	shaded.step = open.step
+	shaded.seed = open.seed
+	var full := PackedByteArray()
+	full.resize(CanopyMap.RES * CanopyMap.RES * 2)
+	for k: int in CanopyMap.RES * CanopyMap.RES:
+		full[k * 2] = 250
+	shaded.canopy = full
+	GrassField.scatter(shaded)
+	check(shaded.count < open.count * 0.25, "closed canopy: sparse undergrowth (%d vs %d)" % [shaded.count, open.count])
+	var ferns: int = 0
+	for i: int in shaded.count:
+		if int(shaded.buf[i * 16 + 15]) - 1 == GroundAssets.CELL_FERN:
+			ferns += 1
+	check(ferns > 0, "ferns under the canopy")
 
 
 func test_clear_drops_running_jobs() -> void:

@@ -5,7 +5,8 @@ extends Node3D
 ##   ChunkData TERRAIN    -> TerrainRenderer (budgeted worker builds, HeightMapShape3D)
 ##             MESH       -> RoadMeshes
 ##             BUILDINGS/DEBRIS -> BuildingSystem (+ DebrisSystem)
-##             VEGETATION -> VegetationSystem (species from WorldInfo)
+##             VEGETATION -> VegetationSystem (species from WorldInfo) + CanopyMap
+##                           (canopy raster: forest floor, under-canopy light, far forest)
 ##             PROPS      -> PropSystem
 ##             POINTS     -> StreetFurniture
 ##   ChunkDrop -> every system drops the chunk
@@ -57,6 +58,7 @@ var env: EnvSystem
 var terrain: TerrainRenderer
 var vegetation: VegetationSystem
 var grass: GrassField
+var canopy: CanopyMap
 var roads: RoadMeshes
 var buildings: BuildingSystem
 var debris: DebrisSystem
@@ -119,10 +121,16 @@ func _ready() -> void:
 	vegetation = VegetationSystem.new()
 	vegetation.name = "VegetationSystem"
 	add_child(vegetation)
+	canopy = CanopyMap.new()
+	canopy.name = "CanopyMap"
+	add_child(canopy)
+	vegetation.instance_destroyed.connect(canopy.destroy_instance)
 	grass = GrassField.new()
 	grass.name = "GrassField"
 	grass.terrain = terrain
+	grass.canopy = canopy
 	add_child(grass)
+	canopy.chunk_ready.connect(grass.invalidate_chunk)
 	roads = RoadMeshes.new()
 	roads.name = "RoadMeshes"
 	add_child(roads)
@@ -337,13 +345,12 @@ func _register_species(core_species: Array) -> void:
 	var lib: Array[VegetationSpecies] = VegetationLibrary.create_default()
 	var mapped: Array[VegetationSpecies] = VegetationLibrary.from_core_species(core_species, lib) if not core_species.is_empty() else lib
 	for s: VegetationSpecies in mapped:
-		vegetation.register_species(s)
-	for s: VegetationSpecies in mapped:
+		# The core's ground plants (grass / fern / reed) draw the same scanned
+		# ground-cover cards as the grass field.
 		if s.kind == VegetationMeshGen.KIND_GRASS:
-			grass.tuft = s
-			break
-	if grass.tuft == null and vegetation.species.has(VegetationLibrary.GRASS_TUFT):
-		grass.tuft = vegetation.species[VegetationLibrary.GRASS_TUFT]
+			s.lods = [GroundCover.mesh()]
+		vegetation.register_species(s)
+	canopy.set_species(vegetation.species)
 	_bake_impostors.call_deferred()
 
 
@@ -584,6 +591,7 @@ func _apply(ch: SimChunkData) -> void:
 	var t: int = Time.get_ticks_usec()
 	if ch.has_vegetation:
 		vegetation.set_chunk(key.x, key.y, ch.vegetation)
+		canopy.set_chunk(key.x, key.y, ch.vegetation)
 		t = _section_time("vegetation", t)
 	if ch.has_meshes:
 		roads.set_chunk(key, ch.meshes)
@@ -617,6 +625,7 @@ func flush() -> void:
 	_apply_pending(1e9)
 	terrain.flush()
 	vegetation.flush()
+	canopy.flush()
 	water.flush()
 	buildings.flush()
 
@@ -642,6 +651,7 @@ func _on_drop(cx: int, cz: int) -> void:
 	_grass_seen.erase(key)
 	terrain.drop_chunk(cx, cz)
 	vegetation.drop_chunk(cx, cz)
+	canopy.drop_chunk(cx, cz)
 	roads.drop_chunk(key)
 	buildings.drop_chunk(key)
 	furniture.drop_chunk(key)

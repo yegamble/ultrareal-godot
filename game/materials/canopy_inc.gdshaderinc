@@ -1,0 +1,24 @@
+// Canopy-density lookup (vegetation/canopy_map.gd): tree-crown cover and the
+// conifer share of it, from the client's raster of the core's plant list.
+// `wpos` is the shaders' usual world position (Godot local + ur_origin, i.e.
+// world mod 4096 m); the raster wraps every 4096 m the same way.
+// Returns vec2(cover 0..1, conifer share 0..1); (0, 0) when no map is live.
+
+global uniform sampler2D ur_canopy : filter_linear, repeat_enable;
+global uniform float ur_canopy_on;
+
+vec2 ur_canopy_at(vec3 wpos) {
+	if (ur_canopy_on < 0.5) {
+		return vec2(0.0);
+	}
+	// fract: global samplers do not take the repeat hint; the map has no
+	// mips, so the seam costs nothing.
+	return textureLod(ur_canopy, fract(wpos.xz * (1.0 / 4096.0)), 0.0).rg;
+}
+
+// Ambient occlusion of the open sky under a canopy of [param cover]: the
+// forest interior is lit by what comes through and between the crowns, not
+// by the whole sky dome (multiplies AO; direct sun is the shadow map's job).
+float ur_canopy_ao(float cover) {
+	return 1.0 - 0.62 * cover;
+}
