@@ -177,3 +177,18 @@ contradicted carry a **[V2]** note.
 | Seasons (dry grass, snow) and wind still work on the ground | PASS | `test_ground:test_seasons_keep_working`; snow capture; dry capture (not committed) |
 | High walk frame not more expensive than main | PASS within the noise (ground 9.6 -> 9.9 ms, frame -1.3 to -1.6 ms, walk 14.5 vs 14.8 FPS clean pair); Low / Medium / Ultra and the forest scenario UNVERIFIED | report §3, BENCHMARKS.md |
 | Ground looks like the references | FAIL (much closer: continuous meadow with flower drifts, litter and ferns under stands, sky ambient occluded under canopy, canopy-green horizon; forest interior still light, no distant relief, grass thinner at 30-55 m) | report §5 |
+
+## Rows added by vegetation step 3: crowns (docs/reports/veg-crowns.md)
+| Item | Status | Evidence |
+|---|---|---|
+| Every core tree and shrub species has its own recognisable habit | PASS (beech / alder / hazel lacy: birch atlas; palm without a frond scan) | `test_vegetation:test_every_core_species_has_its_own_form`; line-up `docs/screenshots/veg-crowns/lineup_*.jpg` |
+| Stands are not clones; same seed, same trees | PASS | 4 variants per species from the instance hash; `test_variants_deterministic_and_distinct`, `test_variant_choice_per_instance` |
+| Crowns read full; no skeleton from the side or above | PASS at Ultra density; at High some near limbs show from above (half the LOD0 cards) | `test_crown_coverage` (first hit foliage >= 0.9 top and side except palm); captures aerial, lod_transition |
+| Spruce: foliage to the ground when open-grown, clear lower trunk in closed forest | PASS (chunk-local crowding) | `test_variant_choice_per_instance` |
+| Winter crowns with fine twigs | PASS | `test_winter_twigs_present`; capture winter, lineup_winter |
+| LOD1 and impostor from the same skeletons, shadow casters consistent | PASS | LOD1 / near caster / hull from the skeleton (report §2); `test_mesh_budgets_per_lod`; capture lod_transition |
+| High walk vegetation GPU cost not above main | PASS (45.5 -> 43.0 % of the frame, cost -10 %; load 1.6-3.3) | report §5, BENCHMARKS.md |
+| Dense forest vegetation GPU cost | FAIL (+9 %: 47.3 -> 49.5 % of the frame) | report §5 |
+| Startup | PASS with the cache (232-250 ms vs main 212-224 ms; first start ~1 s) | report §5 |
+| Trees look like the references | FAIL (much closer: full dark crowns, cone spruces, crowns as masses from above; see report §7) | report §7 |
+

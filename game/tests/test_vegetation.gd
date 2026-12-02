@@ -203,23 +203,32 @@ func _coverage(img: Image, level: int) -> float:
 	return float(n) / (size.x * size.y)
 
 
-## Triangle budgets per LOD (the forest draws ~1,500 LOD0 trees within 60 m
-## in dense stands, so LOD0 stays a few thousand triangles and LOD1 under
-## ~1,000); the mid-range shadow caster is a small closed hull.
+## Triangle budgets per LOD, every variant (the forest draws ~1,500 LOD0
+## trees within 60 m in dense stands, so LOD0 stays a few thousand triangles
+## and LOD1 about a quarter of it); the mid-range shadow caster is a small
+## closed hull around all variants.
+const BUDGETS: Dictionary = {"oak": [5000, 1200], "beech": [5000, 1200], "birch": [5000, 1200], "alder": [5000, 1200], "spruce": [5000, 1200],
+	"pine": [4400, 1100], "tropical": [5000, 1200], "palm": [1600, 500], "hazel": [1600, 600], "juniper": [1400, 500], "willow": [1100, 450],
+	"tropical_shrub": [1400, 550]}
+
+
 func test_mesh_budgets_per_lod() -> void:
-	var budget: Dictionary = {VegetationLibrary.OAK: [4500, 1100], VegetationLibrary.SPRUCE: [5000, 1100], VegetationLibrary.BIRCH: [3600, 950],
-		VegetationLibrary.PINE: [3600, 700], VegetationLibrary.HAZEL_BUSH: [800, 300]}
-	for s: VegetationSpecies in VegetationLibrary.create_default():
-		if not budget.has(s.id):
-			continue
-		var t0: int = _tris(s.lods[0])
-		var t1: int = _tris(s.lods[1])
-		check(t0 <= int(budget[s.id][0]), "%s LOD0 %d <= %d triangles" % [s.name, t0, budget[s.id][0]])
-		check(t1 <= int(budget[s.id][1]), "%s LOD1 %d <= %d triangles" % [s.name, t1, budget[s.id][1]])
-		check(t1 * 3 < t0, "%s LOD1 under a third of LOD0" % s.name)
-		check(s.lods[0].get_surface_count() == 1 and s.lods[1].get_surface_count() == 1, "%s bark + foliage in one surface" % s.name)
-		check(s.shadow_mesh != null and _tris(s.shadow_mesh) <= 128, "%s shadow proxy is a small hull" % s.name)
-		check(s.leaf_material == s.bark_material, "%s one material" % s.name)
+	var lib: Array[VegetationSpecies] = VegetationLibrary.create_default()
+	for sp: Array in VegetationLibrary.SPECS:
+		var s: VegetationSpecies = lib[int(sp[0])]
+		var form: String = sp[2]
+		check(BUDGETS.has(form), "%s has a budget" % form)
+		check_eq(s.variant_lods.size(), VegetationMeshGen.VARIANTS, "%s has %d variants" % [form, VegetationMeshGen.VARIANTS])
+		for v: int in s.variant_lods.size():
+			var t0: int = _tris((s.variant_lods[v] as Array)[0])
+			var t1: int = _tris((s.variant_lods[v] as Array)[1])
+			check(t0 <= int(BUDGETS[form][0]), "%s v%d LOD0 %d <= %d triangles" % [form, v, t0, BUDGETS[form][0]])
+			check(t1 <= int(BUDGETS[form][1]), "%s v%d LOD1 %d <= %d triangles" % [form, v, t1, BUDGETS[form][1]])
+			check(t1 * 3 < t0, "%s v%d LOD1 under a third of LOD0 (%d / %d)" % [form, v, t1, t0])
+		check(s.lods[0].get_surface_count() == 1 and s.lods[1].get_surface_count() == 1, "%s bark + foliage in one surface" % form)
+		check(s.shadow_mesh != null and _tris(s.shadow_mesh) <= 128, "%s shadow hull is small (%d)" % [form, _tris(s.shadow_mesh)])
+		check(s.leaf_material == s.bark_material, "%s one material" % form)
+		check(s.shadow_near_mesh != null and _tris(s.shadow_near_mesh) < _tris(s.lods[1]), "%s near shadow caster lighter than LOD1 (%d)" % [form, _tris(s.shadow_near_mesh) if s.shadow_near_mesh != null else -1])
 
 
 ## Real scale: twig cards (leaf sprays, sprigs, tufts) are 0.4-1.1 m and
@@ -234,7 +243,7 @@ func test_cards_at_real_scale() -> void:
 			else:
 				check(l > 1.3 and l < 2.1, "%s branch sprite %.2f m" % [atlas, l])
 			check((sp["polygon_m"] as PackedVector2Array).size() == 6, "%s card outline is a hexagon" % atlas)
-	for form: String in ["oak", "birch", "spruce", "pine", "hazel"]:
+	for form: String in VegetationMeshGen.FORMS:
 		var f: Dictionary = VegetationMeshGen.form(form)
 		var sprites: Array[Dictionary] = VegetationAssets.sprites(str(f["atlas"]))
 		var g: Dictionary = VegetationMeshGen.build(f, 0, 7)
@@ -298,26 +307,30 @@ func test_seasons_still_switch() -> void:
 			continue
 		var want: float = 1.0 if s.kind != VegetationMeshGen.KIND_CONIFER else 0.0
 		check_eq(float(s.leaf_material.get_shader_parameter("deciduous")), want, "%s deciduous %d" % [s.name, int(want)])
-		check_eq(float(s.impostor_material.get_shader_parameter("deciduous")), want, "%s impostor deciduous %d" % [s.name, int(want)])
+		# Impostors share one material: the season flag travels per instance.
+		check_eq(s.impostor_deciduous, want > 0.5, "%s impostor deciduous %d" % [s.name, int(want)])
 
 
-## Draw structure: core species that share a generated mesh share one
-## MultiMesh per cell; drawn LOD0/LOD1 cast no shadows, the LOD1 MultiMesh
-## has a second, shadows-only instance for the LOD0 range and the crown hull
-## casts for the LOD1 range.
+## Draw structure: every core tree species has its own form (beech no longer
+## shares the oak MultiMesh); LOD0 and LOD1 draw one MultiMesh per shape
+## variant per group and cell; drawn LOD0/LOD1 cast no shadows, a
+## shadows-only LOD1 MultiMesh per group and cell casts for the LOD0 range and
+## one crown hull per group and cell for the LOD1 range. Every instance
+## carries its variant + 1 in custom.w.
 func test_multimeshes_grouped_and_shadow_tiers() -> void:
 	var lib: Array[VegetationSpecies] = VegetationLibrary.create_default()
 	var core: Array = [{"id": 0, "name": "oak", "kind": "broadleaf", "height_m": 22.0}, {"id": 1, "name": "beech", "kind": "broadleaf", "height_m": 28.0},
 		{"id": 5, "name": "pine", "kind": "conifer", "height_m": 24.0}]
 	var mapped: Array[VegetationSpecies] = VegetationLibrary.from_core_species(core, lib)
 	check_eq(mapped[2].lods[0], lib[VegetationLibrary.PINE].lods[0], "pine has its own generator")
+	check(mapped[1].lods[0] != mapped[0].lods[0] and mapped[1].group != mapped[0].group, "beech has its own generator and group")
 	var vs := VegetationSystem.new()
 	add(vs)
 	for sp: VegetationSpecies in mapped:
 		vs.register_species(sp)
-	var inst := {"species": PackedInt32Array([0, 1, 0, 1, 5]), "state": PackedByteArray([0, 0, 0, 0, 0]),
-		"positions": PackedVector3Array([Vector3(4, 0, 4), Vector3(10, 0, 4), Vector3(4, 0, 10), Vector3(10, 0, 10), Vector3(16, 0, 16)]),
-		"yaw": PackedFloat32Array([0, 1, 2, 3, 4]), "scale": PackedFloat32Array([1, 1, 1, 1, 1])}
+	var inst := {"species": PackedInt32Array([0, 1, 0, 1, 5, 0, 0, 0]), "state": PackedByteArray([0, 0, 0, 0, 0, 0, 0, 0]),
+		"positions": PackedVector3Array([Vector3(4, 0, 4), Vector3(10, 0, 4), Vector3(4, 0, 10), Vector3(10, 0, 10), Vector3(16, 0, 16), Vector3(20, 0, 4), Vector3(24, 0, 8), Vector3(28, 0, 12)]),
+		"yaw": PackedFloat32Array([0, 1, 2, 3, 4, 5, 6, 7]), "scale": PackedFloat32Array([1, 1, 1, 1, 1, 1, 1, 1])}
 	vs.update_viewer(Vector3(8, 0, 8))
 	vs.set_chunk(0, 0, inst)
 	vs.flush()
@@ -330,9 +343,211 @@ func test_multimeshes_grouped_and_shadow_tiers() -> void:
 			check_eq(c.casts[i], RenderingServer.SHADOW_CASTING_SETTING_OFF, "drawn LOD%d casts no shadow" % (t - VegetationSystem.TIER_LOD0))
 		elif t == VegetationSystem.TIER_SHADOW_NEAR or t == VegetationSystem.TIER_SHADOW_PROXY:
 			check_eq(c.casts[i], RenderingServer.SHADOW_CASTING_SETTING_SHADOWS_ONLY, "shadow tier %d is shadows-only" % t)
-	# Oak + beech (one group) and pine, all in cell 0: two groups.
-	check_eq(int(per_tier.get(VegetationSystem.TIER_LOD0, 0)), 2, "one LOD0 MultiMesh per group and cell (oak+beech share)")
-	check_eq(int(per_tier.get(VegetationSystem.TIER_IMPOSTOR, 0)), 2, "one impostor MultiMesh per group")
-	check_eq(int(per_tier.get(VegetationSystem.TIER_SHADOW_NEAR, 0)), 2, "near shadows from LOD1")
-	check_eq(int(per_tier.get(VegetationSystem.TIER_SHADOW_PROXY, 0)), 2, "mid shadows from the crown hull")
-	check_eq(c.built_instances, 5, "all instances built")
+	# Expected LOD0 MultiMeshes: distinct (group, variant) pairs (all in cell 0).
+	var sizes: Dictionary = {}
+	for sp: VegetationSpecies in mapped:
+		sizes[sp.id] = [sp.group, sp.size_factor, sp.variant_lods.size(), sp.crowd_variants, sp.collides]
+	var var_of: PackedByteArray = VegetationSystem.variants_for(0, 0, inst["species"], inst["state"], inst["positions"], sizes)
+	var pairs: Dictionary = {}
+	for i: int in var_of.size():
+		pairs[Vector2i(int(sizes[inst["species"][i]][0]), var_of[i])] = true
+	check(pairs.size() > 3, "the instances use several variants (%d group/variant pairs)" % pairs.size())
+	check_eq(int(per_tier.get(VegetationSystem.TIER_LOD0, 0)), pairs.size(), "one LOD0 MultiMesh per group, cell and variant")
+	check_eq(int(per_tier.get(VegetationSystem.TIER_LOD1, 0)), pairs.size(), "one LOD1 MultiMesh per group, cell and variant")
+	check_eq(int(per_tier.get(VegetationSystem.TIER_IMPOSTOR, 0)), 1, "one impostor MultiMesh per chunk (every species in one atlas)")
+	for i: int in c.tiers.size():
+		if c.tiers[i] != VegetationSystem.TIER_IMPOSTOR:
+			continue
+		var ib: PackedFloat32Array = RenderingServer.multimesh_get_buffer(c.rids[i * 2 + 1])
+		check_eq(ib.size() / 16, 8, "every tree has an impostor instance")
+		var got := PackedFloat32Array()
+		var want := PackedFloat32Array()
+		for k: int in 8:
+			got.append(ib[k * 16 + 15])
+			want.append((vs.species[inst["species"][k]] as VegetationSpecies).impostor_custom_w(var_of[k]))
+		got.sort()
+		want.sort()
+		check_eq(got, want, "impostor cells: each instance's species slot and variant")
+	check_eq(int(per_tier.get(VegetationSystem.TIER_SHADOW_NEAR, 0)), 3, "near shadows: one LOD1 MultiMesh per group and cell (variant 0 for all)")
+	check_eq(int(per_tier.get(VegetationSystem.TIER_SHADOW_PROXY, 0)), 3, "mid shadows from one crown hull per group and cell")
+	check_eq(c.built_instances, 8, "all instances built")
+	# custom.w = variant + 1, and a LOD1 MultiMesh holds one variant.
+	for i: int in c.tiers.size():
+		if c.tiers[i] != VegetationSystem.TIER_LOD1:
+			continue
+		var buf: PackedFloat32Array = RenderingServer.multimesh_get_buffer(c.rids[i * 2 + 1])
+		for k: int in range(0, buf.size(), 16):
+			check(buf[k + 15] >= 1.0 and buf[k + 15] <= float(VegetationMeshGen.VARIANTS), "instance custom.w is a variant + 1 (%.0f)" % buf[k + 15])
+			check_eq(buf[k + 15], buf[15], "one variant per LOD1 MultiMesh")
+
+
+# --- parametric crowns, variants (veg-crowns) ------------------------------------------
+
+## Same (species, variant, seed): identical skeleton and meshes; the variants
+## of a species differ from each other (a stand is not clones).
+func test_variants_deterministic_and_distinct() -> void:
+	for form: String in VegetationMeshGen.FORMS:
+		var f: Dictionary = VegetationMeshGen.form(form)
+		var meshes: Array = []
+		for v: int in VegetationMeshGen.VARIANTS:
+			var seed: int = VegetationSpecies.variant_seed(77, v)
+			var a: Dictionary = VegetationMeshGen.build(f, 0, seed, v)
+			var b: Dictionary = VegetationMeshGen.build(f, 0, seed, v)
+			var la: MeshAccum = a["leaves"]
+			var lb: MeshAccum = b["leaves"]
+			check(la.verts == lb.verts and la.uvs == lb.uvs and la.indices == lb.indices and la.colors == lb.colors, "%s v%d identical for one seed" % [form, v])
+			check((a["bark"] as MeshAccum).verts == (b["bark"] as MeshAccum).verts, "%s v%d bark identical" % [form, v])
+			meshes.append(la.verts)
+		for i: int in meshes.size():
+			for j: int in range(i + 1, meshes.size()):
+				check(meshes[i] != meshes[j], "%s variants %d and %d differ" % [form, i, j])
+
+
+## Every core tree and shrub species (core/veg species.go) maps to a form of
+## its own: no species borrows another species' mesh any more.
+func test_every_core_species_has_its_own_form() -> void:
+	var names: Array = [["oak", "broadleaf"], ["beech", "broadleaf"], ["birch", "broadleaf"], ["alder", "broadleaf"], ["spruce", "conifer"], ["pine", "conifer"],
+		["tropical_broadleaf", "broadleaf"], ["palm", "palm"], ["hazel", "shrub"], ["juniper", "shrub"], ["dwarf_willow", "shrub"], ["tropical_shrub", "shrub"]]
+	var seen: Dictionary = {}
+	for e: Array in names:
+		var id: int = VegetationLibrary.base_for(str(e[0]), str(e[1]))
+		check(not seen.has(id), "%s has its own form (id %d)" % [e[0], id])
+		seen[id] = true
+		check(id != VegetationLibrary.GRASS_TUFT, "%s is not grass" % e[0])
+	check_eq(seen.size(), VegetationMeshGen.FORMS.size(), "12 core trees and shrubs, 12 forms")
+	for form: String in VegetationMeshGen.FORMS:
+		check(not VegetationMeshGen.form(form).is_empty(), "form %s has parameters" % form)
+	check_eq(VegetationLibrary.base_for("meadow_grass", "grass"), VegetationLibrary.GRASS_TUFT, "grass stays the grass clump")
+
+
+## Full crowns: rasterised from above and from the side (VegCoverage), the
+## first hit of nearly every ray into the crown is foliage, not wood, and the
+## crown silhouette is mostly closed (LOD0 and LOD1 of variant 0).
+func test_crown_coverage() -> void:
+	for sp: Array in VegetationLibrary.SPECS:
+		var form: String = sp[2]
+		var c: Dictionary = VegCoverage.measure(form, int(sp[3]), 0)
+		# Palms (fronds) and pines (open crowns of tuft clumps) are open by habit.
+		var fill_min: float = 0.2 if form == "palm" else (0.45 if form == "pine" else 0.55)
+		var first_min: float = 0.6 if form == "palm" else 0.9
+		check(float(c["top"]) >= first_min and float(c["side"]) >= first_min, "%s LOD0 foliage before wood: top %.2f side %.2f" % [form, c["top"], c["side"]])
+		check(float(c["top1"]) >= first_min and float(c["side1"]) >= first_min, "%s LOD1 foliage before wood: top %.2f side %.2f" % [form, c["top1"], c["side1"]])
+		check(float(c["fill_top"]) >= fill_min and float(c["fill_side"]) >= fill_min, "%s crown fill top %.2f side %.2f" % [form, c["fill_top"], c["fill_side"]])
+
+
+## Crown AO is the depth in the crown: the shell is lit, the interior dark.
+func test_crown_ao_from_depth() -> void:
+	var f: Dictionary = VegetationMeshGen.form("oak")
+	var sk: Dictionary = VegetationMeshGen.skeleton(f, 101, 0)
+	var e: Dictionary = VegetationMeshGen.envelope(sk)
+	var mid := Vector3(0.0, (float(e["lo"]) + float(e["hi"])) * 0.5, 0.0)
+	var shell: Vector3 = mid + Vector3(VegetationMeshGen.env_radius(e, mid + Vector3(1, 0, 0)), 0.0, 0.0)
+	check(VegetationMeshGen.crown_ao(e, mid) < 0.45, "crown centre is dark (%.2f)" % VegetationMeshGen.crown_ao(e, mid))
+	check(VegetationMeshGen.crown_ao(e, shell) > 0.85, "crown shell is lit (%.2f)" % VegetationMeshGen.crown_ao(e, shell))
+	var top := Vector3(0.0, float(e["hi"]), 0.0)
+	check(VegetationMeshGen.crown_ao(e, top) > 0.85, "crown top is lit (%.2f)" % VegetationMeshGen.crown_ao(e, top))
+
+
+## Winter: deciduous crowns keep fine twig work. The branch and twig sprites
+## of the broadleaf atlases carry their brown stems (kept by the shader when
+## the leaves fall), and the skeletons have many secondary twigs.
+func test_winter_twigs_present() -> void:
+	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
+	check(inc.contains("float stem = step(tex.g, tex.r * 1.04 + 0.01);") and inc.contains("alpha *= max(step(v_rnd * 0.98 + 0.01, ur_leaf), stem);"), "leafless sprays keep their stems")
+	for atlas: String in ["oak_leaves", "birch_leaves"]:
+		var img: Image = VegetationAssets.atlas_albedo(atlas).get_image().duplicate()
+		img.decompress()
+		var off: int = img.get_mipmap_offset(2)
+		var n: int = (img.get_width() >> 2) * (img.get_height() >> 2)
+		var data: PackedByteArray = img.get_data()
+		var opaque: int = 0
+		var stem: int = 0
+		for i: int in n:
+			if data[off + i * 4 + 3] > 128:
+				opaque += 1
+				if float(data[off + i * 4 + 1]) <= float(data[off + i * 4]) * 1.04 + 2.5:
+					stem += 1
+		check(stem > opaque * 0.02, "%s: stems are %.1f %% of the opaque texels" % [atlas, 100.0 * stem / maxf(opaque, 1.0)])
+	for form: String in ["oak", "beech", "birch", "alder", "hazel"]:
+		var sk: Dictionary = VegetationMeshGen.skeleton(VegetationMeshGen.form(form), 9, 0)
+		var twigs: int = 0
+		for l: Array in sk["limbs"]:
+			if int(l[4]) >= 2:
+				twigs += 1
+		check(twigs >= 25, "%s has %d secondary twigs" % [form, twigs])
+
+
+## Variant choice per instance: stable for a chunk's data, spread over the
+## variants, and crowded spruces take the closed-forest variants (raised
+## crown base) while solitary ones keep foliage to the ground.
+func test_variant_choice_per_instance() -> void:
+	var lib: Array[VegetationSpecies] = VegetationLibrary.create_default()
+	var spruce: VegetationSpecies = lib[VegetationLibrary.SPRUCE]
+	var oak: VegetationSpecies = lib[VegetationLibrary.OAK]
+	check(spruce.crowd_variants and not oak.crowd_variants, "spruce chooses by crowding, oak by hash")
+	var sizes: Dictionary = {}
+	for s: VegetationSpecies in [spruce, oak]:
+		sizes[s.id] = [s.group, 1.0, s.variant_lods.size(), s.crowd_variants, s.collides]
+	var sp := PackedInt32Array()
+	var st := PackedByteArray()
+	var pos := PackedVector3Array()
+	for i: int in 25:   # a dense 5 x 5 spruce stand, 3 m apart
+		sp.append(spruce.id)
+		st.append(0)
+		pos.append(Vector3(10.0 + (i % 5) * 3.0, 0.0, 10.0 + (i / 5) * 3.0))
+	sp.append(spruce.id)   # a solitary spruce
+	st.append(0)
+	pos.append(Vector3(55.0, 0.0, 55.0))
+	for i: int in 40:
+		sp.append(oak.id)
+		st.append(0)
+		pos.append(Vector3(2.0 + (i % 8) * 7.0, 0.0, 40.0 + (i / 8) * 4.0))
+	var a: PackedByteArray = VegetationSystem.variants_for(2, 3, sp, st, pos, sizes)
+	check_eq(a, VegetationSystem.variants_for(2, 3, sp, st, pos, sizes), "deterministic")
+	# Felling the neighbours does not change a tree's variant (the choice uses
+	# only the chunk's own, fixed instance list; other chunks never matter).
+	var felled: PackedByteArray = st.duplicate()
+	for i: int in 25:
+		if i != 12:
+			felled[i] = 1
+	check_eq(VegetationSystem.variants_for(2, 3, sp, felled, pos, sizes)[12], a[12], "a spruce keeps its variant when its neighbours are felled")
+	check(a[12] >= 2, "a spruce inside the stand is a closed-forest variant (%d)" % a[12])
+	check(a[25] < 2, "the solitary spruce is open-grown (%d)" % a[25])
+	var used: Dictionary = {}
+	for i: int in range(26, 66):
+		used[a[i]] = true
+	check_eq(used.size(), VegetationMeshGen.VARIANTS, "40 oaks use all %d variants" % VegetationMeshGen.VARIANTS)
+	var open_sk: Dictionary = VegetationMeshGen.skeleton(VegetationMeshGen.form("spruce"), 202, 0)
+	var closed_sk: Dictionary = VegetationMeshGen.skeleton(VegetationMeshGen.form("spruce"), VegetationSpecies.variant_seed(202, 2), 2)
+	check(float(VegetationMeshGen.envelope(open_sk)["lo"]) < 3.0, "open-grown spruce: foliage to near the ground (%.1f m)" % VegetationMeshGen.envelope(open_sk)["lo"])
+	check(float(VegetationMeshGen.envelope(closed_sk)["lo"]) > 7.0, "closed-forest spruce: clear lower trunk (%.1f m)" % VegetationMeshGen.envelope(closed_sk)["lo"])
+
+
+## Startup cache: generated tree meshes are stored (compressed plain arrays,
+## keyed by the generator) and a second start loads them instead of
+## generating; the loaded meshes are identical to the generated ones.
+func test_generated_meshes_cached() -> void:
+	var saved: String = VegetationLibrary.cache_dir
+	# Inside the runner's scratch root (never the player's user data).
+	var scratch: String = OS.get_environment(WorldSaves.ENV_SAVE_ROOT)
+	VegetationLibrary.cache_dir = scratch.path_join("veg_cache_test") if scratch != "" else "user://veg_cache_test"
+	if DirAccess.dir_exists_absolute(VegetationLibrary.cache_dir):
+		for f: String in DirAccess.get_files_at(VegetationLibrary.cache_dir):
+			DirAccess.remove_absolute(VegetationLibrary.cache_dir.path_join(f))
+	var a: Array[VegetationSpecies] = VegetationLibrary.create_default()
+	check_eq(VegetationLibrary.last_source, "generated", "first start generates")
+	var b: Array[VegetationSpecies] = VegetationLibrary.create_default()
+	check_eq(VegetationLibrary.last_source, "cache", "second start loads the cache")
+	for i: int in a.size():
+		if a[i].kind == VegetationMeshGen.KIND_GRASS:
+			continue
+		for v: int in a[i].variant_lods.size():
+			for lod: int in 2:
+				var ma: Array = ((a[i].variant_lods[v] as Array)[lod] as ArrayMesh).surface_get_arrays(0)
+				var mb: Array = ((b[i].variant_lods[v] as Array)[lod] as ArrayMesh).surface_get_arrays(0)
+				check(ma[Mesh.ARRAY_VERTEX] == mb[Mesh.ARRAY_VERTEX] and ma[Mesh.ARRAY_INDEX] == mb[Mesh.ARRAY_INDEX] and ma[Mesh.ARRAY_TEX_UV2] == mb[Mesh.ARRAY_TEX_UV2], "%s v%d LOD%d identical from the cache" % [a[i].name, v, lod])
+		check_eq(_tris(a[i].shadow_mesh), _tris(b[i].shadow_mesh), "%s hull identical" % a[i].name)
+	for f: String in DirAccess.get_files_at(VegetationLibrary.cache_dir):
+		DirAccess.remove_absolute(VegetationLibrary.cache_dir.path_join(f))
+	DirAccess.remove_absolute(VegetationLibrary.cache_dir)
+	VegetationLibrary.cache_dir = saved

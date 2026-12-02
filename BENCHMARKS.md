@@ -13,6 +13,10 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Game: vegetation crowns at High, main / branch (2026-12-02; details in docs/reports/veg-crowns.md)
+
+In-process A/B (`scenario_run.gd scenario=<walk|forest> preset=high ab=noveg=-veg:1/... ab_reps=4`, walk viewpoints 40 / 140 / 260 m, forest 100 / 500 / 900 m), unattended window, main = e573f46 in its own worktree, runs alternated, load 1.6-3.3, drawn frames in every segment. Vegetation share of the frame: walk main 45.5, 45.1, 49.0 %, branch 43.0, 43.0, 43.3, 42.5 % (cost relative to the rest 0.83 -> 0.75); forest main 46.9, 47.7 %, branch 48.7, 50.4, 49.4, 49.5 % (0.90 -> 0.98). Walk tiers main -> branch (frame with the tier hidden / base): LOD1 0.874 -> 0.908, shadows 0.928 -> 0.931, impostors 0.957 -> 0.963. Draw calls walk 2,797 -> 3,283, forest 2,562 -> 2,925; primitives walk 3.69 -> 3.27 M, forest 4.02 -> 3.20 M. Startup (`VegetationLibrary.create_default`, headless): main 212-224 ms, branch cached 232-250 ms, first start 0.94-1.08 s. Vegetation mesh data 2.0 -> 16.4 MB (estimate), cache file 8.3 MB.
+
 ## Game: ground, meadow and light under trees at High, before / after (2026-12-02; details in docs/reports/veg-ground.md)
 
 In-process A/B (`scenario_run.gd scenario=neighbourhood_walk preset=high ab=nograss=-grass:1/noterrain=-terrain:1/noground=-grass:1,-terrain:1/noveg=-veg:1 ab_reps=4 ab_views=40,90,140,200,260`), unattended window, one process per build, alternated, load 1.5-3.4. Before = main `115c301`. Ground (grass field + terrain) = base x (1 - no-ground ratio): main 9.2 / 10.0 ms, branch 10.3 / 9.5 ms (mean 9.6 vs 9.9 ms); whole frame main 69.96 / 71.25 ms, branch 68.38 / 69.98 ms. Ratios main: no grass 0.915 / 0.916, no terrain 0.882 / 0.901, no ground 0.868 / 0.860; branch: 0.880 / 0.923, 0.906 / 0.906, 0.850 / 0.864. Draw calls median 2,270 vs 2,266, primitives 3.65 vs 3.68 M.
