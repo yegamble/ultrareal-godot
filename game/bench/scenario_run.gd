@@ -65,7 +65,7 @@ var route: Array[Vector3] = []          # anchor-relative waypoints
 var route_len: float = 0.0
 var speed: float = 30.0
 var alt_smooth: float = NAN
-var walk_route_m: float = 0.0
+var walk: WalkRoute
 var ground_missing_frames: int = 0
 var npc_batches: int = 0
 var npc_max: int = 0
@@ -409,7 +409,7 @@ func _run() -> void:
 		res["destruction"]["debris_forced_settles"] = w.debris.stat_forced
 		res["destruction"]["debris_cap"] = w.debris.max_active
 	if scenario == "neighbourhood_walk":
-		res["walk"] = {"distance_in_window_m": dur * speed, "route_points": route.size(), "route_length_m": walk_route_m, "path_length_m": route_len}
+		res["walk"] = {"distance_in_window_m": dur * speed, "route_points": walk.size(), "route_length_m": walk.core_length_m, "path_length_m": walk.length_m, "failed_legs": walk.failed_legs}
 	if scenario == "weather_night" and w.last_env != null:
 		res["env"] = {"time_of_day_h": w.last_env.time_of_day_h, "sun_dir_y": w.last_env.sun_dir.y, "rain": w.last_env.rain, "cloud_cover": w.last_env.cloud_cover,
 			"lightning": w.last_env.lightning, "streetlights_on": w.furniture.lights_on}
@@ -656,13 +656,17 @@ func _setup_scenario(w: SimWorld, p: PlayerController) -> void:
 			# and every preset sees the same camera path.
 			speed = p.run_speed
 			p.set_mode(PlayerController.CameraMode.FREE_FLIGHT)
-			route = await _walk_route(w, sp, town)
-			if route.size() < 2:
+			walk = await WalkRoute.fetch(game.client, sp[0], sp[2], float(town[0]), float(town[1]), WALK_SQUARE_M)
+			if walk.size() < 2:
 				await _fail("no walkway route from the core (GetRoute)")
 				return
+			if walk.failed_legs > 0:
+				notes.append("walk: %d legs without a route" % walk.failed_legs)
 	route_len = 0.0
 	for i: int in route.size() - 1:
 		route_len += route[i].distance_to(route[i + 1])
+	if walk != null:
+		route_len = walk.length_m
 	await process_frame
 
 
@@ -703,9 +707,11 @@ func _drive(w: SimWorld, p: PlayerController, t: float, _tm: float) -> void:
 
 
 func _drive_walk(w: SimWorld, p: PlayerController, t: float) -> void:
-	var d: float = fmod(t * speed, route_len)
-	var eye: Vector3 = _local(w, _path_at(d) + Vector3(0, WALK_EYE_M, 0))
-	var ahead: Vector3 = _local(w, _path_at(fmod(d + 6.0, route_len)) + Vector3(0, WALK_EYE_M, 0))
+	var d: float = t * speed
+	var e: PackedFloat64Array = walk.at(d)
+	var ah: PackedFloat64Array = walk.at(d + 6.0)
+	var eye: Vector3 = w.world_to_local(e[0], e[1] + WALK_EYE_M, e[2])
+	var ahead: Vector3 = w.world_to_local(ah[0], ah[1] + WALK_EYE_M, ah[2])
 	var look: Vector3 = Vector3(ahead.x - eye.x, 0.0, ahead.z - eye.z)
 	if look.length() < 0.01:
 		look = Vector3(0, 0, -1)
@@ -713,48 +719,6 @@ func _drive_walk(w: SimWorld, p: PlayerController, t: float) -> void:
 	_place(w, p, eye, look)
 	if is_nan(w.terrain.height_at(eye.x, eye.z)):
 		ground_missing_frames += 1
-
-
-## Anchor-relative point at path distance [param d] along [member route].
-func _path_at(d: float) -> Vector3:
-	var seg: int = 0
-	while seg < route.size() - 2 and d > route[seg].distance_to(route[seg + 1]):
-		d -= route[seg].distance_to(route[seg + 1])
-		seg += 1
-	var l: float = route[seg].distance_to(route[seg + 1])
-	return route[seg].lerp(route[seg + 1], clampf(d / maxf(l, 1e-6), 0.0, 1.0))
-
-
-## Walk loop from the core's walkway network: spawn, then the corners of a
-## square (WALK_SQUARE_M) around the settlement centre and back to the first
-## corner. A corner the core cannot reach (no walkway within 50 m) is pulled
-## towards the centre; legs that still fail are skipped (noted).
-func _walk_route(_w: SimWorld, sp: PackedFloat64Array, town: Array) -> Array[Vector3]:
-	var cx: float = float(town[0])
-	var cz: float = float(town[1])
-	var h: float = WALK_SQUARE_M * 0.5
-	var corners: Array[Vector2] = [Vector2(-h, -h), Vector2(h, -h), Vector2(h, h), Vector2(-h, h), Vector2(-h, -h)]
-	var out: Array[Vector3] = []
-	var cur := Vector2(sp[0], sp[2])
-	for c: Vector2 in corners:
-		var got: Dictionary = {}
-		for f: float in [1.0, 0.75, 0.5]:
-			var to := Vector2(cx + c.x * f, cz + c.y * f)
-			var m: Dictionary = await game.client.wait_reply(game.client.get_route(cur.x, cur.y, to.x, to.y), 10000)
-			if bool(m.get("ok", false)):
-				got = m
-				break
-		if got.is_empty():
-			notes.append("walk: no route to corner %s" % c)
-			continue
-		var pts: PackedFloat64Array = got["points"]
-		for i: int in pts.size() / 3:
-			var o := Vector3(pts[i * 3] - anchor[0], pts[i * 3 + 1] - anchor[1], pts[i * 3 + 2] - anchor[2])
-			if out.is_empty() or out[out.size() - 1].distance_to(o) > 0.05:
-				out.append(o)
-		cur = Vector2(pts[pts.size() - 3], pts[pts.size() - 1])
-		walk_route_m += float(got.get("length_m", 0.0))
-	return out
 
 
 func _nearest_buildings(w: SimWorld, local_pos: Vector3, n: int) -> Array[SimBuilding]:
