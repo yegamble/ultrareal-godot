@@ -766,7 +766,7 @@ def main() -> None:
     # from below or afar; keeps the added size small).
     isl_boxes = [(30, 38, 301, 1049, 123, 1044), (334, 38, 694, 1049, 559, 801), (736, 38, 992, 1049, 845, 738), (1056, 38, 1333, 1049, 1217, 741),
                  (1418, 38, 1674, 1049, 1540, 846), (32, 1178, 376, 2048, 166, 2047), (441, 1178, 730, 2048, 649, 2047), (862, 1178, 1153, 2048, 1007, 2047)]
-    frond = {"card_m": 0.95, "axis_m": 0.8, "per_axis": (20, 22), "attach": 0.04, "elem_len": (0.3, 0.4), "taper": 0.45,
+    frond = {"card_m": 0.95, "axis_m": 0.74, "per_axis": (19, 21), "attach": 0.04, "elem_len": (0.3, 0.4), "taper": 0.45,
              "spread": (55, 72), "tip_spread": 12, "back_frac": 0.3, "foreshorten": 0.85, "narrow": 0.3, "stem_w_m": 0.016,
              "stem_col": (0.42, 0.4, 0.24), "curl": 3, "droop": 6}
     fbranch = dict(frond, card_m=1.0, axis_m=1.65, per_axis=(40, 44), elem_len=(0.42, 0.58), stem_w_m=0.03)

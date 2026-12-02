@@ -86,6 +86,14 @@ const _DEFAULTS: Dictionary = {
 	"lod1_every": 5, "lod1_scale": 1.9, "lod1_branch_every": 3, "lod1_branch_scale": 1.45, "lod1_limbs": true,
 	"crown_w": 0.7, "limb_sides": 4, "stems": 1, "stem_spread": 0.4, "evergreen": false,
 	"lobes": 0, "lobe_amp": 0.3,
+	# Clustered crowns (_tree_clustered): foliage masses ("clusters", their
+	# radius as a fraction of the crown radius, spacing factor, vertical
+	# squash, share on the crown's outer layer), the trunk's fork height
+	# (fraction of the height; 0 = excurrent, the stem runs to the top and
+	# carries lateral limbs), scaffold limbs at the fork, lateral limbs'
+	# ascent (degrees) and bow (+ arch up, - sag).
+	"clusters": 0, "cluster_r": 0.3, "cluster_gap": 0.8, "cluster_flat": 0.8, "outer": 0.7,
+	"core_lod1": 1.5, "fork": 0.0, "scaffolds": 3, "scaffold_len": 0.55, "lat_pitch": Vector2(15.0, 45.0), "lat_bow": 0.1, "twigs_per_m": 1.5,
 }
 
 
@@ -102,6 +110,10 @@ static func form(name: String) -> Dictionary:
 				"l1_curl": 0.22, "l1_segs": 5, "l1_rb": 0.72, "l2_per_m": 0.95, "l2_spread": 55.0, "l2_up": 0.3, "l2_len": 0.5, "l2_droop": 0.15,
 				"card_len": Vector2(0.8, 1.05), "branch_len": Vector2(1.9, 2.6), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
 				"lod1_scale": 1.9, "crown_w": 0.72}
+			# Clustered crown: an open-grown oak forks low into heavy limbs.
+			p.merge({"clusters": 16, "cluster_r": 0.28, "cluster_gap": 0.74, "cluster_flat": 0.75, "outer": 0.85, "fork": 0.3, "scaffolds": 4,
+				"crown_base": 0.17, "crown_r": 10.5, "core": 0.4, "shell_cards": 620, "shell_branch": 0.5, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0),
+				"lat_pitch": Vector2(4.0, 28.0), "lat_bow": 0.06}, true)
 		"beech":
 			# Tall smooth grey bole, dense ovoid crown of ascending limbs; foliage
 			# in flat, horizontal layered sprays.
@@ -110,6 +122,11 @@ static func form(name: String) -> Dictionary:
 				"l1_segs": 4, "l1_rb": 0.55, "l2_per_m": 1.1, "l2_spread": 60.0, "l2_up": 0.05, "l2_len": 0.45, "l2_droop": 0.25,
 				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(2.0, 2.5), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
 				"face_up": 0.8, "lod1_every": 5, "lod1_scale": 1.9, "crown_w": 0.72}
+			# Clustered: a tall bole forking into ascending limbs; many flat,
+			# layered masses of dense beech-type leaves.
+			p.merge({"clusters": 19, "cluster_r": 0.26, "cluster_gap": 0.76, "cluster_flat": 0.62, "outer": 0.82, "fork": 0.42, "scaffolds": 5, "scaffold_len": 0.6,
+				"crown_base": 0.24, "crown_r": 8.2, "core": 0.4, "shell_cards": 640, "shell_branch": 0.5, "shell_len": 1.2, "shell_depth": Vector2(0.82, 1.0),
+				"atlas": "beech_leaves", "face_up": 0.6, "lat_pitch": Vector2(10.0, 40.0), "lat_bow": 0.06}, true)
 		"birch":
 			# Slender white stem to the top, narrow open crown of ascending limbs
 			# arching over at the ends, fine pendulous twigs (hanging sprays).
@@ -118,6 +135,10 @@ static func form(name: String) -> Dictionary:
 				"l1_curl": 0.0, "l1_segs": 4, "l2_per_m": 1.0, "l2_spread": 40.0, "l2_up": -0.3, "l2_len": 0.55, "l2_droop": 0.9,
 				"hang": 0.7, "card_len": Vector2(0.6, 0.8), "branch_len": Vector2(1.6, 2.1), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
 				"lod1_every": 5, "lod1_scale": 1.9, "crown_w": 0.65}
+			# Clustered: limbs rise from the white stem and arch over; small
+			# masses of hanging sprays.
+			p.merge({"clusters": 16, "cluster_r": 0.31, "cluster_gap": 0.78, "cluster_flat": 0.95, "outer": 0.8, "crown_base": 0.32, "crown_r": 4.4, "core": 0.3,
+				"shell_cards": 700, "shell_branch": 0.45, "shell_len": 1.15, "shell_depth": Vector2(0.82, 1.0), "lat_pitch": Vector2(40.0, 65.0), "lat_bow": 0.14}, true)
 		"alder":
 			# Single straight stem to the top (excurrent), narrow conical-ovoid
 			# crown of many short, near-horizontal limbs; dark dense foliage.
@@ -126,6 +147,9 @@ static func form(name: String) -> Dictionary:
 				"l1_curl": 0.1, "l1_segs": 3, "l1_rb": 0.45, "l2_per_m": 1.1, "l2_spread": 50.0, "l2_up": 0.15, "l2_len": 0.5, "l2_droop": 0.3,
 				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(1.8, 2.3), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
 				"lod1_scale": 1.9, "crown_w": 0.7}
+			# Clustered: short limbs all the way up a straight stem, dense dark masses.
+			p.merge({"clusters": 16, "cluster_r": 0.31, "cluster_gap": 0.76, "cluster_flat": 0.8, "outer": 0.8, "crown_base": 0.2, "crown_r": 4.8, "core": 0.4,
+				"shell_cards": 560, "shell_branch": 0.5, "shell_len": 1.15, "shell_depth": Vector2(0.82, 1.0), "atlas": "beech_leaves", "lat_pitch": Vector2(5.0, 35.0), "lat_bow": 0.05}, true)
 		"spruce":
 			# Dense spire: trunk to the top, whorls of limbs drooping and turning up
 			# at the tips, curtains of hanging branchlets; foliage to near the ground
@@ -149,17 +173,22 @@ static func form(name: String) -> Dictionary:
 				"l1_curl": 0.0, "l1_segs": 4, "l1_rb": 0.6, "l2_per_m": 0.9, "l2_spread": 55.0, "l2_up": 0.25, "l2_len": 0.5, "l2_droop": 0.2,
 				"card_len": Vector2(0.85, 1.1), "branch_len": Vector2(2.1, 2.7), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
 				"face_up": 0.6, "lod1_every": 5, "lod1_scale": 1.9, "crown_w": 0.72}
+			# Clustered: a tall bole forking into a few huge limbs under a wide,
+			# flat umbrella of separate leaf masses.
+			p.merge({"clusters": 16, "cluster_r": 0.25, "cluster_gap": 0.74, "cluster_flat": 0.55, "outer": 0.85, "fork": 0.44, "scaffolds": 4, "scaffold_len": 0.65,
+				"crown_base": 0.42, "crown_r": 14.0, "core": 0.4, "shell_cards": 680, "shell_branch": 0.5, "shell_len": 1.2, "shell_depth": Vector2(0.82, 1.0),
+				"lat_pitch": Vector2(10.0, 30.0), "lat_bow": 0.05}, true)
 		"palm":
 			# Slender curved trunk without branches, a crown of arching pinnate
 			# fronds at the top (pinnate leaf sprays; no palm-specific scan).
-			p = {"habit": "palm", "atlas": "birch_leaves", "bark": "pine_bark", "height": 15.0, "r0": 0.22, "flare": 0.6, "taper": 0.3, "lean": 1.6,
-				"trunk_segs": 8, "crown_base": 0.85, "crown_r": 3.5, "l1_n": 16, "card_len": Vector2(0.6, 0.8), "branch_len": Vector2(1.6, 2.2),
+			p = {"habit": "palm", "atlas": "palm_fronds", "bark": "pine_bark", "height": 15.0, "r0": 0.22, "flare": 0.6, "taper": 0.3, "lean": 1.6,
+				"trunk_segs": 8, "crown_base": 0.85, "crown_r": 4.4, "l1_n": 16, "card_len": Vector2(0.85, 1.15), "branch_len": Vector2(1.8, 2.4),
 				"core": 0.0, "lod1_every": 4, "lod1_scale": 1.6, "lod1_branch_every": 3, "lod1_branch_scale": 1.3, "lod1_limbs": false,
 				"crown_w": 0.5, "evergreen": false}
 		"hazel":
 			# Multi-stemmed: many stems from the root arching out, side shoots,
 			# rounded leaves in a dense mound.
-			p = {"lobes": 6, "lobe_amp": 0.26, "core": 0.68, "shell_branch": 0.8, "shell_cards": 130, "clump_r": 0.45, "lod1_every": 6, "lod1_scale": 1.7, "lod1_branch_every": 4, "lod1_branch_scale": 1.45, "lod1_limbs": false, "shell_len": 1.15, "habit": "shrub", "atlas": "birch_leaves", "bark": "oak_bark", "height": 4.0, "stems": 9, "stem_spread": 0.45, "crown_r": 2.0,
+			p = {"lobes": 6, "lobe_amp": 0.26, "core": 0.68, "shell_branch": 0.8, "shell_cards": 130, "clump_r": 0.45, "lod1_every": 6, "lod1_scale": 1.7, "lod1_branch_every": 4, "lod1_branch_scale": 1.45, "lod1_limbs": false, "shell_len": 1.15, "habit": "shrub", "atlas": "beech_leaves", "bark": "oak_bark", "height": 4.0, "stems": 9, "stem_spread": 0.45, "crown_r": 2.0,
 				"shape": SHAPE_SPHERICAL, "crown_base": 0.15, "l1_droop": 0.4, "l2_per_m": 1.0, "l2_len": 0.45, "l2_spread": 50.0, "l2_droop": 0.4,
 				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(1.4, 1.9), "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1, "hang": 0.2,
 				"crown_w": 0.75}
@@ -233,7 +262,7 @@ static func skeleton(f: Dictionary, seed: int, variant: int = 0) -> Dictionary:
 		"palm":
 			sk = _palm(f, v, r)
 		_:
-			sk = _tree(f, v, r)
+			sk = _tree_clustered(f, v, r) if int(f["clusters"]) > 0 else _tree(f, v, r)
 	sk["variant"] = variant
 	return sk
 
@@ -447,6 +476,225 @@ static func _tree(f: Dictionary, v: Dictionary, r: RandomNumberGenerator) -> Dic
 	return {"limbs": limbs, "cards": cards, "clumps": clumps, "height": H, "trunk_radius": float(f["r0"]), "trunk_height": th}
 
 
+## Clustered broadleaf tree (reference look: a trunk dividing into visible
+## heavy limbs, a crown built from several distinct foliage masses of
+## different sizes with sky and shadow between them, an irregular outline).
+## 1. Foliage clusters: rounded, slightly flattened masses placed inside the
+##    crown envelope by dart throwing with a minimum spacing ([code]cluster_gap
+##    [/code] x the radii: the outer layer's shells touch the envelope, gaps
+##    stay open between them; an inner layer fills the depth). Sizes vary
+##    0.65-1.3x.
+## 2. Branching: decurrent forms ([code]fork[/code] > 0: oak, beech,
+##    tropical) end the trunk at the fork in [code]scaffolds[/code] heavy limbs
+##    (pipe-model radii), each aimed at the clusters on its side and ending in
+##    a limb to every one of them; clusters below the fork, and every cluster
+##    of an excurrent form (birch, alder), hang on a lateral limb from the
+##    stem. Every limb ends inside its cluster in a fan of twigs.
+## 3. Foliage: each cluster's shell carries its share of the cards (by
+##    area; its lower third left out: the underside is its own shadow), grown
+##    from its twigs, shaded as that cluster (normal out of the cluster, dark
+##    underside); its small dark core ([method build_from]) fills the gaps
+##    between the cards, hidden support rather than the thing one sees.
+static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerator) -> Dictionary:
+	var H: float = f["height"]
+	var y0: float = H * float(v["base"])
+	var y1: float = H
+	var R: float = float(f["crown_r"]) * float(v["R"])
+	var limbs: Array = []
+	var cards: Array = []
+	var st: Dictionary = {"card_i": 0}
+	var excurrent: bool = float(f["fork"]) <= 0.0
+	var fork_y: float = H * (float(f["leader"]) if excurrent else float(f["fork"]) * r.randf_range(0.9, 1.1))
+	# A forked trunk keeps most of its girth up to the fork.
+	var tr: Array = _trunk(r, fork_y, float(f["r0"]), int(f["trunk_segs"]), float(f["lean"]) * float(v["lean"]), float(f["taper"]) if excurrent else 0.32, float(f["flare"]))
+	limbs.append(_limb(tr[0], tr[1], tr[2], r.randf(), 0))
+	var tpts: PackedVector3Array = tr[0]
+	var trad: PackedFloat32Array = tr[1]
+	var F: Vector3 = tpts[tpts.size() - 1]
+	var rF: float = trad[trad.size() - 1]
+	# 1. Clusters [centre, radius].
+	var flat: float = f["cluster_flat"]
+	var rc0: float = R * float(f["cluster_r"])
+	var n_cl: int = maxi(3, roundi(float(f["clusters"]) * float(v["n"])))
+	var gap: float = f["cluster_gap"]
+	var cl: Array = []
+	# The leader's cluster crowns the top.
+	var rtop: float = rc0 * r.randf_range(0.8, 1.0)
+	cl.append([Vector3(F.x * 0.5, y1 - rtop * flat * 0.9, F.z * 0.5), rtop, true])
+	var tries: int = 0
+	while cl.size() < n_cl and tries < n_cl * 80:
+		tries += 1
+		var rc: float = rc0 * r.randf_range(0.65, 1.3)
+		var t: float = pow(r.randf(), 0.85)
+		var y: float = clampf(lerpf(y0, y1, t), y0 + rc * flat * 0.7, y1 - rc * flat * 0.8)
+		var yaw: float = r.randf() * TAU
+		var env: float = _env(f, v, y0, y1, y, yaw)
+		var outer: bool = r.randf() < float(f["outer"])
+		var rad: float = maxf(env - rc * 0.8, 0.0) if outer else env * r.randf_range(0.05, 0.5)
+		var c := Vector3(cos(yaw) * rad, y, sin(yaw) * rad)
+		var ok: bool = true
+		for o: Array in cl:
+			var d: Vector3 = c - (o[0] as Vector3)
+			d.y /= flat
+			if d.length() < (rc + float(o[1])) * gap:
+				ok = false
+				break
+		if ok:
+			cl.append([c, rc, outer])
+	# 2. Branching. Pipe model: a limb's cross-section is the sum of the
+	# clusters it carries (cluster area ~ leaf area).
+	var total: float = 0.0
+	for c: Array in cl:
+		total += float(c[1]) * float(c[1])
+	var limb_of: Array = []   # cluster -> [start, start radius, phase]
+	limb_of.resize(cl.size())
+	if not excurrent:
+		var ns: int = maxi(2, int(f["scaffolds"]) + (r.randi_range(-1, 1) if int(f["scaffolds"]) > 3 else 0))
+		var yaw0: float = r.randf() * TAU
+		var groups: Array = []
+		for s: int in ns:
+			groups.append([])
+		for i: int in cl.size():
+			var c: Vector3 = cl[i][0]
+			if c.y < fork_y - float(cl[i][1]) * 0.3 and i > 0:
+				continue   # below the fork: a lateral limb from the trunk
+			var hd := Vector2(c.x - F.x, c.z - F.z)
+			var best: int = 0
+			if hd.length() < 0.5:
+				best = i % ns
+			else:
+				var bd: float = INF
+				for s: int in ns:
+					var sy: float = yaw0 + TAU * float(s) / ns
+					var dd: float = absf(wrapf(atan2(hd.y, hd.x) - sy, -PI, PI))
+					if dd < bd:
+						bd = dd
+						best = s
+			(groups[best] as Array).append(i)
+		for s: int in ns:
+			var g: Array = groups[s]
+			if g.is_empty():
+				continue
+			var share: float = 0.0
+			var tgt := Vector3.ZERO
+			for i: int in g:
+				var a: float = float(cl[i][1]) * float(cl[i][1])
+				share += a
+				tgt += (cl[i][0] as Vector3) * a
+			tgt /= share
+			var sr: float = rF * sqrt(share / total) * 1.05
+			var d: Vector3 = tgt - F
+			# Scaffolds climb: aimed at their clusters but not flatter than 25 degrees.
+			var dir: Vector3 = d.normalized()
+			if dir.y < 0.42:
+				dir = (Vector3(dir.x, 0.0, dir.z).normalized() * 0.9 + Vector3.UP * 0.42).normalized()
+			var len_s: float = d.length() * float(f["scaffold_len"]) * r.randf_range(0.85, 1.1)
+			var sc: Array = _limb_to(r, F + dir * rF * 0.2, F + dir * len_s, sr, sr * 0.6, 4, 0.08, 0.04 * len_s)
+			var ph: float = r.randf()
+			limbs.append(_limb(sc[0], sc[1], sc[2], ph, 1))
+			var sp: PackedVector3Array = sc[0]
+			for i: int in g:
+				# The cluster's limb leaves the scaffold where it is nearest.
+				var c: Vector3 = cl[i][0]
+				var bu: float = 1.0
+				var bdist: float = INF
+				for k: int in 4:
+					var u: float = lerpf(0.5, 1.0, float(k) / 3.0)
+					var dd: float = (_at(sp, u)[0] as Vector3).distance_to(c)
+					if dd < bdist:
+						bdist = dd
+						bu = u
+				limb_of[i] = [(_at(sp, bu)[0] as Vector3), sr * 0.6 * sqrt(float(cl[i][1]) * float(cl[i][1]) / share) * 1.1, ph, true]
+	for i: int in cl.size():
+		if limb_of[i] != null:
+			continue
+		# Lateral limb from the stem: leaves the trunk below its cluster at the
+		# form's ascent and runs out to it.
+		var c: Vector3 = cl[i][0]
+		var hd: float = Vector2(c.x - F.x, c.z - F.z).length()
+		var lp: Vector2 = f["lat_pitch"]
+		var asc: float = tan(deg_to_rad(r.randf_range(lp.x, lp.y)))
+		var ys: float = clampf(c.y - hd * asc, minf(y0 * 0.85, fork_y - 0.5), fork_y - 0.3)
+		var at: Array = _trunk_at(tr, ys)
+		limb_of[i] = [(at[0] as Vector3), maxf(float(at[1]) * 0.55 * sqrt(float(cl[i][1]) * float(cl[i][1]) / total) * 2.2, 0.03), r.randf(), false]
+	var clumps: Array = []
+	var pts := PackedVector3Array()
+	var sws := PackedFloat32Array()
+	var phs := PackedFloat32Array()
+	for i: int in cl.size():
+		var c: Vector3 = cl[i][0]
+		var rc: float = cl[i][1]
+		var lo: Array = limb_of[i]
+		var start: Vector3 = lo[0]
+		var rs: float = minf(float(lo[1]), rF * 0.8)
+		var to_c: Vector3 = c - start
+		var end: Vector3 = c - to_c.normalized() * rc * 0.3
+		var bow: float = float(f["lat_bow"]) * to_c.length()
+		var lb: Array = _limb_to(r, start, end, rs, maxf(rs * 0.35, 0.02), 3, 0.1, bow)
+		var ph: float = lo[2]
+		# A limb off a scaffold is a secondary (LOD0 only; LOD1 keeps the
+		# scaffolds and the laterals from the stem).
+		limbs.append(_limb(lb[0], lb[1], lb[2], ph, 2 if bool(lo[3]) else 1))
+		clumps.append([c, rc, flat, ph])
+		# Twig fan inside the cluster: from the limb's end out towards its
+		# upper and outer surface.
+		var n_tw: int = clampi(roundi(rc * float(f["twigs_per_m"])), 2, 5)
+		var out: Vector3 = Vector3(c.x, 0.0, c.z).normalized() if Vector2(c.x, c.z).length() > 0.3 else Vector3.UP
+		for k: int in n_tw:
+			var yy: float = 1.0 - 1.4 * (float(k) + 0.5) / n_tw
+			var rr: float = sqrt(maxf(1.0 - yy * yy, 0.0))
+			var a: float = float(k) * 2.39996 + r.randf() * 0.6
+			var d := Vector3(cos(a) * rr, yy, sin(a) * rr)
+			d = (d + out * 0.35).normalized()
+			var tip: Vector3 = c + Vector3(d.x, d.y * flat, d.z) * rc * r.randf_range(0.6, 0.85)
+			var tw: Array = _limb_to(r, end, tip, 0.022, 0.007, 1, 0.0, 0.0)
+			limbs.append(_limb(tw[0], tw[1], tw[2], ph, 3))
+			var tp: PackedVector3Array = tw[0]
+			for q: Vector3 in tp:
+				pts.append(q)
+				sws.append(0.8)
+				phs.append(ph)
+	# 3. Cards on every cluster's shell, by area.
+	const GC: float = 1.5
+	var grid: Dictionary = {}
+	for k: int in pts.size():
+		var key := Vector3i(floori(pts[k].x / GC), floori(pts[k].y / GC), floori(pts[k].z / GC))
+		var arr: PackedInt32Array = grid.get(key, PackedInt32Array())
+		arr.append(k)
+		grid[key] = arr
+	var golden: float = PI * (3.0 - sqrt(5.0))
+	var cc := Vector3(0.0, (y0 + y1) * 0.5, 0.0)
+	for i: int in cl.size():
+		var rc: float = cl[i][1]
+		var n_c: int = maxi(8, roundi(float(f["shell_cards"]) * rc * rc / total))
+		_shell_cards(f, v, r, y0, y1, cc, [cl[i][0], rc, n_c, true, bool(cl[i][2])], pts, sws, phs, grid, cards, st, golden)
+	var th: float = minf(y0, fork_y) + 1.0
+	return {"limbs": limbs, "cards": cards, "clumps": clumps, "height": H, "trunk_radius": float(f["r0"]), "trunk_height": th}
+
+
+## A limb from [param a] to [param b]: a polyline of [param segs] segments
+## with lateral wobble ([param wob] x the length) and a bow (metres: + arches
+## up in the middle, - sags), radius tapering [param ra] -> [param rb].
+static func _limb_to(r: RandomNumberGenerator, a: Vector3, b: Vector3, ra: float, rb: float, segs: int, wob: float, bow: float) -> Array:
+	var pts := PackedVector3Array()
+	var rad := PackedFloat32Array()
+	var sw := PackedFloat32Array()
+	var d: Vector3 = b - a
+	var L: float = d.length()
+	var side: Vector3 = d.cross(Vector3.UP)
+	side = side.normalized() if side.length_squared() > 1e-6 else Vector3.RIGHT
+	var up: Vector3 = side.cross(d).normalized() if L > 1e-3 else Vector3.UP
+	for i: int in segs + 1:
+		var t: float = float(i) / segs
+		var p: Vector3 = a + d * t + Vector3.UP * bow * 4.0 * t * (1.0 - t)
+		if i > 0 and i < segs:
+			p += (side * r.randf_range(-1.0, 1.0) + up * r.randf_range(-0.5, 0.5)) * wob * L * sin(PI * t)
+		pts.append(p)
+		rad.append(lerpf(ra, rb, t))
+		sw.append(lerpf(0.3, 1.0, t))
+	return [pts, rad, sw]
+
+
 ## Broadleaf primary: a heavy limb with secondaries along its outer part;
 ## spray clumps at the secondaries (inner ones thinned), branch sprays along
 ## the limbs, a clump of twig sprays at every tip (the crown shell).
@@ -596,8 +844,10 @@ static func _shell_cards(f: Dictionary, v: Dictionary, r: RandomNumberGenerator,
 		var target: Vector3
 		if clump:
 			var rc: float = sh[1]
-			target = centre + Vector3(d.x, d.y * 0.8, d.z) * rc * r.randf_range(depth.x, depth.y)
-			if target.y > y1 or _rel(f, v, y0, y1, target) > 1.08:
+			target = centre + Vector3(d.x, d.y * float(f["cluster_flat"]), d.z) * rc * r.randf_range(depth.x, depth.y)
+			# (The clusters themselves are placed inside the crown envelope;
+			# their shells may bulge past it: that is the lumpy outline.)
+			if target.y > y1 + rc * 0.3:
 				continue
 		else:
 			# March out to the envelope.
@@ -658,10 +908,29 @@ static func _shell_cards(f: Dictionary, v: Dictionary, r: RandomNumberGenerator,
 		if hang > 0.0:
 			up = up.lerp((Vector3.DOWN + out * 0.5 + _rand_dir(r) * 0.25).normalized(), hang * r.randf_range(0.5, 1.0)).normalized()
 		var face: Vector3 = (out + Vector3.UP * (0.3 + face_up) + _rand_dir(r) * 0.4).normalized()
+		if clump:
+			# Foliage cluster: the card is shingled over the cluster's surface
+			# (its plane near the tangent plane, facing out; the tip lifted out
+			# of it so the outline stays leafy), centred on the shell point. Cards
+			# cover the cluster instead of radiating from it as fins.
+			var on: Vector3 = (target - centre)
+			on.y /= maxf(float(f["cluster_flat"]), 0.3)
+			on = on.normalized() if on.length_squared() > 1e-6 else Vector3.UP
+			var tang: Vector3 = axis - on * axis.dot(on)
+			if tang.length_squared() < 1e-3:
+				tang = Vector3.UP - on * on.y
+			if tang.length_squared() < 1e-3:
+				tang = on.cross(Vector3.RIGHT)
+			up = (tang.normalized() * 0.78 + on * r.randf_range(0.3, 0.6) + _rand_dir(r) * 0.25).normalized()
+			if hang > 0.0:
+				up = up.lerp((Vector3.DOWN * 0.8 + on * 0.5 + _rand_dir(r) * 0.25).normalized(), hang * r.randf_range(0.5, 1.0)).normalized()
+			face = (on + Vector3.UP * (0.25 + face_up * 0.5) + _rand_dir(r) * 0.35).normalized()
+			base = target - up * length * 0.5
 		var card: Array = [base, up, face, length, maxf(sws[best], 0.6), phs[best], type, r.randf(), _idx(st)]
 		if clump:
 			card.append(centre)
 			card.append(float(sh[1]))
+			card.append(bool(sh[4]) if sh.size() > 4 else true)
 		elif ck >= 0:
 			card.append((clumps[ck] as Array)[0])
 			card.append(float((clumps[ck] as Array)[1]))
@@ -826,6 +1095,7 @@ static func _palm(f: Dictionary, v: Dictionary, r: RandomNumberGenerator) -> Dic
 	var crown: Vector3 = tp[tp.size() - 1]
 	var n: int = maxi(8, roundi(float(f["l1_n"]) * float(v["n"])))
 	var blen: Vector2 = f["branch_len"]
+	var card_len: Vector2 = f["card_len"]
 	for i: int in n:
 		var age: float = float(i) / n
 		var yaw: float = float(i) * 2.39996 + r.randf_range(-0.25, 0.25)
@@ -836,18 +1106,23 @@ static func _palm(f: Dictionary, v: Dictionary, r: RandomNumberGenerator) -> Dic
 		var fr: Array = _branch(crown, dir, length, 4, lerpf(0.45, 0.95, age) * float(v["droop"]), 0.0, 0.05, 0.012, 0.5)
 		limbs.append(_limb(fr[0], fr[1], fr[2], phase, 1))
 		var fp: PackedVector3Array = fr[0]
-		var nk: int = maxi(2, roundi(length / 1.4))
+		# Frond: scanned pinnate frond sections (leaflets on both sides of the
+		# rachis, palm_fronds atlas) chained along the arching rachis, two per
+		# step rolled to a shallow V (the leaflets' keel seen end-on).
+		var step: float = 0.85
+		var nk: int = maxi(2, roundi(length / step))
 		for k: int in nk:
-			var u: float = lerpf(0.12, 0.7, float(k) / maxf(nk - 1, 1))
+			var u: float = (float(k) + 0.1) / nk
 			var a: Array = _at(fp, u)
 			var rd: Vector3 = a[1]
 			var side: Vector3 = rd.cross(Vector3.UP)
 			side = side.normalized() if side.length_squared() > 1e-4 else Vector3.RIGHT
+			var seg: float = length * (1.0 - u) + 0.3
 			for sgn: float in [-1.0, 1.0]:
-				# Leaflet row: along the rachis, tilted 35 degrees up from it on its side.
-				var face: Vector3 = (Vector3.UP * 0.8 - side * sgn * 0.55).normalized()
-				var up: Vector3 = (rd + side * sgn * 0.25).normalized()
-				cards.append([a[0], up, face, minf(r.randf_range(blen.x, blen.y), length * (1.0 - u) * 1.1 + 0.4), lerpf(0.5, 1.0, u), phase, CARD_BRANCH, r.randf(), _idx(st)])
+				var face: Vector3 = (Vector3.UP * 0.85 + side * sgn * 0.45 + _rand_dir(r) * 0.1).normalized()
+				var big: bool = k == 0 and seg > blen.x
+				var ln: float = minf(r.randf_range(blen.x, blen.y), seg) if big else minf(r.randf_range(card_len.x, card_len.y), seg)
+				cards.append([a[0], rd, face, maxf(ln, card_len.x * 0.7), lerpf(0.5, 1.0, u), phase, CARD_BRANCH if big else CARD_TWIG, r.randf(), _idx(st)])
 	return {"limbs": limbs, "cards": cards, "clumps": [], "height": H, "trunk_radius": float(f["r0"]), "trunk_height": H * 0.85}
 
 
@@ -1058,6 +1333,7 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 	var by_kind: Array = [[], []]   # 0 branch sprites, 1 twig sprites
 	var core_k: float = float(f["core"])
 	var has_core: bool = core_k > 0.0 and not e.is_empty()
+	var clustered: bool = int(f["clusters"]) > 0 and not (sk.get("clumps", []) as Array).is_empty()
 	for sp: Dictionary in sprites:
 		(by_kind[0 if sp["kind"] == "branch" else 1] as Array).append(sp)
 	for c: Array in sk["cards"]:
@@ -1081,17 +1357,32 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 		var rnd: float = c[7]
 		# Cards deep inside a cored crown are hidden by the core: most are
 		# dropped (fewer alpha-tested fragments behind the shell).
-		if has_core and fmod(rnd * 31.0, 1.0) < 0.75 and crown_depth(e, base + up.normalized() * length * 0.5) > maxf(core_k * 0.9, 0.55):
-			continue
+		if has_core and fmod(rnd * 31.0, 1.0) < 0.75:
+			var mid: Vector3 = base + up.normalized() * length * 0.5
+			if clustered:
+				# Inside its own cluster's core (hidden by it).
+				if c.size() > 10:
+					var q: Vector3 = (mid - (c[9] as Vector3)) / maxf(float(c[10]), 0.1)
+					q.y /= float(f["cluster_flat"])
+					if q.length() < core_k * 0.8:
+						continue
+			elif crown_depth(e, mid) > maxf(core_k * 0.9, 0.55):
+				continue
 		var list: Array = by_kind[type] if not (by_kind[type] as Array).is_empty() else sprites
 		var spr: Dictionary = list[int(rnd * 997.0) % list.size()]
 		var col := Color(float(c[4]), 1.0, float(c[5]), 1.0)
 		var first: int = leaves.vcount()
 		leaves.add_sprite_card(spr, base, up, c[2], length, crown_c, crown_r, 0.0, col, rnd, fmod(rnd * 13.0, 1.0) > 0.5)
-		if lod == 0 and float(f["core"]) >= 0.5:
-			# LOD0 cards of cored crowns can be thinned by the crown-density setting
-			# (open crowns, e.g. pine's tuft clumps, would show their limbs)
-			# (veg_crown: UV2.y >= 2 marks them, see foliage_inc).
+		# LOD0 cards of cored crowns can be thinned by the crown-density setting
+		# (open crowns, e.g. pine's tuft clumps, would show their limbs)
+		# (veg_crown: UV2.y >= 2 marks them, see foliage_inc). Clustered crowns:
+		# only the cards of the inner clusters (seen through the outer ones);
+		# the outer masses keep every card, or High's half density turns them
+		# to lace over their cores.
+		var thin: bool = float(f["core"]) >= 0.5 and not clustered
+		if clustered and c.size() > 11:
+			thin = not bool(c[11])
+		if lod == 0 and thin:
 			for i: int in range(first, leaves.vcount()):
 				leaves.uv2s[i] = Vector2(leaves.uv2s[i].x, leaves.uv2s[i].y + 2.0)
 		if c.size() > 10:
@@ -1105,11 +1396,18 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 	# (Not in the near shadow caster: a large alpha-tested hull in every shadow
 	# cascade cost more than it adds to a dappled shadow.)
 	if float(f["core"]) > 0.0 and not e.is_empty() and lod < 2:
-		# LOD0 trees: a finer hull that follows the lobes; LOD1 (60-200 m) and
-		# shrubs: 8 x 6. UV2.y 0.5 = LOD0 core, 0.25 = LOD1 (the shader skips
-		# the leaf-cell detail there).
-		var fine: bool = str(f["habit"]) != "shrub" and lod == 0
-		_add_core(core, e, float(f["core"]), f["core_ao"], vtag, 12 if fine else 8, 7 if fine else 6, 0.5 if lod == 0 else 0.25)
+		if clustered:
+			# One small core per foliage cluster (LOD0 6 x 2 rings, LOD1 4 x 2).
+			var ci: int = 0
+			for cl: Array in sk["clumps"]:
+				_add_cluster_core(core, e, cl[0], float(cl[1]), float(cl[2]), float(f["core"]) * (1.0 if lod == 0 else float(f["core_lod1"])), (f["core_ao"] as Vector2) * (1.0 if lod == 0 else 1.3), vtag, 6 if lod == 0 else 4, 2, 0.5 if lod == 0 else 0.25, ci)
+				ci += 1
+		else:
+			# LOD0 trees: a finer hull that follows the lobes; LOD1 (60-200 m) and
+			# shrubs: 8 x 6. UV2.y 0.5 = LOD0 core, 0.25 = LOD1 (the shader skips
+			# the leaf-cell detail there).
+			var fine: bool = str(f["habit"]) != "shrub" and lod == 0
+			_add_core(core, e, float(f["core"]), f["core_ao"], vtag, 12 if fine else 8, 7 if fine else 6, 0.5 if lod == 0 else 0.25)
 	return {"bark": bark, "leaves": leaves, "core": core, "height": sk["height"], "trunk_radius": sk["trunk_radius"], "trunk_height": sk["trunk_height"],
 		"crown_c": crown_c, "crown_r": crown_r, "cards": n_cards, "card_min": cmin, "card_max": cmax, "atlas": f["atlas"]}
 
@@ -1204,6 +1502,49 @@ static func _add_core(acc: MeshAccum, e: Dictionary, k: float, ao_range: Vector2
 				acc.add_tri(c, i0, i1)
 			else:
 				acc.add_tri(c, i1, i0)
+
+
+## Core of one foliage cluster: a small irregular ellipsoid (lathe of
+## [param SECT] sectors x [param RINGS] rings between two poles) at
+## [param k] x the cluster radius, squashed by [param flat]; dark (AO
+## [param ao_range] from its underside to its top, darker deeper in the
+## crown). It sways with its cluster's cards (sway 0.6, the limb's phase).
+static func _add_cluster_core(acc: MeshAccum, e: Dictionary, c: Vector3, rc: float, flat: float, k: float, ao_range: Vector2, vtag: float, SECT: int, RINGS: int, lod_tag: float, ci: int) -> void:
+	var tag := Vector2(vtag + PART_CORE, lod_tag)
+	var rk: float = rc * k
+	var circ: float = TAU * rk
+	var phase: float = fmod(float(ci) * 0.6180339 + 0.13, 1.0)
+	var ring_base: Array[int] = []
+	for ring: int in RINGS:
+		var phi: float = PI * float(ring + 1) / float(RINGS + 1)
+		ring_base.append(acc.vcount())
+		for s: int in SECT + 1:
+			var a: float = TAU * float(s % SECT) / SECT + float(ci) * 1.3
+			var dir := Vector3(cos(a), 0.0, sin(a))
+			# Irregular, not a smooth egg: a deterministic bump per vertex.
+			var j: float = 0.82 + 0.3 * fmod(absf(sin(float(ci) * 12.9898 + float(ring) * 78.233 + float(s % SECT) * 37.719) * 43758.5453), 1.0)
+			var p: Vector3 = c + dir * sin(phi) * rk * j + Vector3.UP * (-cos(phi)) * rk * flat * j
+			var n: Vector3 = (dir * sin(phi) + Vector3.UP * (-cos(phi)) / maxf(flat, 0.3)).normalized()
+			var ao: float = lerpf(ao_range.x, ao_range.y, (1.0 - cos(phi)) * 0.5) * lerpf(1.0, 0.7, crown_depth(e, p))
+			acc.add_vertex_t(p, n, dir.cross(Vector3.UP), 1.0, _core_uv(p, float(s) / SECT * circ), tag, Color(0.6, 0.0, phase, ao))
+	for ring: int in RINGS - 1:
+		for s: int in SECT:
+			var a0: int = ring_base[ring] + s
+			var b0: int = ring_base[ring + 1] + s
+			acc._quad_outward(a0, a0 + 1, b0 + 1, b0)
+	for cap: int in 2:
+		var ring: int = 0 if cap == 0 else RINGS - 1
+		var cp: Vector3 = c + Vector3.UP * (rk * flat * (-1.0 if cap == 0 else 1.0))
+		var nn: Vector3 = Vector3.DOWN if cap == 0 else Vector3.UP
+		var ci2: int = acc.add_vertex_t(cp, nn, Vector3.RIGHT, 1.0, _core_uv(cp, circ * 0.5), tag, Color(0.6, 0.0, phase, ao_range.x if cap == 0 else ao_range.y))
+		for s: int in SECT:
+			var i0: int = ring_base[ring] + s
+			var i1: int = i0 + 1
+			var fn: Vector3 = (acc.verts[i1] - acc.verts[ci2]).cross(acc.verts[i0] - acc.verts[ci2])
+			if fn.dot(nn) >= 0.0:
+				acc.add_tri(ci2, i0, i1)
+			else:
+				acc.add_tri(ci2, i1, i0)
 
 
 ## Core UVs: metres round the core (cylindrical, one seam) / 0.75 and
