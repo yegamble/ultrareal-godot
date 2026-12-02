@@ -54,6 +54,11 @@ var ab_configs: String = ""
 var ab_reps: int = 3
 var ab_views: String = "40,140,260"
 var hide: String = ""
+## After an A/B run: save devtools/veg_capture.gd's look shots of this world
+## (forest: forest_interior, lod_transition; else aerial) into this directory,
+## same cameras (VegShots), same light (clear, 21 June, 10:30), so one launch
+## gives the cost and the look of one build.
+var shots_dir: String = ""
 
 var game: GameWorldScene
 var settings: Node
@@ -95,6 +100,7 @@ func _initialize() -> void:
 			"ab": ab_configs = v
 			"ab_reps": ab_reps = int(v)
 			"ab_views": ab_views = v
+			"shots": shots_dir = v
 	t_launch_ms = Time.get_ticks_msec()
 	BenchUtil.keep_window_drawable()
 	_run.call_deferred()
@@ -497,6 +503,8 @@ func _gpu_ab(w: SimWorld, p: PlayerController) -> void:
 		out[c[0]] = {"settings": c[1], "median_ms": FrameStats.percentile(abs_ms, 0.5), "rel_to_base": FrameStats.percentile(rel, 0.5), "segments": segs}
 		print("AB %-14s %7.2f ms  x%.3f" % [c[0], FrameStats.percentile(abs_ms, 0.5), FrameStats.percentile(rel, 0.5)])
 	_write({"ok": true, "scenario": scenario, "preset": preset_name, "ab": out, "veg_tiers": _veg_tier_stats(w), "load_avg": _load_avg(), "timestamp": Time.get_datetime_string_from_system(true), "git_commit": _git_commit()})
+	if shots_dir != "":
+		await _veg_shots(w)
 	await game._shutdown()
 	quit(0)
 
@@ -545,6 +553,51 @@ func _apply_render_only(w: SimWorld) -> void:
 
 
 ## Diagnosis toggles (hide RenderingServer instances or switch their shadows).
+## devtools/veg_capture.gd's shots of this world (see [member shots_dir]).
+func _veg_shots(w: SimWorld) -> void:
+	DirAccess.make_dir_recursive_absolute(shots_dir)
+	var cam := Camera3D.new()
+	cam.far = 6000.0
+	cam.fov = 70.0
+	game.add_child(cam)
+	cam.make_current()
+	game.ui.hud.visible = false
+	w.viewer = cam
+	var sp: Vector3 = w.world_to_local(w.spawn_world[0], w.spawn_world[1], w.spawn_world[2])
+	game.env_controller.env_control({"weather": "clear", "set_day_of_year": 172.0, "set_time_of_day_h": 10.5})
+	game.env_controller.env_control({"time_scale": 120.0})
+	for i: int in 90:
+		await process_frame
+	game.env_controller.env_control({"time_scale": 1.0})
+	game.env_controller.env_control({"set_time_of_day_h": 10.5})
+	for i: int in 30:
+		await process_frame
+	cam.global_position = sp + Vector3(0, 2, 0)
+	await _shots_settle(w)
+	var trees: Array = VegShots.trees(w)
+	var cams: Array = VegShots.forest_cameras(w, sp, trees, VegShots.grid(trees)) if _world_preset() == "forest" else [VegShots.aerial_camera(w, sp)]
+	for c: Array in cams:
+		cam.global_position = c[1]
+		cam.look_at(c[2])
+		await _shots_settle(w)
+		for i: int in 90:
+			await process_frame
+		var img: Image = await BenchUtil.capture(self)
+		if img == null:
+			print("SHOT FAILED %s: no frame drawn (window covered)" % c[0])
+			continue
+		BenchUtil.save_image(img, shots_dir.path_join("%s.jpg" % c[0]), 1280)
+		print("saved %s pos=%s at=%s fps=%d" % [c[0], c[1], c[2], Engine.get_frames_per_second()])
+
+
+func _shots_settle(w: SimWorld) -> void:
+	var t0: int = Time.get_ticks_msec()
+	var frames: int = 0
+	while frames < 90 or ((w.terrain.pending_count() > 0 or w.buildings.pending_count() > 0 or w._queue.size() > 0 or w.vegetation.pending_builds() > 0) and Time.get_ticks_msec() - t0 < 40000):
+		await process_frame
+		frames += 1
+
+
 var _crown_map: Dictionary = {}       # mesh RID of the running build -> main's (legacy) mesh RID
 var _legacy_lib: Array[VegetationSpecies] = []
 

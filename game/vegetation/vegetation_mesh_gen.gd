@@ -118,7 +118,7 @@ static func form(name: String) -> Dictionary:
 			# Clustered crown: an open-grown oak forks low into heavy limbs.
 			if not legacy:
 				p.merge({"clusters": 16, "cluster_r": 0.28, "cluster_gap": 0.74, "cluster_flat": 0.75, "outer": 0.85, "fork": 0.3, "scaffolds": 4,
-					"crown_base": 0.17, "crown_r": 10.5, "core": 0.52, "shell_cards": 560, "shell_branch": 0.5, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0),
+					"crown_base": 0.17, "crown_r": 10.5, "core": 0.52, "shell_cards": 500, "shell_branch": 0.5, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0),
 					"lat_pitch": Vector2(4.0, 28.0), "lat_bow": 0.06,
 					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
 		"beech":
@@ -133,7 +133,7 @@ static func form(name: String) -> Dictionary:
 			# layered masses of dense beech-type leaves.
 			if not legacy:
 				p.merge({"clusters": 19, "cluster_r": 0.26, "cluster_gap": 0.76, "cluster_flat": 0.62, "outer": 0.82, "fork": 0.42, "scaffolds": 5, "scaffold_len": 0.72,
-					"crown_base": 0.24, "crown_r": 8.2, "core": 0.52, "shell_cards": 580, "shell_branch": 0.5, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0),
+					"crown_base": 0.24, "crown_r": 8.2, "core": 0.52, "shell_cards": 520, "shell_branch": 0.5, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0),
 					"atlas": "beech_leaves", "face_up": 0.6, "lat_pitch": Vector2(10.0, 40.0), "lat_bow": 0.06,
 					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
 		"birch":
@@ -148,7 +148,7 @@ static func form(name: String) -> Dictionary:
 			# masses of hanging sprays.
 			if not legacy:
 				p.merge({"clusters": 16, "cluster_r": 0.31, "cluster_gap": 0.78, "cluster_flat": 0.95, "outer": 0.8, "crown_base": 0.32, "crown_r": 4.4, "core": 0.48,
-					"shell_cards": 640, "shell_branch": 0.45, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0), "lat_pitch": Vector2(40.0, 65.0), "lat_bow": 0.14,
+					"shell_cards": 580, "shell_branch": 0.45, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0), "lat_pitch": Vector2(40.0, 65.0), "lat_bow": 0.14,
 					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
 		"alder":
 			# Single straight stem to the top (excurrent), narrow conical-ovoid
@@ -161,7 +161,7 @@ static func form(name: String) -> Dictionary:
 			# Clustered: short limbs all the way up a straight stem, dense dark masses.
 			if not legacy:
 				p.merge({"clusters": 16, "cluster_r": 0.31, "cluster_gap": 0.76, "cluster_flat": 0.8, "outer": 0.8, "crown_base": 0.2, "crown_r": 4.8, "core": 0.52,
-					"shell_cards": 510, "shell_branch": 0.5, "shell_len": 1.2, "shell_depth": Vector2(0.82, 1.0), "atlas": "beech_leaves", "lat_pitch": Vector2(5.0, 35.0), "lat_bow": 0.05,
+					"shell_cards": 460, "shell_branch": 0.5, "shell_len": 1.2, "shell_depth": Vector2(0.82, 1.0), "atlas": "beech_leaves", "lat_pitch": Vector2(5.0, 35.0), "lat_bow": 0.05,
 					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
 		"spruce":
 			# Dense spire: trunk to the top, whorls of limbs drooping and turning up
@@ -190,7 +190,7 @@ static func form(name: String) -> Dictionary:
 			# flat umbrella of separate leaf masses.
 			if not legacy:
 				p.merge({"clusters": 16, "cluster_r": 0.25, "cluster_gap": 0.74, "cluster_flat": 0.55, "outer": 0.85, "fork": 0.44, "scaffolds": 4, "scaffold_len": 0.75,
-					"crown_base": 0.42, "crown_r": 14.0, "core": 0.45, "under_share": 0.36, "shell_cards": 620, "shell_branch": 0.5, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0),
+					"crown_base": 0.42, "crown_r": 14.0, "core": 0.45, "under_share": 0.36, "shell_cards": 560, "shell_branch": 0.5, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0),
 					"lat_pitch": Vector2(10.0, 30.0), "lat_bow": 0.05,
 					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
 		"palm":
@@ -1423,9 +1423,9 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 		var thin: bool = float(f["core"]) >= 0.5 and not clustered
 		if clustered and c.size() > 11:
 			# Inner clusters: every card; outer ones: the small twig cards and
-			# half of the big branch sprays (the rest keep the masses' coverage
+			# 60 % of the big branch sprays (the rest keep the masses' coverage
 			# and outline).
-			thin = not bool(c[11]) or type == CARD_TWIG or fmod(rnd * 7.31, 1.0) < 0.5
+			thin = not bool(c[11]) or type == CARD_TWIG or fmod(rnd * 7.31, 1.0) < 0.6
 		if lod == 0 and thin:
 			for i: int in range(first, leaves.vcount()):
 				leaves.uv2s[i] = Vector2(leaves.uv2s[i].x, leaves.uv2s[i].y + 2.0)

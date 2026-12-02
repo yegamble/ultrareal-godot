@@ -88,33 +88,11 @@ func _run() -> void:
 
 
 func _forest_shots(sp: Vector3, trees: Array) -> void:
-	# Forest interior: the tree (within 150 m of spawn) with the most trees
-	# within 20 m; eye height, looking along the direction with most trees.
-	var best: Array = []
-	var best_n: int = -1
-	for t: Array in trees:
-		var p: Vector3 = t[0]
-		if Vector2(p.x - sp.x, p.z - sp.z).length() > 150.0:
-			continue
-		var n: int = 0
-		for gx: int in range(-3, 3):
-			for gz: int in range(-3, 3):
-				n += (_grid.get(Vector2i(floori(p.x / GRID) + gx, floori(p.z / GRID) + gz), []) as Array).size()
-		if n > best_n:
-			best_n = n
-			best = t
-	if not best.is_empty():
-		var p: Vector3 = best[0]
-		var d: Vector3 = _densest_dir(trees, p, 40.0)
-		var eye: Vector3 = p - d * 1.5 + d.cross(Vector3.UP) * 1.2
-		eye.y = _ground(eye) + 1.7
-		await _shot("forest_interior", eye, eye + d * 20.0 + Vector3(0, 2.5, 0))
-	# LOD transition: 30 m above the spawn ground looking across the densest
-	# direction (trees from ~20 m to the impostor range in view).
-	var d2: Vector3 = _densest_dir(trees, sp, 250.0)
-	var eye2: Vector3 = sp
-	eye2.y = _ground(sp) + 30.0
-	await _shot("lod_transition", eye2, eye2 + d2 * 100.0 + Vector3(0, -22.0, 0))
+	# Cameras: VegShots.forest_cameras (forest interior: eye height at the
+	# tree near spawn with the most trees around it, looking along the densest
+	# direction; LOD transition: 30 m above the spawn ground).
+	for c: Array in VegShots.forest_cameras(w, sp, trees, _grid):
+		await _shot(str(c[0]), c[1], c[2])
 
 
 func _suburb_shots(sp: Vector3, trees: Array) -> void:
@@ -135,11 +113,8 @@ func _suburb_shots(sp: Vector3, trees: Array) -> void:
 		eye.y = _ground(eye) + 1.6
 		await _shot("trunk_close", eye, p + Vector3(0, 1.8, 0))
 	if _want("aerial"):
-		var eye: Vector3 = town + Vector3(-140.0, 0.0, -140.0)
-		eye.y = _ground(eye) + 70.0
-		var at: Vector3 = town
-		at.y = _ground(town)
-		await _shot("aerial", eye, at)
+		var ac: Array = VegShots.aerial_camera(w, sp)
+		await _shot("aerial", ac[1], ac[2])
 	if _want("winter"):
 		# The broadleaf close-up again, in snow.
 		var b: Array = _isolated(trees, sp, ["oak", "beech", "alder"])

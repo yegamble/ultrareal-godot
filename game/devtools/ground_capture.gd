@@ -11,7 +11,9 @@ extends SceneTree
 ## (70 m up over the settlement), meadow (eye level on the most open natural
 ## ground, looking towards trees), forest_edge (from that ground towards the
 ## trees), snow (the meadow view in January snow), dry (the meadow view at
-## dormant-season grass, only when asked for).
+## dormant-season grass, only when asked for), veg_aerial and
+## veg_broadleaf_close (devtools/veg_capture.gd's aerial and broadleaf_close
+## cameras, VegShots; only when asked for).
 ## Usage: Godot --path game -s res://devtools/ground_capture.gd -- <out_dir> [world:seed] [shots|all] [preset]
 ## With --headless no image is taken; each shot prints the ground-cover
 ## instance counts per density band at its camera instead.
@@ -60,7 +62,7 @@ func _initialize() -> void:
 
 func _want(n: String) -> bool:
 	for f: String in filters:
-		if f == n or (f == "all" and n != "dry"):
+		if f == n or (f == "all" and n != "dry" and not n.begins_with("veg_")):
 			return true
 	return false
 
@@ -91,6 +93,16 @@ func _run() -> void:
 	else:
 		await _suburb_shots(sp)
 		await _open_shots(sp, trees)
+		# devtools/veg_capture.gd's suburb tree views, same cameras (VegShots),
+		# so one launch takes the meadow and those.
+		if _want("veg_aerial") or _want("veg_broadleaf_close"):
+			var vt: Array = VegShots.trees(w)
+			var ac: Array = VegShots.aerial_camera(w, sp)
+			await _shot("veg_aerial", ac[1], ac[2])
+			var b: Array = VegShots.isolated(vt, VegShots.grid(vt), sp, ["oak", "beech", "alder"])
+			if not b.is_empty():
+				var tc: Array = VegShots.tree_camera(w, b, 0.95, 0.45)
+				await _shot("veg_broadleaf_close", tc[0], tc[1])
 	print("done")
 	await game._shutdown()
 	quit()
