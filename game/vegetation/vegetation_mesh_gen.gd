@@ -81,7 +81,7 @@ const _DEFAULTS: Dictionary = {
 	"foliage": "spray", "hang": 0.0, "branch_per_l2": 1, "twig_per_l2": 2, "tip_twigs": 2, "branch_per_l1": 2,
 	"frond_step": 1.6, "hang_frac": 0.4, "inner_keep": 0.45, "inner_rel": 0.6,
 	"core": 0.0, "core_ao": Vector2(0.45, 0.68), "shell_face": 0.55, "limb_tubes": true,
-	"shell_cards": 0, "shell_depth": Vector2(0.78, 1.0), "shell_len": 1.0, "shell_branch": 0.6,
+	"shell_cards": 0, "shell_depth": Vector2(0.78, 1.0), "shell_len": 1.0, "shell_branch": 0.6, "clump_r": 0.0,
 	"lod1_every": 4, "lod1_scale": 1.9, "lod1_branch_every": 2, "lod1_branch_scale": 1.45, "lod1_limbs": true,
 	"crown_w": 0.7, "limb_sides": 4, "stems": 1, "stem_spread": 0.4, "evergreen": false,
 }
@@ -96,14 +96,14 @@ static func form(name: String) -> Dictionary:
 		"oak":
 			# Broad, heavy-limbed, rounded; low crown base, few thick sinuous limbs
 			# spreading near horizontal low down; clumpy foliage.
-			p = {"lod1_every": 5, "lod1_branch_every": 3, "lod1_branch_scale": 1.6, "core": 0.66, "shell_depth": Vector2(0.7, 1.0), "crown_r": 8.6, "crown_base": 0.28, "shell_len": 1.25, "shell_cards": 440, "atlas": "oak_leaves", "bark": "oak_bark", "height": 22.0, "r0": 0.42, "leader": 0.62, "lean": 0.45, "shape": SHAPE_SPHERICAL, "asym": 0.3, "l1_n": 10, "l1_top": 0.95, "l1_pitch": Vector2(14.0, 58.0), "l1_droop": 0.12,
+			p = {"clump_r": 0.36, "core": 0.55, "lod1_every": 5, "lod1_branch_every": 3, "lod1_branch_scale": 1.6, "shell_depth": Vector2(0.7, 1.0), "crown_r": 8.6, "crown_base": 0.28, "shell_len": 1.25, "shell_cards": 440, "atlas": "oak_leaves", "bark": "oak_bark", "height": 22.0, "r0": 0.42, "leader": 0.62, "lean": 0.45, "shape": SHAPE_SPHERICAL, "asym": 0.3, "l1_n": 10, "l1_top": 0.95, "l1_pitch": Vector2(14.0, 58.0), "l1_droop": 0.12,
 				"l1_curl": 0.22, "l1_segs": 5, "l1_rb": 0.72, "l2_per_m": 0.95, "l2_spread": 55.0, "l2_up": 0.3, "l2_len": 0.5, "l2_droop": 0.15,
 				"card_len": Vector2(0.8, 1.05), "branch_len": Vector2(1.9, 2.6), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
 				"lod1_scale": 1.9, "crown_w": 0.72}
 		"beech":
 			# Tall smooth grey bole, dense ovoid crown of ascending limbs; foliage
 			# in flat, horizontal layered sprays.
-			p = {"lod1_branch_every": 3, "lod1_branch_scale": 1.6, "core": 0.66, "crown_r": 7.0, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.25, "shell_cards": 420, "atlas": "birch_leaves", "bark": "oak_bark", "height": 28.0, "r0": 0.36, "leader": 0.85, "lean": 0.2, "crown_base": 0.36,
+			p = {"clump_r": 0.32, "core": 0.55, "lod1_branch_every": 3, "lod1_branch_scale": 1.6, "crown_r": 7.0, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.25, "shell_cards": 420, "atlas": "birch_leaves", "bark": "oak_bark", "height": 28.0, "r0": 0.36, "leader": 0.85, "lean": 0.2, "crown_base": 0.36,
 				"shape": SHAPE_OVOID, "asym": 0.2, "l1_n": 13, "l1_top": 0.93, "l1_pitch": Vector2(35.0, 68.0), "l1_droop": 0.1, "l1_curl": 0.05,
 				"l1_segs": 4, "l1_rb": 0.55, "l2_per_m": 1.1, "l2_spread": 60.0, "l2_up": 0.05, "l2_len": 0.45, "l2_droop": 0.25,
 				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(2.0, 2.5), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
@@ -119,7 +119,7 @@ static func form(name: String) -> Dictionary:
 		"alder":
 			# Single straight stem to the top (excurrent), narrow conical-ovoid
 			# crown of many short, near-horizontal limbs; dark dense foliage.
-			p = {"lod1_every": 5, "lod1_limbs": false, "lod1_branch_every": 3, "lod1_branch_scale": 1.6, "core": 0.66, "crown_r": 4.6, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.2, "shell_cards": 380, "atlas": "birch_leaves", "bark": "oak_bark", "height": 20.0, "r0": 0.3, "leader": 0.97, "lean": 0.15, "crown_base": 0.22,
+			p = {"clump_r": 0.3, "core": 0.55, "lod1_every": 5, "lod1_limbs": false, "lod1_branch_every": 3, "lod1_branch_scale": 1.6, "crown_r": 4.6, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.2, "shell_cards": 380, "atlas": "birch_leaves", "bark": "oak_bark", "height": 20.0, "r0": 0.3, "leader": 0.97, "lean": 0.15, "crown_base": 0.22,
 				"shape": SHAPE_TEND_FLAME, "asym": 0.2, "l1_n": 22, "l1_top": 0.94, "l1_pitch": Vector2(10.0, 50.0), "l1_droop": 0.2,
 				"l1_curl": 0.1, "l1_segs": 3, "l1_rb": 0.45, "l2_per_m": 1.1, "l2_spread": 50.0, "l2_up": 0.15, "l2_len": 0.5, "l2_droop": 0.3,
 				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(1.8, 2.3), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
@@ -143,7 +143,7 @@ static func form(name: String) -> Dictionary:
 		"tropical":
 			# Tall buttressed bole, wide flat-topped umbrella crown of a few big
 			# ascending limbs, large leaves.
-			p = {"crown_base": 0.5, "lod1_limbs": false, "lod1_branch_every": 3, "lod1_branch_scale": 1.6, "crown_r": 11.0, "l1_pitch": Vector2(25.0, 50.0), "l1_n": 10, "core": 0.66, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.25, "shell_cards": 420, "atlas": "oak_leaves", "bark": "oak_bark", "height": 35.0, "r0": 0.6, "flare": 0.9, "leader": 0.68, "lean": 0.3, "shape": SHAPE_HEMISPHERICAL, "asym": 0.3, "l1_top": 0.92, "l1_droop": 0.1,
+			p = {"clump_r": 0.3, "core": 0.55, "crown_base": 0.5, "lod1_limbs": false, "lod1_branch_every": 3, "lod1_branch_scale": 1.6, "crown_r": 11.0, "l1_pitch": Vector2(25.0, 50.0), "l1_n": 10, "shell_depth": Vector2(0.7, 1.0), "shell_len": 1.25, "shell_cards": 420, "atlas": "oak_leaves", "bark": "oak_bark", "height": 35.0, "r0": 0.6, "flare": 0.9, "leader": 0.68, "lean": 0.3, "shape": SHAPE_HEMISPHERICAL, "asym": 0.3, "l1_top": 0.92, "l1_droop": 0.1,
 				"l1_curl": 0.0, "l1_segs": 4, "l1_rb": 0.6, "l2_per_m": 0.9, "l2_spread": 55.0, "l2_up": 0.25, "l2_len": 0.5, "l2_droop": 0.2,
 				"card_len": Vector2(0.85, 1.1), "branch_len": Vector2(2.1, 2.7), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
 				"face_up": 0.6, "lod1_every": 4, "lod1_scale": 1.9, "crown_w": 0.72}
@@ -157,7 +157,7 @@ static func form(name: String) -> Dictionary:
 		"hazel":
 			# Multi-stemmed: many stems from the root arching out, side shoots,
 			# rounded leaves in a dense mound.
-			p = {"lod1_every": 5, "lod1_scale": 1.7, "lod1_branch_every": 3, "lod1_branch_scale": 1.45, "lod1_limbs": false, "core": 0.65, "shell_len": 1.15, "shell_cards": 110, "habit": "shrub", "atlas": "birch_leaves", "bark": "oak_bark", "height": 4.0, "stems": 9, "stem_spread": 0.45, "crown_r": 2.0,
+			p = {"clump_r": 0.45, "lod1_every": 5, "lod1_scale": 1.7, "lod1_branch_every": 3, "lod1_branch_scale": 1.45, "lod1_limbs": false, "core": 0.65, "shell_len": 1.15, "shell_cards": 110, "habit": "shrub", "atlas": "birch_leaves", "bark": "oak_bark", "height": 4.0, "stems": 9, "stem_spread": 0.45, "crown_r": 2.0,
 				"shape": SHAPE_SPHERICAL, "crown_base": 0.15, "l1_droop": 0.4, "l2_per_m": 1.0, "l2_len": 0.45, "l2_spread": 50.0, "l2_droop": 0.4,
 				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(1.4, 1.9), "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1, "hang": 0.2,
 				"crown_w": 0.75}
@@ -175,7 +175,7 @@ static func form(name: String) -> Dictionary:
 				"face_up": 0.9, "core": 0.5, "crown_w": 0.8}
 		"tropical_shrub":
 			# Broad evergreen-looking shrub with large leaves, open vase of stems.
-			p = {"lod1_every": 5, "lod1_scale": 1.7, "lod1_branch_every": 3, "lod1_branch_scale": 1.45, "lod1_limbs": false, "shell_cards": 80, "habit": "shrub", "atlas": "oak_leaves", "bark": "oak_bark", "height": 3.0, "stems": 7, "stem_spread": 0.75, "crown_r": 1.6,
+			p = {"clump_r": 0.45, "lod1_every": 5, "lod1_scale": 1.7, "lod1_branch_every": 3, "lod1_branch_scale": 1.45, "lod1_limbs": false, "shell_cards": 80, "habit": "shrub", "atlas": "oak_leaves", "bark": "oak_bark", "height": 3.0, "stems": 7, "stem_spread": 0.75, "crown_r": 1.6,
 				"shape": SHAPE_INVERSE, "crown_base": 0.2, "l1_droop": 0.3, "l2_per_m": 1.0, "l2_len": 0.45, "l2_spread": 55.0, "l2_droop": 0.35,
 				"card_len": Vector2(0.8, 1.05), "branch_len": Vector2(1.5, 2.0), "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1, "hang": 0.15,
 				"core": 0.5, "crown_w": 0.75}
@@ -516,6 +516,46 @@ static func _shell_fill(f: Dictionary, v: Dictionary, r: RandomNumberGenerator, 
 		arr.append(k)
 		grid[key] = arr
 	var n_s: int = int(f["shell_cards"])
+	var golden: float = PI * (3.0 - sqrt(5.0))
+	# Shells to fill: the whole crown, or (clumped crowns) a rounded sub-crown
+	# around the outer end of every primary: [centre, radius, cards, clump?].
+	var shells: Array = []
+	if float(f["clump_r"]) > 0.0:
+		var R: float = float(f["crown_r"]) * float(v["R"])
+		var total: float = 0.0
+		for l: Array in limbs:
+			if int(l[4]) != 1:
+				continue
+			var c: Vector3 = _at(l[0], 0.78)[0]
+			var rc: float = R * float(f["clump_r"]) * r.randf_range(0.8, 1.2)
+			# Keep the clump inside the crown, and apart from its neighbours.
+			var rel: float = _rel(f, v, y0, y1, c)
+			if rel > 1.0:
+				c = Vector3(c.x / rel, c.y, c.z / rel)
+			var dup: bool = false
+			for sh: Array in shells:
+				if (sh[0] as Vector3).distance_to(c) < (float(sh[1]) + rc) * 0.45:
+					dup = true
+			if dup:
+				continue
+			shells.append([c, rc, 0, true])
+			total += rc * rc
+		for sh: Array in shells:
+			sh[2] = roundi(n_s * float(sh[1]) * float(sh[1]) / maxf(total, 1e-3))
+	if shells.is_empty():
+		shells.append([cc, 0.0, n_s, false])
+	for sh: Array in shells:
+		_shell_cards(f, v, r, y0, y1, cc, sh, pts, sws, phs, grid, cards, st, golden)
+
+
+## Cards on one shell (see [method _shell_fill]); clump cards carry their clump
+## (centre, radius) for shading: lit top, dark underside.
+static func _shell_cards(f: Dictionary, v: Dictionary, r: RandomNumberGenerator, y0: float, y1: float, cc: Vector3, sh: Array, pts: PackedVector3Array,
+		sws: PackedFloat32Array, phs: PackedFloat32Array, grid: Dictionary, cards: Array, st: Dictionary, golden: float) -> void:
+	const GC: float = 1.5
+	var n_s: int = sh[2]
+	var clump: bool = sh[3]
+	var centre: Vector3 = sh[0] if clump else cc
 	var depth: Vector2 = f["shell_depth"]
 	var card_len: Vector2 = f["card_len"]
 	var scale: float = float(f["shell_len"])
@@ -523,27 +563,34 @@ static func _shell_fill(f: Dictionary, v: Dictionary, r: RandomNumberGenerator, 
 	var hang: float = f["hang"]
 	var blen: Vector2 = f["branch_len"]
 	var branch_frac: float = float(f["shell_branch"])
-	var golden: float = PI * (3.0 - sqrt(5.0))
 	var off: float = r.randf() * TAU
 	for i: int in n_s:
-		# Fibonacci sphere direction, squashed to the crown's proportions.
-		var yy: float = 1.0 - 2.0 * (float(i) + 0.5) / n_s
+		# Fibonacci sphere direction (clumps: the lower third left out, the
+		# underside is in the crown's shadow and seen through other clumps).
+		var yy: float = 1.0 - 2.0 * (float(i) + 0.5) / n_s if not clump else 1.0 - 1.55 * (float(i) + 0.5) / n_s
 		var rr: float = sqrt(maxf(1.0 - yy * yy, 0.0))
 		var a: float = off + golden * i + r.randf_range(-0.2, 0.2)
 		var d := Vector3(cos(a) * rr, yy, sin(a) * rr)
-		# March out to the envelope.
-		var lo_s: float = 0.0
-		var hi_s: float = (y1 - y0) + float(f["crown_r"]) * 2.0
-		for it: int in 14:
-			var mid: float = (lo_s + hi_s) * 0.5
-			var q: Vector3 = cc + d * mid
-			if q.y > y1 or q.y < y0 - 0.3 or _rel(f, v, y0, y1, q) > 1.0:
-				hi_s = mid
-			else:
-				lo_s = mid
-		if lo_s < 0.3:
-			continue
-		var target: Vector3 = cc + d * lo_s * r.randf_range(depth.x, depth.y)
+		var target: Vector3
+		if clump:
+			var rc: float = sh[1]
+			target = centre + Vector3(d.x, d.y * 0.8, d.z) * rc * r.randf_range(depth.x, depth.y)
+			if target.y > y1 or _rel(f, v, y0, y1, target) > 1.08:
+				continue
+		else:
+			# March out to the envelope.
+			var lo_s: float = 0.0
+			var hi_s: float = (y1 - y0) + float(f["crown_r"]) * 2.0
+			for it: int in 14:
+				var mid: float = (lo_s + hi_s) * 0.5
+				var q: Vector3 = cc + d * mid
+				if q.y > y1 or q.y < y0 - 0.3 or _rel(f, v, y0, y1, q) > 1.0:
+					hi_s = mid
+				else:
+					lo_s = mid
+			if lo_s < 0.3:
+				continue
+			target = cc + d * lo_s * r.randf_range(depth.x, depth.y)
 		# Nearest attachment point (grid of 1.5 m cells, rings outwards).
 		var best: int = -1
 		var bd: float = INF
@@ -568,16 +615,20 @@ static func _shell_fill(f: Dictionary, v: Dictionary, r: RandomNumberGenerator, 
 		var from: Vector3 = pts[best]
 		var axis: Vector3 = target - from
 		var dist: float = axis.length()
-		axis = (axis / dist) if dist > 0.05 else (target - cc).normalized()
+		axis = (axis / dist) if dist > 0.05 else (target - centre).normalized()
 		# The spray starts on its twig and reaches towards the shell point.
 		var reach: float = length * (0.65 if type == CARD_BRANCH else 1.0)
 		var base: Vector3 = from if dist <= reach else target - axis * reach
-		var out: Vector3 = (target - cc).normalized()
+		var out: Vector3 = (target - centre).normalized()
 		var up: Vector3 = (axis * 0.7 + out * 0.3 + Vector3.UP * 0.15).normalized()
 		if hang > 0.0:
 			up = up.lerp((Vector3.DOWN + out * 0.5 + _rand_dir(r) * 0.25).normalized(), hang * r.randf_range(0.5, 1.0)).normalized()
 		var face: Vector3 = (out + Vector3.UP * (0.3 + face_up) + _rand_dir(r) * 0.4).normalized()
-		cards.append([base, up, face, length, maxf(sws[best], 0.6), phs[best], type, r.randf(), _idx(st)])
+		var card: Array = [base, up, face, length, maxf(sws[best], 0.6), phs[best], type, r.randf(), _idx(st)]
+		if clump:
+			card.append(centre)
+			card.append(float(sh[1]))
+		cards.append(card)
 
 
 static func _idx(st: Dictionary) -> int:
@@ -970,7 +1021,10 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 		var col := Color(float(c[4]), 1.0, float(c[5]), 1.0)
 		var first: int = leaves.vcount()
 		leaves.add_sprite_card(spr, base, up, c[2], length, crown_c, crown_r, 0.0, col, rnd, fmod(rnd * 13.0, 1.0) > 0.5)
-		_shade_card(leaves, first, e, crown_w, vtag + PART_LEAF)
+		if c.size() > 10:
+			_shade_clump_card(leaves, first, e, crown_w, vtag + PART_LEAF, c[9], float(c[10]))
+		else:
+			_shade_card(leaves, first, e, crown_w, vtag + PART_LEAF)
 		n_cards += 1
 		cmin = minf(cmin, length)
 		cmax = maxf(cmax, length)
@@ -1003,6 +1057,25 @@ static func _shade_card(acc: MeshAccum, first: int, e: Dictionary, crown_w: floa
 			fn = -fn
 		acc.normals[i] = (cn * crown_w + fn * (1.0 - crown_w)).normalized()
 		col.a = crown_ao(e, p)
+		acc.colors[i] = col
+		acc.uv2s[i] = Vector2(tag, acc.uv2s[i].y)
+
+
+## Shading of a card of a clumped crown: the normal turns out of its clump
+## (each clump shades as a rounded mass) and the AO adds the clump's own
+## underside shadow to the depth in the crown.
+static func _shade_clump_card(acc: MeshAccum, first: int, e: Dictionary, crown_w: float, tag: float, c: Vector3, rc: float) -> void:
+	for i: int in range(first, acc.vcount()):
+		var p: Vector3 = acc.verts[i]
+		var fn: Vector3 = acc.normals[i]
+		var rel: Vector3 = (p - c) / maxf(rc, 0.1)
+		var cn: Vector3 = (rel.normalized() + Vector3.UP * 0.3).normalized() if rel.length_squared() > 1e-4 else Vector3.UP
+		if fn.dot(cn) < 0.0:
+			fn = -fn
+		acc.normals[i] = (cn * crown_w + fn * (1.0 - crown_w)).normalized()
+		var col: Color = acc.colors[i]
+		var under: float = lerpf(0.5, 1.0, smoothstep(-0.7, 0.5, rel.y))
+		col.a = (crown_ao(e, p) if not e.is_empty() else 1.0) * under
 		acc.colors[i] = col
 		acc.uv2s[i] = Vector2(tag, acc.uv2s[i].y)
 
