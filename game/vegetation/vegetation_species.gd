@@ -516,6 +516,25 @@ static func _mipped(img: Image) -> Image:
 	return m
 
 
+## Installs baked atlases (the impostor cache) and marks slots 0..n-1 baked.
+static func impostor_set_atlases(albedo: Image, normal: Image, slots: int) -> void:
+	impostor_shared_material()
+	_imp_img = albedo
+	_imp_nimg = normal
+	_imp_tex.update(_mipped(_imp_img))
+	_imp_ntex.update(_mipped(_imp_nimg))
+	for i: int in slots:
+		_imp_baked[i] = true
+
+
+## Every slot below [param slots] is baked.
+static func impostor_all_baked(slots: int) -> bool:
+	for i: int in slots:
+		if not _imp_baked.has(i):
+			return false
+	return true
+
+
 ## The impostor albedo atlas as baked (no mipmaps; tools).
 static func impostor_atlas_image() -> Image:
 	impostor_shared_material()

@@ -403,14 +403,20 @@ func _register_species(core_species: Array) -> void:
 
 ## Wall time of the impostor bake at load (ms; it renders over a few frames).
 var stat_impostor_bake_ms: float = 0.0
+var impostor_from_cache: bool = false
 
 
 func _bake_impostors() -> void:
 	var t0: int = Time.get_ticks_msec()
-	for id: int in vegetation.species.keys():
-		if not is_inside_tree():
-			return
-		await (vegetation.species[id] as VegetationSpecies).bake_impostor(get_tree())
+	# Baked atlases from the cache when they match (no bake renders).
+	impostor_from_cache = DisplayServer.get_name() != "headless" and VegetationLibrary.load_impostor_cache()
+	if not impostor_from_cache:
+		for id: int in vegetation.species.keys():
+			if not is_inside_tree():
+				return
+			await (vegetation.species[id] as VegetationSpecies).bake_impostor(get_tree())
+		if VegetationSpecies.impostor_all_baked(VegetationLibrary.SPECS.size()):
+			VegetationLibrary.store_impostor_cache()
 	stat_impostor_bake_ms = Time.get_ticks_msec() - t0
 	_species_ready = true
 	if is_inside_tree():

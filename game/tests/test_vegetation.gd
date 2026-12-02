@@ -707,3 +707,28 @@ func _gen_sum(d: Dictionary) -> String:
 	for p: Vector3 in acc.verts:
 		s += p
 	return "%d %d %.3f %.3f %.3f" % [acc.verts.size(), acc.indices.size(), s.x, s.y, s.z]
+
+
+## Baked impostor atlases are cached next to the meshes (no bake renders on
+## later starts): a stored cache loads back byte for byte and marks every
+## species slot baked; a changed key misses.
+func test_impostor_cache_round_trip() -> void:
+	var keep: String = VegetationLibrary.cache_dir
+	var dir: String = OS.get_temp_dir().path_join("ur_imp_cache_%d" % Time.get_ticks_usec())
+	VegetationLibrary.cache_dir = dir
+	var a: Image = VegetationSpecies.impostor_atlas_image().duplicate()
+	var n: Image = VegetationSpecies.impostor_normal_image().duplicate()
+	a.set_pixel(3, 5, Color(0.1, 0.6, 0.2, 1.0))
+	VegetationSpecies.impostor_set_atlases(a, n, 0)
+	VegetationLibrary.store_impostor_cache()
+	VegetationSpecies._imp_baked.clear()
+	check(VegetationLibrary.load_impostor_cache(), "cache loads")
+	check_eq(VegetationSpecies.impostor_atlas_image().get_data(), a.get_data(), "albedo atlas back byte for byte")
+	check(VegetationSpecies.impostor_all_baked(VegetationLibrary.SPECS.size()), "every slot counts as baked")
+	VegetationSpecies._imp_baked.clear()
+	DirAccess.rename_absolute(VegetationLibrary._impostor_cache_path(), dir.path_join("imp_other.bin"))
+	check(not VegetationLibrary.load_impostor_cache(), "another key misses")
+	for f: String in DirAccess.get_files_at(dir):
+		DirAccess.remove_absolute(dir.path_join(f))
+	DirAccess.remove_absolute(dir)
+	VegetationLibrary.cache_dir = keep

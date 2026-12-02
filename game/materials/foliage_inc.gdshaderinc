@@ -413,9 +413,14 @@ void fragment() {
 	float fd = fract(sin(dot(floor(FRAGCOORD.xy), vec2(12.9898, 78.233))) * 43758.5453);
 	bool f1 = fd < v_ft;
 	vec2 af = f1 ? a1 : a0;
-	vec4 tex = texture(imp_albedo, af);
+	// Explicit gradients (of one frame's UV): the per-pixel frame choice
+	// jumps between atlas cells inside a pixel quad, and implicit derivatives
+	// would pick the smallest mip there (holes in the crown).
+	vec2 gx = dFdx(a0);
+	vec2 gy = dFdy(a0);
+	vec4 tex = textureGrad(imp_albedo, af, gx, gy);
 	tex.a *= f1 ? in1 : in0;
-	vec4 nt = texture(normal_tex, af);
+	vec4 nt = textureGrad(normal_tex, af, gx, gy);
 	alpha = tex.a;
 	// albedo_gain: the baked texels average the cards' small bright
 	// highlights away (measured: devtools/veg_specimen.gd lodcmp).
