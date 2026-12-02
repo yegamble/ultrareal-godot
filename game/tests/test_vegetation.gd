@@ -471,7 +471,7 @@ func test_crown_ao_from_depth() -> void:
 func test_winter_twigs_present() -> void:
 	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
 	check(inc.contains("float stem = step(tex.g, tex.r * 1.04 + 0.01);") and inc.contains("alpha *= max(step(v_rnd * 0.98 + 0.01, ur_leaf), stem);"), "leafless sprays keep their stems")
-	for atlas: String in ["oak_leaves", "birch_leaves"]:
+	for atlas: String in ["oak_leaves", "birch_leaves", "beech_leaves", "palm_fronds"]:
 		var img: Image = VegetationAssets.atlas_albedo(atlas).get_image().duplicate()
 		img.decompress()
 		var off: int = img.get_mipmap_offset(2)
@@ -485,6 +485,9 @@ func test_winter_twigs_present() -> void:
 				if float(data[off + i * 4 + 1]) <= float(data[off + i * 4]) * 1.04 + 2.5:
 					stem += 1
 		check(stem > opaque * 0.02, "%s: stems are %.1f %% of the opaque texels" % [atlas, 100.0 * stem / maxf(opaque, 1.0)])
+		# ...and the leaves are not taken for stems (they would stay on in
+		# winter; the olive beech / palm scans did before build.py's leafier()).
+		check(stem < opaque * 0.15, "%s: leaves not read as stems (%.1f %% stem)" % [atlas, 100.0 * stem / maxf(opaque, 1.0)])
 	for form: String in ["oak", "beech", "birch", "alder", "hazel"]:
 		var sk: Dictionary = VegetationMeshGen.skeleton(VegetationMeshGen.form(form), 9, 0)
 		var twigs: int = 0
@@ -718,6 +721,15 @@ func _gen_sum(d: Dictionary) -> String:
 ## Baked impostor atlases are cached next to the meshes (no bake renders on
 ## later starts): a stored cache loads back byte for byte and marks every
 ## species slot baked; a changed key misses.
+## The impostor bake's cache key covers the atlas pixels (a texture-only
+## rebuild must rebake; the meshes do not depend on them).
+func test_impostor_key_covers_atlas_pixels() -> void:
+	check_eq(VegetationLibrary.impostor_cache_key(), VegetationLibrary.impostor_cache_key(), "stable")
+	var src: String = FileAccess.get_file_as_string("res://vegetation/vegetation_library.gd")
+	var body: String = src.substr(src.find("static func impostor_cache_key()"), 900)
+	check(body.contains("FileAccess.get_md5(VegetationAssets.DIR"), "atlas file hashes in the impostor key")
+
+
 func test_impostor_cache_round_trip() -> void:
 	var keep: String = VegetationLibrary.cache_dir
 	var dir: String = OS.get_temp_dir().path_join("ur_imp_cache_%d" % Time.get_ticks_usec())

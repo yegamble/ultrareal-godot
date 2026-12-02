@@ -556,6 +556,17 @@ def greener(rgb: np.ndarray, amount: float) -> np.ndarray:
     return np.clip(rgb * (1 - w) + target * w, 0, 1)
 
 
+def leafier(rgb: np.ndarray) -> np.ndarray:
+    """Keeps a leaf scan clearly green (green at least 12 % above red; the
+    shader's winter test counts red >= green as bare twig): olive / yellowish
+    texels are pulled to a green hue of the same luminance, in proportion to
+    how far they fall short."""
+    lum = (rgb @ np.array([0.3, 0.59, 0.11], np.float32))[..., None]
+    target = lum * np.array([0.82, 1.12, 0.72], np.float32)
+    w = np.clip((rgb[..., 0:1] * 1.12 - rgb[..., 1:2]) * 8.0 + 0.2, 0.0, 1.0)
+    return np.clip(rgb * (1 - w) + target * w, 0, 1)
+
+
 def cut_sprites(src, key: str, cuts, green: float = 0.0) -> list[Sprite]:
     rgb, a, nrm = load_rgb(src[key + "_diff"]), load_gray(src[key + "_alpha"]), load_rgb(src[key + "_nor"])
     if green > 0.0:
@@ -569,8 +580,12 @@ def cut_sprites(src, key: str, cuts, green: float = 0.0) -> list[Sprite]:
     return out
 
 
-def leaf_sprites(src, key: str, boxes) -> list[Sprite]:
+def leaf_sprites(src, key: str, boxes, green: float = 0.0) -> list[Sprite]:
+    """[green] > 0: leafier() (leaves whose red reaches their green would be
+    taken for the bare twig by the shader's winter test: red >= green)."""
     rgb, a, nrm = load_rgb(src[key + "_color"]), load_gray(src[key + "_opacity"]), load_rgb(src[key + "_nor"])
+    if green > 0.0:
+        rgb = leafier(rgb)
     out = []
     for (x0, y0, x1, y1, bx, by) in boxes:
         out.append(Sprite.cut(rgb, a, nrm, (x0, y0, x1, y1), (bx, by - 30), (bx, by)))
@@ -758,7 +773,7 @@ def main() -> None:
               "shoots": (10, 11), "shoot_at": (0.05, 0.85), "shoot_len": (0.3, 0.46), "shoot_angle": (30, 75), "per_shoot": (16, 20)}
     dbranch = dict(dspray, card_m=1.0, axis_m=1.5, per_axis=(36, 40), stem_w_m=0.018, shoots=(18, 19), shoot_at=(0.04, 0.92),
                    shoot_len=(0.2, 0.32), per_shoot=(22, 26), droop=6)
-    doc["atlases"]["beech_leaves"] = composed_atlas(leaf_sprites(src, "beech", beech_boxes), [dbranch, dspray, dict(dspray, droop=14)], 3301, out, "beech_leaves")
+    doc["atlases"]["beech_leaves"] = composed_atlas(leaf_sprites(src, "beech", beech_boxes, green=1.0), [dbranch, dspray, dict(dspray, droop=14)], 3301, out, "beech_leaves")
     # Palm: pinnate frond sections composited from the eight scanned leaves of
     # Poly Haven island_tree_01 (leaves map) as leaflets, narrowed to palm
     # pinnae (0.3-0.6 m) along a yellow-green rachis on both sides; a 1.7 m
@@ -770,7 +785,7 @@ def main() -> None:
              "spread": (55, 72), "tip_spread": 12, "back_frac": 0.3, "foreshorten": 0.85, "narrow": 0.3, "stem_w_m": 0.016,
              "stem_col": (0.42, 0.4, 0.24), "curl": 3, "droop": 6}
     fbranch = dict(frond, card_m=1.0, axis_m=1.65, per_axis=(40, 44), elem_len=(0.42, 0.58), stem_w_m=0.03)
-    doc["atlases"]["palm_fronds"] = composed_atlas(leaf_sprites(src, "isl", isl_boxes), [fbranch, frond, dict(frond, droop=18)], 5101, out, "palm_fronds", half=True)
+    doc["atlases"]["palm_fronds"] = composed_atlas(leaf_sprites(src, "isl", isl_boxes, green=1.0), [fbranch, frond, dict(frond, droop=18)], 5101, out, "palm_fronds", half=True)
     doc["bark"]["oak_bark"] = bark(src, "oakbark", 512, 1024, (1.0, 2.0), out, "oak_bark")
     doc["bark"]["pine_bark"] = bark(src, "pinebark", 1024, 1024, (2.0, 2.0), out, "pine_bark")
     with open(out / "atlases.json", "w") as f:

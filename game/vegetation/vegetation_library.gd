@@ -141,11 +141,15 @@ static func cache_key() -> String:
 
 
 ## Key of the baked impostor atlases: the meshes' key plus what the bake
-## renders with (the foliage shaders, the species' looks).
+## renders with (the foliage shaders, the species' looks, the atlas pixels).
 static func impostor_cache_key() -> String:
 	var parts: PackedStringArray = [cache_key()]
 	for f: String in ["res://materials/foliage_inc.gdshaderinc", "res://materials/foliage.gdshader"]:
 		parts.append(FileAccess.get_file_as_string(f))
+	# The bake shows the atlases' pixels: a texture-only change (same
+	# atlases.json) must rebake too.
+	for name: String in VegetationAssets.doc().get("atlases", {}):
+		parts.append(FileAccess.get_md5(VegetationAssets.DIR + str(VegetationAssets.doc()["atlases"][name]["albedo"])))
 	for sp: Array in SPECS:
 		parts.append(var_to_str(sp))
 	return "\n".join(parts).md5_text()
