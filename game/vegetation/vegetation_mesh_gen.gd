@@ -37,17 +37,20 @@ const KIND_GRASS: int = 3
 ## Card types (skeleton cards[6]): a whole-branch sprite or a twig sprite.
 const CARD_BRANCH: int = 0
 const CARD_TWIG: int = 1
+## A large quad of a dense leaf-cluster cell (clustered crowns, `quads` > 0).
+const CARD_CLUSTER: int = 2
 ## Mesh parts (UV2.x modulo 4).
 const PART_BARK: int = 0
 const PART_LEAF: int = 1
 const PART_CORE: int = 2
 ## Shape variants per species (chosen per instance by VegetationSystem).
 const VARIANTS: int = 4
-## Diagnosis (bench/scenario_run.gd "-crowns" toggle): true makes [method form]
-## return main 02bea1f's broadleaf forms (lathe-hull crowns, no clusters, birch
-## atlas for hazel, the old palm), so both generations can be compared in one
-## process. Never set in the game.
-static var legacy: bool = false
+## Diagnosis (bench/scenario_run.gd "-crowns" toggle): an earlier generation
+## of the broadleaf forms, so generations can be compared in one process:
+## 1 = main 2b85abd (shell cards and a core per cluster), 2 = main 02bea1f
+## (lathe-hull crowns, no clusters, birch atlas for hazel, the old palm).
+## 0 (the game, always): leaf-cluster quads.
+static var legacy: int = 0
 ## Every tree / shrub form (VegetationLibrary maps the core's species onto these).
 const FORMS: PackedStringArray = ["oak", "beech", "birch", "alder", "spruce", "pine", "tropical", "palm", "hazel", "juniper", "willow", "tropical_shrub"]
 
@@ -98,7 +101,7 @@ const _DEFAULTS: Dictionary = {
 	# carries lateral limbs), scaffold limbs at the fork, lateral limbs'
 	# ascent (degrees) and bow (+ arch up, - sag).
 	"clusters": 0, "cluster_r": 0.3, "cluster_gap": 0.8, "cluster_flat": 0.8, "outer": 0.7,
-	"under_share": 0.3, "core_lod1": 1.5, "cluster_core_ao": Vector2(0.2, 0.4), "fork": 0.0, "scaffolds": 3, "scaffold_len": 0.7, "lat_pitch": Vector2(15.0, 45.0), "lat_bow": 0.1, "twigs_per_m": 1.5,
+	"under_share": 0.3, "quads": 0, "inner_scale": 1.3, "leaf_scale_max": 2.0, "quad_size": 1.05, "cluster_cell": 0, "cover_cap": 0.0, "bare_limb": 0.35, "cover_min_len": 4.0, "lat_r_min": 0.03, "core_lod1": 1.5, "cluster_core_ao": Vector2(0.2, 0.4), "fork": 0.0, "scaffolds": 3, "scaffold_len": 0.7, "lat_pitch": Vector2(15.0, 45.0), "lat_bow": 0.1, "twigs_per_m": 1.5,
 }
 
 
@@ -116,11 +119,14 @@ static func form(name: String) -> Dictionary:
 				"card_len": Vector2(0.8, 1.05), "branch_len": Vector2(1.9, 2.6), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
 				"lod1_scale": 1.9, "crown_w": 0.72}
 			# Clustered crown: an open-grown oak forks low into heavy limbs.
-			if not legacy:
+			if legacy < 2:
 				p.merge({"clusters": 16, "cluster_r": 0.28, "cluster_gap": 0.74, "cluster_flat": 0.75, "outer": 0.85, "fork": 0.3, "scaffolds": 4,
 					"crown_base": 0.17, "crown_r": 10.5, "core": 0.52, "shell_cards": 500, "shell_branch": 0.5, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0),
 					"lat_pitch": Vector2(4.0, 28.0), "lat_bow": 0.06,
 					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
+			if legacy == 0:
+				# Leaf-cluster quads (no cores): more, smaller masses, limbs covered.
+				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "clusters": 56, "cluster_r": 0.115, "cluster_gap": 0.55, "outer": 0.84, "cluster_cell": 0, "quad_size": 1.25, "cover_cap": 0.35, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
 		"beech":
 			# Tall smooth grey bole, dense ovoid crown of ascending limbs; foliage
 			# in flat, horizontal layered sprays.
@@ -131,11 +137,14 @@ static func form(name: String) -> Dictionary:
 				"face_up": 0.8, "lod1_every": 5, "lod1_scale": 1.9, "crown_w": 0.72}
 			# Clustered: a tall bole forking into ascending limbs; many flat,
 			# layered masses of dense beech-type leaves.
-			if not legacy:
+			if legacy < 2:
 				p.merge({"clusters": 19, "cluster_r": 0.26, "cluster_gap": 0.76, "cluster_flat": 0.62, "outer": 0.82, "fork": 0.42, "scaffolds": 5, "scaffold_len": 0.72,
 					"crown_base": 0.24, "crown_r": 8.2, "core": 0.52, "shell_cards": 520, "shell_branch": 0.5, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0),
 					"atlas": "beech_leaves", "face_up": 0.6, "lat_pitch": Vector2(10.0, 40.0), "lat_bow": 0.06,
 					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
+			if legacy == 0:
+				# Leaf-cluster quads (no cores): more, smaller masses, limbs covered.
+				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "clusters": 48, "cluster_r": 0.15, "cluster_gap": 0.55, "outer": 0.85, "cluster_cell": 1, "quad_size": 1.3, "cover_cap": 0.35, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
 		"birch":
 			# Slender white stem to the top, narrow open crown of ascending limbs
 			# arching over at the ends, fine pendulous twigs (hanging sprays).
@@ -146,10 +155,13 @@ static func form(name: String) -> Dictionary:
 				"lod1_every": 5, "lod1_scale": 1.9, "crown_w": 0.65}
 			# Clustered: limbs rise from the white stem and arch over; small
 			# masses of hanging sprays.
-			if not legacy:
+			if legacy < 2:
 				p.merge({"clusters": 16, "cluster_r": 0.31, "cluster_gap": 0.78, "cluster_flat": 0.95, "outer": 0.8, "crown_base": 0.32, "crown_r": 4.4, "core": 0.48,
 					"shell_cards": 580, "shell_branch": 0.45, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0), "lat_pitch": Vector2(40.0, 65.0), "lat_bow": 0.14,
 					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
+			if legacy == 0:
+				# Leaf-cluster quads (no cores): more, smaller masses, limbs covered.
+				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "clusters": 34, "cluster_r": 0.215, "cluster_gap": 0.6, "outer": 0.9, "cluster_cell": 2, "cover_cap": 0.35, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
 		"alder":
 			# Single straight stem to the top (excurrent), narrow conical-ovoid
 			# crown of many short, near-horizontal limbs; dark dense foliage.
@@ -159,10 +171,13 @@ static func form(name: String) -> Dictionary:
 				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(1.8, 2.3), "branch_per_l2": 1, "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1,
 				"lod1_scale": 1.9, "crown_w": 0.7}
 			# Clustered: short limbs all the way up a straight stem, dense dark masses.
-			if not legacy:
+			if legacy < 2:
 				p.merge({"clusters": 16, "cluster_r": 0.31, "cluster_gap": 0.76, "cluster_flat": 0.8, "outer": 0.8, "crown_base": 0.2, "crown_r": 4.8, "core": 0.52,
 					"shell_cards": 460, "shell_branch": 0.5, "shell_len": 1.2, "shell_depth": Vector2(0.82, 1.0), "atlas": "beech_leaves", "lat_pitch": Vector2(5.0, 35.0), "lat_bow": 0.05,
 					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
+			if legacy == 0:
+				# Leaf-cluster quads (no cores): more, smaller masses, limbs covered.
+				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "clusters": 38, "cluster_r": 0.21, "cluster_gap": 0.6, "outer": 0.9, "cluster_cell": 1, "cover_cap": 0.35, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
 		"spruce":
 			# Dense spire: trunk to the top, whorls of limbs drooping and turning up
 			# at the tips, curtains of hanging branchlets; foliage to near the ground
@@ -188,11 +203,14 @@ static func form(name: String) -> Dictionary:
 				"face_up": 0.6, "lod1_every": 5, "lod1_scale": 1.9, "crown_w": 0.72}
 			# Clustered: a tall bole forking into a few huge limbs under a wide,
 			# flat umbrella of separate leaf masses.
-			if not legacy:
+			if legacy < 2:
 				p.merge({"clusters": 16, "cluster_r": 0.25, "cluster_gap": 0.74, "cluster_flat": 0.55, "outer": 0.85, "fork": 0.44, "scaffolds": 4, "scaffold_len": 0.75,
 					"crown_base": 0.42, "crown_r": 14.0, "core": 0.45, "under_share": 0.36, "shell_cards": 560, "shell_branch": 0.5, "shell_len": 1.25, "shell_depth": Vector2(0.82, 1.0),
 					"lat_pitch": Vector2(10.0, 30.0), "lat_bow": 0.05,
 					"lod1_every": 7, "lod1_branch_every": 5, "lod1_scale": 1.8, "lod1_branch_scale": 1.5}, true)
+			if legacy == 0:
+				# Leaf-cluster quads (no cores): more, smaller masses, limbs covered.
+				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "clusters": 60, "cluster_r": 0.107, "cluster_gap": 0.55, "outer": 0.86, "cluster_cell": 3, "quad_size": 1.25, "cover_cap": 0.35, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
 		"palm":
 			# Slender curved trunk without branches, a crown of arching pinnate
 			# fronds at the top (scanned frond sections, palm_fronds atlas).
@@ -200,13 +218,13 @@ static func form(name: String) -> Dictionary:
 				"trunk_segs": 8, "crown_base": 0.85, "crown_r": 4.4, "l1_n": 16, "card_len": Vector2(0.85, 1.15), "branch_len": Vector2(1.8, 2.4),
 				"core": 0.0, "lod1_every": 4, "lod1_scale": 1.6, "lod1_branch_every": 3, "lod1_branch_scale": 1.3, "lod1_limbs": false,
 				"crown_w": 0.5, "evergreen": false}
-			if legacy:
+			if legacy >= 2:
 				# main 02bea1f: rows of birch leaf sprays along the rachis.
 				p.merge({"atlas": "birch_leaves", "crown_r": 3.5, "card_len": Vector2(0.6, 0.8), "branch_len": Vector2(1.6, 2.2), "legacy_palm": true}, true)
 		"hazel":
 			# Multi-stemmed: many stems from the root arching out, side shoots,
 			# rounded leaves in a dense mound.
-			p = {"lobes": 6, "lobe_amp": 0.26, "core": 0.68, "shell_branch": 0.8, "shell_cards": 130, "clump_r": 0.45, "lod1_every": 6, "lod1_scale": 1.7, "lod1_branch_every": 4, "lod1_branch_scale": 1.45, "lod1_limbs": false, "shell_len": 1.15, "habit": "shrub", "atlas": "birch_leaves" if legacy else "beech_leaves", "bark": "oak_bark", "height": 4.0, "stems": 9, "stem_spread": 0.45, "crown_r": 2.0,
+			p = {"lobes": 6, "lobe_amp": 0.26, "core": 0.68, "shell_branch": 0.8, "shell_cards": 130, "clump_r": 0.45, "lod1_every": 6, "lod1_scale": 1.7, "lod1_branch_every": 4, "lod1_branch_scale": 1.45, "lod1_limbs": false, "shell_len": 1.15, "habit": "shrub", "atlas": "birch_leaves" if legacy >= 2 else "beech_leaves", "bark": "oak_bark", "height": 4.0, "stems": 9, "stem_spread": 0.45, "crown_r": 2.0,
 				"shape": SHAPE_SPHERICAL, "crown_base": 0.15, "l1_droop": 0.4, "l2_per_m": 1.0, "l2_len": 0.45, "l2_spread": 50.0, "l2_droop": 0.4,
 				"card_len": Vector2(0.75, 1.0), "branch_len": Vector2(1.4, 1.9), "twig_per_l2": 1, "tip_twigs": 1, "branch_per_l1": 1, "hang": 0.2,
 				"crown_w": 0.75}
@@ -548,6 +566,8 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 		var yaw: float = r.randf() * TAU
 		var env: float = _env(f, v, y0, y1, y, yaw)
 		var outer: bool = r.randf() < float(f["outer"])
+		if not outer and int(f["quads"]) > 0:
+			rc *= float(f["inner_scale"])   # leaf-cluster crowns: big inner masses, a leafy backdrop
 		var rad: float = maxf(env - rc * 0.8, 0.0) if outer else env * r.randf_range(0.05, 0.5)
 		var c := Vector3(cos(yaw) * rad, y, sin(yaw) * rad)
 		var ok: bool = true
@@ -634,7 +654,7 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 		var asc: float = tan(deg_to_rad(r.randf_range(lp.x, lp.y)))
 		var ys: float = clampf(c.y - hd * asc, minf(y0 * 0.85, fork_y - 0.5), fork_y - 0.3)
 		var at: Array = _trunk_at(tr, ys)
-		limb_of[i] = [(at[0] as Vector3), maxf(float(at[1]) * 0.55 * sqrt(float(cl[i][1]) * float(cl[i][1]) / total) * 2.2, 0.03), r.randf(), false]
+		limb_of[i] = [(at[0] as Vector3), maxf(float(at[1]) * 0.55 * sqrt(float(cl[i][1]) * float(cl[i][1]) / total) * 2.2, float(f["lat_r_min"])), r.randf(), false]
 	var clumps: Array = []
 	var pts := PackedVector3Array()
 	var sws := PackedFloat32Array()
@@ -672,6 +692,14 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 				pts.append(q)
 				sws.append(0.8)
 				phs.append(ph)
+	if int(f["quads"]) > 0:
+		# 3'. Foliage clusters as a few large intersecting quads of a dense
+		# leaf-cluster cell (leaf_clusters atlas), after covering bare limbs.
+		_cover_limbs(f, r, limbs, cl, clumps, flat, rc0)
+		for i: int in cl.size():
+			_cluster_quads(f, r, cl[i][0], float(cl[i][1]), bool(cl[i][2]), float((clumps[i] as Array)[3]), cards, st, (cl[i] as Array).size() > 3)
+		var th2: float = minf(y0, fork_y) + 1.0
+		return {"limbs": limbs, "cards": cards, "clumps": clumps, "height": H, "trunk_radius": float(f["r0"]), "trunk_height": th2}
 	# 3. Cards on every cluster's shell, by area.
 	const GC: float = 1.5
 	var grid: Dictionary = {}
@@ -688,6 +716,95 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 		_shell_cards(f, v, r, y0, y1, cc, [cl[i][0], rc, n_c, true, bool(cl[i][2])], pts, sws, phs, grid, cards, st, golden)
 	var th: float = minf(y0, fork_y) + 1.0
 	return {"limbs": limbs, "cards": cards, "clumps": clumps, "height": H, "trunk_radius": float(f["r0"]), "trunk_height": th}
+
+
+## Limbs disappear into foliage: every stretch of a limb (secondaries and
+## laterals; scaffolds beyond [code]bare_scaffold[/code] of their length)
+## that runs outside all clusters gets a smaller cluster on it, so only the
+## trunk, the fork and the base of the main limbs show.
+static func _cover_limbs(f: Dictionary, r: RandomNumberGenerator, limbs: Array, cl: Array, clumps: Array, flat: float, rc0: float) -> void:
+	var cap: int = roundi(cl.size() * float(f["cover_cap"]))
+	var added: int = 0
+	for l: Array in limbs:
+		var level: int = l[4]
+		if level < 1 or level > 2:
+			continue
+		var lp: PackedVector3Array = l[0]
+		var total: float = 0.0
+		for i: int in lp.size() - 1:
+			total += lp[i].distance_to(lp[i + 1])
+		if total < float(f["cover_min_len"]):
+			continue
+		var acc: float = 0.0
+		for i: int in lp.size() - 1:
+			var seg: float = lp[i].distance_to(lp[i + 1])
+			var n: int = maxi(1, ceili(seg / 0.6))
+			for k: int in n:
+				var q: Vector3 = lp[i].lerp(lp[i + 1], (float(k) + 0.5) / n)
+				var along: float = (acc + seg * (float(k) + 0.5) / n) / maxf(total, 0.01)
+				if along < float(f["bare_limb"]):
+					continue
+				if _in_cluster(cl, q, flat, 0.95):
+					continue
+				if added >= cap:
+					return
+				var rc: float = rc0 * r.randf_range(0.6, 0.85)
+				cl.append([q + Vector3(0.0, rc * flat * 0.25, 0.0), rc, false, true])
+				clumps.append([q, rc, flat, float(l[3])])
+				added += 1
+			acc += seg
+
+
+static func _in_cluster(cl: Array, q: Vector3, flat: float, k: float) -> bool:
+	for c: Array in cl:
+		var d: Vector3 = q - (c[0] as Vector3)
+		d.y /= flat
+		if d.length() < float(c[1]) * k:
+			return true
+	return false
+
+
+## One foliage cluster as [code]quads[/code] large intersecting quads of the
+## species' dense leaf-cluster cell, sized to the cluster: two vertical planes
+## at right angles and a near-horizontal one (always drawn: the High preset
+## keeps these 3), then two diagonal vertical ones (thinned below Ultra, see
+## build_from). Each quad is centred on the cluster, rolled a little at random;
+## its normals bend out of the cluster (soft rounded shading,
+## _shade_clump_card). Card extras: [9] centre, [10] radius, [11] outer,
+## [12] quad index, [13] limb-cover cluster.
+static func _cluster_quads(f: Dictionary, r: RandomNumberGenerator, c: Vector3, rc: float, outer: bool, phase: float, cards: Array, st: Dictionary, cover: bool = false) -> void:
+	# Limb-cover clusters: two crossed vertical quads, LOD0 only.
+	var nq: int = 2 if cover else int(f["quads"])
+	# The first quad faces out of the crown (seen face-on from outside, most
+	# coverage per area), the second at right angles to it.
+	var yaw: float = atan2(c.z, c.x) + r.randf_range(-0.35, 0.35) if Vector2(c.x, c.z).length() > 0.5 else r.randf() * TAU
+	var size: float = rc * 2.0 * float(f["quad_size"]) * r.randf_range(0.92, 1.08)
+	# Leaves at most 2x their scanned size: the quad is capped at twice the
+	# cluster cell's physical size.
+	var cells: Array[Dictionary] = VegetationAssets.sprites(str(f["atlas"]))
+	if not cells.is_empty():
+		size = minf(size, float(cells[int(f["cluster_cell"]) % cells.size()]["length_m"]) * float(f["leaf_scale_max"]))
+	for qi: int in nq:
+		var up: Vector3
+		var face: Vector3
+		if qi == 2:
+			# Near horizontal: what the cluster shows from above and below.
+			var hd := Vector3(cos(yaw + 0.8), 0.0, sin(yaw + 0.8))
+			face = (Vector3.UP + _rand_dir(r) * 0.25).normalized()
+			up = (hd - face * hd.dot(face)).normalized()
+		else:
+			var a: float = yaw + [0.0, PI * 0.5, 0.0, PI * 0.25, PI * 0.75][qi]
+			face = Vector3(cos(a), r.randf_range(-0.15, 0.15), sin(a)).normalized()
+			var roll: float = r.randf_range(-0.35, 0.35)
+			var side: Vector3 = face.cross(Vector3.UP).normalized()
+			up = (Vector3.UP * cos(roll) + side * sin(roll)).normalized()
+		var base: Vector3 = c - up * size * 0.5
+		# Quads 3+ are thinnable below Ultra (veg_crown < 1): their random
+		# makes fract(rnd * 17.31) >= 0.5 (the shader's thinning test).
+		var rnd: float = r.randf()
+		if qi >= 3:
+			rnd = (float(r.randi_range(0, 16)) + r.randf_range(0.5, 0.95)) / 17.31
+		cards.append([base, up, face, size, 0.75, phase, CARD_CLUSTER, rnd, _idx(st), c, rc, outer, qi, cover])
 
 
 ## A limb from [param a] to [param b]: a polyline of [param segs] segments
@@ -1369,18 +1486,28 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 	var crown_w: float = float(f["crown_w"])
 	var grow_b: float = float(f["lod1_branch_scale"])
 	var b_every: int = int(f["lod1_branch_every"])
-	var by_kind: Array = [[], []]   # 0 branch sprites, 1 twig sprites
+	var by_kind: Array = [[], [], []]   # 0 branch sprites, 1 twig sprites, 2 leaf clusters
 	var core_k: float = float(f["core"])
 	var has_core: bool = core_k > 0.0 and not e.is_empty()
 	var clustered: bool = int(f["clusters"]) > 0 and not (sk.get("clumps", []) as Array).is_empty()
 	for sp: Dictionary in sprites:
-		(by_kind[0 if sp["kind"] == "branch" else 1] as Array).append(sp)
+		(by_kind[0 if sp["kind"] == "branch" else (2 if sp["kind"] == "cluster" else 1)] as Array).append(sp)
 	for c: Array in sk["cards"]:
 		var base: Vector3 = c[0]
 		var up: Vector3 = c[1]
 		var length: float = c[3]
 		var type: int = c[6]
-		if lod >= 1:
+		if type == CARD_CLUSTER:
+			# Cluster quads: LOD1 the outward (one-sided) and the horizontal quad
+			# of the crown's clusters and the perpendicular one of about half of
+			# them (not the small limb-cover ones: hidden at 60 m+); the near
+			# shadow caster the outward quad of each.
+			var qi: int = c[12]
+			var cover: bool = c.size() > 13 and bool(c[13])
+			var half: bool = fposmod((c[9] as Vector3).x * 7.13 + (c[9] as Vector3).z * 3.71, 2.0) < 1.0
+			if (lod == 1 and ((qi == 1 and not half) or qi >= 3 or cover)) or (lod == 2 and (qi != 0 or cover)):
+				continue
+		elif lod >= 1:
 			# LOD 2 (near shadow caster): half of LOD1's cards (clustered crowns: a
 			# third), grown a little more.
 			var k: int = (3 if clustered else 2) if lod == 2 else 1
@@ -1411,8 +1538,13 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 				continue
 		var list: Array = by_kind[type] if not (by_kind[type] as Array).is_empty() else sprites
 		var spr: Dictionary = list[int(rnd * 997.0) % list.size()]
+		if type == CARD_CLUSTER:
+			spr = list[int(f["cluster_cell"]) % list.size()]
 		var col := Color(float(c[4]), 1.0, float(c[5]), 1.0)
 		var first: int = leaves.vcount()
+		if type == CARD_CLUSTER:
+			# Centred on the cluster: the sprite's base sits below the mass.
+			base = (c[9] as Vector3) - up.normalized() * length * _cluster_centre_frac(spr)
 		leaves.add_sprite_card(spr, base, up, c[2], length, crown_c, crown_r, 0.0, col, rnd, fmod(rnd * 13.0, 1.0) > 0.5)
 		# LOD0 cards of cored crowns can be thinned by the crown-density setting
 		# (open crowns, e.g. pine's tuft clumps, would show their limbs)
@@ -1421,7 +1553,10 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 		# the outer masses keep their branch sprays, or High's half density
 		# turns them to lace over their cores.
 		var thin: bool = float(f["core"]) >= 0.5 and not clustered
-		if clustered and c.size() > 11:
+		if type == CARD_CLUSTER:
+			# Quads 3+ (the diagonal ones): drawn at Ultra only.
+			thin = int(c[12]) >= 3
+		elif clustered and c.size() > 11:
 			# Inner clusters: every card; outer ones: the small twig cards and
 			# 60 % of the big branch sprays (the rest keep the masses' coverage
 			# and outline).
@@ -1433,6 +1568,16 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 			_shade_clump_card(leaves, first, e, crown_w, vtag + PART_LEAF, c[9], float(c[10]))
 		else:
 			_shade_card(leaves, first, e, crown_w, vtag + PART_LEAF)
+		if type == CARD_CLUSTER and int(c[12]) == 0 and bool(c[11]) and not (c.size() > 13 and bool(c[13])) and lod < 2:
+			# The outward quad of a crown cluster is one-sided (foliage_inc: the
+			# crown's far half is culled per view): one normal for the whole
+			# quad, out of the cluster and the crown at its centre (UV2.y + 4).
+			var qc: Vector3 = c[9]
+			var on: Vector3 = Vector3(qc.x, 0.0, qc.z).normalized() + (c[2] as Vector3).normalized() * 2.0
+			on = on.normalized() if on.length_squared() > 1e-6 else Vector3.UP
+			for i: int in range(first, leaves.vcount()):
+				leaves.normals[i] = on
+				leaves.uv2s[i] = Vector2(leaves.uv2s[i].x, leaves.uv2s[i].y + 4.0)
 		n_cards += 1
 		cmin = minf(cmin, length)
 		cmax = maxf(cmax, length)
@@ -1454,6 +1599,18 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 			_add_core(core, e, float(f["core"]), f["core_ao"], vtag, 12 if fine else 8, 7 if fine else 6, 0.5 if lod == 0 else 0.25)
 	return {"bark": bark, "leaves": leaves, "core": core, "height": sk["height"], "trunk_radius": sk["trunk_radius"], "trunk_height": sk["trunk_height"],
 		"crown_c": crown_c, "crown_r": crown_r, "cards": n_cards, "card_min": cmin, "card_max": cmax, "atlas": f["atlas"]}
+
+
+## Height of a sprite outline's centre above its base, as a fraction of its
+## length (cluster quads are centred on their cluster).
+static func _cluster_centre_frac(spr: Dictionary) -> float:
+	var pm: PackedVector2Array = spr["polygon_m"]
+	var lo: float = INF
+	var hi: float = -INF
+	for q: Vector2 in pm:
+		lo = minf(lo, q.y)
+		hi = maxf(hi, q.y)
+	return (lo + hi) * 0.5 / maxf(float(spr["length_m"]), 0.01)
 
 
 ## UV2.x of vertices from [param first] on: part + 4 * variant.

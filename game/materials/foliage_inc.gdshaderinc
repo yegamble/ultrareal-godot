@@ -138,13 +138,26 @@ void vertex() {
 #if defined(FOLIAGE_TREE)
 	float vtag = floor(UV2.x * 0.25 + 0.01);
 	v_part = UV2.x - vtag * 4.0;
-	// UV2.y >= 2: a LOD0 card the crown-density setting may thin out.
-	bool thinnable = UV2.y >= 2.0;
-	v_rnd = UV2.y - (thinnable ? 2.0 : 0.0);
+	// Foliage cards: UV2.y >= 4: one-sided (a leaf-cluster quad facing out of
+	// the crown, VegetationMeshGen._cluster_quads); then >= 2: a LOD0 card the
+	// crown-density setting may thin out; the rest is the card's random.
+	bool leafpart = v_part > 0.5 && v_part < 1.5;
+	bool one_sided = leafpart && UV2.y >= 4.0;
+	float uvy = UV2.y - (one_sided ? 4.0 : 0.0);
+	bool thinnable = uvy >= 2.0;
+	v_rnd = uvy - (thinnable ? 2.0 : 0.0);
 	v_obj_y = VERTEX.y;
 	// Another variant's geometry, or a thinned card: collapse to a point
 	// (culled as degenerate, no fragment work).
 	bool vkill = (INSTANCE_CUSTOM.w > 0.5 && abs(vtag - (INSTANCE_CUSTOM.w - 1.0)) > 0.5) || (thinnable && fract(v_rnd * 17.31) >= crown_keep);
+	if (one_sided) {
+		// The far half of the crown's shell faces away: those quads are behind
+		// the near half and are dropped whole (the quad's normal is constant;
+		// the view direction is taken from the crown centre, so every vertex
+		// of a quad decides alike).
+		vec3 crown_ctr = (MODEL_MATRIX * vec4(0.0, tree_height * 0.6, 0.0, 1.0)).xyz;
+		vkill = vkill || dot(mat3(MODEL_MATRIX) * NORMAL, CAMERA_POSITION_WORLD - crown_ctr) < 0.0;
+	}
 	v_canopy = ur_canopy_at(wp_inst).r;
 #endif
 #if defined(FOLIAGE_GRASS)

@@ -115,6 +115,9 @@ func add(acc: MeshAccum, xf: Transform3D, look: Dictionary, atlas: String, bark:
 			sx[i] = w * 0.5 + q.x / -q.z * focal
 			sy[i] = h * 0.5 - q.y / -q.z * focal
 	var sun: Vector3 = SUN.normalized()
+	var top_y: float = 0.0
+	for p: Vector3 in acc.verts:
+		top_y = maxf(top_y, p.y)
 	var idx: PackedInt32Array = acc.indices
 	for t: int in range(0, idx.size(), 3):
 		var i0: int = idx[t]
@@ -124,6 +127,12 @@ func add(acc: MeshAccum, xf: Transform3D, look: Dictionary, atlas: String, bark:
 			continue
 		var part: int = posmod(int(floor(acc.uv2s[i0].x + 0.01)), 4)
 		var rnd: float = acc.uv2s[i0].y
+		if part == VegetationMeshGen.PART_LEAF and rnd >= 4.0:
+			# One-sided cluster quad: dropped when it faces away from the camera
+			# (seen from the crown centre, as foliage_inc does).
+			rnd -= 4.0
+			if (wn[i0]).dot(cam.origin - (xf * Vector3(0.0, top_y * 0.6, 0.0))) < 0.0:
+				continue
 		if rnd >= 2.0:
 			rnd -= 2.0
 			if part == VegetationMeshGen.PART_LEAF and fmod(rnd * 17.31, 1.0) >= crown_keep:
@@ -241,7 +250,8 @@ func foliage_mask() -> PackedByteArray:
 ## mean radius above the dips on both sides), "concavity": 1 - area inside the outline row spans /
 ## area of their convex hull (0 for an oval, larger for a lumpy outline),
 ## "gaps": share of the pixels inside the row spans that see through the
-## crown (sky / ground between the masses), "core_seen": share of the crown's
+## crown (sky / ground between the masses), "bark_seen": share of them whose
+## first hit is a limb (bare wood showing inside the crown), "core_seen": share of the crown's
 ## foliage pixels whose first hit is a crown core rather than a card
 ## ([param below]: seen from under the tree, looking up; [param keep]: the
 ## LOD0 crown density, High 0.5),
@@ -264,6 +274,7 @@ static func crown_metrics(acc: MeshAccum, height: float, atlas: String, yaw: flo
 	var n: int = res
 	var fol: int = 0
 	var core: int = 0
+	var bark_in: int = 0   # bark seen first inside the crown's row spans
 	var span_area: int = 0
 	var pts: Array[Vector2] = []
 	var cx: float = 0.0
@@ -287,6 +298,9 @@ static func crown_metrics(acc: MeshAccum, height: float, atlas: String, yaw: flo
 				last = x
 		if first >= 0:
 			span_area += last - first + 1
+			for x: int in range(first, last + 1):
+				if vr.kind[y * n + x] == 2:
+					bark_in += 1
 			pts.append(Vector2(first, y))
 			pts.append(Vector2(last + 1, y))
 			pts.append(Vector2(first, y + 1))
@@ -337,6 +351,6 @@ static func crown_metrics(acc: MeshAccum, height: float, atlas: String, yaw: flo
 		if is_max and sm[i] - maxf(lo_l, lo_r) >= 0.04 * mean:
 			masses += 1
 	return {"masses": masses, "concavity": 1.0 - float(span_area) / maxf(hull_area, 1.0), "gaps": 1.0 - float(fol) / maxf(span_area, 1.0),
-		"core_seen": float(core) / fol, "width": (xmax - xmin + 1) * m_per_px, "height": (bottom - top + 1) * m_per_px,
+		"core_seen": float(core) / fol, "bark_seen": float(bark_in) / maxf(span_area, 1.0), "width": (xmax - xmin + 1) * m_per_px, "height": (bottom - top + 1) * m_per_px,
 		"base": height * 0.5 + (n * 0.5 - (bottom + 1)) * m_per_px}
 
