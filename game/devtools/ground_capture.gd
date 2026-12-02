@@ -1,0 +1,432 @@
+extends SceneTree
+## Dev tool (ground look): runs the real game scene on the core (windowed,
+## High preset unless told otherwise) and saves JPG views of the ground, the
+## meadow and the light under trees from cameras that depend only on the world
+## seed, the terrain and the core's plant list, so the same command on two
+## builds gives identical cameras (before / after comparisons).
+##
+## Shots: world "forest": forest_floor (eye level in the densest stand,
+## looking along the ground), horizon (35 m up, looking over the land towards
+## a world corner). World "suburb": lawn (eye level on a front lawn), aerial
+## (70 m up over the settlement), meadow (eye level on the most open natural
+## ground, looking towards trees), forest_edge (from that ground towards the
+## trees), snow (the meadow view in January snow), dry (the meadow view at
+## dormant-season grass, only when asked for).
+## Usage: Godot --path game -s res://devtools/ground_capture.gd -- <out_dir> [world:seed] [shots|all] [preset]
+## With --headless no image is taken; each shot prints the ground-cover
+## instance counts per density band at its camera instead.
+
+var out_dir: String = "user://ground_capture"
+var game: GameWorldScene
+var cam: Camera3D
+var filters: PackedStringArray = ["all"]
+var w: SimWorld
+var world_spec: String = "forest:7"
+var _saves_dir: String = ""
+
+const GRID: float = 8.0
+var _grid: Dictionary = {}   # Vector2i -> Array of tree positions
+
+
+func _initialize() -> void:
+	_saves_dir = BenchUtil.isolate_saves()
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	if args.size() > 0:
+		out_dir = args[0]
+	if args.size() > 1:
+		world_spec = args[1]
+	if args.size() > 2:
+		filters = args[2].split(",")
+	var preset: int = 2
+	if args.size() > 3:
+		preset = ["low", "medium", "high", "ultra"].find(args[3])
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	BenchUtil.keep_window_drawable()
+	var settings: Node = root.get_node("Settings")
+	settings.save_path = "user://ground_capture_settings.cfg"
+	settings.apply_preset(preset, false)
+	settings.values["vsync"] = false
+	settings.values["show_diagnostics"] = false
+	settings.apply()
+	var cfg := WorldConfig.from_preset(world_spec.get_slice(":", 0), world_spec.get_slice(":", 1))
+	cfg.data["persistence"] = 0
+	GameSession.pending_config = cfg
+	GameSession.pending_name = "ground"
+	GameSession.pending_save = ""
+	game = (load("res://scenes/game_world.tscn") as PackedScene).instantiate()
+	root.add_child(game)
+	_run.call_deferred()
+
+
+func _want(n: String) -> bool:
+	for f: String in filters:
+		if f == n or (f == "all" and n != "dry"):
+			return true
+	return false
+
+
+func _run() -> void:
+	await game.world_ready
+	w = game.world
+	cam = Camera3D.new()
+	cam.far = 6000.0
+	cam.fov = 70.0
+	game.add_child(cam)
+	cam.make_current()
+	game.player.set_physics_process(false)
+	game.ui.hud.visible = false
+	w.viewer = cam
+	var sp: Vector3 = w.world_to_local(w.spawn_world[0], w.spawn_world[1], w.spawn_world[2])
+	await _env({"weather": "clear", "set_day_of_year": 172.0, "set_time_of_day_h": 10.5})
+	cam.global_position = sp + Vector3(0, 2, 0)
+	await _settle()
+	var trees: Array = _trees()
+	_build_grid(trees)
+	print("trees loaded: %d" % trees.size())
+	if OS.get_environment("GROUND_DEBUG") != "":
+		print("canopy rasters %d on=%s tex=%s" % [w.canopy._rasters.size(), RenderingServer.global_shader_parameter_get(&"ur_canopy_on"), RenderingServer.global_shader_parameter_get(&"ur_canopy")])
+		w.canopy._image.save_png(out_dir.path_join("canopy.png"))
+	if world_spec.begins_with("forest"):
+		await _forest_shots(sp, trees)
+	else:
+		await _suburb_shots(sp)
+		await _open_shots(sp, trees)
+	print("done")
+	await game._shutdown()
+	quit()
+
+
+func _forest_shots(sp: Vector3, trees: Array) -> void:
+	# Forest floor: the tree within 150 m of spawn with the most trees within
+	# ~24 m; eye height, looking along the densest direction, slightly down.
+	var best: Vector3 = sp
+	var best_n: int = -1
+	for t: Vector3 in trees:
+		if Vector2(t.x - sp.x, t.z - sp.z).length() > 150.0:
+			continue
+		var n: int = _trees_near(t, 3)
+		if n > best_n:
+			best_n = n
+			best = t
+	var d: Vector3 = _densest_dir(trees, best, 40.0)
+	var eye: Vector3 = best - d * 1.5 + d.cross(Vector3.UP) * 1.2
+	eye.y = _ground(eye) + 1.6
+	var at: Vector3 = eye + d * 14.0
+	at.y = lerpf(_ground(at) + 0.6, eye.y, 0.5)
+	await _shot("forest_floor", eye, at)
+	# Horizon: 35 m above spawn ground, looking level along the direction
+	# with the most land before the world edge.
+	var e3: Vector3 = sp
+	e3.y = _ground(sp) + 35.0
+	var h_dir := Vector3(1.0, 0.0, 1.0).normalized()   # towards a world corner: most land
+	await _shot("horizon", e3, e3 + h_dir * 300.0 + Vector3(0, -18.0, 0))
+
+
+func _open_shots(sp: Vector3, trees: Array) -> void:
+	# Open natural ground: the most open grass sample within 500 m of spawn
+	# (no tree trunk within 14 m) that sees the most trees 25-90 m away.
+	var open: Array = _open_ground(sp, trees, 500.0)
+	print("open ground: %s" % [open])
+	if not open.is_empty():
+		var p: Vector3 = open[0]
+		var dir: Vector3 = open[1]
+		var e: Vector3 = p
+		e.y = _ground(p) + 1.6
+		var a: Vector3 = p + dir * 40.0
+		a.y = _ground(a) + 3.0
+		await _shot("meadow", e, a)
+		# Forest edge: 20 m before the nearest tree along that direction, at
+		# eye height, looking at the trees' crowns.
+		var hit: float = _first_tree_along(p, dir, 120.0)
+		var e2: Vector3 = p + dir * maxf(hit - 22.0, 0.0)
+		e2.y = _ground(e2) + 1.7
+		var a2: Vector3 = p + dir * (hit + 10.0)
+		a2.y = _ground(a2) + 7.0
+		await _shot("forest_edge", e2, a2)
+	if not open.is_empty() and (_want("snow") or _want("dry")):
+		var p: Vector3 = open[0]
+		var dir: Vector3 = open[1]
+		var e: Vector3 = p
+		e.y = _ground(p) + 1.6
+		var a: Vector3 = p + dir * 40.0
+		a.y = _ground(a) + 3.0
+		if _want("dry"):
+			await _env({"weather": "clear", "set_day_of_year": 330.0, "set_time_of_day_h": 11.0})
+			await _shot("dry", e, a)
+		if _want("snow"):
+			# Snow lying 15 cm deep (EnvControl override), light snowfall.
+			await _env({"weather": {"preset": "snow", "snow_depth_m": 0.15}, "set_day_of_year": 20.0, "set_time_of_day_h": 12.0})
+			for k: int in 300:
+				await process_frame
+			await _shot("snow", e, a)
+
+
+func _suburb_shots(sp: Vector3) -> void:
+	var town := Vector3(sp.x, sp.y, sp.z)
+	var st: Variant = w.info.get("settlement")
+	if st is Dictionary and (st as Dictionary).get("center") is Array:
+		var c: Array = (st as Dictionary)["center"]
+		town = w.world_to_local(float(c[0]), w.spawn_world[1], float(c[1]))
+	if _want("lawn"):
+		var lawn: Array = _lawn_view(town, 220.0)
+		if not lawn.is_empty():
+			var e: Vector3 = lawn[0]
+			e.y = _ground(e) + 1.6
+			var a: Vector3 = (lawn[0] as Vector3) + (lawn[1] as Vector3) * 20.0
+			a.y = _ground(a) + 0.8
+			await _shot("lawn", e, a)
+	if _want("aerial"):
+		var eye: Vector3 = town + Vector3(-140.0, 0.0, -140.0)
+		eye.y = _ground(eye) + 70.0
+		var at: Vector3 = town
+		at.y = _ground(town)
+		await _shot("aerial", eye, at)
+
+
+## Tree positions (local) of every tree-sized instance, in a fixed order.
+func _trees() -> Array:
+	var out: Array = []
+	var vs: VegetationSystem = w.vegetation
+	for key: Vector2i in vs._chunks:
+		var c: VegetationSystem.ChunkVeg = vs._chunks[key]
+		var base: Vector3 = vs._chunk_origin(c)
+		for i: int in c.species.size():
+			if c.state[i] != 0 or not vs.species.has(c.species[i]):
+				continue
+			var s: VegetationSpecies = vs.species[c.species[i]]
+			if s.height * c.scale[i] < 6.0:
+				continue
+			out.append(base + c.positions[i])
+	out.sort_custom(func(a: Vector3, b: Vector3) -> bool:
+		return a.x < b.x or (a.x == b.x and a.z < b.z))
+	return out
+
+
+func _build_grid(trees: Array) -> void:
+	_grid.clear()
+	for t: Vector3 in trees:
+		var k := Vector2i(floori(t.x / GRID), floori(t.z / GRID))
+		if not _grid.has(k):
+			_grid[k] = []
+		(_grid[k] as Array).append(t)
+
+
+func _trees_near(p: Vector3, cells: int) -> int:
+	var n: int = 0
+	for gx: int in range(-cells, cells + 1):
+		for gz: int in range(-cells, cells + 1):
+			n += (_grid.get(Vector2i(floori(p.x / GRID) + gx, floori(p.z / GRID) + gz), []) as Array).size()
+	return n
+
+
+func _nearest_tree(p: Vector3, r: float) -> float:
+	var best: float = r
+	var c: int = ceili(r / GRID)
+	for gx: int in range(-c, c + 1):
+		for gz: int in range(-c, c + 1):
+			for t: Vector3 in _grid.get(Vector2i(floori(p.x / GRID) + gx, floori(p.z / GRID) + gz), []):
+				best = minf(best, Vector2(t.x - p.x, t.z - p.z).length())
+	return best
+
+
+func _densest_dir(trees: Array, p: Vector3, r: float) -> Vector3:
+	var best := Vector3.FORWARD
+	var best_n: int = -1
+	for k: int in 16:
+		var a: float = TAU * k / 16.0
+		var d := Vector3(cos(a), 0.0, sin(a))
+		var n: int = 0
+		for t: Vector3 in trees:
+			var v: Vector3 = t - p
+			v.y = 0.0
+			var l: float = v.length()
+			if l > 3.0 and l < r and v.dot(d) > l * 0.866:
+				n += 1
+		if n > best_n:
+			best_n = n
+			best = d
+	return best
+
+
+## [point, direction] of the open natural grass sample (8 m grid within
+## [param r] of [param c], no tree within 10 m, gentle slope) that sees the
+## most trees 25-90 m away in a 40 degree wedge; [] when there is none.
+func _open_ground(c: Vector3, trees: Array, r: float) -> Array:
+	var best: Array = []
+	var best_score: int = 0
+	var steps: int = int(r / GRID)
+	var stat := PackedInt32Array([0, 0, 0, 0, 0])
+	for iz: int in range(-steps, steps + 1):
+		for ix: int in range(-steps, steps + 1):
+			var p := Vector3(c.x + ix * GRID, 0.0, c.z + iz * GRID)
+			if Vector2(ix, iz).length() * GRID > r:
+				continue
+			var d: TerrainChunkData = _chunk(p)
+			if d == null:
+				continue
+			stat[0] += 1
+			var lp: Vector2 = _local(p, d)
+			if (d.aux_at_local(lp.x, lp.y) & 3) != TerrainChunkData.AUX_NATURAL or d.splat_at_local(lp.x, lp.y).r < 0.45:
+				continue
+			p.y = _ground(p)
+			if is_nan(p.y) or absf(_ground(p + Vector3(4, 0, 0)) - p.y) > 1.2 or absf(_ground(p + Vector3(0, 0, 4)) - p.y) > 1.2:
+				continue
+			stat[1] += 1
+			if _nearest_tree(p, 10.0) < 10.0:
+				continue
+			stat[2] += 1
+			for k: int in 16:
+				var a: float = TAU * k / 16.0
+				var dir := Vector3(cos(a), 0.0, sin(a))
+				var n: int = 0
+				for t: Vector3 in trees:
+					var v: Vector3 = t - p
+					v.y = 0.0
+					var l: float = v.length()
+					if l > 25.0 and l < 90.0 and v.dot(dir) > l * 0.94:
+						n += 1
+				# Prefer views across open ground: the first trunk at 30+ m.
+				if n > best_score and _first_tree_along(p, dir, 90.0) > 30.0:
+					best_score = n
+					best = [p, dir]
+	print("open ground search: loaded %d, grass+flat %d, no tree near %d" % [stat[0], stat[1], stat[2]])
+	return best
+
+
+## Distance to the first tree trunk within 3 m of the ray (else [param reach]).
+func _first_tree_along(p: Vector3, d: Vector3, reach: float) -> float:
+	var best: float = reach
+	var side: Vector3 = d.cross(Vector3.UP)
+	var steps: int = int(reach / GRID) + 1
+	for s: int in steps + 1:
+		var q: Vector3 = p + d * (s * GRID)
+		for gx: int in range(-1, 2):
+			for gz: int in range(-1, 2):
+				for t: Vector3 in _grid.get(Vector2i(floori(q.x / GRID) + gx, floori(q.z / GRID) + gz), []):
+					var v: Vector3 = t - p
+					v.y = 0.0
+					var along: float = v.dot(d)
+					if along > 0.0 and along < best and absf(v.dot(side)) < 3.0:
+						best = along
+	return best
+
+
+## [point, direction] on a front lawn near [param c]: the lawn sample
+## nearest to [param c] with lawn for 8 m ahead in one of 16 directions and a
+## street (road) 10-30 m ahead, so the view runs along the lawn to the street
+## and the houses across it.
+func _lawn_view(c: Vector3, r: float) -> Array:
+	var cands: Array = []
+	var steps: int = int(r / 4.0)
+	for iz: int in range(-steps, steps + 1):
+		for ix: int in range(-steps, steps + 1):
+			cands.append(Vector2i(ix, iz))
+	cands.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return a.length_squared() < b.length_squared() or (a.length_squared() == b.length_squared() and (a.x < b.x or (a.x == b.x and a.y < b.y))))
+	for k2: Vector2i in cands:
+		var p := Vector3(c.x + k2.x * 4.0, 0.0, c.z + k2.y * 4.0)
+		if not _is_lawn(p):
+			continue
+		for k: int in 16:
+			var a: float = TAU * k / 16.0
+			var dir := Vector3(cos(a), 0.0, sin(a))
+			var ok: bool = true
+			for s: int in range(1, 9):
+				if not _is_lawn(p + dir * float(s)):
+					ok = false
+					break
+			if not ok:
+				continue
+			for s: int in range(10, 31, 2):
+				if _aux(p + dir * float(s)) == TerrainChunkData.AUX_ROAD:
+					return [p, dir]
+	return []
+
+
+func _aux(p: Vector3) -> int:
+	var d: TerrainChunkData = _chunk(p)
+	if d == null:
+		return -1
+	var lp: Vector2 = _local(p, d)
+	return d.aux_at_local(lp.x, lp.y) & 3
+
+
+func _is_lawn(p: Vector3) -> bool:
+	var d: TerrainChunkData = _chunk(p)
+	if d == null:
+		return false
+	var lp: Vector2 = _local(p, d)
+	return (d.aux_at_local(lp.x, lp.y) & 3) == TerrainChunkData.AUX_LAWN
+
+
+func _chunk(p: Vector3) -> TerrainChunkData:
+	var wx: float = p.x + w.terrain.origin.x
+	var wz: float = p.z + w.terrain.origin.z
+	return w.terrain.get_chunk_data(floori(wx / TerrainChunkData.CHUNK_SIZE_M), floori(wz / TerrainChunkData.CHUNK_SIZE_M))
+
+
+func _local(p: Vector3, d: TerrainChunkData) -> Vector2:
+	return Vector2(p.x + w.terrain.origin.x - d.cx * TerrainChunkData.CHUNK_SIZE_M, p.z + w.terrain.origin.z - d.cz * TerrainChunkData.CHUNK_SIZE_M)
+
+
+func _ground(p: Vector3) -> float:
+	return w.terrain.height_at(p.x, p.z)
+
+
+func _settle() -> void:
+	var t0: int = Time.get_ticks_msec()
+	var frames: int = 0
+	while frames < 90 or ((w.terrain.pending_count() > 0 or w.buildings.pending_count() > 0 or w._queue.size() > 0 or w.vegetation.pending_builds() > 0 or w.grass.pending_count() > 0) and Time.get_ticks_msec() - t0 < 40000):
+		await process_frame
+		frames += 1
+
+
+func _env(ctl: Dictionary) -> void:
+	game.env_controller.env_control(ctl)
+	game.env_controller.env_control({"time_scale": 120.0})
+	for i: int in 90:
+		await process_frame
+	game.env_controller.env_control({"time_scale": 1.0})
+	if ctl.has("set_time_of_day_h"):
+		game.env_controller.env_control({"set_time_of_day_h": ctl["set_time_of_day_h"]})
+	for i: int in 30:
+		await process_frame
+
+
+func _shot(n: String, pos: Vector3, at: Vector3) -> void:
+	if not _want(n):
+		return
+	cam.global_position = pos
+	cam.look_at(at)
+	await _settle()
+	for i: int in 90:
+		await process_frame
+	if DisplayServer.get_name() == "headless":
+		# Statistics only (no image): ground-cover instances per density band.
+		if w.grass.has_method("band_counts"):
+			print("grass %s: tiles %d, scattered per band %s, drawn per band %s" % [n, w.grass.tile_count(), w.grass.band_counts(), w.grass.drawn_counts()])
+		else:   # older builds (before / after comparisons)
+			var total: int = 0
+			for k: Vector2i in w.grass._tiles:
+				var t: Dictionary = w.grass._tiles[k]
+				if t.has("mm"):
+					total += RenderingServer.multimesh_get_instance_count(t["mm"])
+			print("grass %s: tiles %d, instances %d" % [n, w.grass.tile_count(), total])
+		return
+	var img: Image = null
+	for attempt: int in 3:
+		img = await BenchUtil.capture(self)
+		if img != null:
+			break
+	if img == null:
+		print("FAILED %s: no frame drawn (window covered; not fought for: retry later)" % n)
+		return
+	BenchUtil.save_image(img, out_dir.path_join("%s.jpg" % n), 1280)
+	if w.grass.has_method("band_counts"):
+		print("grass %s: tiles %d, scattered per band %s, drawn per band %s, draws %d, prims %d" % [n, w.grass.tile_count(), w.grass.band_counts(), w.grass.drawn_counts(),
+			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])
+	print("saved %s pos=%s at=%s fps=%d" % [n, pos, at, Engine.get_frames_per_second()])
+
+
+func _finalize() -> void:
+	BenchUtil.cleanup_saves(_saves_dir)

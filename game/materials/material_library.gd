@@ -171,6 +171,7 @@ static func terrain_material() -> ShaderMaterial:
 		_terrain.shader = TERRAIN_SHADER
 		_terrain.set_shader_parameter("detail_tex", NoiseLib.detail())
 		_terrain.set_shader_parameter("detail_nrm", NoiseLib.detail_normal())
+		GroundAssets.apply_terrain(_terrain)
 	return _terrain
 
 

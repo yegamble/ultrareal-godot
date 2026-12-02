@@ -139,3 +139,11 @@ ur_grass_dry={
 "type": "float",
 "value": 0.0
 }
+ur_canopy={
+"type": "sampler2D",
+"value": ""
+}
+ur_canopy_on={
+"type": "float",
+"value": 0.0
+}

@@ -12,7 +12,10 @@
 //                             (albedo + alpha with coverage-preserving mips,
 //                             normal map).
 //   foliage_impostor.gdshader FOLIAGE_IMPOSTOR: baked crossed-quad impostors.
-//   foliage_grass.gdshader    FOLIAGE_GRASS: grass clumps.
+//   foliage_grass.gdshader    FOLIAGE_GRASS: ground cover (grass clumps,
+//                             flowers, herbs, ferns): side-view cards from
+//                             a scanned atlas of 8 cells (GroundAssets /
+//                             GroundCover), green and dry albedo, normal.
 // Colours passed as Color are sRGB and converted to linear by the engine
 // (source_color); a Vector3 would be taken as linear.
 //
@@ -29,6 +32,7 @@
 
 global uniform vec3 ur_wind;
 #include "res://materials/weather_inc.gdshaderinc"
+#include "res://materials/canopy_inc.gdshaderinc"
 global uniform float ur_wetness;
 global uniform float ur_snow_cover;
 // Seasons (EnvSystem.seasons): deciduous leaf cover, autumn colour, grass browning.
@@ -68,6 +72,20 @@ uniform float fade_end = 1.0e6;
 uniform vec2 impostor_grid = vec2(1.0);
 varying float v_imp_dec;
 #endif
+#if defined(FOLIAGE_GRASS)
+// Ground-cover atlas: 2 x 4 cells; INSTANCE_CUSTOM.w = cell + 1 + rank
+// (GrassField: rank 0..1 orders the thinning with distance), 0 = pick a
+// grass / flower cell from the instance random (the core's ground plants
+// drawn by VegetationSystem; rank 0, never thinned).
+uniform sampler2D cover_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D cover_albedo_dry : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+// Density: the tile's clump density relative to the nearest band
+// (GrassField); instances whose rank exceeds the wanted density at their
+// distance collapse (continuous thinning, no band edges), survivors grow.
+instance uniform float tile_density = 1.0;
+uniform vec4 density_range = vec4(1.0e6, 2.0e6, 0.19, 1.6);  // full until x m, falls to z (relative) at y m; max growth w
+varying float v_canopy;
+#endif
 
 // Autumn tint of a leaf colour: per-instance yellow / orange / red.
 vec3 autumn_tint(vec3 c, float tint, float amount) {
@@ -84,6 +102,7 @@ varying vec3 v_wnormal;
 varying float v_part;
 varying float v_rnd;
 varying float v_obj_y;
+varying float v_canopy;   // canopy cover at the trunk (ambient under trees)
 #endif
 
 void vertex() {
@@ -98,6 +117,16 @@ void vertex() {
 	v_obj_y = VERTEX.y;
 	// Another variant's geometry: collapse to a point (culled as degenerate).
 	bool vkill = INSTANCE_CUSTOM.w > 0.5 && abs(vtag - (INSTANCE_CUSTOM.w - 1.0)) > 0.5;
+	v_canopy = ur_canopy_at(wp_inst).r;
+#endif
+#if defined(FOLIAGE_GRASS)
+	// Atlas cell of this instance; UV (0..1 in the cell) -> atlas UV.
+	float cell = INSTANCE_CUSTOM.w > 0.5 ? floor(INSTANCE_CUSTOM.w) - 1.0 : (INSTANCE_CUSTOM.y < 0.9 ? floor(INSTANCE_CUSTOM.y / 0.9 * 4.0) : (INSTANCE_CUSTOM.y < 0.95 ? 4.0 : 5.0));
+	UV = (vec2(mod(cell, 2.0), floor(cell * 0.5)) + UV) * vec2(0.5, 0.25);
+	v_canopy = ur_canopy_at(wp_inst).r;
+	float g_far = smoothstep(density_range.x, density_range.y, length(MODEL_MATRIX[3].xyz - CAMERA_POSITION_WORLD));
+	bool g_thinned = fract(INSTANCE_CUSTOM.w) * tile_density > mix(1.0, density_range.z, g_far);
+	VERTEX *= mix(1.0, density_range.w, g_far);
 #endif
 	float speed = length(ur_wind);
 	// Travelling gusts: low-frequency noise advected with the wind.
@@ -137,6 +166,11 @@ void vertex() {
 		VERTEX = vec3(0.0);
 	}
 #endif
+#endif
+#if defined(FOLIAGE_GRASS)
+	if (g_thinned) {
+		VERTEX = vec3(0.0);   // thinned out with distance: degenerate, never rasterised
+	}
 #endif
 	v_wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz + ur_origin;
 	v_wnormal = normalize(m3 * NORMAL);
@@ -178,7 +212,8 @@ void fragment() {
 		rough = 0.9;
 		NORMAL_MAP = texture(bark_normal, buv).rgb;
 		NORMAL_MAP_DEPTH = depth;
-		AO = v_ao;
+		// Under the stand's canopy the lower trunk sees little open sky.
+		AO = v_ao * mix(1.0, ur_canopy_ao(v_canopy), 1.0 - smoothstep(0.25, 0.75, v_obj_y / tree_height));
 	} else if (v_part > 1.5) {
 		// Crown core: a dense, dark inner leaf layer (fills the gaps between the
 		// shell cards). UV = object position in branch-sprite tiles, wrapped
@@ -214,7 +249,8 @@ void fragment() {
 		}
 		rough = 0.55;
 		BACKLIGHT = col * backlight_color * translucency;
-		AO = v_ao;
+		// Lower crowns inside a stand see less open sky (neighbouring crowns).
+		AO = v_ao * mix(1.0, ur_canopy_ao(v_canopy), 0.7 * (1.0 - smoothstep(0.35, 0.9, v_obj_y / tree_height)));
 		NORMAL_MAP = texture(leaf_normal, UV).rgb;
 		NORMAL_MAP_DEPTH = leaf_normal_depth;
 		if (!FRONT_FACING) {
@@ -222,24 +258,32 @@ void fragment() {
 		}
 	}
 #elif defined(FOLIAGE_GRASS)
-	// Grass: darker base, lighter dry tips, per-instance tint.
+	// Ground cover: scanned atlas (coverage-preserving alpha mips), a
+	// per-instance tint, the dry atlas blended in by season (patchy), darker
+	// at the base. Flowers (cells 4-5) keep their colour.
 	float dist = length(VERTEX);
-	col = mix(base_color * 0.55, mix(base_color, alt_color, v_tint), clamp(COLOR.r * 1.3, 0.0, 1.0));
-	col *= mix(0.85, 1.1, texture(detail_tex, v_wpos.xz * 0.05).r);
-	// Dormant / parched grass turns straw coloured (patchy).
+	vec4 gt = texture(cover_albedo, UV);
+	col = gt.rgb;
+	vec2 uv_dx = dFdx(UV);
+	vec2 uv_dy = dFdy(UV);
 	float dry = clamp(ur_grass_dry * (0.7 + 0.6 * texture(detail_tex, v_wpos.xz * 0.02).g), 0.0, 1.0);
-	col = mix(col, vec3(0.3, 0.25, 0.13) * (0.7 + 0.5 * COLOR.r), dry);
-	vec4 gt = texture(albedo_tex, UV);
-	vec2 gpx = UV * 256.0;
-	float gmip = max(0.0, 0.5 * log2(max(dot(dFdx(gpx), dFdx(gpx)), dot(dFdy(gpx), dFdy(gpx)))));
-	col *= mix(0.75, 1.15, gt.g) * mix(0.9, 1.1, gt.r);
-	rough = 0.8;
+	if (dry > 0.01) {
+		col = mix(col, textureGrad(cover_albedo_dry, UV, uv_dx, uv_dy).rgb, dry);
+	}
+	col *= mix(base_color, alt_color, v_tint) * mix(0.88, 1.08, texture(detail_tex, v_wpos.xz * 0.05).r);
+	col *= mix(0.6, 1.0, clamp(COLOR.r * 1.8, 0.0, 1.0));
+	rough = 0.85;
 	float fade = 1.0 - smoothstep(fade_start, fade_end, dist);
 	// Dithered distance fade (stable per pixel) times blade coverage.
 	float dither = fract(sin(dot(floor(FRAGCOORD.xy), vec2(12.9898, 78.233))) * 43758.5453);
-	alpha = step(dither, fade) * gt.a * (1.0 + gmip * 0.4);
+	alpha = step(dither, fade) * gt.a;
 	BACKLIGHT = col * translucency;
-	AO = mix(0.45, 1.0, clamp(COLOR.r * 1.6, 0.0, 1.0));
+	// Normals: the card's, leaning up (GroundCover), on both faces, so blade
+	// tops shade like the ground they grow from instead of catching the sky.
+	if (!FRONT_FACING) {
+		NORMAL = -NORMAL;
+	}
+	AO = mix(0.4, 1.0, clamp(COLOR.r * 1.6, 0.0, 1.0)) * ur_canopy_ao(v_canopy);
 #else
 	// Impostor: baked albedo (already contains species colours).
 	vec4 tex = texture(albedo_tex, UV);
@@ -268,7 +312,11 @@ void fragment() {
 	rough = mix(rough, 0.25, wet * 0.8);
 	ALBEDO = col * ur_cloud_shadow(v_wpos, CAMERA_POSITION_WORLD);
 	ROUGHNESS = rough;
+#if defined(FOLIAGE_GRASS)
+	SPECULAR = 0.25;
+#else
 	SPECULAR = 0.4;
+#endif
 	ALPHA = alpha;
 	ALPHA_SCISSOR_THRESHOLD = alpha_cut;
 }
