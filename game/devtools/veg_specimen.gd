@@ -169,7 +169,7 @@ func _run(views: PackedStringArray) -> void:
 	var mid: float = line_w * 0.5
 	for v: String in views:
 		if v == "front":
-			cam.position = Vector3(mid, 9, line_w * 0.82)
+			cam.position = Vector3(mid, 8, line_w * 0.5)
 			cam.look_at(Vector3(mid, 12, 0))
 		elif v == "top":
 			cam.position = Vector3(mid, 95, 60)

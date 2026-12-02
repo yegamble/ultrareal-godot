@@ -137,10 +137,9 @@ static func form(name: String) -> Dictionary:
 		"pine":
 			# Bare lower trunk, open irregular upper crown: few upturned limbs per
 			# whorl (some missing), needle tufts in clumps at the shoot ends.
-			p = {"crown_r": 4.8, "shape": SHAPE_HEMISPHERICAL, "l1_pitch": Vector2(0.0, 40.0), "crown_base": 0.58, "core": 0.4, "asym": 0.5, "atlas": "pine_tufts", "bark": "pine_bark", "height": 24.0, "r0": 0.34, "leader": 0.97, "lean": 0.5, "taper": 0.9, "trunk_segs": 8,
+			p = {"crown_r": 6.4, "l1_reach": Vector2(0.85, 1.2), "crown_base": 0.52, "shape": SHAPE_HEMISPHERICAL, "l1_pitch": Vector2(0.0, 40.0), "core": 0.4, "asym": 0.5, "atlas": "pine_tufts", "bark": "pine_bark", "height": 24.0, "r0": 0.34, "leader": 0.97, "lean": 0.5, "taper": 0.9, "trunk_segs": 8,
 				"l1_mode": "whorl", "whorl_dz": 0.85, "per_whorl": 5,
-				"l1_top": 0.95, "l1_droop": 0.18, "l1_curl": 0.45, "l1_segs": 3, "l1_reach": Vector2(0.7, 1.15),
-				"foliage": "tufts", "card_len": Vector2(0.8, 1.1), "branch_len": Vector2(1.6, 2.3), "lod1_every": 3, "lod1_scale": 1.6, "lod1_branch_scale": 1.2, "lod1_limbs": false, "crown_w": 0.6, "limb_sides": 4, "evergreen": true}
+				"l1_top": 0.95, "l1_droop": 0.18, "l1_curl": 0.45, "l1_segs": 3, "foliage": "tufts", "card_len": Vector2(0.8, 1.1), "branch_len": Vector2(1.6, 2.3), "lod1_every": 3, "lod1_scale": 1.6, "lod1_branch_scale": 1.2, "lod1_limbs": false, "crown_w": 0.6, "limb_sides": 4, "evergreen": true}
 		"tropical":
 			# Tall buttressed bole, wide flat-topped umbrella crown of a few big
 			# ascending limbs, large leaves.
