@@ -233,3 +233,11 @@ contradicted carry a **[V2]** note.
 | Impostors matched, oak at eye level 0.85-1.2 | PASS for oak (0.99 / 1.10); alder 1.25 at eye level outside | `veg_specimen.gd lodcmp`; report §B5 |
 | Winter line-up bare with twigs | PASS | capture lineup_winter |
 
+## Rows added by vegetation step 5 part C: crown shading (docs/reports/veg-leafy.md Part C)
+| Item | Status | Evidence |
+|---|---|---|
+| A crown is lit as one tree (mass / crown shading ratio < 0.3) | PASS (0.10-0.25 vs 13ceae0 0.35-0.90) | `test_crown_shaded_as_one_tree_no_hollow_centre` |
+| No hollow centre at High (central third >= 0.7) | PASS (0.70-0.97) | same test |
+| High vegetation GPU cost not above main 2b85abd | UNVERIFIED (three walk runs contended; face value ~1.3x) | report §C4 |
+| Impostors 0.85-1.2 for changed species | FAIL before the gain retune (1.19-2.41); UNVERIFIED after | report §C3 |
+

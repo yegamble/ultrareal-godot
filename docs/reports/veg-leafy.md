@@ -5,13 +5,83 @@ executed runs. Targets: the owner's two reference videos (reference 1: Toni
 Macaroni's Godot forest showcase; reference 2: dark lumpy broadleaf masses at a
 meadow edge).
 
-- **Part B (current, `fix/veg-crown-masses`)**: every foliage cluster is a few
+- **Part C (current, `fix/veg-crown-shading`)**: masses shaded by the crown
+  (one lit side, one shaded side), bent and varied quads, a filled interior,
+  real-size leaves, deeper blue-green tints, a darker forest interior. Captures
+  in `docs/screenshots/veg-leafy/` are this version. GPU cost UNVERIFIED (see C4).
+- Part B (PR #46, main `13ceae0`): every foliage cluster is a few
   large intersecting quads of a dense leaf-cluster scan; no crown cores; limbs
   hidden in foliage. Captures in `docs/screenshots/veg-leafy/` are this
   version (same cameras as `docs/screenshots/veg-far/`).
 - Part A (PR #45, main `2b85abd`, kept below for the record): the branching,
   proportions and cluster placement this builds on; at High its thinned
   clusters showed their cores as dark balls and long bare limbs.
+
+## C1. Result (Part C)
+
+| Fault (priority order) | Change | Status |
+|---|---|---|
+| 1. Masses lit as boxes | Cluster quads take crown-ellipsoid normals (0.72) blended with the mass normal and a little quad normal, no normal map; AO from depth in the crown and darker underside (`_shape_crown_quad`); far-half culling by the crown direction in the tangent (UV2.y flag +16) | PASS headless: shading ratio (mass-scale / crown-scale luminance) 0.10-0.25 on 2 variants x 5 species, main 13ceae0 0.35-0.90. In-world: lit and shaded sides read (aerial, broadleaf_close). Specimen backlit views: shaded sides near-black (too dark) |
+| 2. Flat plates, sheen, uniform round masses | Matte (rough 1, spec 0), backlight x0.7 (x0.45 more under a stand); mass radius x0.5-1.35, aspect 0.75-1.35, random tilt +-0.4 rad, dome bend; edge-on fade cut by leaf-scale noise; lobed, feathered leaf-cluster cells | Partial: no sheen, varied masses; lit patches still read as flat plates up close |
+| 3. Hollow crowns | Inner probe layer (3 rings x 6 dirs at 25-55 % of the envelope) adds inner masses where the centre is open | PASS headless: centre-third fill 0.70-0.97 at High (test >= 0.7) |
+| 4. Colour, leaf size | Tints deeper and bluer, warmer alternates (lit tips); leaf-cluster cells at real leaf size (cells 2.4-3.8 m, leaf_scale_max 1.3); impostor gains retuned | Colour PASS by eye in-world; impostor match UNVERIFIED after the gain retune (C3) |
+| 5. Forest interior too bright | Canopy sky occlusion 0.62 -> 0.72; crown-shaded quads take it up to the crown top; less transmission inside stands; LOD2 shadow caster = the horizontal quad of each mass, never dissolved | Partial: floor darker; undersides seen from below are still bright green |
+
+## C2. Headless metrics (VegRender, High density, side sun)
+
+| species | quad area A0 / A1 / shadow (m^2, proxy) new | 13ceae0 | 2b85abd | shading ratio new | centre fill |
+|---|---|---|---|---|---|
+| oak | 873 / 527 / 155 | 823 / 735 / 436 | 352 / 397 / 108 | 0.16-0.25 | 0.81-0.93 |
+| beech | 867 / 597 / 162 | 893 / 803 / 397 | 328 / 345 / 121 | 0.11-0.13 | 0.80-0.89 |
+| birch | 258 / 190 / 50 | 233 / 226 / 136 | 138 / 134 / 58 | 0.10-0.11 | 0.87-0.88 |
+| alder | 306 / 227 / 71 | 290 / 282 / 182 | 248 / 235 / 85 | 0.11-0.12 | 0.81-0.87 |
+| tropical | 1270 / 843 / 242 | 1321 / 1165 / 683 | 427 / 398 / 168 | 0.13-0.24 | 0.81-0.97 |
+
+(Area proxy: visible quad area from two side views, thinned as High draws it;
+it does not predict GPU cost across generations: 13ceae0 measured cheaper than
+2b85abd in Part B at more than twice the area.)
+
+## C3. Far trees (`veg_specimen.gd lodcmp`, launch 7, before the gain retune)
+
+Impostor / LOD1 luma (1 deg view; 35 deg view): oak 1.19; 1.51, birch 1.34; 1.59,
+beech 1.44; 1.94, alder 1.65; 1.94, tropical 2.07; 2.41: FAIL. Cover 0.82-0.99
+(beech 0.82 at 1 deg: FAIL by 0.03). The gains were then set from the geometric
+mean of both views (oak 0.75, birch 0.68, beech 0.6, alder 0.56, tropical 0.38),
+which predicts 0.86-1.16 for every changed species; not re-rendered: UNVERIFIED.
+Unchanged species stay in range (spruce 0.77 at 1 deg was already so on main).
+
+## C4. Cost (in-process `-crowns1` / `-crowns3` A/B, walk, High)
+
+UNVERIFIED. All three walk runs were contended by other processes on the
+machine (a Go test loop; load 15-47 during the runs while each started below
+5): launch 1 (load 47 at start), launch 5 (new relative frame time 1.0, no
+vegetation 0.787, 2b85abd crowns 0.953, 13ceae0 crowns 0.825; load 35 at the
+end), launch 6 (13ceae0 crowns 0.700, below no vegetation 0.848: noise). Per
+segment ratios range from 0.6 to 30. Two retries were used; the forest A/B was
+not run. Taken at face value, launch 5 says the new crowns cost ~1.3x 2b85abd's
+on the walk: treat the cost gate as not met until re-measured on a quiet machine.
+
+## C5. Against the references
+
+Reference 2 (dark lumpy broadleaf masses at a meadow edge): crowns now read as
+volumes with a lit top side and deep shaded side, and the colour is close; still
+short of it: lit patches show as flat plates up close, no aerial haze on the
+far canopy, and seen from below inside a forest the undersides are lit green
+where the reference's interiors are dark. Reference 1 (forest showcase): the
+meadow and edge read similar in structure; its conifers and mixed stands are not
+part of this step.
+
+## C6. Tests
+
+New `test_crown_shaded_as_one_tree_no_hollow_centre` (shading ratio < 0.3,
+crown spread > 0.02, centre-third fill >= 0.7, matte quads); flag decoding of
++24 cluster quads; cell size up to 4 m. `tools/test_godot.sh`: 256 passed.
+
+## C7. Windowed launches (budget 8, all used)
+
+1 walk A/B (contended), 2 specimen (window occluded mid-run: lodcmp lost),
+3 in-world look, 4 in-world look, 5 walk A/B retry (contended), 6 walk A/B
+retry (contended), 7 lodcmp + specimen, 8 final in-world captures.
 
 ## B1. Result (Part B)
 
