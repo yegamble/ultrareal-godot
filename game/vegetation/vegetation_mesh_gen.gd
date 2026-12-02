@@ -1177,7 +1177,9 @@ static func _add_core(acc: MeshAccum, e: Dictionary, k: float, ao_range: Vector2
 			var dir := Vector3(cos(a), 0.0, sin(a))
 			var rr: float = env_radius(e, Vector3(dir.x, y, dir.z)) * k * (0.6 if ring == 0 or ring == RINGS - 1 else 1.0)
 			var p: Vector3 = dir * rr + Vector3(0.0, y, 0.0)
-			var n: Vector3 = (dir + Vector3.UP * 0.4).normalized()
+			# Outward: down on the lower rings, up on the upper (the underside
+			# is shaded as an underside).
+			var n: Vector3 = (dir + Vector3.UP * lerpf(-0.8, 0.6, float(ring) / (RINGS - 1))).normalized()
 			var ao: float = lerpf(ao_range.x, ao_range.y, float(ring) / (RINGS - 1))
 			acc.add_vertex_t(p, n, dir.cross(Vector3.UP), 1.0, _core_uv(p, float(s) / SECT * circ), tag, Color(0.25, 0.0, 0.0, ao))
 	for ring: int in RINGS - 1:

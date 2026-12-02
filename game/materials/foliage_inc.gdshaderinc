@@ -311,7 +311,10 @@ void fragment() {
 		vec4 h1 = texture(detail_tex, cm * 0.2 + vec2(0.13, 0.71));
 		float hn = h1.a * 0.35 + texture(detail_tex, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * cm * 0.25 + vec2(0.57, 0.29)).r * 0.65;
 		vec3 leaf_mean = textureLod(leaf_albedo, vec2(0.75, 0.5), 6.0).rgb;
-		col = leaf_mean * core_tint * mix(0.62, 1.2, h1.a) * mix(0.85, 1.1, h1.g);
+		// Leaf-sized rounded cells (the noise's cellular channel, 7 cm): lit
+		// centres, dark rims, so the core reads as packed leaves, not a sheet.
+		float cellv = texture(detail_tex, mat2(vec2(0.6, -0.8), vec2(0.8, 0.6)) * cm * 0.67 + vec2(0.41, 0.17)).g;
+		col = leaf_mean * core_tint * mix(0.5, 1.3, 1.0 - cellv) * mix(0.8, 1.15, h1.a);
 		// Towards the core's outline (grazing view) the gaps grow: the hull's
 		// facets dissolve into ragged clumps instead of a smooth edge.
 		float graze = 1.0 - abs(dot(normalize(NORMAL), VIEW));
