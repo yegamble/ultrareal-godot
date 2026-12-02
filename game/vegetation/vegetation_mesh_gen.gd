@@ -102,7 +102,7 @@ const _DEFAULTS: Dictionary = {
 	# carries lateral limbs), scaffold limbs at the fork, lateral limbs'
 	# ascent (degrees) and bow (+ arch up, - sag).
 	"clusters": 0, "cluster_r": 0.3, "cluster_gap": 0.8, "cluster_flat": 0.8, "outer": 0.7,
-	"under_share": 0.3, "v3": false, "mass_spread": Vector2(0.5, 1.35), "bend": 0.16, "crown_n": 0.72, "inner_rings": 3, "inner_dirs": 6, "quads": 0, "twig_min": 2, "limb_segs": 4, "shell_rings": 6, "shell_dirs": 9, "lod1_inner_thin": false, "inner_scale": 1.3, "leaf_scale_max": 2.0, "quad_size": 1.05, "cluster_cell": 0, "cover_cap": 0.0, "bare_limb": 0.35, "cover_min_len": 4.0, "lat_r_min": 0.03, "core_lod1": 1.5, "cluster_core_ao": Vector2(0.2, 0.4), "fork": 0.0, "scaffolds": 3, "scaffold_len": 0.7, "lat_pitch": Vector2(15.0, 45.0), "lat_bow": 0.1, "twigs_per_m": 1.5,
+	"under_share": 0.3, "v3": false, "mass_spread": Vector2(0.5, 1.35), "bend": 0.16, "crown_n": 0.72, "inner_rings": 2, "inner_dirs": 6, "quads": 0, "twig_min": 2, "limb_segs": 4, "shell_rings": 6, "shell_dirs": 9, "lod1_inner_thin": false, "inner_scale": 1.3, "leaf_scale_max": 2.0, "quad_size": 1.05, "cluster_cell": 0, "cover_cap": 0.0, "bare_limb": 0.35, "cover_min_len": 4.0, "lat_r_min": 0.03, "core_lod1": 1.5, "cluster_core_ao": Vector2(0.2, 0.4), "fork": 0.0, "scaffolds": 3, "scaffold_len": 0.7, "lat_pitch": Vector2(15.0, 45.0), "lat_bow": 0.1, "twigs_per_m": 1.5,
 }
 
 
@@ -190,7 +190,7 @@ static func form(name: String) -> Dictionary:
 				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "twig_min": 1, "twigs_per_m": 0.4, "limb_segs": 3, "clusters": 14, "cluster_r": 0.2, "cluster_gap": 0.48, "outer": 0.4, "cluster_cell": 1, "cover_cap": 0.2, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
 			if legacy == 0:
 				# Shaded by the crown, bent and varied quads, real-size leaves, a filled interior.
-				p.merge({"v3": true, "leaf_scale_max": 1.3, "lod1_inner_thin": true}, true)
+				p.merge({"v3": true, "leaf_scale_max": 1.3, "lod1_inner_thin": true, "inner_rings": 3}, true)
 		"spruce":
 			# Dense spire: trunk to the top, whorls of limbs drooping and turning up
 			# at the tips, curtains of hanging branchlets; foliage to near the ground
@@ -226,7 +226,7 @@ static func form(name: String) -> Dictionary:
 				p.merge({"quads": 5, "atlas": "leaf_clusters", "core": 0.0, "twig_min": 1, "twigs_per_m": 0.4, "limb_segs": 3, "clusters": 30, "cluster_r": 0.107, "cluster_gap": 0.45, "outer": 0.3, "cluster_cell": 3, "quad_size": 1.25, "cover_cap": 0.2, "bare_limb": 0.4, "lat_r_min": 0.055}, true)
 			if legacy == 0:
 				# Shaded by the crown, bent and varied quads, real-size leaves, a filled interior.
-				p.merge({"v3": true, "leaf_scale_max": 1.3, "lod1_inner_thin": true}, true)
+				p.merge({"v3": true, "leaf_scale_max": 1.3, "lod1_inner_thin": true, "shell_dirs": 10, "shell_rings": 6, "inner_dirs": 8, "mass_spread": Vector2(0.7, 1.35)}, true)
 		"palm":
 			# Slender curved trunk without branches, a crown of arching pinnate
 			# fronds at the top (scanned frond sections, palm_fronds atlas).
@@ -1602,7 +1602,7 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 			# dissolved; inner masses (a dark backdrop) have no perpendicular
 			# quad at any LOD.
 			var sh_skip: bool = qi != 2 if bool(f["v3"]) else qi != 0
-			if bool(f["v3"]) and inner and qi == 1:
+			if bool(f["v3"]) and inner and (qi == 1 or lod >= 1):
 				continue
 			if (lod == 1 and (qi >= 3 or cover or (inner and qi != 2 and bool(f["lod1_inner_thin"])))) or (lod == 2 and (sh_skip or cover)):
 				continue
@@ -1753,7 +1753,9 @@ static func _shape_crown_quad(acc: MeshAccum, first: int, e: Dictionary, tag: fl
 		mn = mn.normalized() if mn.length_squared() > 1e-6 else fn
 		acc.normals[i] = (cs * crown_n + mn * (0.92 - crown_n) + fn * 0.08).normalized()
 		var col: Color = acc.colors[i]
-		col.a = (crown_ao(e, p) if not e.is_empty() else 1.0) * lerpf(0.72, 1.0, smoothstep(-0.7, 0.3, cs.y))
+		# Milder than the cards' AO: the crown normal already darkens the
+		# shaded side; the interior and underside a little darker still.
+		col.a = (pow(crown_ao(e, p), 0.6) if not e.is_empty() else 1.0) * lerpf(0.82, 1.0, smoothstep(-0.7, 0.3, cs.y))
 		acc.colors[i] = col
 		acc.uv2s[i] = Vector2(tag, acc.uv2s[i].y)
 

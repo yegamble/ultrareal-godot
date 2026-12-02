@@ -232,6 +232,8 @@ func add(acc: MeshAccum, xf: Transform3D, look: Dictionary, atlas: String, bark:
 				var back: float = 0.0
 				if part == VegetationMeshGen.PART_LEAF:
 					back = maxf(-nrm.dot(sun), 0.0) * 0.25
+				if crown_shaded:
+					ao = maxf(ao, 0.35)   # the shader's floor (foliage_inc)
 				var light: float = (ndl + back) * SUN_I * lerpf(1.0, ao, 0.6 if part != VegetationMeshGen.PART_CORE else 0.8) + AMB * ao * (0.6 + 0.4 * maxf(nrm.y, 0.0))
 				zb[k] = z
 				kind[k] = 2 if part == VegetationMeshGen.PART_BARK else (3 if part == VegetationMeshGen.PART_CORE else 1)
@@ -449,7 +451,21 @@ static func shading_metrics(acc: MeshAccum, height: float, atlas: String, look: 
 		var_ += (x - mean) * (x - mean) / res_v.size()
 	cr.sort()
 	var spread: float = cr[int(cr.size() * 0.9)] - cr[int(cr.size() * 0.1)]
-	return {"mass": sqrt(var_), "crown": spread, "ratio": sqrt(var_) / maxf(spread, 1e-4)}
+	# Shaded side / lit side: crown-scale luminance, low vs high decile band.
+	var lo_m: float = 0.0
+	var hi_m: float = 0.0
+	var nb: int = maxi(1, int(cr.size() * 0.15))
+	for j: int in nb:
+		lo_m += cr[int(cr.size() * 0.05) + j] / nb
+		hi_m += cr[int(cr.size() * 0.8) + j] / nb
+	# As displayed (the render's tone curve and sRGB), as a reference image is judged.
+	return {"mass": sqrt(var_), "crown": spread, "ratio": sqrt(var_) / maxf(spread, 1e-4), "side": _display(lo_m) / maxf(_display(hi_m), 1e-4)}
+
+
+## Linear light to the displayed 0..1 value ([method image]'s curve).
+static func _display(v: float) -> float:
+	v = v / (1.0 + v * 0.6) * 1.15
+	return v * 12.92 if v <= 0.0031308 else 1.055 * pow(v, 1.0 / 2.4) - 0.055
 
 
 ## Box blur of [param v] over the pixels where [param m] is 1 (normalised by

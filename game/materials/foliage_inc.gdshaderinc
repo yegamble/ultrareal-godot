@@ -403,21 +403,30 @@ void fragment() {
 			// cards) and less light through the leaves (a pale wash otherwise).
 			rough = 1.0;
 			spec = 0.0;
-			// Inside a stand little sun comes through the crowns overhead.
-			BACKLIGHT *= 0.7 * mix(1.0, 0.45, v_canopy);
+			// Light through the leaves keeps the shaded side of a lone tree
+			// green; inside a stand little sun comes through the crowns overhead.
+			BACKLIGHT *= mix(1.0, 0.35, v_canopy);
 		}
 		// Lower crowns inside a stand see less open sky (neighbouring crowns);
 		// crown-shaded quads take it up to the crown top (the undersides seen
 		// from the forest floor must read dark, not lit green).
 		float can_w = v_cn > 0.5 ? 0.9 * (1.0 - smoothstep(0.6, 1.0, v_obj_y / tree_height)) : 0.7 * (1.0 - smoothstep(0.35, 0.9, v_obj_y / tree_height));
 		AO = v_ao * mix(1.0, ur_canopy_ao(v_canopy), can_w);
+		if (v_cn > 0.5) {
+			// Floor under depth AO x sky occlusion x underside: shaded foliage
+			// stays green (about 35-50 % of the lit side), never black.
+			AO = max(AO, 0.35);
+		}
 		// Depth in the crown dims the sun as well as the sky: a lit shell over
 		// a dark interior (the references' dark green crowns).
 		AO_LIGHT_AFFECT = 0.6;
 		NORMAL_MAP = v_cn > 0.5 ? vec3(0.5, 0.5, 1.0) : texture(leaf_normal, UV).rgb;
 		NORMAL_MAP_DEPTH = leaf_normal_depth;
-		if (!FRONT_FACING && v_cn < 0.5) {
-			NORMAL = -NORMAL; // keep the crown normals on both sides
+		if (!FRONT_FACING) {
+			// Godot flips NORMAL on back faces of a double-sided material: undo
+			// it so both sides keep the crown normal (crown-shaded quads seen
+			// from behind went dark otherwise).
+			NORMAL = -NORMAL;
 		}
 	}
 #elif defined(FOLIAGE_GRASS)
