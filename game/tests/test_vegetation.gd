@@ -156,7 +156,7 @@ func test_assets_present_and_licensed() -> void:
 		for name: String in doc[key]:
 			for t: String in ["albedo", "normal"]:
 				files.append(str(doc[key][name][t]))
-	check_eq(files.size(), 16, "6 foliage atlases + 2 barks, albedo + normal each")
+	check_eq(files.size(), 18, "7 foliage atlases + 2 barks, albedo + normal each")
 	for f: String in files:
 		var tex: Texture2D = VegetationAssets.texture(f)
 		check(tex != null, "%s loads" % f)
@@ -179,7 +179,7 @@ func test_assets_present_and_licensed() -> void:
 	check(total < 35 * 1024 * 1024, "vegetation assets under 35 MB (%.1f MB)" % (total / 1048576.0))
 
 
-const ATLASES: Array = ["spruce_fronds", "pine_tufts", "oak_leaves", "birch_leaves", "beech_leaves", "palm_fronds"]
+const ATLASES: Array = ["spruce_fronds", "pine_tufts", "oak_leaves", "birch_leaves", "beech_leaves", "palm_fronds", "leaf_clusters"]
 
 
 ## The alpha mips keep their coverage at the scissor threshold (thin needles
@@ -210,7 +210,7 @@ func _coverage(img: Image, level: int) -> float:
 ## trees within 60 m in dense stands, so LOD0 stays a few thousand triangles
 ## and LOD1 about a quarter of it); the mid-range shadow caster is a small
 ## closed hull around all variants.
-const BUDGETS: Dictionary = {"oak": [5000, 1200], "beech": [5000, 1200], "birch": [5000, 1200], "alder": [5000, 1200], "spruce": [5000, 1200],
+const BUDGETS: Dictionary = {"oak": [5000, 1300], "beech": [5000, 1300], "birch": [5000, 1200], "alder": [5000, 1200], "spruce": [5000, 1200],
 	"pine": [4400, 1100], "tropical": [5000, 1200], "palm": [1600, 500], "hazel": [1600, 600], "juniper": [1400, 500], "willow": [1100, 450],
 	"tropical_shrub": [1400, 550]}
 
@@ -243,6 +243,8 @@ func test_cards_at_real_scale() -> void:
 			var l: float = sp["length_m"]
 			if sp["kind"] == "twig":
 				check(l > 0.4 and l < 0.95, "%s twig sprite %.2f m" % [atlas, l])
+			elif sp["kind"] == "cluster":
+				check(l > 1.1 and l < 2.4, "%s leaf-cluster sprite %.2f m" % [atlas, l])
 			else:
 				check(l > 1.3 and l < 2.1, "%s branch sprite %.2f m" % [atlas, l])
 			check((sp["polygon_m"] as PackedVector2Array).size() == 6, "%s card outline is a hexagon" % atlas)
@@ -250,6 +252,11 @@ func test_cards_at_real_scale() -> void:
 		var f: Dictionary = VegetationMeshGen.form(form)
 		var sprites: Array[Dictionary] = VegetationAssets.sprites(str(f["atlas"]))
 		var g: Dictionary = VegetationMeshGen.build(f, 0, 7)
+		if int(f["quads"]) > 0:
+			# Leaf-cluster quads: leaves at most twice their scanned size.
+			var cl_len: float = float(sprites[int(f["cluster_cell"])]["length_m"])
+			check(float(g["card_max"]) <= cl_len * float(f["leaf_scale_max"]) + 1e-3 and float(f["leaf_scale_max"]) <= 2.0, "%s cluster quads up to %.2f m vs cell %.2f m" % [form, g["card_max"], cl_len])
+			continue
 		check(float(g["card_min"]) >= 0.4, "%s smallest card %.2f m" % [form, g["card_min"]])
 		check(float(g["card_max"]) <= 2.8, "%s largest card %.2f m" % [form, g["card_max"]])
 		var twig_len: float = 0.0
@@ -442,10 +449,8 @@ func test_crown_coverage() -> void:
 	for sp: Array in VegetationLibrary.SPECS:
 		var form: String = sp[2]
 		var c: Dictionary = VegCoverage.measure(form, int(sp[3]), 0)
-		# Palms (fronds) and pines (open crowns of tuft clumps) are open by habit;
-		# clustered crowns have gaps between their foliage masses.
-		var clustered: bool = int(VegetationMeshGen.form(form)["clusters"]) > 0
-		var fill_min: float = 0.2 if form == "palm" else (0.45 if form == "pine" or clustered else 0.55)
+		# Palms (fronds) and pines (open crowns of tuft clumps) are open by habit.
+		var fill_min: float = 0.2 if form == "palm" else (0.45 if form == "pine" else 0.55)
 		var first_min: float = 0.6 if form == "palm" else 0.9
 		check(float(c["top"]) >= first_min and float(c["side"]) >= first_min, "%s LOD0 foliage before wood: top %.2f side %.2f" % [form, c["top"], c["side"]])
 		check(float(c["top1"]) >= first_min and float(c["side1"]) >= first_min, "%s LOD1 foliage before wood: top %.2f side %.2f" % [form, c["top1"], c["side1"]])
@@ -471,7 +476,7 @@ func test_crown_ao_from_depth() -> void:
 func test_winter_twigs_present() -> void:
 	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
 	check(inc.contains("float stem = step(tex.g, tex.r * 1.04 + 0.01);") and inc.contains("alpha *= max(step(v_rnd * 0.98 + 0.01, ur_leaf), stem);"), "leafless sprays keep their stems")
-	for atlas: String in ["oak_leaves", "birch_leaves", "beech_leaves", "palm_fronds"]:
+	for atlas: String in ["oak_leaves", "birch_leaves", "beech_leaves", "palm_fronds", "leaf_clusters"]:
 		var img: Image = VegetationAssets.atlas_albedo(atlas).get_image().duplicate()
 		img.decompress()
 		var off: int = img.get_mipmap_offset(2)
@@ -757,61 +762,97 @@ func test_impostor_cache_round_trip() -> void:
 const CLUSTERED: Array = ["oak", "beech", "birch", "alder", "tropical"]
 
 
-## A broadleaf crown is built from distinct foliage masses: at least 10
-## clusters per tree, of different sizes, kept apart (no two closer than the
-## form's spacing allows), each with its share of the cards.
+## A broadleaf crown is built from foliage masses: at least 30 per tree, of
+## different sizes, each drawn as leaf-cluster quads (5 at LOD0, of which the
+## High preset keeps 3; the small limb-cover masses 2), and no crown core
+## geometry at any LOD.
 func test_crown_built_from_clusters() -> void:
 	for form: String in CLUSTERED:
 		var f: Dictionary = VegetationMeshGen.form(form)
+		check(int(f["quads"]) == 5 and float(f["core"]) == 0.0, "%s: leaf-cluster quads, no core" % form)
 		for v: int in VegetationMeshGen.VARIANTS:
 			var sk: Dictionary = VegetationMeshGen.skeleton(f, VegetationSpecies.variant_seed(77, v), v)
 			var cl: Array = sk["clumps"]
-			check(cl.size() >= 10, "%s v%d has %d foliage clusters" % [form, v, cl.size()])
+			check(cl.size() >= 30, "%s v%d has %d foliage masses" % [form, v, cl.size()])
 			var rmin: float = INF
 			var rmax: float = 0.0
 			for a: Array in cl:
 				rmin = minf(rmin, float(a[1]))
 				rmax = maxf(rmax, float(a[1]))
-			check(rmax / rmin >= 1.3, "%s v%d cluster sizes vary (%.2f-%.2f m)" % [form, v, rmin, rmax])
-			var too_close: int = 0
-			for i: int in cl.size():
-				for j: int in range(i + 1, cl.size()):
-					var d: Vector3 = (cl[i][0] as Vector3) - (cl[j][0] as Vector3)
-					d.y /= float(f["cluster_flat"])
-					if d.length() < (float(cl[i][1]) + float(cl[j][1])) * float(f["cluster_gap"]) - 1e-3:
-						too_close += 1
-			check_eq(too_close, 0, "%s v%d clusters keep their spacing" % [form, v])
+			check(rmax / rmin >= 1.3, "%s v%d mass sizes vary (%.2f-%.2f m)" % [form, v, rmin, rmax])
 			var per: Dictionary = {}
 			for c: Array in sk["cards"]:
-				if c.size() > 10:
-					var key: String = str(c[9])
-					per[key] = int(per.get(key, 0)) + 1
-			check(per.size() >= cl.size() - 1, "%s v%d nearly every cluster carries cards (%d / %d)" % [form, v, per.size(), cl.size()])
+				check(int(c[6]) == VegetationMeshGen.CARD_CLUSTER, "%s v%d: every card is a cluster quad" % [form, v])
+				var key: String = str(c[9])
+				per[key] = int(per.get(key, 0)) + 1
+			check_eq(per.size(), cl.size(), "%s v%d every mass carries quads" % [form, v])
+			for key: String in per:
+				check(int(per[key]) == 5 or int(per[key]) == 2, "%s v%d a mass has 5 quads (2 for limb cover): %d" % [form, v, per[key]])
+		for lod: int in 2:
+			var g: Dictionary = VegetationMeshGen.build(f, lod, 77)
+			check((g["core"] as MeshAccum).tri_count() == 0, "%s LOD%d has no core geometry" % [form, lod])
 
 
-## Seen from the side (headless CPU render, VegRender.crown_metrics), the crown
-## is clusters of cards, not its core: under 30 % of the crown's pixels show a
-## crown core first, from the side and from below (main's lathe-hull cores:
-## 0.5-0.73 from the side, 0.33-0.53 from below); the outline is lumpy
-## (row spans at least 18 % short of their convex hull; main's ovals 0.12-0.2)
-## and sky shows between the masses, without turning to lace. From below
-## (looking up in a stand) the cores stay hidden as well.
-func test_crown_masses_outline_and_hidden_core() -> void:
+## The quads per mass the presets draw: High (veg_crown 0.5) and Medium / Low
+## keep 3 (two vertical at right angles, one horizontal), Ultra all 5; LOD1
+## draws the same 3 of the crown's masses (nothing thinnable); the outward
+## quad is one-sided (the crown's far half is culled per view) and every quad
+## dissolves edge-on (foliage_inc).
+func test_quads_per_preset_one_sided_and_dissolve() -> void:
+	var f: Dictionary = VegetationMeshGen.form("oak")
+	var g0: Dictionary = VegetationMeshGen.build(f, 0, 101)
+	var acc: MeshAccum = g0["leaves"]
+	var quads: int = 0
+	var thin_high: int = 0
+	var thin_ultra: int = 0
+	var one_sided: int = 0
+	for i: int in range(0, acc.uv2s.size(), 6):   # 6 vertices per hexagon card
+		var y: float = acc.uv2s[i].y
+		check(y >= 8.0, "LOD0 card %d flagged as a cluster quad (UV2.y %.2f)" % [i, y])
+		y -= 8.0
+		if y >= 4.0:
+			one_sided += 1
+			y -= 4.0
+		quads += 1
+		if y >= 2.0:
+			if fmod((y - 2.0) * 17.31, 1.0) >= 0.5:
+				thin_high += 1
+			if fmod((y - 2.0) * 17.31, 1.0) >= 1.0:
+				thin_ultra += 1
+	check(quads > 0 and thin_high > quads * 0.25 and thin_high < quads * 0.42, "High drops the 2 diagonal quads of 5 (%d of %d)" % [thin_high, quads])
+	check_eq(thin_ultra, 0, "Ultra draws every quad")
+	check(one_sided > quads * 0.1, "outward quads one-sided (%d)" % one_sided)
+	var g1: Dictionary = VegetationMeshGen.build(f, 1, 101)
+	for uv: Vector2 in (g1["leaves"] as MeshAccum).uv2s:
+		var y1: float = uv.y - 8.0
+		if y1 >= 4.0:
+			y1 -= 4.0
+		check(y1 < 2.0, "LOD1 never thinned")
+	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
+	check(inc.contains("vkill = vkill || dot(mat3(MODEL_MATRIX) * NORMAL, CAMERA_POSITION_WORLD - crown_ctr) < 0.0;"), "far half of the crown shell culled per view")
+	check(inc.contains("alpha *= smoothstep(0.12, 0.42, facing);"), "cluster quads dissolve edge-on")
+
+
+## At High (headless CPU render, VegRender.crown_metrics, 4 variants, side
+## and from below): no pixel of the crown is core geometry, the crown is full
+## (fill >= 0.7: sky through it under 30 %), and limbs disappear into the
+## foliage (of the wood in the crown's rows at most 40 % stays visible; main
+## 2b85abd: 0.39-0.72, cores 0.10-0.41 of the crown, fill 0.43-0.72).
+func test_crown_full_at_high_no_core_limbs_hidden() -> void:
 	for form: String in CLUSTERED:
 		var f: Dictionary = VegetationMeshGen.form(form)
 		var sp: Array = _spec_of(form)
-		var d: Dictionary = VegetationSpecies.generate_variant(form, int(sp[3]), 0)
-		var acc: MeshAccum = (d["lods"] as Array)[0]["acc"]
-		var conc: float = 0.0
-		for k: int in 2:
-			var m: Dictionary = VegRender.crown_metrics(acc, float(d["height"]), str(f["atlas"]), PI * 0.5 * k, 160)
-			check(float(m["core_seen"]) < 0.3, "%s view %d: core seen first on %.2f of the crown" % [form, k, m["core_seen"]])
-			check(float(m["gaps"]) > 0.12 and float(m["gaps"]) < 0.6, "%s view %d: gaps between the masses %.2f" % [form, k, m["gaps"]])
-			conc += float(m["concavity"]) * 0.5
-		check(conc >= 0.18, "%s outline lumpy (concavity %.2f)" % [form, conc])
-		# From below (the forest interior): the clusters' undersides are leaves too.
-		var mb: Dictionary = VegRender.crown_metrics(acc, float(d["height"]), str(f["atlas"]), 0.0, 160, true)
-		check(float(mb["core_seen"]) < 0.3, "%s from below: core seen first on %.2f of the crown" % [form, mb["core_seen"]])
+		for v: int in VegetationMeshGen.VARIANTS:
+			var d: Dictionary = VegetationSpecies.generate_variant(form, int(sp[3]), v)
+			var acc: MeshAccum = (d["lods"] as Array)[0]["acc"]
+			var m: Dictionary = VegRender.crown_metrics(acc, float(d["height"]), str(f["atlas"]), PI * 0.5 * (v % 2), 140, false, 0.5)
+			check_eq(float(m["core_seen"]), 0.0, "%s v%d: no core geometry seen" % [form, v])
+			check(1.0 - float(m["gaps"]) >= 0.7, "%s v%d: crown fill at High %.2f" % [form, v, 1.0 - float(m["gaps"])])
+			check(float(m["limb_visible"]) <= 0.4, "%s v%d: limbs visible %.2f" % [form, v, m["limb_visible"]])
+		var d0: Dictionary = VegetationSpecies.generate_variant(form, int(sp[3]), 0)
+		var mb: Dictionary = VegRender.crown_metrics((d0["lods"] as Array)[0]["acc"], float(d0["height"]), str(f["atlas"]), 0.0, 140, true, 0.5)
+		check_eq(float(mb["core_seen"]), 0.0, "%s from below: no core geometry" % form)
+		check(1.0 - float(mb["gaps"]) >= 0.6, "%s from below: fill %.2f" % [form, 1.0 - float(mb["gaps"])])
 
 
 ## Believable proportions per species (all variants): crown base (lowest
@@ -881,8 +922,13 @@ func test_leaf_cluster_atlas_dense_and_sources_pinned() -> void:
 			twig_cov = maxf(twig_cov, float(sp["coverage"]))
 	check(twig_cov > 0.5, "beech twig clusters cover %.2f of their outline" % twig_cov)
 	check(VegetationMeshGen.form("palm")["atlas"] == "palm_fronds", "palm uses the frond scan")
-	for form: String in ["beech", "alder", "hazel"]:
-		check_eq(str(VegetationMeshGen.form(form)["atlas"]), "beech_leaves", "%s uses the dense beech-type clusters" % form)
+	check_eq(str(VegetationMeshGen.form("hazel")["atlas"]), "beech_leaves", "hazel uses the dense beech-type sprays")
+	var cells: Array[Dictionary] = VegetationAssets.sprites("leaf_clusters")
+	check_eq(cells.size(), 4, "leaf-cluster cells: oak, beech-type, birch, tropical")
+	for c: Dictionary in cells:
+		check(float(c["coverage"]) > 0.65, "leaf-cluster cell covers %.2f of its outline" % float(c["coverage"]))
+	for form: String in CLUSTERED:
+		check_eq(str(VegetationMeshGen.form(form)["atlas"]), "leaf_clusters", "%s uses the leaf-cluster cells" % form)
 	var py: String = FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join("../tools/veg_textures/build.py"))
 	if py == "":
 		skip("tools/ not readable from the game directory")

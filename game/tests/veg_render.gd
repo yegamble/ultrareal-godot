@@ -23,6 +23,7 @@ var zb := PackedFloat32Array()
 var rgb := PackedFloat32Array()   # linear colour
 var kind := PackedByteArray()      # 0 sky / ground, 1 foliage card, 2 bark, 3 crown core
 var skip_core: bool = false        # diagnosis: draw without the crown cores
+var skip_leaves: bool = false      # limb visibility: wood only
 var crown_keep: float = 1.0        # Settings veg_crown (High 0.5): LOD0 crown cards kept
 
 static var _atlas_rgba: Dictionary = {}   # atlas -> [PackedByteArray, w, h]
@@ -115,6 +116,9 @@ func add(acc: MeshAccum, xf: Transform3D, look: Dictionary, atlas: String, bark:
 			sx[i] = w * 0.5 + q.x / -q.z * focal
 			sy[i] = h * 0.5 - q.y / -q.z * focal
 	var sun: Vector3 = SUN.normalized()
+	var top_y: float = 0.0
+	for p: Vector3 in acc.verts:
+		top_y = maxf(top_y, p.y)
 	var idx: PackedInt32Array = acc.indices
 	for t: int in range(0, idx.size(), 3):
 		var i0: int = idx[t]
@@ -124,6 +128,21 @@ func add(acc: MeshAccum, xf: Transform3D, look: Dictionary, atlas: String, bark:
 			continue
 		var part: int = posmod(int(floor(acc.uv2s[i0].x + 0.01)), 4)
 		var rnd: float = acc.uv2s[i0].y
+		var fade: float = 1.0
+		if part == VegetationMeshGen.PART_LEAF and rnd >= 8.0:
+			# Leaf-cluster quad: dissolves edge-on (foliage_inc).
+			rnd -= 8.0
+			var gn: Vector3 = (wp[i1] - wp[i0]).cross(wp[i2] - wp[i0]).normalized()
+			var vd: Vector3 = (cam.origin - wp[i0]).normalized()
+			fade = smoothstep(0.12, 0.42, absf(gn.dot(vd)))
+			if fade <= 0.0:
+				continue
+		if part == VegetationMeshGen.PART_LEAF and rnd >= 4.0:
+			# One-sided cluster quad: dropped when it faces away from the camera
+			# (seen from the crown centre, as foliage_inc does).
+			rnd -= 4.0
+			if (wn[i0]).dot(cam.origin - (xf * Vector3(0.0, top_y * 0.6, 0.0))) < 0.0:
+				continue
 		if rnd >= 2.0:
 			rnd -= 2.0
 			if part == VegetationMeshGen.PART_LEAF and fmod(rnd * 17.31, 1.0) >= crown_keep:
@@ -131,6 +150,8 @@ func add(acc: MeshAccum, xf: Transform3D, look: Dictionary, atlas: String, bark:
 		if part == VegetationMeshGen.PART_LEAF and deciduous and rnd * 0.98 + 0.01 > leaf:
 			continue
 		if part == VegetationMeshGen.PART_CORE and ((deciduous and leaf < 0.6) or skip_core):
+			continue
+		if skip_leaves and part != VegetationMeshGen.PART_BARK:
 			continue
 		var ax: float = sx[i0]
 		var ay: float = sy[i0]
@@ -179,7 +200,7 @@ func add(acc: MeshAccum, xf: Transform3D, look: Dictionary, atlas: String, bark:
 					var tx: int = clampi(int(uv.x * aw), 0, aw - 1)
 					var ty: int = clampi(int(uv.y * ah), 0, ah - 1)
 					var o: int = (ty * aw + tx) * 4
-					if adata[o + 3] < 128:
+					if adata[o + 3] * fade < 128.0:
 						continue
 					alb = Color(adata[o] / 255.0, adata[o + 1] / 255.0, adata[o + 2] / 255.0).srgb_to_linear() * leaf_tint
 				elif part == VegetationMeshGen.PART_CORE:
@@ -241,7 +262,11 @@ func foliage_mask() -> PackedByteArray:
 ## mean radius above the dips on both sides), "concavity": 1 - area inside the outline row spans /
 ## area of their convex hull (0 for an oval, larger for a lumpy outline),
 ## "gaps": share of the pixels inside the row spans that see through the
-## crown (sky / ground between the masses), "core_seen": share of the crown's
+## crown (sky / ground between the masses), "bark_seen": share of them whose
+## first hit is a limb (bare wood showing inside the crown), "limb_visible":
+## of the wood in the crown's rows (rendered alone), the share still seen
+## first with the foliage (limbs not hidden by leaves; the trunk between the
+## crown base and the fork counts too), "core_seen": share of the crown's
 ## foliage pixels whose first hit is a crown core rather than a card
 ## ([param below]: seen from under the tree, looking up; [param keep]: the
 ## LOD0 crown density, High 0.5),
@@ -260,10 +285,16 @@ static func crown_metrics(acc: MeshAccum, height: float, atlas: String, yaw: flo
 	var vr := VegRender.new(res, res, cp, Vector3(0.0, height * 0.5, 0.0), fov, false)
 	vr.crown_keep = keep
 	vr.add(acc, Transform3D.IDENTITY, {}, atlas, "oak_bark", 1.0, false)
+	# The wood alone, for the share of it the foliage leaves visible.
+	var vw := VegRender.new(res, res, cp, Vector3(0.0, height * 0.5, 0.0), fov, false)
+	vw.skip_leaves = true
+	vw.add(acc, Transform3D.IDENTITY, {}, atlas, "oak_bark", 1.0, false)
+	var wood_rows: int = 0
 	var m_per_px: float = (2.0 * d * tan(deg_to_rad(fov) * 0.5)) / res
 	var n: int = res
 	var fol: int = 0
 	var core: int = 0
+	var bark_in: int = 0   # bark seen first inside the crown's row spans
 	var span_area: int = 0
 	var pts: Array[Vector2] = []
 	var cx: float = 0.0
@@ -287,6 +318,12 @@ static func crown_metrics(acc: MeshAccum, height: float, atlas: String, yaw: flo
 				last = x
 		if first >= 0:
 			span_area += last - first + 1
+			for x: int in range(first, last + 1):
+				if vr.kind[y * n + x] == 2:
+					bark_in += 1
+			for x: int in n:
+				if vw.kind[y * n + x] == 2:
+					wood_rows += 1
 			pts.append(Vector2(first, y))
 			pts.append(Vector2(last + 1, y))
 			pts.append(Vector2(first, y + 1))
@@ -337,6 +374,7 @@ static func crown_metrics(acc: MeshAccum, height: float, atlas: String, yaw: flo
 		if is_max and sm[i] - maxf(lo_l, lo_r) >= 0.04 * mean:
 			masses += 1
 	return {"masses": masses, "concavity": 1.0 - float(span_area) / maxf(hull_area, 1.0), "gaps": 1.0 - float(fol) / maxf(span_area, 1.0),
-		"core_seen": float(core) / fol, "width": (xmax - xmin + 1) * m_per_px, "height": (bottom - top + 1) * m_per_px,
+		"core_seen": float(core) / fol, "bark_seen": float(bark_in) / maxf(span_area, 1.0),
+		"limb_visible": float(bark_in) / maxf(wood_rows, 1.0), "width": (xmax - xmin + 1) * m_per_px, "height": (bottom - top + 1) * m_per_px,
 		"base": height * 0.5 + (n * 0.5 - (bottom + 1)) * m_per_px}
 

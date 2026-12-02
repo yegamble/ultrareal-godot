@@ -59,6 +59,9 @@ var hide: String = ""
 ## same cameras (VegShots), same light (clear, 21 June, 10:30), so one launch
 ## gives the cost and the look of one build.
 var shots_dir: String = ""
+## Which generation "-crowns" swaps in (VegetationMeshGen.legacy): 1 = main
+## 2b85abd (default), 2 = main 02bea1f.
+var crowns_base: int = 1
 
 var game: GameWorldScene
 var settings: Node
@@ -101,6 +104,7 @@ func _initialize() -> void:
 			"ab_reps": ab_reps = int(v)
 			"ab_views": ab_views = v
 			"shots": shots_dir = v
+			"crowns_base": crowns_base = int(v)
 	t_launch_ms = Time.get_ticks_msec()
 	BenchUtil.keep_window_drawable()
 	_run.call_deferred()
@@ -607,9 +611,9 @@ var _legacy_lib: Array[VegetationSpecies] = []
 ## generated on first use (VegetationMeshGen.legacy, reproduces main's meshes).
 func _swap_crowns(w: SimWorld, legacy: bool) -> void:
 	if _legacy_lib.is_empty():
-		VegetationMeshGen.legacy = true
+		VegetationMeshGen.legacy = crowns_base
 		_legacy_lib = VegetationLibrary.create_default()
-		VegetationMeshGen.legacy = false
+		VegetationMeshGen.legacy = 0
 		var groups: Dictionary = {}
 		for sid: int in w.vegetation.species:
 			var s: VegetationSpecies = w.vegetation.species[sid]

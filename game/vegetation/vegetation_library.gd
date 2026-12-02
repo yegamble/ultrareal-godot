@@ -48,7 +48,7 @@ const SPECS: Array = [
 		{"leaf_tint": Color(0.56, 0.66, 0.46), "leaf_tint_alt": Color(0.62, 0.7, 0.48), "bark_tint": Color(0.62, 0.6, 0.58), "stiffness": 1.0,
 		"core_tint": Color(0.48, 0.56, 0.39)}],
 	[TROPICAL, VegetationMeshGen.KIND_BROADLEAF, "tropical", 909,
-		{"leaf_tint": Color(0.5, 0.68, 0.42), "leaf_tint_alt": Color(0.58, 0.74, 0.44), "bark_tint": Color(0.85, 0.82, 0.78), "stiffness": 1.2,
+		{"leaf_tint": Color(0.5, 0.68, 0.42), "leaf_tint_alt": Color(0.58, 0.74, 0.44), "bark_tint": Color(0.85, 0.82, 0.78), "stiffness": 1.2, "impostor_gain": 0.85,
 		"core_tint": Color(0.42, 0.58, 0.36)}],
 	[PALM, VegetationMeshGen.KIND_BROADLEAF, "palm", 1010,
 		{"leaf_tint": Color(0.62, 0.74, 0.46), "leaf_tint_alt": Color(0.7, 0.78, 0.48), "bark_tint": Color(0.9, 0.86, 0.8), "stiffness": 1.3,

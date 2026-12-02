@@ -70,6 +70,7 @@ uniform float leaf_normal_depth = 0.7;
 // the albedo, 2 the view-space normal (xy) and the crown AO (b); no wind,
 // weather, canopy or cloud shadow. 0 in the game.
 uniform int bake_mode = 0;
+uniform float bake_gain = 1.0;   // impostor bake: albedo scale per species (VegetationSpecies.impostor_gain)
 #else
 uniform vec3 base_color : source_color = vec3(0.2, 0.3, 0.1);
 uniform vec3 alt_color : source_color = vec3(0.3, 0.32, 0.12);
@@ -128,6 +129,7 @@ varying float v_part;
 varying float v_rnd;
 varying float v_obj_y;
 varying float v_canopy;   // canopy cover at the trunk (ambient under trees)
+varying float v_cq;       // 1 on leaf-cluster quads
 #endif
 
 void vertex() {
@@ -138,13 +140,29 @@ void vertex() {
 #if defined(FOLIAGE_TREE)
 	float vtag = floor(UV2.x * 0.25 + 0.01);
 	v_part = UV2.x - vtag * 4.0;
-	// UV2.y >= 2: a LOD0 card the crown-density setting may thin out.
-	bool thinnable = UV2.y >= 2.0;
-	v_rnd = UV2.y - (thinnable ? 2.0 : 0.0);
+	// Foliage cards: UV2.y >= 4: one-sided (a leaf-cluster quad facing out of
+	// the crown, VegetationMeshGen._cluster_quads); then >= 2: a LOD0 card the
+	// crown-density setting may thin out; the rest is the card's random.
+	bool leafpart = v_part > 0.5 && v_part < 1.5;
+	// >= 8: a leaf-cluster quad (dissolves edge-on, fragment()).
+	v_cq = (leafpart && UV2.y >= 8.0) ? 1.0 : 0.0;
+	float uvy0 = UV2.y - v_cq * 8.0;
+	bool one_sided = leafpart && uvy0 >= 4.0;
+	float uvy = uvy0 - (one_sided ? 4.0 : 0.0);
+	bool thinnable = uvy >= 2.0;
+	v_rnd = uvy - (thinnable ? 2.0 : 0.0);
 	v_obj_y = VERTEX.y;
 	// Another variant's geometry, or a thinned card: collapse to a point
 	// (culled as degenerate, no fragment work).
 	bool vkill = (INSTANCE_CUSTOM.w > 0.5 && abs(vtag - (INSTANCE_CUSTOM.w - 1.0)) > 0.5) || (thinnable && fract(v_rnd * 17.31) >= crown_keep);
+	if (one_sided) {
+		// The far half of the crown's shell faces away: those quads are behind
+		// the near half and are dropped whole (the quad's normal is constant;
+		// the view direction is taken from the crown centre, so every vertex
+		// of a quad decides alike).
+		vec3 crown_ctr = (MODEL_MATRIX * vec4(0.0, tree_height * 0.6, 0.0, 1.0)).xyz;
+		vkill = vkill || dot(mat3(MODEL_MATRIX) * NORMAL, CAMERA_POSITION_WORLD - crown_ctr) < 0.0;
+	}
 	v_canopy = ur_canopy_at(wp_inst).r;
 #endif
 #if defined(FOLIAGE_GRASS)
@@ -348,6 +366,14 @@ void fragment() {
 		// coverage at the scissor threshold (tools/veg_textures/build.py).
 		vec4 tex = texture(leaf_albedo, UV);
 		alpha = tex.a;
+		if (v_cq > 0.5) {
+			// A leaf-cluster quad seen edge-on is a straight line or a bright
+			// plate: it dissolves from the outline of its leaves as it turns
+			// away (its plane from the screen-space derivatives).
+			vec3 gn = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
+			float facing = abs(dot(gn, normalize(VIEW)));
+			alpha *= smoothstep(0.12, 0.42, facing);
+		}
 		vec3 tint = mix(leaf_tint, leaf_tint_alt, clamp(v_tint * 0.6 + v_rnd * 0.6 - 0.1, 0.0, 1.0));
 		col = tex.rgb * tint;
 		if (deciduous > 0.5) {
@@ -473,7 +499,7 @@ void fragment() {
 	// albedo is written sRGB-encoded (8-bit precision in the darks), the
 	// normal / AO codes directly.
 	if (bake_mode == 1) {
-		ALBEDO = col_bake;
+		ALBEDO = col_bake * bake_gain;
 	} else if (bake_mode == 2) {
 		ALBEDO = vec3(normalize(NORMAL).xy * 0.5 + 0.5, v_ao);
 	}

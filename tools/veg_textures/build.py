@@ -490,7 +490,7 @@ def write_dds(levels: list[np.ndarray], path: Path, fmt: str) -> None:
 LAYOUT = [(0, 0, 512, 1024, "branch"), (512, 0, 512, 512, "twig"), (512, 512, 512, 512, "twig")]
 
 
-def place_cells(sprites: list[tuple[Sprite, float]], margin: int = 10):
+def place_cells(sprites: list[tuple[Sprite, float]], margin: int = 10, layout=None):
     """Packs upright sprites into the LAYOUT cells, each scaled to fit with
     the stem base at the bottom of its cell and the content centred
     horizontally. Returns (rgb, a, n, meta)."""
@@ -499,7 +499,7 @@ def place_cells(sprites: list[tuple[Sprite, float]], margin: int = 10):
     n = np.zeros((ATLAS, ATLAS, 3), np.float32)
     n[...] = (0.5, 0.5, 1.0)
     meta = []
-    for (spr, length_m), (cx, cy, cw, chh, kind) in zip(sprites, LAYOUT):
+    for (spr, length_m), (cx, cy, cw, chh, kind) in zip(sprites, layout or LAYOUT):
         # Tight crop to the opaque texels (the base stays the bottom anchor).
         ys, xs = np.nonzero(spr.a > 0.02)
         x0, x1, y0 = int(xs.min()), int(xs.max()) + 1, int(ys.min())
@@ -659,23 +659,111 @@ def compose(elems: list[Sprite], seed: int, st: dict) -> tuple[Sprite, float]:
     return Sprite(rgb, a, n, (base[0], base[1])), (base[1] - top) / ppm
 
 
+# Leaf-cluster atlas: four square cells, one dense rounded leaf mass each.
+CLUSTER_LAYOUT = [(0, 0, 512, 512, "cluster"), (512, 0, 512, 512, "cluster"), (0, 512, 512, 512, "cluster"), (512, 512, 512, 512, "cluster")]
+
+
+def compose_cluster(elems: list[Sprite], seed: int, st: dict) -> tuple[Sprite, float]:
+    """A dense, rounded mass of scanned leaves at real size ([st] size_m
+    across, leaves elem_len m), the way a foliage cluster reads from a few
+    metres: an irregular lobed outline, leaves turned out from its centre,
+    the inner / back ones darker, a few twigs from the stem base at the
+    bottom into the mass (the bare winter twigs). Leaves are added until
+    [st] cover of the outline is opaque. Returns the sprite (base at the
+    bottom) and its height (m)."""
+    rng = np.random.default_rng(seed)
+    N = CELL
+    S = st["size_m"]
+    ppm = N / (S * 1.15)
+    rgb = np.zeros((N, N, 3), np.float32)
+    a = np.zeros((N, N), np.float32)
+    n = np.zeros((N, N, 3), np.float32)
+    n[...] = (0.5, 0.5, 1.0)
+    c = np.array([N / 2.0, N / 2.0])
+    R0 = S * 0.5 * ppm * 0.92
+    lobes = [(rng.uniform(0, 2 * math.pi), rng.uniform(0.03, 0.08), int(rng.integers(3, 7))) for _ in range(4)]
+
+    def radius(t: float) -> float:
+        return R0 * (1.0 + sum(amp * math.cos(k * (t - ph)) for ph, amp, k in lobes)) * 0.9
+
+    yy, xx = np.mgrid[0:N, 0:N].astype(np.float32)
+    th = np.arctan2(-(yy - c[1]), xx - c[0])
+    rr = np.hypot(xx - c[0], yy - c[1])
+    rad_map = np.vectorize(radius)(th)
+    inside = rr <= rad_map
+    # The stem base below the whole mass (placement crops below the base).
+    base = np.array([N / 2.0 + rng.uniform(-6, 6), min(c[1] + radius(-math.pi / 2) + 0.03 * ppm, N - 2.0)])
+    # Twigs from the base into the mass.
+    # Twigs: a branching network from the base out through the mass (the
+    # bare winter twig work: the shader keeps these texels when leaves fall).
+    twigs = []
+    for k in range(int(rng.integers(*st.get("twigs", (9, 12))))):
+        t = rng.uniform(-0.1, 1.1) * math.pi
+        tgt = c + np.array([math.cos(t), -math.sin(t)]) * radius(t) * rng.uniform(0.55, 0.92)
+        mid = base + (tgt - base) * 0.45 + np.array([rng.uniform(-14, 14), rng.uniform(-14, 4)])
+        twigs.append((np.array([base, mid, tgt]), 1.0))
+        for j in range(2):
+            u = rng.uniform(0.45, 0.85)
+            p0 = mid + (tgt - mid) * u if u > 0.5 else base + (mid - base) * (u * 2.0)
+            ang = math.atan2(-(tgt - mid)[1], (tgt - mid)[0]) + (1 if j else -1) * rng.uniform(0.5, 1.0)
+            ln = np.linalg.norm(tgt - mid) * rng.uniform(0.35, 0.6)
+            p1 = p0 + np.array([math.cos(ang), -math.sin(ang)]) * ln
+            twigs.append((np.array([p0, p0 + (p1 - p0) * 0.5, p1]), 0.5))
+    back, front = [], []
+    target = st.get("cover", 0.88)
+    count = 0
+    while count < st.get("max_leaves", 6000):
+        for _ in range(60):
+            t = rng.uniform(-math.pi, math.pi)
+            r = radius(t) * math.sqrt(rng.uniform(0.0, 1.0)) ** st.get("edge_bias", 1.0)
+            p = c + np.array([math.cos(t), -math.sin(t)]) * r
+            ang = math.degrees(t) + rng.normal(0.0, st.get("turn", 45.0))
+            el = elems[int(rng.integers(len(elems)))]
+            ln = rng.uniform(*st["elem_len"]) * ppm
+            spr = el.transformed(ang - 90.0, ln / max(el.base[1], 1), scale_x=rng.uniform(st.get("foreshorten", 0.6), 1.0) * st.get("narrow", 1.0), mirror=bool(rng.integers(2)))
+            # Back leaves: nearer the centre, in the mass's shade.
+            if rng.uniform() < st.get("back_frac", 0.45):
+                back.append((spr, p - (p - c) * 0.15, rng.uniform(0.5, 0.72)))
+            else:
+                front.append((spr, p, rng.uniform(0.82, 1.0)))
+            count += 1
+        cov_a = np.zeros((N, N), np.float32)
+        for spr, p, _ in back + front:
+            h, w = spr.a.shape
+            ox, oy = int(round(p[0] - spr.base[0])), int(round(p[1] - spr.base[1]))
+            x0, y0, x1, y1 = max(0, ox), max(0, oy), min(N, ox + w), min(N, oy + h)
+            if x0 < x1 and y0 < y1:
+                cov_a[y0:y1, x0:x1] = np.maximum(cov_a[y0:y1, x0:x1], spr.a[y0 - oy:y1 - oy, x0 - ox:x1 - ox])
+        if float(np.mean(cov_a[inside] > ALPHA_CUT)) >= target:
+            break
+    for spr, p, tint in back:
+        paste(rgb, a, n, spr, (p[0], p[1]), tint=tint)
+    for tw, wsc in twigs:
+        draw_stem(rgb, a, n, tw, st["stem_w_m"] * ppm * wsc, st["stem_w_m"] * 0.35 * ppm * wsc, st["stem_col"])
+    for spr, p, tint in front:
+        paste(rgb, a, n, spr, (p[0], p[1]), tint=tint)
+    top = float(np.nonzero(a > 0.2)[0].min())
+    print(f"  cluster {seed}: {count} leaves")
+    return Sprite(rgb, a, n, (base[0], base[1])), (base[1] - top) / ppm
+
+
 def composed_atlas(elems: list[Sprite], styles: list[dict], seed: int, out: Path, name: str, half: bool = False) -> dict:
     sprites = [compose(elems, seed + i * 17, st) for i, st in enumerate(styles)]
     return finish_atlas(*place_cells(sprites, margin=10), out, name, half=half)
 
 
-def finish_atlas(rgb, a, n, meta, out: Path, name: str, half: bool = False) -> dict:
+def finish_atlas(rgb, a, n, meta, out: Path, name: str, half: bool = False, layout=None) -> dict:
     """[half]: the atlas is stored at 512 x 512 (box-filtered from the 1024
     layout; UVs and outlines are unchanged, texels are twice the size)."""
     rgb = bleed(rgb, a)
-    layout = LAYOUT
+    layout = layout or LAYOUT
     if half:
         rgb, a = box2(srgb_to_lin(rgb) * a[..., None]), box2(a)
         rgb = lin_to_srgb(rgb / np.maximum(a[..., None], 1e-6))
         rgb = bleed(rgb, a)
         n = box2(n * 2.0 - 1.0)
         n = n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6) * 0.5 + 0.5
-        layout = [(x // 2, y // 2, w // 2, h // 2, k) for x, y, w, h, k in LAYOUT]
+        layout = [(x // 2, y // 2, w // 2, h // 2, k) for x, y, w, h, k in layout]
         for m in meta:
             m["m_per_px"] = round(m["m_per_px"] * 2.0, 7)
             m["cell_px"] = [v // 2 for v in m["cell_px"]]
@@ -785,6 +873,18 @@ def main() -> None:
              "spread": (55, 72), "tip_spread": 12, "back_frac": 0.3, "foreshorten": 0.85, "narrow": 0.3, "stem_w_m": 0.016,
              "stem_col": (0.42, 0.4, 0.24), "curl": 3, "droop": 6}
     fbranch = dict(frond, card_m=1.0, axis_m=1.65, per_axis=(40, 44), elem_len=(0.42, 0.58), stem_w_m=0.03)
+    # Leaf clusters (clustered broadleaf crowns: a few large quads per foliage
+    # cluster, VegetationMeshGen): dense rounded masses of the same scans at
+    # real leaf size: oak (LeafSet016, 2.0 m), beech-type (LeafSet001, 1.8 m),
+    # birch (LeafSet024, 1.5 m), tropical (island_tree_01 leaves, 2.4 m).
+    stc = {"stem_col": bark_col, "stem_w_m": 0.022}
+    clusters = [
+        compose_cluster(leaf_sprites(src, "oak", oak_boxes), 6101, dict(stc, size_m=2.0, elem_len=(0.085, 0.125), foreshorten=0.55)),
+        compose_cluster(leaf_sprites(src, "beech", beech_boxes, green=1.0), 6102, dict(stc, size_m=1.8, elem_len=(0.08, 0.115), foreshorten=0.6)),
+        compose_cluster(leaf_sprites(src, "birch", birch_boxes), 6103, dict(stc, size_m=1.5, elem_len=(0.045, 0.065), foreshorten=0.6, stem_w_m=0.014, stem_col=(0.3, 0.24, 0.2))),
+        compose_cluster(leaf_sprites(src, "isl", isl_boxes, green=1.0), 6104, dict(stc, size_m=2.4, elem_len=(0.16, 0.24), foreshorten=0.5, turn=55.0)),
+    ]
+    doc["atlases"]["leaf_clusters"] = finish_atlas(*place_cells(clusters, margin=6, layout=CLUSTER_LAYOUT), out, "leaf_clusters", layout=CLUSTER_LAYOUT)
     doc["atlases"]["palm_fronds"] = composed_atlas(leaf_sprites(src, "isl", isl_boxes, green=1.0), [fbranch, frond, dict(frond, droop=18)], 5101, out, "palm_fronds", half=True)
     doc["bark"]["oak_bark"] = bark(src, "oakbark", 512, 1024, (1.0, 2.0), out, "oak_bark")
     doc["bark"]["pine_bark"] = bark(src, "pinebark", 1024, 1024, (2.0, 2.0), out, "pine_bark")
