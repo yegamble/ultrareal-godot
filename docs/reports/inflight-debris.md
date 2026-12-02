@@ -178,6 +178,11 @@ Godot (headless):
 - `test_sim_proto`: byte-exact encoder for DebrisMoving, MOVING and
   SaveRequest decoding.
 - PR #37's checks in `test_sim_e2e.gd` are unchanged (two comments updated).
+- Adapted to the new order (found by CI on the first push, not locally):
+  `wiring.TestPersistenceSoak`'s helper expected an autosave SaveResult
+  before the GetStats reply that followed its Tick; it may now arrive after
+  it and still acknowledges the steps before that Tick. The bridge proof
+  (`bridge/proof`) sends and expects protocol version 2.
 
 ### Results
 
