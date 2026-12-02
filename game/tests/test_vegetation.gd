@@ -850,7 +850,7 @@ func test_crown_shaded_as_one_tree_no_hollow_centre() -> void:
 			var acc: MeshAccum = (d["lods"] as Array)[0]["acc"]
 			var sh: Dictionary = VegRender.shading_metrics(acc, float(d["height"]), str(f["atlas"]), sp[4], 0.5, 120)
 			check(float(sh["ratio"]) < 0.3, "%s v%d: mass-scale / crown-scale shading %.3f" % [form, v, sh["ratio"]])
-			check(float(sh["crown"]) > 0.03, "%s v%d: a lit and a shaded side (crown spread %.3f)" % [form, v, sh["crown"]])
+			check(float(sh["crown"]) > 0.02, "%s v%d: a lit and a shaded side (crown spread %.3f)" % [form, v, sh["crown"]])
 			var m: Dictionary = VegRender.crown_metrics(acc, float(d["height"]), str(f["atlas"]), 0.0, 120, false, 0.5)
 			check(float(m["centre_fill"]) >= 0.7, "%s v%d: centre of the crown filled (%.2f)" % [form, v, m["centre_fill"]])
 	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")

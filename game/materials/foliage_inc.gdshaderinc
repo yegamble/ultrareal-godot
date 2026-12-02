@@ -403,10 +403,14 @@ void fragment() {
 			// cards) and less light through the leaves (a pale wash otherwise).
 			rough = 1.0;
 			spec = 0.0;
-			BACKLIGHT *= 0.7;
+			// Inside a stand little sun comes through the crowns overhead.
+			BACKLIGHT *= 0.7 * mix(1.0, 0.45, v_canopy);
 		}
-		// Lower crowns inside a stand see less open sky (neighbouring crowns).
-		AO = v_ao * mix(1.0, ur_canopy_ao(v_canopy), 0.7 * (1.0 - smoothstep(0.35, 0.9, v_obj_y / tree_height)));
+		// Lower crowns inside a stand see less open sky (neighbouring crowns);
+		// crown-shaded quads take it up to the crown top (the undersides seen
+		// from the forest floor must read dark, not lit green).
+		float can_w = v_cn > 0.5 ? 0.9 * (1.0 - smoothstep(0.6, 1.0, v_obj_y / tree_height)) : 0.7 * (1.0 - smoothstep(0.35, 0.9, v_obj_y / tree_height));
+		AO = v_ao * mix(1.0, ur_canopy_ao(v_canopy), can_w);
 		// Depth in the crown dims the sun as well as the sky: a lit shell over
 		// a dark interior (the references' dark green crowns).
 		AO_LIGHT_AFFECT = 0.6;
