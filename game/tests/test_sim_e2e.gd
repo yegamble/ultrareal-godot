@@ -189,11 +189,13 @@ func _destruction_persists(transport: String) -> void:
 	check(over, "collapse over after %d ms: all %d detached pieces asleep in Jolt (not frozen) and reported, nothing in flight (%d reports, %d forced; not at rest: %s)" % [Time.get_ticks_msec() - t0, detached.size(), w.debris.stat_settled_reports, w.debris.stat_forced, str(_not_at_rest(w, bid))])
 	check_eq(w.debris.stat_forced - forced0, 0, "no debris body was force-settled")
 	# Record what the save holds after the core committed (Shutdown -> Bye).
-	# Nothing may move between the save request and the Bye (the client keeps
-	# simulating while it waits); if something does, say what. Poses: bodies
-	# asleep since their last DebrisSettled report (that report is the saved pose).
+	# The building must not change between the save request and the Bye (the
+	# client keeps simulating while it waits); if it does, say what. Poses:
+	# bodies asleep since their last DebrisSettled report (that report is the
+	# saved pose).
 	var poses: Dictionary = {}
 	var rec: Dictionary = {}
+	var at_save: PackedByteArray = w.buildings.get_building(bid).states.duplicate()
 	var ev_at_save: int = h.client.stat_events_sent + h.client.events.count
 	await _save_and_quit(h, func() -> void:
 		rec["states"] = w.buildings.get_building(bid).states.duplicate()
@@ -204,7 +206,7 @@ func _destruction_persists(transport: String) -> void:
 			if body != null and _asleep_in_jolt(body):
 				var xf: Transform3D = body.global_transform.orthonormalized()
 				poses[c] = [w.local_to_world(xf.origin), xf.basis.get_rotation_quaternion()])
-	check((rec.get("moved", ["?"]) as Array).is_empty() and int(rec.get("events", -1)) == 0, "nothing moved between the save and the Bye (not at rest: %s; events sent %d)" % [str(rec.get("moved")), int(rec.get("events", -1))])
+	check((rec.get("moved", ["?"]) as Array).is_empty() and rec.get("states") == at_save, "the building did not change between the save and the Bye (not at rest: %s; states changed: %s; client events sent meanwhile, any object: %d)" % [str(rec.get("moved")), str(rec.get("states") != at_save), int(rec.get("events", -1))])
 	var before: PackedByteArray = rec.get("states", PackedByteArray())
 	check(before.count(3) >= destroyed.size(), "authoritative data has the removed pieces (%d)" % before.count(3))
 	check(before.count(2) > 0, "authoritative data has detached pieces (%d)" % before.count(2))
