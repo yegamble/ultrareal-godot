@@ -5,6 +5,14 @@ This is a laptop SoC, not the eventual "reference desktop"; desktop numbers are 
 
 Numbers are added only from executed runs, with the command that produced them.
 
+Window method (since 2026-12-02): game benchmarks render at 1600x900 in a small
+(default 800x450) unfocusable window parked in the bottom-right screen corner
+(`tools/bench.sh --window=full` for a 1600x900 window). Runs never capture the
+mouse, take focus or raise the window (AGENTS.md); macOS does not draw a covered
+window, so such runs count undrawn frames and are reported as contended. Godot
+4.5.2 activates itself once when its window first appears; that is not preventable
+from the project. Earlier runs used a 1600x900 always-on-top window.
+
 ## Game: vegetation at High, before / after scanned foliage (2026-12-02; details in docs/reports/veg-realism-1.md)
 
 Same machine and method as below, but the CPU was shared with another agent (1-minute load 3-42) and the GPU with the desktop; ratios inside one process are the trustworthy numbers.

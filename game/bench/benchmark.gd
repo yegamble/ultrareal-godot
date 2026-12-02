@@ -101,7 +101,7 @@ func _run() -> void:
 	res["nodes"] = Performance.get_monitor(Performance.OBJECT_NODE_COUNT)
 	res["terrain_chunks"] = world.terrain.loaded_keys().size()
 	res["vegetation_instances"] = world.vegetation.instance_count()
-	res["resolution"] = [root.size.x, root.size.y]
+	res["resolution"] = [BenchUtil.render_resolution(root).x, BenchUtil.render_resolution(root).y]
 	res["renderer"] = "%s / %s" % [RenderingServer.get_current_rendering_method(), RenderingServer.get_current_rendering_driver_name()]
 	res["gpu"] = RenderingServer.get_video_adapter_name()
 	res["upscaler"] = settings.UPSCALER_NAMES[settings.effective_upscaler()]

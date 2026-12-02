@@ -145,7 +145,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("cycle_camera"):
 		set_mode(mode + 1)
 		return
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventMouseMotion and Unattended.pointer_captured():
 		var sens: float = _settings.get_f("mouse_sensitivity") if _settings != null else 0.0025
 		var inv: float = -1.0 if (_settings != null and _settings.get_b("invert_y")) else 1.0
 		var rel: Vector2 = (event as InputEventMouseMotion).relative

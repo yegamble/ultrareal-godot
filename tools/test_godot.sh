@@ -6,6 +6,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 game="$root/game"
 
+export ULTRAREAL_UNATTENDED=1   # tests never capture the mouse or take focus (AGENTS.md)
 godot="${GODOT:-}"
 if [ -z "$godot" ]; then
 	if [ -x /Applications/Godot.app/Contents/MacOS/Godot ]; then

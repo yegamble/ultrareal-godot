@@ -11,6 +11,7 @@ set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 runs="${1:-10}"
 secs="${2:-60}"
+export ULTRAREAL_UNATTENDED=1   # tests never capture the mouse or take focus (AGENTS.md)
 godot="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
 [ -x "$godot" ] || godot="$(command -v godot)"
 logs="$root/build/stress"

@@ -1,0 +1,108 @@
+extends TestCase
+## Unattended runs (tests, benchmarks, capture tools) must never capture, hide
+## or move the user's mouse, take focus or raise their window (AGENTS.md).
+
+## Calls that take the user's mouse, focus or screen. Only ui/unattended.gd may
+## request real capture; bench, devtools and test code may use none of them.
+const FORBIDDEN_GD: PackedStringArray = [
+	"MOUSE_MODE_CAPTURED", "MOUSE_MODE_CONFINED", "MOUSE_MODE_HIDDEN", "Input.mouse_mode =",
+	"warp_mouse", "window_move_to_foreground", "move_to_foreground", "request_attention",
+	"WINDOW_FLAG_ALWAYS_ON_TOP", "always_on_top", "WINDOW_MODE_FULLSCREEN", "WINDOW_MODE_EXCLUSIVE_FULLSCREEN",
+	"get_window().grab_focus", "root.grab_focus",
+]
+## Shell-side equivalents: raising windows via AppleScript, faking user activity.
+const FORBIDDEN_SH: PackedStringArray = ["osascript", "caffeinate -u", "cliclick", "frontmost", "--always-on-top", "--fullscreen"]
+const AUTOMATION_DIRS: PackedStringArray = ["res://bench", "res://devtools", "res://tests"]
+
+
+func test_detection_rule() -> void:
+	var none := PackedStringArray()
+	check(Unattended.detect("", PackedStringArray(["--path", "game", "-s", "res://bench/scenario_run.gd"]), none, "macos"), "-s script main loop is unattended")
+	check(Unattended.detect("", PackedStringArray(["--script", "res://tests/run_tests.gd"]), none, "macos"), "--script is unattended")
+	check(Unattended.detect("", none, PackedStringArray(["--unattended"]), "macos"), "--unattended user arg")
+	check(Unattended.detect("1", none, none, "macos"), "env var forces on")
+	check(Unattended.detect("", none, none, "headless"), "headless is unattended")
+	check(not Unattended.detect("", PackedStringArray(["--path", "game"]), none, "macos"), "a normal launch is attended")
+	check(not Unattended.detect("0", PackedStringArray(["-s", "x.gd"]), none, "macos"), "env var 0 forces attended")
+	check(not Unattended.detect("", PackedStringArray(["--", "-s"]), none, "macos"), "-s after -- is a user arg, not the script flag")
+	check(Unattended.active(), "the test runner itself runs unattended")
+
+
+func test_game_ui_keeps_cursor_free_unattended() -> void:
+	Unattended.override = 1
+	Unattended.last_applied_mode = Input.MOUSE_MODE_CAPTURED   # sentinel: must be overwritten
+	var ui := GameUI.new()
+	add(ui)
+	check_eq(Unattended.last_applied_mode, Input.MOUSE_MODE_VISIBLE, "cursor stays visible when the game UI starts")
+	ui.set_paused(true)
+	ui.set_paused(false)
+	check_eq(Unattended.last_applied_mode, Input.MOUSE_MODE_VISIBLE, "cursor stays visible when the pause menu closes")
+	ui.map_view.visible = true
+	ui._update_mouse()
+	ui.map_view.visible = false
+	ui._update_mouse()
+	check_eq(Unattended.last_applied_mode, Input.MOUSE_MODE_VISIBLE, "cursor stays visible when the map closes")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	ui._unhandled_input(click)
+	check_eq(Unattended.last_applied_mode, Input.MOUSE_MODE_VISIBLE, "a click does not capture the cursor")
+	check_eq(Input.mouse_mode, Input.MOUSE_MODE_VISIBLE, "real mouse mode")
+	tree.paused = false
+	Unattended.override = -1
+
+
+func test_game_ui_captures_for_a_person() -> void:
+	# The same UI launched by a person does ask for capture (the headless
+	# display server ignores it, so this never touches a real cursor).
+	Unattended.override = 0
+	var ui := GameUI.new()
+	add(ui)
+	check_eq(Unattended.last_applied_mode, Input.MOUSE_MODE_CAPTURED, "attended: mouse look on start")
+	ui.set_paused(true)
+	check_eq(Unattended.last_applied_mode, Input.MOUSE_MODE_VISIBLE, "attended: cursor free in the pause menu")
+	ui.set_paused(false)
+	tree.paused = false
+	Unattended.override = -1
+	Unattended.set_pointer_captured(false)
+
+
+func test_bench_window_defaults_small() -> void:
+	var r := Vector2i(1600, 900)
+	check_eq(BenchUtil.window_size_for(r, PackedStringArray()), Vector2i(800, 450), "default window is a quarter of the render area")
+	check_eq(BenchUtil.window_size_for(r, PackedStringArray(["window=full"])), r, "window=full")
+	check_eq(BenchUtil.window_size_for(r, PackedStringArray(["window=1280x720"])), Vector2i(1280, 720), "window=WxH")
+
+
+func test_no_forbidden_focus_or_mouse_calls() -> void:
+	var files: PackedStringArray = []
+	_collect("res://", ".gd", files)
+	for f: String in files:
+		if f == "res://ui/unattended.gd" or f == "res://tests/test_unattended.gd":
+			continue
+		var text: String = FileAccess.get_file_as_string(f)
+		var automation: bool = false
+		for d: String in AUTOMATION_DIRS:
+			automation = automation or f.begins_with(d + "/")
+		for pat: String in FORBIDDEN_GD:
+			if text.contains(pat) and (automation or pat.begins_with("MOUSE_MODE_C") or pat == "Input.mouse_mode =" or pat == "warp_mouse"):
+				check(false, "%s uses %s (use Unattended / BenchUtil; see AGENTS.md)" % [f, pat])
+	var tools_dir: String = ProjectSettings.globalize_path("res://").path_join("../tools").simplify_path()
+	if not DirAccess.dir_exists_absolute(tools_dir):
+		return
+	for f: String in DirAccess.get_files_at(tools_dir):
+		if not f.ends_with(".sh"):
+			continue
+		var text: String = FileAccess.get_file_as_string(tools_dir.path_join(f))
+		for pat: String in FORBIDDEN_SH:
+			check(not text.contains(pat), "tools/%s uses %s (automated runs never raise windows or fake activity)" % [f, pat])
+
+
+func _collect(dir: String, ext: String, out: PackedStringArray) -> void:
+	for sub: String in DirAccess.get_directories_at(dir):
+		if sub.begins_with(".") or sub == "addons":
+			continue
+		_collect(dir.path_join(sub), ext, out)
+	for f: String in DirAccess.get_files_at(dir):
+		if f.ends_with(ext):
+			out.append(dir.path_join(f))

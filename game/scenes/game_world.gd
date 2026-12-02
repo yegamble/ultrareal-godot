@@ -260,7 +260,7 @@ func _fail(text: String) -> void:
 	_overlay.visible = true
 	_overlay_label.text = text
 	_overlay_button.visible = true
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Unattended.set_pointer_captured(false)
 	if player != null:
 		player.set_physics_process(false)
 	failed.emit(text)
