@@ -15,6 +15,8 @@ extends SceneTree
 ##   atlas     the impostor atlas (as baked, and its mip 3 as the alpha test sees it)
 ##   <view>@winter / @summer  switches the season before that view
 ##   <view>@high / @full  LOD0 crown density of the High preset (veg_crown 0.5) / all cards
+##   <view>@fill<v>  the crown sky fill (ur_foliage_fill) for that view (default SPECIMEN_FILL;
+##             lodcmp always runs with the game's default, as the far trees are seen in game)
 ## Usage (unattended, AGENTS.md): Godot --path game --windowed --resolution 800x450
 ##   -s res://devtools/veg_specimen.gd -- <out_dir> [views,...] [summer|autumn|winter] [width] </dev/null
 
@@ -29,6 +31,11 @@ var width: int = 1600
 var cmp_lod1: Array[Node3D] = []   # lodcmp: LOD1 of every species (x + 4000)
 var cmp_imp: Array[Node3D] = []    # lodcmp: the impostor at the same place
 var cmp_slot: Array = []           # [name, x, half width, height]
+## Crown sky fill here (global ur_foliage_fill): this scene's plain
+## ProceduralSky gives far less sky ambient than the game's sky, so the shaded
+## side of a lone crown needs more fill than in game (project default) to read
+## as it does there.
+const SPECIMEN_FILL: float = 0.2
 
 
 func _initialize() -> void:
@@ -41,6 +48,7 @@ func _initialize() -> void:
 		width = int(args[3])
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	BenchUtil.keep_window_drawable()
+	RenderingServer.global_shader_parameter_set("ur_foliage_fill", SPECIMEN_FILL)
 	match season:
 		"autumn":
 			RenderingServer.global_shader_parameter_set("ur_autumn", 1.0)
@@ -222,17 +230,25 @@ func _run(views: PackedStringArray) -> void:
 		# "<view>@winter" / "@summer": switch the season for that view.
 		var v: String = vv.get_slice("@", 0)
 		var tag: String = vv.replace("@", "_")
-		if vv.ends_with("@winter"):
+		var mods: PackedStringArray = vv.split("@").slice(1)
+		if mods.has("winter"):
 			RenderingServer.global_shader_parameter_set("ur_leaf", 0.0)
 			RenderingServer.global_shader_parameter_set("ur_autumn", 0.0)
-		elif vv.ends_with("@summer"):
+		elif mods.has("summer"):
 			RenderingServer.global_shader_parameter_set("ur_leaf", 1.0)
 		# "@high" / "@full": the LOD0 crown density of the High preset
 		# (Settings veg_crown 0.5) or every card (Ultra).
-		if vv.ends_with("@high") or vv.ends_with("@full"):
+		if mods.has("high") or mods.has("full"):
 			for s: VegetationSpecies in lib:
 				if s.leaf_material != null and s.kind != VegetationMeshGen.KIND_GRASS:
-					s.leaf_material.set_shader_parameter("crown_keep", 0.5 if vv.ends_with("@high") else 1.0)
+					s.leaf_material.set_shader_parameter("crown_keep", 0.5 if mods.has("high") else 1.0)
+		var fill: float = SPECIMEN_FILL
+		for m: String in mods:
+			if m.begins_with("fill"):
+				fill = float(m.substr(4))
+		if v.begins_with("lodcmp"):
+			fill = float(ProjectSettings.get_setting("shader_globals/ur_foliage_fill")["value"])
+		RenderingServer.global_shader_parameter_set("ur_foliage_fill", fill)
 		if v == "front":
 			cam.position = Vector3(mid, 8, line_w * 0.66)
 			cam.look_at(Vector3(mid, 12, 0))

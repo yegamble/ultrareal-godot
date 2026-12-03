@@ -28,5 +28,5 @@ float ur_forest_floor(vec4 can) {
 // forest interior is lit by what comes through and between the crowns, not
 // by the whole sky dome (multiplies AO; direct sun is the shadow map's job).
 float ur_canopy_ao(float cover) {
-	return 1.0 - 0.62 * cover;
+	return 1.0 - 0.72 * cover;
 }

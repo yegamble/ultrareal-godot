@@ -244,7 +244,7 @@ func test_cards_at_real_scale() -> void:
 			if sp["kind"] == "twig":
 				check(l > 0.4 and l < 0.95, "%s twig sprite %.2f m" % [atlas, l])
 			elif sp["kind"] == "cluster":
-				check(l > 1.1 and l < 2.4, "%s leaf-cluster sprite %.2f m" % [atlas, l])
+				check(l > 1.1 and l < 4.0, "%s leaf-cluster sprite %.2f m" % [atlas, l])
 			else:
 				check(l > 1.3 and l < 2.1, "%s branch sprite %.2f m" % [atlas, l])
 			check((sp["polygon_m"] as PackedVector2Array).size() == 6, "%s card outline is a hexagon" % atlas)
@@ -808,8 +808,8 @@ func test_quads_per_preset_one_sided_and_dissolve() -> void:
 	var one_sided: int = 0
 	for i: int in range(0, acc.uv2s.size(), 6):   # 6 vertices per hexagon card
 		var y: float = acc.uv2s[i].y
-		check(y >= 8.0, "LOD0 card %d flagged as a cluster quad (UV2.y %.2f)" % [i, y])
-		y -= 8.0
+		check(y >= 24.0, "LOD0 card %d flagged as a crown-shaded cluster quad (UV2.y %.2f)" % [i, y])
+		y -= 24.0
 		if y >= 4.0:
 			one_sided += 1
 			y -= 4.0
@@ -819,18 +819,52 @@ func test_quads_per_preset_one_sided_and_dissolve() -> void:
 				thin_high += 1
 			if fmod((y - 2.0) * 17.31, 1.0) >= 1.0:
 				thin_ultra += 1
-	check(quads > 0 and thin_high > quads * 0.25 and thin_high < quads * 0.42, "High drops the 2 diagonal quads of 5 (%d of %d)" % [thin_high, quads])
+	check(quads > 0 and thin_high > quads * 0.25 and thin_high < 0.5 * quads, "High drops the diagonal quads (%d of %d)" % [thin_high, quads])
 	check_eq(thin_ultra, 0, "Ultra draws every quad")
 	check(one_sided > quads * 0.1, "outward quads one-sided (%d)" % one_sided)
 	var g1: Dictionary = VegetationMeshGen.build(f, 1, 101)
 	for uv: Vector2 in (g1["leaves"] as MeshAccum).uv2s:
-		var y1: float = uv.y - 8.0
+		var y1: float = uv.y - 24.0
 		if y1 >= 4.0:
 			y1 -= 4.0
 		check(y1 < 2.0, "LOD1 never thinned")
 	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
-	check(inc.contains("vkill = vkill || dot(mat3(MODEL_MATRIX) * NORMAL, CAMERA_POSITION_WORLD - crown_ctr) < 0.0;"), "far half of the crown shell culled per view")
-	check(inc.contains("alpha *= smoothstep(0.12, 0.42, facing);"), "cluster quads dissolve edge-on")
+	check(inc.contains("vkill = vkill || dot(mat3(MODEL_MATRIX) * cull_n, CAMERA_POSITION_WORLD - crown_ctr) < 0.0;"), "far half of the crown shell culled per view")
+	check(inc.contains("alpha *= smoothstep(0.12, 0.42, facing + fn_ * 0.35);"), "cluster quads dissolve edge-on (noisy cut)")
+
+
+## A crown is lit as one tree, not as a heap of little boxes: in the headless
+## render (High density, sun from the side) the mass-scale luminance
+## variation is small next to the crown-scale gradient from the lit to the
+## shaded side (VegRender.shading_metrics ratio < 0.3; main 13ceae0 0.35-0.90,
+## its masses each with a bright top and dark sides); a lone tree's shaded
+## side stays green: displayed luminance of the shaded band 0.3-0.7 of the
+## lit band (backlit view 0.3-0.8: few fully lit leaves from behind;
+## references 0.35-0.5; black below,
+## flat above; the CPU render has no shadow maps, so it reads the shaded side
+## somewhat lighter than the game); no hollow centre (the
+## central third of the crown >= 0.7 foliage); the cluster quads are matte
+## (no sheen at grazing angles).
+func test_crown_shaded_as_one_tree_no_hollow_centre() -> void:
+	for form: String in CLUSTERED:
+		var f: Dictionary = VegetationMeshGen.form(form)
+		var sp: Array = _spec_of(form)
+		check(bool(f["v3"]), "%s: crown-shaded cluster quads" % form)
+		for v: int in 4:
+			var d: Dictionary = VegetationSpecies.generate_variant(form, int(sp[3]), v)
+			var acc: MeshAccum = (d["lods"] as Array)[0]["acc"]
+			var sh: Dictionary = VegRender.shading_metrics(acc, float(d["height"]), str(f["atlas"]), sp[4], 0.5, 120)
+			var bk: Dictionary = VegRender.shading_metrics(acc, float(d["height"]), str(f["atlas"]), sp[4], 0.5, 120, true)
+			check(float(sh["side"]) >= 0.3 and float(sh["side"]) <= 0.7, "%s v%d: shaded / lit side %.2f" % [form, v, sh["side"]])
+			check(float(bk["side"]) >= 0.3 and float(bk["side"]) <= 0.8, "%s v%d backlit: shaded / lit %.2f" % [form, v, bk["side"]])
+			check(float(sh["ratio"]) < 0.3, "%s v%d: mass-scale / crown-scale shading %.3f" % [form, v, sh["ratio"]])
+			check(float(sh["crown"]) > 0.02, "%s v%d: a lit and a shaded side (crown spread %.3f)" % [form, v, sh["crown"]])
+			var m: Dictionary = VegRender.crown_metrics(acc, float(d["height"]), str(f["atlas"]), 0.0, 120, false, 0.5)
+			check(float(m["centre_fill"]) >= 0.7, "%s v%d: centre of the crown filled (%.2f)" % [form, v, m["centre_fill"]])
+	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
+	var cn: String = inc.substr(inc.find("if (v_cn > 0.5) {"), 400)
+	check(cn.contains("rough = 1.0;") and cn.contains("spec = 0.0;"), "crown-shaded quads are matte")
+
 
 
 ## At High (headless CPU render, VegRender.crown_metrics, 4 variants, side

@@ -42,6 +42,12 @@ global uniform float ur_snow_cover;
 // Seasons (EnvSystem.seasons): deciduous leaf cover, autumn colour, grass browning.
 global uniform float ur_leaf;
 global uniform float ur_autumn;
+global uniform float ur_daylight;   // 1 by day, 0 at night (environment)
+// Sky fill on the shaded side of crown-shaded foliage, a property of the
+// environment: the sky light its ambient does not already bring there. The
+// game's sky ambient is strong (default, project.godot); a scene with a dimmer
+// sky sets more (devtools/veg_specimen.gd).
+global uniform float ur_foliage_fill;
 global uniform float ur_grass_dry;
 
 uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
@@ -63,6 +69,12 @@ uniform vec3 bark_tint : source_color = vec3(1.0);
 uniform vec3 core_tint : source_color = vec3(0.42, 0.46, 0.36);   // crown core: x the mean leaf colour
 uniform vec3 leaf_mean : source_color = vec3(0.4, 0.5, 0.22);      // the atlas's twig sprites' mean colour (VegetationSpecies)
 uniform float crown_keep = 1.0;   // fraction of LOD0 crown cards drawn (Settings veg_crown)
+// Crown-shaded cluster quads: light through the leaves in the open (x0.35 of
+// it under a full canopy) and the floor under their AO (shaded foliage stays
+// green, never black). Defaults = VegetationMeshGen.CROWN_BACKLIGHT /
+// CROWN_AO_FLOOR, which every foliage material sets (VegetationSpecies).
+uniform float crown_backlight = 0.6;
+uniform float crown_ao_floor = 0.25;
 uniform int bark_style = 0;                  // 0 scanned bark, 1 birch (white, lenticels, dark foot), 2 smooth grey (beech)
 uniform vec3 backlight_color : source_color = vec3(0.75, 0.85, 0.35);
 uniform float leaf_normal_depth = 0.7;
@@ -130,6 +142,7 @@ varying float v_rnd;
 varying float v_obj_y;
 varying float v_canopy;   // canopy cover at the trunk (ambient under trees)
 varying float v_cq;       // 1 on leaf-cluster quads
+varying float v_cn;       // 1 on crown-shaded leaf-cluster quads (normals = the crown's)
 #endif
 
 void vertex() {
@@ -145,8 +158,12 @@ void vertex() {
 	// crown-density setting may thin out; the rest is the card's random.
 	bool leafpart = v_part > 0.5 && v_part < 1.5;
 	// >= 8: a leaf-cluster quad (dissolves edge-on, fragment()).
-	v_cq = (leafpart && UV2.y >= 8.0) ? 1.0 : 0.0;
-	float uvy0 = UV2.y - v_cq * 8.0;
+	// >= 16: crown-shaded cluster quad (its tangent holds the one-sided
+	// culling direction; no normal map, normals kept on both faces).
+	v_cn = (leafpart && UV2.y >= 16.0) ? 1.0 : 0.0;
+	float uvy16 = UV2.y - v_cn * 16.0;
+	v_cq = (leafpart && uvy16 >= 8.0) ? 1.0 : 0.0;
+	float uvy0 = uvy16 - v_cq * 8.0;
 	bool one_sided = leafpart && uvy0 >= 4.0;
 	float uvy = uvy0 - (one_sided ? 4.0 : 0.0);
 	bool thinnable = uvy >= 2.0;
@@ -161,7 +178,8 @@ void vertex() {
 		// the view direction is taken from the crown centre, so every vertex
 		// of a quad decides alike).
 		vec3 crown_ctr = (MODEL_MATRIX * vec4(0.0, tree_height * 0.6, 0.0, 1.0)).xyz;
-		vkill = vkill || dot(mat3(MODEL_MATRIX) * NORMAL, CAMERA_POSITION_WORLD - crown_ctr) < 0.0;
+		vec3 cull_n = v_cn > 0.5 ? TANGENT : NORMAL;
+		vkill = vkill || dot(mat3(MODEL_MATRIX) * cull_n, CAMERA_POSITION_WORLD - crown_ctr) < 0.0;
 	}
 	v_canopy = ur_canopy_at(wp_inst).r;
 #endif
@@ -372,7 +390,10 @@ void fragment() {
 			// away (its plane from the screen-space derivatives).
 			vec3 gn = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
 			float facing = abs(dot(gn, normalize(VIEW)));
-			alpha *= smoothstep(0.12, 0.42, facing);
+			// Crown-shaded (bent) quads: the fade threshold is broken up by
+			// leaf-scale noise, so the cut follows leaves, not a straight line.
+			float fn_ = v_cn > 0.5 ? texture(detail_tex, UV * 6.0).r - 0.5 : 0.0;
+			alpha *= smoothstep(0.12, 0.42, facing + fn_ * 0.35);
 		}
 		vec3 tint = mix(leaf_tint, leaf_tint_alt, clamp(v_tint * 0.6 + v_rnd * 0.6 - 0.1, 0.0, 1.0));
 		col = tex.rgb * tint;
@@ -389,15 +410,40 @@ void fragment() {
 		rough = 0.8;
 		spec = 0.2;
 		BACKLIGHT = col * backlight_color * translucency;
-		// Lower crowns inside a stand see less open sky (neighbouring crowns).
-		AO = v_ao * mix(1.0, ur_canopy_ao(v_canopy), 0.7 * (1.0 - smoothstep(0.35, 0.9, v_obj_y / tree_height)));
+		if (v_cn > 0.5) {
+			// Crown-shaded cluster quads: fully matte (no sky sheen on grazing
+			// cards) and less light through the leaves (a pale wash otherwise).
+			rough = 1.0;
+			spec = 0.0;
+			// Light through the leaves keeps the shaded side of a lone tree
+			// green; inside a stand little sun comes through the crowns overhead.
+			BACKLIGHT *= crown_backlight * mix(1.0, 0.35, v_canopy);
+		}
+		// Lower crowns inside a stand see less open sky (neighbouring crowns);
+		// crown-shaded quads take it up to the crown top (the undersides seen
+		// from the forest floor must read dark, not lit green).
+		float can_w = v_cn > 0.5 ? 0.9 * (1.0 - smoothstep(0.6, 1.0, v_obj_y / tree_height)) : 0.7 * (1.0 - smoothstep(0.35, 0.9, v_obj_y / tree_height));
+		AO = v_ao * mix(1.0, ur_canopy_ao(v_canopy), can_w);
+		if (v_cn > 0.5) {
+			// Floor under depth AO x sky occlusion x underside: shaded foliage
+			// stays green (about 35-50 % of the lit side), never black.
+			AO = max(AO, crown_ao_floor);
+			// Sky fill: the side of a crown in its own shadow is lit by the
+			// open sky (not only the ambient probe): a small daylight-scaled
+			// term, less deep in the crown, faded out under a canopy (a
+			// stand's interior stays dark).
+			EMISSION = col * (ur_foliage_fill * ur_daylight) * mix(0.5, 1.0, v_ao) * (1.0 - 0.8 * v_canopy);
+		}
 		// Depth in the crown dims the sun as well as the sky: a lit shell over
 		// a dark interior (the references' dark green crowns).
 		AO_LIGHT_AFFECT = 0.6;
-		NORMAL_MAP = texture(leaf_normal, UV).rgb;
+		NORMAL_MAP = v_cn > 0.5 ? vec3(0.5, 0.5, 1.0) : texture(leaf_normal, UV).rgb;
 		NORMAL_MAP_DEPTH = leaf_normal_depth;
 		if (!FRONT_FACING) {
-			NORMAL = -NORMAL; // keep the crown normals on both sides
+			// Godot flips NORMAL on back faces of a double-sided material: undo
+			// it so both sides keep the crown normal (crown-shaded quads seen
+			// from behind went dark otherwise).
+			NORMAL = -NORMAL;
 		}
 	}
 #elif defined(FOLIAGE_GRASS)

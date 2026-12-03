@@ -15,7 +15,10 @@ extends SceneTree
 ## veg_broadleaf_close (devtools/veg_capture.gd's aerial and broadleaf_close
 ## cameras, VegShots; only when asked for).
 ## Usage: Godot --path game -s res://devtools/ground_capture.gd -- <out_dir> [world:seed] [shots|all] [preset] [then=<world:seed>]
-## (then=: after the shots, a second world in the same launch, see _second_world).
+## (then=: after the shots, a second world in the same launch, see _second_world;
+## looks=<fill/backlight/floor,..>: each shot again per look variant (crown sky
+## fill ur_foliage_fill, the foliage materials' crown_backlight and
+## crown_ao_floor), saved as <shot>_look<i>.jpg: look tuning in one launch).
 ## With --headless no image is taken; each shot prints the ground-cover
 ## instance counts per density band at its camera instead.
 
@@ -26,6 +29,7 @@ var filters: PackedStringArray = ["all"]
 var w: SimWorld
 var world_spec: String = "forest:7"
 var then_spec: String = ""   # second world (arg then=<world:seed>)
+var looks: PackedStringArray = []   # arg looks=<fill/backlight/floor,..>: extra shots per look variant
 var _saves_dir: String = ""
 
 const GRID: float = 8.0
@@ -47,6 +51,8 @@ func _initialize() -> void:
 	for a: String in args:
 		if a.begins_with("then="):
 			then_spec = a.substr(5)
+		if a.begins_with("looks="):
+			looks = a.substr(6).split(",", false)
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	BenchUtil.keep_window_drawable()
 	var settings: Node = root.get_node("Settings")
@@ -477,10 +483,32 @@ func _shot(n: String, pos: Vector3, at: Vector3) -> void:
 		print("FAILED %s: no frame drawn (window covered; not fought for: retry later)" % n)
 		return
 	BenchUtil.save_image(img, out_dir.path_join("%s.jpg" % n), 1280)
+	for li: int in looks.size():
+		var lv: PackedStringArray = looks[li].split("/")
+		_look(float(lv[0]), float(lv[1]), float(lv[2]))
+		for i: int in 20:
+			await process_frame
+		var limg: Image = await BenchUtil.capture(self)
+		if limg != null:
+			BenchUtil.save_image(limg, out_dir.path_join("%s_look%d.jpg" % [n, li]), 1280)
+	if not looks.is_empty():
+		_look(float((ProjectSettings.get_setting("shader_globals/ur_foliage_fill") as Dictionary)["value"]), -1.0, -1.0)
 	if w.grass.has_method("band_counts"):
 		print("grass %s: tiles %d, scattered per band %s, drawn per band %s, draws %d, prims %d" % [n, w.grass.tile_count(), w.grass.band_counts(), w.grass.drawn_counts(),
 			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])
 	print("saved %s pos=%s at=%s fps=%d" % [n, pos, at, Engine.get_frames_per_second()])
+
+
+## Look variant (arg looks=): crown sky fill and, when >= 0, the foliage
+## materials' crown_backlight / crown_ao_floor (< 0: VegetationMeshGen's values).
+func _look(fill: float, backlight: float, ao_floor: float) -> void:
+	RenderingServer.global_shader_parameter_set(&"ur_foliage_fill", fill)
+	for sid: int in w.vegetation.species:
+		var m: ShaderMaterial = (w.vegetation.species[sid] as VegetationSpecies).leaf_material
+		if m == null:
+			continue
+		m.set_shader_parameter("crown_backlight", backlight if backlight >= 0.0 else VegetationMeshGen.CROWN_BACKLIGHT)
+		m.set_shader_parameter("crown_ao_floor", ao_floor if ao_floor >= 0.0 else VegetationMeshGen.CROWN_AO_FLOOR)
 
 
 func _finalize() -> void:
