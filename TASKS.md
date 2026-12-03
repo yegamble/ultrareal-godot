@@ -55,12 +55,13 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 - TODO [small] leaf-cluster crowns are lighter / yellower green than the references (tints tuned for the cored crowns); alder impostor x1.25 at eye level
 - DONE walk vegetation cost: x0.823 of 2b85abd's crowns, forest x0.593 (`fix/veg-crown-masses`)
 - DONE winter line-up capture after the beech / palm recolour (`fix/veg-crown-masses`)
-- DONE crown masses lit as boxes, hollow centres, sheen, light yellow-green colour (`fix/veg-crown-shading`, docs/reports/veg-leafy.md Part C)
+- WIP crown masses lit as boxes, hollow centres, sheen (`fix/veg-crown-shading`, docs/reports/veg-leafy.md Part C)
 - TODO [small] re-measure High vegetation cost (walk and forest `-crowns1` / `-crowns3` A/B) on a quiet machine: Part C's three runs were contended (face value ~1.3x 2b85abd on the walk); the completion round found no window with load < 4 in 45 min
-- DONE re-run `veg_specimen.gd lodcmp` after Part C's gain retune: eye-level luma 0.97-1.17 (`fix/veg-crown-shading`, report C8)
-- TODO [small] beech / alder impostors flatter than LOD1 (lodcmp cover 0.71 / 0.76 at eye level against the dark backdrop; silhouettes match at a lower threshold); beech x1.24 at 35 degrees
-- DONE crown sky fill / up-lean overshoot in-world: fill per environment (game 0, specimen 0.2), up-lean 0.2, stronger crown AO (`fix/veg-crown-shading`, report C8)
-- TODO [small] forest interior undersides still lit green from below; lit crown tops yellow-green; lit quads read as flat plates up close
+- WIP re-run `veg_specimen.gd lodcmp` after Part C's gain retune: eye-level luma 0.97-1.17, in band but within the +-0.15 run-to-run offset (`fix/veg-crown-shading`, report C8)
+- TODO [small] beech / alder impostor cover 0.71 / 0.76 at eye level (>= 0.85 wanted): impostors flatter than LOD1 (lodcmp against the dark backdrop; silhouettes match at a lower threshold); beech x1.24 at 35 degrees
+- WIP crown sky fill / up-lean overshoot in-world, fixed in part (darker than the review round, still lighter than reference 2): fill per environment (game 0, specimen 0.2), up-lean 0.2, stronger crown AO (`fix/veg-crown-shading`, report C8)
+- TODO [small] forest interior undersides still lit green from below; lit crown tops yellow-green
+- TODO [small] close-up artefacts: lit quads read as flat plates with straight edges, black twig strokes and a black triangular stroke (oak_stand_high), hard straight-edged shadow wedges (broadleaf_close)
 - TODO [small] specimen close-ups still show cut-out card sprays: denser leaf-cluster sprites for oak (rebuild oak_leaves with the dense composition, no added size)
 - TODO [small] palm fronds from a palm-frond scan (now pinnate rows of birch sprays)
 - DONE dense forest vegetation cost back below the pre-#43 figure (47.1 / 45.9 % vs 47.3 %) without thinner crowns (`feat/veg-far`)

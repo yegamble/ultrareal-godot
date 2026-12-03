@@ -9,8 +9,8 @@ meadow edge).
   (one lit side, one shaded side), bent and varied quads, a filled interior,
   real-size leaves, deeper blue-green tints, a darker forest interior. Captures
   in `docs/screenshots/veg-leafy/` are this version (completion round, C8).
-  GPU cost UNVERIFIED (no quiet machine, C8); impostor luma matched at eye
-  level, cover FAIL for beech / alder by the tool's metric (C8).
+  GPU cost UNVERIFIED (no quiet machine, C8); impostor luma in band at eye
+  level but within run-to-run noise, cover FAIL for beech / alder by the tool's metric (C8).
 - Part B (PR #46, main `13ceae0`): every foliage cluster is a few
   large intersecting quads of a dense leaf-cluster scan; no crown cores; limbs
   hidden in foliage. Captures in `docs/screenshots/veg-leafy/` are this
@@ -49,7 +49,7 @@ Measured (windowed, 6 launches):
 |---|---|
 | Specimen line-up / oak close / oak stand | Review round: shaded sides dark green, not black. Completion round (C8): still so with the specimen's own sky fill 0.2 (specimen_close / front / stand, launch C8-4) |
 | In-world (forest_edge, meadow, aerial, broadleaf_close) | Review round: overshoot (lighter, flatter). Completion round: fixed in part (C8): darker and more contrasted than the review round in every view (forest_edge shaded p10 29.4 -> 18.3, meadow 17.6 -> 11.5, broadleaf_close p50 63.6 -> 39.3), still lighter than the first Part C captures, whose darkness came largely from the back-face normal bug; aerial depth only slightly recovered (mean 47.2 -> 43.0, first Part C 28.6) |
-| lodcmp | Review round: FAIL / UNVERIFIED. Completion round: eye-level luma 0.97-1.17 for all five changed species (PASS), 35 degrees 1.10-1.24 (beech 1.24 out); cover 0.98 / 0.93 / 0.98 for oak / birch / tropical, beech 0.71, alder 0.76 (FAIL by the tool's metric; C8) |
+| lodcmp | Review round: FAIL / UNVERIFIED. Completion round: eye-level luma inside the 0.85-1.2 band for all five changed species (0.97-1.17), but within the run-to-run offset of about +-0.15 seen on the unchanged control species (oak 1.15 and tropical 1.17 are inside that noise of failing); beech at 35 degrees 1.24, out of band (35 degrees 1.10-1.24); cover 0.98 / 0.93 / 0.98 for oak / birch / tropical, beech 0.71, alder 0.76 (FAIL by the tool's metric; C8) |
 | GPU cost, walk and forest | UNVERIFIED in both rounds. Completion round: no window with 1-minute load below 4 in 45 minutes of polling (load 5.2-193; C8); no cost run started |
 | forest_interior, lod_transition captures | Retaken in the completion round (C8) |
 
@@ -57,10 +57,10 @@ Measured (windowed, 6 launches):
 
 | Fault (priority order) | Change | Status |
 |---|---|---|
-| 1. Masses lit as boxes | Cluster quads take crown-ellipsoid normals (0.72) blended with the mass normal and a little quad normal, no normal map; AO from depth in the crown and darker underside (`_shape_crown_quad`); far-half culling by the crown direction in the tangent (UV2.y flag +16) | PASS headless: shading ratio (mass-scale / crown-scale luminance) 0.07-0.27 on 4 variants x 5 species (C8), main 13ceae0 0.35-0.90. In-world: lit and shaded sides read (aerial, broadleaf_close). Specimen: shaded sides dark green, not black (C8) |
+| 1. Masses lit as boxes | Cluster quads take crown-ellipsoid normals (0.72) blended with the mass normal and a little quad normal, no normal map; AO from depth in the crown and darker underside (`_shape_crown_quad`); far-half culling by the crown direction in the tangent (UV2.y flag +16) | PASS headless: shading ratio (mass-scale / crown-scale luminance) 0.07-0.26 on 4 variants x 5 species (C8), main 13ceae0 0.35-0.90. In-world: lit and shaded sides read (aerial, broadleaf_close). Specimen: shaded sides dark green, not black (C8) |
 | 2. Flat plates, sheen, uniform round masses | Matte (rough 1, spec 0), backlight x0.7 (x0.45 more under a stand); mass radius x0.5-1.35, aspect 0.75-1.35, random tilt +-0.4 rad, dome bend; edge-on fade cut by leaf-scale noise; lobed, feathered leaf-cluster cells | Partial: no sheen, varied masses; lit patches still read as flat plates up close |
 | 3. Hollow crowns | Inner probe layer (3 rings x 6 dirs at 25-55 % of the envelope) adds inner masses where the centre is open | PASS headless: centre-third fill 0.70-0.97 at High (test >= 0.7) |
-| 4. Colour, leaf size | Tints deeper and bluer, warmer alternates (lit tips); leaf-cluster cells at real leaf size (cells 2.4-3.8 m, leaf_scale_max 1.3); impostor gains retuned | Colour: lit tops still yellow-green in-world (C8); impostor luma PASS at eye level (0.97-1.17, C8), cover FAIL for beech / alder (0.71 / 0.76) |
+| 4. Colour, leaf size | Tints deeper and bluer, warmer alternates (lit tips); leaf-cluster cells at real leaf size (cells 2.4-3.8 m, leaf_scale_max 1.3); impostor gains retuned | Colour: lit tops still yellow-green in-world (C8); impostor luma in band at eye level (0.97-1.17) but within run-to-run noise, beech 1.24 at 35 degrees (C8); cover FAIL for beech / alder (0.71 / 0.76) |
 | 5. Forest interior too bright | Canopy sky occlusion 0.62 -> 0.72; crown-shaded quads take it up to the crown top; less transmission inside stands; LOD2 shadow caster = the horizontal quad of each mass, never dissolved | FAIL against the reference: undersides seen from below still lit green; forest_interior (C8) mean luma 45.4 vs 37.0 in the first Part C capture |
 
 ## C2. Headless metrics (VegRender, High density, side sun)
@@ -121,12 +121,14 @@ retry (contended), 7 lodcmp + specimen, 8 final in-world captures.
 
 ## C8. Completion round (2026-12-03)
 
-Four open items; every number below is from a run in this round.
+Four open items. Every number below is from a run in this round, except the
+"first Part C" and "review round" comparison columns, which are measured on
+the earlier commits' captures.
 
 | Item | Status | Measured |
 |---|---|---|
 | 1. In-world overshoot, settings that work in both scenes | PASS for the overshoot (darker than the review round in every in-world view; specimen shaded sides green, not black); FAIL against reference 2 (lit tops yellow-green, forest undersides lit green) | below |
-| 2. Impostor match | Luma PASS at eye level (0.97-1.17); cover FAIL for beech (0.71) and alder (0.76) at eye level by the tool's metric | below |
+| 2. Impostor match | Luma not a plain PASS: eye-level luma inside the 0.85-1.2 band for all five changed species (0.97-1.17), but within the run-to-run offset of about +-0.15 seen on the unchanged control species (oak 1.15 and tropical 1.17 are inside that noise of failing); beech at 35 degrees 1.24, out of band; cover FAIL for beech (0.71) and alder (0.76) at eye level by the tool's metric | below |
 | 3. Captures | Retaken, all 10 files of this part (lineup_winter unchanged) | below |
 | 4. GPU cost at High | UNVERIFIED: no quiet window | below |
 
@@ -172,8 +174,11 @@ the aerial's remaining lightness is the sunlit tops, which none of these
 knobs touches.
 
 Headless (`test_crown_shaded_as_one_tree_no_hollow_centre`, 4 variants x 5
-species, thresholds unchanged): shaded / lit side 0.35-0.50 (the test's
-reference range 0.35-0.5), backlit 0.53-0.74, shading ratio 0.07-0.27, centre
+species, thresholds unchanged; VegRender now scales transmission by
+CROWN_BACKLIGHT on crown-shaded quads and takes the backlight and the AO floor
+from the constants the materials are set from): shaded / lit side 0.33-0.47
+(the test's reference range 0.35-0.5; band 0.3-0.7), backlit 0.45-0.65,
+shading ratio 0.07-0.26, centre
 fill 0.75-0.97. A headless sweep (lean 0 / 0.2 / 0.3 / 0.45 x fill 0-0.09)
 moved the side ratio by at most 0.1: the CPU render has no shadows or sky
 probe, so it could not choose the values; the windowed views did.
@@ -215,7 +220,8 @@ at 1280 px). What they show:
   leaf texture visible (the review round's lower crown was near black);
   thin dark twig lines cross the masses.
 - oak_stand_high: dense dark canopy; lit masses still show straight quad
-  edges and read as flat plates; black twig strokes on the surface.
+  edges and read as flat plates; black twig strokes on the surface and a black
+  triangular stroke near the centre bottom.
 - forest_edge: crowns darker than the review round with lit clumps on top;
   the upper canopy is still a light yellow-green, and less clumped and dark
   than reference 2.
@@ -225,7 +231,7 @@ at 1280 px). What they show:
   sides; the lit tops are a pale yellow-green; mid-distance canopy (LOD1 /
   impostors) slightly lighter than the near crowns; no aerial haze.
 - broadleaf_close: masses with deep shaded sides, but the lit masses are flat
-  bright yellow-green plates with hard-edged shadow patches.
+  bright yellow-green plates with hard, straight-edged shadow wedges.
 - forest_interior: crown undersides seen from below are lit bright green
   (FAIL against reference 1's dark interior); birch trunks bright white.
 - lod_transition: the camera (VegShots, 248 m) sits inside a card-foliage
@@ -254,8 +260,9 @@ in this PR), once the Godot suite's 900 s limit (255 of 256 passed when cut).
 covered); 2 ground_capture suburb + forest, 4 look variants (all drawn);
 3 specimen look variants + lodcmp (gains before retune); 4 lodcmp after
 retune + final specimen captures; 5 final in-world captures (lod_transition
-not drawn: window covered); 6 lod_transition. Load during them 13-193:
-irrelevant to looks and lodcmp ratios, the reason no cost run was made.
+not drawn: window covered); 6 lod_transition. Load during them 13-193 (the
+reason no cost run was made). The eye-level lodcmp offset between launches 3
+and 4 (controls 0.15 lower) is unexplained.
 
 ## B1. Result (Part B)
 
