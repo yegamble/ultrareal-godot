@@ -1735,6 +1735,11 @@ const CROWN_UP: float = 0.2
 ## Crown-depth AO exponent of the crown-shaded quads (0.6 in the review round:
 ## in-world crowns lost their dark interior; the cards' AO is 1).
 const CROWN_AO_POW: float = 0.8
+## Crown-shaded quads' transmission in the open and floor under their AO: set
+## on every foliage material (uniforms crown_backlight / crown_ao_floor) and
+## used by the headless VegRender, one source for both.
+const CROWN_BACKLIGHT: float = 0.6
+const CROWN_AO_FLOOR: float = 0.25
 
 
 static func _shape_crown_quad(acc: MeshAccum, first: int, e: Dictionary, tag: float, c: Array, size: float, crown_c: Vector3, crown_r: Vector3, bend: float, crown_n: float, rnd: float) -> void:

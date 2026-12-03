@@ -96,6 +96,8 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 	m.set_shader_parameter("translucency", float(look.get("translucency", 0.5)))
 	m.set_shader_parameter("stiffness", float(look.get("stiffness", 1.0)))
 	m.set_shader_parameter("alpha_cut", 0.5)
+	m.set_shader_parameter("crown_backlight", VegetationMeshGen.CROWN_BACKLIGHT)
+	m.set_shader_parameter("crown_ao_floor", VegetationMeshGen.CROWN_AO_FLOOR)
 	m.set_shader_parameter("detail_tex", NoiseLib.detail())
 	s.bark_material = m
 	s.leaf_material = m

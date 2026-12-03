@@ -500,15 +500,15 @@ func _shot(n: String, pos: Vector3, at: Vector3) -> void:
 
 
 ## Look variant (arg looks=): crown sky fill and, when >= 0, the foliage
-## materials' crown_backlight / crown_ao_floor (< 0: the shader's defaults).
+## materials' crown_backlight / crown_ao_floor (< 0: VegetationMeshGen's values).
 func _look(fill: float, backlight: float, ao_floor: float) -> void:
 	RenderingServer.global_shader_parameter_set(&"ur_foliage_fill", fill)
 	for sid: int in w.vegetation.species:
 		var m: ShaderMaterial = (w.vegetation.species[sid] as VegetationSpecies).leaf_material
 		if m == null:
 			continue
-		for kv: Array in [["crown_backlight", backlight], ["crown_ao_floor", ao_floor]]:
-			m.set_shader_parameter(kv[0], kv[1] if float(kv[1]) >= 0.0 else null)
+		m.set_shader_parameter("crown_backlight", backlight if backlight >= 0.0 else VegetationMeshGen.CROWN_BACKLIGHT)
+		m.set_shader_parameter("crown_ao_floor", ao_floor if ao_floor >= 0.0 else VegetationMeshGen.CROWN_AO_FLOOR)
 
 
 func _finalize() -> void:

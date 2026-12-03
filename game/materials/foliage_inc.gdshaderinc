@@ -71,7 +71,8 @@ uniform vec3 leaf_mean : source_color = vec3(0.4, 0.5, 0.22);      // the atlas'
 uniform float crown_keep = 1.0;   // fraction of LOD0 crown cards drawn (Settings veg_crown)
 // Crown-shaded cluster quads: light through the leaves in the open (x0.35 of
 // it under a full canopy) and the floor under their AO (shaded foliage stays
-// green, never black).
+// green, never black). Defaults = VegetationMeshGen.CROWN_BACKLIGHT /
+// CROWN_AO_FLOOR, which every foliage material sets (VegetationSpecies).
 uniform float crown_backlight = 0.6;
 uniform float crown_ao_floor = 0.25;
 uniform int bark_style = 0;                  // 0 scanned bark, 1 birch (white, lenticels, dark foot), 2 smooth grey (beech)
