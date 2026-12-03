@@ -30,7 +30,7 @@ The first Part C crowns read as near-black silhouettes in the specimen scene
   (x0.35 under a full canopy); a daylight-scaled sky fill (EMISSION = albedo x
   0.09 x ur_daylight x (0.5..1 by AO), faded 80 % under a canopy).
 - Tropical: shell probe 10 dirs x 6 rings, 8 inner dirs, masses x0.7-1.35:
-  no see-through hole in any of the 4 variants (headless fill 0.83-0.97),
+  no see-through hole in any of the 4 variants (headless fill 0.83-0.88),
   within the triangle budget (LOD0 4676-4856 of 5000).
 - Cost cuts applied up front: inner rings 3 -> 2 (alder keeps 3: centre fill),
   no inner masses at LOD1.
@@ -38,7 +38,7 @@ The first Part C crowns read as near-black silhouettes in the specimen scene
   tropical 0.41.
 - Tests: shaded / lit displayed luminance of an isolated tree, all 4 variants
   of the 5 crown-shaded species, sun-side view 0.3-0.7 and backlit view
-  0.3-0.8 (measured 0.52-0.67 and 0.54-0.76; the CPU render has no shadow maps,
+  0.3-0.8 (measured 0.50-0.66 and 0.60-0.75; shading ratio 0.07-0.28; fill 0.81-0.92; the CPU render has no shadow maps,
   so it reads the shaded side lighter than the game).
 
 Measured (windowed, 6 launches):
