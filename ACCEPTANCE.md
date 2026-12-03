@@ -238,7 +238,8 @@ contradicted carry a **[V2]** note.
 |---|---|---|
 | A crown is lit as one tree (mass / crown shading ratio < 0.3) | PASS (0.10-0.25 vs 13ceae0 0.35-0.90) | `test_crown_shaded_as_one_tree_no_hollow_centre` |
 | No hollow centre at High (central third >= 0.7) | PASS (0.70-0.97) | same test |
-| High vegetation GPU cost not above main 2b85abd | UNVERIFIED (three walk runs contended; face value ~1.3x) | report §C4 |
-| Impostors 0.85-1.2 for changed species | FAIL before the gain retune (1.19-2.41); UNVERIFIED after | report §C3 |
-| A lone tree's shaded side stays green (shaded / lit 0.3-0.7, backlit 0.3-0.8, headless) | PASS headless (0.50-0.75); GPU specimen dark green; in-world overshoots (too light, flat) | report §C0 |
+| High vegetation GPU cost not above main 2b85abd | UNVERIFIED (review round: three walk runs contended, face value ~1.3x; completion round: no window with load < 4 in 45 min, no run) | report §C4, §C8 |
+| Impostors 0.85-1.2 for changed species | Luma PASS at eye level (0.97-1.17; 35 degrees 1.10-1.24, beech 1.24 out); cover FAIL for beech 0.71 / alder 0.76 (>= 0.85 wanted) | `veg_specimen.gd lodcmp`, report §C8 |
+| A lone tree's shaded side stays green (shaded / lit 0.3-0.7, backlit 0.3-0.8, headless) | PASS headless (0.35-0.50, backlit 0.53-0.74); GPU specimen dark green (oak_close_high) | report §C8 |
+| In-world crowns not lit flat (overshoot of the review round) | PASS against the review round (forest_edge shaded p10 29.4 -> 18.3, meadow 17.6 -> 11.5); FAIL against reference 2 (lit tops yellow-green, forest undersides lit green) | captures forest_edge, meadow, aerial, broadleaf_close, forest_interior; report §C8 |
 
