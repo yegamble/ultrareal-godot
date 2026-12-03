@@ -101,7 +101,7 @@ ur_daylight={
 }
 ur_foliage_fill={
 "type": "float",
-"value": 0.03
+"value": 0.0
 }
 ur_origin={
 "type": "vec3",

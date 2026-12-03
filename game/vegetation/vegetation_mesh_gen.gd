@@ -1732,6 +1732,9 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 ## completion round lit in-world crowns flat: the game's sky ambient already
 ## lights the shaded side; docs/reports/veg-leafy.md C8).
 const CROWN_UP: float = 0.2
+## Crown-depth AO exponent of the crown-shaded quads (0.6 in the review round:
+## in-world crowns lost their dark interior; the cards' AO is 1).
+const CROWN_AO_POW: float = 0.8
 
 
 static func _shape_crown_quad(acc: MeshAccum, first: int, e: Dictionary, tag: float, c: Array, size: float, crown_c: Vector3, crown_r: Vector3, bend: float, crown_n: float, rnd: float) -> void:
@@ -1764,7 +1767,7 @@ static func _shape_crown_quad(acc: MeshAccum, first: int, e: Dictionary, tag: fl
 		var col: Color = acc.colors[i]
 		# Milder than the cards' AO: the crown normal already darkens the
 		# shaded side; the interior and underside a little darker still.
-		col.a = (pow(crown_ao(e, p), 0.6) if not e.is_empty() else 1.0) * lerpf(0.82, 1.0, smoothstep(-0.7, 0.3, cs.y))
+		col.a = (pow(crown_ao(e, p), CROWN_AO_POW) if not e.is_empty() else 1.0) * lerpf(0.76, 1.0, smoothstep(-0.7, 0.3, cs.y))
 		acc.colors[i] = col
 		acc.uv2s[i] = Vector2(tag, acc.uv2s[i].y)
 

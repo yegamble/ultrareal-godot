@@ -69,6 +69,11 @@ uniform vec3 bark_tint : source_color = vec3(1.0);
 uniform vec3 core_tint : source_color = vec3(0.42, 0.46, 0.36);   // crown core: x the mean leaf colour
 uniform vec3 leaf_mean : source_color = vec3(0.4, 0.5, 0.22);      // the atlas's twig sprites' mean colour (VegetationSpecies)
 uniform float crown_keep = 1.0;   // fraction of LOD0 crown cards drawn (Settings veg_crown)
+// Crown-shaded cluster quads: light through the leaves in the open (x0.35 of
+// it under a full canopy) and the floor under their AO (shaded foliage stays
+// green, never black).
+uniform float crown_backlight = 0.6;
+uniform float crown_ao_floor = 0.25;
 uniform int bark_style = 0;                  // 0 scanned bark, 1 birch (white, lenticels, dark foot), 2 smooth grey (beech)
 uniform vec3 backlight_color : source_color = vec3(0.75, 0.85, 0.35);
 uniform float leaf_normal_depth = 0.7;
@@ -411,7 +416,7 @@ void fragment() {
 			spec = 0.0;
 			// Light through the leaves keeps the shaded side of a lone tree
 			// green; inside a stand little sun comes through the crowns overhead.
-			BACKLIGHT *= mix(1.0, 0.35, v_canopy);
+			BACKLIGHT *= crown_backlight * mix(1.0, 0.35, v_canopy);
 		}
 		// Lower crowns inside a stand see less open sky (neighbouring crowns);
 		// crown-shaded quads take it up to the crown top (the undersides seen
@@ -421,7 +426,7 @@ void fragment() {
 		if (v_cn > 0.5) {
 			// Floor under depth AO x sky occlusion x underside: shaded foliage
 			// stays green (about 35-50 % of the lit side), never black.
-			AO = max(AO, 0.35);
+			AO = max(AO, crown_ao_floor);
 			// Sky fill: the side of a crown in its own shadow is lit by the
 			// open sky (not only the ambient probe): a small daylight-scaled
 			// term, less deep in the crown, faded out under a canopy (a
