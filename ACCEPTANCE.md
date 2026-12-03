@@ -240,4 +240,5 @@ contradicted carry a **[V2]** note.
 | No hollow centre at High (central third >= 0.7) | PASS (0.70-0.97) | same test |
 | High vegetation GPU cost not above main 2b85abd | UNVERIFIED (three walk runs contended; face value ~1.3x) | report §C4 |
 | Impostors 0.85-1.2 for changed species | FAIL before the gain retune (1.19-2.41); UNVERIFIED after | report §C3 |
+| A lone tree's shaded side stays green (shaded / lit 0.3-0.7, backlit 0.3-0.8, headless) | PASS headless (0.52-0.76); GPU specimen dark green; in-world overshoots (too light, flat) | report §C0 |
 

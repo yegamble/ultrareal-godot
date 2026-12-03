@@ -58,7 +58,7 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 - DONE crown masses lit as boxes, hollow centres, sheen, light yellow-green colour (`fix/veg-crown-shading`, docs/reports/veg-leafy.md Part C)
 - TODO [small] re-measure High vegetation cost (walk and forest `-crowns1` / `-crowns3` A/B) on a quiet machine: Part C's three runs were contended (face value ~1.3x 2b85abd on the walk)
 - TODO [small] re-run `veg_specimen.gd lodcmp` after Part C's impostor gain retune (predicted 0.86-1.16; beech cover 0.82 at eye level)
-- TODO [small] specimen backlit views: crown shaded sides near-black; forest interior: crown undersides seen from below still lit green; lit quads read as flat plates up close
+- TODO [small] crown-shaded sky fill / up-lean overshoots in-world (forest_edge too light and flat) while the specimen scene needs it: try fill 0.045, up-lean 0.3 and check both; forest interior undersides still lit green; lit quads read as flat plates up close
 - TODO [small] specimen close-ups still show cut-out card sprays: denser leaf-cluster sprites for oak (rebuild oak_leaves with the dense composition, no added size)
 - TODO [small] palm fronds from a palm-frond scan (now pinnate rows of birch sprays)
 - DONE dense forest vegetation cost back below the pre-#43 figure (47.1 / 45.9 % vs 47.3 %) without thinner crowns (`feat/veg-far`)

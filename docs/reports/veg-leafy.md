@@ -17,6 +17,40 @@ meadow edge).
   proportions and cluster placement this builds on; at High its thinned
   clusters showed their cores as dark balls and long bare limbs.
 
+## C0. Review round (after the first Part C captures)
+
+The first Part C crowns read as near-black silhouettes in the specimen scene
+(backlit line-up, oak close-up). Changes:
+
+- Crown-shaded quads: Godot flips NORMAL on back faces of a double-sided
+  material; it is now undone for them as for the cards (both sides keep the
+  crown normal). Crown normal leans up (+0.45 x UP, as the cards' crown
+  normal). Baked crown AO milder (crown_ao^0.6, underside x0.82); floor 0.35
+  under depth AO x canopy occlusion x underside; transmission x1 in the open
+  (x0.35 under a full canopy); a daylight-scaled sky fill (EMISSION = albedo x
+  0.09 x ur_daylight x (0.5..1 by AO), faded 80 % under a canopy).
+- Tropical: shell probe 10 dirs x 6 rings, 8 inner dirs, masses x0.7-1.35:
+  no see-through hole in any of the 4 variants (headless fill 0.83-0.97),
+  within the triangle budget (LOD0 4676-4856 of 5000).
+- Cost cuts applied up front: inner rings 3 -> 2 (alder keeps 3: centre fill),
+  no inner masses at LOD1.
+- Impostor gains after the fill: oak 0.86, birch 0.76, beech 0.74, alder 0.65,
+  tropical 0.41.
+- Tests: shaded / lit displayed luminance of an isolated tree, all 4 variants
+  of the 5 crown-shaded species, sun-side view 0.3-0.7 and backlit view
+  0.3-0.8 (measured 0.52-0.67 and 0.54-0.76; the CPU render has no shadow maps,
+  so it reads the shaded side lighter than the game).
+
+Measured (windowed, 6 launches):
+
+| | Status |
+|---|---|
+| Specimen line-up / oak close / oak stand | Shaded sides dark green, not black (launch 2); the oak close-up's lower crown still very dark |
+| In-world (forest_edge, meadow, aerial, broadleaf_close; launch 6) | Overshoot: crowns lighter and flatter than the first Part C captures; forest_edge lost its dark clumped edge, the aerial its depth. The game's sky ambient is stronger than the specimen scene's; the up-lean + sky fill is too much there. Not iterated (no launch left). Suggested next: sky fill 0.045, up-lean 0.3, re-check both scenes |
+| lodcmp (launch 2, before the last gain retune) | luma 0.71-0.92 (beech 0.71, cover 0.66 at eye level): FAIL; gains then retuned by the measured ratio: predicted 0.88-1.14, UNVERIFIED |
+| GPU cost, walk and forest | UNVERIFIED: three walk launches after quiet waits (load < 3, no test loop at start). Launch 3: the owner's test loop restarted 90 s in (load 19.9): discarded. Launches 4 and 5: quiet (load 2-7) but the window was not presented (no frame drawn in 48 / 45 of 48 segments: covered by another window). Forest A/B not run |
+| forest_interior, lod_transition captures | Not retaken (window covered); the files are from the first Part C commit |
+
 ## C1. Result (Part C)
 
 | Fault (priority order) | Change | Status |
