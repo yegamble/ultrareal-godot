@@ -243,8 +243,11 @@ changes are normals, AO values and two shader constants: no geometry or
 draw-call change.
 
 **Tests.** `tools/test_godot.sh test_vegetation`: 34 passed. `tools/test.sh`:
-see the PR status (first run: `core/cabi TestNativeHostServesRealEngine`
-timed out waiting for WorldInfo at load ~120, untouched Go code).
+all checks passed (Godot 256 passed, 0 failed), on the fourth attempt with
+`GOFLAGS=-p=2 GODOT_TEST_TIMEOUT=2400`. Earlier attempts failed on the loaded
+machine only: twice `core/cabi TestNativeHostServesRealEngine` (180 s timeout
+waiting for WorldInfo at load ~120; passes alone in 82 s; no Go code changed
+in this PR), once the Godot suite's 900 s limit (255 of 256 passed when cut).
 
 **Windowed launches (budget 8, used 6; all unattended, scratch HOME):**
 1 ground_capture suburb, fill variants (broadleaf_close not drawn: window
