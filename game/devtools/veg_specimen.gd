@@ -35,7 +35,7 @@ var cmp_slot: Array = []           # [name, x, half width, height]
 ## ProceduralSky gives far less sky ambient than the game's sky, so the shaded
 ## side of a lone crown needs more fill than in game (project default) to read
 ## as it does there.
-const SPECIMEN_FILL: float = 0.12
+const SPECIMEN_FILL: float = 0.2
 
 
 func _initialize() -> void:
