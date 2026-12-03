@@ -838,8 +838,11 @@ func test_quads_per_preset_one_sided_and_dissolve() -> void:
 ## variation is small next to the crown-scale gradient from the lit to the
 ## shaded side (VegRender.shading_metrics ratio < 0.3; main 13ceae0 0.35-0.90,
 ## its masses each with a bright top and dark sides); a lone tree's shaded
-## side stays green: displayed luminance of the shaded band 0.3-0.65 of the
-## lit band (references 0.35-0.5; black below, flat above); no hollow centre (the
+## side stays green: displayed luminance of the shaded band 0.3-0.7 of the
+## lit band (backlit view 0.3-0.8: few fully lit leaves from behind;
+## references 0.35-0.5; black below,
+## flat above; the CPU render has no shadow maps, so it reads the shaded side
+## somewhat lighter than the game); no hollow centre (the
 ## central third of the crown >= 0.7 foliage); the cluster quads are matte
 ## (no sheen at grazing angles).
 func test_crown_shaded_as_one_tree_no_hollow_centre() -> void:
@@ -851,7 +854,9 @@ func test_crown_shaded_as_one_tree_no_hollow_centre() -> void:
 			var d: Dictionary = VegetationSpecies.generate_variant(form, int(sp[3]), v)
 			var acc: MeshAccum = (d["lods"] as Array)[0]["acc"]
 			var sh: Dictionary = VegRender.shading_metrics(acc, float(d["height"]), str(f["atlas"]), sp[4], 0.5, 120)
-			check(float(sh["side"]) >= 0.3 and float(sh["side"]) <= 0.65, "%s v%d: shaded / lit side %.2f" % [form, v, sh["side"]])
+			var bk: Dictionary = VegRender.shading_metrics(acc, float(d["height"]), str(f["atlas"]), sp[4], 0.5, 120, true)
+			check(float(sh["side"]) >= 0.3 and float(sh["side"]) <= 0.7, "%s v%d: shaded / lit side %.2f" % [form, v, sh["side"]])
+			check(float(bk["side"]) >= 0.3 and float(bk["side"]) <= 0.8, "%s v%d backlit: shaded / lit %.2f" % [form, v, bk["side"]])
 			check(float(sh["ratio"]) < 0.3, "%s v%d: mass-scale / crown-scale shading %.3f" % [form, v, sh["ratio"]])
 			check(float(sh["crown"]) > 0.02, "%s v%d: a lit and a shaded side (crown spread %.3f)" % [form, v, sh["crown"]])
 			var m: Dictionary = VegRender.crown_metrics(acc, float(d["height"]), str(f["atlas"]), 0.0, 120, false, 0.5)

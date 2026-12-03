@@ -234,7 +234,8 @@ func add(acc: MeshAccum, xf: Transform3D, look: Dictionary, atlas: String, bark:
 					back = maxf(-nrm.dot(sun), 0.0) * 0.25
 				if crown_shaded:
 					ao = maxf(ao, 0.35)   # the shader's floor (foliage_inc)
-				var light: float = (ndl + back) * SUN_I * lerpf(1.0, ao, 0.6 if part != VegetationMeshGen.PART_CORE else 0.8) + AMB * ao * (0.6 + 0.4 * maxf(nrm.y, 0.0))
+				var fill: float = 0.09 * SUN_I * lerpf(0.5, 1.0, ao) if crown_shaded else 0.0   # the shader's sky fill
+				var light: float = fill + (ndl + back) * SUN_I * lerpf(1.0, ao, 0.6 if part != VegetationMeshGen.PART_CORE else 0.8) + AMB * ao * (0.6 + 0.4 * maxf(nrm.y, 0.0))
 				zb[k] = z
 				kind[k] = 2 if part == VegetationMeshGen.PART_BARK else (3 if part == VegetationMeshGen.PART_CORE else 1)
 				var o3: int = k * 3
@@ -410,13 +411,15 @@ static func crown_metrics(acc: MeshAccum, height: float, atlas: String, yaw: flo
 ## crown-scale part, "ratio": mass / crown}. A crown lit as one volume (a lit
 ## and a shaded side) has a small ratio; masses each lit as a little box
 ## (bright top, dark sides, the "popcorn" look) a large one.
-static func shading_metrics(acc: MeshAccum, height: float, atlas: String, look: Dictionary, keep: float = 0.5, res: int = 160) -> Dictionary:
+static func shading_metrics(acc: MeshAccum, height: float, atlas: String, look: Dictionary, keep: float = 0.5, res: int = 160, backlit: bool = false) -> Dictionary:
 	var ext: float = height
 	for p: Vector3 in acc.verts:
 		ext = maxf(ext, maxf(absf(p.x), absf(p.z)) * 2.0)
 	var d: float = ext * 6.0
 	var fov: float = rad_to_deg(2.0 * atan(ext * 0.62 / d))
-	var vr := VegRender.new(res, res, Vector3(d * 0.5, height * 0.55, d * 0.866), Vector3(0.0, height * 0.55, 0.0), fov, false)
+	# Backlit: the camera on the side away from the sun (the shaded side).
+	var cp: Vector3 = Vector3(-SUN.x, 0.0, -SUN.z).normalized() * d if backlit else Vector3(d * 0.5, 0.0, d * 0.866)
+	var vr := VegRender.new(res, res, Vector3(cp.x, height * 0.55, cp.z), Vector3(0.0, height * 0.55, 0.0), fov, false)
 	vr.crown_keep = keep
 	vr.add(acc, Transform3D.IDENTITY, look, atlas, "oak_bark", 1.0, false)
 	var n: int = res

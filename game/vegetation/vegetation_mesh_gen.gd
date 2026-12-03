@@ -1728,6 +1728,10 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 ## the crown's ellipsoid, [param crown_n]) with a little of the mass's and the
 ## card's, so a whole tree has one lit side and one shaded side; AO the depth
 ## in the crown, darker on the crown's underside.
+## Upward lean of the crown-shaded quads' crown normal.
+const CROWN_UP: float = 0.45
+
+
 static func _shape_crown_quad(acc: MeshAccum, first: int, e: Dictionary, tag: float, c: Array, size: float, crown_c: Vector3, crown_r: Vector3, bend: float, crown_n: float, rnd: float) -> void:
 	var upn: Vector3 = (c[1] as Vector3).normalized()
 	var fn: Vector3 = (c[2] as Vector3) - upn * upn.dot(c[2])
@@ -1749,6 +1753,9 @@ static func _shape_crown_quad(acc: MeshAccum, first: int, e: Dictionary, tag: fl
 		acc.verts[i] = p
 		var cs: Vector3 = ((p - crown_c) / crown_r)
 		cs = cs.normalized() if cs.length_squared() > 1e-6 else Vector3.UP
+		# Lean up (as the cards' crown normal): the side away from a high sun
+		# still catches some of it and the sky, so it reads green, not black.
+		cs = (cs + Vector3.UP * CROWN_UP).normalized()
 		var mn: Vector3 = (p - mc)
 		mn = mn.normalized() if mn.length_squared() > 1e-6 else fn
 		acc.normals[i] = (cs * crown_n + mn * (0.92 - crown_n) + fn * 0.08).normalized()

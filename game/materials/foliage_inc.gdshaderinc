@@ -42,6 +42,7 @@ global uniform float ur_snow_cover;
 // Seasons (EnvSystem.seasons): deciduous leaf cover, autumn colour, grass browning.
 global uniform float ur_leaf;
 global uniform float ur_autumn;
+global uniform float ur_daylight;   // 1 by day, 0 at night (environment)
 global uniform float ur_grass_dry;
 
 uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
@@ -416,6 +417,11 @@ void fragment() {
 			// Floor under depth AO x sky occlusion x underside: shaded foliage
 			// stays green (about 35-50 % of the lit side), never black.
 			AO = max(AO, 0.35);
+			// Sky fill: the side of a crown in its own shadow is lit by the
+			// open sky (not only the ambient probe): a small daylight-scaled
+			// term, less deep in the crown, faded out under a canopy (a
+			// stand's interior stays dark).
+			EMISSION = col * (0.09 * ur_daylight) * mix(0.5, 1.0, v_ao) * (1.0 - 0.8 * v_canopy);
 		}
 		// Depth in the crown dims the sun as well as the sky: a lit shell over
 		// a dark interior (the references' dark green crowns).
