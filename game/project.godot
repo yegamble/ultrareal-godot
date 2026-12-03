@@ -99,6 +99,10 @@ ur_daylight={
 "type": "float",
 "value": 1.0
 }
+ur_foliage_fill={
+"type": "float",
+"value": 0.03
+}
 ur_origin={
 "type": "vec3",
 "value": Vector3(0, 0, 0)

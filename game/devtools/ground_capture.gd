@@ -15,7 +15,9 @@ extends SceneTree
 ## veg_broadleaf_close (devtools/veg_capture.gd's aerial and broadleaf_close
 ## cameras, VegShots; only when asked for).
 ## Usage: Godot --path game -s res://devtools/ground_capture.gd -- <out_dir> [world:seed] [shots|all] [preset] [then=<world:seed>]
-## (then=: after the shots, a second world in the same launch, see _second_world).
+## (then=: after the shots, a second world in the same launch, see _second_world;
+## fills=<a,b,..>: each shot again with these crown sky fills, ur_foliage_fill,
+## saved as <shot>_fill<v>.jpg: look tuning without a launch per value).
 ## With --headless no image is taken; each shot prints the ground-cover
 ## instance counts per density band at its camera instead.
 
@@ -26,6 +28,7 @@ var filters: PackedStringArray = ["all"]
 var w: SimWorld
 var world_spec: String = "forest:7"
 var then_spec: String = ""   # second world (arg then=<world:seed>)
+var fills: PackedStringArray = []   # arg fills=<a,b,..>: extra shots per crown sky fill
 var _saves_dir: String = ""
 
 const GRID: float = 8.0
@@ -47,6 +50,8 @@ func _initialize() -> void:
 	for a: String in args:
 		if a.begins_with("then="):
 			then_spec = a.substr(5)
+		if a.begins_with("fills="):
+			fills = a.substr(6).split(",", false)
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	BenchUtil.keep_window_drawable()
 	var settings: Node = root.get_node("Settings")
@@ -477,6 +482,16 @@ func _shot(n: String, pos: Vector3, at: Vector3) -> void:
 		print("FAILED %s: no frame drawn (window covered; not fought for: retry later)" % n)
 		return
 	BenchUtil.save_image(img, out_dir.path_join("%s.jpg" % n), 1280)
+	if not fills.is_empty():
+		var fill0: Variant = RenderingServer.global_shader_parameter_get(&"ur_foliage_fill")
+		for fv: String in fills:
+			RenderingServer.global_shader_parameter_set(&"ur_foliage_fill", float(fv))
+			for i: int in 20:
+				await process_frame
+			var fimg: Image = await BenchUtil.capture(self)
+			if fimg != null:
+				BenchUtil.save_image(fimg, out_dir.path_join("%s_fill%s.jpg" % [n, fv]), 1280)
+		RenderingServer.global_shader_parameter_set(&"ur_foliage_fill", fill0)
 	if w.grass.has_method("band_counts"):
 		print("grass %s: tiles %d, scattered per band %s, drawn per band %s, draws %d, prims %d" % [n, w.grass.tile_count(), w.grass.band_counts(), w.grass.drawn_counts(),
 			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])

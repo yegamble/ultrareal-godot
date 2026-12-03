@@ -14,6 +14,9 @@ extends RefCounted
 const SUN: Vector3 = Vector3(0.45, 0.72, 0.53)
 const SUN_I: float = 2.4
 const AMB: float = 0.55
+## The shader's sky fill on crown-shaded quads (global ur_foliage_fill, the
+## game's default).
+static var sky_fill: float = float((ProjectSettings.get_setting("shader_globals/ur_foliage_fill", {"value": 0.03}) as Dictionary)["value"])
 
 var w: int
 var h: int
@@ -234,7 +237,7 @@ func add(acc: MeshAccum, xf: Transform3D, look: Dictionary, atlas: String, bark:
 					back = maxf(-nrm.dot(sun), 0.0) * 0.25
 				if crown_shaded:
 					ao = maxf(ao, 0.35)   # the shader's floor (foliage_inc)
-				var fill: float = 0.09 * SUN_I * lerpf(0.5, 1.0, ao) if crown_shaded else 0.0   # the shader's sky fill
+				var fill: float = sky_fill * SUN_I * lerpf(0.5, 1.0, ao) if crown_shaded else 0.0   # the shader's sky fill
 				var light: float = fill + (ndl + back) * SUN_I * lerpf(1.0, ao, 0.6 if part != VegetationMeshGen.PART_CORE else 0.8) + AMB * ao * (0.6 + 0.4 * maxf(nrm.y, 0.0))
 				zb[k] = z
 				kind[k] = 2 if part == VegetationMeshGen.PART_BARK else (3 if part == VegetationMeshGen.PART_CORE else 1)

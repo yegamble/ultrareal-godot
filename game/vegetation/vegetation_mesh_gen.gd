@@ -1728,8 +1728,10 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 ## the crown's ellipsoid, [param crown_n]) with a little of the mass's and the
 ## card's, so a whole tree has one lit side and one shaded side; AO the depth
 ## in the crown, darker on the crown's underside.
-## Upward lean of the crown-shaded quads' crown normal.
-const CROWN_UP: float = 0.45
+## Upward lean of the crown-shaded quads' crown normal (0.45 before the
+## completion round lit in-world crowns flat: the game's sky ambient already
+## lights the shaded side; docs/reports/veg-leafy.md C8).
+const CROWN_UP: float = 0.2
 
 
 static func _shape_crown_quad(acc: MeshAccum, first: int, e: Dictionary, tag: float, c: Array, size: float, crown_c: Vector3, crown_r: Vector3, bend: float, crown_n: float, rnd: float) -> void:

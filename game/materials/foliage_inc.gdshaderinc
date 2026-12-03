@@ -43,6 +43,11 @@ global uniform float ur_snow_cover;
 global uniform float ur_leaf;
 global uniform float ur_autumn;
 global uniform float ur_daylight;   // 1 by day, 0 at night (environment)
+// Sky fill on the shaded side of crown-shaded foliage, a property of the
+// environment: the sky light its ambient does not already bring there. The
+// game's sky ambient is strong (default, project.godot); a scene with a dimmer
+// sky sets more (devtools/veg_specimen.gd).
+global uniform float ur_foliage_fill;
 global uniform float ur_grass_dry;
 
 uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
@@ -421,7 +426,7 @@ void fragment() {
 			// open sky (not only the ambient probe): a small daylight-scaled
 			// term, less deep in the crown, faded out under a canopy (a
 			// stand's interior stays dark).
-			EMISSION = col * (0.09 * ur_daylight) * mix(0.5, 1.0, v_ao) * (1.0 - 0.8 * v_canopy);
+			EMISSION = col * (ur_foliage_fill * ur_daylight) * mix(0.5, 1.0, v_ao) * (1.0 - 0.8 * v_canopy);
 		}
 		// Depth in the crown dims the sun as well as the sky: a lit shell over
 		// a dark interior (the references' dark green crowns).
