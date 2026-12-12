@@ -15,33 +15,161 @@ from the project. Earlier runs used a 1600x900 always-on-top window.
 
 ## Broadleaf detail transitions on Metal (2026-12-12)
 
-At 180 m, two comparisons of the five crown-shaded trees gave impostor /
-LOD1 luma of 0.98–1.08 at eye level and 0.99–1.09 at 35°. Visible coverage
+At 180 m, two comparisons of the five crown-shaded trees on the code in
+`32794aa` gave impostor / LOD1 luma of 0.98–1.07 at eye level and 0.99–1.10 at 35°. Visible coverage
 was 0.98–1.05 and 0.94–1.01 respectively. The 0.85 minimum coverage and
 0.85–1.20 luma targets passed both times. These are rendered-image ratios
-for variant 0. See [C9](docs/reports/veg-leafy.md#c9-matching-the-lod-switch-2026-12-12)
-for the `veg_specimen.gd lodcheck,lodcheck@repeat,atlas` command, per-species
+for variant 0. See [C10](docs/reports/veg-leafy.md#c10-crown-tops-and-forest-shade-2026-12-12)
+for the `veg_specimen.gd` views, per-species
 numbers and remaining outliers in the other trees and shrubs.
 
 ## High neighbourhood walk with crown shading (2026-12-12)
 
-**UNVERIFIED.** The profiler on `b908cd7` flagged contention. The one-minute
+The profiler on `b908cd7` flagged contention. The one-minute
 load was 5.46 at launch, 50.37 at the start of sampling and 13.50 at the end.
 All 48 segments produced samples (2,553 steady frames, zero undrawn iterations).
 In 7 of 12 matched pairs, the 2b85abd crown swap measured faster than hiding
 vegetation altogether. These pairs cannot establish a vegetation cost ratio.
 
-The same process swaps meshes while keeping the current shaders and distant
-atlas. Each comparison subtracts the matched no-vegetation median at the same
-view and round. Reject contended runs before interpreting the ratios.
+The forest on `bbca261` also exceeded the threshold of 12. Load rose from
+6.97 to 21.93 during sampling. The run drew 3,187 steady frames, but three
+of twelve current vegetation costs came out negative. Both runs were excluded.
+
+On a repeat of the walk on `bbca261`, 3,453 frames were drawn and the
+load fell from 8.43 to 5.55. All twelve paired costs were positive
+(median 0.811× against 2b85abd). The first base segment at each viewpoint
+drew more primitives than the other three. The profiler changes in
+`4b0bf40` address camera and streaming differences between samples.
+
+## High crown comparisons on Metal (2026-12-12)
+
+The High neighbourhood walk and forest **passed** the vegetation cost
+target against `2b85abd`. Both comparisons used `7bd9640`.
+All 48 segments on each route returned steady frames. All twelve
+paired costs per route were positive. None were dropped.
+
+| Route | Steady frames | Load start / peak / end | Undrawn | Cost vs `2b85abd` | Cost vs `13ceae0` |
+|---|---:|---|---:|---:|---:|
+| Neighbourhood walk | 3,555 | 4.80 / 8.34 / 7.21 | 0 | 0.747× | 1.057× |
+| Forest | 3,119 | 9.03 / 9.03 / 6.33 | 0 | 0.494× | 0.811× |
+
+| Route | View distances (m) | Medians vs `2b85abd` | Medians vs `13ceae0` |
+|---|---|---|---|
+| Neighbourhood walk | 40, 140, 260 | 0.748 / 0.817 / 0.655 | 1.038 / 1.039 / 1.159 |
+| Forest | 100, 500, 900 | 0.709 / 0.446 / 0.508 | 0.947 / 0.811 / 0.824 |
+
+The walk ratios against `2b85abd` ranged from 0.522 to 1.259. Eleven of
+twelve were below one. All 31 PROPS updates came at 140 m, with 8 for
+base, 7 with vegetation hidden and 8 for each older generation. Within
+each view the base primitive counts varied by at most 0.11%. The
+`13ceae0` vegetation comparison is sensitive to small differences between
+frame times. At 40 m, one pair gave 2.721× with only 2.97 ms between
+`13ceae0` and the hidden scene. The median whole-frame time for
+`13ceae0` relative to the current build was 0.984× across pairs.
+
+In the forest, all 12 pairs were cheaper than `2b85abd`. Ratios ranged
+from 0.261 to 0.822. Against `13ceae0`, eight of twelve pairs were
+cheaper. The forest median against that newer baseline changed direction
+from 1.184× before the warm-up fix to 0.811× after it. These results
+do not establish a consistent speedup over `13ceae0`.
+
+### Measurement and excluded runs
+
+The profiler keeps the same materials, shaders, distant trees and camera
+while swapping meshes. At each view it waits at least 240 frames,
+including 30 consecutive frames with terrain at the camera, no pending
+terrain, building or vegetation builds and no newly applied chunks.
+From `1103971` the profiler also waits for all tracked chunks to be
+loaded and for the core's stream queue,
+running jobs, bulk outbox and client inbox to drain. Fixed forest views
+snap to 18 m above the ground. Normal flythroughs still smooth their altitude.
+Sampling fails on a disconnected core, an empty mesh swap, a dropped chunk
+or a late change to the scene. A segment settles for 0.6 s before
+collecting 2.5 s of steady frames. The first configuration rotates
+between rounds, while the JSON stays in paired order.
+
+Two incomplete walks on `32794aa` and `1103971` stopped at 140 m.
+A diagnostic run showed the core reissuing the same eight props every
+two seconds as the client reported movement. From `a0c5539`, each segment
+records these as `prop_updates` if PROPS is the only section and the IDs
+match the chunk's existing bodies exactly. A changed list or any other
+section still invalidates the comparison. The incomplete walks and the
+diagnostic run are excluded.
+
+An earlier forest measurement on `32794aa` gave 0.644× against `2b85abd`
+and 1.184× against `13ceae0` with 3,291 steady frames and none undrawn.
+Load went from 8.78 to 6.88. That run predates the per-round load checks
+and the per-view warm-up. Its first base sample was slower than the
+remaining rounds at each view.
+
+The walk on `a0c5539` completed with 3,461 steady frames and zero
+undrawn iterations. Despite a one-minute load of 6.19 at the start and
+6.90 at the end, `uptime` reached 18.66 during sampling. The first base
+segment also drew 2.0–2.7% more primitives than later rounds at the same
+view. This run is excluded. From `7bd9640` every configuration runs
+untimed for 0.6 s at each viewpoint before round zero. The profiler now
+samples load before every round, records the peak including both endpoints
+and counts undrawn iterations during warm-up.
+
+The first walk with this check on `7bd9640` drew 3,453 steady frames with
+no undrawn iterations. The base primitive counts at each view varied by
+less than 0.1% over the four rounds. Load went from 4.54 to 5.07 but
+peaked at 14.99. At 40 m in round 2 the current frame took 38.74 ms and
+the frame with vegetation hidden took 39.94 ms. The profiler flagged
+contention and the whole run was excluded.
+
+The first forest run on `7bd9640` also exceeded the threshold. It drew
+3,136 steady frames with no undrawn iterations. Load went from 9.90 to
+13.12. The timing results are excluded.
+
+For every view and round subtract the no-vegetation segment median from
+the current frame time and from the comparison frame time. Divide the
+two differences and take the median of all twelve ratios. The acceptance
+baseline is `prev` (`-crowns1`, 2b85abd). The `main` comparison
+(`-crowns3`, 13ceae0) shows the incremental change since Part B. The
+profiler's `rel_to_base` reports whole-frame time, a different measure.
+These are in-process estimates on an Apple M2. Desktop GPU cost is unverified.
+
+Run each route separately, with `GODOT` pointing to Godot 4.5.2 and
+`tools/build_core.sh` and project import complete.
 
 ```sh
 scratch="$(mktemp -d)"
-HOME="$scratch" ULTRAREAL_SAVE_ROOT="$scratch/saves" ULTRAREAL_UNATTENDED=1 \
-  "$GODOT" --log-file "$scratch/walk.log" --path game --windowed --resolution 800x450 \
-  -s res://bench/scenario_run.gd -- scenario=neighbourhood_walk preset=high \
-  out="$scratch/walk.json" ab=noveg=-veg:1/prev=-crowns1:1/main=-crowns3:1 \
-  ab_reps=4 ab_views=40,140,260 shots="$scratch/shots" --sim-transport=native </dev/null
+run_crown_comparison() {
+  HOME="$scratch" ULTRAREAL_SAVE_ROOT="$scratch/saves" ULTRAREAL_UNATTENDED=1 \
+    "$GODOT" --log-file "$scratch/$1.log" --path game --windowed --resolution 800x450 \
+    -s res://bench/scenario_run.gd -- scenario="$1" preset=high \
+    out="$scratch/$1.json" ab=noveg=-veg:1/prev=-crowns1:1/main=-crowns3:1 \
+    ab_reps=4 ab_views="$2" shots="$scratch/$1-shots" --sim-transport=native </dev/null
+}
+run_crown_comparison neighbourhood_walk 40,140,260
+run_crown_comparison forest 100,500,900
+```
+
+The timed forest retry omitted the optional `shots` argument. Captures
+run after the timing JSON is written.
+
+Print the median cost ratios against `2b85abd` and `13ceae0`, in that
+order, with Python 3.
+
+```sh
+python3 - "$scratch/neighbourhood_walk.json" "$scratch/forest.json" <<'PY'
+import json, statistics, sys
+
+for path in sys.argv[1:]:
+    with open(path) as stream:
+        run = json.load(stream)
+    assert run["ok"] and not run["contended"], path
+    groups = [run["ab"][key]["segments"] for key in ("base", "noveg", "prev", "main")]
+    ratios = []
+    assert all(len(group) == 12 for group in groups)
+    for pair in zip(*groups):
+        assert len({(s["view_m"], s["rep"]) for s in pair}) == 1
+        b, n, p, m = [s["median_ms"] for s in pair]
+        assert min(b, p, m) > n, "nonpositive vegetation cost"
+        ratios.append(((b - n) / (p - n), (b - n) / (m - n)))
+    print(run["scenario"], *[round(statistics.median(col), 3) for col in zip(*ratios)])
+PY
 ```
 
 ## Game: leaf-cluster crowns at High, in-process against main 2b85abd's crowns (2026-12-02; details in docs/reports/veg-leafy.md Part B)

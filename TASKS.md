@@ -52,16 +52,16 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 - DONE step 5: branching and clustered crowns: forked trunks with heavy limbs, crowns of distinct foliage masses, species proportions, per-cluster cores, headless CPU specimen render and crown metrics, in-process cost A/B against main's crowns (`feat/veg-leafy`, docs/reports/veg-leafy.md)
 - DONE clustered crowns at High showed their cores as dark balls: leaf-cluster quads, no cores, limbs hidden (`fix/veg-crown-masses`, docs/reports/veg-leafy.md Part B)
 - TODO [small] leaf-cluster masses up close read as rounded "pom-poms" with flat lit tops; a lit near-horizontal quad can show as a bright stripe; try a second, irregular cluster cell per species and a softer top quad
-- TODO [small] leaf-cluster crowns are lighter / yellower green than the references (tints tuned for the cored crowns); alder impostor x1.25 at eye level
+- WIP cooler tints on the five broadleaf species. At eye level the alder impostor measured 0.98 and 1.06 of LOD1 luma (PR #47, report C10).
 - DONE walk vegetation cost: x0.823 of 2b85abd's crowns, forest x0.593 (`fix/veg-crown-masses`)
 - DONE winter line-up capture after the beech / palm recolour (`fix/veg-crown-masses`)
 - WIP crown masses lit as boxes, hollow centres, sheen (`fix/veg-crown-shading`, docs/reports/veg-leafy.md Part C)
-- TODO [small] Measure High vegetation cost on a quiet machine using the walk and forest `-crowns1` / `-crowns3` comparisons. The December 12 walk was contended despite drawing every measured frame. See BENCHMARKS.md.
-- WIP Part C impostor contrast and near limb cover (PR #47, report C9). Two `lodcheck` comparisons passed for the five crown-shaded trees at both angles. The LOD0 mesh keeps both crossed cards over bare limbs.
-- TODO [small] Check the remaining species at the LOD switch. Hazel and pine reached 1.28 eye-level luma on a repeat, and palm and dwarf willow still lose coverage at 35 degrees.
+- WIP High cost measured for PR #47. Against 2b85abd the medians were 0.747× on the walk and 0.494× in the forest. Against 13ceae0 the ratios were 1.057× and 0.811×. See BENCHMARKS.md.
+- WIP Part C impostor contrast and near limb cover (PR #47, reports C9–C10). Two `lodcheck` comparisons passed for the five crown-shaded trees at both angles. The LOD0 mesh keeps both crossed cards over bare limbs.
+- TODO [small] Check the remaining species at the LOD switch. Hazel, pine and palm reached 1.29, 1.28 and 1.22 eye-level luma on a repeat. Palm and dwarf willow still lose coverage at 35 degrees.
 - WIP crown sky fill / up-lean overshoot in-world, fixed in part (darker than the review round, still lighter than reference 2): fill per environment (game 0, specimen 0.2), up-lean 0.2, stronger crown AO (`fix/veg-crown-shading`, report C8)
-- TODO [small] forest interior undersides still lit green from below; lit crown tops yellow-green
-- TODO [small] close-up artefacts: lit quads read as flat plates with straight edges, black twig strokes and a black triangular stroke (oak_stand_high), hard straight-edged shadow wedges (broadleaf_close)
+- WIP stand cover now darkens the lower crown, but bright patches are still visible from the forest floor (report C10).
+- WIP horizontal outer cards in the upper third now curve at LOD0. Remaining close-up artefacts include straight leaf edges, dark twig strokes and a triangular stroke in the oak stand, and angular shadows in the broadleaf close-up.
 - TODO [small] specimen close-ups still show cut-out card sprays: denser leaf-cluster sprites for oak (rebuild oak_leaves with the dense composition, no added size)
 - TODO [small] palm fronds from a palm-frond scan (now pinnate rows of birch sprays)
 - DONE dense forest vegetation cost back below the pre-#43 figure (47.1 / 45.9 % vs 47.3 %) without thinner crowns (`feat/veg-far`)

@@ -7,10 +7,12 @@ meadow edge).
 
 - **Part C (current, `fix/veg-crown-shading`)**: masses shaded by the crown
   (one lit side, one shaded side), bent and varied quads, a filled interior,
-  real-size leaves, deeper blue-green tints, a darker forest interior. C9
-  supersedes the C8 impostor results. The five broadleaf crowns passed the
-  brightness and coverage checks twice at both elevations. The C8 captures
-  predate the corrected bake and extra limb cover.
+  real-size leaves, deeper blue-green tints, a darker forest interior.
+  [C10](#c10-crown-tops-and-forest-shade-2026-12-12) supersedes the C8
+  colour and C9 impostor measurements. The five broadleaf crowns passed
+  the brightness and coverage checks twice at both elevations. High
+  vegetation cost passed the 2b85abd target. The visual reference
+  remains unmet.
 - Part B (PR #46, main `13ceae0`): every foliage cluster is a few
   large intersecting quads of a dense leaf-cluster scan; no crown cores; limbs
   hidden in foliage. The Part B captures remain in the tree of 13ceae0.
@@ -333,6 +335,114 @@ The A/B profiler counted 2,553 steady frames across 48 walk segments on
 profiler threshold of 12. Seven of twelve 2b85abd baseline comparisons
 had a negative denominator. GPU cost remains **UNVERIFIED**. See the
 [walk benchmark](../../BENCHMARKS.md#high-neighbourhood-walk-with-crown-shading-2026-12-12).
+
+## C10. Crown tops and forest shade (2026-12-12)
+
+### Close geometry
+
+All six vertices of a leaf-cluster card used to lie on its rim. Bending
+only the rim left two broad, nearly flat triangles through the centre.
+At LOD0, exposed horizontal cards in the upper third of the crown now
+have a seventh vertex at the mean position and UV of the rim. The six
+triangles meet there. The existing bend pulls the rim back around it.
+The other cards keep four triangles. LOD1 and both shadow meshes keep
+their geometry. Mesh cache version 4 rebuilds old exports on first use.
+
+Giving every outer horizontal card a centre cost 5,076 and 5,034
+triangles on two tropical variants. Restricting it to the upper third
+keeps all four variants of all five species inside the original 5,000
+triangle budget. The maxima from `veg_stats.gd` are 4,818 oak, 3,902
+birch, 4,348 beech, 4,208 alder and 4,988 tropical.
+`test_crown_top_dome_keeps_uv_and_winding` checks both orientations
+of an oak card, including centre relief above 10% of its length.
+
+### Colour and lighting
+
+The five broadleaf species now use less red and more blue in both tints.
+To check the result, `VegRender.shading_metrics` averages visible leaf
+colours in the brightest fifth of the blurred crown under its white sun.
+These are linear ratios to green. The comparison holds the new mesh fixed
+and changes just the tints.
+
+| Metric across 20 variants at High | Previous tints | New tints |
+|---|---|---|
+| Red / green | 0.36–0.52 | 0.28–0.36 |
+| Blue / green | 0.09–0.21 | 0.23–0.33 |
+
+The colour regression bounds are local checks for a return of the yellow
+cast. The reference videos have no calibrated colour target. The existing
+tests also passed with the new tints. Mass / crown shading was 0.067–0.254,
+centre fill 0.754–0.964, shaded / lit side 0.327–0.469 and backlit
+0.443–0.645.
+
+Near and distant crowns share the same sRGB backlight colour and
+translucency. Previously the distant shader interpreted the colour
+components directly as linear values. The shader also uses the existing
+12 m stand average to decide whether neighbouring crowns can lower the
+ambient light floor. A single tree can have high cover at its own trunk.
+The headless colour test has no stand map. Only the world captures test
+the appearance of that lighting.
+
+### Metal verification
+
+Two successive `lodcheck` comparisons on the code in `32794aa`, at
+180 m and variant 0, passed the same limits as C9. Each cell gives the
+first and second impostor / LOD1 ratios.
+
+| Tree | Eye-level luma | Eye-level cover | 35° luma | 35° cover |
+|---|---|---|---|---|
+| Oak | 0.99 / 1.03 | 1.02 / 1.04 | 0.99 / 1.01 | 1.00 / 1.01 |
+| Birch | 1.02 / 1.07 | 0.99 / 1.01 | 1.05 / 1.07 | 0.96 / 0.96 |
+| Beech | 0.98 / 1.04 | 0.99 / 1.01 | 1.07 / 1.10 | 0.94 / 0.95 |
+| Alder | 0.98 / 1.06 | 1.03 / 1.05 | 0.99 / 1.01 | 0.97 / 0.98 |
+| Tropical | 0.98 / 1.07 | 0.98 / 1.00 | 1.07 / 1.09 | 1.01 / 1.01 |
+
+Other species remain diagnostic. On the repeat, eye-level luma was
+1.29 for hazel, 1.28 for pine and 1.22 for palm. At 35° the palm
+covered 0.77 / 0.82 and dwarf willow 0.65 / 0.58 of LOD1. Pine
+coverage was 0.84 / 0.86. These results fall outside the five-species
+acceptance check.
+
+Use the C9 command with the view list
+`lodcheck,lodcheck@repeat,one_oak@high,stand_oak@high,top_oak@high,front@high`.
+All 36 vegetation and nine unattended tests passed locally.
+
+### In the game
+
+The High world captures show cooler lit leaves and darker patches under
+the canopy. In the upper 55% of the 1280 × 720 broadleaf close-up, mean
+sRGB of the brightest fifth of green pixels changed from (133, 155, 65)
+in C8 to (117, 158, 90). The same comparison at the forest edge went
+from (109, 130, 79) to (105, 130, 91). Green here means G exceeds R and
+B by more than 8. Brightness is Rec.709 luma on the JPEG values. The
+mask changes with the scene and can include other plants.
+
+In the forest interior, mean luma in a single 240 × 160 patch of shaded
+leaves starting at (720, 220) fell from 22.9 on `bbca261` to 19.8 on
+`32794aa`. Both captures used the same camera. This patch describes one
+underside. Other leaves still catch strong light from below. In the
+close-up, twig strokes and angular shadows are still visible. Reference
+match remains **FAIL**. The existing screenshots in the repository are
+from C8. Reproduce the new close-up and edge with the built native core
+and the isolated environment from C9.
+
+```sh
+HOME="$scratch" ULTRAREAL_SAVE_ROOT="$scratch/saves" ULTRAREAL_UNATTENDED=1 \
+  "$GODOT" --log-file "$scratch/ground.log" --path game --windowed --resolution 800x450 \
+  -s res://devtools/ground_capture.gd -- "$scratch/ground" suburb:7 \
+  meadow,forest_edge,veg_broadleaf_close high --sim-transport=native </dev/null
+```
+
+The forest and aerial views come from the
+[High A/B runs](../../BENCHMARKS.md#high-crown-comparisons-on-metal-2026-12-12).
+
+### High vegetation cost
+
+**PASS against 2b85abd.** The median of twelve paired ratios was
+0.747× on the walk and 0.494× in the forest. Against the more recent
+13ceae0 meshes the walk measured 1.057× and the forest 0.811×.
+Both comparisons keep the same shaders and distant atlas. The results
+cover the mesh swap on this M2. Desktop GPU cost remains unverified.
 
 ## B1. Result (Part B)
 

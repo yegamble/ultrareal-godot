@@ -3,6 +3,9 @@
 Only verified facts go here, newest first.
 
 ## 2026-12-12
+- High crown cost on the M2 measured 0.747× on the walk and 0.494× in the forest against `2b85abd`. Against `13ceae0` the ratios were 1.057× and 0.811×. See [measurements and excluded runs](BENCHMARKS.md#high-crown-comparisons-on-metal-2026-12-12).
+- PR #47 added curved upper leaf clusters at LOD0, cooler broadleaf tints and shared canopy lighting at the distance switch. The largest high-detail tree uses 4,988 of 5,000 triangles. All 36 vegetation tests passed. Both Metal comparisons passed for the five broadleaf species. See [C10](docs/reports/veg-leafy.md#c10-crown-tops-and-forest-shade-2026-12-12) for measured colour changes and remaining visual gaps.
+- The A/B profiler waits for streaming and local builds, warms up all configurations, rotates the first measurement and checks system load every round. It rejects late scene changes and counts PROPS-only updates separately when the same bodies are present. All nine unattended tests passed.
 - PR #47 fixed the normal and ambient occlusion data for distant trees. Both comparisons passed for all five crown-shaded species at eye level and 35°. Beech and alder eye-level coverage rose from 0.71 and 0.76 of LOD1 to 0.99 and 1.03 on the first comparison. Close trees now keep both crossed leaf cards over exposed limbs. See [the measurements and remaining outliers](docs/reports/veg-leafy.md#c9-matching-the-lod-switch-2026-12-12).
 - The A/B profiler now reports undrawn iterations and load at both ends. It fails an incomplete comparison. All six unattended tests and all 35 vegetation tests passed.
 - Raised the minimum Go version to 1.26.12 after CI flagged the runner's standard library. The local scan with `govulncheck@v1.10.0` reported no vulnerabilities.

@@ -236,11 +236,12 @@ contradicted carry a **[V2]** note.
 ## Rows added by vegetation step 5 part C: crown shading (docs/reports/veg-leafy.md Part C)
 | Item | Status | Evidence |
 |---|---|---|
-| A crown is lit as one tree (mass / crown shading ratio < 0.3) | PASS (0.10-0.25 vs 13ceae0 0.35-0.90) | `test_crown_shaded_as_one_tree_no_hollow_centre` |
-| No hollow centre at High (central third >= 0.7) | PASS (0.70-0.97) | same test |
-| High vegetation GPU cost not above main 2b85abd | UNVERIFIED. The 2026-12-12 walk recorded all 48 segments but was contended. Seven of twelve baseline pairs gave a negative cost. | [Benchmark and command](BENCHMARKS.md#high-neighbourhood-walk-with-crown-shading-2026-12-12) |
-| Crown-shaded impostors at 180 m, luma 0.85–1.20 and visible coverage ≥0.85 of LOD1 | PASS twice for oak, birch, beech, alder and tropical at eye level and 35°. Variant 0 luma 0.98–1.09, coverage 0.94–1.05. Other species still have outliers. | `veg_specimen.gd lodcheck`, report §C9 |
+| A crown is lit as one tree (mass / crown shading ratio < 0.3) | PASS (0.067–0.254 across 20 variants) | `test_crown_shaded_as_one_tree_no_hollow_centre` |
+| No hollow centre at High (central third >= 0.7) | PASS (0.754–0.964) | same test |
+| Horizontal outer cards in the upper third curve at LOD0 and stay within 5,000 triangles per tree | PASS for centre relief, UVs and mirrored winding on oak. Highest tree count 4,988 on tropical variant 2. | `test_crown_top_dome_keeps_uv_and_winding`, `test_mesh_budgets_per_lod` |
+| High vegetation GPU cost not above 2b85abd | PASS on M2 Metal. Median 0.747× on the walk and 0.494× in the forest. Against the newer 13ceae0 meshes the ratios were 1.057× and 0.811×. | [Benchmark and command](BENCHMARKS.md#high-crown-comparisons-on-metal-2026-12-12) |
+| Crown-shaded impostors at 180 m, luma 0.85–1.20 and visible coverage ≥0.85 of LOD1 | PASS twice for oak, birch, beech, alder and tropical at eye level and 35°. Variant 0 luma 0.98–1.10, coverage 0.94–1.05. Other species still have outliers. | `veg_specimen.gd lodcheck`, report §C10 |
 | Both crossed cards cover near limbs, absent from LOD1 and the shadow mesh | PASS for oak seed 101, LOD0 emits 530 cards (previously 487) | `test_limb_covers_keep_both_cards_only_at_lod0` |
-| A lone tree's shaded side stays green (shaded / lit 0.3-0.7, backlit 0.3-0.8, headless) | PASS headless (0.33-0.47, backlit 0.45-0.65); GPU specimen dark green (oak_close_high) | report §C8 |
-| In-world crowns not lit flat (overshoot of the review round) | PASS against the review round (forest_edge shaded p10 29.4 -> 18.3, meadow 17.6 -> 11.5); FAIL against reference 2 (lit tops yellow-green, forest undersides lit green) | captures forest_edge, meadow, aerial, broadleaf_close, forest_interior; report §C8 |
+| A lone tree's shaded side stays green (shaded / lit 0.3-0.7, backlit 0.3-0.8, headless) | PASS headless (0.327–0.469, backlit 0.443–0.645). GPU oak specimen dark green. | report §C10 |
+| Crown colour and stand shade in the game | FAIL against reference 2. Highlights are cooler and a shaded canopy patch went from 22.9 to 19.8 luma. Bright undersides, dark twig strokes and angular shadows remain. | High forest and suburb captures, [report §C10](docs/reports/veg-leafy.md#c10-crown-tops-and-forest-shade-2026-12-12) |
 
