@@ -85,6 +85,32 @@ func test_ab_view_waits_for_core_and_decoder() -> void:
 		check(not BenchUtil.ABView.stream_idle(busy, 0), "empty local builds while streaming in %s" % key)
 
 
+func test_ab_only_allows_reissued_props_with_unchanged_membership() -> void:
+	var changes := BenchUtil.ABChanges.new()
+	var ch := SimChunkData.new()
+	ch.cx = -3
+	ch.cz = -7
+	var owners: Dictionary = {1: ch.key(), 2: ch.key(), 3: Vector2i.ZERO}
+	ch.has_props = true
+	ch.prop_ids = PackedInt64Array([2, 1])
+	changes.on_chunk(ch, owners)
+	check_eq(changes.prop_updates, 1, "a reordered list keeps the same bodies")
+	check_eq(changes.scene_changes, 0, "a prop update leaves the comparison valid")
+	for ids: Array in [[1], [1, 1], [1, 3], [1, 2, 4], []]:
+		ch.prop_ids = PackedInt64Array(ids)
+		changes.on_chunk(ch, owners)
+	check_eq(changes.scene_changes, 5, "missing, duplicate, replaced, added and cleared bodies")
+	ch.prop_ids = PackedInt64Array([1, 2])
+	ch.has_vegetation = true
+	changes.on_chunk(ch, owners)
+	ch.has_vegetation = false
+	ch.unknown_tags.append(99)
+	changes.on_chunk(ch, owners)
+	changes.on_drop(ch.cx, ch.cz)
+	check_eq(changes.scene_changes, 8, "mixed vegetation, unknown sections and drops invalidate the comparison")
+	check_eq(changes.prop_updates, 1, "only count unchanged prop lists")
+
+
 func test_ab_view_waits_for_streaming_and_rotates_first_slot() -> void:
 	var view := BenchUtil.ABView.new()
 	for i: int in BenchUtil.ABView.IDLE_FRAMES:

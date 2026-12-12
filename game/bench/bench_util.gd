@@ -89,6 +89,39 @@ class ABView:
 		return _idle >= IDLE_FRAMES
 
 
+## The core reissues PROPS for moving bodies even at a stationary camera.
+## PropSystem keeps these bodies by ID. Only allow a complete, unchanged
+## membership list for that chunk, with no other sections on the frame.
+class ABChanges:
+	var scene_changes: int = 0
+	var prop_updates: int = 0
+
+	func on_drop(_cx: int, _cz: int) -> void:
+		scene_changes += 1
+
+
+	func on_chunk(ch: SimChunkData, owners: Dictionary) -> void:
+		if _same_props(ch, owners):
+			prop_updates += 1
+		else:
+			scene_changes += 1
+
+
+	static func _same_props(ch: SimChunkData, owners: Dictionary) -> bool:
+		if not ch.has_props or ch.prop_ids.is_empty() or ch.has_terrain or ch.has_meshes or ch.has_buildings \
+				or ch.has_vegetation or ch.has_points or ch.has_debris or ch.has_moving or ch.has_water or not ch.unknown_tags.is_empty():
+			return false
+		var key: Vector2i = ch.key()
+		var expected: Dictionary = {}
+		for id: int in owners:
+			if owners[id] == key:
+				expected[id] = true
+		for id: int in ch.prop_ids:
+			if not expected.erase(id):
+				return false
+		return expected.is_empty()
+
+
 ## Rotate the first slot so each configuration goes first once per cycle.
 ## Keep the stored segments in view/round order for paired comparisons.
 static func ab_order(count: int, rep: int) -> PackedInt32Array:

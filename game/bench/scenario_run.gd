@@ -462,7 +462,13 @@ func _gpu_ab(w: SimWorld, p: PlayerController) -> void:
 	var on_post := func() -> void: _ph[3] = Time.get_ticks_usec()
 	_ph = PackedInt64Array([0, 0, 0, 0, 0])
 	RenderingServer.frame_post_draw.connect(on_post)
-	var problem: String = await _sample_ab(w, p, configs, views, res)
+	var changes := BenchUtil.ABChanges.new()
+	var on_chunk: Callable = changes.on_chunk.bind(w.props._owner)
+	game.client.chunk_data.connect(on_chunk)
+	game.client.chunk_drop.connect(changes.on_drop)
+	var problem: String = await _sample_ab(w, p, configs, views, res, changes)
+	game.client.chunk_drop.disconnect(changes.on_drop)
+	game.client.chunk_data.disconnect(on_chunk)
 	RenderingServer.frame_post_draw.disconnect(on_post)
 	var load1: String = _load_avg()
 	var result: Dictionary = BenchUtil.ab_status(res, views.size() * ab_reps, _load1(load0), _load1(load1), contended_load)
@@ -500,7 +506,7 @@ func _gpu_ab(w: SimWorld, p: PlayerController) -> void:
 	quit(0 if result["ok"] else 1)
 
 
-func _sample_ab(w: SimWorld, p: PlayerController, configs: Array, views: PackedStringArray, res: Dictionary) -> String:
+func _sample_ab(w: SimWorld, p: PlayerController, configs: Array, views: PackedStringArray, res: Dictionary, changes: BenchUtil.ABChanges) -> String:
 	var base_values: Dictionary = settings.values.duplicate()
 	for vd: String in views:
 		# Stream and settle at the viewpoint.
@@ -527,10 +533,11 @@ func _sample_ab(w: SimWorld, p: PlayerController, configs: Array, views: PackedS
 				return "world did not settle at %s m (loaded %s of %s, queued %s, running %s, bulk %s, inbox %d)" % [
 					vd, w.core_stats.get("chunks_loaded"), w.core_stats.get("chunks_tracked"), w.core_stats.get("queue_depth"),
 					w.core_stats.get("jobs_running"), w.core_stats.get("outbox_bulk"), game.client.stat_inbox]
-		var applied: int = w.stat_chunks_applied
+		var settled: int = changes.scene_changes
 		for rep: int in ab_reps:
 			for index: int in BenchUtil.ab_order(configs.size(), rep):
 				var c: Array = configs[index]
+				var props_before: int = changes.prop_updates
 				if not _apply_ab(w, base_values, c[1], true):
 					_apply_ab(w, base_values, c[1], false)
 					return "no crown meshes swapped during %s at %s m" % [c[0], vd]
@@ -543,11 +550,11 @@ func _sample_ab(w: SimWorld, p: PlayerController, configs: Array, views: PackedS
 					_drive(w, p, t_view, 0.0)
 					await process_frame
 					var now: int = Time.get_ticks_usec()
-					if not _alive() or w.stat_chunks_applied != applied:
+					if not _alive() or changes.scene_changes != settled:
 						_apply_ab(w, base_values, c[1], false)
 						if not _alive():
 							return "core disconnected during %s at %s m" % [c[0], vd]
-						return "%d late chunks during %s at %s m" % [w.stat_chunks_applied - applied, c[0], vd]
+						return "%d late scene changes during %s at %s m" % [changes.scene_changes - settled, c[0], vd]
 					var drew: bool = _ph[3] > last and last > 0
 					if last > 0 and not drew:
 						undrawn += 1
@@ -561,6 +568,7 @@ func _sample_ab(w: SimWorld, p: PlayerController, configs: Array, views: PackedS
 				var sorted: PackedFloat32Array = ms.duplicate()
 				sorted.sort()
 				(res[c[0]] as Array).append({"view_m": d, "rep": rep, "frames": ms.size(), "iterations_undrawn": undrawn,
+					"prop_updates": changes.prop_updates - props_before,
 					"median_ms": FrameStats.percentile(sorted, 0.5) if not sorted.is_empty() else -1.0,
 					"draws": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), "prims": Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)})
 				if ms.is_empty():
