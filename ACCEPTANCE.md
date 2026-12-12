@@ -239,7 +239,8 @@ contradicted carry a **[V2]** note.
 | A crown is lit as one tree (mass / crown shading ratio < 0.3) | PASS (0.10-0.25 vs 13ceae0 0.35-0.90) | `test_crown_shaded_as_one_tree_no_hollow_centre` |
 | No hollow centre at High (central third >= 0.7) | PASS (0.70-0.97) | same test |
 | High vegetation GPU cost not above main 2b85abd | UNVERIFIED (review round: three walk runs contended, face value ~1.3x; completion round: no window with load < 4 in 45 min, no run) | report §C4, §C8 |
-| Impostors 0.85-1.2 for changed species | Not a plain PASS: eye-level luma inside the 0.85-1.2 band for all five changed species (0.97-1.17), but within the run-to-run offset of about +-0.15 seen on the unchanged control species (oak 1.15 and tropical 1.17 are inside that noise of failing); beech at 35 degrees 1.24, out of band; cover FAIL for beech 0.71 / alder 0.76 (>= 0.85 wanted) | `veg_specimen.gd lodcmp`, report §C8 |
+| Crown-shaded impostors at 180 m, luma 0.85–1.20 and visible coverage ≥0.85 of LOD1 | PASS twice for oak, birch, beech, alder and tropical at eye level and 35°. Variant 0 luma 0.98–1.09, coverage 0.94–1.05. Other species still have outliers. | `veg_specimen.gd lodcheck`, report §C9 |
+| Both crossed cards cover near limbs, absent from LOD1 and the shadow mesh | PASS for oak seed 101, LOD0 emits 530 cards (previously 487) | `test_limb_covers_keep_both_cards_only_at_lod0` |
 | A lone tree's shaded side stays green (shaded / lit 0.3-0.7, backlit 0.3-0.8, headless) | PASS headless (0.33-0.47, backlit 0.45-0.65); GPU specimen dark green (oak_close_high) | report §C8 |
 | In-world crowns not lit flat (overshoot of the review round) | PASS against the review round (forest_edge shaded p10 29.4 -> 18.3, meadow 17.6 -> 11.5); FAIL against reference 2 (lit tops yellow-green, forest undersides lit green) | captures forest_edge, meadow, aerial, broadleaf_close, forest_interior; report §C8 |
 

@@ -57,8 +57,8 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 - DONE winter line-up capture after the beech / palm recolour (`fix/veg-crown-masses`)
 - WIP crown masses lit as boxes, hollow centres, sheen (`fix/veg-crown-shading`, docs/reports/veg-leafy.md Part C)
 - TODO [small] re-measure High vegetation cost (walk and forest `-crowns1` / `-crowns3` A/B) on a quiet machine: Part C's three runs were contended (face value ~1.3x 2b85abd on the walk); the completion round found no window with load < 4 in 45 min
-- WIP re-run `veg_specimen.gd lodcmp` after Part C's gain retune: eye-level luma 0.97-1.17, in band but within the +-0.15 run-to-run offset (`fix/veg-crown-shading`, report C8)
-- TODO [small] beech / alder impostor cover 0.71 / 0.76 at eye level (>= 0.85 wanted): impostors flatter than LOD1 (lodcmp against the dark backdrop; silhouettes match at a lower threshold); beech x1.24 at 35 degrees
+- WIP Part C impostor contrast and near limb cover (PR #47, report C9). Two `lodcheck` comparisons passed for the five crown-shaded trees at both angles. The LOD0 mesh keeps both crossed cards over bare limbs.
+- TODO [small] Check the remaining species at the LOD switch. Hazel and pine reached 1.28 eye-level luma on a repeat, and palm and dwarf willow still lose coverage at 35 degrees.
 - WIP crown sky fill / up-lean overshoot in-world, fixed in part (darker than the review round, still lighter than reference 2): fill per environment (game 0, specimen 0.2), up-lean 0.2, stronger crown AO (`fix/veg-crown-shading`, report C8)
 - TODO [small] forest interior undersides still lit green from below; lit crown tops yellow-green
 - TODO [small] close-up artefacts: lit quads read as flat plates with straight edges, black twig strokes and a black triangular stroke (oak_stand_high), hard straight-edged shadow wedges (broadleaf_close)

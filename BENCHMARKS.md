@@ -13,6 +13,16 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Broadleaf detail transitions on Metal (2026-12-12)
+
+At 180 m, two comparisons of the five crown-shaded trees gave impostor /
+LOD1 luma of 0.98–1.08 at eye level and 0.99–1.09 at 35°. Visible coverage
+was 0.98–1.05 and 0.94–1.01 respectively. The 0.85 minimum coverage and
+0.85–1.20 luma targets passed both times. These are rendered-image ratios
+for variant 0. See [C9](docs/reports/veg-leafy.md#c9-matching-the-lod-switch-2026-12-12)
+for the `veg_specimen.gd lodcheck,lodcheck@repeat,atlas` command, per-species
+numbers and remaining outliers in the other trees and shrubs.
+
 ## Game: leaf-cluster crowns at High, in-process against main 2b85abd's crowns (2026-12-02; details in docs/reports/veg-leafy.md Part B)
 
 `scenario_run.gd scenario=<neighbourhood_walk|forest> preset=high ab=noveg=-veg:1/main=-crowns:1/... ab_reps=4` (`crowns_base=1`: `VegetationMeshGen.legacy = 1` reproduces 2b85abd's meshes exactly), unattended 800x450 window (render 1600x900), commit 2f28b6e. Vegetation cost new / 2b85abd (median of 12 interleaved pairs): walk x0.823 (views 40 / 140 / 260 m: 0.811 / 0.967 / 0.728; load 2.2-2.4), forest x0.593 (100 / 500 / 900 m: 0.687 / 0.654 / 0.560; load 2.2-2.5). Frame 2b85abd / new: walk 1.071, forest 1.175. Draw calls walk 3,323 vs 3,285, primitives 3.47 vs 3.22 M. Calibration runs (intermediate code): walk x0.713, forest x0.714. Texture +2.0 MiB on disk (leaf_clusters 1024 px).

@@ -1,20 +1,19 @@
 # Vegetation realism, step 5: branching and leaf-cluster crowns
 
-Two PRs, 2026-12-02. Status words: PASS / FAIL / UNVERIFIED; numbers only from
+Three PRs, 2026-12-02 to 2026-12-12. Status words: PASS / FAIL / UNVERIFIED; numbers only from
 executed runs. Targets: the owner's two reference videos (reference 1: Toni
 Macaroni's Godot forest showcase; reference 2: dark lumpy broadleaf masses at a
 meadow edge).
 
 - **Part C (current, `fix/veg-crown-shading`)**: masses shaded by the crown
   (one lit side, one shaded side), bent and varied quads, a filled interior,
-  real-size leaves, deeper blue-green tints, a darker forest interior. Captures
-  in `docs/screenshots/veg-leafy/` are this version (completion round, C8).
-  GPU cost UNVERIFIED (no quiet machine, C8); impostor luma in band at eye
-  level but within run-to-run noise, cover FAIL for beech / alder by the tool's metric (C8).
+  real-size leaves, deeper blue-green tints, a darker forest interior. C9
+  supersedes the C8 impostor results. The five broadleaf crowns passed the
+  brightness and coverage checks twice at both elevations. The C8 captures
+  predate the corrected bake and extra limb cover.
 - Part B (PR #46, main `13ceae0`): every foliage cluster is a few
   large intersecting quads of a dense leaf-cluster scan; no crown cores; limbs
-  hidden in foliage. Captures in `docs/screenshots/veg-leafy/` are this
-  version (same cameras as `docs/screenshots/veg-far/`).
+  hidden in foliage. The Part B captures remain in the tree of 13ceae0.
 - Part A (PR #45, main `2b85abd`, kept below for the record): the branching,
   proportions and cluster placement this builds on; at High its thinned
   clusters showed their cores as dark balls and long bare limbs.
@@ -263,6 +262,69 @@ retune + final specimen captures; 5 final in-world captures (lod_transition
 not drawn: window covered); 6 lod_transition. Load during them 13-193 (the
 reason no cost run was made). The eye-level lodcmp offset between launches 3
 and 4 (controls 0.15 lower) is unexplained.
+
+## C9. Matching the LOD switch (2026-12-12)
+
+**PASS for the five crown-shaded species.** On the M2 with Godot 4.5.2
+Forward+ and Metal, the original eye-level beech and alder coverage failures
+reproduced at 0.71 and 0.76. The corrected bake measured 0.99 and 1.03 on
+the first comparison. The backdrop, camera and RGB difference threshold
+(sum > 18) are unchanged. This measures visible contrast against the
+backdrop, including how much of a dark crown remains distinguishable.
+
+The bake ran in an unshaded viewport that still applied ambient occlusion
+(AO) and sRGB encoding. A temporary constant-output probe writing
+`(0.25, 0.50, 0.75)` to the normal pass produced values up to about
+`(137, 188, 225)` and darkened inside the canopy. With AO set to 1, emission
+cleared and the sRGB transform cancelled, every fully opaque atlas pixel
+read `(64, 127, 191)`. The normal texture is sampled as linear data.
+
+The bake now applies those corrections to the data pass and stores unlit
+albedo in the colour pass. A Lambert azimuthal equal-area projection keeps
+the sign of the view-space normal in the existing two channels. Mirrored
+instances mirror the normal as well. Orthographic bake rays are parallel
+across all four variants. The crown flag in instance data selects the same
+matte finish, transmission and AO floor used at LOD1. This removes the five
+species brightness adjustments. Fine evergreen foliage retains a shared
+1.3 multiplier. The mesh and impostor caches both invalidate on upgrade.
+
+### Rendered regression
+
+Two successive comparisons in one launch on `d71e82e` at 180 m, variant 0.
+Each entry gives the first and second impostor / LOD1 ratios. The later
+limb fix only affects LOD0. `lodcheck` exits nonzero if frames are missing,
+luma is outside 0.85–1.20 or coverage is below 0.85 for a crown-shaded tree.
+
+| Tree | Eye-level luma | Eye-level cover | 35° luma | 35° cover |
+|---|---|---|---|---|
+| Oak | 0.99 / 1.03 | 1.02 / 1.04 | 0.99 / 1.02 | 1.00 / 1.01 |
+| Birch | 1.02 / 1.08 | 0.99 / 1.01 | 1.04 / 1.08 | 0.95 / 0.97 |
+| Beech | 0.99 / 1.04 | 0.99 / 1.01 | 1.06 / 1.08 | 0.94 / 0.94 |
+| Alder | 0.99 / 1.06 | 1.03 / 1.05 | 0.99 / 1.01 | 0.97 / 0.98 |
+| Tropical | 0.98 / 1.07 | 0.98 / 1.00 | 1.07 / 1.09 | 1.01 / 1.01 |
+
+The other seven species use the same data conversion. Their results remain
+diagnostic. Hazel and pine reached 1.28 eye-level luma on the repeat. Palm
+and dwarf willow had 35° coverage below 0.85 in both comparisons. The C8
+issues with bright tops and flat patches up close remain open.
+
+Run from the repository root with `GODOT` pointing to Godot 4.5.2.
+
+```sh
+scratch="$(mktemp -d)"
+HOME="$scratch" ULTRAREAL_SAVE_ROOT="$scratch/saves" ULTRAREAL_UNATTENDED=1 \
+  "$GODOT" --log-file "$scratch/specimen.log" --path game --windowed --resolution 800x450 \
+  -s res://devtools/veg_specimen.gd -- "$scratch/shots" lodcheck,lodcheck@repeat,atlas summer 1600 </dev/null
+```
+
+### Near branches
+
+The LOD0 filter treated small leaf clusters covering bare limbs as inner
+crown masses. It dropped one of their two crossed cards. The regression
+`test_limb_covers_keep_both_cards_only_at_lod0` observed 487 cards instead
+of 530 for oak seed 101 before the fix. All 530 now render at full density.
+LOD1 and the shadow mesh still omit these clusters. All 35 headless
+vegetation tests passed, including the per-variant triangle budgets.
 
 ## B1. Result (Part B)
 

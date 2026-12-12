@@ -2,6 +2,11 @@
 
 Only verified facts go here, newest first.
 
+## 2026-12-12
+- PR #47 fixed the normal and ambient occlusion data for distant trees. Both comparisons passed for all five crown-shaded species at eye level and 35°. Beech and alder eye-level coverage rose from 0.71 and 0.76 of LOD1 to 0.99 and 1.03 on the first comparison. Close trees now keep both crossed leaf cards over exposed limbs. See [the measurements and remaining outliers](docs/reports/veg-leafy.md#c9-matching-the-lod-switch-2026-12-12).
+- The A/B profiler now reports undrawn iterations and load at both ends. It fails an incomplete comparison. All six unattended tests and all 35 vegetation tests passed.
+- Raised the minimum Go version to 1.26.12 after CI flagged the runner's standard library. The local scan with `govulncheck@v1.10.0` reported no vulnerabilities.
+
 ## 2026-12-03
 - Vegetation step 5 part C, completion round (`fix/veg-crown-shading`, docs/reports/veg-leafy.md C8): the crown sky fill is an environment property (`ur_foliage_fill`: game 0, specimen scene 0.2), crown up-lean 0.45 -> 0.2, crown AO ^0.8, transmission x0.6 and AO floor 0.25 on crown-shaded quads. In-world crowns darker than the review round (forest_edge shaded p10 29.4 -> 18.3, broadleaf_close p50 63.6 -> 39.3); specimen shaded sides dark green, not black; headless shaded / lit 0.33-0.47, backlit 0.45-0.65. Impostor gains retuned and re-rendered: impostor / LOD1 luma at eye level 0.97-1.17 for oak, birch, beech, alder, tropical, inside the 0.85-1.2 band but within the +-0.15 run-to-run offset of the unchanged controls; beech 1.24 at 35 degrees; cover FAIL for beech 0.71 and alder 0.76 by lodcmp's metric. Captures retaken. GPU cost not measured (no quiet machine in 45 min). Still short of the references: lit tops yellow-green, forest undersides lit green.
 
