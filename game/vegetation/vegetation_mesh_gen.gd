@@ -1523,6 +1523,9 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 	if not sk.has("envelope"):
 		sk["envelope"] = envelope(sk)   # once per skeleton (both LODs)
 	var e: Dictionary = sk["envelope"]
+	# Spend the two extra triangles on the sunlit upper third of the crown.
+	# Bending every horizontal card would exceed the tropical LOD0 budget.
+	var dome_y: float = lerpf(e["lo"], e["hi"], 2.0 / 3.0) if not e.is_empty() else INF
 	var lo := Vector3(INF, INF, INF)
 	var hi := -lo
 	for c: Array in sk["cards"]:
@@ -1646,7 +1649,11 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 		if type == CARD_CLUSTER:
 			# Centred on the cluster: the sprite's base sits below the mass.
 			base = (c[9] as Vector3) - up.normalized() * length * _cluster_centre_frac(spr)
-		leaves.add_sprite_card(spr, base, up, c[2], length, crown_c, crown_r, 0.0, col, rnd, fmod(rnd * 13.0, 1.0) > 0.5)
+		var v3q: bool = type == CARD_CLUSTER and bool(f["v3"])
+		# Bending just the rim leaves the middle almost flat. Give the exposed
+		# horizontal card a centre at LOD0, keeping the cheaper fan elsewhere.
+		var dome: bool = lod == 0 and v3q and bool(c[11]) and int(c[12]) == 2 and (c[9] as Vector3).y >= dome_y
+		leaves.add_sprite_card(spr, base, up, c[2], length, crown_c, crown_r, 0.0, col, rnd, fmod(rnd * 13.0, 1.0) > 0.5, dome)
 		# LOD0 cards of cored crowns can be thinned by the crown-density setting
 		# (open crowns, e.g. pine's tuft clumps, would show their limbs)
 		# (veg_crown: UV2.y >= 2 marks them, see foliage_inc). Clustered crowns:
@@ -1665,7 +1672,6 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 		if lod == 0 and thin:
 			for i: int in range(first, leaves.vcount()):
 				leaves.uv2s[i] = Vector2(leaves.uv2s[i].x, leaves.uv2s[i].y + 2.0)
-		var v3q: bool = type == CARD_CLUSTER and bool(f["v3"])
 		if v3q:
 			_shape_crown_quad(leaves, first, e, vtag + PART_LEAF, c, length, crown_c, crown_r, float(f["bend"]), float(f["crown_n"]), rnd)
 		elif c.size() > 10:
@@ -1723,9 +1729,9 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 		"crown_c": crown_c, "crown_r": crown_r, "cards": n_cards, "card_min": cmin, "card_max": cmax, "atlas": f["atlas"]}
 
 
-## A crown-shaded leaf-cluster quad (vertices from [param first]): bent into
-## a shallow dome over its mass (its rim pulled back towards the mass by
-## [param bend] x its size; no card is a flat sheet), stretched to an aspect of
+## A crown-shaded leaf-cluster quad (vertices from [param first]): rim pulled
+## back by [param bend] x its size (a shallow dome on upper horizontal outer
+## cards with a centre vertex at LOD0), stretched to an aspect of
 ## 0.75-1.35 (elongated / drooping masses), normals mostly the crown's (out of
 ## the crown's ellipsoid, [param crown_n]) with a little of the mass's and the
 ## card's, so a whole tree has one lit side and one shaded side; AO the depth

@@ -820,6 +820,46 @@ func test_limb_covers_keep_both_cards_only_at_lod0() -> void:
 	for lod: int in expected.size():
 		var mesh: Dictionary = VegetationMeshGen.build_from(sk, f, lod)
 		check_eq(mesh["cards"], expected[lod], "LOD%d emitted cluster cards" % lod)
+		var domes: int = (mesh["leaves"] as MeshAccum).vcount() - 6 * expected[lod]
+		if lod == 0:
+			check(domes > 0 and domes < outer, "only the upper part of the crown needs extra vertices")
+		else:
+			check_eq(domes, 0, "no extra vertices on LOD1 or shadow cards")
+		check_eq((mesh["leaves"] as MeshAccum).tri_count(), 4 * expected[lod] + 2 * domes, "LOD%d only near outer tops get extra triangles" % lod)
+
+
+## Bending vertices on the outline alone can shift the entire card backwards
+## by the same amount. Check the actual centre of a lit horizontal card.
+func test_crown_top_dome_keeps_uv_and_winding() -> void:
+	var f: Dictionary = VegetationMeshGen.form("oak")
+	var sk: Dictionary = VegetationMeshGen.skeleton(f, 101)
+	var card: Array = []
+	for c: Array in sk["cards"]:
+		if bool(c[11]) and int(c[12]) == 2 and (card.is_empty() or (c[9] as Vector3).y > (card[9] as Vector3).y):
+			card = c
+	if not check(not card.is_empty(), "oak has a horizontal outer card"):
+		return
+	sk["envelope"] = VegetationMeshGen.envelope(sk)
+	sk["cards"] = [card]
+	var up: Vector3 = card[1]
+	var face: Vector3 = ((card[2] as Vector3) - up * up.dot(card[2])).normalized()
+	for rnd: float in [0.0, 0.05]:   # unmirrored, mirrored
+		card[7] = rnd
+		var leaves: MeshAccum = VegetationMeshGen.build_from(sk, f, 0)["leaves"]
+		if not check(leaves.vcount() == 7 and leaves.tri_count() == 6, "one centre and six rim triangles"):
+			return
+		var rim := Vector3.ZERO
+		var uv := Vector2.ZERO
+		for i: int in 6:
+			rim += leaves.verts[i]
+			uv += leaves.uvs[i]
+			check_eq(leaves.uv2s[i], leaves.uv2s[6], "centre keeps the card's shader flags")
+			check_eq(leaves.indices[3 * i], 6, "triangle uses centre")
+			var a: Vector3 = leaves.verts[leaves.indices[3 * i + 1]] - leaves.verts[6]
+			var b: Vector3 = leaves.verts[leaves.indices[3 * i + 2]] - leaves.verts[6]
+			check(a.cross(b).dot(face) > 0.0, "consistent winding on both mirrored and unmirrored cards")
+		check(leaves.uvs[6].is_equal_approx(uv / 6.0), "centre samples the mean outline UV")
+		check((leaves.verts[6] - rim / 6.0).dot(face) > 0.1 * float(card[3]), "centre stands proud of the rim")
 
 
 ## The quads per mass the presets draw: High (veg_crown 0.5) and Medium / Low
@@ -835,7 +875,11 @@ func test_quads_per_preset_one_sided_and_dissolve() -> void:
 	var thin_high: int = 0
 	var thin_ultra: int = 0
 	var one_sided: int = 0
-	for i: int in range(0, acc.uv2s.size(), 6):   # 6 vertices per hexagon card
+	# Every triangle on a card shares its fan's first index (rim or centre).
+	for k: int in range(0, acc.indices.size(), 3):
+		var i: int = acc.indices[k]
+		if k > 0 and i == acc.indices[k - 3]:
+			continue
 		var y: float = acc.uv2s[i].y
 		check(y >= 24.0, "LOD0 card %d flagged as a crown-shaded cluster quad (UV2.y %.2f)" % [i, y])
 		y -= 24.0
@@ -848,6 +892,7 @@ func test_quads_per_preset_one_sided_and_dissolve() -> void:
 				thin_high += 1
 			if fmod((y - 2.0) * 17.31, 1.0) >= 1.0:
 				thin_ultra += 1
+	check_eq(quads, g0["cards"], "one triangle fan per card")
 	check(quads > 0 and thin_high > quads * 0.25 and thin_high < 0.5 * quads, "High drops the diagonal quads (%d of %d)" % [thin_high, quads])
 	check_eq(thin_ultra, 0, "Ultra draws every quad")
 	check(one_sided > quads * 0.1, "outward quads one-sided (%d)" % one_sided)
