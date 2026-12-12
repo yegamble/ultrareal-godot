@@ -589,6 +589,8 @@ func test_impostor_frames_cells_and_framing() -> void:
 		if s.kind == VegetationMeshGen.KIND_GRASS:
 			continue
 		check_eq(_tris(s.impostor), 2, "%s impostor is one quad" % s.name)
+		var crown: bool = s.id in [VegetationLibrary.OAK, VegetationLibrary.BIRCH, VegetationLibrary.BEECH, VegetationLibrary.ALDER, VegetationLibrary.TROPICAL]
+		var alias: VegetationSpecies = s.alias(1000 + s.id, s.name, 0.8)
 		var aabb: AABB = s.impostor.custom_aabb
 		check(aabb.size.x >= 4.0 and aabb.size.z >= 4.0, "impostor AABB covers the quad turned to the camera")
 		for v: int in VegetationMeshGen.VARIANTS:
@@ -600,12 +602,17 @@ func test_impostor_frames_cells_and_framing() -> void:
 				check(ci >= 0 and ci < grid.x * grid.y, "cell inside the atlas")
 				check(not seen.has(ci), "%s v%d frame %d has its own cell" % [s.name, v, fr])
 				seen[ci] = true
-			# The shader's cell of frame 0 from custom.w: (w - 1) * 2.
-			check_eq(int(s.impostor_custom_w(v)) % 512 - 1, s.impostor_cell(v, 0) / 2, "custom.w selects the variant's frames")
+			var w: int = int(s.impostor_custom_w(v))
+			check_eq(alias.impostor_custom_w(v), float(w), "alias keeps frame and lighting flags")
+			check_eq((w & 1024) != 0, crown, "%s uses its LOD1 crown shading" % s.name)
+			check_eq((w & 512) != 0, s.impostor_deciduous, "season independent of crown flag")
+			check_eq(w % 512 - 1, s.impostor_cell(v, 0) / 2, "custom.w selects the variant's frames")
 		var e: float = VegetationSpecies.IMPOSTOR_ELEV
 		check(is_equal_approx(s.impostor_frame_height(1), s.impostor_size.y * cos(e) + s.impostor_size.x * sin(e)), "frame 1 quad = crown box tilted by the frame elevation")
 	var mat: ShaderMaterial = VegetationSpecies.impostor_shared_material()
 	check(mat.get_shader_parameter("normal_tex") != null and mat.get_shader_parameter("imp_albedo") != null, "albedo and normal + AO atlases")
+	check(is_equal_approx(mat.get_shader_parameter("crown_backlight"), VegetationMeshGen.CROWN_BACKLIGHT), "same crown transmission at the switch")
+	check(is_equal_approx(mat.get_shader_parameter("crown_ao_floor"), VegetationMeshGen.CROWN_AO_FLOOR), "same crown AO floor at the switch")
 	# Lit like the foliage cards (the grey frosting came from specular 0.4 /
 	# roughness 0.7 on the impostor): matte, crown AO also dims the sun.
 	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
@@ -829,7 +836,7 @@ func test_quads_per_preset_one_sided_and_dissolve() -> void:
 			y1 -= 4.0
 		check(y1 < 2.0, "LOD1 never thinned")
 	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
-	check(inc.contains("vkill = vkill || dot(mat3(MODEL_MATRIX) * cull_n, CAMERA_POSITION_WORLD - crown_ctr) < 0.0;"), "far half of the crown shell culled per view")
+	check(inc.contains("bake_mode != 0 ? INV_VIEW_MATRIX[2].xyz : CAMERA_POSITION_WORLD - crown_ctr") and inc.contains("dot(mat3(MODEL_MATRIX) * cull_n, to_eye) < 0.0"), "parallel bake rays and perspective game rays cull the far half")
 	check(inc.contains("alpha *= smoothstep(0.12, 0.42, facing + fn_ * 0.35);"), "cluster quads dissolve edge-on (noisy cut)")
 
 

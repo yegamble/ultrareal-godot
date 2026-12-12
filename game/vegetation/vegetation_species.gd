@@ -31,11 +31,12 @@ var impostor_material: ShaderMaterial   # the shared impostor material (one atla
 ## (slot * VARIANTS + variant) * 2 + frame. The unit quad is scaled per
 ## instance by [member impostor_size] (crown width, height; mesh units, incl.
 ## the cell margin) and centred at [member impostor_cy] above the ground;
-## INSTANCE_CUSTOM.w = slot * VARIANTS + variant + 1 (+ 512 when deciduous).
+## INSTANCE_CUSTOM.w = slot * VARIANTS + variant + 1 (+512 deciduous, +1024 crown-shaded).
 var impostor_slot: int = -1
 var impostor_size := Vector2.ONE
 var impostor_cy: float = 0.5
 var impostor_deciduous: bool = false
+var impostor_crown: bool = false
 var bark_material: ShaderMaterial
 var leaf_material: ShaderMaterial
 var shadow_mesh: ArrayMesh          # opaque crown hull around every variant, null for grass
@@ -57,9 +58,6 @@ var group: int = 0
 ## Instances choose open-grown or closed-forest variants by crowding
 ## (forms with a closed crown base, e.g. spruce; see VegetationSystem).
 var crowd_variants: bool = false
-## Impostor bake albedo scale (look "impostor_gain"): matches the impostor's
-## brightness to LOD1 for crowns the shared albedo_gain over-brightens.
-var impostor_gain: float = 1.0
 ## Generation stats per LOD: {"tris", "cards", "card_min", "card_max", "ms"}.
 var stats: Array[Dictionary] = []
 
@@ -150,7 +148,7 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 	var seasonal: float = 1.0 if kind == VegetationMeshGen.KIND_BROADLEAF or kind == VegetationMeshGen.KIND_BUSH else 0.0
 	m.set_shader_parameter("deciduous", seasonal)
 	s.impostor_deciduous = seasonal > 0.5
-	s.impostor_gain = float(look.get("impostor_gain", 1.0))
+	s.impostor_crown = bool(f["v3"])
 	return s
 
 
@@ -371,7 +369,7 @@ func alias(new_id: int, new_name: String, factor: float, trunk_r: float = -1.0) 
 	a.impostor_size = impostor_size
 	a.impostor_cy = impostor_cy
 	a.impostor_deciduous = impostor_deciduous
-	a.impostor_gain = impostor_gain
+	a.impostor_crown = impostor_crown
 	a.bark_material = bark_material
 	a.leaf_material = leaf_material
 	a.shadow_mesh = shadow_mesh
@@ -514,6 +512,8 @@ static func impostor_shared_material() -> ShaderMaterial:
 		_imp_mat.set_shader_parameter("frame_elev", IMPOSTOR_ELEV)
 		_imp_mat.set_shader_parameter("alpha_cut", 0.45)
 		_imp_mat.set_shader_parameter("translucency", 0.45)
+		_imp_mat.set_shader_parameter("crown_backlight", VegetationMeshGen.CROWN_BACKLIGHT)
+		_imp_mat.set_shader_parameter("crown_ao_floor", VegetationMeshGen.CROWN_AO_FLOOR)
 	return _imp_mat
 
 
@@ -573,7 +573,8 @@ static func impostor_unit_mesh() -> ArrayMesh:
 
 ## INSTANCE_CUSTOM.w of an impostor instance of [param variant].
 func impostor_custom_w(variant: int) -> float:
-	return float(impostor_slot * VegetationMeshGen.VARIANTS + variant + 1 + (512 if impostor_deciduous else 0))
+	return float(impostor_slot * VegetationMeshGen.VARIANTS + variant + 1
+		+ (512 if impostor_deciduous else 0) + (1024 if impostor_crown else 0))
 
 
 ## Atlas cell of a variant's frame.
@@ -629,7 +630,6 @@ func bake_impostor(tree: SceneTree, px: int = 112) -> void:
 		mat.set_shader_parameter("bake_mode", 1 + pass_i)
 		mat.set_shader_parameter("deciduous", 0.0)   # summer crown (the impostor shader applies the season)
 		mat.set_shader_parameter("crown_keep", 1.0)
-		mat.set_shader_parameter("bake_gain", impostor_gain)
 		for v: int in nv:
 			for k: int in rows:
 				var mi := MeshInstance3D.new()
