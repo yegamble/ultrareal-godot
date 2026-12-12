@@ -67,6 +67,25 @@ static func render_resolution(root: Window) -> Vector2i:
 	return root.size
 
 
+## Each A/B comparison needs a measured segment for every configuration,
+## viewpoint and round. A covered window can spoil just one side of a pair.
+static func ab_status(segments: Dictionary, expected_per_config: int, load_start: float, load_end: float, load_limit: float) -> Dictionary:
+	var complete: bool = expected_per_config > 0 and not segments.is_empty()
+	var undrawn: int = 0
+	var frames: int = 0
+	for group: Array in segments.values():
+		complete = complete and group.size() == expected_per_config
+		for segment: Dictionary in group:
+			undrawn += int(segment["iterations_undrawn"])
+			frames += int(segment["frames"])
+			complete = complete and int(segment["frames"]) > 0 and float(segment["median_ms"]) > 0.0
+	return {
+		"ok": complete, "contended": undrawn > 0 or maxf(load_start, load_end) > load_limit,
+		"contended_threshold": load_limit, "load_1m_start": load_start, "load_1m_end": load_end,
+		"window_occluded": undrawn > 0, "iterations_undrawn": undrawn, "frames_drawn": frames,
+	}
+
+
 ## Captures the root viewport after the next drawn frame. Returns null on timeout.
 static func capture(tree: SceneTree, timeout_s: float = 10.0) -> Image:
 	var drawn: Array[bool] = [false]

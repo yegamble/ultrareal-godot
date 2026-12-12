@@ -454,14 +454,53 @@ func _gpu_ab(w: SimWorld, p: PlayerController) -> void:
 		if ab_configs.contains("-crowns%d" % lv) or (lv == crowns_base and ab_configs.contains("-crowns:")):
 			_swap_crowns(w, lv)
 			_swap_crowns(w, 0)
-	var base_values: Dictionary = settings.values.duplicate()
+	var views: PackedStringArray = ab_views.split(",", false)
 	var res: Dictionary = {}
 	for c: Array in configs:
 		res[c[0]] = []
+	var load0: String = _load_avg()
 	var on_post := func() -> void: _ph[3] = Time.get_ticks_usec()
-	RenderingServer.frame_post_draw.connect(on_post)
 	_ph = PackedInt64Array([0, 0, 0, 0, 0])
-	for vd: String in ab_views.split(",", false):
+	RenderingServer.frame_post_draw.connect(on_post)
+	await _sample_ab(w, p, configs, views, res)
+	RenderingServer.frame_post_draw.disconnect(on_post)
+	var load1: String = _load_avg()
+	var result: Dictionary = BenchUtil.ab_status(res, views.size() * ab_reps, _load1(load0), _load1(load1), contended_load)
+	var out: Dictionary = {}
+	result.merge({"scenario": scenario, "preset": preset_name, "ab": out, "veg_tiers": _veg_tier_stats(w), "load_avg": load1,
+		"timestamp": Time.get_datetime_string_from_system(true), "git_commit": _git_commit()})
+	# Keep the raw evidence on failure. Dropping a missing segment from the
+	# summary would compare different sets of viewpoints or rounds.
+	for c: Array in configs:
+		var segs: Array = res[c[0]]
+		out[c[0]] = {"settings": c[1], "segments": segs}
+		if not result["ok"]:
+			continue
+		var rel := PackedFloat32Array()
+		var abs_ms := PackedFloat32Array()
+		for k: int in segs.size():
+			var b: Dictionary = (res["base"] as Array)[k]
+			var m: float = float(segs[k]["median_ms"])
+			rel.append(m / float(b["median_ms"]))
+			abs_ms.append(m)
+		rel.sort()
+		abs_ms.sort()
+		out[c[0]]["median_ms"] = FrameStats.percentile(abs_ms, 0.5)
+		out[c[0]]["rel_to_base"] = FrameStats.percentile(rel, 0.5)
+		print("AB %-14s %7.2f ms  x%.3f" % [c[0], out[c[0]]["median_ms"], out[c[0]]["rel_to_base"]])
+	if not result["ok"]:
+		result["error"] = "incomplete A/B run: missing steady drawn frames"
+		print("BENCH_FAIL %s %s: %s" % [scenario, preset_name, result["error"]])
+	_write(result)
+	if result["ok"] and shots_dir != "":
+		await _veg_shots(w)
+	await game._shutdown()
+	quit(0 if result["ok"] else 1)
+
+
+func _sample_ab(w: SimWorld, p: PlayerController, configs: Array, views: PackedStringArray, res: Dictionary) -> void:
+	var base_values: Dictionary = settings.values.duplicate()
+	for vd: String in views:
 		# Stream and settle at the viewpoint.
 		var d: float = float(vd)
 		var t_view: float = d / maxf(speed, 0.1)
@@ -475,11 +514,14 @@ func _gpu_ab(w: SimWorld, p: PlayerController) -> void:
 				var t0: int = Time.get_ticks_usec()
 				var last: int = 0
 				var prev_draw: int = 0
+				var undrawn: int = 0
 				while true:
 					_drive(w, p, t_view, 0.0)
 					await process_frame
 					var now: int = Time.get_ticks_usec()
 					var drew: bool = _ph[3] > last and last > 0
+					if last > 0 and not drew:
+						undrawn += 1
 					if drew and prev_draw > 0 and now - t0 > 600000:
 						ms.append((now - last) * 0.001)
 					prev_draw = 1 if drew else 0
@@ -489,31 +531,11 @@ func _gpu_ab(w: SimWorld, p: PlayerController) -> void:
 				_apply_ab(w, base_values, c[1], false)
 				var sorted: PackedFloat32Array = ms.duplicate()
 				sorted.sort()
-				(res[c[0]] as Array).append({"view_m": d, "rep": rep, "frames": ms.size(), "median_ms": FrameStats.percentile(sorted, 0.5) if not sorted.is_empty() else -1.0,
+				(res[c[0]] as Array).append({"view_m": d, "rep": rep, "frames": ms.size(), "iterations_undrawn": undrawn,
+					"median_ms": FrameStats.percentile(sorted, 0.5) if not sorted.is_empty() else -1.0,
 					"draws": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), "prims": Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)})
-	RenderingServer.frame_post_draw.disconnect(on_post)
-	# Summary: per config, the median over segments of (segment median / the
-	# base median of the same view and round), and the plain median ms.
-	var out: Dictionary = {}
-	for c: Array in configs:
-		var segs: Array = res[c[0]]
-		var rel := PackedFloat32Array()
-		var abs_ms := PackedFloat32Array()
-		for k: int in segs.size():
-			var b: Dictionary = (res["base"] as Array)[k]
-			var m: float = float(segs[k]["median_ms"])
-			if m > 0.0 and float(b["median_ms"]) > 0.0:
-				rel.append(m / float(b["median_ms"]))
-				abs_ms.append(m)
-		rel.sort()
-		abs_ms.sort()
-		out[c[0]] = {"settings": c[1], "median_ms": FrameStats.percentile(abs_ms, 0.5), "rel_to_base": FrameStats.percentile(rel, 0.5), "segments": segs}
-		print("AB %-14s %7.2f ms  x%.3f" % [c[0], FrameStats.percentile(abs_ms, 0.5), FrameStats.percentile(rel, 0.5)])
-	_write({"ok": true, "scenario": scenario, "preset": preset_name, "ab": out, "veg_tiers": _veg_tier_stats(w), "load_avg": _load_avg(), "timestamp": Time.get_datetime_string_from_system(true), "git_commit": _git_commit()})
-	if shots_dir != "":
-		await _veg_shots(w)
-	await game._shutdown()
-	quit(0)
+				if ms.is_empty():
+					return
 
 
 ## Vegetation MultiMesh instances and instance counts per render tier.

@@ -74,6 +74,26 @@ func test_bench_window_defaults_small() -> void:
 	check_eq(BenchUtil.window_size_for(r, PackedStringArray(["window=1280x720"])), Vector2i(1280, 720), "window=WxH")
 
 
+func test_ab_benchmark_requires_drawn_pairs() -> void:
+	var drawn: Dictionary = {"frames": 50, "median_ms": 50.0, "iterations_undrawn": 0}
+	var other: Dictionary = drawn.duplicate()
+	var segments: Dictionary = {"base": [drawn, drawn], "other": [drawn, other]}
+	var status: Dictionary = BenchUtil.ab_status(segments, 2, 2.0, 3.0, 4.0)
+	check(status["ok"] and not status["contended"], "complete pairs on a quiet machine")
+	check_eq(status["frames_drawn"], 200, "steady frames from all configurations")
+	check(BenchUtil.ab_status(segments, 2, 5.0, 3.0, 4.0)["contended"], "load high at start")
+	check(BenchUtil.ab_status(segments, 2, 2.0, 5.0, 4.0)["contended"], "load high at end")
+	other["iterations_undrawn"] = 1
+	status = BenchUtil.ab_status(segments, 2, 2.0, 3.0, 4.0)
+	check(status["ok"] and status["contended"] and status["window_occluded"], "a partly covered segment marks the run contended")
+	check_eq(status["iterations_undrawn"], 1, "undrawn iterations are counted separately")
+	other["frames"] = 0
+	other["median_ms"] = -1.0
+	check(not BenchUtil.ab_status(segments, 2, 2.0, 3.0, 4.0)["ok"], "a timed-out segment invalidates the comparison")
+	segments["other"] = [drawn]
+	check(not BenchUtil.ab_status(segments, 2, 2.0, 3.0, 4.0)["ok"], "a missing round invalidates the comparison")
+
+
 func test_no_forbidden_focus_or_mouse_calls() -> void:
 	var files: PackedStringArray = []
 	_collect("res://", ".gd", files)
