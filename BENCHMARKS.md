@@ -63,9 +63,11 @@ twelve were below one. All 31 PROPS updates came at 140 m, with 8 for
 base, 7 with vegetation hidden and 8 for each older generation. Within
 each view the base primitive counts varied by at most 0.11%. The
 `13ceae0` vegetation comparison is sensitive to small differences between
-frame times. At 40 m, one pair gave 2.721× with only 2.97 ms between
-`13ceae0` and the hidden scene. The median whole-frame time for
-`13ceae0` relative to the current build was 0.984× across pairs.
+frame times. At 40 m, one pair gave 2.721× with only 2.975 ms between
+`13ceae0` and the hidden scene (33.734 minus 30.759 ms). For whole
+frames, the profiler reported 0.984× for `13ceae0` relative to the
+current build. Its nearest-rank p50 selects the lower middle value.
+The vegetation cost ratios above use the mean of the two middle values.
 
 In the forest, all 12 pairs were cheaper than `2b85abd`. Ratios ranged
 from 0.261 to 0.822. Against `13ceae0`, eight of twelve pairs were
