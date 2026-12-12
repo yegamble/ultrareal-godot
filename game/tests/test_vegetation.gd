@@ -800,6 +800,28 @@ func test_crown_built_from_clusters() -> void:
 			check((g["core"] as MeshAccum).tri_count() == 0, "%s LOD%d has no core geometry" % [form, lod])
 
 
+## Count the cards after LOD selection. An inner mass and a cover along a
+## limb both lack the outer flag, but the latter needs both crossed cards.
+func test_limb_covers_keep_both_cards_only_at_lod0() -> void:
+	var f: Dictionary = VegetationMeshGen.form("oak")
+	var sk: Dictionary = VegetationMeshGen.skeleton(f, 101)
+	var outer: int = 0
+	var inner: int = 0
+	var covers: int = 0
+	for clump: Array in sk["clumps"]:
+		if clump.size() <= 4:
+			covers += 1
+		elif clump[4]:
+			outer += 1
+		else:
+			inner += 1
+	check(covers > 0 and inner > 0 and outer > 0, "oak exercises every mass type")
+	var expected: Array[int] = [5 * outer + 4 * inner + 2 * covers, 3 * outer, outer]
+	for lod: int in expected.size():
+		var mesh: Dictionary = VegetationMeshGen.build_from(sk, f, lod)
+		check_eq(mesh["cards"], expected[lod], "LOD%d emitted cluster cards" % lod)
+
+
 ## The quads per mass the presets draw: High (veg_crown 0.5) and Medium / Low
 ## keep 3 (two vertical at right angles, one horizontal), Ultra all 5; LOD1
 ## draws the same 3 of the crown's masses (nothing thinnable); the outward

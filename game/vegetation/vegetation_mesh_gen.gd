@@ -1596,7 +1596,9 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 			# limb-cover ones; the near shadow caster the outward quad of each.
 			var qi: int = c[12]
 			var cover: bool = c.size() > 13 and bool(c[13])
-			var inner: bool = not bool(c[11])
+			# Both crossed cards hide a limb at LOD0. Only inner crown
+			# masses can lose their perpendicular card behind the shell.
+			var inner: bool = not cover and not bool(c[11])
 			# Crown-shaded crowns: the near shadow caster is the near-horizontal
 			# quad of each mass (seen from a high sun it covers most), never
 			# dissolved; inner masses (a dark backdrop) have no perpendicular
