@@ -56,7 +56,7 @@ Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with gre
 - DONE walk vegetation cost: x0.823 of 2b85abd's crowns, forest x0.593 (`fix/veg-crown-masses`)
 - DONE winter line-up capture after the beech / palm recolour (`fix/veg-crown-masses`)
 - WIP crown masses lit as boxes, hollow centres, sheen (`fix/veg-crown-shading`, docs/reports/veg-leafy.md Part C)
-- TODO [small] re-measure High vegetation cost (walk and forest `-crowns1` / `-crowns3` A/B) on a quiet machine: Part C's three runs were contended (face value ~1.3x 2b85abd on the walk); the completion round found no window with load < 4 in 45 min
+- TODO [small] Measure High vegetation cost on a quiet machine using the walk and forest `-crowns1` / `-crowns3` comparisons. The December 12 walk was contended despite drawing every measured frame. See BENCHMARKS.md.
 - WIP Part C impostor contrast and near limb cover (PR #47, report C9). Two `lodcheck` comparisons passed for the five crown-shaded trees at both angles. The LOD0 mesh keeps both crossed cards over bare limbs.
 - TODO [small] Check the remaining species at the LOD switch. Hazel and pine reached 1.28 eye-level luma on a repeat, and palm and dwarf willow still lose coverage at 35 degrees.
 - WIP crown sky fill / up-lean overshoot in-world, fixed in part (darker than the review round, still lighter than reference 2): fill per environment (game 0, specimen 0.2), up-lean 0.2, stronger crown AO (`fix/veg-crown-shading`, report C8)

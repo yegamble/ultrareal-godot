@@ -23,6 +23,27 @@ for variant 0. See [C9](docs/reports/veg-leafy.md#c9-matching-the-lod-switch-202
 for the `veg_specimen.gd lodcheck,lodcheck@repeat,atlas` command, per-species
 numbers and remaining outliers in the other trees and shrubs.
 
+## High neighbourhood walk with crown shading (2026-12-12)
+
+**UNVERIFIED.** The profiler on `b908cd7` flagged contention. The one-minute
+load was 5.46 at launch, 50.37 at the start of sampling and 13.50 at the end.
+All 48 segments produced samples (2,553 steady frames, zero undrawn iterations).
+In 7 of 12 matched pairs, the 2b85abd crown swap measured faster than hiding
+vegetation altogether. These pairs cannot establish a vegetation cost ratio.
+
+The same process swaps meshes while keeping the current shaders and distant
+atlas. Each comparison subtracts the matched no-vegetation median at the same
+view and round. Reject contended runs before interpreting the ratios.
+
+```sh
+scratch="$(mktemp -d)"
+HOME="$scratch" ULTRAREAL_SAVE_ROOT="$scratch/saves" ULTRAREAL_UNATTENDED=1 \
+  "$GODOT" --log-file "$scratch/walk.log" --path game --windowed --resolution 800x450 \
+  -s res://bench/scenario_run.gd -- scenario=neighbourhood_walk preset=high \
+  out="$scratch/walk.json" ab=noveg=-veg:1/prev=-crowns1:1/main=-crowns3:1 \
+  ab_reps=4 ab_views=40,140,260 shots="$scratch/shots" --sim-transport=native </dev/null
+```
+
 ## Game: leaf-cluster crowns at High, in-process against main 2b85abd's crowns (2026-12-02; details in docs/reports/veg-leafy.md Part B)
 
 `scenario_run.gd scenario=<neighbourhood_walk|forest> preset=high ab=noveg=-veg:1/main=-crowns:1/... ab_reps=4` (`crowns_base=1`: `VegetationMeshGen.legacy = 1` reproduces 2b85abd's meshes exactly), unattended 800x450 window (render 1600x900), commit 2f28b6e. Vegetation cost new / 2b85abd (median of 12 interleaved pairs): walk x0.823 (views 40 / 140 / 260 m: 0.811 / 0.967 / 0.728; load 2.2-2.4), forest x0.593 (100 / 500 / 900 m: 0.687 / 0.654 / 0.560; load 2.2-2.5). Frame 2b85abd / new: walk 1.071, forest 1.175. Draw calls walk 3,323 vs 3,285, primitives 3.47 vs 3.22 M. Calibration runs (intermediate code): walk x0.713, forest x0.714. Texture +2.0 MiB on disk (leaf_clusters 1024 px).

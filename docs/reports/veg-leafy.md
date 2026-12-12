@@ -326,6 +326,14 @@ of 530 for oak seed 101 before the fix. All 530 now render at full density.
 LOD1 and the shadow mesh still omit these clusters. All 35 headless
 vegetation tests passed, including the per-variant triangle budgets.
 
+### High preset timing
+
+The A/B profiler counted 2,553 steady frames across 48 walk segments on
+`b908cd7`. The window stayed drawable, but system load exceeded the
+profiler threshold of 12. Seven of twelve 2b85abd baseline comparisons
+had a negative denominator. GPU cost remains **UNVERIFIED**. See the
+[walk benchmark](../../BENCHMARKS.md#high-neighbourhood-walk-with-crown-shading-2026-12-12).
+
 ## B1. Result (Part B)
 
 | Item | Status |
