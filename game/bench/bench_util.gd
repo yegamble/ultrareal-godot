@@ -74,6 +74,15 @@ class ABView:
 	var _idle: int = 0
 	var _applied: int = -1
 
+	# An empty Godot build queue can also mean the core is still generating
+	# the next batch. Check its streaming snapshot and the decoder backlog.
+	static func stream_idle(stats: Dictionary, inbox: int) -> bool:
+		var tracked: int = int(stats.get("chunks_tracked", 0))
+		return tracked > 0 and int(stats.get("chunks_loaded", 0)) == tracked \
+			and int(stats.get("queue_depth", -1)) == 0 and int(stats.get("jobs_running", -1)) == 0 \
+			and int(stats.get("outbox_bulk", -1)) == 0 and inbox == 0
+
+
 	func observe(applied: int, ready: bool) -> bool:
 		_idle = _idle + 1 if ready and applied == _applied else 0
 		_applied = applied

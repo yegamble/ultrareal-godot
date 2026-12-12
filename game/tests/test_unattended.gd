@@ -74,6 +74,17 @@ func test_bench_window_defaults_small() -> void:
 	check_eq(BenchUtil.window_size_for(r, PackedStringArray(["window=1280x720"])), Vector2i(1280, 720), "window=WxH")
 
 
+func test_ab_view_waits_for_core_and_decoder() -> void:
+	var stats: Dictionary = {"chunks_tracked": 8, "chunks_loaded": 8, "queue_depth": 0, "jobs_running": 0, "outbox_bulk": 0}
+	check(not BenchUtil.ABView.stream_idle({}, 0), "no core stats yet")
+	check(BenchUtil.ABView.stream_idle(stats, 0), "all tracked chunks delivered")
+	check(not BenchUtil.ABView.stream_idle(stats, 1), "the client has a pending decode")
+	for key: String in ["queue_depth", "jobs_running", "outbox_bulk", "chunks_loaded"]:
+		var busy: Dictionary = stats.duplicate()
+		busy[key] = 1
+		check(not BenchUtil.ABView.stream_idle(busy, 0), "empty local builds while streaming in %s" % key)
+
+
 func test_ab_view_waits_for_streaming_and_rotates_first_slot() -> void:
 	var view := BenchUtil.ABView.new()
 	for i: int in BenchUtil.ABView.IDLE_FRAMES:

@@ -519,11 +519,14 @@ func _sample_ab(w: SimWorld, p: PlayerController, configs: Array, views: PackedS
 			if not _alive():
 				return "core disconnected while settling at %s m" % vd
 			frames += 1
-			var ready: bool = frames > 240 - BenchUtil.ABView.IDLE_FRAMES and missing == ground_missing_frames and not _pending_builds(w)
+			var ready: bool = frames > 240 - BenchUtil.ABView.IDLE_FRAMES and missing == ground_missing_frames \
+				and BenchUtil.ABView.stream_idle(w.core_stats, game.client.stat_inbox) and not _pending_builds(w)
 			if view.observe(w.stat_chunks_applied, ready) and frames >= 240:
 				break
 			if Time.get_ticks_msec() - started > 60000:
-				return "world did not settle at %s m" % vd
+				return "world did not settle at %s m (loaded %s of %s, queued %s, running %s, bulk %s, inbox %d)" % [
+					vd, w.core_stats.get("chunks_loaded"), w.core_stats.get("chunks_tracked"), w.core_stats.get("queue_depth"),
+					w.core_stats.get("jobs_running"), w.core_stats.get("outbox_bulk"), game.client.stat_inbox]
 		var applied: int = w.stat_chunks_applied
 		for rep: int in ab_reps:
 			for index: int in BenchUtil.ab_order(configs.size(), rep):
@@ -542,7 +545,9 @@ func _sample_ab(w: SimWorld, p: PlayerController, configs: Array, views: PackedS
 					var now: int = Time.get_ticks_usec()
 					if not _alive() or w.stat_chunks_applied != applied:
 						_apply_ab(w, base_values, c[1], false)
-						return "core disconnected or chunks changed during %s at %s m" % [c[0], vd]
+						if not _alive():
+							return "core disconnected during %s at %s m" % [c[0], vd]
+						return "%d late chunks during %s at %s m" % [w.stat_chunks_applied - applied, c[0], vd]
 					var drew: bool = _ph[3] > last and last > 0
 					if last > 0 and not drew:
 						undrawn += 1
