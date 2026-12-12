@@ -30,7 +30,7 @@ GDExtension glue (C) · `tools/` scripts · `docs/` protocol, reports, benchmark
 
 ## Requirements (development)
 
-- Go 1.26+ (cgo enabled for the native library)
+- Go 1.26.12+ (cgo enabled for the native library)
 - Godot 4.5.2 stable (default path `/Applications/Godot.app/Contents/MacOS/Godot`; set `GODOT=/path/to/godot` otherwise)
 - For the native library: a C compiler and cmake ≥ 3.20 (macOS: Xcode CLT; Linux: gcc;
   Windows: MSYS2 UCRT64 `gcc cmake ninja` — MSVC cannot link Go c-archives)
