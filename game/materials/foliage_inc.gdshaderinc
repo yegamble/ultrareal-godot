@@ -61,6 +61,22 @@ uniform float deciduous = 0.0;
 // Keep the same transmission and minimum ambient light at the LOD switch.
 uniform float crown_backlight = 0.6;
 uniform float crown_ao_floor = 0.25;
+uniform vec3 backlight_color : source_color = vec3(0.75, 0.85, 0.35);
+varying float v_stand;
+
+// The floor keeps a lone tree green. Only neighbouring trees can shade it
+// further. Use the 12 m average for that distinction, since local cover at
+// the trunk includes the tree's own crown.
+float crown_ambient(float depth_ao, float height, float cover, float stand) {
+	float weight = 0.9 * (1.0 - smoothstep(0.6, 1.0, height));
+	float sky = mix(1.0, ur_canopy_ao(cover), weight);
+	float floor_ao = crown_ao_floor * mix(1.0, sky, smoothstep(0.38, 0.8, stand));
+	return max(floor_ao, depth_ao * sky);
+}
+
+vec3 crown_transmission(vec3 albedo, float cover) {
+	return albedo * backlight_color * translucency * crown_backlight * mix(1.0, 0.35, cover);
+}
 #endif
 #if defined(FOLIAGE_TREE)
 uniform sampler2D leaf_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -75,7 +91,6 @@ uniform vec3 core_tint : source_color = vec3(0.42, 0.46, 0.36);   // crown core:
 uniform vec3 leaf_mean : source_color = vec3(0.4, 0.5, 0.22);      // the atlas's twig sprites' mean colour (VegetationSpecies)
 uniform float crown_keep = 1.0;   // fraction of LOD0 crown cards drawn (Settings veg_crown)
 uniform int bark_style = 0;                  // 0 scanned bark, 1 birch (white, lenticels, dark foot), 2 smooth grey (beech)
-uniform vec3 backlight_color : source_color = vec3(0.75, 0.85, 0.35);
 uniform float leaf_normal_depth = 0.7;
 // Impostor bake (VegetationSpecies.bake_impostor, unshaded viewport): 1 writes
 // the albedo, 2 the view-space normal (equal-area projection) and AO (b); no wind,
@@ -182,7 +197,9 @@ void vertex() {
 		vec3 to_eye = bake_mode != 0 ? INV_VIEW_MATRIX[2].xyz : CAMERA_POSITION_WORLD - crown_ctr;
 		vkill = vkill || dot(mat3(MODEL_MATRIX) * cull_n, to_eye) < 0.0;
 	}
-	v_canopy = ur_canopy_at(wp_inst).r;
+	vec4 canopy = ur_canopy_at(wp_inst);
+	v_canopy = canopy.r;
+	v_stand = canopy.b;
 #endif
 #if defined(FOLIAGE_GRASS)
 	// Atlas cell of this instance; UV (0..1 in the cell) -> atlas UV.
@@ -232,7 +249,9 @@ void vertex() {
 	v_fuv = vec4(u, 0.5 - VERTEX.y * hq / syh, u, 0.5 - VERTEX.y * hq / hq1);
 	v_ft = clamp(el / frame_elev, 0.0, 1.0);
 	v_hf = h01;
-	v_canopy = ur_canopy_at(ic - vec3(0.0, syh * 0.5, 0.0) + ur_origin).r;
+	vec4 canopy = ur_canopy_at(ic + ur_origin);
+	v_canopy = canopy.r;
+	v_stand = canopy.b;
 	mat3 vm = mat3(VIEW_MATRIX);
 	v_bx = vm * (mirrored ? -bx : bx);
 	v_by = vm * by;
@@ -413,30 +432,22 @@ void fragment() {
 		// sunlit crowns white (normals lean up and out of the crown).
 		rough = 0.8;
 		spec = 0.2;
-		BACKLIGHT = col * backlight_color * translucency;
 		if (v_cn > 0.5) {
 			// Crown-shaded cluster quads: fully matte (no sky sheen on grazing
 			// cards) and less light through the leaves (a pale wash otherwise).
 			rough = 1.0;
 			spec = 0.0;
-			// Light through the leaves keeps the shaded side of a lone tree
-			// green; inside a stand little sun comes through the crowns overhead.
-			BACKLIGHT *= crown_backlight * mix(1.0, 0.35, v_canopy);
-		}
-		// Lower crowns inside a stand see less open sky (neighbouring crowns);
-		// crown-shaded quads take it up to the crown top (the undersides seen
-		// from the forest floor must read dark, not lit green).
-		float can_w = v_cn > 0.5 ? 0.9 * (1.0 - smoothstep(0.6, 1.0, v_obj_y / tree_height)) : 0.7 * (1.0 - smoothstep(0.35, 0.9, v_obj_y / tree_height));
-		AO = v_ao * mix(1.0, ur_canopy_ao(v_canopy), can_w);
-		if (v_cn > 0.5) {
-			// Floor under depth AO x sky occlusion x underside: shaded foliage
-			// stays green (about 35-50 % of the lit side), never black.
-			AO = max(AO, crown_ao_floor);
+			BACKLIGHT = crown_transmission(col, v_canopy);
+			AO = crown_ambient(v_ao, v_obj_y / tree_height, v_canopy, v_stand);
 			// Sky fill: the side of a crown in its own shadow is lit by the
 			// open sky (not only the ambient probe): a small daylight-scaled
 			// term, less deep in the crown, faded out under a canopy (a
 			// stand's interior stays dark).
 			EMISSION = col * (ur_foliage_fill * ur_daylight) * mix(0.5, 1.0, v_ao) * (1.0 - 0.8 * v_canopy);
+		} else {
+			BACKLIGHT = col * backlight_color * translucency;
+			float can_w = 0.7 * (1.0 - smoothstep(0.35, 0.9, v_obj_y / tree_height));
+			AO = v_ao * mix(1.0, ur_canopy_ao(v_canopy), can_w);
 		}
 		// Depth in the crown dims the sun as well as the sky: a lit shell over
 		// a dark interior (the references' dark green crowns).
@@ -520,14 +531,15 @@ void fragment() {
 	float r2 = min(dot(disk, disk), 1.0);
 	vec3 nb = vec3(2.0 * disk * sqrt(1.0 - r2), 1.0 - 2.0 * r2);
 	NORMAL = normalize(nb.x * v_bx + nb.y * v_by + nb.z * v_bz);
-	BACKLIGHT = col * vec3(0.7, 0.8, 0.35) * translucency;
-	AO = nt.b * mix(1.0, ur_canopy_ao(v_canopy), 0.7 * (1.0 - smoothstep(0.35, 0.9, v_hf)));
 	if (v_imp_crown > 0.5) {
 		rough = 1.0;
 		spec = 0.0;
-		BACKLIGHT = col * vec3(0.75, 0.85, 0.35) * 0.5 * crown_backlight * mix(1.0, 0.35, v_canopy);
-		float can_w = 0.9 * (1.0 - smoothstep(0.6, 1.0, v_hf));
-		AO = max(crown_ao_floor, nt.b * mix(1.0, ur_canopy_ao(v_canopy), can_w));
+		BACKLIGHT = crown_transmission(col, v_canopy);
+		AO = crown_ambient(nt.b, v_hf, v_canopy, v_stand);
+	} else {
+		// Shared average for the other seven trees and shrubs.
+		BACKLIGHT = col * vec3(0.7, 0.8, 0.35) * 0.45;
+		AO = nt.b * mix(1.0, ur_canopy_ao(v_canopy), 0.7 * (1.0 - smoothstep(0.35, 0.9, v_hf)));
 	}
 	AO_LIGHT_AFFECT = 0.6;
 #endif

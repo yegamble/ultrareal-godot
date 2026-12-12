@@ -590,6 +590,9 @@ func test_impostor_frames_cells_and_framing() -> void:
 			continue
 		check_eq(_tris(s.impostor), 2, "%s impostor is one quad" % s.name)
 		var crown: bool = s.id in [VegetationLibrary.OAK, VegetationLibrary.BIRCH, VegetationLibrary.BEECH, VegetationLibrary.ALDER, VegetationLibrary.TROPICAL]
+		if crown:
+			for param: String in ["backlight_color", "translucency", "crown_backlight", "crown_ao_floor"]:
+				check_eq(s.impostor_material.get_shader_parameter(param), s.leaf_material.get_shader_parameter(param), "%s keeps %s at the switch" % [s.name, param])
 		var alias: VegetationSpecies = s.alias(1000 + s.id, s.name, 0.8)
 		var aabb: AABB = s.impostor.custom_aabb
 		check(aabb.size.x >= 4.0 and aabb.size.z >= 4.0, "impostor AABB covers the quad turned to the camera")
@@ -618,6 +621,11 @@ func test_impostor_frames_cells_and_framing() -> void:
 	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
 	var imp: String = inc.substr(inc.find("// Impostor: the two baked frames"))
 	check(imp.contains("rough = 0.8;") and imp.contains("spec = 0.2;") and imp.contains("AO_LIGHT_AFFECT = 0.6;"), "impostor shading matches the cards")
+	# The headless renderer has no canopy texture. Guard both GPU paths
+	# against falling back to the local cover from the tree's own trunk.
+	check_eq(inc.count("v_stand = canopy.b;"), 2, "both detail levels read the stand channel")
+	check(inc.contains("crown_ambient(v_ao,") and imp.contains("crown_ambient(nt.b,"), "the same stand shade applies to vertex and baked AO")
+	check_eq(inc.count("BACKLIGHT = crown_transmission(col, v_canopy);"), 2, "both paths use the colour-managed transmission")
 
 
 ## Crown core holes: irregular (no lattice at the old sprite tile period),
@@ -929,6 +937,10 @@ func test_crown_shaded_as_one_tree_no_hollow_centre() -> void:
 			var acc: MeshAccum = (d["lods"] as Array)[0]["acc"]
 			var sh: Dictionary = VegRender.shading_metrics(acc, float(d["height"]), str(f["atlas"]), sp[4], 0.5, 120)
 			var bk: Dictionary = VegRender.shading_metrics(acc, float(d["height"]), str(f["atlas"]), sp[4], 0.5, 120, true)
+			# Keep highlights green without returning to the yellow cast of
+			# the warm scan. Linear RGB, normalised by green, under a white sun.
+			var lit: Vector3 = sh["lit_rgb"]
+			check(lit.x < 0.45 and lit.z > 0.16 and lit.z < 0.5, "%s v%d: lit leaf RGB/G %s" % [form, v, lit])
 			check(float(sh["side"]) >= 0.3 and float(sh["side"]) <= 0.7, "%s v%d: shaded / lit side %.2f" % [form, v, sh["side"]])
 			check(float(bk["side"]) >= 0.3 and float(bk["side"]) <= 0.8, "%s v%d backlit: shaded / lit %.2f" % [form, v, bk["side"]])
 			check(float(sh["ratio"]) < 0.3, "%s v%d: mass-scale / crown-scale shading %.3f" % [form, v, sh["ratio"]])

@@ -467,8 +467,16 @@ static func shading_metrics(acc: MeshAccum, height: float, atlas: String, look: 
 	for j: int in nb:
 		lo_m += cr[int(cr.size() * 0.05) + j] / nb
 		hi_m += cr[int(cr.size() * 0.8) + j] / nb
+	# The brightest fifth of the crown under the same neutral sun. Sample
+	# only visible leaves, so gaps, branches and the sky cannot shift the hue.
+	var lit := Vector3.ZERO
+	var bright: float = cr[int(cr.size() * 0.8)]
+	for i: int in n * n:
+		if m[i] > 0.5 and big_l[i] >= bright:
+			lit += Vector3(vr.rgb[i * 3], vr.rgb[i * 3 + 1], vr.rgb[i * 3 + 2])
 	# As displayed (the render's tone curve and sRGB), as a reference image is judged.
-	return {"mass": sqrt(var_), "crown": spread, "ratio": sqrt(var_) / maxf(spread, 1e-4), "side": _display(lo_m) / maxf(_display(hi_m), 1e-4)}
+	return {"mass": sqrt(var_), "crown": spread, "ratio": sqrt(var_) / maxf(spread, 1e-4), "side": _display(lo_m) / maxf(_display(hi_m), 1e-4),
+		"lit_rgb": lit / maxf(lit.y, 1e-5)}
 
 
 ## Linear light to the displayed 0..1 value ([method image]'s curve).

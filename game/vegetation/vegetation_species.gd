@@ -14,6 +14,8 @@ const FOLIAGE_SHADER: Shader = preload("res://materials/foliage.gdshader")
 const IMPOSTOR_SHADER: Shader = preload("res://materials/foliage_impostor.gdshader")
 const GRASS_SHADER: Shader = preload("res://materials/foliage_grass.gdshader")
 const PROXY_SHADER: Shader = preload("res://materials/shadow_proxy.gdshader")
+const CROWN_BACKLIGHT_COLOR := Color(0.75, 0.85, 0.35)
+const CROWN_TRANSLUCENCY: float = 0.5
 
 var id: int = 0
 var name: String = ""
@@ -90,8 +92,8 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 	m.set_shader_parameter("leaf_mean", twig_mean_color(str(f["atlas"])))
 	m.set_shader_parameter("bark_tint", look.get("bark_tint", Color.WHITE))
 	m.set_shader_parameter("bark_style", int(look.get("bark_style", 0)))
-	m.set_shader_parameter("backlight_color", look.get("backlight", Color(0.75, 0.85, 0.35)))
-	m.set_shader_parameter("translucency", float(look.get("translucency", 0.5)))
+	m.set_shader_parameter("backlight_color", look.get("backlight", CROWN_BACKLIGHT_COLOR))
+	m.set_shader_parameter("translucency", float(look.get("translucency", CROWN_TRANSLUCENCY)))
 	m.set_shader_parameter("stiffness", float(look.get("stiffness", 1.0)))
 	m.set_shader_parameter("alpha_cut", 0.5)
 	m.set_shader_parameter("crown_backlight", VegetationMeshGen.CROWN_BACKLIGHT)
@@ -511,7 +513,8 @@ static func impostor_shared_material() -> ShaderMaterial:
 		_imp_mat.set_shader_parameter("impostor_grid", Vector2(IMPOSTOR_GRID))
 		_imp_mat.set_shader_parameter("frame_elev", IMPOSTOR_ELEV)
 		_imp_mat.set_shader_parameter("alpha_cut", 0.45)
-		_imp_mat.set_shader_parameter("translucency", 0.45)
+		_imp_mat.set_shader_parameter("backlight_color", CROWN_BACKLIGHT_COLOR)
+		_imp_mat.set_shader_parameter("translucency", CROWN_TRANSLUCENCY)
 		_imp_mat.set_shader_parameter("crown_backlight", VegetationMeshGen.CROWN_BACKLIGHT)
 		_imp_mat.set_shader_parameter("crown_ao_floor", VegetationMeshGen.CROWN_AO_FLOOR)
 	return _imp_mat
