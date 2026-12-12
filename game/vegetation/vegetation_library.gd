@@ -69,7 +69,7 @@ const SPECS: Array = [
 ## Bump when the generator changes in a way the cache key cannot see (the
 ## key also hashes the generator sources when they are readable, and the
 ## forms, seeds and atlas metadata).
-const GEN_VERSION: int = 2
+const GEN_VERSION: int = 3  # LOD0 keeps both limb-cover cards in exported games too.
 ## Generated tree meshes are cached here (plain arrays, compressed), keyed by
 ## the generator; "" disables the cache. Not the save directory. "auto":
 ## user://cache/vegetation, or <$ULTRAREAL_SAVE_ROOT>/cache/vegetation when
