@@ -74,6 +74,25 @@ func test_bench_window_defaults_small() -> void:
 	check_eq(BenchUtil.window_size_for(r, PackedStringArray(["window=1280x720"])), Vector2i(1280, 720), "window=WxH")
 
 
+func test_ab_view_waits_for_streaming_and_rotates_first_slot() -> void:
+	var view := BenchUtil.ABView.new()
+	for i: int in BenchUtil.ABView.IDLE_FRAMES:
+		check(not view.observe(10, true), "initial viewpoint still settling")
+	check(not view.observe(11, true), "a late chunk resets settling even if its build finished")
+	for i: int in BenchUtil.ABView.IDLE_FRAMES - 1:
+		check(not view.observe(11, true), "waiting after the last chunk")
+	check(not view.observe(11, false), "missing terrain or pending builds reset settling")
+	for i: int in BenchUtil.ABView.IDLE_FRAMES:
+		check_eq(view.observe(11, true), i == BenchUtil.ABView.IDLE_FRAMES - 1, "needs consecutive ready frames")
+	var first := PackedInt32Array()
+	for rep: int in 4:
+		var order: PackedInt32Array = BenchUtil.ab_order(4, rep)
+		first.append(order[0])
+		order.sort()
+		check_eq(order, PackedInt32Array([0, 1, 2, 3]), "each round samples every configuration once")
+	check_eq(first, PackedInt32Array([0, 1, 2, 3]), "distribute first-slot bias across four rounds")
+
+
 func test_ab_benchmark_requires_drawn_pairs() -> void:
 	var drawn: Dictionary = {"frames": 50, "median_ms": 50.0, "iterations_undrawn": 0}
 	var other: Dictionary = drawn.duplicate()

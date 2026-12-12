@@ -67,6 +67,28 @@ static func render_resolution(root: Window) -> Vector2i:
 	return root.size
 
 
+## At a fixed viewpoint, a late chunk can replace already hidden or swapped
+## vegetation. Require a continuous idle interval after the last such change.
+class ABView:
+	const IDLE_FRAMES: int = 30
+	var _idle: int = 0
+	var _applied: int = -1
+
+	func observe(applied: int, ready: bool) -> bool:
+		_idle = _idle + 1 if ready and applied == _applied else 0
+		_applied = applied
+		return _idle >= IDLE_FRAMES
+
+
+## Rotate the first slot so each configuration goes first once per cycle.
+## Keep the stored segments in view/round order for paired comparisons.
+static func ab_order(count: int, rep: int) -> PackedInt32Array:
+	var order := PackedInt32Array()
+	for slot: int in count:
+		order.append((slot + rep) % count)
+	return order
+
+
 ## Each A/B comparison needs a measured segment for every configuration,
 ## viewpoint and round. A covered window can spoil just one side of a pair.
 static func ab_status(segments: Dictionary, expected_per_config: int, load_start: float, load_end: float, load_limit: float) -> Dictionary:
