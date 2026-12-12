@@ -122,6 +122,7 @@ func test_ab_view_waits_for_streaming_and_rotates_first_slot() -> void:
 	for i: int in BenchUtil.ABView.IDLE_FRAMES:
 		check_eq(view.observe(11, true), i == BenchUtil.ABView.IDLE_FRAMES - 1, "needs consecutive ready frames")
 	var first := PackedInt32Array()
+	check_eq(BenchUtil.ab_order(4, -1), PackedInt32Array([0, 1, 2, 3]), "prime every configuration before round zero")
 	for rep: int in 4:
 		var order: PackedInt32Array = BenchUtil.ab_order(4, rep)
 		first.append(order[0])
@@ -137,8 +138,17 @@ func test_ab_benchmark_requires_drawn_pairs() -> void:
 	var status: Dictionary = BenchUtil.ab_status(segments, 2, 2.0, 3.0, 4.0)
 	check(status["ok"] and not status["contended"], "complete pairs on a quiet machine")
 	check_eq(status["frames_drawn"], 200, "steady frames from all configurations")
+	status = BenchUtil.ab_status(segments, 2, 2.0, 3.0, 4.0, 2)
+	check(status["contended"] and status["window_occluded"], "occlusion during warm-up counts")
+	check_eq(status["iterations_undrawn"], 2, "undrawn warm-up iterations included exactly once")
 	check(BenchUtil.ab_status(segments, 2, 5.0, 3.0, 4.0)["contended"], "load high at start")
 	check(BenchUtil.ab_status(segments, 2, 2.0, 5.0, 4.0)["contended"], "load high at end")
+	other["load_1m_round"] = 5.0
+	status = BenchUtil.ab_status(segments, 2, 2.0, 3.0, 4.0)
+	check(status["ok"] and status["contended"] and not status["window_occluded"], "load rose between quiet endpoints")
+	check_eq(status["load_1m_peak"], 5.0, "retain the highest sample across all rounds")
+	other["load_1m_round"] = 4.0
+	check(not BenchUtil.ab_status(segments, 2, 2.0, 3.0, 4.0)["contended"], "peak exactly at threshold")
 	other["iterations_undrawn"] = 1
 	status = BenchUtil.ab_status(segments, 2, 2.0, 3.0, 4.0)
 	check(status["ok"] and status["contended"] and status["window_occluded"], "a partly covered segment marks the run contended")

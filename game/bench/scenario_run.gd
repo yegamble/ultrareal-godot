@@ -433,7 +433,8 @@ func _run() -> void:
 
 ## Frame cost per configuration with everything else fixed: at each viewpoint
 ## (a path distance, camera held still) every configuration is applied in
-## turn, [member ab_reps] rounds, interleaved (A B C, B C A, C A B) so slow drifts
+## turn for an untimed warm-up, then [member ab_reps] interleaved rounds
+## (A B C, B C A, C A B) so slow drifts
 ## (thermals, other GPU clients) hit every configuration alike; each segment
 ## settles 0.6 s, then records 2.5 s of steady drawn frames. Writes
 ## {"ab": {config: {median_ms, segments: [...]}}} and quits. Windowed only:
@@ -471,7 +472,7 @@ func _gpu_ab(w: SimWorld, p: PlayerController) -> void:
 	game.client.chunk_data.disconnect(on_chunk)
 	RenderingServer.frame_post_draw.disconnect(on_post)
 	var load1: String = _load_avg()
-	var result: Dictionary = BenchUtil.ab_status(res, views.size() * ab_reps, _load1(load0), _load1(load1), contended_load)
+	var result: Dictionary = BenchUtil.ab_status(res, views.size() * ab_reps, _load1(load0), _load1(load1), contended_load, changes.warmup_undrawn)
 	if problem != "":
 		result["ok"] = false
 	var out: Dictionary = {}
@@ -534,7 +535,12 @@ func _sample_ab(w: SimWorld, p: PlayerController, configs: Array, views: PackedS
 					vd, w.core_stats.get("chunks_loaded"), w.core_stats.get("chunks_tracked"), w.core_stats.get("queue_depth"),
 					w.core_stats.get("jobs_running"), w.core_stats.get("outbox_bulk"), game.client.stat_inbox]
 		var settled: int = changes.scene_changes
-		for rep: int in ab_reps:
+		# New MultiMeshes arrive at every viewpoint. Exercise all swaps and
+		# restores here so the first base sample has also seen a restore.
+		for rep: int in range(-1, ab_reps):
+			var warmup: bool = rep < 0
+			# Sample between rounds, outside both the settle and timing intervals.
+			var round_load: float = -1.0 if warmup else _load1(_load_avg())
 			for index: int in BenchUtil.ab_order(configs.size(), rep):
 				var c: Array = configs[index]
 				var props_before: int = changes.prop_updates
@@ -558,17 +564,25 @@ func _sample_ab(w: SimWorld, p: PlayerController, configs: Array, views: PackedS
 					var drew: bool = _ph[3] > last and last > 0
 					if last > 0 and not drew:
 						undrawn += 1
+						if warmup:
+							changes.warmup_undrawn += 1
 					if drew and prev_draw > 0 and now - t0 > 600000:
+						if warmup:
+							break
 						ms.append((now - last) * 0.001)
 					prev_draw = 1 if drew else 0
 					last = now
 					if ms.size() > 0 and now - t0 > 3100000 or now - t0 > 15000000:
 						break
 				_apply_ab(w, base_values, c[1], false)
+				if warmup:
+					if prev_draw == 0:
+						return "window covered while warming %s at %s m" % [c[0], vd]
+					continue
 				var sorted: PackedFloat32Array = ms.duplicate()
 				sorted.sort()
 				(res[c[0]] as Array).append({"view_m": d, "rep": rep, "frames": ms.size(), "iterations_undrawn": undrawn,
-					"prop_updates": changes.prop_updates - props_before,
+					"prop_updates": changes.prop_updates - props_before, "load_1m_round": round_load,
 					"median_ms": FrameStats.percentile(sorted, 0.5) if not sorted.is_empty() else -1.0,
 					"draws": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), "prims": Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)})
 				if ms.is_empty():

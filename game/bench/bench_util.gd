@@ -95,6 +95,7 @@ class ABView:
 class ABChanges:
 	var scene_changes: int = 0
 	var prop_updates: int = 0
+	var warmup_undrawn: int = 0
 
 	func on_drop(_cx: int, _cz: int) -> void:
 		scene_changes += 1
@@ -122,31 +123,34 @@ class ABChanges:
 		return expected.is_empty()
 
 
-## Rotate the first slot so each configuration goes first once per cycle.
+## Prime every configuration once in its original order (round -1), then
+## rotate the first slot so each configuration goes first once per cycle.
 ## Keep the stored segments in view/round order for paired comparisons.
 static func ab_order(count: int, rep: int) -> PackedInt32Array:
 	var order := PackedInt32Array()
 	for slot: int in count:
-		order.append((slot + rep) % count)
+		order.append((slot + maxi(rep, 0)) % count)
 	return order
 
 
 ## Each A/B comparison needs a measured segment for every configuration,
 ## viewpoint and round. A covered window can spoil just one side of a pair.
-static func ab_status(segments: Dictionary, expected_per_config: int, load_start: float, load_end: float, load_limit: float) -> Dictionary:
+static func ab_status(segments: Dictionary, expected_per_config: int, load_start: float, load_end: float, load_limit: float, warmup_undrawn: int = 0) -> Dictionary:
 	var complete: bool = expected_per_config > 0 and not segments.is_empty()
-	var undrawn: int = 0
+	var undrawn: int = warmup_undrawn
 	var frames: int = 0
+	var peak: float = maxf(load_start, load_end)
 	for group: Array in segments.values():
 		complete = complete and group.size() == expected_per_config
 		for segment: Dictionary in group:
+			peak = maxf(peak, float(segment.get("load_1m_round", -1.0)))
 			undrawn += int(segment["iterations_undrawn"])
 			frames += int(segment["frames"])
 			complete = complete and int(segment["frames"]) > 0 and float(segment["median_ms"]) > 0.0
 	return {
-		"ok": complete, "contended": undrawn > 0 or maxf(load_start, load_end) > load_limit,
+		"ok": complete, "contended": undrawn > 0 or peak > load_limit, "load_1m_peak": peak,
 		"contended_threshold": load_limit, "load_1m_start": load_start, "load_1m_end": load_end,
-		"window_occluded": undrawn > 0, "iterations_undrawn": undrawn, "frames_drawn": frames,
+		"window_occluded": undrawn > 0, "iterations_undrawn": undrawn, "warmup_undrawn": warmup_undrawn, "frames_drawn": frames,
 	}
 
 
