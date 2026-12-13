@@ -18,3 +18,21 @@ Each phase ends with working, tested, runnable functionality. A phase is only
 
 The first deliverable is the 1 km² vertical slice (phases 1–5 in thin form,
 plus first versions of 6 and 7).
+
+## Phase 8 · first regional milestone
+
+[The Tern Coast](docs/region/README.md) proposes a 4,096 m square with a
+coastal market, an agricultural village and a hillside workshop town.
+Keep the current game playable at each step.
+
+1. **R1** Select three viable sites on connected land. Start with the
+   [bounded Astra brief](docs/region/astra-01.md) and [survey](docs/region/survey.md).
+2. **R2** Connect them with graded roads and prove six directed walks.
+3. **R3** Grow distinct historical streets, plots, homes and workplaces.
+4. **R4** Move goods over the final roads and expose deliveries on the map.
+5. **R5** Release opt-in creation after migration, restart, visual and
+   performance checks pass on both transports.
+
+The [review criteria](docs/region/review.md) define the evidence for each
+step. Later work on district expansion, national networks and planetary
+terrain depends on the measured cost and correctness of this region.
