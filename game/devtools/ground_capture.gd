@@ -14,6 +14,8 @@ extends SceneTree
 ## dormant-season grass, only when asked for), veg_aerial and
 ## veg_broadleaf_close (devtools/veg_capture.gd's aerial and broadleaf_close
 ## cameras, VegShots; only when asked for).
+## World "highland_crossing": map, suburb, town, forest, woodland, city,
+## avenue, foothills, pass, desert and dunes. One session, no player input.
 ## Usage: Godot --path game -s res://devtools/ground_capture.gd -- <out_dir> [world:seed] [shots|all] [preset] [then=<world:seed>]
 ## (then=: after the shots, a second world in the same launch, see _second_world;
 ## looks=<fill/backlight/floor,..>: each shot again per look variant (crown sky
@@ -31,6 +33,7 @@ var world_spec: String = "forest:7"
 var then_spec: String = ""   # second world (arg then=<world:seed>)
 var looks: PackedStringArray = []   # arg looks=<fill/backlight/floor,..>: extra shots per look variant
 var _saves_dir: String = ""
+var _failed: bool = false
 
 const GRID: float = 8.0
 var _grid: Dictionary = {}   # Vector2i -> Array of tree positions
@@ -99,7 +102,9 @@ func _run() -> void:
 	if OS.get_environment("GROUND_DEBUG") != "":
 		print("canopy rasters %d on=%s tex=%s" % [w.canopy._rasters.size(), RenderingServer.global_shader_parameter_get(&"ur_canopy_on"), RenderingServer.global_shader_parameter_get(&"ur_canopy")])
 		w.canopy._image.save_png(out_dir.path_join("canopy.png"))
-	if world_spec.begins_with("forest"):
+	if world_spec.begins_with("highland_crossing:"):
+		await _crossing_shots()
+	elif world_spec.begins_with("forest"):
 		await _forest_shots(sp, trees)
 	else:
 		await _suburb_shots(sp)
@@ -118,7 +123,64 @@ func _run() -> void:
 		await _second_world()
 	print("done")
 	await game._shutdown()
-	quit()
+	quit(1 if _failed else 0)
+
+
+func _crossing_shots() -> void:
+	var start: int = Time.get_ticks_msec()
+	while game.map_feed.overview_image == null and Time.get_ticks_msec() - start < SimMapFeed.overview_timeout_ms(w.config):
+		await process_frame
+	if w._crossing_landscape == null:
+		print("FAILED: missing crossing overview")
+		_failed = true
+		return
+	if _want("map"):
+		game.ui.map_view.visible = true
+		await _shot("map", cam.global_position, cam.global_position + Vector3.RIGHT)
+		var labels: Dictionary = game.ui.map_view.crossing_label_rects()
+		print("map: ", labels.keys())
+		if labels.size() != 7:
+			_failed = true
+		game.ui.map_view.visible = false
+	# World x/z, camera height above ground, view direction. Large jumps
+	# stream new chunks and may move the floating origin on the next frame.
+	await _crossing_view("suburb", -700, 45, 26, Vector3(1, -0.32, -0.5))
+	await _crossing_view("town", -1658, -72, 43, Vector3(1, -0.5, 0.67))
+	await _crossing_view("forest", -2610, 105, 53, Vector3(-0.54, -0.34, -1))
+	var road: PackedVector2Array = SimMapFeed.crossing_route(w.config, game.map_feed.overview)
+	if road.size() > 15:
+		var dir: Vector2 = (road[10] - road[15]).normalized()
+		await _crossing_view("woodland", road[15].x, road[15].y, 1.7, Vector3(dir.x, 0.08, dir.y))
+	await _crossing_view("city", 123, -80, 37, Vector3(1, -0.31, 0.62))
+	await _crossing_view("avenue", 172, 3.9, 1.7, Vector3(1, 0.07, -0.08))
+	await _crossing_view("foothills", 1090, 0, 43, Vector3(1, 0.1, -0.45))
+	await _crossing_view("pass", 1560, 14, 95, Vector3(0.83, 0.37, -1))
+	await _crossing_view("desert", 3250, -414, 16, Vector3(1, -0.18, -0.3))
+	await _crossing_view("dunes", 3570, -280, 10, Vector3(-1, -0.08, 0.18))
+
+
+func _crossing_view(label: String, x: float, z: float, height: float, direction: Vector3) -> void:
+	if not _want(label):
+		return
+	var start: int = Time.get_ticks_msec()
+	cam.global_position = w.world_to_local(x, w.spawn_world[1] + height, z)
+	cam.look_at(cam.global_position + direction)
+	var ground: float = NAN
+	var ready: bool = false
+	while Time.get_ticks_msec() - start < 90000:
+		await process_frame
+		ground = _ground(cam.global_position)
+		if is_finite(ground):
+			cam.global_position.y = ground + height
+			if Time.get_ticks_msec() - start > 2 * w.stats_interval_ms and BenchUtil.ABView.stream_idle(w.core_stats, game.client.stat_inbox):
+				ready = true
+				break
+	if not ready:
+		print("FAILED %s: stream timeout, ground=%s loaded=%s tracked=%s" % [label, ground, w.core_stats.get("chunks_loaded"), w.core_stats.get("chunks_tracked")])
+		_failed = true
+		return
+	print("crossing %s: world (%s, %s, %s), rebases %d" % [label, x, ground, z, w.stat_rebases])
+	await _shot(label, cam.global_position, cam.global_position + direction)
 
 
 ## A second world in the same launch (arg "then=<world:seed>"): the old game
@@ -481,6 +543,7 @@ func _shot(n: String, pos: Vector3, at: Vector3) -> void:
 			break
 	if img == null:
 		print("FAILED %s: no frame drawn (window covered; not fought for: retry later)" % n)
+		_failed = true
 		return
 	BenchUtil.save_image(img, out_dir.path_join("%s.jpg" % n), 1280)
 	for li: int in looks.size():
