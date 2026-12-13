@@ -845,6 +845,31 @@ func test_crown_twigs_stay_inside_leaf_cards() -> void:
 		check(mass >= 25, "%s tested terminal twigs across the crown" % form)
 
 
+## When only two sprays fit, the two exposed supports nearest the crown
+## outline need them before the long interior branch can use both.
+func test_crown_covers_prioritise_outer_supports() -> void:
+	var f: Dictionary = VegetationMeshGen.form("oak")
+	var limbs: Array = []
+	var clusters: Array = []
+	for i: int in 3:
+		var start := Vector3(0.0, 4.0 * i, 0.0)
+		var stop: Vector3 = start + Vector3.RIGHT * (8.0 if i == 0 else 2.8)
+		limbs.append([PackedVector3Array([start, stop]), null, null, i * 0.25, 2])
+		clusters.append([stop, 0.8, true])
+	clusters.append([Vector3.ZERO, 0.8, false])
+	var sprays: Array = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 101
+	VegetationMeshGen._cover_limbs(f, rng, limbs, clusters, sprays, 0.75, 1.0)
+	if not check(sprays.size() == 2, "two cross-card sprays fit the oak's cover allowance"):
+		return
+	for i: int in 2:
+		var at: Vector3 = sprays[i][0]
+		check(at.y == (2 - i) * 4.0 and at.x > 1.2 and at.x < 2.0, "midway along an exposed outer support")
+		check_eq(sprays[i][3], limbs[2 - i][3], "spray moves with its support")
+	check(absf((sprays[0][0] as Vector3).x - (sprays[1][0] as Vector3).x) > 0.1, "adjacent sprays are staggered")
+
+
 ## Count the cards after LOD selection. An inner mass and a cover along a
 ## limb both lack the outer flag, but the latter needs both crossed cards.
 func test_limb_covers_keep_both_cards_only_at_lod0() -> void:

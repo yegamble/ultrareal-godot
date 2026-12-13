@@ -838,6 +838,27 @@ static func _fill_shell(f: Dictionary, v: Dictionary, r: RandomNumberGenerator, 
 static func _cover_limbs(f: Dictionary, r: RandomNumberGenerator, limbs: Array, cl: Array, clumps: Array, flat: float, rc0: float) -> void:
 	var cap: int = roundi(cl.size() * float(f["cover_cap"]))
 	var added: int = 0
+	if bool(f["v3"]):
+		# Limbs grow from the fork out. Spending the whole allowance in
+		# that order left the silhouette with round tufts on bare sticks.
+		# Give each exposed outer support one staggered spray first.
+		for i: int in range(limbs.size() - 1, -1, -1):
+			if added >= cap:
+				return
+			var limb: Array = limbs[i]
+			if int(limb[4]) < 1 or int(limb[4]) > 2:
+				continue
+			var path: PackedVector3Array = limb[0]
+			if path[0].distance_to(path[-1]) < 1.6 * rc0:
+				continue
+			var u: float = 0.46 + 0.24 * fmod(float(i) * 0.618034, 1.0)
+			var q: Vector3 = _at(path, u)[0]
+			if _in_cluster(cl, q, flat, 0.86):
+				continue
+			var rc: float = rc0 * r.randf_range(0.6, 0.85)
+			cl.append([q, rc, false, true])
+			clumps.append([q, rc, flat, float(limb[3])])
+			added += 1
 	for l: Array in limbs:
 		var level: int = l[4]
 		if level < 1 or level > 2:
