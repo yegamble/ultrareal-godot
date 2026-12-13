@@ -175,7 +175,7 @@ void vertex() {
 	bool leafpart = v_part > 0.5 && v_part < 1.5;
 	// >= 8: a leaf-cluster quad (dissolves edge-on, fragment()).
 	// >= 16: crown-shaded cluster quad (its tangent holds the one-sided
-	// culling direction; no normal map, normals kept on both faces).
+	// culling direction; scan axes recovered from UVs in fragment()).
 	v_cn = (leafpart && UV2.y >= 16.0) ? 1.0 : 0.0;
 	float uvy16 = UV2.y - v_cn * 16.0;
 	v_cq = (leafpart && uvy16 >= 8.0) ? 1.0 : 0.0;
@@ -408,18 +408,56 @@ void fragment() {
 	} else {
 		// Foliage card: scanned atlas. The alpha mips already preserve
 		// coverage at the scissor threshold (tools/veg_textures/build.py).
-		vec4 tex = texture(leaf_albedo, UV);
+		// Keep the actual leaf shapes a little longer in the near field.
+		// Fade all extra relief before the impostor switch and exclude both
+		// bake passes. The dedicated shadow mesh has no crown flag.
+		float detail = bake_mode == 0 ? v_cn * (1.0 - smoothstep(32.0, 105.0, length(VERTEX))) : 0.0;
+		vec4 tex = texture(leaf_albedo, UV, -0.7 * detail);
 		alpha = tex.a;
+		if (!FRONT_FACING) {
+			// Godot flips the normal for back faces. Retain the same
+			// outward crown normal on either side before adding relief.
+			NORMAL = -NORMAL;
+		}
 		if (v_cq > 0.5) {
 			// A leaf-cluster quad seen edge-on is a straight line or a bright
 			// plate: it dissolves from the outline of its leaves as it turns
 			// away (its plane from the screen-space derivatives).
-			vec3 gn = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
+			vec3 dx = dFdx(VERTEX);
+			vec3 dy = dFdy(VERTEX);
+			vec3 gn = normalize(cross(dx, dy));
 			float facing = abs(dot(gn, normalize(VIEW)));
 			// Crown-shaded (bent) quads: the fade threshold is broken up by
 			// leaf-scale noise, so the cut follows leaves, not a straight line.
-			float fn_ = v_cn > 0.5 ? texture(detail_tex, UV * 6.0).r - 0.5 : 0.0;
+			vec4 grain = v_cn > 0.5 ? texture(detail_tex, UV * 3.7 + vec2(1.0, 2.3) * v_rnd) : vec4(0.5);
+			float fn_ = grain.r - 0.5;
 			alpha *= smoothstep(0.12, 0.42, facing + fn_ * 0.35);
+			vec2 ux = dFdx(UV);
+			vec2 uy = dFdy(UV);
+			if (detail > 0.0) {
+				// The four cluster scans are in a 2x2 grid, stem at the
+				// bottom. Open small pockets at the rim while keeping the
+				// branch junction dense. UVs ride the card through wind.
+				vec2 offset = fract(UV * 2.0) - vec2(0.5, 0.64);
+				float rim = smoothstep(0.018, 0.114, dot(offset, offset));
+				float pocket = 1.0 - smoothstep(0.27, 0.47, grain.r + 0.13 * (grain.a - 0.5));
+				alpha *= 1.0 - detail * rim * pocket;
+				// Small groups catch different amounts of daylight. Use
+				// one factor for all channels to preserve bare twig detection.
+				tex.rgb *= 1.0 + detail * clamp(1.3 * fn_ + 0.6 * (grain.a - 0.5), -0.52, 0.52);
+
+				// TANGENT stores the far-half culling direction on outer
+				// cards. Recover +U and -V of the scan on the bent surface,
+				// including its mirror sign, from the screen derivatives.
+				vec3 tu = dx * uy.y - dy * ux.y;
+				vec3 tv = dx * uy.x - dy * ux.x;
+				float scale = sign(ux.x * uy.y - ux.y * uy.x) *
+					inversesqrt(max(1e-16, max(dot(tu, tu), dot(tv, tv))));
+				vec2 slope = textureGrad(leaf_normal, UV, ux * 0.62, uy * 0.62).rg * 2.0 - 1.0;
+				slope = clamp(slope * 1.5, vec2(-0.4), vec2(0.4)) + 0.58 * vec2(grain.a - 0.5, fn_);
+				vec3 relief = scale * (slope.x * tu + slope.y * tv);
+				NORMAL = normalize(NORMAL + detail * leaf_normal_depth * (relief - NORMAL * dot(relief, NORMAL)));
+			}
 		}
 		vec3 tint = mix(leaf_tint, leaf_tint_alt, clamp(v_tint * 0.6 + v_rnd * 0.6 - 0.1, 0.0, 1.0));
 		col = tex.rgb * tint;
@@ -457,12 +495,6 @@ void fragment() {
 		}
 		NORMAL_MAP = v_cn > 0.5 ? vec3(0.5, 0.5, 1.0) : texture(leaf_normal, UV).rgb;
 		NORMAL_MAP_DEPTH = leaf_normal_depth;
-		if (!FRONT_FACING) {
-			// Godot flips NORMAL on back faces of a double-sided material: undo
-			// it so both sides keep the crown normal (crown-shaded quads seen
-			// from behind went dark otherwise).
-			NORMAL = -NORMAL;
-		}
 	}
 #elif defined(FOLIAGE_GRASS)
 	// Ground cover: scanned atlas (coverage-preserving alpha mips), a

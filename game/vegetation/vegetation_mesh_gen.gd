@@ -102,6 +102,7 @@ const _DEFAULTS: Dictionary = {
 	# carries lateral limbs), scaffold limbs at the fork, lateral limbs'
 	# ascent (degrees) and bow (+ arch up, - sag).
 	"clusters": 0, "cluster_r": 0.3, "cluster_gap": 0.8, "cluster_flat": 0.8, "outer": 0.7,
+	"fan_fold": 0.18, # Six-vertex cards fold across their longest fan diagonal.
 	"under_share": 0.3, "v3": false, "mass_spread": Vector2(0.5, 1.35), "bend": 0.16, "crown_n": 0.72, "inner_rings": 2, "inner_dirs": 6, "quads": 0, "twig_min": 2, "limb_segs": 4, "shell_rings": 6, "shell_dirs": 9, "lod1_inner_thin": false, "inner_scale": 1.3, "leaf_scale_max": 2.0, "quad_size": 1.05, "cluster_cell": 0, "cover_cap": 0.0, "bare_limb": 0.35, "cover_min_len": 4.0, "lat_r_min": 0.03, "core_lod1": 1.5, "cluster_core_ao": Vector2(0.2, 0.4), "fork": 0.0, "scaffolds": 3, "scaffold_len": 0.7, "lat_pitch": Vector2(15.0, 45.0), "lat_bow": 0.1, "twigs_per_m": 1.5,
 }
 
@@ -680,7 +681,7 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 	# Leaf-cluster crowns branch progressively: clusters nearest the fork
 	# first; each limb leaves the nearest point of the limbs already built
 	# when that is nearer than its own scaffold / stem point (pool of
-	# [point, radius]), so far clusters fork off nearer clusters' limbs.
+	# [point, radius, sway, phase]), so far clusters fork off nearer clusters' limbs.
 	var hier: bool = int(f["quads"]) > 0
 	var clustered: bool = bool(f["v3"])
 	var twig_limit: float = _cluster_card_limit(f) * 0.36 if clustered else INF
@@ -692,7 +693,7 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 				var lp0: PackedVector3Array = l[0]
 				var lr0: PackedFloat32Array = l[1]
 				for k: int in range(lp0.size() / 2, lp0.size()):
-					pool.append([lp0[k], lr0[k]])
+					pool.append([lp0[k], lr0[k], l[2][k], l[3]])
 		order.sort_custom(func(a: int, b: int) -> bool: return (cl[a][0] as Vector3).distance_to(F) < (cl[b][0] as Vector3).distance_to(F))
 	for i: int in order:
 		var c: Vector3 = cl[i][0]
@@ -700,6 +701,8 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 		var lo: Array = limb_of[i]
 		var start: Vector3 = lo[0]
 		var rs: float = minf(float(lo[1]), rF * 0.8)
+		var ph: float = lo[2]
+		var sway_base: float = 0.3
 		if hier:
 			var bd: float = start.distance_to(c)
 			for pe: Array in pool:
@@ -708,11 +711,21 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 					bd = dd
 					start = pe[0]
 					rs = minf(rs, float(pe[1]) * 0.75)
+					if clustered:
+						# At a fork the new limb shares the motion of its
+						# parent ring. Different phases open a gap in wind.
+						sway_base = pe[2]
+						ph = pe[3]
 		var to_c: Vector3 = c - start
 		var end: Vector3 = c - to_c.normalized() * rc * 0.3
 		var bow: float = float(f["lat_bow"]) * to_c.length()
-		var lb: Array = _limb_to(r, start, end, rs, maxf(rs * 0.4, 0.025), int(f["limb_segs"]), 0.13, bow)
-		var ph: float = lo[2]
+		var tip_radius: float = maxf(rs * 0.4, 0.025)
+		if clustered:
+			# Successive forks used to shrink the base below the tip,
+			# even on long branches supporting metre-wide leaf masses.
+			tip_radius = maxf(tip_radius, minf(rc * 0.023, 0.038))
+			rs = maxf(rs, tip_radius * 1.45)
+		var lb: Array = _limb_to(r, start, end, rs, tip_radius, int(f["limb_segs"]), 0.13, bow, sway_base)
 		# A limb off a scaffold is a secondary (LOD0 only; LOD1 keeps the
 		# scaffolds and the laterals from the stem).
 		limbs.append(_limb(lb[0], lb[1], lb[2], ph, 2 if bool(lo[3]) else 1))
@@ -720,7 +733,7 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 			var lbp: PackedVector3Array = lb[0]
 			var lbr: PackedFloat32Array = lb[1]
 			for k: int in range(1, lbp.size() - 1):
-				pool.append([lbp[k], lbr[k]])
+				pool.append([lbp[k], lbr[k], lb[2][k], ph])
 			clumps.append([c, rc, flat, ph, bool(cl[i][2])])
 		else:
 			clumps.append([c, rc, flat, ph])
@@ -915,7 +928,9 @@ static func _cluster_quads(f: Dictionary, r: RandomNumberGenerator, c: Vector3, 
 		var rnd: float = r.randf()
 		if qi >= 3:
 			rnd = (float(r.randi_range(0, 16)) + r.randf_range(0.5, 0.95)) / 17.31
-		cards.append([base, up, face, size, 0.75, phase, CARD_CLUSTER, rnd, _idx(st), c, rc, outer, qi, cover])
+		# Match the terminal twig's sway. Short limb covers sit further in.
+		var sway: float = 1.0 if bool(f["v3"]) and not cover else 0.75
+		cards.append([base, up, face, size, sway, phase, CARD_CLUSTER, rnd, _idx(st), c, rc, outer, qi, cover])
 
 
 ## A limb from [param a] to [param b]: a polyline of [param segs] segments
@@ -1669,8 +1684,8 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 			# Centred on the cluster: the sprite's base sits below the mass.
 			base = (c[9] as Vector3) - up.normalized() * length * _cluster_centre_frac(spr)
 		var v3q: bool = type == CARD_CLUSTER and bool(f["v3"])
-		# Bending just the rim leaves the middle almost flat. Give the exposed
-		# horizontal card a centre at LOD0, keeping the cheaper fan elsewhere.
+		# Give exposed horizontal cards a rounded dome at LOD0. The other
+		# cards fold across a diagonal of the cheaper four-triangle fan.
 		var dome: bool = lod == 0 and v3q and bool(c[11]) and int(c[12]) == 2 and (c[9] as Vector3).y >= dome_y
 		leaves.add_sprite_card(spr, base, up, c[2], length, crown_c, crown_r, 0.0, col, rnd, fmod(rnd * 13.0, 1.0) > 0.5, dome)
 		# LOD0 cards of cored crowns can be thinned by the crown-density setting
@@ -1692,15 +1707,16 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 			for i: int in range(first, leaves.vcount()):
 				leaves.uv2s[i] = Vector2(leaves.uv2s[i].x, leaves.uv2s[i].y + 2.0)
 		if v3q:
-			_shape_crown_quad(leaves, first, e, vtag + PART_LEAF, c, length, crown_c, crown_r, float(f["bend"]), float(f["crown_n"]), rnd)
+			var bend: float = f["bend"] if dome else f["fan_fold"]
+			_shape_crown_quad(leaves, first, e, vtag + PART_LEAF, c, length, crown_c, crown_r, bend, float(f["crown_n"]), rnd)
 		elif c.size() > 10:
 			_shade_clump_card(leaves, first, e, crown_w, vtag + PART_LEAF, c[9], float(c[10]))
 		else:
 			_shade_card(leaves, first, e, crown_w, vtag + PART_LEAF)
 		if v3q and int(c[12]) == 0 and bool(c[11]) and not (c.size() > 13 and bool(c[13])) and lod < 2:
 			# One-sided outward quad, crown-shaded: the culling direction (out of
-			# the crown at the mass) goes into the tangent, which these quads do
-			# not need (no normal map on them): UV2.y + 4 + 16.
+			# the crown at the mass) goes into the tangent. The shader recovers
+			# the scan's axes from the UV derivatives: UV2.y + 4 + 16.
 			var qc0: Vector3 = c[9]
 			var cdir: Vector3 = ((qc0 - crown_c) / crown_r).normalized()
 			for i: int in range(first, leaves.vcount()):
@@ -1720,7 +1736,7 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 				leaves.uv2s[i] = Vector2(leaves.uv2s[i].x, leaves.uv2s[i].y + 4.0)
 		if type == CARD_CLUSTER and not (v3q and lod == 2):
 			# Leaf-cluster quad (foliage_inc: dissolves edge-on): UV2.y + 8;
-			# crown-shaded ones + 16 (tangent = culling direction, no normal map).
+			# crown-shaded ones + 16 (tangent reserved for culling).
 			# (Not in the v3 shadow caster: seen from the sun its quads would
 			# dissolve and the canopy's shade thin out.)
 			for i: int in range(first, leaves.vcount()):
@@ -1775,18 +1791,21 @@ static func _shape_crown_quad(acc: MeshAccum, first: int, e: Dictionary, tag: fl
 	fn = fn.normalized() if fn.length_squared() > 1e-6 else Vector3.FORWARD
 	var xa: Vector3 = upn.cross(fn).normalized()
 	var mc: Vector3 = c[9]
-	var ctr := Vector3.ZERO
-	for i: int in range(first, acc.vcount()):
-		ctr += acc.verts[i]
-	ctr /= maxf(acc.vcount() - first, 1)
+	# A rim-only fan has no vertex at the centre. Pushing its entire rim
+	# back detached the scan from the branch and left a flat centre.
+	# Keep the shared edge 0--3 on the twig and slope each wing away
+	# from it, including the reverse winding on mirrored cards.
+	var dome: bool = acc.vcount() - first == 7
+	var ctr: Vector3 = acc.verts[first + 6] if dome else (acc.verts[first] + acc.verts[first + 3]) * 0.5
+	var across: Vector3 = fn.cross(acc.verts[first + 3] - acc.verts[first]).normalized()
 	var aspect: float = lerpf(0.75, 1.35, fmod(rnd * 5.17, 1.0))
 	var half: float = maxf(size * 0.5, 0.1)
 	for i: int in range(first, acc.vcount()):
 		var rel: Vector3 = acc.verts[i] - ctr
 		var ax: float = rel.dot(xa)
 		var ay: float = rel.dot(upn)
-		var d2: float = (ax * ax + ay * ay) / (half * half)
-		var p: Vector3 = ctr + xa * ax * aspect + upn * ay + fn * rel.dot(fn) - fn * bend * size * d2
+		var depth: float = (ax * ax + ay * ay) / (half * half) if dome else minf(absf(rel.dot(across)) / half, 1.2)
+		var p: Vector3 = mc + xa * ax * aspect + upn * ay - fn * bend * size * depth
 		acc.verts[i] = p
 		var cs: Vector3 = ((p - crown_c) / crown_r)
 		cs = cs.normalized() if cs.length_squared() > 1e-6 else Vector3.UP
