@@ -15,7 +15,9 @@ extends SceneTree
 ## veg_broadleaf_close (devtools/veg_capture.gd's aerial and broadleaf_close
 ## cameras, VegShots; only when asked for).
 ## World "highland_crossing": map, suburb, town, forest, woodland, city,
-## avenue, foothills, pass, desert and dunes. One session, no player input.
+## avenue, foothills, pass, desert and dunes. Extra views along the road:
+## town_entry, gardens, skyline, crosswalk, climb, ridge, basin and sandstone.
+## One session, no player input.
 ## Usage: Godot --path game -s res://devtools/ground_capture.gd -- <out_dir> [world:seed] [shots|all] [preset] [then=<world:seed>]
 ## (then=: after the shots, a second world in the same launch, see _second_world;
 ## looks=<fill/backlight/floor,..>: each shot again per look variant (crown sky
@@ -128,10 +130,18 @@ func _run() -> void:
 
 func _crossing_shots() -> void:
 	var start: int = Time.get_ticks_msec()
-	while game.map_feed.overview_image == null and Time.get_ticks_msec() - start < SimMapFeed.overview_timeout_ms(w.config):
+	# Allow the late-reply path one additional cold start budget. Stop on
+	# disconnect, and never retry the core request from the camera tool.
+	var budget: int = SimMapFeed.overview_timeout_ms(w.config) * 2
+	while game.client.is_ready() and game.map_feed.overview_image == null and Time.get_ticks_msec() - start < budget:
 		await process_frame
 	if w._crossing_landscape == null:
 		print("FAILED: missing crossing overview")
+		_failed = true
+		return
+	var road: PackedVector2Array = SimMapFeed.crossing_route(w.config, game.map_feed.overview)
+	if road.size() <= 15 or w._crossing_ground.get_shader_parameter("road_profile") == null:
+		print("FAILED: missing crossing road profile")
 		_failed = true
 		return
 	if _want("map"):
@@ -144,19 +154,42 @@ func _crossing_shots() -> void:
 		game.ui.map_view.visible = false
 	# World x/z, camera height above ground, view direction. Large jumps
 	# stream new chunks and may move the floating origin on the next frame.
-	await _crossing_view("suburb", -700, 45, 26, Vector3(1, -0.32, -0.5))
-	await _crossing_view("town", -1658, -72, 43, Vector3(1, -0.5, 0.67))
 	await _crossing_view("forest", -2610, 105, 53, Vector3(-0.54, -0.34, -1))
-	var road: PackedVector2Array = SimMapFeed.crossing_route(w.config, game.map_feed.overview)
-	if road.size() > 15:
-		var dir: Vector2 = (road[10] - road[15]).normalized()
-		await _crossing_view("woodland", road[15].x, road[15].y, 1.7, Vector3(dir.x, 0.08, dir.y))
+	var dir: Vector2 = (road[10] - road[15]).normalized()
+	await _crossing_view("woodland", road[15].x, road[15].y, 1.7, Vector3(dir.x, 0.08, dir.y))
+	await _roadside("town_entry", road, -1720, -1.9, 0.13)
+	await _crossing_view("town", -1658, -72, 43, Vector3(1, -0.5, 0.67))
+	await _crossing_view("suburb", -700, 45, 26, Vector3(1, -0.32, -0.5))
+	await _roadside("gardens", road, -693, 5.8, 0.29)
+	await _roadside("skyline", road, -65, -3.9, 0.1)
 	await _crossing_view("city", 123, -80, 37, Vector3(1, -0.31, 0.62))
 	await _crossing_view("avenue", 172, 3.9, 1.7, Vector3(1, 0.07, -0.08))
+	await _crossing_view("crosswalk", 233, -3.9, 1.7, Vector3(1, -0.06, 0.26))
+	await _roadside("climb", road, 595, -2.0, -0.17)
 	await _crossing_view("foothills", 1090, 0, 43, Vector3(1, 0.1, -0.45))
+	await _roadside("ridge", road, 1580, 2.2, -0.67)
 	await _crossing_view("pass", 1560, 14, 95, Vector3(0.83, 0.37, -1))
+	await _roadside("basin", road, 2560, 2.1, -0.18)
+	await _crossing_view("sandstone", 3250, -414, 1.65, Vector3(1, -0.24, -0.3))
 	await _crossing_view("desert", 3250, -414, 16, Vector3(1, -0.18, -0.3))
 	await _crossing_view("dunes", 3570, -280, 10, Vector3(-1, -0.08, 0.18))
+
+
+## Eye level with a lateral offset from this seed's collector tangent.
+func _roadside(label: String, road: PackedVector2Array, x: float, side: float, yaw: float) -> void:
+	if not _want(label):
+		return
+	for i: int in range(1, road.size()):
+		var a: Vector2 = road[i - 1]
+		var b: Vector2 = road[i]
+		if x >= a.x and x < b.x:
+			var t: Vector2 = a.direction_to(b)
+			var pos: Vector2 = a.lerp(b, inverse_lerp(a.x, b.x, x)) + Vector2(-t.y, t.x) * side
+			var look: Vector2 = t.rotated(yaw)
+			await _crossing_view(label, pos.x, pos.y, 1.7, Vector3(look.x, 0.045, look.y))
+			return
+	print("FAILED %s: no road at %s" % [label, x])
+	_failed = true
 
 
 func _crossing_view(label: String, x: float, z: float, height: float, direction: Vector3) -> void:
