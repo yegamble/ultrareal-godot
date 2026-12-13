@@ -46,21 +46,22 @@ type gradeCell struct {
 
 type gradeIndex struct {
 	x0, z0, cell float64
-	n            int
+	n, nz        int
 	cells        []gradeCell
 	pads         []padFeature
 	footprints   []OBB
 }
 
 func (pl *planner) buildGradeIndex() {
-	g := &gradeIndex{x0: -pl.p.half, z0: -pl.p.half, cell: 16}
-	g.n = int(math.Ceil(2*pl.p.half/g.cell)) + 1
-	g.cells = make([]gradeCell, g.n*g.n)
+	g := &gradeIndex{x0: pl.tg.x0, z0: pl.tg.z0, cell: 16}
+	g.n = int(math.Ceil(-2*g.x0/g.cell)) + 1
+	g.nz = int(math.Ceil(-2*g.z0/g.cell)) + 1
+	g.cells = make([]gradeCell, g.n*g.nz)
 	each := func(mn, mx Vec2, fn func(c *gradeCell)) {
 		i0 := max(0, int(math.Floor((mn.X-g.x0)/g.cell)))
 		j0 := max(0, int(math.Floor((mn.Z-g.z0)/g.cell)))
 		i1 := min(g.n-1, int(math.Floor((mx.X-g.x0)/g.cell)))
-		j1 := min(g.n-1, int(math.Floor((mx.Z-g.z0)/g.cell)))
+		j1 := min(g.nz-1, int(math.Floor((mx.Z-g.z0)/g.cell)))
 		for j := j0; j <= j1; j++ {
 			for i := i0; i <= i1; i++ {
 				fn(&g.cells[j*g.n+i])
@@ -119,7 +120,7 @@ func (b *Building) Footprint() OBB { return b.footprint() }
 func (g *gradeIndex) cellAt(x, z float64) *gradeCell {
 	i := int(math.Floor((x - g.x0) / g.cell))
 	j := int(math.Floor((z - g.z0) / g.cell))
-	if i < 0 || j < 0 || i >= g.n || j >= g.n {
+	if i < 0 || j < 0 || i >= g.n || j >= g.nz {
 		return nil
 	}
 	return &g.cells[j*g.n+i]

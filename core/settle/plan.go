@@ -57,11 +57,12 @@ type Plan struct {
 // planner holds construction-time state.
 type planner struct {
 	*Plan
-	seed     uint64
-	tg       *terrainGrid
-	segs     *segGrid
-	water    func(x, z float64) bool
-	waterLvl float64
+	seed      uint64
+	tg        *terrainGrid
+	segs      *segGrid
+	water     func(x, z float64) bool
+	waterLvl  float64
+	districts []district
 }
 
 // NewPlan computes the settlement plan for cfg on the natural terrain base.
@@ -76,18 +77,28 @@ func NewPlan(cfg world.Config, base HeightFunc, opts ...Option) *Plan {
 		Plan: &Plan{cfg: cfg, p: p, base: base},
 		seed: cfg.Seed,
 	}
-	cell := math.Max(8, 2*p.half/400)
-	pl.tg = newTerrainGrid(base, p.half, cell)
+	if cfg.IsCrossing() {
+		// Only the inhabited valley needs a planning grid. Sampling the
+		// whole 8 km world here would eagerly erode distant mountains.
+		pl.p.half = 3200
+		pl.tg = newTerrainGrid(base, pl.p.half, 320, 8)
+	} else {
+		cell := math.Max(8, 2*p.half/400)
+		pl.tg = newTerrainGrid(base, p.half, p.half, cell)
+	}
 	pl.water = o.water
 	pl.waterLvl = math.Inf(-1)
 	if pl.water == nil && cfg.WaterCoverage > 0 {
 		pl.waterLvl = pl.tg.quantile(clamp01(cfg.WaterCoverage)) + 0.5
 	}
-	pl.segs = newSegGrid(p.half, 32)
-
-	pl.chooseSite()
-	pl.layoutRoads()
-	pl.connectLoops()
+	pl.segs = newSegGrid(pl.p.half, 32)
+	if cfg.IsCrossing() {
+		pl.layoutCrossing()
+	} else {
+		pl.chooseSite()
+		pl.layoutRoads()
+		pl.connectLoops()
+	}
 	pl.finalizeRoads()
 	pl.subdivide()
 	pl.placeBuildings()
@@ -141,6 +152,10 @@ func (pl *planner) chooseSite() {
 
 // inSite reports whether p lies within k times the (irregular) site radius.
 func (pl *planner) inSite(p Vec2, k float64) bool {
+	if len(pl.districts) > 0 {
+		d := pl.nearestDistrict(p)
+		return p.Dist(d.center) < k*d.radius
+	}
 	d := p.Sub(pl.center)
 	th := math.Atan2(d.Z, d.X)
 	r := pl.radius * (1 + 0.12*math.Sin(3*th+pl.phase[0]) + 0.07*math.Sin(5*th+pl.phase[1]))
