@@ -42,6 +42,10 @@ uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D detail_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform float normal_strength = 1.0;
 uniform float tiling_scale = 1.0;
+// Highland Crossing only. The profile is installed with the overview.
+uniform sampler2D road_profile : filter_linear, repeat_disable;
+uniform float road_span = 0.0;
+uniform vec2 road_origin = vec2(0.0);
 // Scanned ground (GroundAssets.apply_terrain): albedo (sRGB), normal (GL; litter only),
 // tile size (m) and mean colour (sRGB, the far-distance stand-in).
 uniform sampler2D meadow_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -280,6 +284,26 @@ void fragment() {
 		asphalt = mix(asphalt, vec3(0.2), smoothstep(0.88, 0.95, a1.a) * near * 0.6);
 		asphalt *= mix(0.75, 1.15, smoothstep(0.3, 0.7, m.b));
 		asphalt *= 1.0 - smoothstep(0.86, 0.95, d1.b) * 0.5;
+		float polish = 0.0;
+		if (road_span > 0.0 && road > 0.0 && near > 0.0) {
+			vec2 world = p.xz - ur_origin.xz + road_origin;
+			vec4 section = textureLod(road_profile, vec2(0.5 + world.x / road_span, 0.5), 0.0);
+			float lateral = (world.y - section.r) * section.g;
+			float edge = section.b - abs(lateral);
+			float strength = near * section.a * smoothstep(-0.5, 0.1, edge);
+			// A metre and a half between wheels. Small lateral wander
+			// and broken edges keep wear from reading as another stripe.
+			vec4 grain = textureLod(detail_tex, vec2(world.x * 0.021, lateral * 0.33), 0.0);
+			float across = abs(lateral + (grain.r - 0.5) * 0.18) - section.b * 0.5;
+			float track = abs(abs(across) - 0.76) + (d1.r - 0.5) * 0.12;
+			polish = (1.0 - smoothstep(0.04, 0.46, track)) * strength * (0.38 + 0.62 * grain.g);
+			asphalt *= 1.0 - 0.34 * polish;
+			// Oxidised shoulders collect pale aggregate and local dust.
+			float grit = strength * (1.0 - smoothstep(0.05, 0.88, edge + (d1.g - 0.5) * 0.42));
+			asphalt = mix(asphalt, mix(vec3(0.16, 0.145, 0.12), sand, 0.42 * w.a), grit * a1.a);
+			float seam = abs(lateral + (d1.g - 0.5) * 0.06);
+			asphalt *= 1.0 - 0.38 * strength * scan * (1.0 - smoothstep(0.01, 0.05, seam));
+		}
 		vec2 jg = abs(fract(p.xz / 1.5) - 0.5);
 		float joint = smoothstep(0.485, 0.495, max(jg.x, jg.y));
 		vec3 concrete = vec3(0.46, 0.45, 0.42) * mix(0.82, 1.08, d1.r) * mix(0.9, 1.05, d2.a);
@@ -289,7 +313,7 @@ void fragment() {
 		vec3 lawn_col = grass_tex * lawn_tint * mix(0.92, 1.05, macro);
 		lawn_col = mix(lawn_col, vec3(dot(lawn_col, vec3(0.3, 0.59, 0.11))) * vec3(1.35, 1.05, 0.55), gdry * 0.8);
 		vec3 art_col = (asphalt * road + concrete * walk + lawn_col * lawn) / max(art, 1e-4);
-		float art_rough = (0.82 * road + 0.78 * walk + 0.92 * lawn) / max(art, 1e-4);
+		float art_rough = ((0.82 - 0.16 * polish) * road + 0.78 * walk + 0.92 * lawn) / max(art, 1e-4);
 		float art_por = (0.35 * road + 0.5 * walk + 0.7 * lawn) / max(art, 1e-4);
 		albedo = mix(albedo, art_col, art);
 		rough = mix(rough, art_rough, art);

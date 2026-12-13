@@ -7,6 +7,7 @@ const CHUNKS: int = 128
 const GRID: int = 2 * CHUNKS + 1
 const STEP: float = TerrainChunkData.CHUNK_SIZE_M * 0.5
 const HALF: float = CHUNKS * STEP
+const ROAD_SAMPLES: int = int(2.0 * HALF)
 
 const LAND_SHADER: String = """shader_type spatial;
 render_mode diffuse_burley, specular_disabled;
@@ -65,6 +66,56 @@ var _dirty: bool = false
 
 static func enabled(config: Dictionary) -> bool:
 	return config.get("preset") == "highland_crossing" and float(config.get("size_m", 0.0)) == 2.0 * HALF
+
+
+## One RGBA16F texel per metre of east-west travel. The collector is
+## monotone in X. R stores centre Z, G converts a Z delta to perpendicular
+## metres, B stores half-width, A fades out the wear at junctions and ends.
+## Computed once on the overview worker from the same bends as the map.
+static func road_profile(route: PackedVector2Array, roads: Array, origin: Vector2) -> PackedByteArray:
+	var buf := PackedByteArray()
+	var half_width: float = 0.0
+	for road: Dictionary in roads:
+		if int(road["class"]) == 0:
+			half_width = float(road["width_m"]) * 0.5
+			break
+	if route.size() < 2 or not is_finite(half_width) or half_width <= 0.0:
+		return buf
+	buf.resize(ROAD_SAMPLES * 8)
+	for i: int in range(1, route.size()):
+		var a: Vector2 = route[i - 1]
+		var b: Vector2 = route[i]
+		if not a.is_finite() or not b.is_finite() or b.x <= a.x:
+			return PackedByteArray()
+		var cosine: float = a.direction_to(b).x
+		var left: int = maxi(0, ceili(a.x + HALF - 0.5))
+		var right: int = mini(ROAD_SAMPLES, ceili(b.x + HALF - 0.5))
+		for j: int in range(left, right):
+			var x: float = j + 0.5 - HALF
+			var z: float = lerpf(a.y, b.y, inverse_lerp(a.x, b.x, x))
+			buf.encode_half(8 * j, z)
+			buf.encode_half(8 * j + 2, cosine)
+			buf.encode_half(8 * j + 4, half_width)
+			buf.encode_half(8 * j + 6, smoothstep(1.0, 10.0, minf(x - route[0].x, route[-1].x - x)))
+	# Only side streets that actually meet the collector interrupt the
+	# tyre paths. Parallel links farther down a block leave them alone.
+	for road: Dictionary in roads:
+		if int(road["class"]) == 0:
+			continue
+		var pts: PackedFloat32Array = road["pts"]
+		if pts.size() < 4:
+			continue
+		for end: int in [0, pts.size() - 2]:
+			var px: float = origin.x + pts[end] + HALF
+			var col: int = floori(px)
+			if col < 0 or col >= ROAD_SAMPLES or absf(origin.y + pts[end + 1] - buf.decode_half(8 * col)) > half_width:
+				continue
+			var gap: float = 0.5 * float(road["width_m"])
+			var span: int = ceili(gap + 5.0)
+			for j: int in range(maxi(0, col - span), mini(ROAD_SAMPLES, col + span + 1)):
+				var fade: float = smoothstep(gap, gap + 5.0, absf(j + 0.5 - px))
+				buf.encode_half(8 * j + 6, minf(buf.decode_half(8 * j + 6), fade))
+	return buf
 
 
 ## Worker side. The overview includes both endpoints. Interpolate onto a

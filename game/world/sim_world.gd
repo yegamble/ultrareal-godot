@@ -126,6 +126,7 @@ var _horizon_mat: ShaderMaterial
 var _horizon_ring_mat: ShaderMaterial
 var _horizon_canopy_built: int = -1
 var _crossing_landscape: CrossingLandscape
+var _crossing_ground: ShaderMaterial
 var _min_height: float = INF
 var _interior_light: OmniLight3D
 var _grass_seen: Dictionary = {}
@@ -266,6 +267,12 @@ func set_crossing_landscape(built: Dictionary) -> void:
 	_crossing_landscape.name = "CrossingLandscape"
 	_crossing_landscape.setup(built, terrain)
 	add_child(_crossing_landscape)
+	if _crossing_ground != null and built.has("road"):
+		var profile: PackedByteArray = built["road"]
+		if not profile.is_empty():
+			var img := Image.create_from_data(CrossingLandscape.ROAD_SAMPLES, 1, false, Image.FORMAT_RGBAH, profile)
+			_crossing_ground.set_shader_parameter("road_profile", ImageTexture.create_from_image(img))
+			_crossing_ground.set_shader_parameter("road_span", 2.0 * CrossingLandscape.HALF)
 	_min_height = minf(_min_height, float(built["min_height"]))
 	_place_horizon()
 
@@ -318,6 +325,8 @@ func _place_horizon() -> void:
 		var offset := Vector2(origin.x, 1.0)
 		_horizon_mat.set_shader_parameter("crossing_origin", offset)
 		_horizon_ring_mat.set_shader_parameter("crossing_origin", offset)
+		if _crossing_ground != null:
+			_crossing_ground.set_shader_parameter("road_origin", Vector2(origin.x, origin.z))
 	if _crossing_landscape != null:
 		_crossing_landscape.position = -origin
 		_crossing_landscape.reset_physics_interpolation()
@@ -381,6 +390,11 @@ func setup(p_client: SimClient, world_info_json: Dictionary, config_json: Dictio
 	info = world_info_json
 	config = config_json
 	env.highland_crossing = CrossingLandscape.enabled(config)
+	if env.highland_crossing:
+		# Chunks share the material within this world, never with another
+		# save or a new seed opened later in the same process.
+		_crossing_ground = terrain.material.duplicate() as ShaderMaterial
+		terrain.material = _crossing_ground
 	for m: Dictionary in info.get("materials", []):
 		materials[int(m.get("id", 0))] = m
 	var fid: Variant = info.get("fidelity")

@@ -137,15 +137,39 @@ func test_crossing_overview_landscape() -> void:
 	terrain.free()
 
 
+func test_crossing_wear_follows_bends_and_breaks_at_street_mouths() -> void:
+	var route := PackedVector2Array([Vector2(-100, -12), Vector2(0, 8), Vector2(100, 8)])
+	var roads: Array = [
+		{"class": 0, "width_m": 7.0},
+		{"class": 1, "width_m": 6.0, "pts": PackedFloat32Array([142, 50, 142, 108])},
+		{"class": 1, "width_m": 6.0, "pts": PackedFloat32Array([110, 50, 142, 50])},
+	]
+	var strip: PackedByteArray = CrossingLandscape.road_profile(route, roads, Vector2(-100, -100))
+	check_eq(strip.size(), 8192 * 8, "one half-float RGBA sample per metre")
+	var k: int = 4096 * 8
+	check_near(strip.decode_half(k - 50 * 8), -1.9, 0.002, "sloped segment at -49.5 m")
+	check_near(strip.decode_half(k - 50 * 8 + 2), 1.0 / sqrt(1.04), 0.001, "normal projects into the lane")
+	check_near(strip.decode_half(k + 8), 8.0, 0.001, "flat segment")
+	check_eq(strip.decode_half(k + 4), 3.5, "road half-width")
+	check_eq(strip.decode_half(k + 42 * 8 + 6), 0.0, "side street joins at its last point")
+	check_eq(strip.decode_half(k + 10 * 8 + 6), 1.0, "parallel street has no effect")
+	check_eq(strip.decode_half(k + 110 * 8 + 6), 0.0, "no extension past road")
+	check(CrossingLandscape.road_profile(route, [], Vector2.ZERO).is_empty(), "no invented width")
+	route.reverse()
+	check(CrossingLandscape.road_profile(route, roads, Vector2.ZERO).is_empty(), "unsupported bends leave material alone")
+
+
 func test_crossing_horizon_keeps_east_after_rebase() -> void:
 	var world := SimWorld.new()
 	world.config = {"preset": "highland_crossing", "size_m": 8192.0}
+	world._crossing_ground = MaterialLibrary.terrain_material().duplicate() as ShaderMaterial
 	world._build_horizon()
 	# The global origin wraps at 4096 m. The horizon needs the full offset
 	# before the overview arrives, even after crossing that wrap boundary.
 	for offset: float in [-4096.0, 0.0, 3072.0, 4096.0]:
 		world.origin = Vector3(offset, 0, -128)
 		world._place_horizon()
+		check_eq(world._crossing_ground.get_shader_parameter("road_origin"), Vector2(offset, -128), "wear follows both unwrapped axes")
 		for mat: ShaderMaterial in [world._horizon_mat, world._horizon_ring_mat]:
 			check_eq(mat.get_shader_parameter("crossing_origin"), Vector2(offset, 1), "plane and ring use unwrapped east")
 	world.free()

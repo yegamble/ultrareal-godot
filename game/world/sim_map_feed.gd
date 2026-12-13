@@ -121,7 +121,8 @@ func request_overview(timeout_ms: int = -1) -> bool:
 	var out: Array = [null, {}]
 	var nn: int = int(m["n"])
 	var cell: float = float(m["cell_m"])
-	_ov_task = ThreadGuard.task(SimMapFeed._overview_job.bind(out, nn, cell, m["heights"], m["flags"], rects, CrossingLandscape.enabled(world.config)), "map overview")
+	var route: PackedVector2Array = crossing_route(world.config, m)
+	_ov_task = ThreadGuard.task(SimMapFeed._overview_job.bind(out, m, rects, CrossingLandscape.enabled(world.config), route), "map overview")
 	while not WorkerThreadPool.is_task_completed(_ov_task):
 		await get_tree().process_frame
 	WorkerThreadPool.wait_for_task_completion(_ov_task)
@@ -130,7 +131,7 @@ func request_overview(timeout_ms: int = -1) -> bool:
 	# Sample (i, j) sits at x0 + i*cell: pixel i covers [x0 + (i - 0.5) cell, x0 + (i + 0.5) cell).
 	overview_rect = Rect2(float(m["x0"]) - cell * 0.5, float(m["z0"]) - cell * 0.5, nn * cell, nn * cell)
 	view.set_heightmap(overview_image, overview_rect)
-	view.set_crossing_route(crossing_route(world.config, m))
+	view.set_crossing_route(route)
 	if not (out[1] as Dictionary).is_empty():
 		world.set_crossing_landscape(out[1])
 	return true
@@ -357,10 +358,15 @@ func _snapshot(k: Vector2i) -> Dictionary:
 	return d
 
 
-static func _overview_job(out: Array, nn: int, cell: float, heights: PackedFloat32Array, flags: PackedByteArray, rects: PackedFloat32Array, crossing: bool) -> void:
-	out[0] = rasterize_overview(nn, cell, heights, flags, rects)
+static func _overview_job(out: Array, data: Dictionary, rects: PackedFloat32Array, crossing: bool, route: PackedVector2Array) -> void:
+	var nn: int = int(data["n"])
+	out[0] = rasterize_overview(nn, data["cell_m"], data["heights"], data["flags"], rects)
 	if crossing:
-		out[1] = CrossingLandscape.build(nn, heights, flags)
+		var land: Dictionary = CrossingLandscape.build(nn, data["heights"], data["flags"])
+		if not land.is_empty() and not route.is_empty():
+			var origin := Vector2(data["x0"], data["z0"])
+			land["road"] = CrossingLandscape.road_profile(route, data["roads"], origin)
+		out[1] = land
 
 
 static func _run_job(inputs: Array, out: Array) -> void:
