@@ -17,11 +17,14 @@ global uniform float ur_snow_cover;
 global uniform float ur_grass_dry;
 uniform sampler2D live_chunks : filter_linear, repeat_disable;
 uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
+#include "res://materials/rock_inc.gdshaderinc"
 uniform vec3 meadow;
 varying vec3 world_pos;
-varying float up;
+varying vec3 land_pos;
+varying vec3 surface_normal;
 
 void vertex() {
+	land_pos = VERTEX; // unwrapped terrain, before the skirt overlap
 	// A texel is exactly one streamed chunk. At shared vertices, linear
 	// filtering gives the fraction of adjacent chunks with a live mesh.
 	// Sink the interior, but keep the rim near the terrain skirts. The
@@ -34,7 +37,7 @@ void vertex() {
 	}
 	VERTEX.y -= 2.0 * step(0.1, live) + 40.0 * step(0.99, live);
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz + ur_origin;
-	up = NORMAL.y;
+	surface_normal = NORMAL;
 }
 
 void fragment() {
@@ -45,12 +48,23 @@ void fragment() {
 	if (COLOR.b < 0.001 && max(edge.x, edge.y) < 0.44 && texelFetch(live_chunks, ivec2(min(tile, vec2(127.0))), 0).r > 0.5) {
 		discard;
 	}
-	float macro = texture(detail_tex, world_pos.xz / 500.0).r;
+	vec3 n = normalize(surface_normal);
+	float up = n.y;
+	vec4 pattern = texture(detail_tex, land_pos.xz * 0.0041);
+	float macro = 0.7 * pattern.r + 0.3 * pattern.b;
 	vec3 grass = mix(meadow, meadow * vec3(1.4, 0.96, 0.55), ur_grass_dry);
-	vec3 sand = mix(vec3(0.47, 0.4, 0.285), vec3(0.59, 0.52, 0.4), macro);
+	vec3 sand = mix(vec3(0.38, 0.24, 0.125), vec3(0.63, 0.48, 0.29), macro) * (0.96 - 0.28 * n.x);
 	vec3 land = mix(grass, sand, smoothstep(0.1, 0.88, COLOR.r));
 	float rock = smoothstep(0.025, 0.21, 1.0 - up);
-	land = mix(land, vec3(0.24, 0.225, 0.2), rock);
+	if (rock > 0.0) {
+		vec4 cliff = ur_cliff(land_pos, pattern);
+		land = mix(land, cliff.rgb, rock);
+		n = ur_cliff_normal(land_pos, n, cliff.a, rock);
+	}
+	NORMAL = mat3(VIEW_MATRIX) * n;
+	// The overview carries a measure of enclosure. Ravines receive
+	// less skylight than adjacent open slopes at the same inclination.
+	land *= mix(1.0, 0.55, COLOR.a);
 	land *= mix(0.82, 1.13, macro) * (1.0 - 0.34 * ur_wetness);
 	land = mix(land, vec3(0.025, 0.06, 0.09), COLOR.g);
 	float snow = smoothstep(0.0, 0.25, ur_snow_cover * 1.4 - (1.0 - up) * 2.2);
@@ -148,7 +162,7 @@ static func build(n: int, heights: PackedFloat32Array, flags: PackedByteArray) -
 			verts[i] = Vector3(x * STEP - HALF, h, z * STEP - HALF)
 			uv[i] = Vector2(x, z) / float(GRID - 1)
 			var f: int = flags[roundi(fz) * n + roundi(fx)]
-			colors[i] = Color(float(f >> 3) / 31.0, 1.0 if (f & TerrainChunkData.AUX_WET_BIT) != 0 else 0.0, 0.0)
+			colors[i] = Color(float(f >> 3) / 31.0, 1.0 if (f & TerrainChunkData.AUX_WET_BIT) != 0 else 0.0, 0.0, 0.0)
 	var w: int = 0
 	for z: int in GRID:
 		for x: int in GRID:
@@ -156,6 +170,7 @@ static func build(n: int, heights: PackedFloat32Array, flags: PackedByteArray) -
 			var dx: float = verts[i + 1 if x < GRID - 1 else i].y - verts[i - 1 if x > 0 else i].y
 			var dz: float = verts[i + GRID if z < GRID - 1 else i].y - verts[i - GRID if z > 0 else i].y
 			normals[i] = Vector3(-dx, STEP * 2.0, -dz).normalized()
+			colors[i].a = enclosure(verts, x, z)
 			if x < GRID - 1 and z < GRID - 1:
 				indices[w] = i
 				indices[w + 1] = i + 1
@@ -178,7 +193,7 @@ static func build(n: int, heights: PackedFloat32Array, flags: PackedByteArray) -
 			verts.append(Vector3(v.x * 1.1875, low - 4.0, v.z * 1.1875))
 			normals.append(Vector3.UP)
 			uv.append(uv[src])
-			colors.append(Color(colors[src].r, colors[src].g, 1.0))
+			colors.append(Color(colors[src].r, colors[src].g, 1.0, 0.0))
 			if k > 0:
 				indices.append(edge[k - 1])
 				indices.append(dst - 1)
@@ -194,6 +209,21 @@ static func build(n: int, heights: PackedFloat32Array, flags: PackedByteArray) -
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_INDEX] = indices
 	return {"arrays": arrays, "min_height": low}
+
+
+## Positive curvature across 64 and 256 metre spans. Pair opposite
+## directions so an inclined plane receives the same light as flat land.
+static func enclosure(vertices: PackedVector3Array, x: int, z: int) -> float:
+	var i: int = z * GRID + x
+	var h: float = vertices[i].y
+	var sheltered: float = 0.0
+	for r: int in [1, 4]:
+		if x < r or z < r or x + r >= GRID or z + r >= GRID:
+			break
+		var dx: float = vertices[i - r].y + vertices[i + r].y - 2.0 * h
+		var dz: float = vertices[i - r * GRID].y + vertices[i + r * GRID].y - 2.0 * h
+		sheltered += maxf(dx + dz, 0.0) / (4.0 * r * STEP)
+	return smoothstep(0.015, 0.35, sheltered)
 
 
 func setup(built: Dictionary, terrain: TerrainRenderer) -> void:

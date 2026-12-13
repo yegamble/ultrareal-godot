@@ -166,6 +166,13 @@ func test_crossing_overview_landscape() -> void:
 	var mid: int = grid_size / 2
 	check_eq(vertices[mid], Vector3(0, 70, 0), "bilinear interpolation at world centre")
 	check_vec_near(normals[mid], Vector3(-80, 8192, -40).normalized(), 0.0001, "slope normal")
+	check_eq(colors[mid].a, 0.0, "a constant slope has open sky")
+	check_eq(colors[-1].a, 0.0, "no crease in the outer apron")
+	var relief: PackedVector3Array = vertices.duplicate()
+	relief[mid].y += 12.0
+	check_eq(CrossingLandscape.enclosure(relief, 128, 128), 0.0, "peaks remain exposed")
+	relief[mid].y -= 24.0
+	check(CrossingLandscape.enclosure(relief, 128, 128) > 0.9, "concave ravine receives less light")
 	check_eq(colors[0].r, 0.0, "meadow weight")
 	check_eq(colors[grid_size - 1].r, 1.0, "desert weight")
 	check_eq(colors[grid_size - 257].g, 1.0, "wet weight")

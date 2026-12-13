@@ -39,6 +39,7 @@ global uniform float ur_grass_dry;
 global uniform float ur_autumn;
 
 uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
+#include "res://materials/rock_inc.gdshaderinc"
 uniform sampler2D detail_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform float normal_strength = 1.0;
 uniform float tiling_scale = 1.0;
@@ -106,7 +107,11 @@ void fragment() {
 	float near = 1.0 - smoothstep(60.0, 150.0, dist);
 
 	// Macro variation (one fetch, two channels at ~240 m / cellular ~10 m*24).
-	vec4 m = texture(detail_tex, p.xz * 0.0041);
+	vec3 land_pos = p;
+	if (road_span > 0.0) {
+		land_pos.xz += road_origin - ur_origin.xz;
+	}
+	vec4 m = texture(detail_tex, land_pos.xz * 0.0041);
 	float macro = m.r * 0.7 + m.b * 0.3;
 
 	vec4 d1 = tex_nt(p.xz * 0.6 * s, m.r);                       // ~1.7 m features
@@ -209,8 +214,16 @@ void fragment() {
 	float sand_h = d1.r * 0.4;
 	// Wind ripples follow the eastward dune drift. Filter the phase before
 	// it reaches pixel size and let exposed windward slopes carry pale sand.
-	float phase = dot(p.xz, vec2(34.0, 8.16)) + 8.0 * m.r + 0.6 * d1.r;
-	float resolved = 1.0 - smoothstep(0.6, 3.1, fwidth(phase));
+	float phase = dot(land_pos.xz, vec2(34.0, 8.16)) + 8.0 * m.r + 0.6 * d1.r;
+	float drift = 1.0;
+	if (road_span > 0.0 && w.a > 0.01 && near > 0.0) {
+		// Break long straight crests into shorter tongues on the lee slopes.
+		vec4 gust = texture(detail_tex, land_pos.xz * vec2(0.029, 0.013));
+		phase += 9.0 * (gust.r - 0.5) + 1.8 * gust.b;
+		drift = smoothstep(0.17, 0.67, gust.g * 0.5 + gust.r * 0.5);
+		sand *= mix(1.0, 0.76 + 0.37 * gust.r, near);
+	}
+	float resolved = drift * (1.0 - smoothstep(0.6, 3.1, fwidth(phase)));
 	float wave = sin(phase) * resolved;
 	sand *= (1.0 + wave * 0.09) * (0.96 - 0.28 * n.x + 0.11 * (m.g - 0.5));
 	sand_h += 0.07 * wave;
@@ -230,13 +243,8 @@ void fragment() {
 		vec4 r1 = rx * bw.x + ry * bw.y + rz * bw.z;
 		// Sample a second scale in the plane of the cliff. Folded beds
 		// and fractured faces remain legible beyond the fine normal map.
-		vec2 face = vec2(p.x - p.z * 0.83, p.y + p.x * 0.12 + p.z * 0.16);
-		vec4 beds = texture(detail_tex, face * vec2(0.0021, 0.0049) + (m.rg - 0.5) * 0.031);
-		vec4 joints = texture(detail_tex, ROT * face * 0.009 + beds.rg * 0.018);
-		float strata = smoothstep(0.22, 0.73, beds.r * 0.72 + m.b * 0.28);
-		rock = mix(vec3(0.105, 0.102, 0.098), vec3(0.34, 0.292, 0.238), strata);
-		rock *= mix(0.64, 1.22, joints.r) * mix(0.8, 1.16, r1.a);
-		rock *= 1.0 - 0.38 * smoothstep(0.62, 0.9, max(joints.b, beds.b));
+		vec4 cliff = ur_cliff(land_pos, m);
+		rock = cliff.rgb * mix(0.8, 1.16, r1.a);
 		rock *= 1.0 - smoothstep(0.78, 0.92, r1.b) * 0.55;
 		rock_h = r1.r * 0.5 + r1.a * 0.5;
 		if (near > 0.0) {
@@ -250,6 +258,10 @@ void fragment() {
 			ty = vec3(ty.xy + n.xz, abs(ty.z) * n.y);
 			tz = vec3(tz.xy + n.xy, abs(tz.z) * n.z);
 			rock_n = normalize(tx.zyx * bw.x + ty.xzy * bw.y + tz.xyz * bw.z);
+		}
+		if (road_span > 0.0) {
+			float strength = smoothstep(0.02, 0.18, slope) * (1.0 - 0.75 * near);
+			rock_n = ur_cliff_normal(land_pos, rock_n, cliff.a, strength);
 		}
 	}
 
@@ -286,7 +298,7 @@ void fragment() {
 		asphalt *= 1.0 - smoothstep(0.86, 0.95, d1.b) * 0.5;
 		float polish = 0.0;
 		if (road_span > 0.0 && road > 0.0 && near > 0.0) {
-			vec2 world = p.xz - ur_origin.xz + road_origin;
+			vec2 world = land_pos.xz;
 			vec4 section = textureLod(road_profile, vec2(0.5 + world.x / road_span, 0.5), 0.0);
 			float lateral = (world.y - section.r) * section.g;
 			float edge = section.b - abs(lateral);
