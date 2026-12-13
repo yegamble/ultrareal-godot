@@ -20,6 +20,9 @@ extends Node3D
 ## tiles as the camera moves.
 
 const TILE: float = 16.0
+## Combined rock and sand fraction where natural ground cover fades away.
+const MINERAL_FADE: float = 0.2
+const MINERAL_BARE: float = 0.55
 ## Relative clump density of the tile bands (1 = [member spacing]).
 const BANDS: PackedFloat32Array = [1.0, 0.55, 0.3]
 
@@ -237,6 +240,12 @@ func _make_job(k: Vector2i, cp: Vector3) -> TileJob:
 func _commit_tile(j: TileJob) -> void:
 	if j.gen != _gen or (_tiles.has(j.key) and int((_tiles[j.key] as Dictionary).get("band", -1)) == j.band):
 		return
+	# An edit or LOD change can replace a chunk while the worker is
+	# scattering. Never commit clumps at the previous surface's height.
+	if j.data != null and terrain.get_chunk_data(j.data.cx, j.data.cz) != j.data:
+		if _tile_dist(j.key, _cam_pos) < radius and not _queue.has(j.key):
+			_queue.append(j.key)
+		return
 	if j.missing and j.count == 0:
 		_queue.append(j.key) # terrain not loaded yet; retry later
 		return
@@ -287,6 +296,9 @@ func _retarget(cp: Vector3) -> void:
 ## result depends only on the tile key, seed, band, density, terrain data and
 ## canopy raster.
 static func scatter(j: TileJob) -> void:
+	if j.data == null:
+		j.missing = true
+		return
 	var n: int = int(TILE / j.step)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector3i(j.key.x, j.key.y, j.seed))
@@ -309,19 +321,23 @@ static func scatter(j: TileJob) -> void:
 			var rank: float = rng.randf()
 			var phase: float = rng.randf()
 			var tint: float = rng.randf()
-			if data == null:
-				j.missing = true
-				continue
 			var wx: float = x + j.origin.x
 			var wz: float = z + j.origin.z
 			var lx: float = wx - data.cx * TerrainChunkData.CHUNK_SIZE_M
 			var lz: float = wz - data.cz * TerrainChunkData.CHUNK_SIZE_M
-			var h: float = data.height_at_local(lx, lz)
-			if is_nan(h):
-				j.missing = true
+			var aux: int = data.aux_at_local(lx, lz) & 3
+			if aux != TerrainChunkData.AUX_NATURAL and aux != TerrainChunkData.AUX_LAWN:
 				continue
 			var w: Color = data.splat_at_local(lx, lz)
-			var aux: int = data.aux_at_local(lx, lz) & 3
+			# Dunes and exposed rock still have some soil in the splat.
+			# Thin before picking a species so that residual soil and forest
+			# litter cannot seed grass on bare ground. Reuse the density roll.
+			var mineral: float = w.b + w.a
+			if aux == TerrainChunkData.AUX_NATURAL and mineral > MINERAL_FADE:
+				var keep: float = 1.0 - smoothstep(MINERAL_FADE, MINERAL_BARE, mineral)
+				if r1 >= keep:
+					continue
+				r1 /= keep
 			# Stand cover caps the cover (a lone tree does not make forest
 			# floor), settled ground keeps grass (as the terrain's
 			# ur_forest_floor).
@@ -331,6 +347,10 @@ static func scatter(j: TileJob) -> void:
 			var patch: float = GroundCover.patch_at(wx, wz, j.seed)
 			var p: Vector3 = GroundCover.pick(aux, w.r + w.g * 0.55, cover, r1, r2, r3, patch)
 			if p.x < 0.0:
+				continue
+			var h: float = data.height_at_local(lx, lz)
+			if is_nan(h):
+				j.missing = true
 				continue
 			var b := Basis(Vector3.UP, yaw).scaled(Vector3(p.y, p.z, p.y))
 			buf[o] = b.x.x; buf[o + 1] = b.y.x; buf[o + 2] = b.z.x; buf[o + 3] = x
