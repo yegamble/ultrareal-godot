@@ -103,6 +103,7 @@ const _DEFAULTS: Dictionary = {
 	# ascent (degrees) and bow (+ arch up, - sag).
 	"clusters": 0, "cluster_r": 0.3, "cluster_gap": 0.8, "cluster_flat": 0.8, "outer": 0.7,
 	"fan_fold": 0.18, # Six-vertex cards fold across their longest fan diagonal.
+	"far_fork_radius": 0.09, # Min. base radius for the crossed LOD1 supports.
 	"under_share": 0.3, "v3": false, "mass_spread": Vector2(0.5, 1.35), "bend": 0.16, "crown_n": 0.72, "inner_rings": 2, "inner_dirs": 6, "quads": 0, "twig_min": 2, "limb_segs": 4, "shell_rings": 6, "shell_dirs": 9, "lod1_inner_thin": false, "inner_scale": 1.3, "leaf_scale_max": 2.0, "quad_size": 1.05, "cluster_cell": 0, "cover_cap": 0.0, "bare_limb": 0.35, "cover_min_len": 4.0, "lat_r_min": 0.03, "core_lod1": 1.5, "cluster_core_ao": Vector2(0.2, 0.4), "fork": 0.0, "scaffolds": 3, "scaffold_len": 0.7, "lat_pitch": Vector2(15.0, 45.0), "lat_bow": 0.1, "twigs_per_m": 1.5,
 }
 
@@ -1561,7 +1562,33 @@ static func crown_normal(e: Dictionary, p: Vector3) -> Vector3:
 	return (radial * (1.0 - w_top * 0.6) + Vector3.UP * (0.3 + w_top)).normalized()
 
 
-## [param lod]: 0, 1, or 2 = the near shadow caster (LOD1's limbs and half
+## Keep the support all the way to an outer leaf cluster. Omitting the
+## secondaries at 60 m left isolated foliage against bright sky. Two crossed
+## tapers share the twig's endpoints, bark UV scale, wind phase and sway.
+static func _far_fork(mesh: MeshAccum, limb: Array, tag: float, minimum: float) -> void:
+	var path: PackedVector3Array = limb[0]
+	var radii: PackedFloat32Array = limb[1]
+	var sway: PackedFloat32Array = limb[2]
+	var axis: Vector3 = path[-1] - path[0]
+	var length: float = axis.length()
+	if length < 0.05:
+		return
+	axis /= length
+	var across: Vector3 = axis.cross(Vector3.UP if absf(axis.y) < 0.95 else Vector3.RIGHT).normalized()
+	var radius: float = maxf(minimum, radii[0])
+	var base := Color(sway[0], 0.0, limb[3], 0.48)
+	var tip := Color(sway[-1], 0.0, limb[3], 0.62)
+	for k: int in 2:
+		var n: Vector3 = axis.cross(across)
+		var first: int = mesh.vcount()
+		mesh.add_vertex_t(path[0] - across * radius, n, across, -1.0, Vector2.ZERO, Vector2(tag, radii[0]), base)
+		mesh.add_vertex_t(path[0] + across * radius, n, across, -1.0, Vector2(2.0 * radius, 0), Vector2(tag, radii[0]), base)
+		mesh.add_vertex_t(path[-1], n, across, -1.0, Vector2(radius, length), Vector2(tag, radii[-1]), tip)
+		mesh.add_tri(first, first + 1, first + 2)
+		across = n
+
+
+## [param lod]: 0, 1, or 2 = the near shadow caster (primary limbs and half
 ## its cards grown 1.2x, no core: fewer alpha-tested fragments in the shadow
 ## passes for nearly the same dappled shadow).
 static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
@@ -1592,6 +1619,8 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 	for l: Array in sk["limbs"]:
 		var level: int = l[4]
 		if lod >= 1 and (level > 1 or (level == 1 and not bool(f["lod1_limbs"]))):
+			if lod == 1 and bool(f["v3"]) and level <= 2:
+				_far_fork(bark, l, vtag, f["far_fork_radius"])
 			continue
 		if level > 0 and not bool(f["limb_tubes"]):
 			continue   # the branch sprites draw their own stems

@@ -870,6 +870,30 @@ func test_crown_covers_prioritise_outer_supports() -> void:
 	check(absf((sprays[0][0] as Vector3).x - (sprays[1][0] as Vector3).x) > 0.1, "adjacent sprays are staggered")
 
 
+func test_lod1_retains_forks_below_outer_leaf_clusters() -> void:
+	var f: Dictionary = VegetationMeshGen.form("oak")
+	var sk: Dictionary = VegetationMeshGen.skeleton(f, 101)
+	var fork: Array = []
+	for l: Array in sk["limbs"]:
+		if l[4] == 2 and l[0][0].distance_to(l[0][-1]) > 1.0:
+			fork = l
+			break
+	if not check(not fork.is_empty(), "test tree has a secondary branch"):
+		return
+	sk["limbs"] = [fork]
+	sk["variant"] = 2
+	var bark: MeshAccum = VegetationMeshGen.build_from(sk, f, 1)["bark"]
+	if not check_eq(bark.tri_count(), 2, "crossed taper replaces the dropped tube"):
+		return
+	for i: int in [0, 3]:
+		check_vec_near((bark.verts[i] + bark.verts[i + 1]) * 0.5, fork[0][0], 0.0001, "starts on its parent")
+		check_eq(bark.verts[i + 2], fork[0][-1], "reaches the crown")
+		check_eq(bark.uv2s[i].x, 8.0, "bark variant preserved")
+		check_near(bark.colors[i + 2].r, fork[2][-1], 0.0001, "tip follows the leaf cluster in wind")
+	check_near(bark.normals[0].dot(bark.normals[3]), 0.0, 0.001, "visible from both axes")
+	check((VegetationMeshGen.build_from(sk, f, 2)["bark"] as MeshAccum).is_empty(), "no shadow pass inflation")
+
+
 ## Count the cards after LOD selection. An inner mass and a cover along a
 ## limb both lack the outer flag, but the latter needs both crossed cards.
 func test_limb_covers_keep_both_cards_only_at_lod0() -> void:
