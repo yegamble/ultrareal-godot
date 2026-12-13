@@ -390,6 +390,8 @@ func setup(p_client: SimClient, world_info_json: Dictionary, config_json: Dictio
 	info = world_info_json
 	config = config_json
 	env.highland_crossing = CrossingLandscape.enabled(config)
+	grass.crossing_stones = env.highland_crossing
+	grass.stone_seed = int(config.get("seed", 7))
 	if env.highland_crossing:
 		# Chunks share the material within this world, never with another
 		# save or a new seed opened later in the same process.

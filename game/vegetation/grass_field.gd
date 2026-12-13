@@ -18,6 +18,8 @@ extends Node3D
 ## tile lies inside one 64 m chunk; both are replaced, never mutated); the
 ## main thread only creates the RIDs, within [member budget_ms], and recycles
 ## tiles as the camera moves.
+## Highland Crossing adds one opaque MultiMesh per stone-bearing tile in
+## the same job and rendering budget. Stones do not affect clump counts.
 
 const TILE: float = 16.0
 ## Combined rock and sand fraction where natural ground cover fades away.
@@ -33,6 +35,8 @@ var spacing: float = 0.4       # m between clump samples at full density
 var density: float = 1.0
 var budget_ms: float = 1.5
 var seed: int = 7
+var crossing_stones: bool = false
+var stone_seed: int = 7
 
 var max_jobs: int = 2
 
@@ -56,6 +60,9 @@ class TileJob:
 	var step: float
 	var band: int = 0
 	var seed: int
+	var stone_seed: int
+	var stone_density: float = 0.0
+	var stones := PackedFloat32Array()
 	var task: int = -1
 	var buf := PackedFloat32Array()
 	var count: int = 0
@@ -227,6 +234,8 @@ func _make_job(k: Vector2i, cp: Vector3) -> TileJob:
 	j.band = band_for(_tile_dist(k, cp))
 	j.step = spacing / sqrt(maxf(density * BANDS[j.band], 0.02))
 	j.seed = seed
+	j.stone_seed = stone_seed
+	j.stone_density = density if crossing_stones else 0.0
 	j.origin = terrain.origin
 	var c := Vector2((k.x + 0.5) * TILE, (k.y + 0.5) * TILE)
 	var cx: int = floori((c.x + terrain.origin.x) / TerrainChunkData.CHUNK_SIZE_M)
@@ -261,6 +270,20 @@ func _commit_tile(j: TileJob) -> void:
 		tile["mm"] = mm
 		tile["inst"] = inst
 		tile["buf"] = j.buf
+	if not j.stones.is_empty():
+		var stones: RID = RenderingServer.multimesh_create()
+		RenderingServer.multimesh_set_mesh(stones, GroundStones.mesh().get_rid())
+		RenderingServer.multimesh_allocate_data(stones, j.stones.size() / 16, RenderingServer.MULTIMESH_TRANSFORM_3D, false, true)
+		RenderingServer.multimesh_set_buffer(stones, j.stones)
+		var rocks: RID = RenderingServer.instance_create2(stones, get_world_3d().scenario)
+		var offset := Vector3(j.key.x * TILE, -j.origin.y, j.key.y * TILE)
+		RenderingServer.instance_set_transform(rocks, Transform3D(Basis.IDENTITY, offset))
+		RenderingServer.instance_geometry_set_cast_shadows_setting(rocks, RenderingServer.SHADOW_CASTING_SETTING_OFF)
+		var extent: float = minf(radius, GroundStones.RANGE_M)
+		RenderingServer.instance_geometry_set_shader_parameter(rocks, &"stone_range", extent)
+		RenderingServer.instance_geometry_set_visibility_range(rocks, 0.0, extent + TILE, 0.0, 0.0, RenderingServer.VISIBILITY_RANGE_FADE_DISABLED)
+		tile["stones"] = stones
+		tile["rocks"] = rocks
 	if _tiles.has(j.key):
 		_free_tile(_tiles[j.key])   # replaced (band change)
 	_tiles[j.key] = tile
@@ -365,9 +388,15 @@ static func scatter(j: TileJob) -> void:
 	buf.resize(count * 16)
 	j.buf = buf
 	j.count = count
+	if j.stone_density > 0.0:
+		var world_key := j.key + Vector2i(roundi(j.origin.x / TILE), roundi(j.origin.z / TILE))
+		j.stones = GroundStones.scatter(data, world_key, TILE, j.stone_seed, j.stone_density)
 
 
 func _free_tile(t: Dictionary) -> void:
 	if t.has("inst"):
 		RenderingServer.free_rid(t["inst"])
 		RenderingServer.free_rid(t["mm"])
+	if t.has("rocks"):
+		RenderingServer.free_rid(t["rocks"])
+		RenderingServer.free_rid(t["stones"])
