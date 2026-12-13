@@ -223,6 +223,75 @@ func test_midrise_facades_and_roof_trim() -> void:
 	check(end.origin.x < -1.6 and end.origin.y > 0.48, "flashing on outer edge above deck")
 
 
+func test_midrise_roof_services_stay_on_their_slab() -> void:
+	var section := Vector3(3.4, 0.25, 10.0)
+	for layout: int in [0, 5, 10, 63]:
+		var count: int = 0
+		var occupied: int = 0
+		for x: float in [-3.5, 0.0, 3.5]:
+			var parts: Array = BuildingSystem.roof_services(layout, x, section, Transform3D.IDENTITY)
+			if parts.is_empty():
+				continue
+			occupied += 1
+			count += parts.size()
+			var lowest: float = INF
+			for part: Array in parts:
+				var xf: Transform3D = part[1]
+				var half: Vector3 = xf.basis.get_scale() * 0.5
+				lowest = minf(lowest, xf.origin.y - half.y)
+				check(absf(xf.origin.x) + half.x < section.x * 0.5, "fitting stays clear of slab joint")
+				check(absf(xf.origin.z) + half.z < section.z * 0.5 - 0.24, "fitting clears parapet")
+			check_near(lowest, section.y * 0.5, 1e-5, "supports meet roof deck")
+		check_eq(occupied, 2, "central plant and one bank of stacks")
+		check(count >= 12 and count <= 24, "roof services cost at most 24 boxes per building")
+
+
+func test_midrise_detail_ownership_and_damage() -> void:
+	var b: SimBuilding = _synthetic_building()
+	b.floors = 5
+	b.style = 8 << 8
+	# Isolate a rear window on an upper floor and a central roof slab.
+	var raw: PackedByteArray = b.comp_bytes.slice(0, 2 * SimProto.COMPONENT_BYTES)
+	raw[0] = SimBuilding.KIND_FLOOR_SLAB
+	raw[1] = MaterialLibrary.Mat.STEEL
+	raw.encode_float(4, 0.0)
+	raw.encode_float(8, b.floors * BuildingSystem.STOREY_H + 0.025)
+	raw.encode_float(12, 0.0)
+	raw.encode_float(20, 3.4)
+	raw.encode_float(24, 0.25)
+	raw.encode_float(28, 10.0)
+	raw.encode_float(SimProto.COMPONENT_BYTES + 8, 4.4)
+	raw.encode_float(SimProto.COMPONENT_BYTES + 12, -5.0)
+	b.set_components(raw)
+	var bare: int = BuildingSystem.render_parts(b, 1, b.local_frame(1), false, 0.3).size()
+	var shaded: Array = BuildingSystem.render_parts(b, 1, b.local_frame(1), false, 0.3, 2)
+	check_eq(shaded.size(), bare + 2, "one folded sunshade on the selected elevation")
+	var lip: Transform3D = shaded.back()[1]
+	check(lip.origin.z < -5.5 and lip.origin.y < 5.0, "rear shade slopes outward from the head")
+	var seen: Dictionary = {}
+	for id: int in 16:
+		b.id = id
+		var job := BuildingSystem.BuildJob.new()
+		job.buildings.append(b)
+		job.states.append(b.states)
+		job.want_collision = true
+		BuildingSystem._build_job(job)
+		check_eq(job.col_owner.size(), 1, "only the load-bearing slab collides")
+		var owners: Array[int] = [0, 0]
+		for group: BuildingSystem.GroupData in job.groups:
+			for key: int in group.keys:
+				owners[key] += 1
+		check(owners[0] == 14 or owners[0] == 23, "slab owns its coping and one or two air handlers")
+		seen[owners[1]] = true
+	check(seen.has(bare) and seen.has(bare + 2), "building IDs produce varied elevations")
+	for state: int in [BuildingSystem.STATE_DETACHED, BuildingSystem.STATE_REMOVED]:
+		var job := BuildingSystem.BuildJob.new()
+		job.buildings.append(b)
+		job.states.append(PackedByteArray([state, state]))
+		BuildingSystem._build_job(job)
+		check_eq(job.instance_count, bare + 1 if state == BuildingSystem.STATE_DETACHED else 0, "no orphaned shades or plant")
+
+
 func test_ground_weathering_does_not_repeat_up_a_facade() -> void:
 	var b: SimBuilding = _synthetic_building()
 	check_near(BuildingSystem.weather_offset(b, 0, b.kind(0)), 0.0, 1e-5, "wall at grade receives splash")

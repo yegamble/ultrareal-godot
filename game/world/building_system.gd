@@ -504,6 +504,7 @@ static func _build_job(j: BuildJob) -> void:
 		var bx := Transform3D(Basis(Vector3.UP, b.yaw), Vector3(float(b.ox - corner_x), float(b.oy), float(b.oz - corner_z)))
 		var wall_t: float = exterior_wall_thickness(b.style)
 		var midrise: bool = (b.style >> 8) == ARCH_MIDRISE
+		var layout: int = _hash3(b.id, ARCH_MIDRISE, 0) if midrise else 0
 		for i: int in b.count():
 			var s: int = st[i]
 			if s == STATE_REMOVED:
@@ -536,8 +537,11 @@ static func _build_job(j: BuildJob) -> void:
 			if midrise and kind == SimBuilding.KIND_FLOOR_SLAB and s != STATE_DETACHED and b.pos(i).y > b.floors * STOREY_H:
 				for cap: Array in roof_edges(b.pos(i).x, size, frame):
 					_append(j, groups, cap[0], cap[1], key, custom)
+				var housing := Color(custom.r, 1.0, 0.0, 1.0)
+				for part: Array in roof_services(layout >> 6, b.pos(i).x, size, frame):
+					_append(j, groups, part[0], part[1], key, housing)
 			if _has_parts(kind, mat) and not (s == STATE_DETACHED and kind == SimBuilding.KIND_DOOR):
-				var parts: Array = render_parts(b, i, frame, s != STATE_DETACHED and j.open_doors.has(dk), wall_t)
+				var parts: Array = render_parts(b, i, frame, s != STATE_DETACHED and j.open_doors.has(dk), wall_t, layout if s != STATE_DETACHED else 0)
 				for p: Array in parts:
 					_append(j, groups, int(p[0]) + ibit, p[1], key, custom)
 			else:
@@ -624,10 +628,39 @@ static func roof_edges(local_x: float, size: Vector3, frame: Transform3D) -> Arr
 	return out
 
 
+## Each air handler sits on the central hall strip. Exhaust stacks occupy
+## just one outer strip. No fitting bridges a breakable slab joint.
+static func roof_services(layout: int, local_x: float, size: Vector3, frame: Transform3D) -> Array:
+	var out: Array = []
+	var concrete: int = MaterialLibrary.Mat.REINFORCED_CONCRETE * 1024 + BuildingShapes.SHAPE_BOX
+	var steel: int = MaterialLibrary.Mat.STEEL * 1024 + BuildingShapes.SHAPE_BOX
+	var enamel: int = MaterialLibrary.PAINTED_TRIM * 1024 + BuildingShapes.SHAPE_BOX
+	var deck: Transform3D = frame.translated_local(Vector3.UP * size.y * 0.5)
+	var offset_z: float = size.z * (0.21 if (layout & 1) == 0 else -0.21)
+	if absf(local_x) <= 0.01:
+		for n: int in 1 + ((layout >> 1) & 1):
+			var unit: Transform3D = deck.translated_local(Vector3(0, 0, offset_z if n == 0 else -offset_z))
+			_part(out, concrete, unit, Vector3(0, 0.075, 0), Vector3(2.1, 0.15, 1.54))
+			_part(out, enamel, unit, Vector3(0, 0.61, 0), Vector3(1.96, 0.92, 1.4))
+			_part(out, steel, unit, Vector3(0, 1.11, 0), Vector3(2.04, 0.08, 1.48))
+			for side: float in [-1.0, 1.0]:
+				_part(out, steel, unit, Vector3(-0.24, 0.62, side * 0.72), Vector3(1.18, 0.64, 0.04))
+				for y: float in [0.51, 0.73]:
+					_part(out, enamel, unit, Vector3(-0.24, y, side * 0.78), Vector3(1.18, 0.045, 0.08))
+	elif (local_x < 0.0) == ((layout & 4) == 0):
+		for n: int in 1 + ((layout >> 3) & 1):
+			var stack: Transform3D = deck.translated_local(Vector3(n * 0.94 - 0.47, 0, -offset_z))
+			var height: float = 1.1 + 0.22 * ((layout >> 4) & 3)
+			_part(out, concrete, stack, Vector3(0, 0.1, 0), Vector3(0.68, 0.2, 0.68))
+			_part(out, steel, stack, Vector3(0, 0.2 + height * 0.5, 0), Vector3(0.42, height, 0.42))
+			_part(out, enamel, stack, Vector3(0, 0.25 + height, 0), Vector3(0.64, 0.1, 0.64))
+	return out
+
+
 ## Render instances of a multi-part component: [[group key without the
 ## interior bit, Transform3D (scaled)], ...] in a fixed order (slot order;
 ## [method toggle_door] relies on it).
-static func render_parts(b: SimBuilding, i: int, frame: Transform3D, open: bool, wall_t: float) -> Array:
+static func render_parts(b: SimBuilding, i: int, frame: Transform3D, open: bool, wall_t: float, shade_layout: int = 0) -> Array:
 	var kind: int = b.kind(i)
 	var size: Vector3 = b.size(i)
 	var interior: bool = b.is_interior(i)
@@ -665,6 +698,20 @@ static func render_parts(b: SimBuilding, i: int, frame: Transform3D, open: bool,
 			_part(out, trim, f, Vector3(0, -h * 0.5 - 0.03, out_d * 0.5), Vector3(w + 0.12, 0.06, out_d))
 			var in_d: float = tw * 0.5 + 0.03
 			_part(out, trim, f, Vector3(0, -h * 0.5 - 0.0125, -in_d * 0.5), Vector3(w + 0.06, 0.025, in_d))
+		# One bit per elevation keeps the brise-soleil aligned up the block.
+		# The tilted panel starts on the head rail and carries a folded lip.
+		if shade_layout != 0 and not interior and bottom > STOREY_H and w > 1.0:
+			var p: Vector3 = b.pos(i)
+			var elevation: int = 0 if p.z > 0 else 1
+			if size.x < size.z:
+				elevation = 2 if p.x > 0 else 3
+			if (shade_layout & (1 << elevation)) != 0:
+				var steel: int = MaterialLibrary.Mat.STEEL * 1024 + BuildingShapes.SHAPE_BOX
+				var light: bool = (shade_layout & 16) != 0
+				var depth: float = 0.8 if (shade_layout & 32) != 0 else 0.6
+				var shade: Transform3D = f * Transform3D(Basis(Vector3.RIGHT, 0.28), Vector3(0, h * 0.5 - 0.025, 0))
+				_part(out, trim if light else steel, shade, Vector3(0, 0, depth * 0.5), Vector3(w + 0.14, 0.055, depth))
+				_part(out, steel if light else trim, shade, Vector3(0, -0.04, depth + 0.02), Vector3(w + 0.14, 0.135, 0.04))
 		return out
 	if kind == SimBuilding.KIND_DOOR:
 		var cf: Array = BuildingShapes.canonical(frame, size)
