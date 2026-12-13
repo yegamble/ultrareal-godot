@@ -31,6 +31,8 @@ render_mode cull_disabled, diffuse_lambert, specular_disabled;
 // loaded land's mean tree cover (CanopyMap), so a forested world does not
 // end in a bare plain (set by SimWorld, linear colour).
 uniform vec3 land_color = vec3(0.13, 0.17, 0.09);
+// x: full floating origin (ur_origin wraps every 4096 m), y: Crossing enabled.
+uniform vec2 crossing_origin = vec2(0.0);
 // Canopy mottle: crown-sized light / dark patches (value noise in world
 // metres) so the land beyond the loaded forest continues its texture instead
 // of a flat band; faded out where the patches get smaller than a pixel.
@@ -46,12 +48,17 @@ float vnoise(vec2 p) {
 	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 void fragment() {
-	vec2 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xz + ur_origin.xz;
+	vec2 local_xz = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xz;
+	vec2 wp = local_xz + ur_origin.xz;
 	vec2 q = wp / 9.0;
 	float fine = 1.0 - smoothstep(0.25, 0.8, length(fwidth(q)));
 	float coarse = 1.0 - smoothstep(0.25, 0.8, length(fwidth(q / 4.0)));
 	float n = (vnoise(q) - 0.5) * 0.65 * fine + (vnoise(q / 4.0 + 7.3) - 0.5) * 0.5 * coarse;
-	ALBEDO = land_color * (1.0 + mottle * n * 1.4);
+	// Extend the dry basin beyond the eastern boundary. This fallback is
+	// present even while the generated height overview is in flight.
+	float east = crossing_origin.y * smoothstep(1550.0, 2650.0, local_xz.x + crossing_origin.x);
+	vec3 ground = mix(land_color, vec3(0.51, 0.44, 0.315), east);
+	ALBEDO = ground * (1.0 + mix(mottle, 0.0, east) * n * 1.4);
 	ROUGHNESS = 1.0;
 	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 }
@@ -118,6 +125,7 @@ var _horizon_ring: MeshInstance3D
 var _horizon_mat: ShaderMaterial
 var _horizon_ring_mat: ShaderMaterial
 var _horizon_canopy_built: int = -1
+var _crossing_landscape: CrossingLandscape
 var _min_height: float = INF
 var _interior_light: OmniLight3D
 var _grass_seen: Dictionary = {}
@@ -249,6 +257,19 @@ func _build_horizon() -> void:
 	_place_horizon()
 
 
+## Install the optional overview mesh once. Keep the horizon ground and
+## ring for the outer world boundary and worlds without an overview.
+func set_crossing_landscape(built: Dictionary) -> void:
+	if _crossing_landscape != null or _horizon == null or built.is_empty():
+		return
+	_crossing_landscape = CrossingLandscape.new()
+	_crossing_landscape.name = "CrossingLandscape"
+	_crossing_landscape.setup(built, terrain)
+	add_child(_crossing_landscape)
+	_min_height = minf(_min_height, float(built["min_height"]))
+	_place_horizon()
+
+
 ## Horizon land colour (linear) for a mean tree cover: the terrain's far
 ## meadow colour and far forest-carpet colour (terrain.gdshader) mixed.
 static func horizon_land_color(cover: float) -> Color:
@@ -293,6 +314,13 @@ func _place_horizon() -> void:
 		return
 	var h: float = (_min_height - 3.0) if _min_height < INF else float(spawn_world[1]) - 30.0
 	_horizon.position = Vector3(-origin.x, h, -origin.z)
+	if CrossingLandscape.enabled(config):
+		var offset := Vector2(origin.x, 1.0)
+		_horizon_mat.set_shader_parameter("crossing_origin", offset)
+		_horizon_ring_mat.set_shader_parameter("crossing_origin", offset)
+	if _crossing_landscape != null:
+		_crossing_landscape.position = -origin
+		_crossing_landscape.reset_physics_interpolation()
 
 
 func _apply_settings() -> void:

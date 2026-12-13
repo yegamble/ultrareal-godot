@@ -72,7 +72,7 @@ func setup(p_world: SimWorld, p_view: MapView) -> void:
 	var size_m: float = float(world.config.get("size_m", 0.0))
 	view.set_world_bounds(size_m)
 	view.follow_player = true
-	if _is_crossing(world.config):
+	if CrossingLandscape.enabled(world.config):
 		# Frame both ends from the suburban spawn. Do this before the
 		# asynchronous overview so it never resets the player's zoom.
 		view.meters_per_px = clampf(9000.0 / maxf(640.0, view.size.x), 2.0, 14.0)
@@ -87,12 +87,21 @@ func _exit_tree() -> void:
 		_ov_task = -1
 
 
+## Generating all erosion regions across 8 km can take longer than the
+## default minute on a busy machine. This background request never gates
+## entering the world. Allow the same time as a cold OpenWorld.
+static func overview_timeout_ms(config: Dictionary) -> int:
+	return 180000 if CrossingLandscape.enabled(config) else 60000
+
+
 ## Asks the core for the overview of the world (bounded: all of it; else
 ## 4096 m around the spawn) and makes it the map's base layer. Returns true
 ## when the map has it. Grid: ~2 m cells up to 1024 samples per side.
-func request_overview(timeout_ms: int = 60000) -> bool:
+func request_overview(timeout_ms: int = -1) -> bool:
 	if world == null or world.client == null or not world.client.is_ready():
 		return false
+	if timeout_ms < 0:
+		timeout_ms = overview_timeout_ms(world.config)
 	var size_m: float = float(world.config.get("size_m", 0.0))
 	var n: int = clampi(int(size_m / 2.0), 256, 1024) if size_m > 0.0 else 1024
 	var req: int = world.client.next_req()
@@ -109,10 +118,10 @@ func request_overview(timeout_ms: int = 60000) -> bool:
 		var p: Vector2 = b["pos"]
 		var hh: Vector2 = b["half"]
 		rects.append_array(PackedFloat32Array([p.x, p.y, hh.x, hh.y, cos(a), sin(a)]))
-	var out: Array = [null]
+	var out: Array = [null, {}]
 	var nn: int = int(m["n"])
 	var cell: float = float(m["cell_m"])
-	_ov_task = ThreadGuard.task(SimMapFeed._overview_job.bind(out, nn, cell, m["heights"], m["flags"], rects), "map overview")
+	_ov_task = ThreadGuard.task(SimMapFeed._overview_job.bind(out, nn, cell, m["heights"], m["flags"], rects, CrossingLandscape.enabled(world.config)), "map overview")
 	while not WorkerThreadPool.is_task_completed(_ov_task):
 		await get_tree().process_frame
 	WorkerThreadPool.wait_for_task_completion(_ov_task)
@@ -122,18 +131,16 @@ func request_overview(timeout_ms: int = 60000) -> bool:
 	overview_rect = Rect2(float(m["x0"]) - cell * 0.5, float(m["z0"]) - cell * 0.5, nn * cell, nn * cell)
 	view.set_heightmap(overview_image, overview_rect)
 	view.set_crossing_route(crossing_route(world.config, m))
+	if not (out[1] as Dictionary).is_empty():
+		world.set_crossing_landscape(out[1])
 	return true
-
-
-static func _is_crossing(config: Dictionary) -> bool:
-	return config.get("preset") == "highland_crossing" and float(config.get("size_m", 0.0)) == 8192.0
 
 
 ## Only the full preset has a single collector linking all seven areas.
 ## The core supplies its centreline relative to the overview's origin.
 static func crossing_route(config: Dictionary, data: Dictionary) -> PackedVector2Array:
 	var route := PackedVector2Array()
-	if not _is_crossing(config):
+	if not CrossingLandscape.enabled(config):
 		return route
 	for road: Dictionary in data.get("roads", []):
 		if int(road["class"]) != 0:
@@ -171,7 +178,8 @@ static func rasterize_overview(n: int, cell: float, heights: PackedFloat32Array,
 				var hz: float = heights[mini(j + 1, n - 1) * n + i] - heights[maxi(j - 1, 0) * n + i]
 				var nv := Vector3(-hx / (2.0 * cell), 1.0, -hz / (2.0 * cell)).normalized()
 				var shade: float = clampf(nv.dot(light) * 0.9 + 0.25, 0.4, 1.15)
-				c = (LAWN if kind == TerrainChunkData.AUX_LAWN else COVER[0]) * shade
+				var ground: Color = COVER[0].lerp(COVER[3], float(f >> 3) / 31.0)
+				c = (LAWN if kind == TerrainChunkData.AUX_LAWN else ground) * shade
 			var p: int = s * 3
 			px[p] = clampi(roundi(c.r * 255.0), 0, 255)
 			px[p + 1] = clampi(roundi(c.g * 255.0), 0, 255)
@@ -349,8 +357,10 @@ func _snapshot(k: Vector2i) -> Dictionary:
 	return d
 
 
-static func _overview_job(out: Array, nn: int, cell: float, heights: PackedFloat32Array, flags: PackedByteArray, rects: PackedFloat32Array) -> void:
+static func _overview_job(out: Array, nn: int, cell: float, heights: PackedFloat32Array, flags: PackedByteArray, rects: PackedFloat32Array, crossing: bool) -> void:
 	out[0] = rasterize_overview(nn, cell, heights, flags, rects)
+	if crossing:
+		out[1] = CrossingLandscape.build(nn, heights, flags)
 
 
 static func _run_job(inputs: Array, out: Array) -> void:
