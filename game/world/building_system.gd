@@ -42,6 +42,7 @@ const STOREY_H: float = 2.85
 const GROUND_FLOOR: float = 0.15
 ## Exterior wall thickness by facade (BUILDINGS style low byte: timber, brick, stone).
 const WALL_T: PackedFloat32Array = [0.2, 0.3, 0.45]
+const ARCH_MIDRISE: int = 8
 const PARTITION_T: float = 0.1
 
 ## A component broke near the viewer (destroyed, detached or shattered glass):
@@ -500,7 +501,7 @@ static func _build_job(j: BuildJob) -> void:
 		var b: SimBuilding = j.buildings[bi]
 		var st: PackedByteArray = j.states[bi]
 		var bx := Transform3D(Basis(Vector3.UP, b.yaw), Vector3(float(b.ox - corner_x), float(b.oy), float(b.oz - corner_z)))
-		var wall_t: float = WALL_T[clampi(b.style & 0xFF, 0, WALL_T.size() - 1)]
+		var wall_t: float = exterior_wall_thickness(b.style)
 		for i: int in b.count():
 			var s: int = st[i]
 			if s == STATE_REMOVED:
@@ -579,6 +580,14 @@ static func _outward(b: SimBuilding, i: int) -> Vector3:
 	return Vector3(p.x, 0.0, p.z)
 
 
+## Thickness at windows and exterior doors. In core/settle the mid-rise
+## archetype has 300 mm precast panels regardless of the facade finish.
+static func exterior_wall_thickness(style: int) -> float:
+	if (style >> 8) == ARCH_MIDRISE:
+		return 0.3
+	return WALL_T[clampi(style & 0xFF, 0, WALL_T.size() - 1)]
+
+
 ## Render instances of a multi-part component: [[group key without the
 ## interior bit, Transform3D (scaled)], ...] in a fixed order (slot order;
 ## [method toggle_door] relies on it).
@@ -637,7 +646,10 @@ static func render_parts(b: SimBuilding, i: int, frame: Transform3D, open: bool,
 			for side: float in [-1.0, 1.0]:
 				_part(out, steel, leaf_f, Vector3(hx, hy, side * (s.z * 0.5 + 0.02)), Vector3(0.05, 0.06, 0.04))
 				_part(out, steel, leaf_f, Vector3(hx - 0.06, hy, side * (s.z * 0.5 + 0.045)), Vector3(0.14, 0.02, 0.02))
-		var tw: float = PARTITION_T if interior else wall_t
+		# Mid-rise rooms all open through 200 mm bearing walls onto the hall.
+		var tw: float = wall_t
+		if interior:
+			tw = 0.2 if (b.style >> 8) == ARCH_MIDRISE else PARTITION_T
 		var w: float = s.x
 		var h: float = s.y
 		_part(out, trim, f, Vector3(-w * 0.5 + 0.0075, 0, 0), Vector3(0.015, h, tw))
@@ -1151,7 +1163,7 @@ func toggle_door(hit: Dictionary) -> bool:
 	var corner: Vector3 = Vector3(c.key.x * 64.0, 0.0, c.key.y * 64.0) - origin
 	var local: Transform3D = Transform3D(Basis.IDENTITY, -corner) * component_transform(c, b, i)
 	var closed: Transform3D = Transform3D(Basis(Vector3.UP, b.yaw), Vector3(float(b.ox - c.key.x * 64.0), float(b.oy), float(b.oz - c.key.y * 64.0))) * b.local_frame(i)
-	var parts: Array = render_parts(b, i, closed, _open_doors.has(dk), WALL_T[clampi(b.style & 0xFF, 0, WALL_T.size() - 1)])
+	var parts: Array = render_parts(b, i, closed, _open_doors.has(dk), exterior_wall_thickness(b.style))
 	var k: int = ckey(int(h["bi"]), i)
 	var sl: PackedInt32Array = c.slots.get(k, PackedInt32Array())
 	# Slots are ordered by group, parts by construction: match them per group.

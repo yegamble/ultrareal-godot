@@ -88,6 +88,9 @@ func test_render_materials_per_kind() -> void:
 	check_eq(MaterialLibrary.component_material_id(SimBuilding.KIND_WINDOW_FRAME, M.TIMBER), MaterialLibrary.PAINTED_TRIM, "painted frames")
 	check_eq(MaterialLibrary.component_material_id(SimBuilding.KIND_DOOR, M.TIMBER, true), MaterialLibrary.PAINTED_TRIM, "interior doors painted")
 	check_eq(MaterialLibrary.component_material_id(SimBuilding.KIND_WALL, M.TIMBER), M.TIMBER, "timber walls unchanged")
+	check_eq(MaterialLibrary.component_material_id(SimBuilding.KIND_FLOOR_SLAB, M.STEEL), M.CONCRETE, "composite deck has a concrete surface")
+	check_eq(MaterialLibrary.component_material_id(SimBuilding.KIND_FLOOR_SLAB, M.TIMBER), M.TIMBER, "timber floors unchanged")
+	check_eq(MaterialLibrary.component_material_id(SimBuilding.KIND_BEAM, M.STEEL), M.STEEL, "exposed beams retain their steel finish")
 	for id: int in MaterialLibrary.PSEUDO_PARAMS:
 		check(MaterialLibrary.render_material(id) is ShaderMaterial, "pseudo material %d builds" % id)
 
@@ -176,6 +179,28 @@ func test_render_parts_windows_doors_roofs() -> void:
 	check_eq(roof.size(), 7, "gable roof + 2 fascia + 4 barge boards")
 	var fascia: Transform3D = roof[1][1]
 	check(fascia.origin.y < 3.0 + 0.05 and fascia.origin.y > 2.7, "fascia hangs under the eave (y %.2f)" % fascia.origin.y)
+
+
+func test_midrise_openings_match_bearing_walls() -> void:
+	var b: SimBuilding = _synthetic_building()
+	b.floors = 5
+	for finish: int in 3:
+		check_near(BuildingSystem.exterior_wall_thickness((1 << 8) | finish), BuildingSystem.WALL_T[finish], 1e-5, "house wall follows finish")
+		b.style = (8 << 8) | finish
+		var thickness: float = BuildingSystem.exterior_wall_thickness(b.style)
+		check_near(thickness, 0.3, 1e-5, "precast panel thickness is independent of finish")
+		var parts: Array = BuildingSystem.render_parts(b, 1, b.local_frame(1), false, thickness)
+		var sill_z: float = -INF
+		for part: Array in parts:
+			var xf: Transform3D = part[1]
+			sill_z = maxf(sill_z, (xf * Vector3(0, 0, 0.5)).z)
+		check_near(sill_z, 4.2, 1e-5, "sill extends 50 mm beyond the panel")
+	# The side door's casing sits against a 200 mm hall wall in either pose.
+	b.comp_bytes[3 * SimProto.COMPONENT_BYTES + 3] |= SimBuilding.FLAG_INTERIOR
+	for opened: bool in [false, true]:
+		var door: Array = BuildingSystem.render_parts(b, 3, b.local_frame(3), opened, BuildingSystem.exterior_wall_thickness(b.style))
+		var casing: Transform3D = door.back()[1]
+		check_near(absf(casing.origin.x - b.pos(3).x), 0.11, 1e-5, "20 mm casing fits the hall wall")
 
 
 func test_damage_custom_data() -> void:
