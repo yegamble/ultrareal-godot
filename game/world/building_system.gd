@@ -16,7 +16,8 @@ extends Node3D
 ## computed on WorkerThreadPool from immutable snapshots; the main thread only
 ## creates RIDs, within [member budget_ms].
 ## Per-instance custom data (every group, see building.gdshader): x = damage
-## (from health / state 1), y = window light (glass), z = interior (1) or
+## (from health / state 1), y = window light on glass or base height on
+## facade components (see [method weather_offset]), z = interior (1) or
 ## floor / ceiling slab ([constant CUSTOM_SLAB]: its underside always reads as
 ## a ceiling, see [method face_reads_interior]), w = 1.
 ## Collision (chunks with lod <= [member collision_max_lod]): one static
@@ -530,7 +531,8 @@ static func _build_job(j: BuildJob) -> void:
 				mat = panel_finish(b.style, b.pos(i).y)
 			var key: int = ckey(bi, i)
 			var ibit: int = INTERIOR_BIT if interior else 0
-			var custom := Color(component_damage(s, b.health(i)) if j.damage_shown else 0.0, float(j.lit.get(dk, 0.0)), custom_z(kind, interior), 1.0)
+			var light_or_base: float = float(j.lit.get(dk, 0.0)) if kind == SimBuilding.KIND_WINDOW_GLASS else weather_offset(b, i, kind)
+			var custom := Color(component_damage(s, b.health(i)) if j.damage_shown else 0.0, light_or_base, custom_z(kind, interior), 1.0)
 			if midrise and kind == SimBuilding.KIND_FLOOR_SLAB and s != STATE_DETACHED and b.pos(i).y > b.floors * STOREY_H:
 				for cap: Array in roof_edges(b.pos(i).x, size, frame):
 					_append(j, groups, cap[0], cap[1], key, custom)
@@ -1225,9 +1227,19 @@ func toggle_door(hit: Dictionary) -> bool:
 	return true
 
 
+## Offset the panel-local height by the distance to the ground floor.
+## Above 1.2 m the ground splash and moss terms are both fully faded.
+static func weather_offset(b: SimBuilding, i: int, kind: int) -> float:
+	if kind == SimBuilding.KIND_WALL or kind == SimBuilding.KIND_BEAM or kind == SimBuilding.KIND_FLOOR_SLAB:
+		return clampf((b.pos(i).y - b.size(i).y * 0.5 - GROUND_FLOOR) / 1.2, 0.0, 1.0)
+	return 0.0
+
+
 ## Per-instance custom data of a component as the shaders get it.
 func component_custom(b: SimBuilding, i: int) -> Color:
-	return Color(component_damage(b.states[i], b.health(i)) if damaged_visuals else 0.0, float(_lit.get(dkey(b.id, i), 0.0)), custom_z(b.kind(i), b.is_interior(i)), 1.0)
+	var kind: int = b.kind(i)
+	var light_or_base: float = float(_lit.get(dkey(b.id, i), 0.0)) if kind == SimBuilding.KIND_WINDOW_GLASS else weather_offset(b, i, kind)
+	return Color(component_damage(b.states[i], b.health(i)) if damaged_visuals else 0.0, light_or_base, custom_z(kind, b.is_interior(i)), 1.0)
 
 
 ## Custom data z of a component: 1 interior, [constant CUSTOM_SLAB] floor /

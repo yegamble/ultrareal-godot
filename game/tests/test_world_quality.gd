@@ -223,6 +223,19 @@ func test_midrise_facades_and_roof_trim() -> void:
 	check(end.origin.x < -1.6 and end.origin.y > 0.48, "flashing on outer edge above deck")
 
 
+func test_ground_weathering_does_not_repeat_up_a_facade() -> void:
+	var b: SimBuilding = _synthetic_building()
+	check_near(BuildingSystem.weather_offset(b, 0, b.kind(0)), 0.0, 1e-5, "wall at grade receives splash")
+	var raw: PackedByteArray = b.comp_bytes.duplicate()
+	raw.encode_float(8, 2.05)
+	b.set_components(raw)
+	check_near(BuildingSystem.weather_offset(b, 0, b.kind(0)), 0.5, 1e-5, "raised wall fades continuously")
+	raw.encode_float(8, 4.3)
+	b.set_components(raw)
+	check_near(BuildingSystem.weather_offset(b, 0, b.kind(0)), 1.0, 1e-5, "upper walls never restart moss")
+	check_near(BuildingSystem.weather_offset(b, 6, b.kind(6)), 0.0, 0.0, "glass keeps its light channel")
+
+
 func test_damage_custom_data() -> void:
 	check_near(BuildingSystem.component_damage(0, 1.0), 0.0, 1e-6, "intact")
 	check_near(BuildingSystem.component_damage(0, 0.4), 0.6, 1e-6, "health 0.4")

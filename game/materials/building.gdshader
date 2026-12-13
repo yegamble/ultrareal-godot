@@ -12,7 +12,8 @@
 // Per-instance data (BuildingSystem MultiMesh custom data, INSTANCE_CUSTOM):
 //   x = damage 0..1 (1 - health, at least 0.35 for state 1): cracks,
 //       darkening, spalled render / broken bricks
-//   y = window light (glass only, read by glass.gdshader)
+//   y = height of panel base above the ground floor / 1.2 m, clamped.
+//       Glass has a separate shader and uses this channel for lighting.
 //   z = 1 for interior components (no weather: wetness, moss, streaks, snow),
 //       0.5 for floor / ceiling slabs (their undersides are always ceilings),
 //       0 for other exterior components
@@ -288,7 +289,7 @@ void fragment() {
 	// --- weathering (outdoors only) ---
 	vec3 wn = normalize(v_wn);
 	float top = v_size.y * 0.5 - lp.y;            // distance below the component top
-	float bottom = lp.y + v_size.y * 0.5;         // height above the component bottom
+	float bottom = lp.y + v_size.y * 0.5 + 1.2 * v_custom.y;
 	vec4 streak_n = texture(detail_tex, vec2(uv.x * 0.9 + v_hash * 5.0, uv.y * 0.04));
 	float vertical = 1.0 - abs(wn.y);
 	float streaks = smoothstep(0.45, 0.8, streak_n.r) * exp(-clamp(top, 0.0, 40.0) * 0.25) * vertical;
