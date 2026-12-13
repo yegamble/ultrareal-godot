@@ -11,6 +11,7 @@ package settle
 import (
 	"math"
 
+	"ultrareal/core/landscape"
 	"ultrareal/core/world"
 )
 
@@ -29,9 +30,10 @@ func WithWater(f func(x, z float64) bool) Option { return func(o *options) { o.w
 
 // Plan is the complete settlement plan of a world.
 type Plan struct {
-	cfg  world.Config
-	p    params
-	base HeightFunc
+	cfg   world.Config
+	p     params
+	base  HeightFunc
+	field landscape.Field // seeded rain shadow on Highland Crossing
 
 	center Vec2
 	radius float64
@@ -78,6 +80,7 @@ func NewPlan(cfg world.Config, base HeightFunc, opts ...Option) *Plan {
 		seed: cfg.Seed,
 	}
 	if cfg.IsCrossing() {
+		pl.field = landscape.New(cfg.Seed)
 		// Only the inhabited valley needs a planning grid. Sampling the
 		// whole 8 km world here would eagerly erode distant mountains.
 		pl.p.half = 3200

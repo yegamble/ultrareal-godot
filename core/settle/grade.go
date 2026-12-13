@@ -342,6 +342,12 @@ func (p *Plan) finishSurface(c *gradeCell, q Vec2, sa *surfAcc) SurfaceKind {
 			return SurfaceSidewalk
 		}
 	}
+	// In the rain shadow, leave the verge to the terrain's gradual
+	// grass-to-sand blend. It is still graded and cleared as road reserve.
+	// Check occupied lots and parks below so their lawns remain explicit.
+	if best == SurfaceYard && p.cfg.IsCrossing() && p.field.At(q.X, q.Z).Aridity > 0 {
+		best = SurfaceNatural
+	}
 	if best != SurfaceNatural {
 		return best
 	}
