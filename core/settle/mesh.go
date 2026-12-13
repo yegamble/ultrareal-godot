@@ -365,7 +365,9 @@ func (p *Plan) markStrip(mb *meshBuilder, pc meshPiece, col [4]uint8) {
 	r := p.roads[pc.road]
 	switch pc.kind {
 	case pieceEdgeLines:
-		off := r.HalfAsphalt() - .55
+		// Leave room for the 1 m ground mesh to interpolate up to the
+		// raised verge, even where the shoulder cuts diagonally across it.
+		off := r.HalfAsphalt() - .9
 		for _, x := range [...]float64{-off, off} {
 			p.paintBand(mb, pc, x-markW/2, x+markW/2, [4]uint8{210, 209, 201, 255})
 		}

@@ -112,6 +112,44 @@ func TestCrossingPaintGeometry(t *testing.T) {
 	}
 }
 
+// The continuous grade is flat across a lane, but the game's 1 m
+// triangles can include part of the raised verge before the actual kerb.
+// Check the painted edges against those triangles on the basin approach.
+func TestCrossingEdgeLinesClearRenderedVerge(t *testing.T) {
+	p := NewPlan(world.DefaultConfig("highland_crossing", 7), crossingSlope)
+	height := func(x, z float64) float64 {
+		return p.Height(x, z, crossingSlope(x, z))
+	}
+	sampled := 0
+	worst := math.Inf(1)
+	for _, pc := range p.pieces {
+		if pc.kind != pieceEdgeLines {
+			continue
+		}
+		ox, oz := pc.chunk.Origin()
+		if ox < 2496 || ox > 2688 {
+			continue
+		}
+		mb := meshBuilder{m: Mesh{Flags: MeshHasColor}, ox: ox, oz: oz}
+		p.markStrip(&mb, pc, [4]uint8{235, 235, 230, 255})
+		for i := 0; i < len(mb.m.Pos); i += 3 {
+			x, z := ox+float64(mb.m.Pos[i]), oz+float64(mb.m.Pos[i+2])
+			u, v := math.Floor(x), math.Floor(z)
+			step := 1.0
+			if x-u+z-v > 1 {
+				u, v, step = u+1, v+1, -1
+			}
+			h := height(u, v)
+			h += (height(u+step, v)-h)*(x-u)*step + (height(u, v+step)-h)*(z-v)*step
+			worst = min(worst, float64(mb.m.Pos[i+1])-h)
+			sampled++
+		}
+	}
+	if sampled == 0 || worst < .001 {
+		t.Fatalf("minimum LOD0 paint clearance %.4f m at %d vertices", worst, sampled)
+	}
+}
+
 func TestSuburbPaintUnchanged(t *testing.T) {
 	p := testPlan(t, 7)
 	var got, want int
