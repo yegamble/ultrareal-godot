@@ -35,6 +35,8 @@ const OVERCAST_ANGULAR_DEG: float = 3.0
 ## every push with a strike is one [method strike]. false (the local
 ## EnvDriver): a storm intensity 0..1 from which strikes are drawn here.
 var strikes_from_state: bool = false
+## Highland Crossing has sight lines spanning several kilometres.
+var highland_crossing: bool = false
 var stat_strikes: int = 0
 var last_strike_km: float = 0.0
 
@@ -342,10 +344,26 @@ func _apply_visuals(delta: float) -> void:
 	sky_material.set_shader_parameter("ur_lightning", _flash_value)
 	sky_material.set_shader_parameter("cloud_density", lerpf(0.02, 0.06, s.cloud_cover) * (1.0 + s.rain))
 
+	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	var clear_light: float = 0.0
+	var valley_haze: float = 0.0
+	if highland_crossing:
+		# The direct beam fades under cloud and at dusk. Leave dense mist
+		# and precipitation to the weather terms below.
+		clear_light = smoothstep(0.2, 2.5, sun.light_energy) * (1.0 - smoothstep(0.0, 0.12, s.fog))
+		clear_light *= (1.0 - s.rain) * (1.0 - s.snow)
+		# At clear preset humidity (0.5) the base haze is 0.000070/m.
+		# Bring it to -ln(0.02)/20 km at sea level, then thin the extra
+		# aerosol layer with the same scale height as the sky. Rebases
+		# shift only XZ, so eye Y remains elevation above sea level.
+		var elevation: float = maxf(cam.global_position.y, 0.0) if cam != null else 0.0
+		valley_haze = 0.000126 * clear_light * exp(-elevation / Astro.H_M)
+
 	# Ambient: overcast skies are flatter; night keeps a tiny floor so the
 	# scene is not pitch black (auto exposure lifts it).
 	var night: float = light["night"]
-	environment.ambient_light_energy = lerpf(1.0, 1.25, s.cloud_cover)
+	# A little extra diffuse sky light keeps shaded foliage legible in full sun.
+	environment.ambient_light_energy = lerpf(1.0, 1.25, s.cloud_cover) + 0.16 * clear_light
 	# Night floor (starlight + airglow): a moonless sky is nearly black, so
 	# its sky ambient alone left gardens away from street lights pure black
 	# (capture luma p10 0.1 / 255). A small blue-grey ambient term, about a
@@ -357,7 +375,9 @@ func _apply_visuals(delta: float) -> void:
 
 	# Fog: exponential haze for aerial perspective + volumetric fog for mist.
 	var haze: float = 0.00004 + 0.00012 * s.humidity * s.humidity + 0.00025 * s.rain
-	environment.fog_density = haze + 0.05 * s.fog * s.fog
+	environment.fog_density = haze + valley_haze + 0.05 * s.fog * s.fog
+	# Sample more of the directional sky towards the sun and the horizon.
+	environment.fog_aerial_perspective = lerpf(0.7, 0.9, clear_light)
 	environment.fog_sky_affect = clampf(s.fog * 1.2, 0.0, 1.0)
 	var fog_col: Color = Color(0.55, 0.62, 0.72).lerp(Color(0.7, 0.72, 0.75), s.cloud_cover)
 	var day: float = clampf(float(light["sun_energy"]) / 3.0 + float(light["twilight"]) * 0.2, 0.0, 1.0)
@@ -367,7 +387,6 @@ func _apply_visuals(delta: float) -> void:
 	environment.volumetric_fog_albedo = Color(0.9, 0.92, 0.95)
 
 	# Precipitation follows the active camera.
-	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
 	_update_precip(rain, s.rain, s, cam)
 	_update_precip(snow, s.snow, s, cam)
 

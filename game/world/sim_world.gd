@@ -380,6 +380,7 @@ func setup(p_client: SimClient, world_info_json: Dictionary, config_json: Dictio
 	client = p_client
 	info = world_info_json
 	config = config_json
+	env.highland_crossing = CrossingLandscape.enabled(config)
 	for m: Dictionary in info.get("materials", []):
 		materials[int(m.get("id", 0))] = m
 	var fid: Variant = info.get("fidelity")
