@@ -15,6 +15,24 @@ from the project. Earlier runs used a 1600x900 always-on-top window.
 
 ## Highland Crossing on Apple M2
 
+2026-12-13, Godot 4.5.2, Metal Forward+, High, native transport.
+`ground_capture.gd` recorded all 23 views of `highland_crossing:7` in one
+session before the final distant woodland and branch adjustments. In the
+town, suburban gardens and city avenue the entrance mask was 409,600 bytes
+each (320 × 320 RGBA8, 0.4 m per pixel). Combined shelter and garden worker
+times were 95.8, 60.7 and 157.7 ms respectively. These are single samples
+under heavy contention, including Jolt job warnings. They do not isolate
+the garden cost or measure frame times.
+
+After the branch adjustment, `veg_specimen.gd` with
+`lodcheck,lodcheck@repeat`, summer, width 1600, passed twice. For the five
+gated broadleaf species at 180 m, eye level and 35°, the distant impostor
+compared with the middle-distance mesh ranged from 0.95× to 1.07× for
+luminance and 0.96× to 1.07× for coverage across 20 pairs. Other species
+are diagnostic only. On the repeat, dwarf willow coverage at 35° was 0.73×
+and palm coverage at eye level was 1.40×. This check measures averages
+and cannot exclude a visible silhouette change during travel.
+
 2026-12-13, Go 1.26.12. From `core/` run
 `GOMAXPROCS=1 GOTOOLCHAIN=go1.26.12 GOFLAGS=-p=1 go test ./settle -run '^$' -bench '^BenchmarkCrossingPaint$' -benchmem -benchtime=200ms -count=1`.
 This builds all road geometry for one existing seed 42 chunk on the test

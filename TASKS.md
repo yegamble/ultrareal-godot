@@ -3,7 +3,7 @@
 Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with green CI).
 
 ## Highland Crossing
-- WIP [#48](https://github.com/yegamble/ultrareal-godot/pull/48) connects forest, town, suburb, mid-rise city, foothills, pass and desert in one world. Review the road approaches and city at eye level, then measure continuous travel. See [acceptance checks](ACCEPTANCE.md#highland-crossing).
+- WIP [#48](https://github.com/yegamble/ultrareal-godot/pull/48) connects forest, town, suburb, mid-rise city, foothills, pass and desert in one world. The review route covers 23 stops. Check canopy silhouettes and repeated façades in motion and measure continuous travel on an idle machine. See [acceptance checks](ACCEPTANCE.md#highland-crossing).
 
 ## Wave 1 (parallel, in progress)
 - DONE core engine: seed, coords, proto, terrain, stream, sim.Engine, ultrareal-sim (`feat/core-engine`)

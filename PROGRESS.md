@@ -3,6 +3,9 @@
 Only verified facts go here, newest first.
 
 ## 2026-12-13
+- At High on an M2, the seed 7 journey recorded 23 views including the town greenbelt, suburban frontage, city outskirts and rain shadow. This exposed a gap in distant woodland colour and apparently detached leaves on the pass. The terrain now estimates woodland colour beyond streamed trees. The middle-distance tree mesh retains the supporting forks. Two subsequent Metal checks passed for five broadleaf species at both elevations.
+- Exterior cladding lines up across breakable panels. House trim varies by building and apartment bands follow their floor slabs. Tests cover orientation, eave clearance and component ownership. On Highland Crossing, front walks meet existing paving across chunk boundaries. A shared mask controls the paving, planting beds and grass.
+- Rock faces use the same material coordinates on near and distant ground. Tests cover diagonal ridges, dry grass colour ahead of the dunes and exclusion of woodland tint from settled and alpine ground. See [measurements](BENCHMARKS.md#highland-crossing-on-apple-m2).
 - Highland Crossing now marks pedestrian routes at clear junctions. Rural edge lines turn to dashes near the settlements. Wear on the asphalt follows the same bends as the map. A delayed overview can still populate the map and distant terrain after the initial wait ends.
 - The mid-rise blocks gained rooftop air handlers, vents and projecting window shades. Headless tests verified that each fitting follows its support through damage. Clear weather adds more haze in the valley than at higher elevations.
 - The first successful High capture of this pass covered 18 stops in one world. It showed a grass strip in the desert. A generated-tile regression now checks the dry verge at x = 2560 m and the forest approach at x = −2600 m. See [Highland Crossing](ACCEPTANCE.md#highland-crossing) for the checks and outstanding limits.
