@@ -32,6 +32,65 @@ func test_rasterize_surface_kinds_and_footprints() -> void:
 	check(g.g > g.r and g.g > g.b, "natural grass is green (%s)" % str(g))
 
 
+func test_crossing_route_uses_overview_collector_only() -> void:
+	var cfg: Dictionary = {"preset": "highland_crossing", "size_m": 8192.0}
+	var street: Dictionary = {"class": 1, "pts": PackedFloat32Array([2000, 4100, 2000, 4190])}
+	var data: Dictionary = {"x0": -4096.0, "z0": -4096.0, "roads": [street]}
+	check(SimMapFeed.crossing_route(cfg, data).is_empty(), "no collector means no invented route")
+	data["roads"].append({"class": 0, "pts": PackedFloat32Array([1296, 4084, 4096, 4096, 7246, 4104])})
+	var expected := PackedVector2Array([Vector2(-2800, -12), Vector2.ZERO, Vector2(3150, 8)])
+	check_eq(SimMapFeed.crossing_route(cfg, data), expected, "collector keeps its bends and world origin")
+	cfg["size_m"] = 4096.0
+	check(SimMapFeed.crossing_route(cfg, data).is_empty(), "resized preset gets no crossing labels")
+	cfg["size_m"] = 8192.0
+	cfg["preset"] = "custom"
+	check(SimMapFeed.crossing_route(cfg, data).is_empty(), "ordinary 8 km world stays unchanged")
+
+
+func test_crossing_labels_follow_the_map() -> void:
+	var view := MapView.new()
+	add(view)
+	view.size = Vector2(800, 450)
+	view.set_player(Vector2(-600, 8), 0.0)
+	# Exercise setup without starting the simulation or streaming a world.
+	var world := SimWorld.new()
+	world.config = {"preset": "highland_crossing", "size_m": 8192.0}
+	world.client = SimClient.new()
+	world.add_child(world.client)
+	var feed := SimMapFeed.new()
+	world.add_child(feed)
+	feed.setup(world, view)
+	world.free()
+	check(view.crossing_label_rects().is_empty(), "wait for the collector before labelling")
+	view.set_tile(Vector2i.ZERO, ImageTexture.create_from_image(Image.create(1, 1, false, Image.FORMAT_RGB8)))
+	view.set_crossing_route(PackedVector2Array([Vector2(-2800, 12), Vector2.ZERO, Vector2(3150, -10)]))
+	var labels: Dictionary = view.crossing_label_rects()
+	var names: Array = ["West Forest", "Town", "Suburb", "City", "Foothills", "Mountain Pass", "East Desert"]
+	check_eq(labels.keys(), names, "the opening zoom shows all seven areas in order")
+	var taken: Array[Rect2] = [Rect2(16, 16, 120, 156), Rect2(744, 24, 40, 60), Rect2(384, 209, 32, 32)]
+	var last_x: float = 0.0
+	for area: String in labels:
+		var box: Rect2 = labels[area]
+		check(box.get_center().x > last_x, "%s lies east of the previous area" % area)
+		last_x = box.get_center().x
+		check(Rect2(0, 0, 800, 370).encloses(box), "%s fits above the controls" % area)
+		for obstacle: Rect2 in taken:
+			check(not obstacle.intersects(box), "%s clears labels, player and controls" % area)
+		taken.append(box)
+	view.meters_per_px = 1.0
+	check_eq(view.crossing_label_rects().keys(), ["Suburb"], "street zoom culls distant labels")
+	view.center = Vector2(250, 0)
+	check_eq(view.crossing_label_rects().keys(), ["City"], "panning follows the route")
+	view.center = Vector2(570, 145)
+	check(view.crossing_label_rects().is_empty(), "hide labels between the top edge and the legend")
+	view.center = Vector2.ZERO
+	view.meters_per_px = 24.0
+	check_eq(view.crossing_label_rects().keys(), ["Highland Crossing"], "distant overview has one name")
+	view.meters_per_px = 8.0
+	view.set_crossing_route(PackedVector2Array([Vector2(-900, 4), Vector2(600, -3)]))
+	check_eq(view.crossing_label_rects().keys(), ["Suburb", "City"], "only label the span actually supplied")
+
+
 func _streamed(transport: String) -> void:
 	var why: String = SimHarness.unavailable(transport)
 	if why != "" and skip(why):

@@ -13,9 +13,15 @@ extends Control
 ##   set_tile(chunk_key, texture) / remove_tile(chunk_key)   64 m tiles (SimMapFeed)
 ##   set_world_bounds(size_m)    bounded worlds: square of side size_m centred on 0
 ##   set_people(positions, headings)   people markers (heading: atan2(dx, dz))
+##   set_crossing_route(centreline)   Highland Crossing overview collector
 
 const PERSON_COLOR := Color(0.35, 0.85, 1.0)
 const PLAYER_COLOR := Color(1.0, 0.85, 0.2)
+## Area names from west to east along the collector, in world metres.
+const CROSSING_AREAS: Dictionary = {
+	"West Forest": -2700.0, "Town": -1550.0, "Suburb": -600.0, "City": 250.0,
+	"Foothills": 1200.0, "Mountain Pass": 1900.0, "East Desert": 3100.0,
+}
 
 var map_texture: ImageTexture
 var map_rect: Rect2 = Rect2(-512, -512, 1024, 1024)
@@ -32,6 +38,8 @@ var world_size_m: float = 0.0
 var people_pos := PackedVector2Array()
 var people_heading := PackedFloat32Array()
 var show_legend: bool = true
+var _crossing_route := PackedVector2Array()
+var _crossing_anchors: Dictionary = {}  # area name -> Vector2 on the actual centreline
 
 var center: Vector2 = Vector2.ZERO   # world point at the view centre
 var meters_per_px: float = 2.0
@@ -76,6 +84,20 @@ func remove_tile(key: Vector2i) -> void:
 
 func set_world_bounds(size_m: float) -> void:
 	world_size_m = maxf(size_m, 0.0)
+	queue_redraw()
+
+
+func set_crossing_route(centreline: PackedVector2Array) -> void:
+	_crossing_route = centreline
+	_crossing_anchors.clear()
+	for area: String in CROSSING_AREAS:
+		var x: float = CROSSING_AREAS[area]
+		for i: int in range(1, centreline.size()):
+			var a: Vector2 = centreline[i - 1]
+			var b: Vector2 = centreline[i]
+			if a.x != b.x and x >= minf(a.x, b.x) and x <= maxf(a.x, b.x):
+				_crossing_anchors[area] = a.lerp(b, (x - a.x) / (b.x - a.x))
+				break
 	queue_redraw()
 
 
@@ -184,6 +206,8 @@ func _draw() -> void:
 			draw_colored_polygon(pts, Color(0.72, 0.42, 0.35))
 			pts.append(pts[0])
 			draw_polyline(pts, Color(0.2, 0.1, 0.08), 1.0)
+	if not _crossing_anchors.is_empty():
+		_draw_crossing()
 	for m: Dictionary in markers:
 		var sp: Vector2 = world_to_screen(m["pos"])
 		draw_circle(sp, 5.0, m["color"])
@@ -218,6 +242,70 @@ func _draw_tiles() -> void:
 		var a: Vector2 = world_to_screen(Vector2(k) * tile_m).floor()
 		var b: Vector2 = world_to_screen(Vector2(k + Vector2i.ONE) * tile_m).floor()
 		draw_texture_rect(tiles[k], Rect2(a, b - a), false)
+
+
+func _crossing_font_size() -> int:
+	return clampi(roundi(18.0 - meters_per_px * 0.4), 13, 17)
+
+
+## Screen rectangles include the text halo. Prefer north of the road, then
+## south where labels crowd together or the map controls would cover them.
+func crossing_label_rects() -> Dictionary:
+	var labels: Dictionary = {}
+	if _crossing_anchors.is_empty():
+		return labels
+	var font: Font = get_theme_default_font()
+	var font_size: int = _crossing_font_size()
+	var anchors: Dictionary = _crossing_anchors
+	if meters_per_px > 18.0:
+		anchors = {"Highland Crossing": _crossing_route[_crossing_route.size() / 2]}
+	var safe := Rect2(8, 8, size.x - 16, size.y - 48)
+	var blocked: Array[Rect2] = [
+		Rect2(size.x - 64, 16, 56, 72), Rect2(8, size.y - 80, 164, 72),
+		Rect2(world_to_screen(player_pos) - Vector2(16, 16), Vector2(32, 32)),
+	]
+	if show_legend and not tiles.is_empty():
+		blocked.append(Rect2(8, 8, 136, 172))
+	var gap: float = clampf(145.0 / meters_per_px, 22.0, 80.0)
+	for area: String in anchors:
+		var p: Vector2 = world_to_screen(anchors[area])
+		if not Rect2(Vector2.ZERO, size).has_point(p):
+			continue
+		var box: Vector2 = font.get_string_size(area, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).ceil() + Vector2(12, 8)
+		for offset: float in [-gap - box.y, gap]:
+			var rect := Rect2((p + Vector2(-0.5 * box.x, offset)).round(), box)
+			if not safe.encloses(rect):
+				continue
+			var clear: bool = true
+			for obstacle: Rect2 in blocked:
+				if obstacle.intersects(rect):
+					clear = false
+					break
+			if clear:
+				labels[area] = rect
+				blocked.append(rect)
+				break
+	return labels
+
+
+func _draw_crossing() -> void:
+	# The 8 m overview grid can miss the 7 m carriageway. Trace the supplied
+	# polyline at regional scales and leave the detailed street tiles clear.
+	var opacity: float = smoothstep(1.0, 3.5, meters_per_px)
+	if opacity > 0.0:
+		var path := PackedVector2Array()
+		for p: Vector2 in _crossing_route:
+			path.append(world_to_screen(p))
+		draw_polyline(path, Color(0.1, 0.12, 0.12, opacity), 3.5, true)
+		draw_polyline(path, Color(UIKit.ACCENT, opacity), 1.5, true)
+	var font: Font = get_theme_default_font()
+	var font_size: int = _crossing_font_size()
+	var labels: Dictionary = crossing_label_rects()
+	for area: String in labels:
+		var rect: Rect2 = labels[area]
+		var baseline: Vector2 = rect.position + Vector2(6, 4 + font.get_ascent(font_size))
+		draw_string_outline(font, baseline, area, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 4, Color(0.06, 0.07, 0.08, 0.95))
+		draw_string(font, baseline, area, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(1.0, 0.98, 0.9))
 
 
 func _draw_people() -> void:

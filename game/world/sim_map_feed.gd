@@ -72,6 +72,10 @@ func setup(p_world: SimWorld, p_view: MapView) -> void:
 	var size_m: float = float(world.config.get("size_m", 0.0))
 	view.set_world_bounds(size_m)
 	view.follow_player = true
+	if _is_crossing(world.config):
+		# Frame both ends from the suburban spawn. Do this before the
+		# asynchronous overview so it never resets the player's zoom.
+		view.meters_per_px = clampf(9000.0 / maxf(640.0, view.size.x), 2.0, 14.0)
 
 
 func _exit_tree() -> void:
@@ -117,7 +121,31 @@ func request_overview(timeout_ms: int = 60000) -> bool:
 	# Sample (i, j) sits at x0 + i*cell: pixel i covers [x0 + (i - 0.5) cell, x0 + (i + 0.5) cell).
 	overview_rect = Rect2(float(m["x0"]) - cell * 0.5, float(m["z0"]) - cell * 0.5, nn * cell, nn * cell)
 	view.set_heightmap(overview_image, overview_rect)
+	view.set_crossing_route(crossing_route(world.config, m))
 	return true
+
+
+static func _is_crossing(config: Dictionary) -> bool:
+	return config.get("preset") == "highland_crossing" and float(config.get("size_m", 0.0)) == 8192.0
+
+
+## Only the full preset has a single collector linking all seven areas.
+## The core supplies its centreline relative to the overview's origin.
+static func crossing_route(config: Dictionary, data: Dictionary) -> PackedVector2Array:
+	var route := PackedVector2Array()
+	if not _is_crossing(config):
+		return route
+	for road: Dictionary in data.get("roads", []):
+		if int(road["class"]) != 0:
+			continue
+		var pts: PackedFloat32Array = road["pts"]
+		if pts.size() < 4:
+			continue
+		var origin := Vector2(float(data["x0"]), float(data["z0"]))
+		for i: int in range(0, pts.size() - 1, 2):
+			route.append(origin + Vector2(pts[i], pts[i + 1]))
+		break
+	return route
 
 
 ## The overview grid as RGB8 n x n (same palette as the tiles); footprints
