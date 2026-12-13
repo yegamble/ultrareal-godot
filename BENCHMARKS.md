@@ -13,6 +13,33 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Highland Crossing on Apple M2
+
+2026-12-12, Go 1.26.12, seed 7. From `core/` run
+`GOTOOLCHAIN=go1.26.12 GOFLAGS=-p=3 go test ./terrain ./veg -run Crossing -count=1 -v -bench BenchmarkCrossing -benchmem -benchtime=400ms`.
+Each sample covers one 64 m chunk at LOD0 with warm terrain and reused output.
+Placement bypasses the placement cache. These measurements exclude cold world
+creation, transfer, Godot mesh construction and rendering.
+
+| Operation | Measured time per chunk | Allocations per operation |
+| --- | ---: | ---: |
+| Terrain, valley / summit / dunes | 1.78 / 1.96 / 1.61 ms | 0 |
+| Plant placement, forest / valley / hills / dunes | 0.96 / 0.91 / 0.73 / 0.61 ms | 0 |
+
+With `go test ./settle -run Crossing -bench CrossingPlan -benchtime=3x -count=1`,
+the complete district plan on the test slope averaged 79.26 ms and 42.36 MB
+allocated per plan. The production terrain probe took 5.85 s for the generator
+and plan together before the final outcrop pass. That single observation is
+not a startup benchmark.
+
+Tree totals in 20 chunks per strip before building clearance, using chunk
+columns −48, −10, 21, 29 and 55, rows −10 through 9.
+
+| Seed | Forest | Valley | Hills | Ridge | Desert |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 7 | 1,879 | 713 | 119 | 21 | 0 |
+| 42 | 1,810 | 351 | 170 | 20 | 0 |
+
 ## Broadleaf detail transitions on Metal (2026-12-12)
 
 At 180 m, two comparisons of the five crown-shaded trees on the code in

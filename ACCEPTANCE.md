@@ -245,3 +245,16 @@ contradicted carry a **[V2]** note.
 | A lone tree's shaded side stays green (shaded / lit 0.3-0.7, backlit 0.3-0.8, headless) | PASS headless (0.327–0.469, backlit 0.443–0.645). GPU oak specimen dark green. | report §C10 |
 | Crown colour and stand shade in the game | FAIL against reference 2. Highlights are cooler and a shaded canopy patch went from 22.9 to 19.8 luma. Bright undersides, dark twig strokes and angular shadows remain. | High forest and suburb captures, [report §C10](docs/reports/veg-leafy.md#c10-crown-tops-and-forest-shade-2026-12-12) |
 
+## Highland Crossing
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Opt-in 8192 m layout, stable old preset indices, share after tuning | PASS. Resizing leaves the layout. | `TestCrossingIsOptIn`, `test_highland_crossing_can_be_tuned_and_shared` |
+| Real relief and a dry, traversable valley | PASS. Sampled peaks of 637 m and 625 m for seeds 7 and 42. Maximum corridor grades 4.70% and 4.26%. | `TestCrossingTransect`, `TestCrossingDunes`, `TestCrossingSplatAndEdges` |
+| Forest, glades, alpine vegetation and bare dunes | PASS. Zero trees, shrubs and ground plants in both eastern test strips. Grass thins on exposed rock and sand. | `TestCrossingHabitats`, `TestCrossingPlacementOrderAndLOD`, `test_natural_ground_cover_fades_out_on_sand_and_rock` |
+| One collector and pedestrian route through three settlements | PASS. Seed 7 has 253 buildings and a 5.88 km footway route. | `TestCrossingRoadAndDistricts`, `TestCrossingWalkAndStoreys`, `TestRoadSurfaceWinding` |
+| Mid-rise structure, floor access and finishes | PASS for simulated self-weight, one flight per floor, landings, trim and cladding. | `TestMidRiseStructureAndLandings`, `TestCrossingWalkAndStoreys`, `test_midrise_openings_match_bearing_walls`, `test_midrise_facades_and_roof_trim` |
+| Keep the same world open from forest to dunes | PASS at seven streamed positions. Ground elevations and surface flags agree with the regional map. | `TestHighlandCrossingJourney` |
+| Distant mesh, aridity colours, map labels and floating origin | PASS in headless tests. | `test_crossing_overview_landscape`, `test_crossing_horizon_keeps_east_after_rebase`, `test_crossing_labels_follow_the_map` |
+| Photorealism and sustained travel performance | UNVERIFIED. Repeating residential footprints, canopy transitions and distant geometry remain visible. Commercial simulation and separate households for each flat are outside this implementation. | Review at High with `res://devtools/ground_capture.gd`, world `highland_crossing:7`, shots `all`. |
+

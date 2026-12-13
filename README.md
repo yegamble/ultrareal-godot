@@ -17,11 +17,26 @@ measured numbers are in [`BENCHMARKS.md`](BENCHMARKS.md). In short:
   seed, buildings with interiors, destruction into Jolt debris, pushing props,
   digging, environment (time, weather), save / quit / relaunch / load with
   everything restored, on both transports.
-- Population is simulated in the core; it is not rendered in Godot yet.
+- The core simulates residents. Godot shows nearby people in the world and on the map.
 - Packaged builds run on macOS (verified locally and in CI), Windows and Linux
   (verified in CI by the release workflow's smoke test; see ACCEPTANCE.md for
   exactly which platform ran what).
 - Only Low reaches 60 FPS on the reference laptop (Apple M2); see BENCHMARKS.md.
+
+## Explore Highland Crossing
+
+Choose **Create world → Highland Crossing**, leave the width at **8192 m**
+and enter **7** for the seed. Press **M** to see the route. You start in
+the suburb, about 600 m west of the world centre.
+
+| From the suburb | Along the main road |
+| --- | --- |
+| West | Pass through the brick town and continue into woodland. |
+| East | Cross the city, follow the foothills through the mountain pass, then head into the dunes beyond the road. |
+
+The road, pavements and buildings share a single streaming world. You can
+adjust vegetation and housing density without changing layouts. Changing
+the width switches to custom generation. The default world remains Suburb.
 
 ## Layout
 
