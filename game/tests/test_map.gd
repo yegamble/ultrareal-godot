@@ -32,6 +32,51 @@ func test_rasterize_surface_kinds_and_footprints() -> void:
 	check(g.g > g.r and g.g > g.b, "natural grass is green (%s)" % str(g))
 
 
+class SlowOverviewClient extends SimClient:
+	# Expire the initial wait immediately. Real dispatch and retrieval
+	# handle the delayed frame, without a three-minute sleep in CI.
+	func wait_reply(req: int, timeout_ms: int = 10000) -> Dictionary:
+		if timeout_ms > 0:
+			return {}
+		return await super.wait_reply(req, 0)
+
+
+func test_crossing_consumes_late_overview_once() -> void:
+	var client := SlowOverviewClient.new()
+	add(client)
+	client.state = SimClient.State.READY
+	var world := SimWorld.new()
+	world.client = client
+	world.config = {"preset": "highland_crossing", "size_m": 8192.0}
+	var view := MapView.new()
+	view.visible = false
+	add(view)
+	var feed := SimMapFeed.new()
+	add(feed)
+	feed.setup(world, view)
+	check(not await feed.request_overview(1), "explicit deadline respected")
+	check_eq(feed._late_req, 0, "no callback after an explicit deadline")
+	check(not await feed.request_overview(), "background call returns on time")
+	var req: int = feed._late_req
+	check(req > 0, "keep the original request ID")
+	client._dispatch({"type": SimProto.OVERVIEW, "req": req + 1, "ok": false})
+	check_eq(feed._late_req, req, "ignore unrelated replies")
+	var zoom: float = 1.25
+	view.meters_per_px = zoom
+	client._dispatch({"type": SimProto.OVERVIEW, "req": req, "ok": true, "n": 2,
+		"cell_m": 8192.0, "x0": -4096.0, "z0": -4096.0, "flags": PackedByteArray([0, 0, 0, 0]),
+		"heights": PackedFloat32Array([0, 1, 2, 3]), "roads": [], "buildings": []})
+	var start: int = Time.get_ticks_msec()
+	while feed.overview_image == null and Time.get_ticks_msec() - start < 15000:
+		await tree.process_frame
+	check(feed.overview_image != null, "late reply installs the map")
+	check_eq(view.meters_per_px, zoom, "late map preserves user zoom")
+	check_eq(feed._late_req, 0, "stop listening for the request")
+	check(not client._replies.has(req), "large reply removed from client queue")
+	feed.world = null
+	world.free()
+
+
 func test_crossing_route_uses_overview_collector_only() -> void:
 	var cfg: Dictionary = {"preset": "highland_crossing", "size_m": 8192.0}
 	check_eq(SimMapFeed.overview_timeout_ms(cfg), 180000, "large overview has the full cold-start budget")

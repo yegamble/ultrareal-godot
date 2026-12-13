@@ -61,7 +61,7 @@ var overview: Dictionary = {}
 var overview_image: Image
 var overview_rect: Rect2
 var _ov_task: int = -1
-var _ov_out: Array = []
+var _late_req: int = 0
 
 
 func setup(p_world: SimWorld, p_view: MapView) -> void:
@@ -69,6 +69,7 @@ func setup(p_world: SimWorld, p_view: MapView) -> void:
 	view = p_view
 	world.client.chunk_data.connect(_on_chunk)
 	world.client.chunk_drop.connect(_on_drop)
+	world.client.overview_available.connect(_on_overview_available)
 	var size_m: float = float(world.config.get("size_m", 0.0))
 	view.set_world_bounds(size_m)
 	view.follow_player = true
@@ -79,6 +80,7 @@ func setup(p_world: SimWorld, p_view: MapView) -> void:
 
 
 func _exit_tree() -> void:
+	_late_req = 0
 	if _task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
@@ -89,24 +91,44 @@ func _exit_tree() -> void:
 
 ## Generating all erosion regions across 8 km can take longer than the
 ## default minute on a busy machine. This background request never gates
-## entering the world. Allow the same time as a cold OpenWorld.
+## entering the world. A slow reply can still update the map afterwards.
 static func overview_timeout_ms(config: Dictionary) -> int:
 	return 180000 if CrossingLandscape.enabled(config) else 60000
 
 
 ## Asks the core for the overview of the world (bounded: all of it; else
 ## 4096 m around the spawn) and makes it the map's base layer. Returns true
-## when the map has it. Grid: ~2 m cells up to 1024 samples per side.
+## when the map has it within the caller's budget. The default background
+## request also accepts a late response for as long as this world is open.
 func request_overview(timeout_ms: int = -1) -> bool:
 	if world == null or world.client == null or not world.client.is_ready():
 		return false
-	if timeout_ms < 0:
+	var background: bool = timeout_ms < 0
+	if background:
 		timeout_ms = overview_timeout_ms(world.config)
 	var size_m: float = float(world.config.get("size_m", 0.0))
 	var n: int = clampi(int(size_m / 2.0), 256, 1024) if size_m > 0.0 else 1024
 	var req: int = world.client.next_req()
+	_late_req = 0
 	world.client.send_frame(SimProto.encode_get_overview(req, 0.0, 0.0, 0.0, n))
 	var m: Dictionary = await world.client.wait_reply(req, timeout_ms)
+	if m.is_empty() and background and world.client.is_ready() and is_inside_tree():
+		# Erosion is already running in the core. Remember the request
+		# rather than generating the region again or polling every frame.
+		_late_req = req
+		return false
+	return await _install_overview(m)
+
+
+func _on_overview_available(req: int) -> void:
+	if req == 0 or req != _late_req:
+		return
+	_late_req = 0
+	var m: Dictionary = await world.client.wait_reply(req, 0)
+	await _install_overview(m)
+
+
+func _install_overview(m: Dictionary) -> bool:
 	if m.is_empty() or m.has("decode_error") or not bool(m.get("ok", false)):
 		push_warning("SimMapFeed: no overview (%s)" % str(m.get("error", m.get("decode_error", "no reply"))))
 		return false
