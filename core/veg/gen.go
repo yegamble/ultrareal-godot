@@ -24,6 +24,7 @@ import (
 	"sync"
 
 	"ultrareal/core/env"
+	"ultrareal/core/landscape"
 	"ultrareal/core/proto"
 	"ultrareal/core/seed"
 	"ultrareal/core/terrain"
@@ -89,7 +90,10 @@ type Generator struct {
 	treeLine  float64 // warmest-season mean 10 C (trees)
 	shrubLine float64 // warmest-season mean 4 C (dwarf shrubs)
 	plantLine float64 // warmest-season mean 1 C (grasses, sedges); above: bare
+	lineFade  float64 // vertical transition below each line, m
 	hasSea    bool
+	crossing  bool
+	field     landscape.Field
 
 	density float64 // VegetationDensity
 	theta   float64 // stand threshold from the density knob
@@ -121,10 +125,20 @@ func NewGenerator(cfg world.Config, terr TerrainSampler, hasSea bool, opts Optio
 		cl: cl, treeLine: cl.TreeLineM(), hasSea: hasSea,
 		shrubLine: (cl.WarmestMeanC() - 4) / env.LapseRate,
 		plantLine: (cl.WarmestMeanC() - 1) / env.LapseRate,
+		lineFade:  300,
 		density:   cfg.VegetationDensity,
 		theta:     0.45 - 1.1*cfg.VegetationDensity,
 		sCover:    seed.Derive(cfg.Seed, seed.Vegetation, -1),
 		sPatch:    seed.Derive(cfg.Seed, seed.Vegetation, -2),
+	}
+	if cfg.IsCrossing() {
+		// The range compresses woodland, scrub and alpine meadow into
+		// a few hundred metres. A colder climate can lower these limits.
+		g.crossing, g.field = true, landscape.New(cfg.Seed)
+		g.treeLine = min(g.treeLine, 350)
+		g.shrubLine = min(g.shrubLine, 415)
+		g.plantLine = min(g.plantLine, 475)
+		g.lineFade = 110
 	}
 	for l := range g.sLayer {
 		g.sLayer[l] = seed.Derive(cfg.Seed, seed.Vegetation, -10-int64(l))
@@ -490,6 +504,12 @@ func (g *Generator) fillLattice(ctx context.Context, x0, z0 float64, s *scratch)
 			n.dry = max(-10, dry)
 			// Stand structure: large stands and glades plus smaller gaps.
 			n.cover = 1.6 * (0.7*fbm(g.sCover, x/280, z/280, 3, 0.5) + 0.3*fbm(g.sCover+1, x/70, z/70, 2, 0.5))
+			if g.crossing {
+				// Shift stand probability on the same world lattice as soil
+				// moisture. Keep local glades, woodland edges and stream banks.
+				c := g.field.At(x, z)
+				n.cover += 0.73*c.Forest - 0.58 - 0.42*c.Ridge - 0.65*float64(sm.Aridity)
+			}
 			n.x, n.z, n.have = x, z, 0 // species patch noise: on demand (patchOf)
 		}
 	}
@@ -620,9 +640,14 @@ func (g *Generator) layerGrid(s *scratch, l Layer, x0, z0, cell, radius float64)
 	return gr
 }
 
-// tempAt is the annual mean temperature at site st (lapse rate above sea level).
+// tempAt is the temperature used for species suitability. Highland Crossing
+// fits the cooler conifer and dwarf-shrub belts below its lower summits.
 func (g *Generator) tempAt(st *site) float64 {
-	return env.TemperatureAt(g.cl.AnnualMeanC, max(st.h, 0))
+	t := env.TemperatureAt(g.cl.AnnualMeanC, max(st.h, 0))
+	if g.crossing {
+		t -= 11 * smoothstep(135, 355, st.h)
+	}
+	return t
 }
 
 // suitT is the suitability of species sp at temperature t (tempAt of the
@@ -645,6 +670,12 @@ type habitat struct {
 	wetEdge  float64 // 0..1 very wet margins (reeds)
 	moist    float64
 	cover    float64 // forest stand cover 0..1
+}
+
+// rooting returns the fraction of a Highland Crossing site with soil
+// deep enough to establish plants. Exposed rock thins every layer.
+func (hb *habitat) rooting() float64 {
+	return (1 - 0.94*smoothstep(0.16, 0.7, hb.slope)) * (1 - 0.55*smoothstep(120, 320, hb.st.h))
 }
 
 // habitatOf derives the habitat terms from an interpolated site (callers
@@ -672,7 +703,7 @@ func (g *Generator) treeCandidate(x0, z0 float64, s *scratch, cd *cand) {
 	if site.dry < 0.6 || site.ch > 0.35 {
 		return // under water, shoreline or stream bed
 	}
-	treeLine := 1 - smoothstep(g.treeLine-300, g.treeLine, site.h)
+	treeLine := 1 - smoothstep(g.treeLine-g.lineFade, g.treeLine, site.h)
 	if treeLine <= 0 {
 		return
 	}
@@ -698,6 +729,11 @@ func (g *Generator) treeCandidate(x0, z0 float64, s *scratch, cd *cand) {
 		return
 	}
 	stand := 0.04 + 0.96*hb.cover*math.Sqrt(hb.cover)
+	if g.crossing {
+		// Isolated trees persist in glades. Exposed slopes thin earlier
+		// than the hard slope limit of a species.
+		stand *= (0.18 + 0.82*hb.cover) * hb.rooting()
+	}
 	p := min(1, 1.6*math.Sqrt(g.density)*math.Sqrt(best)) * stand * treeLine * (0.25 + 0.75*g.edgeAt(s, x0, z0, cd.x, cd.z))
 	if uExist >= p {
 		return
@@ -750,7 +786,7 @@ func (g *Generator) shrubCandidate(x0, z0 float64, s *scratch, cd *cand, trees *
 	if site.dry < 0.4 || site.ch > 0.4 {
 		return
 	}
-	alpine := 1 - smoothstep(g.shrubLine-300, g.shrubLine, site.h)
+	alpine := 1 - smoothstep(g.shrubLine-g.lineFade, g.shrubLine, site.h)
 	if alpine <= 0 {
 		return
 	}
@@ -774,8 +810,11 @@ func (g *Generator) shrubCandidate(x0, z0 float64, s *scratch, cd *cand, trees *
 	// Shrubs concentrate at forest edges and in glades, thin under dense canopy;
 	// above the tree line they replace trees (krummholz, dwarf shrubs).
 	edgeness := 4 * hb.cover * (1 - hb.cover)
-	aboveTL := smoothstep(g.treeLine-300, g.treeLine, st.h)
+	aboveTL := smoothstep(g.treeLine-g.lineFade, g.treeLine, st.h)
 	dens := 0.06 + 0.45*edgeness + 0.1*(1-hb.cover) + 0.35*aboveTL
+	if g.crossing {
+		dens *= (1 - 0.78*aboveTL) * hb.rooting()
+	}
 	p := g.density * dens * best * alpine * (0.25 + 0.75*g.edgeAt(s, x0, z0, cd.x, cd.z))
 	if uExist >= p || g.nearExisting(trees, treeCell, cd.x, cd.z, shrubTrunkM) {
 		return
@@ -813,11 +852,14 @@ func (g *Generator) groundCandidate(x0, z0 float64, s *scratch, cd *cand, trees,
 	if site.dry < 0.05 || site.ch > 0.6 {
 		return
 	}
-	alpine := 1 - smoothstep(g.plantLine-300, g.plantLine, site.h)
+	alpine := 1 - smoothstep(g.plantLine-g.lineFade, g.plantLine, site.h)
 	if alpine <= 0 {
 		return
 	}
 	hb := g.habitatOf(site)
+	if g.crossing {
+		alpine *= hb.rooting()
+	}
 	st := &hb.st
 	t := g.tempAt(st)
 	r := seed.New(cd.prio ^ 0x5bd1e995)
