@@ -163,3 +163,18 @@ func TestRoleBoundaries(t *testing.T) {
 		}
 	}
 }
+
+// Exact half steps round away from zero. A scaled floating-point hypotenuse
+// can underestimate both of these integer Pythagorean triples by one ulp.
+func TestSlopeHalfSteps(t *testing.T) {
+	c := make(grid, side*side)
+	const center = 128*side + 128
+	c[center+1].mm, c[center+side].mm = 1584, 320   // length 1616 mm
+	c[center+5].mm, c[center+4+side].mm = 1728, 720 // length 1872 mm
+	if _, err := c.labelLand(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := c[center].slope, c[center+4].slope; a != 51 || b != 59 {
+		t.Errorf("at (0,0), (64,0) got %d, %d per mille, expected 51, 59", a, b)
+	}
+}

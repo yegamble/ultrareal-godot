@@ -37,8 +37,10 @@ func survey(ctx context.Context, g *terrain.Generator, samples []terrain.Sample)
 				return lists, err
 			}
 		}
-		// Leave enough integer headroom for differences and disc sums.
-		if !(math.Abs(s.Height) <= math.MaxInt64/(1000*side*side) && s.Moisture >= 0 && s.Moisture <= 1) {
+		// Even at ±16 km the largest squared central difference is
+		// 2*(32,000,000 mm)² < 2^51. It fits in int64 and is exact
+		// in float64, including at grade rounding thresholds.
+		if !(math.Abs(s.Height) <= 16000 && s.Moisture >= 0 && s.Moisture <= 1) {
 			return lists, fmt.Errorf("%w at sample %d: height %g moisture %g", ErrInvalidGrid, i, s.Height, s.Moisture)
 		}
 		cells[i] = cell{mm: int64(math.Round(s.Height * 1000)), moisture: int64(math.Round(s.Moisture * 1000)),
@@ -86,8 +88,8 @@ func (c grid) labelLand(ctx context.Context) (int, error) {
 	next:
 		for x := 1; x < side-1; x++ {
 			i := z*side + x
-			dx, dz := float64(c[i+1].mm-c[i-1].mm), float64(c[i+side].mm-c[i-side].mm)
-			c[i].slope = int64(math.Round(math.Hypot(dx, dz) / (2 * step)))
+			dx, dz := c[i+1].mm-c[i-1].mm, c[i+side].mm-c[i-side].mm
+			c[i].slope = int64(math.Round(math.Sqrt(float64(dx*dx+dz*dz)) / (2 * step)))
 			for _, k := range [...]int{-side - 1, -side, -side + 1, -1, 0, 1, side - 1, side, side + 1} {
 				if c[i+k].wet {
 					continue next
