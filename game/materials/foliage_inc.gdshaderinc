@@ -58,6 +58,7 @@ uniform float translucency = 0.5;
 // 1 for broadleaf trees and bushes (seasonal), 0 for conifers / evergreens.
 uniform float deciduous = 0.0;
 #if defined(FOLIAGE_TREE) || defined(FOLIAGE_IMPOSTOR)
+global uniform vec3 ur_forest_light;
 // Keep the same transmission and minimum ambient light at the LOD switch.
 uniform float crown_backlight = 0.6;
 uniform float crown_ao_floor = 0.25;
@@ -561,6 +562,14 @@ void fragment() {
 	col *= mix(1.0, 0.65, wet * (bark ? 0.9 : 0.4));
 	rough = mix(rough, 0.25, wet * 0.8);
 	ALBEDO = col * ur_cloud_shadow(v_wpos, CAMERA_POSITION_WORLD);
+#if defined(FOLIAGE_TREE) || defined(FOLIAGE_IMPOSTOR)
+	// Approximate diffuse light scattered between neighbouring branches.
+	// Both sides of the LOD switch use the same small daylight term.
+	if (!bark && ur_forest_light.z > 0.0) {
+		float bounce = ur_forest_light.z * mix(0.42, 1.0, smoothstep(-0.7, 0.8, up));
+		EMISSION += ALBEDO * bounce * mix(0.65, 1.0, v_stand);
+	}
+#endif
 	ROUGHNESS = rough;
 #if defined(FOLIAGE_GRASS)
 	SPECULAR = 0.25;

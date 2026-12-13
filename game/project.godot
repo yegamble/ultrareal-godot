@@ -103,6 +103,10 @@ ur_foliage_fill={
 "type": "float",
 "value": 0.0
 }
+ur_forest_light={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
 ur_origin={
 "type": "vec3",
 "value": Vector3(0, 0, 0)

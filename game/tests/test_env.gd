@@ -173,6 +173,25 @@ func test_crossing_aerial_perspective_tracks_elevation() -> void:
 	check_near(e.fog_density - base_haze, (valley - base_haze) * exp(-1.0), 1e-8, "thinner aerosol layer on high ground")
 
 
+func test_crossing_shadow_taper_tracks_tree_ranges() -> void:
+	var env := EnvSystem.new()
+	add(env)
+	var s := EnvState.new()
+	s.sun_dir = Astro.sun_direction(12.0, 172.0, 45.0)
+	s.cloud_cover = 0.05
+	env.highland_crossing = true
+	for ranges: Vector2 in [Vector2(30, 90), Vector2(60, 200), Vector2(120, 400)]:
+		env._tree_ranges = ranges
+		env.snap_state(s)
+		var shade: Vector3 = env.last_globals[&"ur_forest_light"]
+		check_eq(shade.x, ranges.x, "near shadows stay at full width")
+		check(shade.y > ranges.x and shade.y <= ranges.y * 0.94, "hulls taper before the cell drops")
+		check(shade.z > 0.0 and shade.z < 0.15, "bounded canopy bounce")
+	env.highland_crossing = false
+	env.snap_state(s)
+	check_eq(env.last_globals[&"ur_forest_light"], Vector3.ZERO, "ordinary worlds keep the original shadows")
+
+
 func test_crossing_keeps_weather_and_night_lighting() -> void:
 	var env := EnvSystem.new()
 	add(env)
@@ -192,6 +211,8 @@ func test_crossing_keeps_weather_and_night_lighting() -> void:
 		var ambient: float = e.ambient_light_energy
 		env.highland_crossing = true
 		env.snap_state(s)
+		var shade: Vector3 = env.last_globals[&"ur_forest_light"]
+		check_near(shade.z, 0.0, 1e-6, condition + " no daylight bounce")
 		check_near(e.fog_density, density, 1e-8, condition + " density unchanged")
 		check_near(e.fog_aerial_perspective, sky, 1e-6, condition + " sky blend unchanged")
 		check_near(e.ambient_light_energy, ambient, 1e-6, condition + " ambient unchanged")

@@ -37,6 +37,7 @@ const OVERCAST_ANGULAR_DEG: float = 3.0
 var strikes_from_state: bool = false
 ## Highland Crossing has sight lines spanning several kilometres.
 var highland_crossing: bool = false
+var _tree_ranges := Vector2(60.0, 200.0)
 var stat_strikes: int = 0
 var last_strike_km: float = 0.0
 
@@ -259,6 +260,7 @@ func _on_settings_changed() -> void:
 	_settings.apply_to_environment(environment)
 	_settings.apply_to_camera_attributes(camera_attributes)
 	_settings.apply_to_sun(sun)
+	_tree_ranges = Vector2(_settings.get_f("veg_lod0"), _settings.get_f("veg_lod1"))
 	sky_material.set_shader_parameter("cloud_steps", int(_settings.get_i("cloud_steps")))
 	var n: int = int(_settings.get_i("precip_particles"))
 	if rain.amount != n:
@@ -410,6 +412,17 @@ func _apply_visuals(delta: float) -> void:
 	_set_global(&"ur_lightning", _flash_value)
 	_set_global(&"ur_sun_dir", s.sun_dir)
 	_set_global(&"ur_daylight", clampf(day + (1.0 - night) * 0.05, 0.0, 1.0))
+	# Mid-distance trees cast from an opaque hull. Lose its footprint
+	# gradually before the switch to non-casting distant crowns.
+	var shade := Vector3.ZERO
+	if highland_crossing:
+		shade = Vector3(_tree_ranges.x, _tree_ranges.y * 0.94, 0.13 * clear_light)
+	_set_global(&"ur_forest_light", shade)
+
+
+func _exit_tree() -> void:
+	if highland_crossing:
+		RenderingServer.global_shader_parameter_set(&"ur_forest_light", Vector3.ZERO)
 
 
 ## Vegetation season state from the day of year (northern hemisphere,
