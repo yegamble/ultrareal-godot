@@ -34,9 +34,14 @@ the suburb, about 600 m west of the world centre.
 | West | Pass through the brick town and continue into woodland. |
 | East | Cross the city, follow the foothills through the mountain pass, then head into the dunes beyond the road. |
 
-The road, pavements and buildings share a single streaming world. You can
-adjust vegetation and housing density without changing layouts. Changing
-the width switches to custom generation. The default world remains Suburb.
+The road, pavements and buildings share a single streaming world. Edge
+lines break into dashes as you approach a settlement. Look for marked
+crossings near the side streets. The regional map and distant ridges load
+in the background while you explore.
+
+You can adjust vegetation and housing density without changing the route.
+Changing the width switches to custom generation. The default world
+remains Suburb.
 
 ## Layout
 

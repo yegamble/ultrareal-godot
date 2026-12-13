@@ -256,5 +256,12 @@ contradicted carry a **[V2]** note.
 | Mid-rise structure, floor access and finishes | PASS for simulated self-weight, one flight per floor, landings, trim and cladding. | `TestMidRiseStructureAndLandings`, `TestCrossingWalkAndStoreys`, `test_midrise_openings_match_bearing_walls`, `test_midrise_facades_and_roof_trim` |
 | Keep the same world open from forest to dunes | PASS at seven streamed positions. Ground elevations and surface flags agree with the regional map. | `TestHighlandCrossingJourney` |
 | Distant mesh, aridity colours, map labels and floating origin | PASS in headless tests. | `test_crossing_overview_landscape`, `test_crossing_horizon_keeps_east_after_rebase`, `test_crossing_labels_follow_the_map` |
+| Road markings and wear at district edges | PASS. Crossings and edge paint clear street mouths and driveways. The wear follows the map centreline and fades at intersections. | `TestCrossingPaintPlacement`, `TestCrossingPaintGeometry`, `TestSuburbPaintUnchanged`, `test_crossing_wear_follows_bends_and_breaks_at_street_mouths` |
+| Late map reply under load | PASS in a delayed response test. The view keeps its zoom and the client consumes the matching request once. | `test_crossing_consumes_late_overview_once` |
+| Roof fittings and shades disappear with their support | PASS in component tests. | `test_midrise_roof_services_stay_on_their_slab`, `test_midrise_detail_ownership_and_damage` |
+| Stable scree on dry natural ground | PASS across density bands, edits and rebases. | `test_crossing_stones_are_anchored_across_bands_and_rebases`, `test_crossing_stones_follow_natural_dry_ground`, `test_crossing_stones_share_the_grass_tile_lifecycle` |
+| Sunlit haze thins with altitude and leaves rain, fog and night settings intact | PASS in headless tests. | `test_crossing_aerial_perspective_tracks_elevation`, `test_crossing_keeps_weather_and_night_lighting` |
+| Dry basin roadside, forest control and clear pavements | PASS on point, overview and terrain samples. | `TestCrossingDesertVerge` |
+| Distant shade and surface relief | PASS for shadow range settings and shelter in concave terrain. | `test_crossing_shadow_taper_tracks_tree_ranges`, `test_crossing_overview_landscape` |
 | Photorealism and sustained travel performance | UNVERIFIED. Repeating residential footprints, canopy transitions and distant geometry remain visible. Commercial simulation and separate households for each flat are outside this implementation. | Review at High with `res://devtools/ground_capture.gd`, world `highland_crossing:7`, shots `all`. |
 

@@ -15,6 +15,25 @@ from the project. Earlier runs used a 1600x900 always-on-top window.
 
 ## Highland Crossing on Apple M2
 
+2026-12-13, Go 1.26.12. From `core/` run
+`GOMAXPROCS=1 GOTOOLCHAIN=go1.26.12 GOFLAGS=-p=1 go test ./settle -run '^$' -bench '^BenchmarkCrossingPaint$' -benchmem -benchtime=200ms -count=1`.
+This builds all road geometry for one existing seed 42 chunk on the test
+slope, including kerbs, drives and paint. The machine was under heavy
+load during the sample. Use the allocation counts for comparison and
+treat timings as contended. No rendering or transfer is included.
+
+| Road chunk | Iterations | Time per chunk | Bytes per chunk | Allocations |
+| --- | ---: | ---: | ---: | ---: |
+| City near x = 179.5 m | 100 | 2.85 ms | 147,632 | 91 |
+| Rural near x = 2300 m | 229 | 1.71 ms | 112,584 | 72 |
+
+The first Metal launch alongside race tests missed the 180 s overview
+deadline. A second launch with `GOMAXPROCS=2` captured 18 views at High,
+including the seven map labels and nine eye-level views, over five origin
+changes. It exposed green turf on the arid road reserve. The subsequent
+verge fix has a separate regression in `TestCrossingDesertVerge`. These
+camera stops do not measure sustained travel performance.
+
 2026-12-12, Go 1.26.12, seed 7. From `core/` run
 `GOTOOLCHAIN=go1.26.12 GOFLAGS=-p=3 go test ./terrain ./veg -run Crossing -count=1 -v -bench BenchmarkCrossing -benchmem -benchtime=400ms`.
 Each sample covers one 64 m chunk at LOD0 with warm terrain and reused output.

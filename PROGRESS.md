@@ -2,6 +2,11 @@
 
 Only verified facts go here, newest first.
 
+## 2026-12-13
+- Highland Crossing now marks pedestrian routes at clear junctions. Rural edge lines turn to dashes near the settlements. Wear on the asphalt follows the same bends as the map. A delayed overview can still populate the map and distant terrain after the initial wait ends.
+- The mid-rise blocks gained rooftop air handlers, vents and projecting window shades. Headless tests verified that each fitting follows its support through damage. Clear weather adds more haze in the valley than at higher elevations.
+- The first successful High capture of this pass covered 18 stops in one world. It showed a grass strip in the desert. A generated-tile regression now checks the dry verge at x = 2560 m and the forest approach at x = −2600 m. See [Highland Crossing](ACCEPTANCE.md#highland-crossing) for the checks and outstanding limits.
+
 ## 2026-12-12
 - Highland Crossing is available in Create world. Seed 7 has 50 town buildings, 71 suburban homes and 132 city buildings, including 104 mid-rises. The footway route between x = −2750 m and x = 3100 m measures 5,877 m. An engine test opened one world, moved the viewer through seven locations and matched ground samples to the overview at each stop.
 - The crossing's seed 7 pass is at 85.7 m. A sampled summit at (1976, −676) reaches 637.3 m. The road corridor's steepest sampled natural grade was 4.70%. Twenty western forest chunks had 1,879 trees, compared with 713 on valley ground before settlement clearing and zero in the eastern dunes. See [measurements](BENCHMARKS.md#highland-crossing-on-apple-m2).
