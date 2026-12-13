@@ -6,10 +6,18 @@ import (
 	"math"
 )
 
-// Presets lists every preset name DefaultConfig understands, smallest first.
+// Presets lists preset names in the same stable order as the game.
 var Presets = []string{
 	"small", "forest", "village", "town", "suburb", "small_city",
-	"metropolis", "region", "continent", "planet", "custom",
+	"metropolis", "region", "continent", "planet", "custom", "highland_crossing",
+}
+
+// CrossingSizeM is the extent of the valley and its two watersheds.
+const CrossingSizeM = 8192
+
+// IsCrossing reports whether regional terrain and districts are enabled.
+func (c Config) IsCrossing() bool {
+	return c.Preset == "highland_crossing" && c.SizeM == CrossingSizeM
 }
 
 // EarthRadiusM is the planet radius used by the "planet" preset.
@@ -110,6 +118,11 @@ func DefaultConfig(preset string, seed uint64) Config {
 		c.Persistence = PersistSeedOnly
 	case "custom":
 		c.SizeM = 2000
+	case "highland_crossing":
+		c.SizeM = CrossingSizeM
+		c.PopulationDensity, c.UrbanDensity, c.BuildingDensity = 0.55, 0.5, 0.65
+		c.WaterCoverage, c.TerrainElevation, c.GeologicalAge = 0, 0.65, 0.45
+		c.Climate, c.VegetationDensity, c.InfrastructureDensity = 0.55, 0.75, 0.7
 	default:
 		c.Preset = "custom"
 		c.SizeM = 2000

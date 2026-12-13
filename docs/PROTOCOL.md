@@ -174,6 +174,15 @@ new event kinds to a core whose HelloAck version supports them.
 | 0x92 | Route | `u8 ok, str error, f32 length_m, u32 n`, n x (`f64 x,y,z, u8 kind`) (see Routes) |
 | 0x93 | SaveRequest | `u8 kind` (1 auto), pushed with `req` 0 (version 2; a barrier): the core wants to commit while debris may be in flight; see Persistence |
 
+### Regional layout (OpenWorld 0x02)
+
+The optional OpenWorld preset `highland_crossing` selects a single
+8,192 m square world. Its valley districts, mountain pass and dry basin
+share one coordinate system, seed, streaming session and save. The
+regional layout requires `size_m = 8192` (the preset default). An explicit
+different size uses ordinary generation. Existing preset names, version
+4 saves and binary section layouts are unchanged.
+
 ### Overview (GetOverview 0x0D / Overview 0x8B)
 
 A coarse picture of a square region for the map and the distant view.
