@@ -28,13 +28,16 @@ import (
 	"math"
 	"slices"
 
+	"ultrareal/core/landscape"
 	"ultrareal/core/seed"
 	"ultrareal/core/world"
 )
 
 // params are the generation constants derived from a Config.
 type params struct {
-	cfg world.Config
+	cfg      world.Config
+	crossing bool
+	field    landscape.Field
 
 	sContinent, sMask, sWarpX, sWarpZ, sMountain, sHills, sDetail, sDetail2, sJitter uint64
 
@@ -99,6 +102,12 @@ func newParams(cfg world.Config) params {
 		alpineStart: 250 + 1600*clim,
 		baseMoist:   0.2 + 0.6*clim,
 	}
+	p.crossing = cfg.IsCrossing()
+	if p.crossing {
+		p.field = landscape.New(s)
+		// The compact range reaches the tree line in a few hundred metres.
+		p.alpineStart = 165 + 200*clim
+	}
 	p.grid = newRegionGrid(DefaultRegionCell)
 	p.seaOffset, p.hasSea = p.computeSeaLevel()
 	return p
@@ -106,6 +115,9 @@ func newParams(cfg world.Config) params {
 
 // rawBase is the analytic large-scale height before the sea-level shift.
 func (p *params) rawBase(x, z float64) float64 {
+	if p.crossing {
+		return p.crossingBase(x, z)
+	}
 	cont := fbm(p.sContinent, x/16000, z/16000, 3, 0.5)
 	h := cont * p.continentAmp
 
@@ -221,6 +233,9 @@ type Sample struct {
 	// Sea is false where the world has no sea or the position lies in an
 	// enclosed basin below sea level (not connected to the open sea).
 	Sea bool
+	// Aridity is the regional rain shadow (0..1), independent of local
+	// channels or ground edits. It is zero outside Highland Crossing.
+	Aridity float32
 }
 
 // Height returns the generated height at (x, z), without edits or
@@ -335,6 +350,14 @@ func (g *Generator) sampleWith(rs *regionSet, x, z float64) Sample {
 	// sample the analytic base every RegionCell; only detail is evaluated
 	// per sample.
 	h := height
+	var crossing landscape.Crossing
+	var lowland float64
+	if p.crossing {
+		crossing, lowland = p.profile(x, z)
+		// Water drains through the permeable alluvium of the lowlands
+		// and evaporates in the rain shadow. Keep the original erosion.
+		fill *= (1 - lowland) * (1 - crossing.Aridity)
+	}
 	// Standing water where the blended depression depth is significant; the
 	// surface is the smooth eroded ground plus that depth (flat inside one
 	// region, blending smoothly where regions overlap).
@@ -344,15 +367,28 @@ func (g *Generator) sampleWith(rs *regionSet, x, z float64) Sample {
 	}
 	inLake := smoothstep(0.1, 1, fill)
 	ch := smoothstep(p.channelStart, p.channelStart+1.5, flow) * (1 - inLake)
+	if p.crossing {
+		ch *= (1 - lowland) * (1 - crossing.Aridity)
+	}
 	if ch > 0 {
 		depth := clamp((flow-p.channelStart+1)*0.5, 0, 1) * p.channelDepth
 		h -= ch * depth
 	}
-	h += p.detail(x, z) * (1 - 0.8*ch) * (1 - 0.7*inLake)
+	detail := p.detail(x, z)
+	if p.crossing {
+		detail *= (1 - 0.91*lowland) * (1 - 0.82*crossing.Dune)
+		if crossing.Dune > 0 {
+			detail += crossing.Dune * (1 - lowland) * p.dunes(x, z)
+		}
+	}
+	h += detail * (1 - 0.8*ch) * (1 - 0.7*inLake)
 	// Sea applies unless the position lies in an enclosed basin below sea
 	// level (see region.inland).
 	sea := p.hasSea && inland < 0.5
 	moist := p.baseMoist + 0.07*(flow-4) + 0.4*ch
+	if p.crossing {
+		moist = (moist + 0.17*crossing.Forest) * (1 - 0.96*crossing.Aridity)
+	}
 	if !math.IsNaN(lake) && h < lake+1 {
 		moist += 0.3
 	}
@@ -360,7 +396,8 @@ func (g *Generator) sampleWith(rs *regionSet, x, z float64) Sample {
 		moist += 0.2
 	}
 	wl, wk := p.waterSurface(height, flow, fill, ch, h, sea)
-	return Sample{Height: h, Channel: ch, FlowLog2: flow, Lake: lake, Moisture: clamp01(moist), Water: wl, WaterKind: wk, Sea: sea}
+	return Sample{Height: h, Channel: ch, FlowLog2: flow, Lake: lake, Moisture: clamp01(moist),
+		Water: wl, WaterKind: wk, Sea: sea, Aridity: float32(crossing.Aridity)}
 }
 
 // Water surface constants.
