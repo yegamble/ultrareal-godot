@@ -5,6 +5,16 @@ This is a laptop SoC, not the eventual "reference desktop"; desktop numbers are 
 
 Numbers are added only from executed runs, with the command that produced them.
 
+## Existing walk query baseline for regional planning (2026-12-13)
+
+Linux amd64, Xeon Platinum 8573C, Go 1.26.10, `13ceae0`. From `core/`,
+`GOMAXPROCS=4 go test ./pop -run '^$' -bench '^BenchmarkRoute$' -benchmem -benchtime=100x -count=5`
+gave median 207,088 ns/op, 12 allocations/op for 387 points on synthetic
+suburban hills. [Raw runs and terrain survey](docs/region/survey.md#baseline-checks).
+Inter-settlement routes remain unmeasured.
+
+## Rendered benchmark method
+
 Window method (since 2026-12-02): game benchmarks render at 1600x900 in a small
 (default 800x450) unfocusable window parked in the bottom-right screen corner
 (`tools/bench.sh --window=full` for a 1600x900 window). Runs never capture the

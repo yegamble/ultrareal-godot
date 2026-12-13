@@ -13,6 +13,19 @@ the slice was played through the real menus (native and IPC) and `tools/test.sh`
 and `tools/run_milestone.sh` (both transports) were re-run. Rows it confirmed or
 contradicted carry a **[V2]** note.
 
+## Phase 8 · Tern Coast proposal
+
+The [survey](docs/region/survey.md) measures existing terrain. Each row
+requires separate [implementation evidence](docs/region/review.md).
+
+| Gate | Status | Required result |
+|---|---|---|
+| R1 | UNVERIFIED | [Site selection](docs/region/astra-01.md) passes eligibility, reproducibility and cost checks |
+| R2 | UNVERIFIED | Three centres connect by graded roads, six directed walks and grounded traversal |
+| R3 | UNVERIFIED | Distinct settlement profiles, historical layers, reachable interiors and structural tests pass rendered review |
+| R4 | UNVERIFIED | Travel time, capacity, deliveries and unmet demand respond to the actual network |
+| R5 | UNVERIFIED | Opt-in creation, migrations, cross-transport reload, visual and performance gates pass |
+
 ## Automated tests
 | Test | Status | Evidence |
 |---|---|---|

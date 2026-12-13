@@ -74,9 +74,22 @@ func main() {
 
 For the land check, remove wet points, their eight neighbours and the outermost sample ring. Flood-fill with four neighbours. All three centres belong to the largest component (49,654 samples). This checks connectivity at 16 m spacing only. The closest wet sample to Ternwick has sea water above ground. `WaterKind` alone includes bands under dry banks, so require `Water > Height` as well.
 
+## Independent check of the site filters
+
+I applied the [proposed R1 eligibility rules](astra-01.md#site-selection) to the exported raw samples with a separate array calculation. These are counts **before** spatial thinning, scoring or pairing. The road search still needs to establish whether selected centres can be linked.
+
+| Seed | Eligible coast centres | Eligible field centres | Eligible hill centres |
+|---|---:|---:|---:|
+| 7 | 55 | 244 | 499 |
+| 42 | 89 | 190 | 559 |
+| 73 | 91 | 127 | 135 |
+| 2026 | 152 | 97 | 27 |
+
+For each seed use the same grid as above. Measure Euclidean distance to wet and submerged sea samples separately. Intersect the connected land mask with the centre lattice and 96 m clearance test. Sum dry count, shallow-slope count, rounded slopes and rounded moisture through each circular mask. Apply the per-role thresholds to these counts and means. The first table uses unquantised inputs for the three examples. This check uses the rounded integer units in the brief. A discrepancy should prompt inspection of the raw samples and build architecture before a golden value changes.
+
 ## Baseline checks
 
-Linux amd64, Intel Xeon Platinum 8573C, four CPU quota, Go 1.26.10. These observations describe the base checkout. Performance gates for future work are separate.
+Linux amd64, Intel Xeon Platinum 8573C, four-vCPU quota, Go 1.26.10. These observations describe the base checkout. Performance gates for future work are separate.
 
 - One sequential cold pass per seed from before `terrain.New` through the first `SampleRect`, including allocation, excluding text output. Seeds 7, 42, 73 and 2026 took 12.13, 11.97, 13.46 and 13.98 seconds respectively. Each computed 16 erosion regions with zero evictions. Counts of wet samples were 12,399, 10,648, 22,770 and 15,300 of 66,049. The last two passes overlapped other checks. These are sizing observations, insufficient for a percentile claim.
 - The existing uncached `pop.BenchmarkRoute` on **synthetic suburban hills** returned 387 points for endpoints 263.1 m apart. The five runs measured 406026, 217957, 187178, 207088 and 169519 ns/op, median 207088 ns/op, 12 allocations/op. This exercises neither the new region nor a rendered walk.

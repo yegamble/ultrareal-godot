@@ -1,5 +1,9 @@
 # Decisions
 
+The [regional generation proposal](docs/region/README.md) is pending
+implementation review. Its proposed configuration, wire additions and
+migration plan have no effect on the contracts below.
+
 | # | Date | Decision | Why |
 |---|---|---|---|
 | 1 | 2026-12-01 | Go is the simulation language; Godot only presents and runs local physics; C only as GDExtension glue | Project requirement; keeps the core testable without an engine |
