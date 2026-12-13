@@ -397,6 +397,9 @@ func setup(p_client: SimClient, world_info_json: Dictionary, config_json: Dictio
 		# save or a new seed opened later in the same process.
 		_crossing_ground = terrain.material.duplicate() as ShaderMaterial
 		terrain.material = _crossing_ground
+		shelter.garden_terrain = terrain
+		terrain.chunk_built.connect(shelter.terrain_changed)
+		terrain.chunk_dropped.connect(shelter.terrain_changed)
 	for m: Dictionary in info.get("materials", []):
 		materials[int(m.get("id", 0))] = m
 	var fid: Variant = info.get("fidelity")

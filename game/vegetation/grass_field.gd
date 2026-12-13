@@ -382,6 +382,10 @@ static func scatter(j: TileJob) -> void:
 			buf[o + 12] = phase
 			buf[o + 13] = tint
 			buf[o + 14] = p.y
+			if j.stone_density > 0.0 and aux == TerrainChunkData.AUX_NATURAL and w.a > 0.025:
+				# Negative custom Z selects the dry scan gradually. Exposed
+				# sand kills the last clumps only after their blades yellow.
+				buf[o + 14] = -smoothstep(0.025, 0.38, w.a) * (0.77 + 0.23 * patch)
 			buf[o + 15] = p.x + 1.0 + rank * 0.999
 			o += 16
 			count += 1

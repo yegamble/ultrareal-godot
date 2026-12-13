@@ -33,6 +33,7 @@ render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_sc
 
 #include "res://materials/weather_inc.gdshaderinc"
 #include "res://materials/canopy_inc.gdshaderinc"
+#include "res://materials/garden_inc.gdshaderinc"
 global uniform float ur_wetness;
 global uniform float ur_snow_cover;
 global uniform float ur_grass_dry;
@@ -160,6 +161,9 @@ void fragment() {
 	vec3 grass = grass_tex * meadow_tint * mix(vec3(0.85, 0.95, 0.8), vec3(1.12, 1.04, 0.86), smoothstep(0.35, 0.85, macro));
 	// Seasons: dormant / parched grass browns in patches.
 	float gdry = clamp(ur_grass_dry * (0.6 + 0.8 * m.g), 0.0, 1.0);
+	if (road_span > 0.0) {
+		gdry = max(gdry, smoothstep(0.025, 0.38, w.a) * (0.77 + 0.23 * m.r) * (1.0 - v_aux.b));
+	}
 	grass = mix(grass, vec3(dot(grass, vec3(0.3, 0.59, 0.11))) * vec3(1.35, 1.05, 0.55), gdry);
 	grass *= mix(0.8, 1.12, d1.r);
 	grass = mix(grass, vec3(0.2, 0.15, 0.09), smoothstep(0.62, 0.9, d1.g) * 0.25);
@@ -315,6 +319,18 @@ void fragment() {
 	float walk = v_aux.g;
 	float lawn = v_aux.b;
 	float art = clamp(road + walk + lawn, 0.0, 1.0);
+	// The 1 m surface grid interpolates straight into a metre of grey
+	// grass on either side of a sidewalk. Resolve the edge in the near
+	// field, retaining the original coverage as the grid goes subpixel.
+	if (road_span > 0.0 && walk > 0.0 && walk < 1.0) {
+		float target = smoothstep(0.39, 0.61, walk + (d1.r - 0.5) * 0.14);
+		float refined = mix(walk, target, near);
+		float other = (1.0 - refined) / max(1.0 - walk, 0.0001);
+		lawn *= other;
+		road *= other;
+		walk = refined;
+		art = clamp(road + walk + lawn, 0.0, 1.0);
+	}
 	if (art > 0.01) {
 		vec4 a1 = texture(detail_tex, p.xz * 4.0 * s);
 		vec3 asphalt = vec3(0.075, 0.074, 0.072) * mix(0.8, 1.35, a1.a);
@@ -349,6 +365,30 @@ void fragment() {
 		// Lawn: the same turf scan, mown (more even, a little darker).
 		vec3 lawn_col = grass_tex * lawn_tint * mix(0.92, 1.05, macro);
 		lawn_col = mix(lawn_col, vec3(dot(lawn_col, vec3(0.3, 0.59, 0.11))) * vec3(1.35, 1.05, 0.55), gdry * 0.8);
+		if ((road_span > 0.0 || ur_garden_rect.z > 0.0) && (lawn > 0.0 || walk > 0.0)) {
+			// Old slabs collect fine soil by the edge. Through the
+			// rain shadow, wind-blown sand settles over their joints.
+			vec4 stain = textureLod(detail_tex, land_pos.xz * 0.055, max(0.0, land_lod + 4.8));
+			float edge_dirt = 1.0 - smoothstep(0.2, 0.98, v_aux.g);
+			concrete *= mix(0.6, 0.91, stain.r) * (1.0 - 0.33 * edge_dirt * near);
+			concrete = mix(concrete, sand, smoothstep(0.08, 0.77, w.a) *
+					clamp(0.22 + edge_dirt * 0.57 + joint * near * 0.28 + stain.g * 0.3, 0.0, 1.0));
+			vec4 garden = ur_garden(p.xz - ur_origin.xz);
+			// Slightly cooler irrigated lawns, strips from the mower and
+			// dark bark mulch behind the flowering border.
+			lawn_col *= mix(vec3(0.81, 0.92, 0.85), vec3(0.58, 0.82, 0.94), garden.a);
+			lawn_col *= 0.78 + 0.38 * stain.r + 0.18 * garden.a;
+			vec3 mulch = vec3(0.084, 0.045, 0.023) * (0.32 + d1.a + 0.38 * d2.r);
+			float bed = smoothstep(0.12, 0.7, garden.g + 0.21 * (d1.r - 0.5));
+			lawn_col = mix(lawn_col, mulch, bed);
+			// Even in a city court leave room for foundation planting.
+			float path = smoothstep(0.36, 0.64, garden.r);
+			float court = smoothstep(0.26, 0.85, garden.b) * (1.0 - bed);
+			float paving = lawn * max(path, court);
+			concrete *= mix(vec3(1.0), mix(vec3(0.77, 0.59, 0.46), vec3(0.68, 0.71, 0.74), garden.b), max(path, court));
+			walk += paving;
+			lawn -= paving;
+		}
 		vec3 art_col = (asphalt * road + concrete * walk + lawn_col * lawn) / max(art, 1e-4);
 		float art_rough = ((0.82 - 0.16 * polish) * road + 0.78 * walk + 0.92 * lawn) / max(art, 1e-4);
 		float art_por = (0.35 * road + 0.5 * walk + 0.7 * lawn) / max(art, 1e-4);

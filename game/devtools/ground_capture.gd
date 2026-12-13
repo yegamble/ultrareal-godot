@@ -17,6 +17,7 @@ extends SceneTree
 ## World "highland_crossing": map, suburb, town, forest, woodland, city,
 ## avenue, foothills, pass, desert and dunes. Extra views along the road:
 ## town_entry, gardens, skyline, crosswalk, climb, ridge, basin and sandstone.
+## Additional transitions: greenbelt, frontage, outskirts and rain_shadow.
 ## One session, no player input.
 ## Usage: Godot --path game -s res://devtools/ground_capture.gd -- <out_dir> [world:seed] [shots|all] [preset] [then=<world:seed>]
 ## (then=: after the shots, a second world in the same launch, see _second_world;
@@ -159,16 +160,20 @@ func _crossing_shots() -> void:
 	await _crossing_view("woodland", road[15].x, road[15].y, 1.7, Vector3(dir.x, 0.08, dir.y))
 	await _roadside("town_entry", road, -1720, -1.9, 0.13)
 	await _crossing_view("town", -1658, -72, 43, Vector3(1, -0.5, 0.67))
+	await _crossing_view("greenbelt", -915, 42, 47, Vector3(1, -0.25, -0.21))
 	await _crossing_view("suburb", -700, 45, 26, Vector3(1, -0.32, -0.5))
 	await _roadside("gardens", road, -693, 5.8, 0.29)
+	await _roadside("frontage", road, -682, 5.8, 1.1)
 	await _roadside("skyline", road, -65, -3.9, 0.1)
 	await _crossing_view("city", 123, -80, 37, Vector3(1, -0.31, 0.62))
 	await _crossing_view("avenue", 172, 3.9, 1.7, Vector3(1, 0.07, -0.08))
 	await _crossing_view("crosswalk", 233, -3.9, 1.7, Vector3(1, -0.06, 0.26))
+	await _crossing_view("outskirts", 374, 42, 52, Vector3(1, -0.28, -0.28))
 	await _roadside("climb", road, 595, -2.0, -0.17)
 	await _crossing_view("foothills", 1090, 0, 43, Vector3(1, 0.1, -0.45))
 	await _roadside("ridge", road, 1580, 2.2, -0.67)
 	await _crossing_view("pass", 1560, 14, 95, Vector3(0.83, 0.37, -1))
+	await _roadside("rain_shadow", road, 1770, 6.2, 0.37)
 	await _roadside("basin", road, 2560, 2.1, -0.18)
 	await _crossing_view("sandstone", 3250, -414, 1.65, Vector3(1, -0.24, -0.3))
 	await _crossing_view("desert", 3250, -414, 16, Vector3(1, -0.18, -0.3))
@@ -214,6 +219,8 @@ func _crossing_view(label: String, x: float, z: float, height: float, direction:
 		return
 	print("crossing %s: world (%s, %s, %s), rebases %d" % [label, x, ground, z, w.stat_rebases])
 	await _shot(label, cam.global_position, cam.global_position + direction)
+	if label in ["town", "gardens", "avenue"]:
+		print("garden raster %s: %d bytes, shelter + gardens %.1f ms" % [label, w.shelter.stat_garden_bytes, w.shelter.stat_last_ms])
 
 
 ## A second world in the same launch (arg "then=<world:seed>"): the old game

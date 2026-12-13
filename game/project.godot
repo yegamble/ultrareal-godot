@@ -123,6 +123,14 @@ ur_shelter_rect={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
+ur_garden_tex={
+"type": "sampler2D",
+"value": ""
+}
+ur_garden_rect={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 ur_weather_tex={
 "type": "sampler2D",
 "value": ""

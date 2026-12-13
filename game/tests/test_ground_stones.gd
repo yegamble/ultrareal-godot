@@ -66,6 +66,20 @@ func test_crossing_stones_follow_natural_dry_ground() -> void:
 	check(_job(d, Vector3.ZERO, 0).stones.is_empty(), "no stones below the water plane")
 
 
+func test_crossing_meadow_bleaches_before_dunes_go_bare() -> void:
+	var green: GrassField.TileJob = _job(_chunk(Vector4i(190, 65, 0, 0)), Vector3.ZERO, 0)
+	var slope: GrassField.TileJob = _job(_chunk(Vector4i(140, 65, 0, 50)), Vector3.ZERO, 0)
+	var d: TerrainChunkData = _chunk(Vector4i(90, 65, 0, 100))
+	var fringe: GrassField.TileJob = _job(d, Vector3.ZERO, 0)
+	check(green.count > slope.count and slope.count > fringe.count and fringe.count > 0, "gradual thinning")
+	check(green.buf[14] > 0.0 and slope.buf[14] < 0.0 and slope.buf[14] > -0.7, "partly dry transition")
+	for i: int in range(14, fringe.buf.size(), 16):
+		check(fringe.buf[i] < -0.76 and fringe.buf[i] >= -1.0, "dry at the dune edge")
+	d.aux.fill(TerrainChunkData.AUX_LAWN)
+	check(_job(d, Vector3.ZERO, 0).buf[14] > 0.0, "maintained grass stays green")
+	check(_job(_chunk(Vector4i(0, 45, 0, 210)), Vector3.ZERO, 0).count == 0, "bare sand")
+
+
 func test_crossing_stones_share_the_grass_tile_lifecycle() -> void:
 	var r := TerrainRenderer.new()
 	add(r)

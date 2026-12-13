@@ -127,6 +127,8 @@ varying float v_hf;      // height in the quad (0 bottom, 1 top)
 varying float v_canopy;
 #endif
 #if defined(FOLIAGE_GRASS)
+#include "res://materials/garden_inc.gdshaderinc"
+varying float v_parched;
 // Ground-cover atlas: 2 x 4 cells; INSTANCE_CUSTOM.w = cell + 1 + rank
 // (GrassField: rank 0..1 orders the thinning with distance), 0 = pick a
 // grass / flower cell from the instance random (the core's ground plants
@@ -207,10 +209,21 @@ void vertex() {
 #if defined(FOLIAGE_GRASS)
 	// Atlas cell of this instance; UV (0..1 in the cell) -> atlas UV.
 	float cell = INSTANCE_CUSTOM.w > 0.5 ? floor(INSTANCE_CUSTOM.w) - 1.0 : (INSTANCE_CUSTOM.y < 0.9 ? floor(INSTANCE_CUSTOM.y / 0.9 * 4.0) : (INSTANCE_CUSTOM.y < 0.95 ? 4.0 : 5.0));
+	// Negative Z carries the dry fraction on the fringe of the pass.
+	// The transform itself already contains the scale for these cards.
+	v_parched = max(0.0, -INSTANCE_CUSTOM.z);
+	vec4 planting = ur_garden(MODEL_MATRIX[3].xz);
+	float bed = smoothstep(0.24, 0.75, planting.g);
+	if (bed > 0.1) {
+		// A mix of larger herb rosettes and yellow or white flowers.
+		cell = INSTANCE_CUSTOM.y < 0.68 ? 6.0 : (INSTANCE_CUSTOM.y < 0.87 ? 4.0 : 5.0);
+		VERTEX *= mix(vec3(1.0), vec3(1.64, 3.25, 1.64), bed);
+	}
 	UV = (vec2(mod(cell, 2.0), floor(cell * 0.5)) + UV) * vec2(0.5, 0.25);
 	v_canopy = ur_canopy_at(wp_inst).r;
 	float g_far = smoothstep(density_range.x, density_range.y, length(MODEL_MATRIX[3].xyz - CAMERA_POSITION_WORLD));
 	bool g_thinned = fract(INSTANCE_CUSTOM.w) * tile_density > mix(1.0, density_range.z, g_far);
+	g_thinned = g_thinned || planting.r > 0.31 || (planting.b > 0.48 && bed < 0.12);
 	VERTEX *= mix(1.0, density_range.w, g_far);
 #endif
 	float speed = length(ur_wind);
@@ -506,6 +519,7 @@ void fragment() {
 	vec2 uv_dx = dFdx(UV);
 	vec2 uv_dy = dFdy(UV);
 	float dry = clamp(ur_grass_dry * (0.7 + 0.6 * texture(detail_tex, v_wpos.xz * 0.02).g), 0.0, 1.0);
+	dry = max(dry, v_parched);
 	if (dry > 0.01) {
 		col = mix(col, textureGrad(cover_albedo_dry, UV, uv_dx, uv_dy).rgb, dry);
 	}

@@ -25,6 +25,7 @@ var heights := PackedFloat32Array()
 var rect := Vector4(0, 0, 1, 1)      # x0, z0, size, 1/size (Godot local)
 var stat_builds: int = 0
 var stat_last_ms: float = 0.0
+var stat_garden_bytes: int = 0
 
 var _image: Image
 var _tex: ImageTexture
@@ -32,9 +33,14 @@ var _center := Vector3(INF, 0, INF)
 var _seen_builds: int = -1
 var _t_last: int = 0
 var _task: int = -1
-var _job_out: Array = []   # [PackedFloat32Array] filled by the worker
+var _job_out: Array = []   # heights and optional RGBA8 garden coverage
 var _job_rect := Vector4()
 var _job_t0: int = 0
+## Highland Crossing alone binds a terrain renderer for front gardens.
+var garden_terrain: TerrainRenderer
+var _garden_tex: ImageTexture
+var _job_origin: Vector3
+var _gardens_dirty: bool = false
 
 
 func _ready() -> void:
@@ -51,6 +57,8 @@ func _exit_tree() -> void:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
 	RenderingServer.global_shader_parameter_set(&"ur_shelter_rect", Vector4(0, 0, 0, 0))
+	if _garden_tex != null:
+		RenderingServer.global_shader_parameter_set(&"ur_garden_rect", Vector4.ZERO)
 
 
 func _process(delta: float) -> void:
@@ -79,7 +87,7 @@ func _process_body(_delta: float) -> void:
 	var now: int = Time.get_ticks_msec()
 	var moved: bool = Vector2(eye.x - _center.x, eye.z - _center.z).length() > move_threshold
 	var changed: bool = buildings.stat_builds != _seen_builds
-	if (moved or changed) and now - _t_last >= min_interval_ms:
+	if (moved or changed or _gardens_dirty) and now - _t_last >= min_interval_ms:
 		_t_last = now
 		start(eye)
 
@@ -87,6 +95,19 @@ func _process_body(_delta: float) -> void:
 ## Origin shift: positions are Godot-local, so rebuild around the viewer.
 func rebase() -> void:
 	_center = Vector3(INF, 0, INF)
+	if _garden_tex != null:
+		RenderingServer.global_shader_parameter_set(&"ur_garden_rect", Vector4.ZERO)
+
+
+## Streaming may deliver a sidewalk after the house it serves.
+func terrain_changed(key: Vector2i) -> void:
+	if garden_terrain == null:
+		return
+	var focus := Vector2(_center.x + buildings.origin.x, _center.z + buildings.origin.z)
+	var span: float = TerrainChunkData.CHUNK_SIZE_M
+	var far: float = res * texel_m * 0.5 + CrossingGardens.REACH
+	if Rect2(Vector2(key) * span, Vector2.ONE * span).grow(far).has_point(focus):
+		_gardens_dirty = true
 
 
 ## Starts an asynchronous rebuild around [param eye] (Godot local).
@@ -104,23 +125,59 @@ func start(eye: Vector3) -> void:
 	# (StructuralUpdate, destruction) while the worker reads them.
 	var blds: Array[SimBuilding] = []
 	for b: SimBuilding in buildings.buildings():
+		# Apply the same 40 m raster guard before copying components.
+		# The front walks fit inside this guard too.
+		var x: float = b.ox - buildings.origin.x
+		var z: float = b.oz - buildings.origin.z
+		if x < x0 - 40.0 or x > x0 + size + 40.0 or z < z0 - 40.0 or z > z0 + size + 40.0:
+			continue
 		blds.append(b.snapshot())
 	_job_out = []
-	_task = ThreadGuard.task(ShelterMap._job.bind(_job_out, blds, buildings.origin, x0, z0, texel_m, res), "shelter map")
+	_job_origin = buildings.origin
+	_gardens_dirty = false
+	var chunks: Dictionary = {}
+	if garden_terrain != null and not blds.is_empty():
+		# Hold immutable references, like GrassField. Never query the tree
+		# on the worker, including when a path crosses a chunk boundary.
+		var corner := Vector2(x0 + _job_origin.x, z0 + _job_origin.z)
+		var extent := Rect2(corner, Vector2.ONE * size).grow(CrossingGardens.REACH)
+		var lo := Vector2i((extent.position / TerrainChunkData.CHUNK_SIZE_M).floor())
+		var hi := Vector2i((extent.end / TerrainChunkData.CHUNK_SIZE_M).floor())
+		for z: int in range(lo.y, hi.y + 1):
+			for x: int in range(lo.x, hi.x + 1):
+				chunks[Vector2i(x, z)] = garden_terrain.get_chunk_data(x, z)
+	_task = ThreadGuard.task(ShelterMap._job.bind(_job_out, blds, _job_origin, x0, z0, texel_m, res, chunks), "shelter map")
 
 
-static func _job(out: Array, blds: Array[SimBuilding], o: Vector3, x0: float, z0: float, tx: float, n: int) -> void:
+static func _job(out: Array, blds: Array[SimBuilding], o: Vector3, x0: float, z0: float, tx: float, n: int, chunks: Dictionary) -> void:
 	out.append(rasterize(blds, o, x0, z0, tx, n))
+	if not chunks.is_empty():
+		out.append(CrossingGardens.rasterize(blds, chunks, Vector2(x0 + o.x, z0 + o.z), tx * 0.5, n * 2))
 
 
 func _upload() -> void:
 	if not ThreadGuard.main("ShelterMap._upload"):
 		return
+	if buildings.origin != _job_origin:
+		return # rebase() has already scheduled a fresh local snapshot
 	heights = _job_out[0]
 	rect = _job_rect
 	_image.set_data(res, res, false, Image.FORMAT_RF, heights.to_byte_array())
 	_tex.update(_image)
 	RenderingServer.global_shader_parameter_set(&"ur_shelter_rect", rect)
+	if garden_terrain != null:
+		var pixels: PackedByteArray = _job_out[1] if _job_out.size() > 1 else PackedByteArray()
+		stat_garden_bytes = pixels.size()
+		if pixels.is_empty():
+			RenderingServer.global_shader_parameter_set(&"ur_garden_rect", Vector4.ZERO)
+		else:
+			var image := Image.create_from_data(res * 2, res * 2, false, Image.FORMAT_RGBA8, pixels)
+			if _garden_tex == null:
+				_garden_tex = ImageTexture.create_from_image(image)
+				RenderingServer.global_shader_parameter_set(&"ur_garden_tex", _garden_tex.get_rid())
+			else:
+				_garden_tex.update(image)
+			RenderingServer.global_shader_parameter_set(&"ur_garden_rect", rect)
 	stat_builds += 1
 	stat_last_ms = float(Time.get_ticks_usec() - _job_t0) * 0.001
 
