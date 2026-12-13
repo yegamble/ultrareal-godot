@@ -1,6 +1,6 @@
 # Astra 01 · select three sites on real terrain
 
-**Ready for assignment · TODO · R1 only**
+**Assigned to Astra · [PR #49](https://github.com/yegamble/ultrareal-godot/pull/49) · R1 only**
 
 Read [AGENTS.md](../../AGENTS.md), [ARCHITECTURE.md](../../ARCHITECTURE.md), [ROADMAP.md](../../ROADMAP.md), [PROTOCOL.md](../PROTOCOL.md), the [region design](README.md) and [review gates](review.md) before editing. Recheck the base against current main. Use `feat/region-sites` and the repository's small-commit PR workflow.
 

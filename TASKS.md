@@ -3,7 +3,7 @@
 Ordered by priority. Status: TODO / WIP / DONE (DONE requires merged PR with green CI).
 
 ## Phase 8 regional proposal
-- TODO [Astra 01 · select three sites on real terrain](docs/region/astra-01.md). Only the Go site selector, tests and evidence are in scope. Further [regional work](docs/region/README.md) awaits independent review.
+- WIP [Astra 01 · select three sites on real terrain](docs/region/astra-01.md) ([PR #49](https://github.com/yegamble/ultrareal-godot/pull/49)). Only the Go site selector, tests and evidence are in scope. Further [regional work](docs/region/README.md) awaits a separate assignment.
 
 ## Wave 1 (parallel, in progress)
 - DONE core engine: seed, coords, proto, terrain, stream, sim.Engine, ultrareal-sim (`feat/core-engine`)

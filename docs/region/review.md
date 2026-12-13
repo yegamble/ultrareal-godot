@@ -1,6 +1,6 @@
 # Tern Coast · acceptance and visual review
 
-**Proposed gates · all regional results UNVERIFIED.** See the [design](README.md) and [existing-game measurements](survey.md). R1 has its own narrower [brief](astra-01.md). Apply each gate from the first step that implements it and keep it thereafter. A missing artifact leaves that check UNVERIFIED or BLOCKED.
+**Proposed gates · [current results](../../ACCEPTANCE.md#phase-8--tern-coast-proposal).** See the [design](README.md) and [existing-game measurements](survey.md). R1 has its own narrower [brief](astra-01.md). Apply each gate from the first step that implements it and keep it thereafter. A missing artifact leaves that check UNVERIFIED or BLOCKED.
 
 ## What must differ
 

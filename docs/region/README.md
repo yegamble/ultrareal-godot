@@ -1,6 +1,6 @@
 # The Tern Coast · three settlements and a working road network
 
-**Phase 8 proposal · implementation unassigned · no milestone approved**
+**Phase 8 proposal · R1 assigned to Astra · R2–R5 unassigned**
 
 The player should be able to walk from a coastal fish market through the village that supplies its produce and up to the workshops that make its crates. On the return trip, a house damaged earlier should still show the same damage. A map should show why the three places trade and which roads carry the loads.
 
