@@ -292,6 +292,112 @@ func test_midrise_detail_ownership_and_damage() -> void:
 		check_eq(job.instance_count, bare + 1 if state == BuildingSystem.STATE_DETACHED else 0, "no orphaned shades or plant")
 
 
+func test_facades_clear_eaves_at_all_texel_phases() -> void:
+	var b: SimBuilding = _synthetic_building()
+	var shelter := ShelterMap.new()
+	shelter.res = 32
+	# Synthetic roof projects 45 cm beyond both walls. Slide the grid a
+	# whole texel and turn the building through the worst diagonal case.
+	for yaw: float in [0.0, 0.25 * PI, 0.5 * PI]:
+		b.yaw = yaw
+		for phase: int in 16:
+			var start: float = -12.8 + phase * 0.05
+			shelter.rect = Vector4(start, start, 25.6, 1.0 / 25.6)
+			shelter.heights = ShelterMap.rasterize([b], Vector3.ZERO, start, start, 0.8, 32)
+			var p: Vector3 = b.basis() * Vector3(0, 1.6, 4)
+			var n: Vector3 = b.basis().z
+			check(not BuildingSystem.face_reads_interior(-1, p, n, shelter), "overhang never paints exterior plaster")
+			check(BuildingSystem.face_reads_interior(-1, p, -n, shelter), "plaster remains inside")
+	shelter.free()
+
+
+func test_sectioned_gables_share_courses_and_only_finish_their_ends() -> void:
+	var b: SimBuilding = _synthetic_building()
+	var piece: PackedByteArray = b.comp_bytes.slice(4 * SimProto.COMPONENT_BYTES, 5 * SimProto.COMPONENT_BYTES)
+	var layout: int = 127 << 16
+	for yaw: float in [0.0, PI * 0.5]:
+		var raw := PackedByteArray()
+		for j: int in 3:
+			piece.encode_float(4 if yaw == 0.0 else 12, (j - 1) * 3.05)
+			piece.encode_float(4 if yaw != 0.0 else 12, 0.0)
+			piece.encode_float(16, yaw)
+			piece.encode_float(20, 3.05)
+			raw.append_array(piece)
+		b.set_components(raw)
+		for i: int in 3:
+			var parts: Array = BuildingSystem.render_parts(b, i, b.local_frame(i), false, 0.3)
+			check_eq(parts.size(), 3 if i == 1 else 5, "fascia everywhere, barge boards at free ends only")
+			var code: float = -BuildingSystem.facade_z(b, i, b.kind(i), false, layout)
+			check_eq(floori(code), 128, "single batch of shingles")
+			check_near((fposmod(code, 1.0) - 0.5) * 128.0, (i - 1) * (3.05 if yaw == 0.0 else -3.05), 0.002, "unbroken metric offset along local X")
+			check_near(BuildingSystem.weather_offset(b, i, b.kind(i)), 1.0, 0.0, "eave has no ground moss")
+
+
+func test_house_trim_orientation_and_ownership() -> void:
+	var b: SimBuilding = _synthetic_building()
+	var n: int = SimProto.COMPONENT_BYTES
+	var raw: PackedByteArray = b.comp_bytes.duplicate()
+	raw.encode_float(3 * n + 4, 0.0)
+	raw.encode_float(3 * n + 12, 4.0)
+	raw.encode_float(3 * n + 20, 0.90)
+	raw.encode_float(3 * n + 28, 0.05)
+	b.set_components(raw)
+	var closed: Array = BuildingSystem.render_parts(b, 3, b.local_frame(3), false, 0.3)
+	var opened: Array = BuildingSystem.render_parts(b, 3, b.local_frame(3), true, 0.3)
+	for i: int in range(-4, 0):
+		var part: Transform3D = closed[i][1]
+		check_eq(part, opened[i][1], "porch hood and brackets stay on the wall")
+		check(part.origin.z > 4.15, "hood sits on the street face")
+	var plain: int = BuildingSystem.render_parts(b, 1, b.local_frame(1), false, 0.3).size()
+	for layout: int in [1, 2]:
+		var parts: Array = BuildingSystem.render_parts(b, 1, b.local_frame(1), false, 0.3, layout)
+		check_eq(parts.size(), plain + 3, "two jambs and a head")
+		for j: int in [-3, -2]:
+			var xf: Transform3D = parts[j][1]
+			var x: float = absf(xf.origin.x - b.pos(1).x)
+			check(x - xf.basis.x.length() * 0.5 > 0.70 and x + xf.basis.x.length() * 0.5 < 0.925, "shutters clear opening and next bay")
+			check_eq(int(parts[j][0]) / 1024, MaterialLibrary.Mat.TIMBER if layout == 1 else MaterialLibrary.PAINTED_TRIM, "alternate shutters and trim")
+	var variants: Dictionary = {}
+	var system := BuildingSystem.new()
+	for id: int in 8:
+		b.id = id
+		var wall: Color = system.component_custom(b, 0)
+		var frame: Color = system.component_custom(b, 1)
+		check_eq(floori(-frame.b), floori(-wall.b) + 128, "window bank matches facade colour")
+		variants[floori(-wall.b)] = true
+		var job := BuildingSystem.BuildJob.new()
+		job.buildings.append(b)
+		job.states.append(b.states)
+		job.want_collision = true
+		BuildingSystem._build_job(job)
+		check_eq(job.col_owner.size(), b.count() - 1, "no new colliders on fittings")
+		for group: BuildingSystem.GroupData in job.groups:
+			for i: int in group.keys.size():
+				var owner: int = group.keys[i]
+				var z: float = group.buf[i * BuildingSystem.FLOATS_PER_INSTANCE + 14]
+				check_eq(z, system.component_custom(b, owner).b, "worker and main thread agree on finish")
+	check(variants.size() >= 3, "neighbouring IDs receive varied palettes")
+	system.free()
+
+
+func test_midrise_bands_follow_the_slab_perimeter() -> void:
+	var foundation := Vector3(12.0, 0.5, 10.0)
+	var outer := Vector3(4.0, 0.25, 10.0)
+	var front := Vector3(4.0, 0.25, 3.0)
+	var identity: Transform3D = Transform3D.IDENTITY
+	var edges: Array = BuildingSystem.string_course(0, 1, 5, foundation, Vector3(-4, 3, 0), outer, identity)
+	check_eq(edges.size(), 6, "front, back and one side on full-depth strip")
+	for part: Array in edges:
+		var xf: Transform3D = part[1]
+		check(xf.origin.x < -2.0 or absf(xf.origin.z) > 5.0, "edge trim faces away from hall")
+	var hall: Vector3 = Vector3(0, 3, 3.5)
+	check_eq(BuildingSystem.string_course(0, 1, 5, foundation, hall, front, identity).size(), 2, "hall lands at a single external edge")
+	check(BuildingSystem.string_course(1, 1, 5, foundation, Vector3.ZERO, front, identity).is_empty(), "no string course at stairwell")
+	check(BuildingSystem.string_course(0, 2, 5, foundation, hall, front, identity).is_empty(), "plinth only")
+	check_eq(BuildingSystem.string_course(2, 4, 5, foundation, hall, front, identity).size(), 2, "penthouse course")
+	check_eq(BuildingSystem.string_course(1, 2, 5, foundation, hall, front, identity).size(), 2, "all storeys")
+
+
 func test_ground_weathering_does_not_repeat_up_a_facade() -> void:
 	var b: SimBuilding = _synthetic_building()
 	check_near(BuildingSystem.weather_offset(b, 0, b.kind(0)), 0.0, 1e-5, "wall at grade receives splash")

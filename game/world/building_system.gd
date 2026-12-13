@@ -19,7 +19,8 @@ extends Node3D
 ## (from health / state 1), y = window light on glass or base height on
 ## facade components (see [method weather_offset]), z = interior (1) or
 ## floor / ceiling slab ([constant CUSTOM_SLAB]: its underside always reads as
-## a ceiling, see [method face_reads_interior]), w = 1.
+## a ceiling, see [method face_reads_interior]), negative for a coordinated
+## facade finish ([method facade_z]), w = 1.
 ## Collision (chunks with lod <= [member collision_max_lod]): one static
 ## PhysicsServer body per chunk holding a shape per intact component (boxes and
 ## convex hulls, shared by size), so a raycast hit (body RID + shape index)
@@ -504,7 +505,8 @@ static func _build_job(j: BuildJob) -> void:
 		var bx := Transform3D(Basis(Vector3.UP, b.yaw), Vector3(float(b.ox - corner_x), float(b.oy), float(b.oz - corner_z)))
 		var wall_t: float = exterior_wall_thickness(b.style)
 		var midrise: bool = (b.style >> 8) == ARCH_MIDRISE
-		var layout: int = _hash3(b.id, ARCH_MIDRISE, 0) if midrise else 0
+		var layout: int = _hash3(b.id, b.style >> 8, 0)
+		var footprint: Vector3 = b.size(0) if midrise and b.count() > 0 and b.kind(0) == SimBuilding.KIND_FOUNDATION else Vector3.ZERO
 		for i: int in b.count():
 			var s: int = st[i]
 			if s == STATE_REMOVED:
@@ -533,13 +535,19 @@ static func _build_job(j: BuildJob) -> void:
 			var key: int = ckey(bi, i)
 			var ibit: int = INTERIOR_BIT if interior else 0
 			var light_or_base: float = float(j.lit.get(dk, 0.0)) if kind == SimBuilding.KIND_WINDOW_GLASS else weather_offset(b, i, kind)
-			var custom := Color(component_damage(s, b.health(i)) if j.damage_shown else 0.0, light_or_base, custom_z(kind, interior), 1.0)
-			if midrise and kind == SimBuilding.KIND_FLOOR_SLAB and s != STATE_DETACHED and b.pos(i).y > b.floors * STOREY_H:
-				for cap: Array in roof_edges(b.pos(i).x, size, frame):
-					_append(j, groups, cap[0], cap[1], key, custom)
-				var housing := Color(custom.r, 1.0, 0.0, 1.0)
-				for part: Array in roof_services(layout >> 6, b.pos(i).x, size, frame):
-					_append(j, groups, part[0], part[1], key, housing)
+			var custom := Color(component_damage(s, b.health(i)) if j.damage_shown else 0.0, light_or_base, facade_z(b, i, kind, interior, layout), 1.0)
+			if midrise and kind == SimBuilding.KIND_FLOOR_SLAB and s != STATE_DETACHED:
+				var fittings := Color(custom.r, 1.0, 0.0, 1.0)
+				if b.pos(i).y > b.floors * STOREY_H:
+					for cap: Array in roof_edges(b.pos(i).x, size, frame):
+						_append(j, groups, cap[0], cap[1], key, custom)
+					for part: Array in roof_services(layout >> 6, b.pos(i).x, size, frame):
+						_append(j, groups, part[0], part[1], key, fittings)
+				elif footprint != Vector3.ZERO:
+					var local: Vector3 = b.pos(i) - b.pos(0)
+					var storey: int = roundi((b.pos(i).y + size.y * 0.5 - GROUND_FLOOR) / STOREY_H)
+					for band: Array in string_course(layout >> 12, storey, b.floors, footprint, local, size, frame):
+						_append(j, groups, band[0], band[1], key, fittings)
 			if _has_parts(kind, mat) and not (s == STATE_DETACHED and kind == SimBuilding.KIND_DOOR):
 				var parts: Array = render_parts(b, i, frame, s != STATE_DETACHED and j.open_doors.has(dk), wall_t, layout if s != STATE_DETACHED else 0)
 				for p: Array in parts:
@@ -609,6 +617,28 @@ static func panel_finish(style: int, center_y: float) -> int:
 		1:
 			return MaterialLibrary.Mat.STONE if center_y < STOREY_H else MaterialLibrary.Mat.BRICK_MASONRY
 	return MaterialLibrary.Mat.STONE
+
+
+## Projecting belt of precast stone at the podium, optionally repeated
+## under the penthouse or up each floor. Match the actual perimeter so
+## strips cut around the stair opening never receive any inside trim.
+static func string_course(layout: int, storey: int, floors: int, footprint: Vector3, local: Vector3, size: Vector3, frame: Transform3D) -> Array:
+	var out: Array = []
+	if storey != 1 and (layout & 1) == 0 and (storey != floors - 1 or (layout & 2) == 0):
+		return out
+	var concrete: int = MaterialLibrary.Mat.REINFORCED_CONCRETE * 1024 + BuildingShapes.SHAPE_BOX
+	var edge: int = (MaterialLibrary.PAINTED_TRIM if (layout & 4) == 0 else MaterialLibrary.Mat.STEEL) * 1024 + BuildingShapes.SHAPE_BOX
+	var d: float = 0.24 if storey == 1 else 0.14
+	var h: float = size.y * 0.64
+	for side: float in [-1.0, 1.0]:
+		if absf(side * local.z + (size.z - footprint.z) * 0.5) < 0.002:
+			_part(out, concrete, frame, Vector3(0, -0.02, side * (size.z + d) * 0.5), Vector3(size.x, h, d))
+			_part(out, edge, frame, Vector3(0, h * 0.5 + 0.01, side * (size.z + d + 0.05) * 0.5), Vector3(size.x, 0.06, d + 0.05))
+		if absf(side * local.x + (size.x - footprint.x) * 0.5) < 0.002:
+			# Side strips run the full depth. Close both projecting ends.
+			_part(out, concrete, frame, Vector3(side * (size.x + d) * 0.5, -0.02, 0), Vector3(d, h, size.z + 2.0 * d))
+			_part(out, edge, frame, Vector3(side * (size.x + d + 0.05) * 0.5, h * 0.5 + 0.01, 0), Vector3(d + 0.05, 0.06, size.z + 2.0 * (d + 0.05)))
+	return out
 
 
 ## Three uninterrupted strips make up the final deck. Keep the coping
@@ -698,6 +728,18 @@ static func render_parts(b: SimBuilding, i: int, frame: Transform3D, open: bool,
 			_part(out, trim, f, Vector3(0, -h * 0.5 - 0.03, out_d * 0.5), Vector3(w + 0.12, 0.06, out_d))
 			var in_d: float = tw * 0.5 + 0.03
 			_part(out, trim, f, Vector3(0, -h * 0.5 - 0.0125, -in_d * 0.5), Vector3(w + 0.06, 0.025, in_d))
+		if (b.style >> 8) != ARCH_MIDRISE:
+			if shade_layout != 0 and not interior and w > 0.85:
+				# The core leaves 450 mm between openings. Each casing or
+				# decorative shutter uses at most 210 mm of its neighbour's pier.
+				var shutters: bool = (shade_layout & 1) != 0
+				var jamb: int = MaterialLibrary.Mat.TIMBER * 1024 + BuildingShapes.SHAPE_BOX if shutters else trim
+				var width: float = 0.20 if shutters else 0.08
+				for side: float in [-1.0, 1.0]:
+					_part(out, jamb, f, Vector3(side * ((w + width) * 0.5 + 0.01), 0, tw * 0.5 + 0.021), Vector3(width, h, 0.05))
+				var hood: float = 0.085 if shutters else 0.15
+				_part(out, trim, f, Vector3(0, h * 0.5 + 0.05, (tw + hood) * 0.5), Vector3(w + width * 2.0 + 0.04, 0.10, hood))
+			return out
 		# One bit per elevation keeps the brise-soleil aligned up the block.
 		# The tilted panel starts on the head rail and carries a folded lip.
 		if shade_layout != 0 and not interior and bottom > STOREY_H and w > 1.0:
@@ -751,6 +793,17 @@ static func render_parts(b: SimBuilding, i: int, frame: Transform3D, open: bool,
 			var y: float = h * 0.5 + 0.27
 			_part(out, steel_key, outer, Vector3(0, y, 0.85), Vector3(w + 1.2, 0.12, 1.5))
 			_part(out, trim, outer, Vector3(0, y - 0.075, 0.86), Vector3(w + 1.12, 0.03, 1.4))
+		elif not interior and not garage and size.x > size.z and b.pos(i).z > 0.0:
+			# Front porch hood carried on two short raking brackets. Clear
+			# the swing and the neighbouring windows' trim on narrow piers.
+			var z0: float = tw * 0.5
+			var y0: float = h * 0.5 + 0.22
+			var cap: int = MaterialLibrary.Mat.STEEL * 1024 + BuildingShapes.SHAPE_BOX
+			_part(out, trim, f, Vector3(0, y0, z0 + 0.47), Vector3(w + 0.40, 0.12, 0.94))
+			_part(out, cap, f, Vector3(0, y0 + 0.085, z0 + 0.50), Vector3(w + 0.44, 0.05, 1.0))
+			for side: float in [-1.0, 1.0]:
+				var brace := Transform3D(Basis(Vector3.RIGHT, -0.6), Vector3(side * (w * 0.5 + 0.12), y0 - 0.26, z0 + 0.29))
+				_part(out, trim, f * brace, Vector3.ZERO, Vector3(0.09, 0.09, 0.72))
 		return out
 	# Pitched / hip roof: the roof itself, fascia boards under the eaves and
 	# barge boards along the gable verges.
@@ -768,10 +821,16 @@ static func render_parts(b: SimBuilding, i: int, frame: Transform3D, open: bool,
 		return out
 	var run: float = size.z * 0.5
 	var slope_len: float = sqrt(size.y * size.y + run * run)
+	# Gen 4 splits a gable along its ridge into consecutive sections.
+	# Barge boards belong only on the two free ends of the whole run.
+	var ridge: Vector3 = b.local_frame(i).basis.x
 	for sx: float in [-1.0, 1.0]:
+		var next: int = i + (1 if sx * (ridge.x + ridge.z) > 0.0 else -1)
+		if next >= 0 and next < b.count() and b.kind(next) == kind and b.material(next) == b.material(i) and b.size(next).is_equal_approx(size):
+			if b.pos(next).distance_to(b.pos(i) + ridge * (sx * size.x)) < 0.001:
+				continue
 		for sz: float in [-1.0, 1.0]:
 			# verge from the eave (z = sz * run, y = y0) up to the ridge (z = 0, y = -y0)
-			var d := Vector3(0.0, size.y, -sz * run) / slope_len
 			var up_out := Vector3(0.0, run, sz * size.y) / slope_len
 			var mid := Vector3(sx * (size.x * 0.5 - ft * 0.5), 0.0, sz * run * 0.5) - up_out * (fh * 0.5 - 0.02)
 			var zz: Vector3 = Vector3(1, 0, 0).cross(up_out)
@@ -1277,16 +1336,47 @@ func toggle_door(hit: Dictionary) -> bool:
 ## Offset the panel-local height by the distance to the ground floor.
 ## Above 1.2 m the ground splash and moss terms are both fully faded.
 static func weather_offset(b: SimBuilding, i: int, kind: int) -> float:
-	if kind == SimBuilding.KIND_WALL or kind == SimBuilding.KIND_BEAM or kind == SimBuilding.KIND_FLOOR_SLAB:
-		return clampf((b.pos(i).y - b.size(i).y * 0.5 - GROUND_FLOOR) / 1.2, 0.0, 1.0)
+	match kind:
+		SimBuilding.KIND_WALL, SimBuilding.KIND_BEAM, SimBuilding.KIND_FLOOR_SLAB, SimBuilding.KIND_WINDOW_FRAME, SimBuilding.KIND_ROOF_PITCHED, SimBuilding.KIND_ROOF_HIP:
+			return clampf((b.pos(i).y - b.size(i).y * 0.5 - GROUND_FLOOR) / 1.2, 0.0, 1.0)
 	return 0.0
+
+
+## Reuse the exterior tag of the Forward+ float buffer for a common finish
+## and the distance along the elevation (or gable ridge). Its integer part
+## selects one of 128 finishes, the fractional part spans -64..64 metres.
+## Building-local offsets let courses cross panel joints without drifting
+## when the camera rebases. The second bank identifies window joinery.
+static func facade_z(b: SimBuilding, i: int, kind: int, interior: bool, layout: int) -> float:
+	if interior:
+		return 1.0
+	var along: float = 0.0
+	var finish: int = 1 + ((layout >> 16) & 127)
+	match kind:
+		SimBuilding.KIND_WALL, SimBuilding.KIND_BEAM:
+			var size: Vector3 = b.size(i)
+			along = b.pos(i).x if size.x >= size.z else b.pos(i).z
+		SimBuilding.KIND_ROOF_PITCHED:
+			var f: Transform3D = b.local_frame(i)
+			var axis: Vector3 = f.basis.x if _is_roof_material(MaterialLibrary.component_material_id(kind, b.material(i))) else f.basis.z
+			along = f.origin.dot(axis)
+		SimBuilding.KIND_WINDOW_FRAME:
+			finish += 128
+		SimBuilding.KIND_DOOR, SimBuilding.KIND_ROOF_HIP:
+			# Door and whole hip roofs have no panel joints. Their UVs
+			# stay centred on the leaf and the ridge respectively.
+			along = 0.0
+		_:
+			return custom_z(kind, false)
+	return -float(finish) - clampf(0.5 + along / 128.0, 0.0, 0.9999)
 
 
 ## Per-instance custom data of a component as the shaders get it.
 func component_custom(b: SimBuilding, i: int) -> Color:
 	var kind: int = b.kind(i)
 	var light_or_base: float = float(_lit.get(dkey(b.id, i), 0.0)) if kind == SimBuilding.KIND_WINDOW_GLASS else weather_offset(b, i, kind)
-	return Color(component_damage(b.states[i], b.health(i)) if damaged_visuals else 0.0, light_or_base, custom_z(kind, b.is_interior(i)), 1.0)
+	var layout: int = _hash3(b.id, b.style >> 8, 0)
+	return Color(component_damage(b.states[i], b.health(i)) if damaged_visuals else 0.0, light_or_base, facade_z(b, i, kind, b.is_interior(i), layout), 1.0)
 
 
 ## Custom data z of a component: 1 interior, [constant CUSTOM_SLAB] floor /
@@ -1303,7 +1393,8 @@ static func custom_z(kind: int, interior: bool) -> float:
 ## custom data z and the [ShelterMap] (CPU mirror of the shader's rule; tests).
 ## Slab undersides are ceilings over rooms (the core only emits floor and
 ## ceiling slabs inside a mass's walls), so they always read as interior.
-## Other faces ask the shelter map: vertical faces 0.6 m along their normal,
+## Other faces ask the shelter map: vertical faces 1.1 m along their normal
+## (450 mm overhang plus the 0.8 m texel's half diagonal),
 ## horizontal ones 0.7 m around (an eave soffit is not a ceiling). The map's
 ## 0.8 m texels cannot resolve a ceiling's edge from its wall, which is why
 ## slabs do not rely on it (docs/reports/ceiling-gaps.md).
@@ -1313,7 +1404,7 @@ static func face_reads_interior(z: float, p: Vector3, n: Vector3, shelter: Shelt
 	if absf(z - CUSTOM_SLAB) < 0.25 and n.y < -0.5:
 		return true
 	if absf(n.y) < 0.5:
-		return _sheltered(shelter, p + n * 0.6 + Vector3(0.0, 0.2, 0.0))
+		return _sheltered(shelter, p + n * 1.1 + Vector3(0.0, 0.2, 0.0))
 	var q: Vector3 = p + Vector3(0.0, 0.3 if n.y > 0.0 else -0.3, 0.0)
 	return _sheltered(shelter, q + Vector3(0.7, 0, 0)) and _sheltered(shelter, q - Vector3(0.7, 0, 0)) \
 		and _sheltered(shelter, q + Vector3(0, 0, 0.7)) and _sheltered(shelter, q - Vector3(0, 0, 0.7))
@@ -1329,16 +1420,19 @@ func _refresh_custom(c: BChunk, bi: int, i: int) -> void:
 	var k: int = ckey(bi, i)
 	if c.hidden.has(k):
 		return
-	var cd: Color = component_custom(b, i)
+	var damage: float = component_damage(b.states[i], b.health(i)) if damaged_visuals else 0.0
+	var glass: bool = b.kind(i) == SimBuilding.KIND_WINDOW_GLASS
+	var light: float = float(_lit.get(dkey(b.id, i), 0.0)) if glass else 0.0
 	for p: int in (c.slots.get(k, PackedInt32Array()) as PackedInt32Array):
 		var gi: int = p >> 20
 		if gi < c.groups.size():
 			var o: int = (p & 0xFFFFF) * FLOATS_PER_INSTANCE + 12
 			var gd: GroupData = c.group_data[gi]
-			gd.buf[o] = cd.r
-			gd.buf[o + 1] = cd.g
-			gd.buf[o + 2] = cd.b
-			gd.buf[o + 3] = cd.a
+			# Keep the geometry-specific weather and finish tags. A
+			# fitting belongs to its slab but is never itself a ceiling.
+			gd.buf[o] = damage
+			if glass:
+				gd.buf[o + 1] = light
 			_mark_group(c, gi)
 
 
