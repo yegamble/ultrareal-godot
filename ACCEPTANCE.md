@@ -20,7 +20,7 @@ requires separate [implementation evidence](docs/region/review.md).
 
 | Gate | Status | Required result |
 |---|---|---|
-| R1 | UNVERIFIED | [Site selection](docs/region/astra-01.md) passes eligibility, reproducibility and cost checks |
+| R1 | PASS | [Review of `998b763`](docs/reports/region-sites.md) matched 40 ranked triples across five seeds, met the [cost limits](BENCHMARKS.md#r1-site-selection) and verified both suburb transports. Harbour access and graded roads remain open. |
 | R2 | UNVERIFIED | Three centres connect by graded roads, six directed walks and grounded traversal |
 | R3 | UNVERIFIED | Distinct settlement profiles, historical layers, reachable interiors and structural tests pass rendered review |
 | R4 | UNVERIFIED | Travel time, capacity, deliveries and unmet demand respond to the actual network |

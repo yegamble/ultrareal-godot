@@ -5,6 +5,30 @@ This is a laptop SoC, not the eventual "reference desktop"; desktop numbers are 
 
 Numbers are added only from executed runs, with the command that produced them.
 
+## R1 site selection
+
+2026-12-13 · `998b763` · Linux amd64 · Intel Xeon Platinum 8573C · four CPUs of cgroup quota, 16 GiB memory · Go 1.26.12 · `GOMAXPROCS=4`. Astra and the reviewer ran the [same benchmark commands](docs/region/astra-01.md#verification) in separate windows with the local test and rendering workloads idle. Timings exclude the race detector. These are planner measurements on seed 7, independent of game frame times.
+
+Cold includes constructing the generator for each single iteration. Each warm sample measures ten complete selections on a generator prewarmed once outside the timer. Both include the terrain rectangle and all planner allocations. The [review](docs/reports/region-sites.md) covers the inputs and result ownership. The gates are 20 s cold median and 250 ms warm median.
+
+| Run | Median ms/op | Worst ms/op | Median MiB/op | Worst MiB/op | Median allocs/op |
+|---|---:|---:|---:|---:|---:|
+| Astra · cold | 12,127.658 | 12,275.993 | 131.459 | 131.459 | 556 |
+| Astra · warm | 92.651 | 103.008 | 6.750 | 6.751 | 44 |
+| Reviewer · cold | 14,130.073 | 17,158.155 | 131.459 | 131.464 | 555 |
+| Reviewer · warm | 84.325 | 108.756 | 6.750 | 6.750 | 44 |
+
+Each cold operation computed 16 terrain regions. Each warm operation computed zero. All samples had zero evictions. The 32 MiB allocation gate applies to warm operations. Each 2,384-byte result is value-owned, independent of the erosion cache.
+
+Raw samples in execution order follow. Times are nanoseconds per operation. The byte counts and allocation counts use the same order.
+
+| Run | ns/op | B/op | allocs/op |
+|---|---|---|---|
+| Astra · cold | 12127657511 / 12275992551 / 12200965651 / 11690270249 / 11834776618 | 137844448 / 137844240 / 137844432 / 137844320 / 137844432 | 557 / 556 / 556 / 555 / 556 |
+| Astra · warm | 93294999 / 103007887 / 92651052 / 87591406 / 89262155 | 7078602 / 7078056 / 7078067 / 7078056 / 7078056 | 44 / 44 / 44 / 44 / 44 |
+| Reviewer · cold | 12547781669 / 13278746724 / 14130072848 / 17158154943 / 15070485945 | 137844320 / 137849800 / 137844208 / 137844432 / 137844208 | 555 / 565 / 554 / 556 / 554 |
+| Reviewer · warm | 84324963 / 83956375 / 108756018 / 83144107 / 88929828 | 7078080 / 7078056 / 7078067 / 7078067 / 7078056 | 44 / 44 / 44 / 44 / 44 |
+
 ## Existing walk query baseline for regional planning (2026-12-13)
 
 Linux amd64, Xeon Platinum 8573C, Go 1.26.10, `13ceae0`. From `core/`,

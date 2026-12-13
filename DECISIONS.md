@@ -1,8 +1,8 @@
 # Decisions
 
-The [regional generation proposal](docs/region/README.md) is pending
-implementation review. Its proposed configuration, wire additions and
-migration plan have no effect on the contracts below.
+The [regional generation proposal](docs/region/README.md) has a standalone
+site selector. Proposed configuration, wire additions and migration stay
+under review. The existing runtime contracts still apply.
 
 | # | Date | Decision | Why |
 |---|---|---|---|
@@ -70,3 +70,5 @@ migration plan have no effect on the contracts below.
 | 62 | 2026-12-02 | Broadleaf foliage masses are a few large intersecting quads of a dense leaf-cluster scan (5 at LOD0; High keeps 3, Ultra 5; LOD1 the same 3), no crown cores; leaves drawn up to 2x their scanned size | Thinned small cards over opaque cores showed the cores as dark balls at High (the owner's machine); the shipped-game cluster-quad approach is full at High and, with the next two decisions, cheaper than the cored crowns (walk x0.823, forest x0.593). docs/reports/veg-leafy.md §B2, §B4 |
 | 63 | 2026-12-02 | The outward quad of each crown mass is one-sided per view (the vertex shader drops it when its normal faces away from the camera seen from the crown centre); every cluster quad dissolves edge-on | The far half of the crown shell is hidden behind the near half: dropping it halves those quads' fill; edge-on quads otherwise show as lines and lit plates. docs/reports/veg-leafy.md §B2 |
 | 64 | 2026-12-02 | `VegetationMeshGen.legacy` is a level (1 = main 2b85abd, 2 = main 02bea1f) and scenario_run `crowns_base` picks the generation `-crowns` swaps in | Each crown change is measured in one process against the generation it replaces. |
+| 65 | 2026-12-13 | [R1](docs/reports/region-sites.md) ranks up to eight alternatives in Go with a 16 m terrain survey, spatial thinning and a bounded exhaustive search. Each selection owns its data. | A later road planner can reject an unsuitable alignment without changing a site ID, resampling the world or holding terrain buffers. Proximity to a sea sample does not guarantee a harbour connection. |
+| 66 | 2026-12-13 | Require Go 1.26.12 in `core/go.mod`. | The previous minor-only declaration let CI choose Go 1.26.11. The patch resolves three standard-library findings with the existing vulnerability check enabled. |
