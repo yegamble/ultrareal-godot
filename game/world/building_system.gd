@@ -502,6 +502,7 @@ static func _build_job(j: BuildJob) -> void:
 		var st: PackedByteArray = j.states[bi]
 		var bx := Transform3D(Basis(Vector3.UP, b.yaw), Vector3(float(b.ox - corner_x), float(b.oy), float(b.oz - corner_z)))
 		var wall_t: float = exterior_wall_thickness(b.style)
+		var midrise: bool = (b.style >> 8) == ARCH_MIDRISE
 		for i: int in b.count():
 			var s: int = st[i]
 			if s == STATE_REMOVED:
@@ -525,9 +526,14 @@ static func _build_job(j: BuildJob) -> void:
 			var interior: bool = b.is_interior(i)
 			var mat: int = MaterialLibrary.component_material_id(kind, b.material(i), interior)
 			var size: Vector3 = b.size(i)
+			if midrise and (kind == SimBuilding.KIND_WALL or kind == SimBuilding.KIND_BEAM) and is_equal_approx(minf(size.x, size.z), wall_t):
+				mat = panel_finish(b.style, b.pos(i).y)
 			var key: int = ckey(bi, i)
 			var ibit: int = INTERIOR_BIT if interior else 0
 			var custom := Color(component_damage(s, b.health(i)) if j.damage_shown else 0.0, float(j.lit.get(dk, 0.0)), custom_z(kind, interior), 1.0)
+			if midrise and kind == SimBuilding.KIND_FLOOR_SLAB and s != STATE_DETACHED and b.pos(i).y > b.floors * STOREY_H:
+				for cap: Array in roof_edges(b.pos(i).x, size, frame):
+					_append(j, groups, cap[0], cap[1], key, custom)
 			if _has_parts(kind, mat) and not (s == STATE_DETACHED and kind == SimBuilding.KIND_DOOR):
 				var parts: Array = render_parts(b, i, frame, s != STATE_DETACHED and j.open_doors.has(dk), wall_t)
 				for p: Array in parts:
@@ -586,6 +592,34 @@ static func exterior_wall_thickness(style: int) -> float:
 	if (style >> 8) == ARCH_MIDRISE:
 		return 0.3
 	return WALL_T[clampi(style & 0xFF, 0, WALL_T.size() - 1)]
+
+
+## The weather skin wraps the lintels. Only the outside 300 mm panels
+## receive this treatment. Inside bearing walls retain their concrete.
+static func panel_finish(style: int, center_y: float) -> int:
+	match style & 0xFF:
+		0:
+			return MaterialLibrary.Mat.BRICK_MASONRY if center_y < STOREY_H else MaterialLibrary.Mat.TIMBER
+		1:
+			return MaterialLibrary.Mat.STONE if center_y < STOREY_H else MaterialLibrary.Mat.BRICK_MASONRY
+	return MaterialLibrary.Mat.STONE
+
+
+## Three uninterrupted strips make up the final deck. Keep the coping
+## attached to its own strip, with end returns on the outer strips only.
+static func roof_edges(local_x: float, size: Vector3, frame: Transform3D) -> Array:
+	var out: Array = []
+	var concrete: int = MaterialLibrary.Mat.REINFORCED_CONCRETE * 1024 + BuildingShapes.SHAPE_BOX
+	var flashing: int = MaterialLibrary.Mat.STEEL * 1024 + BuildingShapes.SHAPE_BOX
+	for side: float in [-1.0, 1.0]:
+		var z: float = side * (size.z - 0.18) * 0.5
+		_part(out, concrete, frame, Vector3(0, size.y * 0.5 + 0.18, z), Vector3(size.x, 0.36, 0.18))
+		_part(out, flashing, frame, Vector3(0, size.y * 0.5 + 0.385, z), Vector3(size.x, 0.05, 0.24))
+	if absf(local_x) > 0.01:
+		var x: float = signf(local_x) * (size.x - 0.18) * 0.5
+		_part(out, concrete, frame, Vector3(x, size.y * 0.5 + 0.18, 0), Vector3(0.18, 0.36, size.z - 0.36))
+		_part(out, flashing, frame, Vector3(x, size.y * 0.5 + 0.385, 0), Vector3(0.24, 0.05, size.z - 0.42))
+	return out
 
 
 ## Render instances of a multi-part component: [[group key without the
@@ -660,6 +694,14 @@ static func render_parts(b: SimBuilding, i: int, frame: Transform3D, open: bool,
 			_part(out, trim, f, Vector3(-w * 0.5 - 0.035, 0.035, z), Vector3(0.07, h + 0.07, 0.02))
 			_part(out, trim, f, Vector3(w * 0.5 + 0.035, 0.035, z), Vector3(0.07, h + 0.07, 0.02))
 			_part(out, trim, f, Vector3(0, h * 0.5 + 0.035, z), Vector3(w + 0.14, 0.07, 0.02))
+		if not interior and (b.style >> 8) == ARCH_MIDRISE:
+			# Fixed to the frame above the leaf. Opening the door never
+			# swings the canopy into the entrance.
+			var outer: Transform3D = BuildingShapes.canonical(frame, size, _outward(b, i))[0]
+			var steel_key: int = MaterialLibrary.Mat.STEEL * 1024 + BuildingShapes.SHAPE_BOX
+			var y: float = h * 0.5 + 0.27
+			_part(out, steel_key, outer, Vector3(0, y, 0.85), Vector3(w + 1.2, 0.12, 1.5))
+			_part(out, trim, outer, Vector3(0, y - 0.075, 0.86), Vector3(w + 1.12, 0.03, 1.4))
 		return out
 	# Pitched / hip roof: the roof itself, fascia boards under the eaves and
 	# barge boards along the gable verges.

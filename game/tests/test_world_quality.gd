@@ -203,6 +203,26 @@ func test_midrise_openings_match_bearing_walls() -> void:
 		check_near(absf(casing.origin.x - b.pos(3).x), 0.11, 1e-5, "20 mm casing fits the hall wall")
 
 
+func test_midrise_facades_and_roof_trim() -> void:
+	var b: SimBuilding = _synthetic_building()
+	b.style = (8 << 8) | 1
+	check_eq(BuildingSystem.panel_finish(b.style, 1.2), MaterialLibrary.Mat.STONE, "stone plinth")
+	check_eq(BuildingSystem.panel_finish(b.style, 4.0), MaterialLibrary.Mat.BRICK_MASONRY, "upper brick veneer")
+	check_eq(BuildingSystem.panel_finish(8 << 8, 5.0), MaterialLibrary.Mat.TIMBER, "board cladding")
+	var closed: Array = BuildingSystem.render_parts(b, 3, b.local_frame(3), false, 0.3)
+	var opened: Array = BuildingSystem.render_parts(b, 3, b.local_frame(3), true, 0.3)
+	var soffit: Transform3D = closed.back()[1]
+	check_eq(soffit, opened.back()[1], "opening door leaves canopy in place")
+	check(soffit.origin.x > 4.6 and soffit.origin.y > 2.3, "canopy projects outward above the door")
+	var section := Vector3(3.6, 0.25, 11.0)
+	var middle: Array = BuildingSystem.roof_edges(0, section, Transform3D.IDENTITY)
+	var side: Array = BuildingSystem.roof_edges(-3.6, section, Transform3D.IDENTITY)
+	check_eq(middle.size(), 4, "two capped ends on middle slab")
+	check_eq(side.size(), 6, "one extra capped return on side slab")
+	var end: Transform3D = side.back()[1]
+	check(end.origin.x < -1.6 and end.origin.y > 0.48, "flashing on outer edge above deck")
+
+
 func test_damage_custom_data() -> void:
 	check_near(BuildingSystem.component_damage(0, 1.0), 0.0, 1e-6, "intact")
 	check_near(BuildingSystem.component_damage(0, 0.4), 0.6, 1e-6, "health 0.4")
