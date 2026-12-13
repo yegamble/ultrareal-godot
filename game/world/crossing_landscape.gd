@@ -41,6 +41,7 @@ void vertex() {
 }
 
 void fragment() {
+	float land_lod = ur_land_lod(land_pos);
 	// Suppress the coarse surface under live tiles. Leave a narrow overlap
 	// at the seam to close differences in the two meshes' interpolation.
 	vec2 tile = UV * 128.0;
@@ -53,18 +54,24 @@ void fragment() {
 	vec4 pattern = texture(detail_tex, land_pos.xz * 0.0041);
 	float macro = 0.7 * pattern.r + 0.3 * pattern.b;
 	vec3 grass = mix(meadow, meadow * vec3(1.4, 0.96, 0.55), ur_grass_dry);
-	vec3 sand = mix(vec3(0.38, 0.24, 0.125), vec3(0.63, 0.48, 0.29), macro) * (0.96 - 0.28 * n.x);
+	vec3 sand = ur_crossing_sand(n, pattern);
 	vec3 land = mix(grass, sand, smoothstep(0.1, 0.88, COLOR.r));
-	float rock = smoothstep(0.025, 0.21, 1.0 - up);
+	// Broken outcrops give way to fine scree before the valley floor.
+	// The cover pattern follows the same unwrapped metres as the live mesh.
+	float exposure = (1.0 - up) + (macro - 0.5) * 0.16 + (pattern.g - 0.5) * 0.055;
+	float rock = smoothstep(0.052, 0.23, exposure);
+	vec3 scree = mix(vec3(0.191, 0.151, 0.106), sand * 0.78, COLOR.r);
+	land = mix(land, scree, smoothstep(0.018, 0.13, exposure));
+	vec4 cliff = vec4(0.0);
 	if (rock > 0.0) {
-		vec4 cliff = ur_cliff(land_pos, pattern);
+		cliff = ur_crossing_cliff(land_pos, pattern, land_lod);
 		land = mix(land, cliff.rgb, rock);
-		n = ur_cliff_normal(land_pos, n, cliff.a, rock);
 	}
+	n = ur_cliff_normal(land_pos, n, cliff.a, rock);
 	NORMAL = mat3(VIEW_MATRIX) * n;
 	// The overview carries a measure of enclosure. Ravines receive
 	// less skylight than adjacent open slopes at the same inclination.
-	land *= mix(1.0, 0.55, COLOR.a);
+	land *= mix(1.0, 0.64, COLOR.a);
 	land *= mix(0.82, 1.13, macro) * (1.0 - 0.34 * ur_wetness);
 	land = mix(land, vec3(0.025, 0.06, 0.09), COLOR.g);
 	float snow = smoothstep(0.0, 0.25, ur_snow_cover * 1.4 - (1.0 - up) * 2.2);
@@ -211,8 +218,9 @@ static func build(n: int, heights: PackedFloat32Array, flags: PackedByteArray) -
 	return {"arrays": arrays, "min_height": low}
 
 
-## Positive curvature across 64 and 256 metre spans. Pair opposite
-## directions so an inclined plane receives the same light as flat land.
+## Positive principal curvatures over 64 and 256 metre spans. At a saddle
+## the open downslope view does not cancel the shadow of both side walls.
+## Diagonal neighbours capture channels at any bearing on the grid.
 static func enclosure(vertices: PackedVector3Array, x: int, z: int) -> float:
 	var i: int = z * GRID + x
 	var h: float = vertices[i].y
@@ -222,7 +230,12 @@ static func enclosure(vertices: PackedVector3Array, x: int, z: int) -> float:
 			break
 		var dx: float = vertices[i - r].y + vertices[i + r].y - 2.0 * h
 		var dz: float = vertices[i - r * GRID].y + vertices[i + r * GRID].y - 2.0 * h
-		sheltered += maxf(dx + dz, 0.0) / (4.0 * r * STEP)
+		var a: int = r * (GRID + 1)
+		var b: int = r * (GRID - 1)
+		var dxz: float = 0.25 * (vertices[i + a].y + vertices[i - a].y - vertices[i + b].y - vertices[i - b].y)
+		var spread: float = sqrt((dx - dz) * (dx - dz) + 4.0 * dxz * dxz)
+		var positive: float = maxf(dx + dz, 0.5 * (dx + dz + spread))
+		sheltered += maxf(positive, 0.0) / (4.0 * r * STEP)
 	return smoothstep(0.015, 0.35, sheltered)
 
 

@@ -13,14 +13,52 @@ vec4 ur_cliff(vec3 p, vec4 warp) {
 	return vec4(stone, relief);
 }
 
-// Surface gradient from neighbouring pixels. Unlike a flat projection
-// this keeps the apparent depth of a fracture on a steep, oblique slope.
+// Highland Crossing. Pixel footprint in log2 metres, including the rise of
+// steep faces. Calculate outside material branches so Metal can select a
+// stable mip level even where the rock mask cuts through a pixel quad.
+float ur_land_lod(vec3 p) {
+	vec3 area = cross(dFdx(p), dFdy(p));
+	return 0.25 * log2(max(dot(area, area), 1e-12));
+}
+
+// Two perpendicular cuts through the same uplifted beds. A single face
+// projection stretches into stripes wherever it looks along a hillside.
+// The third, nearly horizontal cut carves runoff channels through both.
+// LOD offsets account for 512 texture samples per repeat at each scale.
+vec4 ur_crossing_cliff(vec3 p, vec4 warp, float lod) {
+	vec2 strike = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * p.xz;
+	float bed = p.y + 0.16 * strike.x + 0.07 * strike.y + 5.0 * (warp.r - 0.5);
+	vec4 layers = textureLod(detail_tex, vec2(strike.x * 0.0023, bed * 0.0055), lod + 1.0);
+	vec4 blocks = textureLod(detail_tex, vec2(strike.y * 0.0075, bed * 0.0045)
+			+ 0.024 * (layers.rg - 0.5), lod + 1.6);
+	vec2 slope_uv = strike + vec2(0.17, -0.2) * p.y + (warp.rb - 0.5) * 3.0;
+	vec4 cuts = textureLod(detail_tex, slope_uv * 0.012, lod + 2.6);
+	float seams = smoothstep(0.57, 0.82, max(cuts.b, blocks.b));
+	float ledges = smoothstep(0.29, 0.7, 0.52 * layers.r + 0.28 * blocks.r + 0.2 * warp.b);
+	float outcrop = smoothstep(0.18, 0.68, 0.65 * blocks.g + 0.35 * cuts.r);
+	vec3 stone = mix(vec3(0.086, 0.092, 0.104), vec3(0.325, 0.288, 0.239), ledges);
+	stone *= (0.83 + 0.38 * outcrop) * (0.8 + 0.45 * cuts.r) * (1.0 - 0.37 * seams);
+	float relief = 2.3 * ledges + 1.8 * blocks.r + 0.85 * outcrop + 1.5 * cuts.r - 0.52 * seams;
+	return vec4(stone, relief);
+}
+
+// Coarse sand is left in darker swales. The eastward wind picks up the
+// lighter fraction and deposits it along the lee side of the dune.
+vec3 ur_crossing_sand(vec3 n, vec4 warp) {
+	float drift = dot(n.xz, vec2(0.97, 0.233));
+	float silt = smoothstep(0.18, 0.77, 0.64 * warp.r + 0.36 * warp.b + 0.37 * drift);
+	vec3 sediment = mix(vec3(0.314, 0.174, 0.084), vec3(0.635, 0.47, 0.276), silt);
+	return sediment * (0.98 - 0.18 * drift + 0.14 * (warp.g - 0.5));
+}
+
+// Surface gradient from neighbouring pixels. Limit the apparent slope of
+// sub-pixel fractures so grazing angles don't throw black, sparkling flecks.
 vec3 ur_cliff_normal(vec3 p, vec3 n, float relief, float strength) {
 	vec3 dx = dFdx(p);
 	vec3 dy = dFdy(p);
 	vec3 u = cross(dy, n);
 	vec3 v = cross(n, dx);
 	float det = dot(dx, u);
-	vec3 grad = u * dFdx(relief) + v * dFdy(relief);
-	return normalize(n - grad * (strength * sign(det) / max(abs(det), 1e-6)));
+	vec3 grad = (u * dFdx(relief) + v * dFdy(relief)) * sign(det) / max(abs(det), 1e-6);
+	return normalize(n - grad * (strength * inversesqrt(1.0 + 0.8 * dot(grad, grad))));
 }

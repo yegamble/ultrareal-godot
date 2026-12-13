@@ -108,8 +108,10 @@ void fragment() {
 
 	// Macro variation (one fetch, two channels at ~240 m / cellular ~10 m*24).
 	vec3 land_pos = p;
+	float land_lod = 0.0;
 	if (road_span > 0.0) {
 		land_pos.xz += road_origin - ur_origin.xz;
+		land_lod = ur_land_lod(land_pos);
 	}
 	vec4 m = texture(detail_tex, land_pos.xz * 0.0041);
 	float macro = m.r * 0.7 + m.b * 0.3;
@@ -216,16 +218,34 @@ void fragment() {
 	// it reaches pixel size and let exposed windward slopes carry pale sand.
 	float phase = dot(land_pos.xz, vec2(34.0, 8.16)) + 8.0 * m.r + 0.6 * d1.r;
 	float drift = 1.0;
-	if (road_span > 0.0 && w.a > 0.01 && near > 0.0) {
-		// Break long straight crests into shorter tongues on the lee slopes.
-		vec4 gust = texture(detail_tex, land_pos.xz * vec2(0.029, 0.013));
-		phase += 9.0 * (gust.r - 0.5) + 1.8 * gust.b;
-		drift = smoothstep(0.17, 0.67, gust.g * 0.5 + gust.r * 0.5);
-		sand *= mix(1.0, 0.76 + 0.37 * gust.r, near);
+	if (road_span > 0.0 && w.a > 0.01) {
+		sand = ur_crossing_sand(n, m) * mix(0.82, 1.14, d2.a);
+		if (near > 0.0) {
+			// Warp the ridges across the prevailing wind. In patches of
+			// exposed gravel the ripple train dies away to isolated tongues.
+			vec4 gust = textureLod(detail_tex, land_pos.xz * vec2(0.014, 0.033), land_lod + 3.5);
+			phase += 15.0 * (gust.r - 0.5) + 6.5 * (gust.b - 0.5) + 2.4 * gust.g;
+			drift = smoothstep(0.18, 0.6, gust.g * 0.42 + gust.r * 0.58);
+			float gravel = (1.0 - drift) * smoothstep(0.24, 0.74, d1.g + 0.22 * (d2.r - 0.5));
+			sand *= mix(1.0, 0.78 + 0.41 * gust.r - 0.35 * gravel, near);
+		}
+	} else {
+		sand *= 0.96 - 0.28 * n.x + 0.11 * (m.g - 0.5);
 	}
-	float resolved = drift * (1.0 - smoothstep(0.6, 3.1, fwidth(phase)));
-	float wave = sin(phase) * resolved;
-	sand *= (1.0 + wave * 0.09) * (0.96 - 0.28 * n.x + 0.11 * (m.g - 0.5));
+	float footprint = fwidth(phase);
+	float resolved = drift * (1.0 - smoothstep(0.6, 3.1, footprint));
+	float rise = sin(phase);
+	float pitch = cos(phase);
+	float wave = rise * resolved;
+	float wave_slope = pitch * resolved;
+	if (road_span > 0.0) {
+		// A second harmonic steepens the lee side as in the large dunes.
+		// Filter it independently before it becomes subpixel shimmer.
+		float crest = 0.2 * drift * (1.0 - smoothstep(0.3, 1.55, footprint));
+		wave -= crest * (2.0 * rise * pitch);
+		wave_slope -= 2.0 * crest * (2.0 * pitch * pitch - 1.0);
+	}
+	sand *= 1.0 + wave * 0.09;
 	sand_h += 0.07 * wave;
 	sand = mix(sand, grass, forest * 0.85);   // sandy ground in a stand: litter on top
 
@@ -233,17 +253,22 @@ void fragment() {
 	vec3 rock = vec3(0.26);
 	float rock_h = 0.5;
 	vec3 rock_n = n;
+	float relief = 0.0;
 	if (w.b > 0.01) {
 		vec3 bw = pow(abs(n), vec3(4.0));
 		bw /= dot(bw, vec3(1.0));
-		float sc = 0.35 * s;
-		vec4 rx = texture(detail_tex, p.zy * sc);
-		vec4 ry = texture(detail_tex, p.xz * sc);
-		vec4 rz = texture(detail_tex, p.xy * sc);
-		vec4 r1 = rx * bw.x + ry * bw.y + rz * bw.z;
-		// Sample a second scale in the plane of the cliff. Folded beds
-		// and fractured faces remain legible beyond the fine normal map.
-		vec4 cliff = ur_cliff(land_pos, m);
+		// Fine-grained triplanar detail resolves only up close. Fade to
+		// the same broad relief as the overview before leaving live land.
+		vec4 r1 = vec4(0.5);
+		if (near > 0.0 || road_span <= 0.0) {
+			float sc = 0.35 * s;
+			vec4 rx = texture(detail_tex, p.zy * sc);
+			vec4 ry = texture(detail_tex, p.xz * sc);
+			vec4 rz = texture(detail_tex, p.xy * sc);
+			r1 = mix(r1, rx * bw.x + ry * bw.y + rz * bw.z, road_span > 0.0 ? near : 1.0);
+		}
+		vec4 cliff = road_span > 0.0 ? ur_crossing_cliff(land_pos, m, land_lod) : ur_cliff(land_pos, m);
+		relief = cliff.a;
 		rock = cliff.rgb * mix(0.8, 1.16, r1.a);
 		rock *= 1.0 - smoothstep(0.78, 0.92, r1.b) * 0.55;
 		rock_h = r1.r * 0.5 + r1.a * 0.5;
@@ -259,10 +284,10 @@ void fragment() {
 			tz = vec3(tz.xy + n.xy, abs(tz.z) * n.z);
 			rock_n = normalize(tx.zyx * bw.x + ty.xzy * bw.y + tz.xyz * bw.z);
 		}
-		if (road_span > 0.0) {
-			float strength = smoothstep(0.02, 0.18, slope) * (1.0 - 0.75 * near);
-			rock_n = ur_cliff_normal(land_pos, rock_n, cliff.a, strength);
-		}
+	}
+	if (road_span > 0.0) {
+		float strength = smoothstep(0.02, 0.18, slope) * (1.0 - 0.75 * near);
+		rock_n = ur_cliff_normal(land_pos, rock_n, relief, strength);
 	}
 
 	// Under a canopy, litter covers all but the steepest rock.
@@ -282,7 +307,7 @@ void fragment() {
 	// Grass / litter ground takes its relief from the scanned normal map.
 	vec3 gtn = mix(tn, sn, clamp((bwgt.x + bwgt.y) * scan * forest, 0.0, 1.0));
 	vec3 wn_planar = normalize(n + vec3(gtn.x, 0.0, -gtn.y) * 0.55 * normal_strength * near);
-	wn_planar = normalize(wn_planar - vec3(0.12, 0.0, 0.029) * bwgt.w * cos(phase) * resolved);
+	wn_planar = normalize(wn_planar - vec3(0.12, 0.0, 0.029) * bwgt.w * wave_slope);
 	vec3 wn = normalize(mix(wn_planar, rock_n, bwgt.z));
 
 	// --- artificial surfaces (aux), only where present ---
