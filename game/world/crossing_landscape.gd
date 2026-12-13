@@ -15,9 +15,11 @@ render_mode diffuse_burley, specular_disabled;
 global uniform float ur_wetness;
 global uniform float ur_snow_cover;
 global uniform float ur_grass_dry;
+global uniform float ur_autumn;
 uniform sampler2D live_chunks : filter_linear, repeat_disable;
 uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
 #include "res://materials/rock_inc.gdshaderinc"
+#include "res://materials/crossing_cover.gdshaderinc"
 uniform vec3 meadow;
 varying vec3 world_pos;
 varying vec3 land_pos;
@@ -54,6 +56,7 @@ void fragment() {
 	vec4 pattern = texture(detail_tex, land_pos.xz * 0.0041);
 	float macro = 0.7 * pattern.r + 0.3 * pattern.b;
 	vec3 grass = mix(meadow, meadow * vec3(1.4, 0.96, 0.55), ur_grass_dry);
+	grass = ur_valley_cover(grass, land_pos, pattern, land_lod, UV2.x, ur_autumn);
 	vec3 sand = ur_crossing_sand(n, pattern);
 	vec3 land = mix(grass, sand, smoothstep(0.1, 0.88, COLOR.r));
 	// Broken outcrops give way to fine scree before the valley floor.
@@ -139,6 +142,15 @@ static func road_profile(route: PackedVector2Array, roads: Array, origin: Vector
 	return buf
 
 
+## Fade the far canopy out below the 350 m tree line and across the dry
+## slopes. Wet surfaces and developed lots retain their own surface.
+static func cover_weight(flags: int, elevation: float) -> float:
+	if (flags & 7) != TerrainChunkData.AUX_NATURAL:
+		return 0.0
+	var dry: float = float(flags >> 3) / 31.0
+	return (1.0 - smoothstep(0.0, 0.42, dry)) * (1.0 - smoothstep(210.0, 350.0, elevation))
+
+
 ## Worker side. The overview includes both endpoints. Interpolate onto a
 ## regular grid instead of rounding every fourth sample and drifting by 8 m.
 static func build(n: int, heights: PackedFloat32Array, flags: PackedByteArray) -> Dictionary:
@@ -147,11 +159,13 @@ static func build(n: int, heights: PackedFloat32Array, flags: PackedByteArray) -
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uv := PackedVector2Array()
+	var habitat := PackedVector2Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
 	verts.resize(GRID * GRID)
 	normals.resize(verts.size())
 	uv.resize(verts.size())
+	habitat.resize(verts.size())
 	colors.resize(verts.size())
 	indices.resize(6 * (GRID - 1) * (GRID - 1))
 	var low: float = INF
@@ -169,6 +183,7 @@ static func build(n: int, heights: PackedFloat32Array, flags: PackedByteArray) -
 			verts[i] = Vector3(x * STEP - HALF, h, z * STEP - HALF)
 			uv[i] = Vector2(x, z) / float(GRID - 1)
 			var f: int = flags[roundi(fz) * n + roundi(fx)]
+			habitat[i] = Vector2(cover_weight(f, h), 0.0)
 			colors[i] = Color(float(f >> 3) / 31.0, 1.0 if (f & TerrainChunkData.AUX_WET_BIT) != 0 else 0.0, 0.0, 0.0)
 	var w: int = 0
 	for z: int in GRID:
@@ -200,6 +215,7 @@ static func build(n: int, heights: PackedFloat32Array, flags: PackedByteArray) -
 			verts.append(Vector3(v.x * 1.1875, low - 4.0, v.z * 1.1875))
 			normals.append(Vector3.UP)
 			uv.append(uv[src])
+			habitat.append(habitat[src])
 			colors.append(Color(colors[src].r, colors[src].g, 1.0, 0.0))
 			if k > 0:
 				indices.append(edge[k - 1])
@@ -213,6 +229,7 @@ static func build(n: int, heights: PackedFloat32Array, flags: PackedByteArray) -
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_TEX_UV] = uv
+	arrays[Mesh.ARRAY_TEX_UV2] = habitat
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_INDEX] = indices
 	return {"arrays": arrays, "min_height": low}
@@ -239,7 +256,7 @@ static func enclosure(vertices: PackedVector3Array, x: int, z: int) -> float:
 	return smoothstep(0.015, 0.35, sheltered)
 
 
-func setup(built: Dictionary, terrain: TerrainRenderer) -> void:
+func setup(built: Dictionary, terrain: TerrainRenderer, density: float = 0.0) -> void:
 	var surface := ArrayMesh.new()
 	surface.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, built["arrays"])
 	mesh = surface
@@ -257,6 +274,7 @@ func setup(built: Dictionary, terrain: TerrainRenderer) -> void:
 	mat.shader = shader
 	mat.set_shader_parameter("live_chunks", _texture)
 	mat.set_shader_parameter("detail_tex", NoiseLib.detail())
+	mat.set_shader_parameter("crossing_tree_density", density)
 	var c: Color = GroundCover.card_mean_linear()
 	mat.set_shader_parameter("meadow", Vector3(c.r, c.g, c.b))
 	material_override = mat

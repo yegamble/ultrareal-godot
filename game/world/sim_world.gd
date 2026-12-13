@@ -265,7 +265,10 @@ func set_crossing_landscape(built: Dictionary) -> void:
 		return
 	_crossing_landscape = CrossingLandscape.new()
 	_crossing_landscape.name = "CrossingLandscape"
-	_crossing_landscape.setup(built, terrain)
+	var density: float = clampf(float(config.get("vegetation_density", 0.0)), 0.0, 1.0)
+	_crossing_landscape.setup(built, terrain, density)
+	if _crossing_ground != null:
+		_crossing_ground.set_shader_parameter("crossing_tree_density", density)
 	add_child(_crossing_landscape)
 	if _crossing_ground != null and built.has("road"):
 		var profile: PackedByteArray = built["road"]

@@ -22,6 +22,27 @@ func test_saddle_enclosure_follows_the_ridges_at_any_bearing() -> void:
 	check_eq(CrossingLandscape.enclosure(vertices, 0, 0), 0.0, "no neighbours beyond the horizon")
 
 
+func test_crossing_distant_cover_respects_settlement_and_tree_line() -> void:
+	var cover: float = CrossingLandscape.cover_weight(0, 80.0)
+	check_eq(cover, 1.0, "fertile valley")
+	for flags: int in [1, 2, 3, 4, 31 << 3]:
+		check_eq(CrossingLandscape.cover_weight(flags, 80.0), 0.0, "no tree cover on excluded surface %d" % flags)
+	for partial: float in [CrossingLandscape.cover_weight(6 << 3, 80.0), CrossingLandscape.cover_weight(0, 270.0)]:
+		check(partial > 0.0 and partial < cover, "thin through the rain shadow and below the tree line")
+	check_eq(CrossingLandscape.cover_weight(0, 350.0), 0.0, "bare summit")
+	var land: Dictionary = CrossingLandscape.build(2, PackedFloat32Array([70, 70, 70, 70]), PackedByteArray([0, 0, 0, 31 << 3]))
+	var mask: PackedVector2Array = land["arrays"][Mesh.ARRAY_TEX_UV2]
+	check_eq(mask[0].x, 1.0, "wooded west")
+	check_eq(mask[-1].x, 0.0, "apron follows the dry southeast boundary")
+	var terrain := TerrainRenderer.new()
+	var ground := CrossingLandscape.new()
+	ground.setup(land, terrain, 0.68)
+	var mat := ground.material_override as ShaderMaterial
+	check_near(mat.get_shader_parameter("crossing_tree_density"), 0.68, 0.0001, "world density reaches the far material")
+	ground.free()
+	terrain.free()
+
+
 func test_streamed_and_overview_rock_and_sand_share_material_coordinates() -> void:
 	# The headless renderer cannot compare pixels. Check that both materials
 	# use the same detail functions in absolute metres, including mip choice.

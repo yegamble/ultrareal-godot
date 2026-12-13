@@ -41,6 +41,7 @@ global uniform float ur_autumn;
 
 uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
 #include "res://materials/rock_inc.gdshaderinc"
+#include "res://materials/crossing_cover.gdshaderinc"
 uniform sampler2D detail_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform float normal_strength = 1.0;
 uniform float tiling_scale = 1.0;
@@ -396,6 +397,16 @@ void fragment() {
 		rough = mix(rough, art_rough, art);
 		porosity = mix(porosity, art_por, art);
 		wn = normalize(mix(wn, normalize(n + vec3(tn.x, 0.0, -tn.y) * 0.25 * near), road + walk));
+	}
+
+	// Carry valley cover through the last terrain rings. Live canopy
+	// wins where it is present. Keep the estimates off graded surfaces.
+	if (crossing_tree_density > 0.0 && dist > 290.0) {
+		float beyond = smoothstep(290.0, 450.0, dist);
+		float low = 1.0 - smoothstep(210.0, 350.0, land_pos.y);
+		float fertile = 1.0 - smoothstep(0.0, 0.56, w.a);
+		float free = (1.0 - art) * (1.0 - v_aux.a) * (1.0 - bwgt.z) * (1.0 - forest);
+		albedo = ur_valley_cover(albedo, land_pos, m, land_lod, beyond * low * fertile * free, ur_autumn);
 	}
 
 	// --- wetness and puddles ---
