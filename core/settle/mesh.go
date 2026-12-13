@@ -253,11 +253,12 @@ func (p *Plan) kerbStrip(mb *meshBuilder, pc meshPiece) {
 	}
 }
 
-// extrude joins two kerb cross-sections with three quads.
+// extrude joins two kerb cross-sections with three quads. Along the road
+// tangent, crossing toward +Perp gives -Y, so reverse that side.
 func (p *Plan) extrude(mb *meshBuilder, a, b [4][3]float64, side float64) {
 	for f := 0; f < 3; f++ {
 		q0, q1, q2, q3 := a[f], b[f], b[f+1], a[f+1]
-		if side < 0 {
+		if side > 0 {
 			q0, q1, q2, q3 = q3, q2, q1, q0
 		}
 		mb.quad(q0, q1, q2, q3, [4]uint8{})
@@ -279,7 +280,8 @@ func (p *Plan) bulbKerb(mb *meshBuilder, pc meshPiece) {
 			{out.X, h + kerbTop, out.Z}, {out.X, h + kerbBottom, out.Z},
 		}
 		if k > 0 {
-			p.extrude(mb, prev, cur, 1)
+			// Increasing angle puts the outer edge on the -Perp side.
+			p.extrude(mb, prev, cur, -1)
 		}
 		prev = cur
 	}
@@ -290,17 +292,9 @@ func (p *Plan) bulbKerb(mb *meshBuilder, pc meshPiece) {
 func (p *Plan) markStrip(mb *meshBuilder, pc meshPiece, col [4]uint8) {
 	r := p.roads[pc.road]
 	const lift = 0.01
+	lo, hi := -markW/2, markW/2
 	if pc.kind == pieceStopLine {
-		pt, t, h := r.At((pc.s0 + pc.s1) / 2)
-		nn := t.Perp().Scale(-1)
-		w := (pc.s1 - pc.s0) / 2
-		a := pt.Sub(t.Scale(w))
-		b := pt.Add(t.Scale(w))
-		c := b.Add(nn.Scale(r.HalfAsphalt() - 0.3))
-		d := a.Add(nn.Scale(r.HalfAsphalt() - 0.3))
-		y := h + lift
-		mb.quad([3]float64{a.X, y, a.Z}, [3]float64{d.X, y, d.Z}, [3]float64{c.X, y, c.Z}, [3]float64{b.X, y, b.Z}, col)
-		return
+		lo, hi = 0.3-r.HalfAsphalt(), 0
 	}
 	n := max(1, int(math.Ceil((pc.s1-pc.s0)/2)))
 	for k := range n {
@@ -308,9 +302,10 @@ func (p *Plan) markStrip(mb *meshBuilder, pc meshPiece, col [4]uint8) {
 		s1 := lerp(pc.s0, pc.s1, float64(k+1)/float64(n))
 		p0, t0, h0 := r.At(s0)
 		p1, t1, h1 := r.At(s1)
-		l0, r0 := p0.Add(t0.Perp().Scale(-markW/2)), p0.Add(t0.Perp().Scale(markW/2))
-		l1, r1 := p1.Add(t1.Perp().Scale(-markW/2)), p1.Add(t1.Perp().Scale(markW/2))
-		mb.quad([3]float64{l0.X, h0 + lift, l0.Z}, [3]float64{l1.X, h1 + lift, l1.Z}, [3]float64{r1.X, h1 + lift, r1.Z}, [3]float64{r0.X, h0 + lift, r0.Z}, col)
+		l0, r0 := p0.Add(t0.Perp().Scale(lo)), p0.Add(t0.Perp().Scale(hi))
+		l1, r1 := p1.Add(t1.Perp().Scale(lo)), p1.Add(t1.Perp().Scale(hi))
+		// Across the road then along it gives +Y. Both edges follow grade.
+		mb.quad([3]float64{l0.X, h0 + lift, l0.Z}, [3]float64{r0.X, h0 + lift, r0.Z}, [3]float64{r1.X, h1 + lift, r1.Z}, [3]float64{l1.X, h1 + lift, l1.Z}, col)
 	}
 }
 
