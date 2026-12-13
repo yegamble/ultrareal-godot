@@ -54,8 +54,8 @@ func (p *params) crossingBase(x, z float64) float64 {
 // dunes adds wind-deposited sand after erosion. The second harmonic steepens
 // the lee face, and two scales of drift vary crest direction and spacing.
 func (p *params) dunes(x, z float64) float64 {
-	drift := 44 * fbm(p.sWarpX, x/440, z/265, 2, 0.45)
+	drift := 72 * fbm(p.sWarpX, x/440, z/265, 2, 0.45)
 	phase := (x + 0.24*z + drift) * (2 * math.Pi / 96)
-	amplitude := p.hillAmp * (0.105 + 0.043*gnoise(p.sHills, x/270, z/205))
+	amplitude := p.hillAmp * (0.13 + 0.075*gnoise(p.sHills, x/270, z/205))
 	return amplitude * (math.Sin(phase) - 0.22*math.Sin(2*phase))
 }

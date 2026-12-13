@@ -54,6 +54,17 @@ func TestCrossingTransect(t *testing.T) {
 			t.Errorf("seed %d: collector grade, saddle height or mountain relief out of range", seed)
 		}
 		c := world.ChunkOf(highX, highZ)
+		// Examine curvature below 16 m spacing. Overall gradient alone
+		// also passes for an almost planar ramp up the mountain.
+		var relief float64
+		for z := highZ - 64; z <= highZ+64; z += 4 {
+			mid := sample(highX, z).Height
+			ends := sample(highX-8, z).Height + sample(highX+8, z).Height
+			relief = max(relief, math.Abs(mid-ends/2))
+		}
+		if relief < 1.25 {
+			t.Errorf("summit lacks small-scale outcrops: %.2f m", relief)
+		}
 		summit := genTile(t, g, c, 0, nil)
 		ox, oz := c.Origin()
 		k := int(highZ-oz)*summit.N + int(highX-ox)

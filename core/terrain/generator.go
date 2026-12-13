@@ -377,6 +377,13 @@ func (g *Generator) sampleWith(rs *regionSet, x, z float64) Sample {
 	detail := p.detail(x, z)
 	if p.crossing {
 		detail *= (1 - 0.91*lowland) * (1 - 0.82*crossing.Dune)
+		// Resolve folded outcrops below the regional erosion grid. Stretch
+		// the spurs across the range, feathering to zero in the road cut.
+		if exposure := crossing.Ridge * (1 - lowland); exposure > 0 {
+			xr := x + 32*gnoise(p.sWarpZ, x/160, z/160)
+			crags := ridged(p.sMountain, xr/145, z/86, 4, .56)
+			detail += exposure * (p.mountainAmp*0.085*(crags-0.5) + 4*detail)
+		}
 		if crossing.Dune > 0 {
 			detail += crossing.Dune * (1 - lowland) * p.dunes(x, z)
 		}
