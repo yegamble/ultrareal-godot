@@ -201,8 +201,15 @@ void fragment() {
 	soil = mix(soil, grass, forest * 0.9);
 	float soil_h = mix(d1.r * 0.6, 1.0, pebble);
 
-	vec3 sand = mix(vec3(0.5, 0.44, 0.33), vec3(0.6, 0.54, 0.42), macro) * mix(0.85, 1.08, d2.a);
+	vec3 sand = mix(vec3(0.38, 0.24, 0.125), vec3(0.63, 0.48, 0.29), macro) * mix(0.85, 1.08, d2.a);
 	float sand_h = d1.r * 0.4;
+	// Wind ripples follow the eastward dune drift. Filter the phase before
+	// it reaches pixel size and let exposed windward slopes carry pale sand.
+	float phase = dot(p.xz, vec2(34.0, 8.16)) + 8.0 * m.r + 0.6 * d1.r;
+	float resolved = 1.0 - smoothstep(0.6, 3.1, fwidth(phase));
+	float wave = sin(phase) * resolved;
+	sand *= (1.0 + wave * 0.09) * (0.96 - 0.28 * n.x + 0.11 * (m.g - 0.5));
+	sand_h += 0.07 * wave;
 	sand = mix(sand, grass, forest * 0.85);   // sandy ground in a stand: litter on top
 
 	// Rock: triplanar (3 fetches + 3 normal fetches near), only where present.
@@ -217,9 +224,15 @@ void fragment() {
 		vec4 ry = texture(detail_tex, p.xz * sc);
 		vec4 rz = texture(detail_tex, p.xy * sc);
 		vec4 r1 = rx * bw.x + ry * bw.y + rz * bw.z;
-		float strata = sin(p.y * 1.7 + r1.r * 4.0) * 0.5 + 0.5;
-		rock = mix(vec3(0.2, 0.195, 0.185), vec3(0.32, 0.3, 0.28), strata * 0.6 + r1.a * 0.4);
-		rock *= mix(0.7, 1.1, macro);
+		// Sample a second scale in the plane of the cliff. Folded beds
+		// and fractured faces remain legible beyond the fine normal map.
+		vec2 face = vec2(p.x - p.z * 0.83, p.y + p.x * 0.12 + p.z * 0.16);
+		vec4 beds = texture(detail_tex, face * vec2(0.0021, 0.0049) + (m.rg - 0.5) * 0.031);
+		vec4 joints = texture(detail_tex, ROT * face * 0.009 + beds.rg * 0.018);
+		float strata = smoothstep(0.22, 0.73, beds.r * 0.72 + m.b * 0.28);
+		rock = mix(vec3(0.105, 0.102, 0.098), vec3(0.34, 0.292, 0.238), strata);
+		rock *= mix(0.64, 1.22, joints.r) * mix(0.8, 1.16, r1.a);
+		rock *= 1.0 - 0.38 * smoothstep(0.62, 0.9, max(joints.b, beds.b));
 		rock *= 1.0 - smoothstep(0.78, 0.92, r1.b) * 0.55;
 		rock_h = r1.r * 0.5 + r1.a * 0.5;
 		if (near > 0.0) {
@@ -253,6 +266,7 @@ void fragment() {
 	// Grass / litter ground takes its relief from the scanned normal map.
 	vec3 gtn = mix(tn, sn, clamp((bwgt.x + bwgt.y) * scan * forest, 0.0, 1.0));
 	vec3 wn_planar = normalize(n + vec3(gtn.x, 0.0, -gtn.y) * 0.55 * normal_strength * near);
+	wn_planar = normalize(wn_planar - vec3(0.12, 0.0, 0.029) * bwgt.w * cos(phase) * resolved);
 	vec3 wn = normalize(mix(wn_planar, rock_n, bwgt.z));
 
 	// --- artificial surfaces (aux), only where present ---
