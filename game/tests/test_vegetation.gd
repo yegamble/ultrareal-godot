@@ -625,6 +625,7 @@ func test_impostor_frames_cells_and_framing() -> void:
 	# against falling back to the local cover from the tree's own trunk.
 	check_eq(inc.count("v_stand = canopy.b;"), 2, "both detail levels read the stand channel")
 	check(inc.contains("crown_ambient(v_ao,") and imp.contains("crown_ambient(nt.b,"), "the same stand shade applies to vertex and baked AO")
+	check_eq(inc.count("AO_LIGHT_AFFECT = shelter.y;"), 2, "both crown paths attenuate direct light under neighbouring trees")
 	check_eq(inc.count("BACKLIGHT = crown_transmission(col, v_canopy);"), 2, "both paths use the colour-managed transmission")
 
 
@@ -806,6 +807,38 @@ func test_crown_built_from_clusters() -> void:
 		for lod: int in 2:
 			var g: Dictionary = VegetationMeshGen.build(f, lod, 77)
 			check((g["core"] as MeshAccum).tri_count() == 0, "%s LOD%d has no core geometry" % [form, lod])
+
+
+## A terminal twig should disappear into its own leaf cards, including where
+## a scan caps the size of the cards well short of the nominal mass diameter.
+func test_crown_twigs_stay_inside_leaf_cards() -> void:
+	for form: String in CLUSTERED:
+		var f: Dictionary = VegetationMeshGen.form(form)
+		var sk: Dictionary = VegetationMeshGen.skeleton(f, 101)
+		var parent: Array = []
+		var mass: int = -1
+		var first_twig: bool = false
+		for limb: Array in sk["limbs"]:
+			if int(limb[4]) != 3:
+				parent = limb
+				first_twig = true
+				continue
+			if first_twig:
+				mass += 1
+				first_twig = false
+			var card: Array = sk["cards"][mass * int(f["quads"])]
+			var center: Vector3 = card[9]
+			var points: PackedVector3Array = limb[0]
+			var radii: PackedFloat32Array = limb[1]
+			var offset: Vector3 = points[-1] - center
+			var label: String = "%s mass %d" % [form, mass]
+			check(points[0].is_equal_approx((parent[0] as PackedVector3Array)[-1]), "%s twig joins its limb" % label)
+			check_eq(limb[2][0], parent[2][-1], "%s join sways together" % label)
+			check_eq(limb[3], parent[3], "%s join has one wind phase" % label)
+			check(offset.dot(center - points[0]) > 0.0, "%s twig continues away from the parent" % label)
+			check(offset.length() < 0.37 * float(card[3]), "%s twig ends within the leaf mass" % label)
+			check(radii[0] < 0.015 and radii[-1] < 0.004 and radii[-1] > 0.0, "%s twig tapers to a fine tip" % label)
+		check(mass >= 25, "%s tested terminal twigs across the crown" % form)
 
 
 ## Count the cards after LOD selection. An inner mass and a cover along a

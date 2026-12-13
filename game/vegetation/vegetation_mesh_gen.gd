@@ -682,6 +682,8 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 	# when that is nearer than its own scaffold / stem point (pool of
 	# [point, radius]), so far clusters fork off nearer clusters' limbs.
 	var hier: bool = int(f["quads"]) > 0
+	var clustered: bool = bool(f["v3"])
+	var twig_limit: float = _cluster_card_limit(f) * 0.36 if clustered else INF
 	var pool: Array = []
 	var order: Array = range(cl.size())
 	if hier:
@@ -730,10 +732,23 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 			var yy: float = 1.0 - 1.4 * (float(k) + 0.5) / n_tw
 			var rr: float = sqrt(maxf(1.0 - yy * yy, 0.0))
 			var a: float = float(k) * 2.39996 + r.randf() * 0.6
+			# Most clusters have just one twig. Rotate its fan per mass so
+			# those twigs don't all lean towards +X across the entire crown.
+			if clustered:
+				a += float(i) * 2.39996
 			var d := Vector3(cos(a) * rr, yy, sin(a) * rr)
-			d = (d + out * 0.35).normalized()
-			var tip: Vector3 = c + Vector3(d.x, d.y * flat, d.z) * rc * r.randf_range(0.6, 0.85)
-			var tw: Array = _limb_to(r, end, tip, 0.022, 0.007, 1, 0.0, 0.0)
+			var reach: float = r.randf_range(0.6, 0.85)
+			var tw: Array
+			if clustered:
+				# Continue the parent limb into the leafy part of the mass.
+				# A large mass may have much smaller, scan-limited cards.
+				d = (to_c.normalized() + d * 0.75).normalized()
+				var tip: Vector3 = c + Vector3(d.x, d.y * flat, d.z) * minf(rc * reach * 0.75, twig_limit)
+				tw = _limb_to(r, end, tip, 0.014, 0.0035, 1, 0.0, 0.0, 1.0)
+			else:
+				d = (d + out * 0.35).normalized()
+				var tip: Vector3 = c + Vector3(d.x, d.y * flat, d.z) * rc * reach
+				tw = _limb_to(r, end, tip, 0.022, 0.007, 1, 0.0, 0.0)
 			limbs.append(_limb(tw[0], tw[1], tw[2], ph, 3))
 			var tp: PackedVector3Array = tw[0]
 			for q: Vector3 in tp:
@@ -849,6 +864,14 @@ static func _in_cluster(cl: Array, q: Vector3, flat: float, k: float) -> bool:
 	return false
 
 
+## Maximum card length allowed by the physical size of the scanned leaves.
+static func _cluster_card_limit(f: Dictionary) -> float:
+	var cells: Array[Dictionary] = VegetationAssets.sprites(str(f["atlas"]))
+	if cells.is_empty():
+		return INF
+	return float(cells[int(f["cluster_cell"]) % cells.size()]["length_m"]) * float(f["leaf_scale_max"])
+
+
 ## One foliage cluster as [code]quads[/code] large intersecting quads of the
 ## species' dense leaf-cluster cell, sized to the cluster: two vertical planes
 ## at right angles and a near-horizontal one (always drawn: the High preset
@@ -864,11 +887,7 @@ static func _cluster_quads(f: Dictionary, r: RandomNumberGenerator, c: Vector3, 
 	# coverage per area), the second at right angles to it.
 	var yaw: float = atan2(c.z, c.x) + r.randf_range(-0.35, 0.35) if Vector2(c.x, c.z).length() > 0.5 else r.randf() * TAU
 	var size: float = rc * 2.0 * float(f["quad_size"]) * r.randf_range(0.92, 1.08)
-	# Leaves at most 2x their scanned size: the quad is capped at twice the
-	# cluster cell's physical size.
-	var cells: Array[Dictionary] = VegetationAssets.sprites(str(f["atlas"]))
-	if not cells.is_empty():
-		size = minf(size, float(cells[int(f["cluster_cell"]) % cells.size()]["length_m"]) * float(f["leaf_scale_max"]))
+	size = minf(size, _cluster_card_limit(f))
 	for qi: int in nq:
 		var up: Vector3
 		var face: Vector3
@@ -902,7 +921,7 @@ static func _cluster_quads(f: Dictionary, r: RandomNumberGenerator, c: Vector3, 
 ## A limb from [param a] to [param b]: a polyline of [param segs] segments
 ## with lateral wobble ([param wob] x the length) and a bow (metres: + arches
 ## up in the middle, - sags), radius tapering [param ra] -> [param rb].
-static func _limb_to(r: RandomNumberGenerator, a: Vector3, b: Vector3, ra: float, rb: float, segs: int, wob: float, bow: float) -> Array:
+static func _limb_to(r: RandomNumberGenerator, a: Vector3, b: Vector3, ra: float, rb: float, segs: int, wob: float, bow: float, sway_base: float = 0.3) -> Array:
 	var pts := PackedVector3Array()
 	var rad := PackedFloat32Array()
 	var sw := PackedFloat32Array()
@@ -918,7 +937,7 @@ static func _limb_to(r: RandomNumberGenerator, a: Vector3, b: Vector3, ra: float
 			p += (side * r.randf_range(-1.0, 1.0) + up * r.randf_range(-0.5, 0.5)) * wob * L * sin(PI * t)
 		pts.append(p)
 		rad.append(lerpf(ra, rb, t))
-		sw.append(lerpf(0.3, 1.0, t))
+		sw.append(lerpf(sway_base, 1.0, t))
 	return [pts, rad, sw]
 
 

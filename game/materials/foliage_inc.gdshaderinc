@@ -64,14 +64,16 @@ uniform float crown_ao_floor = 0.25;
 uniform vec3 backlight_color : source_color = vec3(0.75, 0.85, 0.35);
 varying float v_stand;
 
-// The floor keeps a lone tree green. Only neighbouring trees can shade it
-// further. Use the 12 m average for that distinction, since local cover at
-// the trunk includes the tree's own crown.
-float crown_ambient(float depth_ao, float height, float cover, float stand) {
+// x: ambient occlusion, y: how much of it also applies to direct light.
+// Local cover at the trunk includes the tree's own crown. Use the 12 m
+// average to distinguish a sheltered crown from a lone tree.
+vec2 crown_ambient(float depth_ao, float height, float cover, float stand) {
 	float weight = 0.9 * (1.0 - smoothstep(0.6, 1.0, height));
 	float sky = mix(1.0, ur_canopy_ao(cover), weight);
-	float floor_ao = crown_ao_floor * mix(1.0, sky, smoothstep(0.38, 0.8, stand));
-	return max(floor_ao, depth_ao * sky);
+	float exposure = mix(1.0, sky, smoothstep(0.38, 0.8, stand));
+	// In the open, 40% of sunlight bypasses AO. Scale that share down
+	// under neighbouring crowns without darkening the ambient shade.
+	return vec2(max(crown_ao_floor * exposure, depth_ao * sky), 1.0 - 0.4 * exposure);
 }
 
 vec3 crown_transmission(vec3 albedo, float cover) {
@@ -438,7 +440,9 @@ void fragment() {
 			rough = 1.0;
 			spec = 0.0;
 			BACKLIGHT = crown_transmission(col, v_canopy);
-			AO = crown_ambient(v_ao, v_obj_y / tree_height, v_canopy, v_stand);
+			vec2 shelter = crown_ambient(v_ao, v_obj_y / tree_height, v_canopy, v_stand);
+			AO = shelter.x;
+			AO_LIGHT_AFFECT = shelter.y;
 			// Sky fill: the side of a crown in its own shadow is lit by the
 			// open sky (not only the ambient probe): a small daylight-scaled
 			// term, less deep in the crown, faded out under a canopy (a
@@ -448,10 +452,8 @@ void fragment() {
 			BACKLIGHT = col * backlight_color * translucency;
 			float can_w = 0.7 * (1.0 - smoothstep(0.35, 0.9, v_obj_y / tree_height));
 			AO = v_ao * mix(1.0, ur_canopy_ao(v_canopy), can_w);
+			AO_LIGHT_AFFECT = 0.6;
 		}
-		// Depth in the crown dims the sun as well as the sky: a lit shell over
-		// a dark interior (the references' dark green crowns).
-		AO_LIGHT_AFFECT = 0.6;
 		NORMAL_MAP = v_cn > 0.5 ? vec3(0.5, 0.5, 1.0) : texture(leaf_normal, UV).rgb;
 		NORMAL_MAP_DEPTH = leaf_normal_depth;
 		if (!FRONT_FACING) {
@@ -535,13 +537,15 @@ void fragment() {
 		rough = 1.0;
 		spec = 0.0;
 		BACKLIGHT = crown_transmission(col, v_canopy);
-		AO = crown_ambient(nt.b, v_hf, v_canopy, v_stand);
+		vec2 shelter = crown_ambient(nt.b, v_hf, v_canopy, v_stand);
+		AO = shelter.x;
+		AO_LIGHT_AFFECT = shelter.y;
 	} else {
 		// Shared average for the other seven trees and shrubs.
 		BACKLIGHT = col * vec3(0.7, 0.8, 0.35) * 0.45;
 		AO = nt.b * mix(1.0, ur_canopy_ao(v_canopy), 0.7 * (1.0 - smoothstep(0.35, 0.9, v_hf)));
+		AO_LIGHT_AFFECT = 0.6;
 	}
-	AO_LIGHT_AFFECT = 0.6;
 #endif
 #if defined(FOLIAGE_TREE)
 	vec3 col_bake = col;
