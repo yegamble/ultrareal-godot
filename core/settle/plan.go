@@ -51,7 +51,8 @@ type Plan struct {
 	chunkFeature  map[world.ChunkCoord][]int
 	chunkPiece    map[world.ChunkCoord][]int
 
-	grade *gradeIndex
+	grade  *gradeIndex
+	region *RegionInfo
 }
 
 // planner holds construction-time state.
