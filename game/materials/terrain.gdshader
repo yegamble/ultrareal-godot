@@ -354,7 +354,11 @@ void fragment() {
 		float aa = clamp(0.5 * max(fa, fb), 0.04, 0.8);
 		// Asphalt takes precedence over concrete, then grass verges.
 		road = 1.0 - smoothstep(-aa, aa, min(d.x - 3.5, d.y - 3.0));
-		walk = max(walk, 1.0 - smoothstep(-aa, aa, walk_distance(d))) * (1.0 - road);
+		// The driveway already has an exact slab at LOD 0 and 1. Keep
+		// its concrete underlay inside the slab. A one-hot vertex fading
+		// over the whole adjacent triangle paints teeth onto the lawn.
+		float driveway = smoothstep(0.90, 1.0, walk);
+		walk = max(driveway, 1.0 - smoothstep(-aa, aa, walk_distance(d))) * (1.0 - road);
 		float verge = 1.0 - smoothstep(-aa, aa, min(d.x - 5.0, d.y - 4.0));
 		lawn = min(max(lawn, verge), max(0.0, 1.0 - road - walk));
 	}
