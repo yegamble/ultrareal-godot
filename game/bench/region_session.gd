@@ -129,6 +129,19 @@ func close() -> bool:
 	return ok
 
 
+static func dispose_world(tree: SceneTree, world: SimWorld) -> void:
+	if world != null:
+		world.queue_free()
+		await tree.process_frame
+		# AudioServer mixes on wall time even at fixed FPS. Let the
+		# dummy driver release the departed world's WAV playbacks.
+		var until: int = Time.get_ticks_msec() + 100
+		while Time.get_ticks_msec() < until:
+			OS.delay_msec(5)
+			await tree.process_frame
+	await tree.process_frame
+
+
 static func _fail(reason: String) -> bool:
 	print("REGION FAIL " + reason)
 	return false

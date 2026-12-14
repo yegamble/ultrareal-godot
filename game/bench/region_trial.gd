@@ -64,9 +64,7 @@ func _run() -> void:
 		Input.action_release("sprint")
 	if not await session.close():
 		ok = false
-	if world != null:
-		world.queue_free()
-	await process_frame
+	await Trial.dispose_world(self, world)
 	print("REGION %s scope=%s" % ["PASS" if ok else "FAIL", "routes" if routes_only else "routes+player"])
 	quit(0 if ok else 1)
 

@@ -48,8 +48,10 @@ func _run() -> void:
 	var ok: bool = await session.open(self, transport, seed_dec)
 	if ok:
 		ok = await _record()
+	root.disable_3d = true
 	if not await session.close():
 		ok = false
+	await Session.dispose_world(self, w)
 	manifest.close()
 	print("REGION capture ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)
