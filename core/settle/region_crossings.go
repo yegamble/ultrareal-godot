@@ -5,11 +5,20 @@ import (
 	"math"
 )
 
-// clearCrossings runs only on regional plans, after normal verge placement.
-// The walk graph is built later, so reserve its parent-road crosswalks
-// here. Match pop.buildGraph's 4 m sampling and nearest mouth stations.
-func (pl *planner) clearCrossings() error {
-	var crossings [][2]Vec2
+type regionalCrossing struct {
+	road    int
+	station float64
+	a, b    Vec2
+}
+
+// regionalCrossings reserves the same parent-road stations for dropped
+// kerbs and furniture clearance. Match pop.buildGraph's 4 m sampling
+// and nearest mouth stations. Legacy plans use their original kerbs.
+func (pl *planner) regionalCrossings() []regionalCrossing {
+	if pl.region == nil {
+		return nil
+	}
+	var crossings []regionalCrossing
 	for _, child := range pl.roads {
 		j := child.Start
 		if j.Road < 0 {
@@ -21,19 +30,26 @@ func (pl *planner) clearCrossings() error {
 		mouth := child.HalfCorridor() + 2.5
 		for _, s := range [2]float64{j.S - mouth, j.S + mouth} {
 			i := math.Round(clamp(s/r.Length(), 0, 1) * n)
-			q, t, _ := r.At(r.Length() * i / n)
+			station := r.Length() * i / n
+			q, t, _ := r.At(station)
 			w := t.Perp().Scale(off)
 			a, b := q.Sub(w), q.Add(w)
 			if pl.Surface(a.X, a.Z) == SurfaceSidewalk && pl.Surface(b.X, b.Z) == SurfaceSidewalk {
-				crossings = append(crossings, [2]Vec2{a, b})
+				crossings = append(crossings, regionalCrossing{r.Index, station, a, b})
 			}
 		}
 	}
+	return crossings
+}
+
+// clearCrossings runs after normal verge placement on regional plans.
+func (pl *planner) clearCrossings() error {
+	crossings := pl.regionalCrossings()
 	blocks := func(q Vec2) bool {
 		for _, line := range crossings {
 			// Player radius 0.30 m + largest post radius 0.15 m,
 			// with 0.15 m for steering and collision margins.
-			if d, _ := segDist(q, line[0], line[1]); d < 0.60 {
+			if d, _ := segDist(q, line.a, line.b); d < 0.60 {
 				return true
 			}
 		}

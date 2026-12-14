@@ -64,10 +64,18 @@ func (pl *planner) buildRoadMeshes() {
 			pl.pieces = append(pl.pieces, meshPiece{chunk: world.ChunkOf(p.X, p.Z), kind: kind, road: r.Index, side: side, s0: s, s1: e})
 		}
 	}
+	crossings := pl.regionalCrossings()
 	for _, r := range pl.roads {
 		L := r.Length()
 		for _, side := range []float64{1, -1} {
 			var gaps [][2]float64
+			// A two-metre dropped kerb on both sides leaves the existing
+			// graded terrain ramp as the continuous crossing surface.
+			for _, cross := range crossings {
+				if cross.road == r.Index {
+					gaps = append(gaps, [2]float64{cross.station - 1, cross.station + 1})
+				}
+			}
 			lo, hi := 0.0, L
 			if r.Start.Road >= 0 {
 				lo = pl.roads[r.Start.Road].HalfCorridor()
