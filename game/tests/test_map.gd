@@ -219,6 +219,17 @@ func _road_distances(img: Image, uv: Vector4, point: Vector2, origin: Vector2) -
 	return Vector2(value.r, value.g) * (255.0 / 25.0)
 
 
+# The shared edge of chunks (0,0) and (1,0), at Z=56 m.
+func _border_point(chunk_x: int, lod: int) -> Vector2:
+	var data: TerrainChunkData = LocalHeightfield.new(3).generate(chunk_x, 0, lod)
+	var arrays: Array = TerrainMeshBuilder.build_arrays(data).arrays
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var row: int = roundi(56.0 / data.cell_size())
+	var col: int = data.n - 1 if chunk_x == 0 else 0
+	var q: Vector3 = vertices[row * data.n + col]
+	return Vector2(data.cx * TerrainChunkData.CHUNK_SIZE_M + q.x, q.z)
+
+
 func test_regional_paving_diagonal_junction_and_rebase() -> void:
 	# A collector spanning the negative and positive world quadrants.
 	# A local joins at right angles precisely at a four-chunk seam.
@@ -259,11 +270,10 @@ func test_regional_paving_diagonal_junction_and_rebase() -> void:
 		for d: float in [9.0, 10.0, 11.5]:
 			var p := bulb + Vector2.RIGHT * d
 			check_near(_road_distances(img, uv, p, origin).y, d - 6.0, 0.022, "bulb asphalt, verge and walk")
-		for cell: int in [1, 2, 4, 8]:
-			# Identical physical point on the x=64 boundary, from
-			# adjacent chunks with a different number of terrain cells.
-			var east := Vector2((64 / cell) * cell, 56.0)
-			var west := Vector2(64, 56)
+		var west := _border_point(0, 0)
+		check_eq(west, Vector2(64, 56), "west chunk reaches seam")
+		for lod: int in range(1, 4):
+			var east := _border_point(1, lod)
 			var distal := _road_distances(img, uv, east, origin)
 			check_eq(distal, _road_distances(img, uv, west, origin), "mixed LOD border")
 			check_near(distal.x, sqrt(32.0), 0.021, "diagonal crosses chunk edge")
