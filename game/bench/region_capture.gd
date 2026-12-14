@@ -93,11 +93,29 @@ func _record() -> bool:
 		focus.y = w.terrain.height_at(focus.x, focus.z)
 		if not is_finite(focus.y):
 			return false
-		cam.global_position = focus + Vector3(-32, 54, 48)
+		# Reproduce the original oblique review at the obstructed junction.
+		if i == 1 and stills:
+			cam.global_position = focus + Vector3(-32, 54, 48)
+			cam.look_at(focus)
+			if not await _warm() or not await _save("sightline"):
+				return false
+			root.disable_3d = true
+		# Use the same steeper view at every junction, including tall forest.
+		cam.global_position = focus + Vector3(-9, 54, 15)
 		cam.look_at(focus)
 		if not await _warm() or not await _save("junction-%02d" % i):
 			return false
 		root.disable_3d = true
+		if i == 2 and not stills:
+			var eye: Vector3 = cam.global_position + w.origin
+			var prior: Vector3 = w.origin
+			w.set_origin_world(prior.x + 128.0, prior.z - 64.0)
+			if w.origin == prior or (cam.global_position + w.origin).distance_to(eye) > 0.02:
+				push_error("Rebase moved the camera")
+				return false
+			if not await _warm() or not await _save("rebase"):
+				return false
+			root.disable_3d = true
 		if i == 0:
 			map_view.follow_player = false
 			map_view.center = Vector2.ZERO
