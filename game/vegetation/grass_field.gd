@@ -47,8 +47,48 @@ var _settings: Node
 var _jobs: Dictionary = {}       # Vector2i -> TileJob (running)
 var _gen: int = 0                # bumped by clear(): results of older jobs are dropped
 var _cam_pos := Vector3.ZERO
+var _paving: Paving
 ## Tiles scattered (worker jobs finished and committed).
 var stat_built: int = 0
+
+## Immutable regional overview raster shared by the tile workers. The
+## actual texels are the same packed array uploaded to terrain.gdshader.
+## Its first texel centre is at 'start' in world metres, regardless of LOD.
+class Paving:
+	var pixels: PackedByteArray
+	var start: Vector2
+	var size: Vector2i
+	var half_width: float
+
+	func fits(wx: float, wz: float, width_scale: float) -> bool:
+		var x: float = wx - start.x
+		var z: float = wz - start.y
+		if x < 0.0 or z < 0.0 or x > size.x - 1 or z > size.y - 1:
+			return true
+		var ix: int = mini(floori(x), size.x - 2)
+		var iz: int = mini(floori(z), size.y - 2)
+		var k: int = (iz * size.x + ix) * 2
+		# The saturated distance is 10.2 m. Even a diagonal cell away
+		# the widest card cannot reach a sidewalk from there.
+		if pixels[k] == 255 and pixels[k + 1] == 255:
+			return true
+		var tx: float = x - ix
+		var tz: float = z - iz
+		var south: int = k + size.x * 2
+		# Reproduce the shader's linear filtering and the two cross
+		# sections. A 5 cm allowance covers quantisation and edge AA.
+		var margin: float = width_scale * half_width + 0.05
+		for channel: int in 2:
+			var a: int = k + channel
+			var b: int = south + channel
+			var d: float = lerpf(lerpf(pixels[a], pixels[a + 2], tx), lerpf(pixels[b], pixels[b + 2], tx), tz) / 25.0
+			if channel == 0:
+				if d <= 3.5 + margin or absf(d - 5.9) <= 0.9 + margin:
+					return false
+			elif d <= 3.0 + margin or absf(d - 4.75) <= 0.75 + margin:
+				return false
+		return true
+
 
 ## Scatter input (immutable snapshot) and output of one tile.
 class TileJob:
@@ -56,6 +96,7 @@ class TileJob:
 	var gen: int
 	var data: TerrainChunkData
 	var canopy := PackedByteArray()
+	var paving: Paving
 	var origin: Vector3
 	var step: float
 	var band: int = 0
@@ -109,9 +150,26 @@ func pending_count() -> int:
 	return _queue.size() + _jobs.size()
 
 
+## A regional overview can arrive after the initial terrain. Discard
+## already scattered tiles and let in-flight jobs finish on their old
+## snapshot. Ordinary clears and origin shifts keep this world-space mask.
+func set_region_paving(atlas: Dictionary, offset: Vector2) -> void:
+	var p := Paving.new()
+	p.pixels = atlas.pixels
+	p.size = atlas.size
+	p.start = offset + Vector2(atlas.left)
+	p.half_width = GroundAssets.card_m().x * 0.5 * GroundCover.FAR_GROWTH
+	_paving = p
+	_invalidate_tiles()
+
+
 func clear() -> void:
-	_gen += 1
 	_wait_jobs()
+	_invalidate_tiles()
+
+
+func _invalidate_tiles() -> void:
+	_gen += 1
 	for k: Vector2i in _tiles:
 		_free_tile(_tiles[k])
 	_tiles.clear()
@@ -213,6 +271,10 @@ func _start_jobs(cp: Vector3) -> void:
 	while _jobs.size() < max_jobs and not _queue.is_empty():
 		var k: Vector2i = _queue.pop_front()
 		if _jobs.has(k):
+			if (_jobs[k] as TileJob).gen != _gen:
+				# The tile still needs a replacement after the old job exits.
+				_queue.push_front(k)
+				break
 			continue
 		var j: TileJob = _make_job(k, cp)
 		j.task = ThreadGuard.task(GrassField.scatter.bind(j), "grass tile")
@@ -246,6 +308,7 @@ func _make_job(k: Vector2i, cp: Vector3) -> TileJob:
 	j.stone_seed = stone_seed
 	j.stone_density = density if crossing_stones else 0.0
 	j.origin = terrain.origin
+	j.paving = _paving
 	var c := Vector2((k.x + 0.5) * TILE, (k.y + 0.5) * TILE)
 	var cx: int = floori((c.x + terrain.origin.x) / TerrainChunkData.CHUNK_SIZE_M)
 	var cz: int = floori((c.y + terrain.origin.z) / TerrainChunkData.CHUNK_SIZE_M)
@@ -325,15 +388,20 @@ func _retarget(cp: Vector3) -> void:
 
 
 ## Worker: scatters one tile from its chunk's data (plain data only). The
-## result depends only on the tile key, seed, band, density, terrain data and
-## canopy raster.
+## result depends only on the tile key, seed, band, density, terrain data,
+## canopy and the optional regional pavement raster.
 static func scatter(j: TileJob) -> void:
 	if j.data == null:
 		j.missing = true
 		return
 	var n: int = int(TILE / j.step)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(Vector3i(j.key.x, j.key.y, j.seed))
+	var key: Vector2i = j.key
+	if j.paving != null:
+		# A rebase shifts by whole 64 m chunks. Keep the regional
+		# outskirts and verge plants on the same world-space lattice.
+		key += Vector2i(roundi(j.origin.x / TILE), roundi(j.origin.z / TILE))
+	rng.seed = hash(Vector3i(key.x, key.y, j.seed))
 	var buf := PackedFloat32Array()
 	buf.resize(n * n * 16)
 	var count: int = 0
@@ -383,6 +451,8 @@ static func scatter(j: TileJob) -> void:
 			var h: float = data.height_at_local(lx, lz)
 			if is_nan(h):
 				j.missing = true
+				continue
+			if j.paving != null and not j.paving.fits(wx, wz, p.y):
 				continue
 			var b := Basis(Vector3.UP, yaw).scaled(Vector3(p.y, p.z, p.y))
 			buf[o] = b.x.x; buf[o + 1] = b.y.x; buf[o + 2] = b.z.x; buf[o + 3] = x

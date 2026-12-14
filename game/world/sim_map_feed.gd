@@ -170,7 +170,9 @@ func _install_overview(m: Dictionary) -> bool:
 		if (out[2] as Dictionary).is_empty():
 			push_warning("SimMapFeed: invalid regional road overview")
 			return false
-		_apply_paving(world.region_ground, out[2], Vector2(m.x0, m.z0))
+		var origin := Vector2(m.x0, m.z0)
+		_apply_paving(world.region_ground, out[2], origin)
+		world.grass.set_region_paving(out[2], origin)
 	return true
 
 

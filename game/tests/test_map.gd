@@ -445,6 +445,16 @@ func test_regional_paving_diagonal_junction_and_rebase() -> void:
 	add(w)
 	w.region_ground = mat
 	w.terrain.material = mat
+	w.grass.set_region_paving(atlas, Vector2(-2048, -2048))
+	var mask := w.grass._paving
+	var along_local := normal * 24.0
+	for distance: float in [2.5, 3.2, 4.5, 5.7]:
+		var q := along_local + tangent * distance
+		check(not mask.fits(q.x, q.y, 0.35), "local road and sidewalk exclude card at %s" % q)
+	var lawn := along_local + tangent * 3.5
+	check(mask.fits(lawn.x, lawn.y, 0.35), "short turf fits local verge")
+	check(not mask.fits(61.0, -52.0, 0.35), "turning circle excludes turf")
+	check(mask.fits(1500.0, -1700.0, 1.3), "no exclusion outside the cropped atlas")
 	for shift: Vector2 in [Vector2(-128, 64), Vector2(0, -64)]:
 		w.set_origin_world(shift.x, shift.y)
 		var origin: Vector2 = mat.get_shader_parameter("region_origin")
@@ -510,3 +520,72 @@ func test_regional_paving_overview_worker() -> void:
 	SimMapFeed._apply_paving(mat, atlas, Vector2(-2048, -2048))
 	var commit: int = Time.get_ticks_usec() - start
 	print("    regional overview 2000 points: worker wait %.3f ms, texture setup %.3f ms, %d bytes" % [elapsed / 1000.0, commit / 1000.0, nbytes])
+
+
+func test_regional_grass_clears_diagonal_paving_after_rebase() -> void:
+	# Deliberately use a coarsely sampled lawn across the whole chunk.
+	# This fails if pavement exclusion only looks at the nearest AUX.
+	var data := TerrainChunkData.new()
+	data.allocate(9)
+	data.lod = 3
+	data.aux.fill(TerrainChunkData.AUX_LAWN)
+	var terrain := TerrainRenderer.new()
+	add(terrain)
+	terrain.submit_chunk(data)
+	terrain.flush()
+	var grass := GrassField.new()
+	grass.terrain = terrain
+	add(grass)
+	grass.set_process(false)
+	var key := Vector2i(1, 1)
+	var camera := Vector3(24, 2, 24)
+	var before := grass._make_job(key, camera)
+	GrassField.scatter(before)
+	grass._commit_tile(before)
+	check(before.count > 0 and grass.tile_count() == 1, "lawn tile committed before overview")
+	# The next tile's old job may still be running at atlas arrival.
+	var queued := Vector2i(2, 2)
+	grass._queue.append(queued)
+	grass._start_jobs(camera)
+	var roads: Array = [{"class": 0, "width_m": 7.0, "pts": PackedFloat32Array([2016, 2016, 2144, 2144])}]
+	grass.set_region_paving(SimMapFeed.paving_atlas(roads), Vector2(-2048, -2048))
+	check_eq(grass.tile_count(), 0, "already visible tiles invalidated")
+	grass._queue.append(queued)
+	grass._start_jobs(camera)
+	for i: int in 200:
+		grass._collect(10.0)
+		grass._start_jobs(camera)
+		if grass.pending_count() == 0:
+			break
+		await frames(1)
+	check(grass._tiles.has(queued) and grass.stat_built == 2, "stale job discarded and tile replaced once")
+	var first := PackedVector2Array()
+	for shift: Vector3 in [Vector3.ZERO, Vector3(-64, 0, 128)]:
+		terrain.set_origin(shift)
+		grass.clear()
+		var local_key := key - Vector2i(roundi(shift.x / GrassField.TILE), roundi(shift.z / GrassField.TILE))
+		var j := grass._make_job(local_key, camera - shift)
+		var job: int = ThreadGuard.task(GrassField.scatter.bind(j), "regional grass")
+		while not WorkerThreadPool.is_task_completed(job):
+			await frames(1)
+		WorkerThreadPool.wait_for_task_completion(job)
+		var points := PackedVector2Array()
+		var verge: int = 0
+		var outside: int = 0
+		for i: int in range(0, j.buf.size(), 16):
+			var world := Vector2(j.buf[i + 3] + shift.x, j.buf[i + 11] + shift.z)
+			points.append(world)
+			var half: float = GroundAssets.card_m().x * 0.5 * j.buf[i + 14] * GroundCover.FAR_GROWTH
+			var d: float = absf(world.x - world.y) / sqrt(2.0)
+			check(d - half > 3.5 and (d + half < 5.0 or d - half > 6.8), "card clear of collector and sidewalk at %s" % world)
+			if d < 5.0:
+				verge += 1
+			else:
+				outside += 1
+		check(verge > 0 and outside > 0 and j.count < before.count, "mown verge and roadside cover survive")
+		if shift == Vector3.ZERO:
+			first = points
+		else:
+			check_eq(points.size(), first.size(), "same number of cards after rebase")
+			for i: int in mini(points.size(), first.size()):
+				check(points[i].distance_to(first[i]) < 0.0001, "stable card location on rebase")
