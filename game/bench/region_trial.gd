@@ -85,6 +85,18 @@ func _negative_routes() -> bool:
 	return true
 
 
+# The first crossing can leave the spawn chunk before the next build
+# finishes in accelerated headless runs. Warm the neighbouring ground once.
+# From the first step onward missing collision or height fails the walk.
+func _spawn_ready(pos: Vector3) -> bool:
+	var chunk: Vector2i = world.chunk_of_local(pos)
+	for dz: int in range(-1, 2):
+		for dx: int in range(-1, 2):
+			if not world.terrain.get_body(chunk.x + dx, chunk.y + dz).is_valid():
+				return false
+	return world.buildings.building_count() > 0 and world.buildings.pending_count() == 0 and world._queue.is_empty()
+
+
 func _traverse() -> bool:
 	if ProjectSettings.get_setting("physics/3d/physics_engine") != "Jolt Physics":
 		return _fail("Jolt required")
@@ -102,7 +114,7 @@ func _traverse() -> bool:
 	start.position = world.world_to_local(sp[0], sp[1], sp[2])
 	world.viewer = start
 	var deadline: int = Time.get_ticks_msec() + 90000
-	while not world.has_ground_collision(start.position) or world.buildings.building_count() == 0:
+	while not _spawn_ready(start.position):
 		if Time.get_ticks_msec() > deadline or not session.client.is_ready():
 			return _fail("spawn did not stream: " + world.summary())
 		await process_frame
