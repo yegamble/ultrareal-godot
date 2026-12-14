@@ -72,11 +72,19 @@ func (pl *planner) addEdgeRange(kind pieceKind, r *Road, side, s0, s1 float64, e
 // collector markings, stop lines at branch mouths, turning circle kerbs
 // and driveway slabs into chunk-owned pieces.
 func (pl *planner) buildRoadMeshes() {
+	crossings := pl.regionalCrossings()
 	for _, r := range pl.roads {
 		L := r.Length()
 		for _, side := range []float64{1, -1} {
 			edge := r.kerbEdge(side)
 			var gaps [][2]float64
+			// A two-metre dropped kerb on both sides leaves the existing
+			// graded terrain ramp as the continuous crossing surface.
+			for _, cross := range crossings {
+				if cross.road == r.Index {
+					gaps = append(gaps, [2]float64{cross.station - 1, cross.station + 1})
+				}
+			}
 			lo, hi := 0.0, L
 			if r.Start.Road >= 0 {
 				lo = pl.roads[r.Start.Road].HalfCorridor()
