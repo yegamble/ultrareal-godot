@@ -186,3 +186,18 @@ func test_ipc_map_from_streamed_world() -> void:
 
 func test_native_map_from_streamed_world() -> void:
 	await _streamed("native")
+
+
+func test_regional_road_overlay_uses_overview_origin_once() -> void:
+	var view := MapView.new()
+	add(view)
+	var overview: Dictionary = {"x0": -2048.0, "z0": -2048.0, "roads": [
+		{"width_m": 7.0, "pts": PackedFloat32Array([2240, 3648, 1600, 2880])},
+		{"width_m": 6.0, "pts": PackedFloat32Array([1600, 2880, 1536, 2847.5])}]}
+	for i: int in 2:
+		SimMapFeed._set_region_roads(view, overview)
+		check_eq(view.roads.size(), 2, "refresh replaces polylines")
+		check_eq(view.roads[0][0], Vector2(192, 1600), "first junction")
+		check_eq(view.roads[1][0], Vector2(-448, 832), "negative world X")
+		check_eq(view.roads[0][1], view.roads[1][0], "local road meets collector")
+		check_eq(view.road_widths, PackedFloat32Array([7, 6]), "actual carriageway widths")
