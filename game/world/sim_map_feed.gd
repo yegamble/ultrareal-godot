@@ -77,6 +77,13 @@ func setup(p_world: SimWorld, p_view: MapView) -> void:
 		# Frame both ends from the suburban spawn. Do this before the
 		# asynchronous overview so it never resets the player's zoom.
 		view.meters_per_px = clampf(9000.0 / maxf(640.0, view.size.x), 2.0, 14.0)
+	# Site coordinates already use world metres. Unlike the overview,
+	# these markers do not change when the map image is refreshed.
+	var region: Dictionary = world.info.get("region", {})
+	if region.get("version") == 1:
+		for site: Dictionary in region.sites:
+			var c: Array = site.center_xz_m
+			view.add_marker(site.name, Vector2(c[0], c[1]), BUILDING)
 
 
 func _exit_tree() -> void:
@@ -156,6 +163,8 @@ func _install_overview(m: Dictionary) -> bool:
 	view.set_crossing_route(route)
 	if not (out[1] as Dictionary).is_empty():
 		world.set_crossing_landscape(out[1])
+	if world.info.get("region", {}).get("version") == 1:
+		_set_region_roads(view, m)
 	return true
 
 
@@ -176,6 +185,24 @@ static func crossing_route(config: Dictionary, data: Dictionary) -> PackedVector
 			route.append(origin + Vector2(pts[i], pts[i + 1]))
 		break
 	return route
+
+
+# At 4 m per overview sample the asphalt raster alone can miss a bend.
+# Reuse the final core polylines, which are relative to the first sample.
+static func _set_region_roads(target: MapView, m: Dictionary) -> void:
+	var offset := Vector2(m.x0, m.z0)
+	var lines: Array[PackedVector2Array] = []
+	var widths := PackedFloat32Array()
+	for road: Dictionary in m.roads:
+		var p: PackedFloat32Array = road.pts
+		if p.size() < 4:
+			continue
+		var line := PackedVector2Array()
+		for i: int in range(0, p.size(), 2):
+			line.append(offset + Vector2(p[i], p[i + 1]))
+		lines.append(line)
+		widths.append(road.width_m)
+	target.set_roads(lines, widths)
 
 
 ## The overview grid as RGB8 n x n (same palette as the tiles); footprints
