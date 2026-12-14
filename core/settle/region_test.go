@@ -38,6 +38,9 @@ func TestRegionProduction(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if value == 42 {
+				checkTernwickCrossing(t, p)
+			}
 			if stats.Attempts > 64 || stats.Expansions > 8_000_000 || len(p.Buildings()) != 3 || len(p.Roads()) > 96 {
 				t.Fatal("invalid plan bounds")
 			}
