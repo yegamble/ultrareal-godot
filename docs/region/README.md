@@ -1,6 +1,6 @@
 # The Tern Coast · three settlements and a working road network
 
-**Phase 8 · R1 reviewed · [R2 assigned to Astra](astra-02.md) · R3–R5 unassigned**
+**Phase 8 · R1 reviewed · [R2 under review](../reports/region-roads.md) · R3–R5 unassigned**
 
 The player should be able to walk from a coastal fish market through the village that supplies its produce and up to the workshops that make its crates. On the return trip, a house damaged earlier should still show the same damage. A map should show why the three places trade and which roads carry the loads.
 
@@ -67,7 +67,7 @@ A **continuous player walk** and **time-dependent trade** are both required. Wal
 
 ## Proposed data contracts
 
-Only the first row belongs to R1. All other entries are proposals pending integration tests. The existing wire, save and public config contracts stay in force until integration.
+R1 implements the first row. R2 implements the three sites, two links and sidewalk anchors in a memory-only test build. See the [exact R2 fields](../PROTOCOL.md#regional-trial-test-builds-only). The remaining fields below are proposals for later stages. Public configuration and saves stay unchanged.
 
 | Owner | Additions and lifetime |
 |---|---|
