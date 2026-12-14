@@ -189,6 +189,9 @@ func assembleRegion(ctx context.Context, g *terrain.Generator, router *region.Ro
 		return nil, err
 	}
 	pl.placeFeatures()
+	if err := pl.clearCrossings(); err != nil {
+		return nil, err
+	}
 	// Keep the house, its interior and its props keyed to that site. Lot
 	// indices here are frozen role slots 0..2, independent of road indices.
 	for i, l := range pl.lots {
