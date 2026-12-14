@@ -130,7 +130,9 @@ func request_overview(timeout_ms: int = 60000) -> bool:
 		if out[1].is_empty():
 			push_warning("SimMapFeed: invalid regional road overview")
 			return false
-		_apply_paving(world.region_ground, out[1], Vector2(m.x0, m.z0))
+		var origin := Vector2(m.x0, m.z0)
+		_apply_paving(world.region_ground, out[1], origin)
+		world.grass.set_region_paving(out[1], origin)
 	return true
 
 
