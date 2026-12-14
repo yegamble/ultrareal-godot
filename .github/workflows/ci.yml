@@ -81,6 +81,11 @@ jobs:
           grep -E '^(ok|FAIL)' test.log
           echo "skipped: $(grep -cE -- '--- SKIP' test.log || true)"; grep -E -- '--- SKIP' test.log || true
 
+      - name: regional trial (geometry, in-memory gate and sidewalk shortest paths)
+        env:
+          ULTRAREAL_REGION_REVIEW: "1"
+        run: go test -tags regiontrial -run '^(TestJourneyGeometry|TestRegionTrial.*)$' -count=1 -v ./settle ./wiring ./pop
+
   govulncheck:
     name: core (govulncheck)
     needs: changes
@@ -185,6 +190,9 @@ jobs:
         run: tools/build_core.sh
       - name: game tests (first-run import + headless test runner)
         run: GODOT="${{ steps.godot.outputs.godot }}" tools/test_godot.sh
+
+      - name: exact regional walks (isolated IPC and native builds)
+        run: GODOT="${{ steps.godot.outputs.godot }}" tools/region_trial.sh --routes-only
 
   ci-ok:
     name: ci-ok
