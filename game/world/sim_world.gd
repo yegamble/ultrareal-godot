@@ -47,6 +47,8 @@ var fidelity: Dictionary = {}
 
 var env: EnvSystem
 var terrain: TerrainRenderer
+## Private to a regional world. Overview installs the pavement texture later.
+var region_ground: ShaderMaterial
 var vegetation: VegetationSystem
 var grass: GrassField
 var canopy: CanopyMap
@@ -395,6 +397,11 @@ func setup(p_client: SimClient, world_info_json: Dictionary, config_json: Dictio
 		shelter.garden_terrain = terrain
 		terrain.chunk_built.connect(shelter.terrain_changed)
 		terrain.chunk_dropped.connect(shelter.terrain_changed)
+	# Chunk surfaces keep the material RID from their first upload, so
+	# isolate the regional uniforms before streaming begins.
+	if info.get("region", {}).get("version") == 1:
+		region_ground = MaterialLibrary.terrain_material().duplicate() as ShaderMaterial
+		terrain.material = region_ground
 	for m: Dictionary in info.get("materials", []):
 		materials[int(m.get("id", 0))] = m
 	var fid: Variant = info.get("fidelity")
@@ -494,6 +501,8 @@ func _shift_origin(shift: Vector3) -> void:
 	terrain.set_origin(origin)
 	if distant_terrain != null:
 		distant_terrain.rebase()
+	if region_ground != null:
+		region_ground.set_shader_parameter("region_origin", Vector2(origin.x, origin.z))
 	vegetation.set_origin(origin)
 	grass.clear()
 	roads.set_origin(origin)
