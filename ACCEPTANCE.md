@@ -443,7 +443,10 @@ requires separate [implementation evidence](docs/region/review.md).
 | Gate | Status | Required result |
 |---|---|---|
 | R1 | PASS | [Review of `998b763`](docs/reports/region-sites.md) matched 40 ranked triples across five seeds, met the [cost limits](BENCHMARKS.md#r1-site-selection) and verified both suburb transports. Harbour access and graded roads remain open. |
-| R2 | UNVERIFIED | Three centres connect by graded roads, six directed walks and grounded traversal |
+| R2 · Roads and walking | PASS | [Independent checks](docs/reports/region-roads.md#why-these-roads) on seeds 7 and 42 verified grades, dry reserves, ownership and all six directed shortest walks per seed. IPC and native both refused invalid requests. |
+| R2 · Player and streaming | PASS | [Grounded return trips](docs/reports/region-roads.md#replaying-the-player-test) on both transports, 12 and 28 rebases, worst arrival error under 3.6 cm. The same chunks matched across three orders and two worker counts. Seed 42 produced a Jolt capacity warning. |
+| R2 · Visible continuity | PASS | [Seed 7 junctions](docs/reports/region-roads.md#junction-review) matched between IPC and native. Two [10 s approaches](docs/reports/region-roads.md#seam-sequences) showed continuous pavement across chunk boundaries. This covers the roads only. |
+| R2 · High performance | BLOCKED | [Hardware comparison](docs/reports/region-roads.md#remaining-performance-gate) requires a GPU. This host only has software Vulkan. R2 remains open. |
 | R3 | UNVERIFIED | Distinct settlement profiles, historical layers, reachable interiors and structural tests pass rendered review |
 | R4 | UNVERIFIED | Travel time, capacity, deliveries and unmet demand respond to the actual network |
 | R5 | UNVERIFIED | Opt-in creation, migrations, cross-transport reload, visual and performance gates pass |
