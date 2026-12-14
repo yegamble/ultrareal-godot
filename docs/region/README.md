@@ -1,10 +1,10 @@
 # The Tern Coast · three settlements and a working road network
 
-**Phase 8 proposal · R1 assigned to Astra · R2–R5 unassigned**
+**Phase 8 · R1 reviewed · [R2 assigned to Astra](astra-02.md) · R3–R5 unassigned**
 
 The player should be able to walk from a coastal fish market through the village that supplies its produce and up to the workshops that make its crates. On the return trip, a house damaged earlier should still show the same damage. A map should show why the three places trade and which roads carry the loads.
 
-[Terrain survey and measured baseline](survey.md) · [Acceptance, budgets and photo references](review.md) · [First Astra assignment](astra-01.md)
+[Terrain survey and measured baseline](survey.md) · [Acceptance, budgets and photo references](review.md) · [Site assignment](astra-01.md) · [Road assignment](astra-02.md)
 
 ## Scope and sequence
 
@@ -14,7 +14,7 @@ Use an opt-in, flat **4.096 × 4.096 km** world, 64 × 64 existing chunks. One t
 
 | Step | Dependency and result | Evidence required to advance |
 |---|---|---|
-| R1 · Find land | Existing terrain and seed packages. Return a ranked, bounded set of triples from unmodified terrain in Go. No game entry point. | Recomputed site scores, connected land, stable IDs, failure cases, measured survey cost and unchanged-game capture. **Only assignment in this round.** |
+| R1 · Find land | Existing terrain and seed packages. Return a ranked, bounded set of triples from unmodified terrain in Go. No game entry point. | Recomputed site scores, connected land, stable IDs, failure cases, measured survey cost and unchanged-game capture. [Review results](../reports/region-sites.md). |
 | R2 · Prove the journey | R1 plus a single graded collector network, a short local street and real accessible homes at each site. Exercise through an in-memory test configuration with both transports. | Six directed walks, independent road and sidewalk connectivity, grounded traversal, cross-chunk and rebase captures. This checks transport only. |
 | R3 · Grow the settlements | R2 plus historical streets, parcel rules, working buildings, household filtering and regional styles. Keep integration test-only. | All three measured profiles, distinct unlabeled views, functional interiors, collapse tests and residents reaching their homes. |
 | R4 · Run the economy | R3 plus the actual workplace entrances, route costs and census. Ship goods in aggregate and expose movement in the map. | Dispatch, transit, delivery, capacity and cut-link tests. Same results with no viewer. |
