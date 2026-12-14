@@ -43,6 +43,9 @@ type Options struct {
 	SpawnSearchM   float64
 	StreamOverride stream.Config // advanced: LOD distances, hysteresis
 
+	// ValidateOpen, when set, can refuse a request before closing the current
+	// world or probing the filesystem. It must not retain the request.
+	ValidateOpen func(*proto.OpenWorld) error
 	// OpenStore opens persistent stores for a non-empty save_dir. Nil means
 	// this build has no persistence: OpenWorld with a save_dir fails.
 	OpenStore StoreOpener
@@ -436,6 +439,11 @@ func (e *Engine) openWorld(m *proto.OpenWorld) *proto.WorldInfo {
 	}
 	if m.Mode > proto.OpenCreateOrLoad {
 		return fail(fmt.Errorf("unknown open mode %d", m.Mode))
+	}
+	if e.opts.ValidateOpen != nil {
+		if err := e.opts.ValidateOpen(m); err != nil {
+			return fail(err)
+		}
 	}
 	if err := e.closeWorld(true); err != nil {
 		e.log.Warn("closing previous world", "err", err)

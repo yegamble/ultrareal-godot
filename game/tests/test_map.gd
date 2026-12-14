@@ -186,3 +186,211 @@ func test_ipc_map_from_streamed_world() -> void:
 
 func test_native_map_from_streamed_world() -> void:
 	await _streamed("native")
+
+
+func test_regional_road_overlay_uses_overview_origin_once() -> void:
+	var view := MapView.new()
+	add(view)
+	var overview: Dictionary = {"x0": -2048.0, "z0": -2048.0, "roads": [
+		{"width_m": 7.0, "pts": PackedFloat32Array([2240, 3648, 1600, 2880])},
+		{"width_m": 6.0, "pts": PackedFloat32Array([1600, 2880, 1536, 2847.5])}]}
+	for i: int in 2:
+		SimMapFeed._set_region_roads(view, overview)
+		check_eq(view.roads.size(), 2, "refresh replaces polylines")
+		check_eq(view.roads[0][0], Vector2(192, 1600), "first junction")
+		check_eq(view.roads[1][0], Vector2(-448, 832), "negative world X")
+		check_eq(view.roads[0][1], view.roads[1][0], "local road meets collector")
+		check_eq(view.road_widths, PackedFloat32Array([7, 6]), "actual carriageway widths")
+
+
+# Reconstruct the texture's linear lookup at the exact world position used
+# by the terrain shader. The same UV must work across chunks and after
+# rebasing, regardless of the spacing of their terrain vertices.
+func _road_distances(img: Image, uv: Vector4, point: Vector2, origin: Vector2) -> Vector2:
+	var periodic := Vector2(fposmod(origin.x, 4096.0), fposmod(origin.y, 4096.0))
+	var pos: Vector2 = point - origin + periodic
+	var q := (pos - periodic + origin - Vector2(uv.x, uv.y)) * Vector2(uv.z, uv.w)
+	q = q * Vector2(img.get_size()) - Vector2(0.5, 0.5)
+	var ix: int = floori(q.x)
+	var iz: int = floori(q.y)
+	var top: Color = img.get_pixel(ix, iz).lerp(img.get_pixel(ix + 1, iz), q.x - ix)
+	var bottom: Color = img.get_pixel(ix, iz + 1).lerp(img.get_pixel(ix + 1, iz + 1), q.x - ix)
+	var value: Color = top.lerp(bottom, q.y - iz)
+	return Vector2(value.r, value.g) * (255.0 / 25.0)
+
+
+# The shared edge of chunks (0,0) and (1,0), at Z=56 m.
+func _border_point(chunk_x: int, lod: int) -> Vector2:
+	var data: TerrainChunkData = LocalHeightfield.new(3).generate(chunk_x, 0, lod)
+	var arrays: Array = TerrainMeshBuilder.build_arrays(data).arrays
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var row: int = roundi(56.0 / data.cell_size())
+	var col: int = data.n - 1 if chunk_x == 0 else 0
+	var q: Vector3 = vertices[row * data.n + col]
+	return Vector2(data.cx * TerrainChunkData.CHUNK_SIZE_M + q.x, q.z)
+
+
+func test_regional_paving_diagonal_junction_and_rebase() -> void:
+	# A collector spanning the negative and positive world quadrants.
+	# A local joins at right angles precisely at a four-chunk seam.
+	var roads: Array = [
+		{"class": 0, "width_m": 7.0, "pts": PackedFloat32Array([1936, 1936, 2048, 2048, 2160, 2160])},
+		{"class": 1, "width_m": 6.0, "bulb_r": 9.0, "pts": PackedFloat32Array([2048, 2048, 2100, 1996])}]
+	var atlas := SimMapFeed.paving_atlas(roads)
+	var size: Vector2i = atlas.size
+	var img := Image.create_from_data(size.x, size.y, false, Image.FORMAT_RG8, atlas.pixels)
+	var legacy: ShaderMaterial = MaterialLibrary.terrain_material()
+	var mat := legacy.duplicate() as ShaderMaterial
+	SimMapFeed._apply_paving(mat, atlas, Vector2(-2048, -2048))
+	check(legacy.get_shader_parameter("region_paving") == null, "legacy shader material remains shared and unmodified")
+	var uv: Vector4 = mat.get_shader_parameter("region_paving_uv")
+	var normal := Vector2(1.0, -1.0).normalized()
+	var tangent := Vector2(1.0, 1.0).normalized()
+	var w := SimWorld.new()
+	add(w)
+	w.region_ground = mat
+	w.terrain.material = mat
+	w.grass.set_region_paving(atlas, Vector2(-2048, -2048))
+	var mask := w.grass._paving
+	var along_local := normal * 24.0
+	for distance: float in [2.5, 3.2, 4.5, 5.7]:
+		var q := along_local + tangent * distance
+		check(not mask.fits(q.x, q.y, 0.35), "local road and sidewalk exclude card at %s" % q)
+	var lawn := along_local + tangent * 3.5
+	check(mask.fits(lawn.x, lawn.y, 0.35), "short turf fits local verge")
+	check(not mask.fits(61.0, -52.0, 0.35), "turning circle excludes turf")
+	check(mask.fits(1500.0, -1700.0, 1.3), "no exclusion outside the cropped atlas")
+	for shift: Vector2 in [Vector2(-128, 64), Vector2(0, -64)]:
+		w.set_origin_world(shift.x, shift.y)
+		var origin: Vector2 = mat.get_shader_parameter("region_origin")
+		check_eq(origin, shift, "atlas follows the unwrapped world origin")
+		var junction := _road_distances(img, uv, Vector2.ZERO, origin)
+		check(junction.length() < 0.01, "collector and local share the T")
+		# Both asphalt edges and both borders of each sidewalk, swept
+		# across the terrain triangles at sub-cell spacing.
+		for i: int in range(-16, 17):
+			var along: float = i * 0.125
+			for d: float in [3.5, 5.0, 6.8]:
+				var p := tangent * along - normal * d
+				check_near(_road_distances(img, uv, p, origin).x, d, 0.022, "continuous collector edge")
+			for d: float in [3.0, 4.0, 5.5]:
+				var p := normal * (16.0 + along) + tangent * d
+				check_near(_road_distances(img, uv, p, origin).y, d, 0.022, "continuous local edge")
+		var bulb := Vector2(52, -52)
+		for d: float in [9.0, 10.0, 11.5]:
+			var p := bulb + Vector2.RIGHT * d
+			check_near(_road_distances(img, uv, p, origin).y, d - 6.0, 0.022, "bulb asphalt, verge and walk")
+		var west := _border_point(0, 0)
+		check_eq(west, Vector2(64, 56), "west chunk reaches seam")
+		for lod: int in range(1, 4):
+			var east := _border_point(1, lod)
+			var distal := _road_distances(img, uv, east, origin)
+			check_eq(distal, _road_distances(img, uv, west, origin), "mixed LOD border")
+			check_near(distal.x, sqrt(32.0), 0.021, "diagonal crosses chunk edge")
+			check_near(distal.y, 10.2, 0.001, "no local road coverage outside its strip")
+
+
+func test_regional_paving_bounds() -> void:
+	check(SimMapFeed.paving_atlas([]).is_empty(), "empty roads")
+	var road := {"class": 0, "width_m": 7.0, "pts": PackedFloat32Array([4096, 0, 4096, 16])}
+	var edge := SimMapFeed.paving_atlas([road])
+	check_eq(edge.left, Vector2i(4086, 0), "crop starts inside the world")
+	check_eq(edge.size, Vector2i(11, 27), "includes boundary samples and clips padding")
+	road.pts = PackedFloat32Array([4096, 0, 4097, 16])
+	check(SimMapFeed.paving_atlas([road]).is_empty(), "no out-of-world texture allocations")
+	road.pts = PackedFloat32Array([0, NAN, 12, 16])
+	check(SimMapFeed.paving_atlas([road]).is_empty(), "reject invalid coordinates")
+
+
+func test_regional_paving_overview_worker() -> void:
+	var pts := PackedFloat32Array()
+	for i: int in 2000:
+		pts.append(48.0 + 2.0 * i)
+		pts.append(512.0 + i)
+	var roads: Array = [{"class": 0, "width_m": 7.0, "pts": pts}]
+	var out: Array = [null, {}]
+	var start: int = Time.get_ticks_usec()
+	var job: int = ThreadGuard.task(SimMapFeed._overview_job.bind(out, 2, 4096.0,
+			PackedFloat32Array([0, 0, 0, 0]), PackedByteArray([0, 0, 0, 0]), PackedFloat32Array(), roads), "test regional overview")
+	while not WorkerThreadPool.is_task_completed(job):
+		await tree.process_frame
+	WorkerThreadPool.wait_for_task_completion(job)
+	var elapsed: int = Time.get_ticks_usec() - start
+	var atlas: Dictionary = out[1]
+	check_eq(atlas.size, Vector2i(4019, 2020), "full span uses a cropped atlas")
+	var nbytes: int = atlas.pixels.size()
+	check_eq(nbytes, 4019 * 2020 * 2, "bounded two-channel atlas")
+	var mat := MaterialLibrary.terrain_material().duplicate() as ShaderMaterial
+	start = Time.get_ticks_usec()
+	SimMapFeed._apply_paving(mat, atlas, Vector2(-2048, -2048))
+	var commit: int = Time.get_ticks_usec() - start
+	print("    regional overview 2000 points: worker wait %.3f ms, texture setup %.3f ms, %d bytes" % [elapsed / 1000.0, commit / 1000.0, nbytes])
+
+
+func test_regional_grass_clears_diagonal_paving_after_rebase() -> void:
+	# Deliberately use a coarsely sampled lawn across the whole chunk.
+	# This fails if pavement exclusion only looks at the nearest AUX.
+	var data := TerrainChunkData.new()
+	data.allocate(9)
+	data.lod = 3
+	data.aux.fill(TerrainChunkData.AUX_LAWN)
+	var terrain := TerrainRenderer.new()
+	add(terrain)
+	terrain.submit_chunk(data)
+	terrain.flush()
+	var grass := GrassField.new()
+	grass.terrain = terrain
+	add(grass)
+	grass.set_process(false)
+	var key := Vector2i(1, 1)
+	var camera := Vector3(24, 2, 24)
+	var before := grass._make_job(key, camera)
+	GrassField.scatter(before)
+	grass._commit_tile(before)
+	check(before.count > 0 and grass.tile_count() == 1, "lawn tile committed before overview")
+	# The next tile's old job may still be running at atlas arrival.
+	var queued := Vector2i(2, 2)
+	grass._queue.append(queued)
+	grass._start_jobs(camera)
+	var roads: Array = [{"class": 0, "width_m": 7.0, "pts": PackedFloat32Array([2016, 2016, 2144, 2144])}]
+	grass.set_region_paving(SimMapFeed.paving_atlas(roads), Vector2(-2048, -2048))
+	check_eq(grass.tile_count(), 0, "already visible tiles invalidated")
+	grass._queue.append(queued)
+	grass._start_jobs(camera)
+	for i: int in 200:
+		grass._collect(10.0)
+		grass._start_jobs(camera)
+		if grass.pending_count() == 0:
+			break
+		await frames(1)
+	check(grass._tiles.has(queued) and grass.stat_built == 2, "stale job discarded and tile replaced once")
+	var first := PackedVector2Array()
+	for shift: Vector3 in [Vector3.ZERO, Vector3(-64, 0, 128)]:
+		terrain.set_origin(shift)
+		grass.clear()
+		var local_key := key - Vector2i(roundi(shift.x / GrassField.TILE), roundi(shift.z / GrassField.TILE))
+		var j := grass._make_job(local_key, camera - shift)
+		var job: int = ThreadGuard.task(GrassField.scatter.bind(j), "regional grass")
+		while not WorkerThreadPool.is_task_completed(job):
+			await frames(1)
+		WorkerThreadPool.wait_for_task_completion(job)
+		var points := PackedVector2Array()
+		var verge: int = 0
+		var outside: int = 0
+		for i: int in range(0, j.buf.size(), 16):
+			var world := Vector2(j.buf[i + 3] + shift.x, j.buf[i + 11] + shift.z)
+			points.append(world)
+			var half: float = GroundAssets.card_m().x * 0.5 * j.buf[i + 14] * GroundCover.FAR_GROWTH
+			var d: float = absf(world.x - world.y) / sqrt(2.0)
+			check(d - half > 3.5 and (d + half < 5.0 or d - half > 6.8), "card clear of collector and sidewalk at %s" % world)
+			if d < 5.0:
+				verge += 1
+			else:
+				outside += 1
+		check(verge > 0 and outside > 0 and j.count < before.count, "mown verge and roadside cover survive")
+		if shift == Vector3.ZERO:
+			first = points
+		else:
+			check_eq(points.size(), first.size(), "same number of cards after rebase")
+			for i: int in mini(points.size(), first.size()):
+				check(points[i].distance_to(first[i]) < 0.0001, "stable card location on rebase")

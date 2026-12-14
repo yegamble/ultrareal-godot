@@ -5,6 +5,34 @@ This is a laptop SoC, not the eventual "reference desktop"; desktop numbers are 
 
 Numbers are added only from executed runs, with the command that produced them.
 
+## R2 engine trial
+
+On `7e1d7e6`, Linux amd64, Intel Xeon Platinum 8573C, four CPUs, Go 1.26.12, production erosion. No renderer or competing test jobs ran during the measurements. The [trial report](docs/reports/region-roads.md) gives commands. Times include frame handling and delivery to the Go engine outbox, excluding client decode. The separate player runs exercise both transports.
+
+| Seed and metric | Five series in order | Median | Worst | Limit |
+|---|---|---:|---:|---:|
+| 7 · fresh open, s | 14.061, 13.844, 13.968, 14.023, 13.443 | 13.968 | 14.061 | 25 median, 45 each |
+| 42 · fresh open, s | 13.024, 12.772, 13.586, 15.035, 13.443 | 13.443 | 15.035 | 25 median, 45 each |
+| 7 · walk p95, ms | 0.452, 0.373, 0.559, 0.432, 0.495 | 0.452 | 0.559 | 5 |
+| 42 · walk p95, ms | 0.899, 1.305, 1.439, 0.860, 0.964 | 0.964 | 1.439 | 5 |
+| 7 · detail chunk p95, ms | 5.056, 4.286, 4.261, 4.478, 4.102 | 4.286 | 5.056 | 12 |
+| 42 · detail chunk p95, ms | 4.577, 4.034, 4.735, 4.067, 4.450 | 4.450 | 4.735 | 12 |
+
+Percentiles use nearest rank, independently recomputed from every raw series. Each series measured 108 unique unordered pairs of sidewalk nodes. The full-detail LOD 0 samples covered the chunks containing centreline samples and house origins. One warm-up lap preceded five laps of 41 chunks on seed 7 and three of 89 on seed 42. The largest frames were 114,594 and 110,022 bytes respectively. Across all ten runs WorldInfo JSON peaked at 12,546 bytes and Stats JSON at 1,193 bytes. No invalid frames or failed jobs. These sizes cover the sampled regional corridor, without an exhaustive sweep of the whole 4,096-chunk world.
+
+All opens computed 16 erosion regions and evicted zero. Median allocated bytes per open including harness and decode were 181,871,704 and 176,666,608. With generator caches warm, five full seed 7 plan constructions averaged 1.501 s, 49,337,331 B and 23,974 allocations per operation with zero additional regions and evictions. The [per-run data](docs/reports/region-road-series.json) records opens, sizes and percentiles. Earlier exploratory runs with several processes competing for the same four cores exceeded the limits. The table is an isolated core measurement. Rendered High and 60 FPS remain separate gates.
+
+### Repeat after crossing and surface corrections
+
+I repeated both commands on 2026-12-14 at `aa78566` (code at `d3966b2`) on the same four CPUs, after stopping the captures and completing the Jolt runs. I recomputed the nearest-rank percentiles and checked the wire limits on all [ten series](docs/reports/region-road-final.json). Each cell gives the median and worst of five runs.
+
+| Seed | Cold open, s | Uncached walk p95, ms | LOD 0 chunk p95, ms | Allocated per open, bytes | Largest chunk, bytes |
+|---|---:|---:|---:|---:|---:|
+| 7 | 15.501 / 15.868 | 0.495 / 0.656 | 5.381 / 8.190 | 181,871,784 / 181,971,280 | 114,594 |
+| 42 | 14.788 / 15.542 | 1.337 / 2.241 | 5.960 / 7.010 | 176,668,560 / 176,669,984 | 109,662 |
+
+The repeat covered 1,080 walk queries and 2,360 warm detail samples. WorldInfo and Stats peaked at 12,546 and 1,194 bytes. All ten engines had three households, 16 erosion regions computed, zero evictions, zero invalid frames and zero failed jobs. Five warm seed 7 plans averaged 1.666 s, 49,340,137 B and 24,000 allocations per operation with no further regions or evictions. All measured engine costs passed their limits. The [High comparison](docs/reports/region-roads.md#remaining-performance-gate) still needs hardware rendering.
+
 ## R1 site selection
 
 2026-12-13 · `998b763` · Linux amd64 · Intel Xeon Platinum 8573C · four CPUs of cgroup quota, 16 GiB memory · Go 1.26.12 · `GOMAXPROCS=4`. Astra and the reviewer ran the [same benchmark commands](docs/region/astra-01.md#verification) in separate windows with the local test and rendering workloads idle. Timings exclude the race detector. These are planner measurements on seed 7, independent of game frame times.

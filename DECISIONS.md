@@ -1,8 +1,8 @@
 # Decisions
 
-The [regional generation proposal](docs/region/README.md) has a standalone
-site selector. Proposed configuration, wire additions and migration stay
-under review. The existing runtime contracts still apply.
+The [regional trial](docs/reports/region-roads.md) extends the site selector
+only in isolated test builds. Public world creation and saves retain the
+existing contracts.
 
 | # | Date | Decision | Why |
 |---|---|---|---|
@@ -72,3 +72,5 @@ under review. The existing runtime contracts still apply.
 | 64 | 2026-12-02 | `VegetationMeshGen.legacy` is a level (1 = main 2b85abd, 2 = main 02bea1f) and scenario_run `crowns_base` picks the generation `-crowns` swaps in | Each crown change is measured in one process against the generation it replaces. |
 | 65 | 2026-12-13 | [R1](docs/reports/region-sites.md) ranks up to eight alternatives in Go with a 16 m terrain survey, spatial thinning and a bounded exhaustive search. Each selection owns its data. | A later road planner can reject an unsuitable alignment without changing a site ID, resampling the world or holding terrain buffers. Proximity to a sea sample does not guarantee a harbour connection. |
 | 66 | 2026-12-13 | Require Go 1.26.12 in `core/go.mod`. | The previous minor-only declaration let CI choose Go 1.26.11. The patch resolves three standard-library findings with the existing vulnerability check enabled. |
+| 67 | 2026-12-14 | [R2](docs/region/astra-02.md) builds one Go plan with a shared grade and two inter-site links. Only the `regiontrial` wiring can open the fixture. Trial clients check the core version marker first. | A dry site may be unreachable after grading. Reject the combination and retry within one search budget. The trial has no store and checks the exact fixture before opening it. Protocol 2, generation 4, normal region and suburb saves remain unchanged. |
+| 68 | 2026-12-14 | Use the same [regional crossings](core/settle/region_crossings.go) to place verge posts and drop both kerbs. Reconstruct trial pavement from overview polylines on a worker. | A shortest path can intersect a lamp or a raised kerb. Jolt reproduced both on seed 42. A one-metre grid also leaves jagged edges on diagonal streets. The cropped two-channel distance field is presentation only. It preserves the core's terrain and collision and follows the floating origin. |

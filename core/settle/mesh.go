@@ -64,10 +64,18 @@ func (pl *planner) buildRoadMeshes() {
 			pl.pieces = append(pl.pieces, meshPiece{chunk: world.ChunkOf(p.X, p.Z), kind: kind, road: r.Index, side: side, s0: s, s1: e})
 		}
 	}
+	crossings := pl.regionalCrossings()
 	for _, r := range pl.roads {
 		L := r.Length()
 		for _, side := range []float64{1, -1} {
 			var gaps [][2]float64
+			// A two-metre dropped kerb on both sides leaves the existing
+			// graded terrain ramp as the continuous crossing surface.
+			for _, cross := range crossings {
+				if cross.road == r.Index {
+					gaps = append(gaps, [2]float64{cross.station - 1, cross.station + 1})
+				}
+			}
 			lo, hi := 0.0, L
 			if r.Start.Road >= 0 {
 				lo = pl.roads[r.Start.Road].HalfCorridor()
@@ -247,7 +255,14 @@ func (p *Plan) kerbStrip(mb *meshBuilder, pc meshPiece) {
 			{out.X, h + kerbTop, out.Z}, {out.X, h + kerbBottom, out.Z},
 		}
 		if k > 0 {
-			p.extrude(mb, prev, cur, pc.side)
+			// Along a straight road, tangent × perpendicular points
+			// down. Reverse the regional strip so the kerb faces out.
+			// The turning circle advances in the opposite direction.
+			side := pc.side
+			if p.region != nil {
+				side = -side
+			}
+			p.extrude(mb, prev, cur, side)
 		}
 		prev = cur
 	}
@@ -290,6 +305,14 @@ func (p *Plan) bulbKerb(mb *meshBuilder, pc meshPiece) {
 func (p *Plan) markStrip(mb *meshBuilder, pc meshPiece, col [4]uint8) {
 	r := p.roads[pc.road]
 	const lift = 0.01
+	// Both legacy paint strips face down. Keep existing worlds
+	// unchanged while presenting the trial paint to the camera.
+	paint := func(a, b, c, d [3]float64) {
+		if p.region != nil {
+			b, d = d, b
+		}
+		mb.quad(a, b, c, d, col)
+	}
 	if pc.kind == pieceStopLine {
 		pt, t, h := r.At((pc.s0 + pc.s1) / 2)
 		nn := t.Perp().Scale(-1)
@@ -299,7 +322,7 @@ func (p *Plan) markStrip(mb *meshBuilder, pc meshPiece, col [4]uint8) {
 		c := b.Add(nn.Scale(r.HalfAsphalt() - 0.3))
 		d := a.Add(nn.Scale(r.HalfAsphalt() - 0.3))
 		y := h + lift
-		mb.quad([3]float64{a.X, y, a.Z}, [3]float64{d.X, y, d.Z}, [3]float64{c.X, y, c.Z}, [3]float64{b.X, y, b.Z}, col)
+		paint([3]float64{a.X, y, a.Z}, [3]float64{d.X, y, d.Z}, [3]float64{c.X, y, c.Z}, [3]float64{b.X, y, b.Z})
 		return
 	}
 	n := max(1, int(math.Ceil((pc.s1-pc.s0)/2)))
@@ -310,7 +333,7 @@ func (p *Plan) markStrip(mb *meshBuilder, pc meshPiece, col [4]uint8) {
 		p1, t1, h1 := r.At(s1)
 		l0, r0 := p0.Add(t0.Perp().Scale(-markW/2)), p0.Add(t0.Perp().Scale(markW/2))
 		l1, r1 := p1.Add(t1.Perp().Scale(-markW/2)), p1.Add(t1.Perp().Scale(markW/2))
-		mb.quad([3]float64{l0.X, h0 + lift, l0.Z}, [3]float64{l1.X, h1 + lift, l1.Z}, [3]float64{r1.X, h1 + lift, r1.Z}, [3]float64{r0.X, h0 + lift, r0.Z}, col)
+		paint([3]float64{l0.X, h0 + lift, l0.Z}, [3]float64{l1.X, h1 + lift, l1.Z}, [3]float64{r1.X, h1 + lift, r1.Z}, [3]float64{r0.X, h0 + lift, r0.Z})
 	}
 }
 

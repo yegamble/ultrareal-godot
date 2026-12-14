@@ -217,6 +217,7 @@ func sidewalkOffset(r *settle.Road) float64 { return r.HalfAsphalt() + r.Verge()
 func buildGraph(plan *settle.Plan, ground func(x, z float64) float64, bix *buildingIndex) *Graph {
 	b := &gbuilder{plan: plan, ground: ground, bix: bix, edges: map[[2]int32]EdgeKind{}}
 	roads := plan.Roads()
+	regional := plan.Region() != nil
 	// side[r][0|1] = node per sample (-1 invalid), samples at arc lengths sOf[r].
 	type sideLine struct {
 		s     []float64
@@ -236,6 +237,12 @@ func buildGraph(plan *settle.Plan, ground func(x, z float64) float64, bix *build
 				sl.s[i] = s
 				p, t, _ := r.At(s)
 				q := p.Add(t.Perp().Scale(side * off))
+				// Regional sidewalk nodes double as exact JSON route anchors.
+				// Quantize before checking the surface or computing edge lengths.
+				if regional {
+					q.X = math.Round(q.X*1000) / 1000
+					q.Z = math.Round(q.Z*1000) / 1000
+				}
 				sl.nodes[si][i] = -1
 				if b.plan.Surface(q.X, q.Z) == settle.SurfaceSidewalk && b.walkable(q.X, q.Z) {
 					sl.nodes[si][i] = b.node(q.X, q.Z, lineID)

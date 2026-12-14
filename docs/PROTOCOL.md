@@ -174,6 +174,27 @@ new event kinds to a core whose HelloAck version supports them.
 | 0x92 | Route | `u8 ok, str error, f32 length_m, u32 n`, n x (`f64 x,y,z, u8 kind`) (see Routes) |
 | 0x93 | SaveRequest | `u8 kind` (1 auto), pushed with `req` 0 (version 2; a barrier): the core wants to commit while debris may be in flight; see Persistence |
 
+### Regional trial (test builds only)
+
+The IPC and native cores built with Go tag `regiontrial` append ` regiontrial`
+to `HelloAck.core_version`. Check the suffix before opening. These builds accept
+only create mode, empty `save_dir` and the survey configuration below. Only the
+decimal seed varies. Other settings retain the `region` defaults. The trial
+rejects disk paths, persistence, unknown or duplicate fields, mixed-case keys
+and other configurations.
+
+```json
+{"preset":"region","seed":"7","size_m":4096,"terrain_elevation":0.25,"water_coverage":0.12,"persistence":0}
+```
+
+`WorldInfo.info_json.region` has `version:1`, `id`, three `sites` in role order
+(`coast`, `fields`, `hills`) and two `links` with `from` and `to` site IDs.
+Each site has `id`, `name`, `role`, `center_xz_m`, `walk_xz_m`, `radius_m`
+and `homes`. All IDs are decimal strings. Both coordinate pairs are JSON
+numbers in world metres. Pass the millimetre-aligned sidewalk nodes
+`walk_xz_m` to `GetRoute` as float64 to avoid off-network legs. Spawn is the
+coastal node. Ordinary builds retain the existing single-settlement behaviour.
+
 ### Overview (GetOverview 0x0D / Overview 0x8B)
 
 A coarse picture of a square region for the map and the distant view.
