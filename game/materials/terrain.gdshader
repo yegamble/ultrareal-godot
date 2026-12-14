@@ -42,6 +42,11 @@ uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D detail_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform float normal_strength = 1.0;
 uniform float tiling_scale = 1.0;
+// Version 1 regional trial only. A zero scale uses the ordinary AUX path.
+// This world-local atlas has no effect on height, wetness or collision.
+uniform sampler2D region_paving : filter_linear, repeat_disable;
+uniform vec4 region_paving_uv = vec4(0.0);
+uniform vec2 region_origin = vec2(0.0);
 // Scanned ground (GroundAssets.apply_terrain): albedo (sRGB), normal (GL; litter only),
 // tile size (m) and mean colour (sRGB, the far-distance stand-in).
 uniform sampler2D meadow_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -72,10 +77,35 @@ varying vec4 v_aux;
 
 const mat2 ROT = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
 
+// ur_origin is periodic for the normal terrain textures. The road atlas
+// uses the true world origin, including after a shift into a negative chunk.
+vec2 road_distances(vec2 p) {
+	vec2 uv = (p - ur_origin.xz + region_origin - region_paving_uv.xy) * region_paving_uv.zw;
+	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
+		return vec2(10.2);
+	}
+	return textureLod(region_paving, uv, 0.0).rg * (255.0 / 25.0);
+}
+
+// Distance to the two sidewalk bands. Match the collector and local
+// dimensions in core/settle/params.go, excluding the 0.3 m outer margin.
+float walk_distance(vec2 d) {
+	vec2 bands = abs(d - vec2(5.9, 4.75)) - vec2(0.9, 0.75);
+	return min(bands.x, bands.y);
+}
+
 void vertex() {
 	v_wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz + ur_origin;
 	v_wnrm = normalize(mat3(MODEL_MATRIX) * NORMAL);
 	v_aux = CUSTOM0;
+	// Sidewalks and driveways share the same concrete AUX value.
+	// Remove only actual sidewalk samples before triangle interpolation.
+	// The 3 cm tolerance includes the atlas' 2 cm quantization error.
+	if (region_paving_uv.z > 0.0 && v_aux.g > 0.5) {
+		if (walk_distance(road_distances(v_wpos.xz)) <= 0.03) {
+			v_aux.g = 0.0;
+		}
+	}
 }
 
 // Tiling-free lookup: blends two offset copies chosen by a low-frequency index
@@ -259,6 +289,15 @@ void fragment() {
 	float road = v_aux.r;
 	float walk = v_aux.g;
 	float lawn = v_aux.b;
+	if (region_paving_uv.z > 0.0) {
+		vec2 d = road_distances(p.xz);
+		float aa = clamp(0.5 * max(fa, fb), 0.04, 0.8);
+		// Asphalt takes precedence over concrete, then grass verges.
+		road = 1.0 - smoothstep(-aa, aa, min(d.x - 3.5, d.y - 3.0));
+		walk = max(walk, 1.0 - smoothstep(-aa, aa, walk_distance(d))) * (1.0 - road);
+		float verge = 1.0 - smoothstep(-aa, aa, min(d.x - 5.0, d.y - 4.0));
+		lawn = min(max(lawn, verge), max(0.0, 1.0 - road - walk));
+	}
 	float art = clamp(road + walk + lawn, 0.0, 1.0);
 	if (art > 0.01) {
 		vec4 a1 = texture(detail_tex, p.xz * 4.0 * s);
