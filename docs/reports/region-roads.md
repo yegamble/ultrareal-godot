@@ -62,3 +62,32 @@ go test ./settle -run '^$' -bench '^BenchmarkRegionPlanWarm$' -benchtime=5x -ben
 * **Highfold, seed 42, walk 1 → 2.** Ground contact failed at node 794, X 1532.251, Z 455.976. An isolated replay of 25 nodes reproduced the failure on tick 283 at 5.5 m/s. Terrain Y was 44.7093 m and feet Y was 44.7735 m next to a raised kerb. Both kerbs now have a two-metre opening at each crosswalk. On the same tick, feet Y became 44.7107 m with contact. All 512 ticks of that replay passed. [Regression tests](../../core/settle/region_crossings_test.go) check the post and both kerb meshes.
 * **Merefield, seed 7, X −448, Z 832.** Forest hid the original junction. Regional vegetation now leaves a clearing at each junction and tapers in beyond 24 m. The map uses the overview polylines and site names. A cropped RG8 texture from the same lines supplies continuous material boundaries across terrain triangles. It costs at most 33,570,818 bytes of raw pixels per texture, excluding staging and upload. The existing terrain, kerbs, driveway slabs and Jolt bodies remain the physical surfaces.
 * **Ternwick, seed 7, X 192, Z 1600.** The first pavement render still lacked centre dashes and a stop bar. [Mesh tests](../../core/settle/region_faces_test.go) measured paint normals of (0, −1, 0) and inward straight kerb faces. The trial now winds these triangles outward. The legacy generator keeps its existing winding. The regional shader also limits concrete bleed beyond the driveway slab.
+* **First connector, seed 7, eye (138.8278, 5.0661, 1555.172).** The first street view after the mesh fix still showed clumps of grass on the asphalt and pavement. The grass worker now samples the same distance raster and leaves room for the expanded card width. Regional jobs also keep their world tile seed through an origin shift. The same camera on `d3966b2` shows clear pavement.
+
+## Replaying the player test
+
+The physics run drives the normal controller with directional input and sprint. It brakes at each sample of each returned path, steps Jolt at 60 Hz, records floor state every tick and aborts on a missing floor, invalid height, swimming, nonfinite reset, excessive step or blocked waypoint. The accelerated driver requests an update on viewer movement without the usual 200 ms wall-clock throttle. Its streaming radius is 192 m and the rebase threshold is 256 m. This is a collision and continuity test. Use the separate High driver for rendering cost.
+
+The reviewer rebuilt the trial for each seed. Both the first complete journeys (`f41bd3c` and `9abe6af`) and the audio-cleanup replay passed on both transports. Every directed path was queried once per process. The physical itinerary was Ternwick → Merefield → Highfold → Merefield → Ternwick. Distances sum the four route replies. Drop counts vary with worker scheduling.
+
+| Seed | Round trip | Grounded ticks per transport | Rebases per transport | Max arrival error | Drops in replay, IPC / native |
+|---|---:|---:|---:|---:|---:|
+| 7 | 4,050.919 m | 63,918 | 12 | 0.03565 m | 423 / 426 |
+| 42 | 8,926.281 m | 140,832 | 28 | 0.03553 m | 976 / 976 |
+
+Across four replay processes the largest observed rebase drift was 0.0000000 m. A previous native exit on seed 7 left WAV playbacks at shutdown. The accelerated harness now drains wall-clock audio after freeing the world and treats a leaked ObjectDB as a failing run. All four replays exited without leaks. Under concurrent load both seed 42 runs warned that the Jolt job pool had to wait for capacity. IPC reported a clean child exit before the client read Bye. Both ordinary binaries at `667a2e2` failed the trial handshake as expected, before sending OpenWorld and without writing a save.
+
+## Streaming
+
+[Streaming tests](../../core/settlement/region_stream_test.go) passed on `22027d2` after all road changes. The test reads the production overview and tile seams, checks ownership and reloads, and compares streamed frames across worker counts. For each seed it ran forward, reverse and shuffled with one and four workers. The counts below are per worker configuration.
+
+| Seed | Viewpoints | Distinct frames per order | Equal LOD edge samples | Mixed LOD edge samples | Homes / props |
+|---|---:|---:|---:|---:|---:|
+| 7 | 26 | 534 | 10,477 | 11,782 | 3 / 6 |
+| 42 | 48 | 1,004 | 19,786 | 22,048 | 3 / 6 |
+
+## Junction review
+
+[Junction in Ternwick](../screenshots/region-roads/junction-00.jpg) · [Merefield](../screenshots/region-roads/junction-01.jpg) · [Highfold](../screenshots/region-roads/junction-02.jpg) · [Regional map](../screenshots/region-roads/map.jpg)
+
+These are full-size JPEG copies of the seed 7 IPC captures at `d3966b2`. The camera is 9 m west, 15 m south and 54 m above each junction. At Highfold the driver shifted the origin by (+128, −64) m and repeated the same eye and view direction. The views show three legible connections and one occupied frontage per site. The common architecture, simplified verges and the forest around each clearing still read as a transport fixture. The later settlement profiles need their own review.
