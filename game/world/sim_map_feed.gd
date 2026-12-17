@@ -89,11 +89,18 @@ func _exit_tree() -> void:
 		_ov_task = -1
 
 
-## Generating all erosion regions across 8 km can take longer than the
-## default minute on a busy machine. This background request never gates
-## entering the world. A slow reply can still update the map afterwards.
+## Generating erosion regions for a large world can take minutes on a busy
+## machine. The wait scales with the area (cold overviews may need hundreds
+## of 2 km regions) and Highland Crossing keeps at least its 3 minute budget.
+## This background request never gates entering the world, and a late reply
+## still updates the map. An explicit caller deadline is used as given.
 static func overview_timeout_ms(config: Dictionary) -> int:
-	return 180000 if CrossingLandscape.enabled(config) else 60000
+	var size_m: float = float(config.get("size_m", 0.0))
+	var across: int = ceili(size_m / 2048.0) + 2
+	var ms: int = clampi(across * across * 3000, 60000, 900000)
+	if CrossingLandscape.enabled(config):
+		ms = maxi(ms, 180000)
+	return ms
 
 
 ## Asks the core for the overview of the world (bounded: all of it; else
@@ -108,6 +115,8 @@ func request_overview(timeout_ms: int = -1) -> bool:
 		timeout_ms = overview_timeout_ms(world.config)
 	var size_m: float = float(world.config.get("size_m", 0.0))
 	var n: int = clampi(int(size_m / 2.0), 256, 1024) if size_m > 0.0 else 1024
+	if size_m >= 2048 and size_m <= 32768 and world.config.get("preset") in ["small_city", "metropolis", "region"]:
+		view.set_geography_pending()
 	var req: int = world.client.next_req()
 	_late_req = 0
 	world.client.send_frame(SimProto.encode_get_overview(req, 0.0, 0.0, 0.0, n))
@@ -130,6 +139,7 @@ func _on_overview_available(req: int) -> void:
 
 func _install_overview(m: Dictionary) -> bool:
 	if m.is_empty() or m.has("decode_error") or not bool(m.get("ok", false)):
+		view.set_geography({})
 		push_warning("SimMapFeed: no overview (%s)" % str(m.get("error", m.get("decode_error", "no reply"))))
 		return false
 	overview = m
@@ -140,8 +150,11 @@ func _install_overview(m: Dictionary) -> bool:
 		var p: Vector2 = b["pos"]
 		var hh: Vector2 = b["half"]
 		rects.append_array(PackedFloat32Array([p.x, p.y, hh.x, hh.y, cos(a), sin(a)]))
-	var out: Array = [null, {}]
+	# out[0] map RGB, out[1] Highland landscape, out[2] country water mask (LA8).
+	var out: Array = [null, {}, PackedByteArray()]
 	var nn: int = int(m["n"])
+	if m.has("geography"):
+		out[2].resize(nn * nn * 2)
 	var cell: float = float(m["cell_m"])
 	var route: PackedVector2Array = crossing_route(world.config, m)
 	_ov_task = ThreadGuard.task(SimMapFeed._overview_job.bind(out, m, rects, CrossingLandscape.enabled(world.config), route), "map overview")
@@ -156,7 +169,7 @@ func _install_overview(m: Dictionary) -> bool:
 	view.set_crossing_route(route)
 	if not (out[1] as Dictionary).is_empty():
 		world.set_crossing_landscape(out[1])
-	view.set_geography(m.get("geography", {}))
+	view.set_geography(m.get("geography", {}), out[2])
 	return true
 
 
@@ -181,7 +194,7 @@ static func crossing_route(config: Dictionary, data: Dictionary) -> PackedVector
 
 ## The overview grid as RGB8 n x n (same palette as the tiles); footprints
 ## are stamped per building over its bounding box only.
-static func rasterize_overview(n: int, cell: float, heights: PackedFloat32Array, flags: PackedByteArray, rects: PackedFloat32Array) -> PackedByteArray:
+static func rasterize_overview(n: int, cell: float, heights: PackedFloat32Array, flags: PackedByteArray, rects: PackedFloat32Array, water_mask: PackedByteArray = PackedByteArray()) -> PackedByteArray:
 	var px := PackedByteArray()
 	px.resize(n * n * 3)
 	var light := Vector3(-1.0, 1.4, -1.0).normalized()
@@ -197,6 +210,8 @@ static func rasterize_overview(n: int, cell: float, heights: PackedFloat32Array,
 				c = SIDEWALK
 			elif (f & TerrainChunkData.AUX_WET_BIT) != 0 and kind == TerrainChunkData.AUX_NATURAL:
 				c = WATER
+				if not water_mask.is_empty():
+					water_mask[2 * s + 1] = 255  # LA8 alpha cuts water out of the country tint.
 			else:
 				var hx: float = heights[j * n + mini(i + 1, n - 1)] - heights[j * n + maxi(i - 1, 0)]
 				var hz: float = heights[mini(j + 1, n - 1) * n + i] - heights[maxi(j - 1, 0) * n + i]
@@ -383,7 +398,7 @@ func _snapshot(k: Vector2i) -> Dictionary:
 
 static func _overview_job(out: Array, data: Dictionary, rects: PackedFloat32Array, crossing: bool, route: PackedVector2Array) -> void:
 	var nn: int = int(data["n"])
-	out[0] = rasterize_overview(nn, data["cell_m"], data["heights"], data["flags"], rects)
+	out[0] = rasterize_overview(nn, data["cell_m"], data["heights"], data["flags"], rects, out[2])
 	if crossing:
 		var land: Dictionary = CrossingLandscape.build(nn, data["heights"], data["flags"])
 		if not land.is_empty() and not route.is_empty():

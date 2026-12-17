@@ -81,7 +81,7 @@ var shutdown_clean_exit: bool = false
 var drain_budget_ms: float = 2.0
 ## Bytes read from the transport per frame at most.
 var max_poll_bytes: int = 4 << 20
-## ChunkData frames at least this big are decoded on a worker thread.
+## ChunkData and Overview frames at least this big decode on a worker.
 var worker_decode_bytes: int = 16384
 ## Maximum frames received but not yet dispatched (backpressure beyond).
 var max_inbox: int = 64
@@ -438,8 +438,10 @@ func _pump(budget_ms: float) -> int:
 			it.frame = f
 			stat_frames += 1
 			stat_bytes += f.size()
-			if f.size() >= worker_decode_bytes and SimProto.frame_type(f) == SimProto.CHUNK_DATA:
-				it.task = ThreadGuard.task(SimClient._decode_task.bind(it), "chunk decode")
+			if f.size() >= worker_decode_bytes:
+				var kind: int = SimProto.frame_type(f)
+				if kind == SimProto.CHUNK_DATA or kind == SimProto.OVERVIEW:
+					it.task = ThreadGuard.task(SimClient._decode_task.bind(it), "map or chunk decode")
 			_inbox.append(it)
 	var n: int = 0
 	while not _inbox.is_empty():

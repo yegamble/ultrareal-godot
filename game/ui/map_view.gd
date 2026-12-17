@@ -108,23 +108,37 @@ func set_crossing_route(centreline: PackedVector2Array) -> void:
 	queue_redraw()
 
 
-## Geography is optional. A subsequent local-only overview must remove the
-## previous plan and its controls, including when the map is currently open.
-func set_geography(data: Dictionary) -> void:
+func _geography_button(title: String, hint: String) -> void:
+	if _countries == null:
+		_countries = UIKit.button(self, title, func() -> void: set_geography_visible(not geography_visible), 144)
+		_countries.name = "Countries"
+		_countries.theme = UIKit.theme()
+		_countries.position = Vector2(16, 16)
+	_countries.text = title
+	_countries.tooltip_text = hint
+	_countries.disabled = geography == null
+	_countries.visible = true
+
+
+func set_geography_pending() -> void:
 	set_geography_visible(false)
 	geography = null
-	if not data.is_empty():
+	_geography_button("Mapping…", "Surveying this world for the country map")
+	queue_redraw()
+
+
+## Geography is optional. A subsequent local-only overview must remove the
+## previous plan and its controls, including when the map is currently open.
+func set_geography(data: Dictionary, water_mask: PackedByteArray = PackedByteArray()) -> void:
+	set_geography_visible(false)
+	geography = null
+	if data.is_empty():
+		if _countries != null:
+			_countries.visible = false
+	else:
 		if not data["countries"].is_empty():
-			geography = GeographyLayer.new(data)
-		if _countries == null:
-			_countries = UIKit.button(self, "Countries", func() -> void: set_geography_visible(not geography_visible), 144)
-			_countries.name = "Countries"
-			_countries.theme = UIKit.theme()
-			_countries.position = Vector2(16, 16)
-		_countries.disabled = geography == null
-		_countries.tooltip_text = data.get("reason", "")
-	if _countries != null:
-		_countries.visible = not data.is_empty()
+			geography = GeographyLayer.new(data, water_mask)
+		_geography_button("Countries", data.get("reason", ""))
 	queue_redraw()
 
 
