@@ -123,3 +123,24 @@ func BenchmarkAtlas(b *testing.B) {
 		}
 	}
 }
+
+func TestPlaceNameCollisions(t *testing.T) {
+	// Force identical initial choices. Even the maximum possible number of
+	// places per country must have unique names without sequence numbers.
+	for s := range uint64(32) {
+		names := names{used: make(map[string]bool)}
+		for style := range 4 {
+			for range 15 {
+				name := names.make(world.EntityID(s+1), style, false)
+				for _, r := range name {
+					if r < 'A' || r > 'Z' && r < 'a' || r > 'z' {
+						t.Fatalf("unexpected place name %q", name)
+					}
+				}
+			}
+		}
+		if len(names.used) != 60 {
+			t.Fatalf("only %d distinct places", len(names.used))
+		}
+	}
+}
