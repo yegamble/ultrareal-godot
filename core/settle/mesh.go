@@ -33,6 +33,8 @@ const (
 	pieceStopLine
 	pieceDrive
 	pieceBulbKerb
+	pieceEdgeLines
+	pieceZebra
 )
 
 // meshPiece is a short piece of road furniture geometry owned by one chunk.
@@ -53,17 +55,18 @@ const (
 	pieceLen   = 8.0
 )
 
-// buildRoadMeshes cuts kerbs (with gaps at junction mouths and driveways),
-// centre-line dashes on collectors, stop lines at branch mouths, turning
-// circle kerbs and driveway slabs into chunk-owned pieces.
-func (pl *planner) buildRoadMeshes() {
-	addRange := func(kind pieceKind, r *Road, side, s0, s1 float64) {
-		for s := s0; s < s1-1e-6; s += pieceLen {
-			e := math.Min(s+pieceLen, s1)
-			p, _, _, _ := r.frame((s + e) / 2)
-			pl.pieces = append(pl.pieces, meshPiece{chunk: world.ChunkOf(p.X, p.Z), kind: kind, road: r.Index, side: side, s0: s, s1: e})
-		}
+func (pl *planner) addRange(kind pieceKind, r *Road, side, s0, s1 float64) {
+	for s := s0; s < s1-1e-6; s += pieceLen {
+		e := math.Min(s+pieceLen, s1)
+		p, _, _, _ := r.frame((s + e) / 2)
+		pl.pieces = append(pl.pieces, meshPiece{chunk: world.ChunkOf(p.X, p.Z), kind: kind, road: r.Index, side: side, s0: s, s1: e})
 	}
+}
+
+// buildRoadMeshes cuts kerbs (with gaps at junction mouths and driveways),
+// collector markings, stop lines at branch mouths, turning circle kerbs
+// and driveway slabs into chunk-owned pieces.
+func (pl *planner) buildRoadMeshes() {
 	for _, r := range pl.roads {
 		L := r.Length()
 		for _, side := range []float64{1, -1} {
@@ -110,23 +113,29 @@ func (pl *planner) buildRoadMeshes() {
 			cur := lo
 			for _, g := range gaps {
 				if g[0] > cur {
-					addRange(pieceKerb, r, side, cur, math.Min(g[0], hi))
+					pl.addRange(pieceKerb, r, side, cur, math.Min(g[0], hi))
 				}
 				cur = math.Max(cur, g[1])
 			}
 			if cur < hi {
-				addRange(pieceKerb, r, side, cur, hi)
+				pl.addRange(pieceKerb, r, side, cur, hi)
 			}
 		}
 		if r.Class == Collector {
+			var gaps [][2]float64
+			if pl.cfg.IsCrossing() {
+				gaps = pl.crossingPaint(r)
+			}
 			for s := 6.0; s+3 < L-6; s += 9 {
-				addRange(pieceMarking, r, 0, s, s+3)
+				if !overlapsPaintGap(gaps, s, s+3) {
+					pl.addRange(pieceMarking, r, 0, s, s+3)
+				}
 			}
 		}
 		if r.Start.Road >= 0 {
 			s := pl.roads[r.Start.Road].HalfCorridor() + 0.5
 			if s+0.4 < L {
-				addRange(pieceStopLine, r, -1, s, s+0.4)
+				pl.addRange(pieceStopLine, r, -1, s, s+0.4)
 			}
 		}
 		if r.CulDeSac {
@@ -148,6 +157,70 @@ func (pl *planner) buildRoadMeshes() {
 		m := d.a.Lerp(d.b, 0.5)
 		pl.pieces = append(pl.pieces, meshPiece{chunk: world.ChunkOf(m.X, m.Z), kind: pieceDrive, drive: i})
 	}
+}
+
+func overlapsPaintGap(gaps [][2]float64, a, b float64) bool {
+	for _, g := range gaps {
+		if a < g[1] && b > g[0] {
+			return true
+		}
+	}
+	return false
+}
+
+// crossingPaint marks the Highland Crossing collector. Both shoulders break
+// into short dashes on the approach to each built-up area. Districts are
+// ordered along the collector from the forest to the basin.
+func (pl *planner) crossingPaint(r *Road) [][2]float64 {
+	start := 6.0
+	for i := range pl.districts {
+		d := &pl.districts[i]
+		s, _ := r.project(d.center)
+		lo, hi := s-d.radius-10, s+d.radius+10
+		// Lots are admitted by centre, so the last drive can extend
+		// beyond the nominal radius. Leave its entire frontage clear.
+		for _, lot := range pl.lots {
+			if lot.Road == r.Index && pl.nearestDistrict(lot.Box.C) == d {
+				lo, hi = min(lo, lot.S0-3), max(hi, lot.S1+3)
+			}
+		}
+		pl.addRange(pieceEdgeLines, r, 0, start, lo-18)
+		for offset := 0.0; offset < 18; offset += 6 {
+			pl.addRange(pieceEdgeLines, r, 0, lo-offset-3, lo-offset)
+			pl.addRange(pieceEdgeLines, r, 0, hi+offset, hi+offset+3)
+		}
+		start = hi + 18
+	}
+	pl.addRange(pieceEdgeLines, r, 0, start, r.Length()-6)
+
+	// Keep the centre line clear across junctions. The nominal pedestrian
+	// routes in pop pass 2.5 m outside the side street's reserve. Check both
+	// kerbs before painting so staggered or opposing branches never put a
+	// second zebra across a mouth, driveway or existing crossing.
+	var gaps, driveways [][2]float64
+	var candidates []float64
+	for _, branch := range pl.roads {
+		for _, j := range [...]Junction{branch.Start, branch.End} {
+			if j.Road == r.Index {
+				w := branch.HalfCorridor()
+				gaps = append(gaps, [2]float64{j.S - w - .5, j.S + w + .5})
+				candidates = append(candidates, j.S-w-2.5, j.S+w+2.5)
+			}
+		}
+	}
+	for _, d := range pl.drives {
+		if d.road == r.Index {
+			driveways = append(driveways, [2]float64{d.sa, d.sb})
+		}
+	}
+	for _, s := range candidates {
+		if overlapsPaintGap(gaps, s-1.5, s+1.5) || overlapsPaintGap(driveways, s-1.5, s+1.5) {
+			continue
+		}
+		pl.addRange(pieceZebra, r, 0, s-1.5, s+1.5)
+		gaps = append(gaps, [2]float64{s - 2, s + 2})
+	}
+	return gaps
 }
 
 func cmpF(a, b float64) int {
@@ -213,7 +286,7 @@ func (p *Plan) RoadMeshesIn(c world.ChunkCoord) []Mesh {
 		switch pc.kind {
 		case pieceKerb:
 			p.kerbStrip(kerb, pc)
-		case pieceMarking, pieceStopLine:
+		case pieceMarking, pieceStopLine, pieceEdgeLines, pieceZebra:
 			p.markStrip(mark, pc, white)
 		case pieceBulbKerb:
 			p.bulbKerb(kerb, pc)
@@ -253,11 +326,12 @@ func (p *Plan) kerbStrip(mb *meshBuilder, pc meshPiece) {
 	}
 }
 
-// extrude joins two kerb cross-sections with three quads.
+// extrude joins two kerb cross-sections with three quads. Along the road
+// tangent, crossing toward +Perp gives -Y, so reverse that side.
 func (p *Plan) extrude(mb *meshBuilder, a, b [4][3]float64, side float64) {
 	for f := 0; f < 3; f++ {
 		q0, q1, q2, q3 := a[f], b[f], b[f+1], a[f+1]
-		if side < 0 {
+		if side > 0 {
 			q0, q1, q2, q3 = q3, q2, q1, q0
 		}
 		mb.quad(q0, q1, q2, q3, [4]uint8{})
@@ -279,28 +353,52 @@ func (p *Plan) bulbKerb(mb *meshBuilder, pc meshPiece) {
 			{out.X, h + kerbTop, out.Z}, {out.X, h + kerbBottom, out.Z},
 		}
 		if k > 0 {
-			p.extrude(mb, prev, cur, 1)
+			// Increasing angle puts the outer edge on the -Perp side.
+			p.extrude(mb, prev, cur, -1)
 		}
 		prev = cur
 	}
 }
 
-// markStrip lays a painted strip 1 cm above the carriageway: the centre
-// line (side 0) or a stop line across the right-hand lane (side -1).
+// markStrip lays the painted bands in a piece 1 cm above the carriageway.
 func (p *Plan) markStrip(mb *meshBuilder, pc meshPiece, col [4]uint8) {
 	r := p.roads[pc.road]
+	switch pc.kind {
+	case pieceEdgeLines:
+		// Leave room for the 1 m ground mesh to interpolate up to the
+		// raised verge, even where the shoulder cuts diagonally across it.
+		off := r.HalfAsphalt() - .9
+		for _, x := range [...]float64{-off, off} {
+			p.paintBand(mb, pc, x-markW/2, x+markW/2, [4]uint8{210, 209, 201, 255})
+		}
+	case pieceZebra:
+		// Seven parallel bars. Tyres wear the paint either side of each
+		// lane centre, leaving the middle and lane dividers brighter.
+		for i := -3; i <= 3; i++ {
+			x := float64(i) * r.HalfAsphalt() / 4
+			tone := col
+			if i%2 != 0 {
+				tone = [4]uint8{200, 199, 192, 255}
+			}
+			p.paintBand(mb, pc, x-.23, x+.23, tone)
+		}
+	case pieceStopLine:
+		p.paintBand(mb, pc, .3-r.HalfAsphalt(), 0, col)
+	default:
+		p.paintBand(mb, pc, -markW/2, markW/2, col)
+	}
+}
+
+func (p *Plan) paintBand(mb *meshBuilder, pc meshPiece, lo, hi float64, col [4]uint8) {
+	r := p.roads[pc.road]
 	const lift = 0.01
-	if pc.kind == pieceStopLine {
-		pt, t, h := r.At((pc.s0 + pc.s1) / 2)
-		nn := t.Perp().Scale(-1)
-		w := (pc.s1 - pc.s0) / 2
-		a := pt.Sub(t.Scale(w))
-		b := pt.Add(t.Scale(w))
-		c := b.Add(nn.Scale(r.HalfAsphalt() - 0.3))
-		d := a.Add(nn.Scale(r.HalfAsphalt() - 0.3))
-		y := h + lift
-		mb.quad([3]float64{a.X, y, a.Z}, [3]float64{d.X, y, d.Z}, [3]float64{c.X, y, c.Z}, [3]float64{b.X, y, b.Z}, col)
-		return
+	vertex := func(q Vec2, h float64) [3]float64 {
+		// Crossing surfaces blend grades at bends and side streets. On
+		// asphalt the road fully replaces the underlying terrain sample.
+		if p.cfg.IsCrossing() {
+			h = p.Height(q.X, q.Z, h)
+		}
+		return [3]float64{q.X, h + lift, q.Z}
 	}
 	n := max(1, int(math.Ceil((pc.s1-pc.s0)/2)))
 	for k := range n {
@@ -308,9 +406,10 @@ func (p *Plan) markStrip(mb *meshBuilder, pc meshPiece, col [4]uint8) {
 		s1 := lerp(pc.s0, pc.s1, float64(k+1)/float64(n))
 		p0, t0, h0 := r.At(s0)
 		p1, t1, h1 := r.At(s1)
-		l0, r0 := p0.Add(t0.Perp().Scale(-markW/2)), p0.Add(t0.Perp().Scale(markW/2))
-		l1, r1 := p1.Add(t1.Perp().Scale(-markW/2)), p1.Add(t1.Perp().Scale(markW/2))
-		mb.quad([3]float64{l0.X, h0 + lift, l0.Z}, [3]float64{l1.X, h1 + lift, l1.Z}, [3]float64{r1.X, h1 + lift, r1.Z}, [3]float64{r0.X, h0 + lift, r0.Z}, col)
+		l0, r0 := p0.Add(t0.Perp().Scale(lo)), p0.Add(t0.Perp().Scale(hi))
+		l1, r1 := p1.Add(t1.Perp().Scale(lo)), p1.Add(t1.Perp().Scale(hi))
+		// Across the road then along it gives +Y. Both edges follow grade.
+		mb.quad(vertex(l0, h0), vertex(r0, h0), vertex(r1, h1), vertex(l1, h1), col)
 	}
 }
 

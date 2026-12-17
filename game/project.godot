@@ -103,6 +103,10 @@ ur_foliage_fill={
 "type": "float",
 "value": 0.0
 }
+ur_forest_light={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
 ur_origin={
 "type": "vec3",
 "value": Vector3(0, 0, 0)
@@ -116,6 +120,14 @@ ur_shelter_tex={
 "value": ""
 }
 ur_shelter_rect={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+ur_garden_tex={
+"type": "sampler2D",
+"value": ""
+}
+ur_garden_rect={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }

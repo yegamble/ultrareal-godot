@@ -8,7 +8,8 @@ import (
 
 func TestDefaultConfigPresets(t *testing.T) {
 	sizes := map[string]float64{
-		"small": 128, "forest": 2000, "village": 800, "town": 2000, "suburb": 1000,
+		"highland_crossing": 8192,
+		"small":             128, "forest": 2000, "village": 800, "town": 2000, "suburb": 1000,
 		"small_city": 4000, "metropolis": 16000, "region": 32000, "continent": 0, "planet": 0, "custom": 2000,
 	}
 	for _, p := range Presets {
@@ -34,6 +35,21 @@ func TestDefaultConfigPresets(t *testing.T) {
 	}
 	if c := DefaultConfig("nonsense", 1); c.Preset != "custom" {
 		t.Fatalf("unknown preset should map to custom, got %q", c.Preset)
+	}
+}
+
+func TestCrossingIsOptIn(t *testing.T) {
+	c := DefaultConfig("highland_crossing", 42)
+	if !c.IsCrossing() {
+		t.Fatal("missing crossing")
+	}
+	c.SizeM /= 2
+	if c.IsCrossing() {
+		t.Fatal("resized world would clip a district")
+	}
+	c.SizeM, c.Preset = 8192, "custom"
+	if c.IsCrossing() {
+		t.Fatal("unexpected crossing in custom world")
 	}
 }
 

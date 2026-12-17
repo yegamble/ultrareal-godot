@@ -245,3 +245,27 @@ contradicted carry a **[V2]** note.
 | A lone tree's shaded side stays green (shaded / lit 0.3-0.7, backlit 0.3-0.8, headless) | PASS headless (0.327–0.469, backlit 0.443–0.645). GPU oak specimen dark green. | report §C10 |
 | Crown colour and stand shade in the game | FAIL against reference 2. Highlights are cooler and a shaded canopy patch went from 22.9 to 19.8 luma. Bright undersides, dark twig strokes and angular shadows remain. | High forest and suburb captures, [report §C10](docs/reports/veg-leafy.md#c10-crown-tops-and-forest-shade-2026-12-12) |
 
+## Highland Crossing
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Opt-in 8192 m layout, stable old preset indices, share after tuning | PASS. Resizing leaves the layout. | `TestCrossingIsOptIn`, `test_highland_crossing_can_be_tuned_and_shared` |
+| Real relief and a dry, traversable valley | PASS. Sampled peaks of 637 m and 625 m for seeds 7 and 42. Maximum corridor grades 4.70% and 4.26%. | `TestCrossingTransect`, `TestCrossingDunes`, `TestCrossingSplatAndEdges` |
+| Forest, glades, alpine vegetation and bare dunes | PASS. Zero trees, shrubs and ground plants in both eastern test strips. Grass thins on exposed rock and sand. | `TestCrossingHabitats`, `TestCrossingPlacementOrderAndLOD`, `test_natural_ground_cover_fades_out_on_sand_and_rock` |
+| One collector and pedestrian route through three settlements | PASS. Seed 7 has 253 buildings and a 5.88 km footway route. | `TestCrossingRoadAndDistricts`, `TestCrossingWalkAndStoreys`, `TestRoadSurfaceWinding` |
+| Mid-rise structure, floor access and finishes | PASS for simulated self-weight, one flight per floor, landings, trim and cladding. | `TestMidRiseStructureAndLandings`, `TestCrossingWalkAndStoreys`, `test_midrise_openings_match_bearing_walls`, `test_midrise_facades_and_roof_trim` |
+| Keep the same world open from forest to dunes | PASS at seven streamed positions. Ground elevations and surface flags agree with the regional map. | `TestHighlandCrossingJourney` |
+| Distant mesh, aridity colours, map labels and floating origin | PASS in headless tests. | `test_crossing_overview_landscape`, `test_crossing_horizon_keeps_east_after_rebase`, `test_crossing_labels_follow_the_map` |
+| Road markings and wear at district edges | PASS. Crossings and edge paint clear street mouths and driveways. The wear follows the map centreline and fades at intersections. | `TestCrossingPaintPlacement`, `TestCrossingPaintGeometry`, `TestSuburbPaintUnchanged`, `test_crossing_wear_follows_bends_and_breaks_at_street_mouths` |
+| Late map reply under load | PASS in a delayed response test. The view keeps its zoom and the client consumes the matching request once. | `test_crossing_consumes_late_overview_once` |
+| Roof fittings and shades disappear with their support | PASS in component tests. | `test_midrise_roof_services_stay_on_their_slab`, `test_midrise_detail_ownership_and_damage` |
+| Stable scree on dry natural ground | PASS across density bands, edits and rebases. | `test_crossing_stones_are_anchored_across_bands_and_rebases`, `test_crossing_stones_follow_natural_dry_ground`, `test_crossing_stones_share_the_grass_tile_lifecycle` |
+| Sunlit haze thins with altitude and leaves rain, fog and night settings intact | PASS in headless tests. | `test_crossing_aerial_perspective_tracks_elevation`, `test_crossing_keeps_weather_and_night_lighting` |
+| Dry basin roadside, forest control and clear pavements | PASS on point, overview and terrain samples. | `TestCrossingDesertVerge` |
+| Distant shade and surface relief | PASS for shadow range settings and shelter in concave terrain. | `test_crossing_shadow_taper_tracks_tree_ranges`, `test_crossing_overview_landscape` |
+| Leaves fold around branches and retain support at middle distance | PASS for mesh structure and triangle limits. Five broadleaf species also passed two Metal distance checks. | `test_crown_fans_fold_on_the_branch`, `test_crown_covers_prioritise_outer_supports`, `test_lod1_retains_forks_below_outer_leaf_clusters`, `test_mesh_budgets_per_lod` |
+| Cladding, gable ends, eaves and trim | PASS for component alignment, orientation and ownership. | `test_facades_clear_eaves_at_all_texel_phases`, `test_sectioned_gables_share_courses_and_only_finish_their_ends`, `test_house_trim_orientation_and_ownership`, `test_midrise_bands_follow_the_slab_perimeter` |
+| Paths follow the pedestrian entrance to paving | PASS across chunk boundaries, delayed terrain and origin shifts. | `test_crossing_walks_end_at_pavement_across_chunks`, `test_crossing_garden_follows_front_door_and_yaw`, `test_crossing_garden_waits_for_terrain_and_survives_rebase` |
+| Terrain relief and vegetation transitions | PASS for saddle shading, coordinates, grass drying and woodland mask limits. | `test_saddle_enclosure_follows_the_ridges_at_any_bearing`, `test_streamed_and_overview_rock_and_sand_share_material_coordinates`, `test_crossing_meadow_bleaches_before_dunes_go_bare`, `test_crossing_distant_cover_respects_settlement_and_tree_line` |
+| Photorealism and sustained travel performance | UNVERIFIED. Repeating residential footprints, canopy transitions and distant geometry remain visible. Commercial simulation and separate households for each flat are outside this implementation. | Review at High with `res://devtools/ground_capture.gd`, world `highland_crossing:7`, shots `all`. |
+

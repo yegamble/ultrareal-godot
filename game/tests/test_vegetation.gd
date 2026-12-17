@@ -625,6 +625,7 @@ func test_impostor_frames_cells_and_framing() -> void:
 	# against falling back to the local cover from the tree's own trunk.
 	check_eq(inc.count("v_stand = canopy.b;"), 2, "both detail levels read the stand channel")
 	check(inc.contains("crown_ambient(v_ao,") and imp.contains("crown_ambient(nt.b,"), "the same stand shade applies to vertex and baked AO")
+	check_eq(inc.count("AO_LIGHT_AFFECT = shelter.y;"), 2, "both crown paths attenuate direct light under neighbouring trees")
 	check_eq(inc.count("BACKLIGHT = crown_transmission(col, v_canopy);"), 2, "both paths use the colour-managed transmission")
 
 
@@ -808,6 +809,91 @@ func test_crown_built_from_clusters() -> void:
 			check((g["core"] as MeshAccum).tri_count() == 0, "%s LOD%d has no core geometry" % [form, lod])
 
 
+## A terminal twig should disappear into its own leaf cards, including where
+## a scan caps the size of the cards well short of the nominal mass diameter.
+func test_crown_twigs_stay_inside_leaf_cards() -> void:
+	for form: String in CLUSTERED:
+		var f: Dictionary = VegetationMeshGen.form(form)
+		var sk: Dictionary = VegetationMeshGen.skeleton(f, 101)
+		var parent: Array = []
+		var mass: int = -1
+		var first_twig: bool = false
+		for limb: Array in sk["limbs"]:
+			if int(limb[4]) != 3:
+				parent = limb
+				first_twig = true
+				continue
+			if first_twig:
+				mass += 1
+				first_twig = false
+			var card: Array = sk["cards"][mass * int(f["quads"])]
+			var center: Vector3 = card[9]
+			var points: PackedVector3Array = limb[0]
+			var radii: PackedFloat32Array = limb[1]
+			var offset: Vector3 = points[-1] - center
+			var label: String = "%s mass %d" % [form, mass]
+			check(points[0].is_equal_approx((parent[0] as PackedVector3Array)[-1]), "%s twig joins its limb" % label)
+			check_eq(limb[2][0], parent[2][-1], "%s join sways together" % label)
+			check_eq(limb[3], parent[3], "%s join has one wind phase" % label)
+			check_eq(card[4], limb[2][-1], "%s cluster follows the terminal twig's sway" % label)
+			check_eq(card[5], limb[3], "%s cluster follows the terminal twig's phase" % label)
+			var support: PackedFloat32Array = parent[1]
+			check(support[0] > support[-1], "%s supporting branch tapers towards the leaves" % label)
+			check(offset.dot(center - points[0]) > 0.0, "%s twig continues away from the parent" % label)
+			check(offset.length() < 0.37 * float(card[3]), "%s twig ends within the leaf mass" % label)
+			check(radii[0] < 0.015 and radii[-1] < 0.004 and radii[-1] > 0.0, "%s twig tapers to a fine tip" % label)
+		check(mass >= 25, "%s tested terminal twigs across the crown" % form)
+
+
+## When only two sprays fit, the two exposed supports nearest the crown
+## outline need them before the long interior branch can use both.
+func test_crown_covers_prioritise_outer_supports() -> void:
+	var f: Dictionary = VegetationMeshGen.form("oak")
+	var limbs: Array = []
+	var clusters: Array = []
+	for i: int in 3:
+		var start := Vector3(0.0, 4.0 * i, 0.0)
+		var stop: Vector3 = start + Vector3.RIGHT * (8.0 if i == 0 else 2.8)
+		limbs.append([PackedVector3Array([start, stop]), null, null, i * 0.25, 2])
+		clusters.append([stop, 0.8, true])
+	clusters.append([Vector3.ZERO, 0.8, false])
+	var sprays: Array = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 101
+	VegetationMeshGen._cover_limbs(f, rng, limbs, clusters, sprays, 0.75, 1.0)
+	if not check(sprays.size() == 2, "two cross-card sprays fit the oak's cover allowance"):
+		return
+	for i: int in 2:
+		var at: Vector3 = sprays[i][0]
+		check(at.y == (2 - i) * 4.0 and at.x > 1.2 and at.x < 2.0, "midway along an exposed outer support")
+		check_eq(sprays[i][3], limbs[2 - i][3], "spray moves with its support")
+	check(absf((sprays[0][0] as Vector3).x - (sprays[1][0] as Vector3).x) > 0.1, "adjacent sprays are staggered")
+
+
+func test_lod1_retains_forks_below_outer_leaf_clusters() -> void:
+	var f: Dictionary = VegetationMeshGen.form("oak")
+	var sk: Dictionary = VegetationMeshGen.skeleton(f, 101)
+	var fork: Array = []
+	for l: Array in sk["limbs"]:
+		if l[4] == 2 and l[0][0].distance_to(l[0][-1]) > 1.0:
+			fork = l
+			break
+	if not check(not fork.is_empty(), "test tree has a secondary branch"):
+		return
+	sk["limbs"] = [fork]
+	sk["variant"] = 2
+	var bark: MeshAccum = VegetationMeshGen.build_from(sk, f, 1)["bark"]
+	if not check_eq(bark.tri_count(), 2, "crossed taper replaces the dropped tube"):
+		return
+	for i: int in [0, 3]:
+		check_vec_near((bark.verts[i] + bark.verts[i + 1]) * 0.5, fork[0][0], 0.0001, "starts on its parent")
+		check_eq(bark.verts[i + 2], fork[0][-1], "reaches the crown")
+		check_eq(bark.uv2s[i].x, 8.0, "bark variant preserved")
+		check_near(bark.colors[i + 2].r, fork[2][-1], 0.0001, "tip follows the leaf cluster in wind")
+	check_near(bark.normals[0].dot(bark.normals[3]), 0.0, 0.001, "visible from both axes")
+	check((VegetationMeshGen.build_from(sk, f, 2)["bark"] as MeshAccum).is_empty(), "no shadow pass inflation")
+
+
 ## Count the cards after LOD selection. An inner mass and a cover along a
 ## limb both lack the outer flag, but the latter needs both crossed cards.
 func test_limb_covers_keep_both_cards_only_at_lod0() -> void:
@@ -870,6 +956,41 @@ func test_crown_top_dome_keeps_uv_and_winding() -> void:
 		check((leaves.verts[6] - rim / 6.0).dot(face) > 0.1 * float(card[3]), "centre stands proud of the rim")
 
 
+## Every six-vertex card has two wings meeting at the branch centre,
+## including the cards shared by both visible LODs and the shadow caster.
+func test_crown_fans_fold_on_the_branch() -> void:
+	for form: String in CLUSTERED:
+		var f: Dictionary = VegetationMeshGen.form(form)
+		var sk: Dictionary = VegetationMeshGen.skeleton(f, 101)
+		sk["envelope"] = VegetationMeshGen.envelope(sk)
+		# Isolate an outer horizontal card below the dome band.
+		var card: Array = []
+		for c: Array in sk["cards"]:
+			if bool(c[11]) and int(c[12]) == 2 and (card.is_empty() or (c[9] as Vector3).y < (card[9] as Vector3).y):
+				card = c
+		if not check(not card.is_empty(), "%s has an outer card" % form):
+			return
+		sk["cards"] = [card]
+		var up: Vector3 = card[1]
+		var face: Vector3 = ((card[2] as Vector3) - up * up.dot(card[2])).normalized()
+		var center: Vector3 = card[9]
+		for rnd: float in [0.0, 0.05]:
+			card[7] = rnd
+			var reference := PackedVector3Array()
+			for lod: int in 3:
+				var leaves: MeshAccum = VegetationMeshGen.build_from(sk, f, lod)["leaves"]
+				var label: String = "%s LOD%d mirror %s" % [form, lod, rnd > 0.0]
+				if not check(leaves.vcount() == 6 and leaves.tri_count() == 4, "%s keeps its triangle budget" % label):
+					return
+				if lod == 0:
+					reference = leaves.verts
+				check_eq(leaves.verts, reference, "%s keeps the same silhouette" % label)
+				var hinge: Vector3 = (leaves.verts[0] + leaves.verts[3]) * 0.5
+				check(hinge.distance_to(center) < 1e-4, "%s anchored at the twig" % label)
+				for i: int in [1, 2, 4, 5]:
+					check((hinge - leaves.verts[i]).dot(face) > 0.025 * float(card[3]), "%s folds both sides away from the hinge" % label)
+
+
 ## The quads per mass the presets draw: High (veg_crown 0.5) and Medium / Low
 ## keep 3 (two vertical at right angles, one horizontal), Ultra all 5; LOD1
 ## draws the same 3 of the crown's masses (nothing thinnable); the outward
@@ -913,6 +1034,8 @@ func test_quads_per_preset_one_sided_and_dissolve() -> void:
 	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
 	check(inc.contains("bake_mode != 0 ? INV_VIEW_MATRIX[2].xyz : CAMERA_POSITION_WORLD - crown_ctr") and inc.contains("dot(mat3(MODEL_MATRIX) * cull_n, to_eye) < 0.0"), "parallel bake rays and perspective game rays cull the far half")
 	check(inc.contains("alpha *= smoothstep(0.12, 0.42, facing + fn_ * 0.35);"), "cluster quads dissolve edge-on (noisy cut)")
+	check(inc.contains("float detail = bake_mode == 0 ? v_cn *") and inc.contains("if (detail > 0.0)") and inc.contains("textureGrad(leaf_normal, UV"), "close crown relief uses the leaf scan outside both bake passes")
+	check(inc.contains("alpha *= 1.0 - detail * rim * pocket;"), "leaf breakup fades away at the branch and with distance")
 
 
 ## A crown is lit as one tree, not as a heap of little boxes: in the headless

@@ -77,6 +77,7 @@ type params struct {
 	lotDepthMin, lotDepthMax float64
 	occupancy                float64 // probability that a residential lot gets a house
 	twoStorey                float64 // probability of a two-storey main block
+	midRise                  int     // explicit floor count in dense blocks, zero for ordinary houses
 	garage                   float64
 
 	lightSpacing   float64 // streetlights, m along each road

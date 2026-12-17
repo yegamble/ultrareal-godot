@@ -5,7 +5,7 @@ extends RefCounted
 ## Also: preset defaults, random seeds and a shareable seed string.
 
 const GEN_VERSION: int = 4  # core/world GenVersion (checked by test_world_config)
-const PRESETS: PackedStringArray = ["small", "forest", "village", "town", "suburb", "small_city", "metropolis", "region", "continent", "planet", "custom"]
+const PRESETS: PackedStringArray = ["small", "forest", "village", "town", "suburb", "small_city", "metropolis", "region", "continent", "planet", "custom", "highland_crossing"]
 ## What a new player gets on the create-world form: the 1 km² suburban
 ## neighbourhood the first slice is built around. PRESETS keeps its order
 ## (saved configs and tests refer to presets by name and index).
@@ -48,6 +48,7 @@ const PRESET_VALUES: Dictionary = {
 	"continent": {"size_m": 0.0, "population_density": 0.1, "urban_density": 0.1, "building_density": 0.1, "water_coverage": 0.35, "terrain_elevation": 0.7, "geological_age": 0.5, "vegetation_density": 0.55, "infrastructure_density": 0.15, "env_complexity": 1, "physics_complexity": 1, "destruction_fidelity": 1, "persistence": 1},
 	"planet": {"size_m": 0.0, "planet_radius_m": 6371000.0, "population_density": 0.05, "urban_density": 0.05, "building_density": 0.05, "water_coverage": 0.7, "terrain_elevation": 0.7, "geological_age": 0.5, "vegetation_density": 0.5, "infrastructure_density": 0.1, "env_complexity": 1, "physics_complexity": 1, "destruction_fidelity": 0, "persistence": 1},
 	"custom": {"size_m": 2000.0},
+	"highland_crossing": {"size_m": 8192.0, "population_density": 0.55, "urban_density": 0.5, "building_density": 0.65, "water_coverage": 0.0, "terrain_elevation": 0.65, "geological_age": 0.45, "climate": 0.55, "vegetation_density": 0.75, "infrastructure_density": 0.7},
 }
 
 ## Config values the core accepts but does not implement. The core reports
@@ -144,7 +145,7 @@ static func destruction_effect(level: int) -> String:
 const TOOLTIPS: Dictionary = {
 	"seed": "World seed: a decimal number 0 .. 18446744073709551615 (uint64), or any text (hashed to a seed).",
 	"gen_version": "Generator version the world is created with (set from the connected core).",
-	"preset": "Preset: fills every field with core/world DefaultConfig values. Editing a field afterwards makes the config 'custom'.",
+	"preset": "Choose a world and its defaults. Highland Crossing keeps its layout while you tune it at 8192 m. Resizing switches to custom terrain.",
 	"size_m": "Side of the square playable area centred on the origin, in metres. 0 = unbounded; otherwise at least 64 m (one chunk).",
 	"planet_radius_m": "Planet radius in metres for a curved world; 0 = flat local world (the 'planet' preset uses 6 371 000 m).",
 	"gravity": "Gravitational acceleration in m/s² (Earth 9.80665, Moon 1.62, Mars 3.71). Range 0 .. 100.",
