@@ -156,6 +156,7 @@ func _install_overview(m: Dictionary) -> bool:
 	view.set_crossing_route(route)
 	if not (out[1] as Dictionary).is_empty():
 		world.set_crossing_landscape(out[1])
+	view.set_geography(m.get("geography", {}))
 	return true
 
 
