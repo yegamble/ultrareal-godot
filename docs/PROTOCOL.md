@@ -7,7 +7,7 @@ The same frames travel over both integration mechanisms:
 2. **Native**: GDExtension bridge linking the Go core (C ABI: send frame / poll frames).
 
 All integers little-endian. Floats IEEE-754. `str` = `u16 len` + UTF-8 (so at most 65535 bytes).
-This document is authoritative; `core/proto` and `game/sim_client/proto.gd`
+This document is authoritative. `core/proto` and `game/sim_client/sim_proto.gd`
 must match it, and `core/proto` carries golden byte vectors for each message:
 `core/proto/testdata/<name>.bin` is one complete frame (with the `u32 len`
 prefix) and `<name>.json` describes it (`type`, `req`, `size`, `message` with
@@ -194,8 +194,31 @@ u8  flags[n*n]        // TERRAIN aux layout: bits 0-1 surface kind, bit 2 water
 u32 nroads, each: u8 class (0 collector, 1 local street), f32 width_m (carriageway), f32 bulb_r (cul-de-sac turning circle, 0 = none),
                   u32 npts, f32 pts[npts*2] (x, z relative to x0, z0)
 u32 nbuildings, each: u64 id, f32 x, z (footprint centre relative to x0, z0), f32 yaw (Basis(UP, yaw)), f32 half_x, half_z, u8 floors
+[str geography_json]  // optional, omitted entirely when unavailable
 ```
 Roads are those touching the square; buildings those whose origin lies in it.
+
+#### Geography preview
+
+Successful whole-world overviews at 1024 × 1024 samples for `small_city`,
+`metropolis` and `region` worlds 2048–32768 m wide can append one JSON object
+after the buildings. Older clients ignore these trailing bytes. When a frame
+ends after the buildings, the client uses the ordinary map. Geography describes
+planned settlements and administrative boundaries derived from natural terrain.
+It makes no claim about constructed buildings, passable roads or active residents.
+
+| JSON field | Contents |
+|---|---|
+| `size_m`, `n` | World width and geography grid width in cells, `n = ceil(size_m / 256)` (8–128). Each square cell spans `size_m / n` m from the world’s north-west corner at `(-size_m/2, -size_m/2)`. |
+| `cells` | Standard padded base64 of `n*n` bytes in row-major order, X fastest. Each byte is a **one-based** index into `provinces`. Zero marks water or unadministered land. |
+| `countries` | Up to 4 records with `id, name, capital, works, delay_s`. Capital is the name of the country’s single capital place. Works describes public works and delay is in whole seconds. |
+| `provinces` | Up to 12 records with `id, name, country`. Country is a one-based index into `countries`. |
+| `places` | Up to 64 records with `id, name, kind, cell, province`. Kind is `capital`, `town` or `village`. Cell is a **zero-based** offset into the decoded grid. Province equals `cells[cell]` and must be positive. |
+| `reason` | Optional text explaining an empty preview. In that case all three arrays are empty and the grid contains only zeroes. |
+
+Record IDs are unique decimal strings in the range 1–9223372036854775807.
+The array indices are local to the reply. The client validates references and
+grid bounds before displaying any labels.
 
 ### Environment (EnvControl 0x08 / EnvState 0x88)
 

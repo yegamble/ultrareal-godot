@@ -13,6 +13,7 @@ extends Control
 ##   set_tile(chunk_key, texture) / remove_tile(chunk_key)   64 m tiles (SimMapFeed)
 ##   set_world_bounds(size_m)    bounded worlds: square of side size_m centred on 0
 ##   set_people(positions, headings)   people markers (heading: atan2(dx, dz))
+##   set_geography(data)   optional administrative plan from the whole-world overview
 
 const PERSON_COLOR := Color(0.35, 0.85, 1.0)
 const PLAYER_COLOR := Color(1.0, 0.85, 0.2)
@@ -32,11 +33,17 @@ var world_size_m: float = 0.0
 var people_pos := PackedVector2Array()
 var people_heading := PackedFloat32Array()
 var show_legend: bool = true
+var geography: GeographyLayer
+var geography_visible: bool = false
+var _countries: Button
+var _local_center: Vector2
+var _local_scale: float
+var _local_follow: bool
 
 var center: Vector2 = Vector2.ZERO   # world point at the view centre
 var meters_per_px: float = 2.0
 var _dragging: bool = false
-var _cursor_world: Vector2 = Vector2.ZERO
+var _cursor_screen := Vector2.INF
 
 
 func _ready() -> void:
@@ -76,6 +83,62 @@ func remove_tile(key: Vector2i) -> void:
 
 func set_world_bounds(size_m: float) -> void:
 	world_size_m = maxf(size_m, 0.0)
+	queue_redraw()
+
+
+func _geography_button(title: String, hint: String) -> void:
+	if _countries == null:
+		_countries = UIKit.button(self, title, func() -> void: set_geography_visible(not geography_visible), 144)
+		_countries.name = "Countries"
+		_countries.theme = UIKit.theme()
+		_countries.position = Vector2(16, 16)
+	_countries.text = title
+	_countries.tooltip_text = hint
+	_countries.disabled = geography == null
+	_countries.visible = true
+
+
+func set_geography_pending() -> void:
+	set_geography_visible(false)
+	geography = null
+	_geography_button("Mapping…", "Surveying this world for the country map")
+	queue_redraw()
+
+
+## Geography is optional. A subsequent local-only overview must remove the
+## previous plan and its controls, including when the map is currently open.
+func set_geography(data: Dictionary, water_mask: PackedByteArray = PackedByteArray()) -> void:
+	set_geography_visible(false)
+	geography = null
+	if data.is_empty():
+		if _countries != null:
+			_countries.visible = false
+	else:
+		if not data["countries"].is_empty():
+			geography = GeographyLayer.new(data, water_mask)
+		_geography_button("Countries", data.get("reason", ""))
+	queue_redraw()
+
+
+func set_geography_visible(enabled: bool) -> void:
+	if geography == null or enabled == geography_visible:
+		return
+	geography_visible = enabled
+	_dragging = false
+	_cursor_screen = Vector2.INF
+	if enabled:
+		_local_center = center
+		_local_scale = meters_per_px
+		_local_follow = follow_player
+		follow_player = false
+		var frame: Rect2 = geography.fit_rect(size)
+		meters_per_px = geography.size_m / frame.size.x
+		center = (size * 0.5 - frame.get_center()) * meters_per_px
+	else:
+		follow_player = _local_follow
+		center = player_pos if follow_player else _local_center
+		meters_per_px = _local_scale
+	_countries.text = "Local map" if enabled else "Countries"
 	queue_redraw()
 
 
@@ -119,6 +182,7 @@ func zoom(factor: float, around_screen: Vector2) -> void:
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
+		_cursor_screen = mb.position
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
 			zoom(1.0 / 1.2, mb.position)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
@@ -133,7 +197,7 @@ func _gui_input(event: InputEvent) -> void:
 			queue_redraw()
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
-		_cursor_world = screen_to_world(mm.position)
+		_cursor_screen = mm.position
 		if _dragging:
 			center -= mm.relative * meters_per_px
 		queue_redraw()
@@ -188,7 +252,10 @@ func _draw() -> void:
 		var sp: Vector2 = world_to_screen(m["pos"])
 		draw_circle(sp, 5.0, m["color"])
 		draw_string(get_theme_default_font(), sp + Vector2(8, 4), m["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
-	_draw_people()
+	if geography_visible:
+		geography.draw_map(self)
+	else:
+		_draw_people()
 	# Player arrow (heading 0 = facing north/-Z, i.e. up).
 	var pp: Vector2 = world_to_screen(player_pos)
 	var fwd := Vector2(-sin(player_heading), -cos(player_heading))
@@ -201,8 +268,11 @@ func _draw() -> void:
 	var n := Vector2(size.x - 40, 50)
 	draw_colored_polygon(PackedVector2Array([n + Vector2(0, -18), n + Vector2(8, 8), n + Vector2(0, 3), n + Vector2(-8, 8)]), Color(0.9, 0.9, 0.9))
 	draw_string(get_theme_default_font(), n + Vector2(-5, 28), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
-	draw_string(get_theme_default_font(), Vector2(16, size.y - 16), "x %.0f  z %.0f   (drag pan, wheel zoom, RMB recentre, M close)" % [_cursor_world.x, _cursor_world.y], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.85, 0.85, 0.85))
-	if show_legend and not tiles.is_empty():
+	var cursor: Vector2 = screen_to_world(_cursor_screen) if _cursor_screen.is_finite() else player_pos
+	draw_string(get_theme_default_font(), Vector2(16, size.y - 16), "x %.0f  z %.0f   (drag pan, wheel zoom, RMB recentre, M close)" % [cursor.x, cursor.y], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.85, 0.85, 0.85))
+	if geography_visible:
+		geography.draw_key(self, cursor, _cursor_screen.is_finite())
+	elif show_legend and not tiles.is_empty():
 		_draw_legend()
 
 
@@ -237,7 +307,7 @@ func _draw_legend() -> void:
 	var legend: Array = [["road", SimMapFeed.ROAD], ["sidewalk", SimMapFeed.SIDEWALK], ["lawn", SimMapFeed.LAWN],
 		["building", SimMapFeed.BUILDING], ["water", SimMapFeed.WATER], ["person", PERSON_COLOR], ["you", PLAYER_COLOR]]
 	var font: Font = get_theme_default_font()
-	var o := Vector2(16, 16)
+	var o := Vector2(16, 66 if _countries != null and _countries.visible else 16)
 	draw_rect(Rect2(o, Vector2(120, 16 + legend.size() * 20)), Color(0.04, 0.05, 0.06, 0.8))
 	for i: int in legend.size():
 		var p: Vector2 = o + Vector2(10, 10 + i * 20)
