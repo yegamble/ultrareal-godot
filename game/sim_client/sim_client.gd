@@ -3,8 +3,8 @@ extends Node
 ## Client side of the core protocol (docs/PROTOCOL.md) behind one API, over
 ## either transport (IPC child process or native GDExtension).
 ##
-## Threading: everything runs on the main thread except ChunkData decoding of
-## big frames, which goes to WorkerThreadPool (pure data, no scene access).
+## Large ChunkData and Overview frames decode on WorkerThreadPool threads
+## (pure data, no scene access). The main thread dispatches replies.
 ## Received frames are kept in arrival order: a frame is dispatched (signal
 ## emitted) only after every earlier frame was, so a ChunkDrop can never
 ## overtake the ChunkData it follows. Draining has a per-frame time budget
