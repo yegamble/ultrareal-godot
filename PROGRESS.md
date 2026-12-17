@@ -2,6 +2,17 @@
 
 Only verified facts go here, newest first.
 
+## 2026-12-17
+
+- [Phase 8.4 country map](docs/reports/geography.md) on `feat/region-geography`.
+  On Small City seed 7 the native Godot map displayed two countries, six provinces
+  and 20 planned sites. The 32 km Region map on seed 42 displayed four countries,
+  twelve provinces and 60 sites over IPC. A separate 2048 m fixture regenerated the same grid,
+  profiles and IDs when the native core reopened the IPC save.
+- Wide terrain surveys now visit strips that fit the erosion cache. The 32 km
+  regression fixture rebuilt 360 regions, down from 864, with the same 32-entry
+  cache. Sampled seam and edge columns matched scalar queries bit for bit.
+
 ## 2026-12-02
 - Vegetation step 5 part B, leaf-cluster crowns (`fix/veg-crown-masses`, docs/reports/veg-leafy.md Part B): every foliage mass is a few large intersecting quads of a dense leaf-cluster scan (new `leaf_clusters` atlas, CC0, 2.0 MiB): High draws 3 per mass, Ultra 5; no crown cores at any LOD; masses fill the crown shell (jittered probes) and limbs branch progressively so they disappear into foliage; outward quads one-sided (far half of the shell culled per view), quads dissolve edge-on. At High: core first-hit share 0.00 (2b85abd 0.10-0.41), crown fill 0.78-0.93 (0.43-0.72), visible wood 0.12-0.36 (0.39-0.72). In-process cost vs 2b85abd's crowns: walk x0.823, forest x0.593. Winter line-up bare with twigs (beech / palm recolour verified).
 - Vegetation step 5, branching and clustered crowns (`feat/veg-leafy`, docs/reports/veg-leafy.md): broadleaf trees fork into heavy limbs (pipe-model radii) and carry 10-19 distinct foliage clusters with sky between them (outline concavity 0.20-0.40 vs 0.12-0.20); open-grown oak low and wide (0.78-1.0 H), tropical umbrella lower; per-cluster cores instead of one hull (core first-hit share 0.12-0.28 vs 0.51-0.71 at full density); new CC0 dense beech-type leaf clusters (ambientCG LeafSet001) and palm fronds (Poly Haven island_tree_01), 2.50 MiB. In-process cost against main's crowns: walk x1.016 (FAIL, inside noise), forest x0.997. At High the thinned clusters show their cores as dark round lumps (FAIL against "core never seen"). Headless CPU specimen renderer and crown metrics (`tests/veg_render.gd`, `devtools/veg_render_cpu.gd`); `scenario_run` `-crowns` A/B and `shots=`; impostor cache key covers atlas pixels.
