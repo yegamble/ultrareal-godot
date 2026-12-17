@@ -6,7 +6,7 @@ extends RefCounted
 ##
 ## Bulk data is never decoded per element with decode_float: sections are
 ## sliced and reinterpreted with to_float32_array / to_vector3_array /
-## to_int32_array (docs/reports/native-bridge.md §3.4). Big ChunkData frames
+## to_int32_array (docs/reports/native-bridge.md §3.4). Large ChunkData and Overview frames
 ## are decoded on WorkerThreadPool threads by SimClient; nothing here touches
 ## the scene tree, so every decoder is thread-safe.
 

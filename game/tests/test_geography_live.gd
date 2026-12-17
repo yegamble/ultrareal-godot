@@ -1,6 +1,6 @@
 extends TestCase
-## A full-size Overview over a compact, coastal world. Cross the real wire
-## twice per transport with a different map extent in between.
+## Create a coastal world over IPC, then reopen the save on the native core.
+## Cross the real wire twice per transport with a local map in between.
 
 
 func _overview(client: SimClient, size_m: float) -> Dictionary:
@@ -39,8 +39,10 @@ func _check_land(overview: Dictionary, geo: Dictionary) -> void:
 		check_eq(cells[int(place["cell"])], int(place["province"]), "province of %s" % place["name"])
 
 
-func _read_world(client: SimClient, config: WorldConfig) -> Dictionary:
-	var info: Dictionary = await SimHarness.open_world(self, client, SimProto.MODE_CREATE, "", config.to_json())
+func _read_world(client: SimClient, config: WorldConfig, dir: String) -> Dictionary:
+	var create: bool = client.transport_name == "ipc"
+	var mode: int = SimProto.MODE_CREATE if create else SimProto.MODE_LOAD
+	var info: Dictionary = await SimHarness.open_world(self, client, mode, dir, config.to_json() if create else "")
 	if info.is_empty():
 		return {}
 	var before: float = client.stat_decode_worker_ms
@@ -55,13 +57,16 @@ func _read_world(client: SimClient, config: WorldConfig) -> Dictionary:
 	check(not partial.has("geography"), "partial map omits world geography")
 	var repeat: Dictionary = await _overview(client, 0.0)
 	check_eq(repeat.get("geography", {}), geo, "%s cached geography" % client.transport_name)
+	if create:
+		var saved: Dictionary = await client.wait_reply(client.save(SimProto.SAVE_MANUAL), 20000)
+		check(saved.get("ok", false), "save before native reload")
 	return geo
 
 
 func test_ipc_native_whole_world_geography() -> void:
 	var config := WorldConfig.from_preset("small_city", "7")
 	config.data["size_m"] = 2048.0
-	config.data["persistence"] = 0
+	var dir: String = SimHarness.temp_dir("geography")
 	var baseline: Dictionary = {}
 	for transport: String in SimHarness.TRANSPORTS:
 		var why: String = SimHarness.unavailable(transport)
@@ -70,12 +75,13 @@ func test_ipc_native_whole_world_geography() -> void:
 		var client: SimClient = await SimHarness.connect_client(self, transport)
 		if client == null:
 			return
-		var geo: Dictionary = await _read_world(client, config)
+		var geo: Dictionary = await _read_world(client, config, dir)
 		check(await client.shutdown_and_close(), "%s clean shutdown" % transport)
 		if transport == "ipc":
 			baseline = geo
 		else:
 			check_eq(geo, baseline, "IPC and native geography match including IDs and the province grid")
+	SimHarness.remove_dir(dir)
 
 
 func test_overview_wait_and_water_mask() -> void:
