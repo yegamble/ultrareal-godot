@@ -18,12 +18,14 @@ var _countries: Array
 var _provinces: Array
 var _places: Array[Dictionary] = []
 var _tint: ImageTexture
+var _water: PackedByteArray
+var _samples: int
 var _borders := PackedVector2Array()
 var _divisions := PackedVector2Array()
 var _occupied: Array[Rect2] = []
 
 
-func _init(data: Dictionary) -> void:
+func _init(data: Dictionary, water_mask: PackedByteArray = PackedByteArray()) -> void:
 	_n = int(data["n"])
 	size_m = float(data["size_m"])
 	_cells = data["cells"]
@@ -37,20 +39,34 @@ func _init(data: Dictionary) -> void:
 	# need strokes: a zero neighbour is open terrain, an island or water.
 	var image := Image.create(_n, _n, false, Image.FORMAT_RGBA8)
 	image.fill(Color.TRANSPARENT)
+	# Fill complete horizontal runs. At 125² cells most positions need
+	# neither a draw call nor a province dictionary lookup.
+	var start: int = 0
 	for i: int in _cells.size():
 		var province: int = _cells[i]
-		if province == 0:
-			continue
 		var x: int = i % _n
 		var y: int = i / _n
-		image.set_pixel(x, y, SWATCHES[_country(province) - 1])
-		if x > 0:
-			_edge(province, _cells[i - 1], Vector2(x, y), Vector2.DOWN)
-		if y > 0:
+		if x == 0 or province != _cells[i - 1]:
+			start = x
+			if x > 0 and province != 0 and _cells[i - 1] != 0:
+				_edge(province, _cells[i - 1], Vector2(x, y), Vector2.DOWN)
+		if province == 0:
+			continue
+		if x == _n - 1 or province != _cells[i + 1]:
+			image.fill_rect(Rect2i(start, y, x - start + 1, 1), SWATCHES[_country(province) - 1])
+		if y > 0 and _cells[i - _n] != 0 and _cells[i - _n] != province:
 			_edge(province, _cells[i - _n], Vector2(x, y), Vector2.RIGHT)
-	# Avoid a full cell of bilinear bleed. Keep the terrain's own filtering.
-	var scaled: int = _n * ceili(512.0 / _n)
+	# The map worker supplies a full-resolution LA8 mask. Erase wet pixels
+	# in bulk so the coarse province grid never paints over rivers or sea.
+	_water = water_mask
+	_samples = roundi(sqrt(_water.size() / 2.0))
+	var scaled: int = _samples if _samples > 0 else _n * ceili(512.0 / _n)
 	image.resize(scaled, scaled, Image.INTERPOLATE_NEAREST)
+	if _samples > 0:
+		var mask := Image.create_from_data(scaled, scaled, false, Image.FORMAT_LA8, _water)
+		var clear := Image.create(scaled, scaled, false, Image.FORMAT_RGBA8)
+		clear.fill(Color.TRANSPARENT)
+		image.blit_rect_mask(clear, mask, Rect2i(0, 0, scaled, scaled), Vector2i.ZERO)
 	_tint = ImageTexture.create_from_image(image)
 
 
@@ -59,8 +75,6 @@ func _country(province: int) -> int:
 
 
 func _edge(a: int, b: int, start: Vector2, direction: Vector2) -> void:
-	if b == 0 or a == b:
-		return
 	var lines: PackedVector2Array = _borders if _country(a) != _country(b) else _divisions
 	lines.append(start)
 	lines.append(start + direction)
@@ -73,6 +87,11 @@ func province_at(pos: Vector2) -> int:
 	var y: int = floori((pos.y + size_m * 0.5) * _n / size_m)
 	if x < 0 or x >= _n or y < 0 or y >= _n:
 		return 0
+	if _samples > 0:
+		var i: int = roundi((pos.x + size_m * 0.5) * (_samples - 1) / size_m)
+		var j: int = roundi((pos.y + size_m * 0.5) * (_samples - 1) / size_m)
+		if _water[2 * (j * _samples + i) + 1] != 0:
+			return 0
 	return _cells[y * _n + x]
 
 
@@ -90,7 +109,10 @@ func fit_rect(screen: Vector2) -> Rect2:
 func draw_map(view: MapView) -> void:
 	var origin: Vector2 = view.world_to_screen(-Vector2.ONE * size_m * 0.5)
 	var span: float = size_m / view.meters_per_px
-	view.draw_texture_rect(_tint, Rect2(origin, Vector2.ONE * span), false, Color(1, 1, 1, 0.52))
+	# The first and last overview pixels are centred on the world edges.
+	var world := Rect2(origin, Vector2.ONE * span)
+	var half_pixel: float = span * 0.5 / (_samples - 1) if _samples > 1 else 0.0
+	view.draw_texture_rect(_tint, world.grow(half_pixel), false, Color(1, 1, 1, 0.52))
 	var step: float = span / _n
 	view.draw_set_transform(origin, 0.0, Vector2.ONE * step)
 	if not _divisions.is_empty():
@@ -117,7 +139,7 @@ func draw_map(view: MapView) -> void:
 		var kind: String = place["kind"]
 		_symbol(view, kind, point)
 		if kind != "village" or span >= 1000.0:
-			_label(view, bounds, point, place["name"], 17 if kind == "capital" else 13)
+			_label(view, bounds.intersection(world.grow(-6)), point, place["name"], 17 if kind == "capital" else 13)
 
 
 func _label(view: MapView, bounds: Rect2, point: Vector2, text: String, font_size: int) -> void:

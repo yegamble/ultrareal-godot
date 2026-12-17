@@ -98,3 +98,24 @@ func test_no_suitable_land() -> void:
 	view.set_geography_visible(true)
 	check(button.disabled and button.tooltip_text == "No suitable mainland", "empty map offers a reason")
 	check(not view.geography_visible, "no phantom plan")
+
+
+func test_pending_plan_and_wet_pixel_inside_a_province() -> void:
+	var view := MapView.new()
+	add(view)
+	view.set_geography_pending()
+	var button := view.get_node("Countries") as Button
+	check(button.disabled and button.text == "Mapping…" and not button.tooltip_text.is_empty(), "pending survey")
+	var mask := PackedByteArray()
+	mask.resize(2 * 65 * 65)
+	# One wet sample at (0, 0), midway across 64 intervals of 32 metres.
+	mask[2 * (32 * 65 + 32) + 1] = 255
+	view.set_geography(_plan(), mask)
+	check(button.visible and not button.disabled and button.text == "Countries", "survey ready")
+	check_eq(view.geography.province_at(Vector2.ZERO), 0, "wet sample has no visible province")
+	check_eq(view.geography.province_at(Vector2(32, 0)), 3, "adjacent dry sample retains its province")
+	view.set_geography_visible(true)
+	view.set_geography_pending()
+	check(not view.geography_visible and view.geography == null and button.disabled, "resurvey clears old layer")
+	view.set_geography({})
+	check(not button.visible, "unavailable survey restores plain map")

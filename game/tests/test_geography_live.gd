@@ -43,7 +43,10 @@ func _read_world(client: SimClient, config: WorldConfig) -> Dictionary:
 	var info: Dictionary = await SimHarness.open_world(self, client, SimProto.MODE_CREATE, "", config.to_json())
 	if info.is_empty():
 		return {}
+	var before: float = client.stat_decode_worker_ms
 	var full: Dictionary = await _overview(client, 0.0)
+	# No viewer has been sent, so no streamed chunks can account for this work.
+	check(client.stat_decode_worker_ms > before, "large map frame decoded by the ordered worker queue")
 	var geo: Dictionary = full.get("geography", {})
 	if not check(not geo.is_empty(), "%s received geography" % client.transport_name):
 		return {}
@@ -73,3 +76,16 @@ func test_ipc_native_whole_world_geography() -> void:
 			baseline = geo
 		else:
 			check_eq(geo, baseline, "IPC and native geography match including IDs and the province grid")
+
+
+func test_overview_wait_and_water_mask() -> void:
+	check_eq(SimMapFeed.overview_timeout_ms(4000.0, -1), 60000, "small maps keep the normal deadline")
+	check(SimMapFeed.overview_timeout_ms(32000.0, -1) >= 300000, "cold regional terrain gets a longer wait")
+	check_eq(SimMapFeed.overview_timeout_ms(32000.0, 7500), 7500, "explicit deadline wins")
+	var flags := PackedByteArray([0, 4, 5, 0])
+	var heights := PackedFloat32Array([0, 0, 0, 0])
+	var mask := PackedByteArray()
+	mask.resize(8)
+	var rgb: PackedByteArray = SimMapFeed.rasterize_overview(2, 64, heights, flags, PackedFloat32Array(), mask)
+	check_eq(mask, PackedByteArray([0, 0, 0, 255, 0, 0, 0, 0]), "only natural water masks out the tint")
+	check_eq(rgb, SimMapFeed.rasterize_overview(2, 64, heights, flags, PackedFloat32Array()), "the base layer is unchanged")
