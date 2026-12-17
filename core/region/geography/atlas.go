@@ -3,7 +3,6 @@ package geography
 import (
 	"context"
 	"fmt"
-	"strconv"
 
 	"ultrareal/core/seed"
 	"ultrareal/core/terrain"
@@ -161,8 +160,8 @@ func (a *Atlas) village(cells []Cell, province int) int {
 	return best
 }
 
-// Each naming tradition has a different place ending. Repeated names gain
-// a stable local suffix without consuming the next site's random stream.
+// Each tradition has 80 combinations for at most 15 places. Try another
+// root on collision, without consuming the next site's random stream.
 type names struct{ used map[string]bool }
 
 func (m names) make(key world.EntityID, style int, country bool) string {
@@ -171,19 +170,18 @@ func (m names) make(key world.EntityID, style int, country bool) string {
 		{"ford", "wick", "mere", "haven"},
 		{"ara", "essa", "ano", "ona"},
 		{"vik", "dal", "holm", "by"},
-		{"ina", "ovo", "ava", "ice"},
+		{"ina", "ovo", "ava", "ev"},
 	}
 	r := seed.New(seed.Derive(uint64(key), seed.Regions, 0x6e616d65))
-	root := roots[r.IntN(len(roots))]
-	suffix := ends[style][r.IntN(4)]
+	first, ending := r.IntN(len(roots)), r.IntN(4)
 	if country {
-		suffix = [...]string{"land", "eria", "mark", "ovia"}[style]
+		return roots[first] + [...]string{"land", "eria", "mark", "ovia"}[style]
 	}
-	base := root + suffix
-	name := base
-	for k := 2; m.used[name]; k++ {
-		name = base + " " + strconv.Itoa(k)
+	for k := 0; ; k++ {
+		name := roots[(first+k)%len(roots)] + ends[style][(ending+k/len(roots))%4]
+		if !m.used[name] {
+			m.used[name] = true
+			return name
+		}
 	}
-	m.used[name] = true
-	return name
 }
