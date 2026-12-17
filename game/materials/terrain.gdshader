@@ -33,15 +33,22 @@ render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_sc
 
 #include "res://materials/weather_inc.gdshaderinc"
 #include "res://materials/canopy_inc.gdshaderinc"
+#include "res://materials/garden_inc.gdshaderinc"
 global uniform float ur_wetness;
 global uniform float ur_snow_cover;
 global uniform float ur_grass_dry;
 global uniform float ur_autumn;
 
 uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
+#include "res://materials/rock_inc.gdshaderinc"
+#include "res://materials/crossing_cover.gdshaderinc"
 uniform sampler2D detail_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform float normal_strength = 1.0;
 uniform float tiling_scale = 1.0;
+// Highland Crossing only. The profile is installed with the overview.
+uniform sampler2D road_profile : filter_linear, repeat_disable;
+uniform float road_span = 0.0;
+uniform vec2 road_origin = vec2(0.0);
 // Scanned ground (GroundAssets.apply_terrain): albedo (sRGB), normal (GL; litter only),
 // tile size (m) and mean colour (sRGB, the far-distance stand-in).
 uniform sampler2D meadow_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -102,7 +109,13 @@ void fragment() {
 	float near = 1.0 - smoothstep(60.0, 150.0, dist);
 
 	// Macro variation (one fetch, two channels at ~240 m / cellular ~10 m*24).
-	vec4 m = texture(detail_tex, p.xz * 0.0041);
+	vec3 land_pos = p;
+	float land_lod = 0.0;
+	if (road_span > 0.0) {
+		land_pos.xz += road_origin - ur_origin.xz;
+		land_lod = ur_land_lod(land_pos);
+	}
+	vec4 m = texture(detail_tex, land_pos.xz * 0.0041);
 	float macro = m.r * 0.7 + m.b * 0.3;
 
 	vec4 d1 = tex_nt(p.xz * 0.6 * s, m.r);                       // ~1.7 m features
@@ -149,6 +162,9 @@ void fragment() {
 	vec3 grass = grass_tex * meadow_tint * mix(vec3(0.85, 0.95, 0.8), vec3(1.12, 1.04, 0.86), smoothstep(0.35, 0.85, macro));
 	// Seasons: dormant / parched grass browns in patches.
 	float gdry = clamp(ur_grass_dry * (0.6 + 0.8 * m.g), 0.0, 1.0);
+	if (road_span > 0.0) {
+		gdry = max(gdry, smoothstep(0.025, 0.38, w.a) * (0.77 + 0.23 * m.r) * (1.0 - v_aux.b));
+	}
 	grass = mix(grass, vec3(dot(grass, vec3(0.3, 0.59, 0.11))) * vec3(1.35, 1.05, 0.55), gdry);
 	grass *= mix(0.8, 1.12, d1.r);
 	grass = mix(grass, vec3(0.2, 0.15, 0.09), smoothstep(0.62, 0.9, d1.g) * 0.25);
@@ -201,25 +217,64 @@ void fragment() {
 	soil = mix(soil, grass, forest * 0.9);
 	float soil_h = mix(d1.r * 0.6, 1.0, pebble);
 
-	vec3 sand = mix(vec3(0.5, 0.44, 0.33), vec3(0.6, 0.54, 0.42), macro) * mix(0.85, 1.08, d2.a);
+	vec3 sand = mix(vec3(0.38, 0.24, 0.125), vec3(0.63, 0.48, 0.29), macro) * mix(0.85, 1.08, d2.a);
 	float sand_h = d1.r * 0.4;
+	// Wind ripples follow the eastward dune drift. Filter the phase before
+	// it reaches pixel size and let exposed windward slopes carry pale sand.
+	float phase = dot(land_pos.xz, vec2(34.0, 8.16)) + 8.0 * m.r + 0.6 * d1.r;
+	float drift = 1.0;
+	if (road_span > 0.0 && w.a > 0.01) {
+		sand = ur_crossing_sand(n, m) * mix(0.82, 1.14, d2.a);
+		if (near > 0.0) {
+			// Warp the ridges across the prevailing wind. In patches of
+			// exposed gravel the ripple train dies away to isolated tongues.
+			vec4 gust = textureLod(detail_tex, land_pos.xz * vec2(0.014, 0.033), land_lod + 3.5);
+			phase += 15.0 * (gust.r - 0.5) + 6.5 * (gust.b - 0.5) + 2.4 * gust.g;
+			drift = smoothstep(0.18, 0.6, gust.g * 0.42 + gust.r * 0.58);
+			float gravel = (1.0 - drift) * smoothstep(0.24, 0.74, d1.g + 0.22 * (d2.r - 0.5));
+			sand *= mix(1.0, 0.78 + 0.41 * gust.r - 0.35 * gravel, near);
+		}
+	} else {
+		sand *= 0.96 - 0.28 * n.x + 0.11 * (m.g - 0.5);
+	}
+	float footprint = fwidth(phase);
+	float resolved = drift * (1.0 - smoothstep(0.6, 3.1, footprint));
+	float rise = sin(phase);
+	float pitch = cos(phase);
+	float wave = rise * resolved;
+	float wave_slope = pitch * resolved;
+	if (road_span > 0.0) {
+		// A second harmonic steepens the lee side as in the large dunes.
+		// Filter it independently before it becomes subpixel shimmer.
+		float crest = 0.2 * drift * (1.0 - smoothstep(0.3, 1.55, footprint));
+		wave -= crest * (2.0 * rise * pitch);
+		wave_slope -= 2.0 * crest * (2.0 * pitch * pitch - 1.0);
+	}
+	sand *= 1.0 + wave * 0.09;
+	sand_h += 0.07 * wave;
 	sand = mix(sand, grass, forest * 0.85);   // sandy ground in a stand: litter on top
 
 	// Rock: triplanar (3 fetches + 3 normal fetches near), only where present.
 	vec3 rock = vec3(0.26);
 	float rock_h = 0.5;
 	vec3 rock_n = n;
+	float relief = 0.0;
 	if (w.b > 0.01) {
 		vec3 bw = pow(abs(n), vec3(4.0));
 		bw /= dot(bw, vec3(1.0));
-		float sc = 0.35 * s;
-		vec4 rx = texture(detail_tex, p.zy * sc);
-		vec4 ry = texture(detail_tex, p.xz * sc);
-		vec4 rz = texture(detail_tex, p.xy * sc);
-		vec4 r1 = rx * bw.x + ry * bw.y + rz * bw.z;
-		float strata = sin(p.y * 1.7 + r1.r * 4.0) * 0.5 + 0.5;
-		rock = mix(vec3(0.2, 0.195, 0.185), vec3(0.32, 0.3, 0.28), strata * 0.6 + r1.a * 0.4);
-		rock *= mix(0.7, 1.1, macro);
+		// Fine-grained triplanar detail resolves only up close. Fade to
+		// the same broad relief as the overview before leaving live land.
+		vec4 r1 = vec4(0.5);
+		if (near > 0.0 || road_span <= 0.0) {
+			float sc = 0.35 * s;
+			vec4 rx = texture(detail_tex, p.zy * sc);
+			vec4 ry = texture(detail_tex, p.xz * sc);
+			vec4 rz = texture(detail_tex, p.xy * sc);
+			r1 = mix(r1, rx * bw.x + ry * bw.y + rz * bw.z, road_span > 0.0 ? near : 1.0);
+		}
+		vec4 cliff = road_span > 0.0 ? ur_crossing_cliff(land_pos, m, land_lod) : ur_cliff(land_pos, m);
+		relief = cliff.a;
+		rock = cliff.rgb * mix(0.8, 1.16, r1.a);
 		rock *= 1.0 - smoothstep(0.78, 0.92, r1.b) * 0.55;
 		rock_h = r1.r * 0.5 + r1.a * 0.5;
 		if (near > 0.0) {
@@ -234,6 +289,10 @@ void fragment() {
 			tz = vec3(tz.xy + n.xy, abs(tz.z) * n.z);
 			rock_n = normalize(tx.zyx * bw.x + ty.xzy * bw.y + tz.xyz * bw.z);
 		}
+	}
+	if (road_span > 0.0) {
+		float strength = smoothstep(0.02, 0.18, slope) * (1.0 - 0.75 * near);
+		rock_n = ur_cliff_normal(land_pos, rock_n, relief, strength);
 	}
 
 	// Under a canopy, litter covers all but the steepest rock.
@@ -253,6 +312,7 @@ void fragment() {
 	// Grass / litter ground takes its relief from the scanned normal map.
 	vec3 gtn = mix(tn, sn, clamp((bwgt.x + bwgt.y) * scan * forest, 0.0, 1.0));
 	vec3 wn_planar = normalize(n + vec3(gtn.x, 0.0, -gtn.y) * 0.55 * normal_strength * near);
+	wn_planar = normalize(wn_planar - vec3(0.12, 0.0, 0.029) * bwgt.w * wave_slope);
 	vec3 wn = normalize(mix(wn_planar, rock_n, bwgt.z));
 
 	// --- artificial surfaces (aux), only where present ---
@@ -260,12 +320,44 @@ void fragment() {
 	float walk = v_aux.g;
 	float lawn = v_aux.b;
 	float art = clamp(road + walk + lawn, 0.0, 1.0);
+	// The 1 m surface grid interpolates straight into a metre of grey
+	// grass on either side of a sidewalk. Resolve the edge in the near
+	// field, retaining the original coverage as the grid goes subpixel.
+	if (road_span > 0.0 && walk > 0.0 && walk < 1.0) {
+		float target = smoothstep(0.39, 0.61, walk + (d1.r - 0.5) * 0.14);
+		float refined = mix(walk, target, near);
+		float other = (1.0 - refined) / max(1.0 - walk, 0.0001);
+		lawn *= other;
+		road *= other;
+		walk = refined;
+		art = clamp(road + walk + lawn, 0.0, 1.0);
+	}
 	if (art > 0.01) {
 		vec4 a1 = texture(detail_tex, p.xz * 4.0 * s);
 		vec3 asphalt = vec3(0.075, 0.074, 0.072) * mix(0.8, 1.35, a1.a);
 		asphalt = mix(asphalt, vec3(0.2), smoothstep(0.88, 0.95, a1.a) * near * 0.6);
 		asphalt *= mix(0.75, 1.15, smoothstep(0.3, 0.7, m.b));
 		asphalt *= 1.0 - smoothstep(0.86, 0.95, d1.b) * 0.5;
+		float polish = 0.0;
+		if (road_span > 0.0 && road > 0.0 && near > 0.0) {
+			vec2 world = land_pos.xz;
+			vec4 section = textureLod(road_profile, vec2(0.5 + world.x / road_span, 0.5), 0.0);
+			float lateral = (world.y - section.r) * section.g;
+			float edge = section.b - abs(lateral);
+			float strength = near * section.a * smoothstep(-0.5, 0.1, edge);
+			// A metre and a half between wheels. Small lateral wander
+			// and broken edges keep wear from reading as another stripe.
+			vec4 grain = textureLod(detail_tex, vec2(world.x * 0.021, lateral * 0.33), 0.0);
+			float across = abs(lateral + (grain.r - 0.5) * 0.18) - section.b * 0.5;
+			float track = abs(abs(across) - 0.76) + (d1.r - 0.5) * 0.12;
+			polish = (1.0 - smoothstep(0.04, 0.46, track)) * strength * (0.38 + 0.62 * grain.g);
+			asphalt *= 1.0 - 0.34 * polish;
+			// Oxidised shoulders collect pale aggregate and local dust.
+			float grit = strength * (1.0 - smoothstep(0.05, 0.88, edge + (d1.g - 0.5) * 0.42));
+			asphalt = mix(asphalt, mix(vec3(0.16, 0.145, 0.12), sand, 0.42 * w.a), grit * a1.a);
+			float seam = abs(lateral + (d1.g - 0.5) * 0.06);
+			asphalt *= 1.0 - 0.38 * strength * scan * (1.0 - smoothstep(0.01, 0.05, seam));
+		}
 		vec2 jg = abs(fract(p.xz / 1.5) - 0.5);
 		float joint = smoothstep(0.485, 0.495, max(jg.x, jg.y));
 		vec3 concrete = vec3(0.46, 0.45, 0.42) * mix(0.82, 1.08, d1.r) * mix(0.9, 1.05, d2.a);
@@ -274,13 +366,47 @@ void fragment() {
 		// Lawn: the same turf scan, mown (more even, a little darker).
 		vec3 lawn_col = grass_tex * lawn_tint * mix(0.92, 1.05, macro);
 		lawn_col = mix(lawn_col, vec3(dot(lawn_col, vec3(0.3, 0.59, 0.11))) * vec3(1.35, 1.05, 0.55), gdry * 0.8);
+		if ((road_span > 0.0 || ur_garden_rect.z > 0.0) && (lawn > 0.0 || walk > 0.0)) {
+			// Old slabs collect fine soil by the edge. Through the
+			// rain shadow, wind-blown sand settles over their joints.
+			vec4 stain = textureLod(detail_tex, land_pos.xz * 0.055, max(0.0, land_lod + 4.8));
+			float edge_dirt = 1.0 - smoothstep(0.2, 0.98, v_aux.g);
+			concrete *= mix(0.6, 0.91, stain.r) * (1.0 - 0.33 * edge_dirt * near);
+			concrete = mix(concrete, sand, smoothstep(0.08, 0.77, w.a) *
+					clamp(0.22 + edge_dirt * 0.57 + joint * near * 0.28 + stain.g * 0.3, 0.0, 1.0));
+			vec4 garden = ur_garden(p.xz - ur_origin.xz);
+			// Slightly cooler irrigated lawns, strips from the mower and
+			// dark bark mulch behind the flowering border.
+			lawn_col *= mix(vec3(0.81, 0.92, 0.85), vec3(0.58, 0.82, 0.94), garden.a);
+			lawn_col *= 0.78 + 0.38 * stain.r + 0.18 * garden.a;
+			vec3 mulch = vec3(0.084, 0.045, 0.023) * (0.32 + d1.a + 0.38 * d2.r);
+			float bed = smoothstep(0.12, 0.7, garden.g + 0.21 * (d1.r - 0.5));
+			lawn_col = mix(lawn_col, mulch, bed);
+			// Even in a city court leave room for foundation planting.
+			float path = smoothstep(0.36, 0.64, garden.r);
+			float court = smoothstep(0.26, 0.85, garden.b) * (1.0 - bed);
+			float paving = lawn * max(path, court);
+			concrete *= mix(vec3(1.0), mix(vec3(0.77, 0.59, 0.46), vec3(0.68, 0.71, 0.74), garden.b), max(path, court));
+			walk += paving;
+			lawn -= paving;
+		}
 		vec3 art_col = (asphalt * road + concrete * walk + lawn_col * lawn) / max(art, 1e-4);
-		float art_rough = (0.82 * road + 0.78 * walk + 0.92 * lawn) / max(art, 1e-4);
+		float art_rough = ((0.82 - 0.16 * polish) * road + 0.78 * walk + 0.92 * lawn) / max(art, 1e-4);
 		float art_por = (0.35 * road + 0.5 * walk + 0.7 * lawn) / max(art, 1e-4);
 		albedo = mix(albedo, art_col, art);
 		rough = mix(rough, art_rough, art);
 		porosity = mix(porosity, art_por, art);
 		wn = normalize(mix(wn, normalize(n + vec3(tn.x, 0.0, -tn.y) * 0.25 * near), road + walk));
+	}
+
+	// Carry valley cover through the last terrain rings. Live canopy
+	// wins where it is present. Keep the estimates off graded surfaces.
+	if (crossing_tree_density > 0.0 && dist > 290.0) {
+		float beyond = smoothstep(290.0, 450.0, dist);
+		float low = 1.0 - smoothstep(210.0, 350.0, land_pos.y);
+		float fertile = 1.0 - smoothstep(0.0, 0.56, w.a);
+		float free = (1.0 - art) * (1.0 - v_aux.a) * (1.0 - bwgt.z) * (1.0 - forest);
+		albedo = ur_valley_cover(albedo, land_pos, m, land_lod, beyond * low * fertile * free, ur_autumn);
 	}
 
 	// --- wetness and puddles ---

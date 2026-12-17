@@ -83,6 +83,10 @@ func (b *Building) emitWall(e *emitter, w *wallLine, leaves func(d Door) bool, d
 			// Lintels: precast reinforced concrete in masonry, a solid
 			// built-up timber header in frame walls.
 			switch mat {
+			case material.ReinforcedConcrete:
+				// Steel box lintels carry the floor edge over window bays.
+				c = wallBox(w, KindBeam, material.Steel, .09, u0, u1, v0, v1)
+				c.Flags, c.Class, c.Section, c.Storey = flags, cls, .09, w.storey
 			case material.BrickMasonry, material.Stone:
 				c = wallBox(w, KindBeam, material.ReinforcedConcrete, 1, u0, u1, v0, v1)
 				c.Flags, c.Class, c.Section, c.Storey = flags, cls, 1, w.storey
@@ -230,19 +234,29 @@ func (h *house) emit() {
 			h.floors(e, k+1)
 		}
 	}
-	h.roofs(e)
+	if b.Floors > 2 {
+		h.floors(e, maxF) // continuous flat roof above the last landing
+	} else {
+		h.roofs(e)
+	}
 	b.Components = e.comps
 	b.Links = stackLinks(e.comps, 0, e.links)
 }
 
-// floors emits the floor structure of storey k (k ≥ 1) for every mass that
-// has it: timber joist floors spanning between bearing lines, with a
-// stairwell opening over the stair.
+// floors spans bearing lines with timber joists or a mid-rise composite deck.
+// Each slab has an opening over the incoming flight except the flat roof.
 func (h *house) floors(e *emitter, k int) {
 	b := h.b
 	y1 := floorY(k)
 	y0 := y1 - slabT
 	add := func(x0, z0, x1, z1 float64, span structure.SpanDir) int {
+		if b.Floors > 2 {
+			// A ribbed steel deck with a composite topping. Use equivalent
+			// steel weight (about 235 kg/m²) and an open section.
+			c := box(KindFloorSlab, material.Steel, .12, x0, y0, z0, x1, y1, z1)
+			c.Class, c.Span, c.Section, c.Flags, c.Storey = structure.Beam, span, .08, FlagLoadBearing, k
+			return e.add(c)
+		}
 		c := box(KindFloorSlab, material.Timber, 0.45, x0, y0, z0, x1, y1, z1)
 		c.Class, c.Span, c.Section, c.Flags, c.Storey = structure.Beam, span, 0.2, FlagLoadBearing, k
 		// Joists are sized to their span (rule of thumb depth = span/20,
@@ -261,7 +275,8 @@ func (h *house) floors(e *emitter, k int) {
 		return e.add(c)
 	}
 	for mi, m := range b.Masses {
-		if m.Floors <= k {
+		roof := b.Floors > 2 && k == m.Floors
+		if m.Floors <= k && !roof {
 			continue
 		}
 		if mi != 0 {
@@ -271,10 +286,10 @@ func (h *house) floors(e *emitter, k int) {
 		cuts := []float64{m.X0}
 		cuts = append(cuts, h.hall[0].wallX...)
 		cuts = append(cuts, m.X1)
-		st := b.stair
+		st := b.flight(k - 1)
 		for z := 1; z < len(cuts); z++ {
 			x0, x1 := cuts[z-1], cuts[z]
-			if k != 1 || st == nil || st.x1 <= x0+1e-9 || st.x0 >= x1-1e-9 {
+			if roof || st.x1 <= x0+1e-9 || st.x0 >= x1-1e-9 {
 				add(x0, m.Z0, x1, m.Z1, structure.SpanX)
 				continue
 			}

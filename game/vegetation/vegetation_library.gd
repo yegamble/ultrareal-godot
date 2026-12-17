@@ -25,11 +25,12 @@ const NAMES: Dictionary = {OAK: "broadleaf_oak", SPRUCE: "conifer_spruce", HAZEL
 
 ## Built-in tree / shrub species: [id, kind, VegetationMeshGen form, seed,
 ## look]. Tints are sRGB multipliers on the scanned albedo (the scans are light
-## spring greens); core_tint colours the dark crown core. Juniper is an
+## spring greens; broadleaf tints pull them to the references' deep, slightly
+## blue green, the alt tint warmer); core_tint colours the dark crown core. Juniper is an
 ## evergreen conifer shrub: KIND_CONIFER here (no leaf fall), sized as a shrub.
 const SPECS: Array = [
 	[OAK, VegetationMeshGen.KIND_BROADLEAF, "oak", 101,
-		{"leaf_tint": Color(0.64, 0.73, 0.5), "leaf_tint_alt": Color(0.74, 0.8, 0.54), "bark_tint": Color(0.95, 0.93, 0.9), "stiffness": 1.0,
+		{"leaf_tint": Color(0.34, 0.53, 0.72), "leaf_tint_alt": Color(0.46, 0.62, 0.65), "bark_tint": Color(0.95, 0.93, 0.9), "stiffness": 1.0,
 		"core_tint": Color(0.54, 0.62, 0.42)}],
 	[SPRUCE, VegetationMeshGen.KIND_CONIFER, "spruce", 202,
 		{"leaf_tint": Color(0.8, 0.86, 0.8), "leaf_tint_alt": Color(0.9, 0.94, 0.86), "bark_tint": Color(0.78, 0.72, 0.7), "stiffness": 1.6,
@@ -38,17 +39,17 @@ const SPECS: Array = [
 		{"leaf_tint": Color(0.78, 0.82, 0.62), "leaf_tint_alt": Color(0.88, 0.88, 0.62), "bark_tint": Color(0.85, 0.8, 0.75), "stiffness": 2.5,
 		"core_tint": Color(0.66, 0.70, 0.53)}],
 	[BIRCH, VegetationMeshGen.KIND_BROADLEAF, "birch", 505,
-		{"leaf_tint": Color(0.74, 0.8, 0.6), "leaf_tint_alt": Color(0.84, 0.86, 0.62), "bark_style": 1, "stiffness": 0.8, "core_tint": Color(0.63, 0.68, 0.51)}],
+		{"leaf_tint": Color(0.43, 0.62, 0.75), "leaf_tint_alt": Color(0.58, 0.7, 0.69), "bark_style": 1, "stiffness": 0.8, "core_tint": Color(0.63, 0.68, 0.51)}],
 	[PINE, VegetationMeshGen.KIND_CONIFER, "pine", 606,
 		{"leaf_tint": Color(0.82, 0.9, 0.78), "leaf_tint_alt": Color(0.9, 0.95, 0.8), "bark_tint": Color(1.0, 0.92, 0.85), "stiffness": 1.4,
 		"backlight": Color(0.55, 0.65, 0.3), "translucency": 0.35, "core_tint": Color(0.70, 0.77, 0.66)}],
 	[BEECH, VegetationMeshGen.KIND_BROADLEAF, "beech", 707,
-		{"leaf_tint": Color(0.66, 0.78, 0.5), "leaf_tint_alt": Color(0.76, 0.84, 0.52), "bark_style": 2, "stiffness": 1.0, "core_tint": Color(0.56, 0.66, 0.42)}],
+		{"leaf_tint": Color(0.37, 0.58, 0.6), "leaf_tint_alt": Color(0.5, 0.66, 0.53), "bark_style": 2, "stiffness": 1.0, "core_tint": Color(0.56, 0.66, 0.42)}],
 	[ALDER, VegetationMeshGen.KIND_BROADLEAF, "alder", 808,
-		{"leaf_tint": Color(0.56, 0.66, 0.46), "leaf_tint_alt": Color(0.62, 0.7, 0.48), "bark_tint": Color(0.62, 0.6, 0.58), "stiffness": 1.0,
+		{"leaf_tint": Color(0.32, 0.52, 0.56), "leaf_tint_alt": Color(0.43, 0.58, 0.49), "bark_tint": Color(0.62, 0.6, 0.58), "stiffness": 1.0,
 		"core_tint": Color(0.48, 0.56, 0.39)}],
 	[TROPICAL, VegetationMeshGen.KIND_BROADLEAF, "tropical", 909,
-		{"leaf_tint": Color(0.5, 0.68, 0.42), "leaf_tint_alt": Color(0.58, 0.74, 0.44), "bark_tint": Color(0.85, 0.82, 0.78), "stiffness": 1.2, "impostor_gain": 0.85,
+		{"leaf_tint": Color(0.35, 0.57, 0.64), "leaf_tint_alt": Color(0.46, 0.63, 0.57), "bark_tint": Color(0.85, 0.82, 0.78), "stiffness": 1.2,
 		"core_tint": Color(0.42, 0.58, 0.36)}],
 	[PALM, VegetationMeshGen.KIND_BROADLEAF, "palm", 1010,
 		{"leaf_tint": Color(0.62, 0.74, 0.46), "leaf_tint_alt": Color(0.7, 0.78, 0.48), "bark_tint": Color(0.9, 0.86, 0.8), "stiffness": 1.3,
@@ -68,7 +69,7 @@ const SPECS: Array = [
 ## Bump when the generator changes in a way the cache key cannot see (the
 ## key also hashes the generator sources when they are readable, and the
 ## forms, seeds and atlas metadata).
-const GEN_VERSION: int = 2
+const GEN_VERSION: int = 5  # Rebuild the tapered LOD0 twigs in exported games.
 ## Generated tree meshes are cached here (plain arrays, compressed), keyed by
 ## the generator; "" disables the cache. Not the save directory. "auto":
 ## user://cache/vegetation, or <$ULTRAREAL_SAVE_ROOT>/cache/vegetation when
@@ -143,7 +144,9 @@ static func cache_key() -> String:
 ## Key of the baked impostor atlases: the meshes' key plus what the bake
 ## renders with (the foliage shaders, the species' looks, the atlas pixels).
 static func impostor_cache_key() -> String:
-	var parts: PackedStringArray = [cache_key()]
+	# Exported games may lack shader sources. Never decode old XY normals
+	# with the signed equal-area projection.
+	var parts: PackedStringArray = [cache_key(), "equal-area-v1"]
 	for f: String in ["res://materials/foliage_inc.gdshaderinc", "res://materials/foliage.gdshader"]:
 		parts.append(FileAccess.get_file_as_string(f))
 	# The bake shows the atlases' pixels: a texture-only change (same
