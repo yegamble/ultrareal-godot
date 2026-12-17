@@ -117,6 +117,7 @@ func request_overview(timeout_ms: int = 60000) -> bool:
 	# Sample (i, j) sits at x0 + i*cell: pixel i covers [x0 + (i - 0.5) cell, x0 + (i + 0.5) cell).
 	overview_rect = Rect2(float(m["x0"]) - cell * 0.5, float(m["z0"]) - cell * 0.5, nn * cell, nn * cell)
 	view.set_heightmap(overview_image, overview_rect)
+	view.set_geography(m.get("geography", {}))
 	return true
 
 
