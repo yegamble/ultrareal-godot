@@ -2,6 +2,17 @@
 
 Only verified facts go here, newest first.
 
+## 2026-12-17
+
+- [Phase 8.4 country map](docs/reports/geography.md) on `feat/region-geography`.
+  On Small City seed 7 the native Godot map displayed two countries, six provinces
+  and 20 planned sites. The 32 km Region map on seed 42 displayed four countries,
+  twelve provinces and 60 sites over IPC. A separate 2048 m fixture regenerated the same grid,
+  profiles and IDs when the native core reopened the IPC save.
+- Wide terrain surveys now visit strips that fit the erosion cache. The 32 km
+  regression fixture rebuilt 360 regions, down from 864, with the same 32-entry
+  cache. Sampled seam and edge columns matched scalar queries bit for bit.
+
 ## 2026-12-13
 - At High on an M2, the seed 7 journey recorded 23 views including the town greenbelt, suburban frontage, city outskirts and rain shadow. This exposed a gap in distant woodland colour and apparently detached leaves on the pass. The terrain now estimates woodland colour beyond streamed trees. The middle-distance tree mesh retains the supporting forks. Two subsequent Metal checks passed for five broadleaf species at both elevations.
 - Exterior cladding lines up across breakable panels. House trim varies by building and apartment bands follow their floor slabs. Tests cover orientation, eave clearance and component ownership. On Highland Crossing, front walks meet existing paving across chunk boundaries. A shared mask controls the paving, planting beds and grass.

@@ -236,6 +236,25 @@ for path in sys.argv[1:]:
         ratios.append(((b - n) / (p - n), (b - n) / (m - n)))
     print(run["scenario"], *[round(statistics.median(col), 3) for col in zip(*ratios)])
 PY
+
+## Country map
+
+2026-12-17, Linux amd64, AMD EPYC 9V74, four-CPU quota. The host was
+running tests and an isolated software renderer concurrently. These
+measurements are unsuitable for a frame-rate comparison.
+
+| Measurement | Result |
+|---|---|
+| Plan and encode a synthetic 128 × 128 survey, seed 7, Go 1.26.12 | 4 countries, 12 provinces, 60 sites, 28,354 JSON bytes. Three runs of 20 iterations took 87.85 / 56.36 / 17.62 ms per operation, 644–664 kB and 137–139 allocations per operation. Terrain sampling and map rendering are excluded. |
+| Cold 32 km map sampling, 1024² grid, seed 42, 32-entry cache | Visiting narrower strips reduced region builds from 864 to 360. With **test erosion** (256 m grid, 1 iteration), median allocations per call fell from 35.73 to 14.88 MB across three runs. These figures exclude the caller's sample buffer. The number of distinct region keys is 324. |
+| Small City 4 km, seed 7, native | One [Godot capture](docs/reports/geography.md) took 2.84 s from map request to installed layer. This includes production terrain, transport, worker rasterisation and texture upload, with no concurrent 3D streaming. |
+
+Run in `core/` with the same four-CPU limit. The first benchmark ran at
+reduced scheduling priority on the shared machine.
+
+```bash
+go test -v -run '^TestAtlasSites$' -bench '^BenchmarkAtlas$' -benchmem -benchtime=20x -count=3 ./region/geography
+go test -run '^TestSampleRectRegional$' -bench '^BenchmarkSampleRectRegional$' -benchmem -benchtime=3x -count=3 ./terrain
 ```
 
 ## Game: leaf-cluster crowns at High, in-process against main 2b85abd's crowns (2026-12-02; details in docs/reports/veg-leafy.md Part B)
