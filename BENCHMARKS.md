@@ -75,6 +75,26 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Country map
+
+2026-12-17, Linux amd64, AMD EPYC 9V74, four-CPU quota. The host was
+running tests and an isolated software renderer concurrently. These
+measurements are unsuitable for a frame-rate comparison.
+
+| Measurement | Result |
+|---|---|
+| Plan and encode a synthetic 128 × 128 survey, seed 7, Go 1.26.12 | 4 countries, 12 provinces, 60 sites, 28,354 JSON bytes. Three runs of 20 iterations took 87.85 / 56.36 / 17.62 ms per operation, 644–664 kB and 137–139 allocations per operation. Terrain sampling and map rendering are excluded. |
+| Cold 32 km map sampling, 1024² grid, seed 42, 32-entry cache | Visiting narrower strips reduced region builds from 864 to 360. With **test erosion** (256 m grid, 1 iteration), median allocations per call fell from 35.73 to 14.88 MB across three runs. These figures exclude the caller's sample buffer. The number of distinct region keys is 324. |
+| Small City 4 km, seed 7, native | One [Godot capture](docs/reports/geography.md) took 2.84 s from map request to installed layer. This includes production terrain, transport, worker rasterisation and texture upload, with no concurrent 3D streaming. |
+
+Run in `core/` with the same four-CPU limit. The first benchmark ran at
+reduced scheduling priority on the shared machine.
+
+```bash
+go test -v -run '^TestAtlasSites$' -bench '^BenchmarkAtlas$' -benchmem -benchtime=20x -count=3 ./region/geography
+go test -run '^TestSampleRectRegional$' -bench '^BenchmarkSampleRectRegional$' -benchmem -benchtime=3x -count=3 ./terrain
+```
+
 ## Game: leaf-cluster crowns at High, in-process against main 2b85abd's crowns (2026-12-02; details in docs/reports/veg-leafy.md Part B)
 
 `scenario_run.gd scenario=<neighbourhood_walk|forest> preset=high ab=noveg=-veg:1/main=-crowns:1/... ab_reps=4` (`crowns_base=1`: `VegetationMeshGen.legacy = 1` reproduces 2b85abd's meshes exactly), unattended 800x450 window (render 1600x900), commit 2f28b6e. Vegetation cost new / 2b85abd (median of 12 interleaved pairs): walk x0.823 (views 40 / 140 / 260 m: 0.811 / 0.967 / 0.728; load 2.2-2.4), forest x0.593 (100 / 500 / 900 m: 0.687 / 0.654 / 0.560; load 2.2-2.5). Frame 2b85abd / new: walk 1.071, forest 1.175. Draw calls walk 3,323 vs 3,285, primitives 3.47 vs 3.22 M. Calibration runs (intermediate code): walk x0.713, forest x0.714. Texture +2.0 MiB on disk (leaf_clusters 1024 px).

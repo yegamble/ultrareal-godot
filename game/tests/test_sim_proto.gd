@@ -248,6 +248,39 @@ func test_decode_small_replies() -> void:
 		check_eq(int((d["activity"] as PackedByteArray)[i]), int(npc["activity"]), "activity")
 
 
+func test_overview_geography() -> void:
+	check(not SimProto.decode(_bin("overview")).has("geography"), "legacy overview without a trailer")
+	var frame: PackedByteArray = _bin("overview_geography")
+	var d: Dictionary = SimProto.decode(frame)
+	if not check(d.has("geography"), "geography decoded from Overview"):
+		return
+	var g: Dictionary = d["geography"]
+	var source: String = _json("overview_geography")["message"]["geography_json"]
+	var want: Dictionary = JSON.parse_string(source)
+	check_eq(g["n"], int(want["n"]), "province grid width")
+	check_eq(g["size_m"], want["size_m"], "province grid extent")
+	_same_bytes(g["cells"], Marshalls.base64_to_raw(want["cells"]), "province indices")
+	for key: String in ["countries", "provinces", "places"]:
+		check_eq(g[key].size(), want[key].size(), key)
+		for field: String in want[key][0]:
+			check_eq(g[key][0][field], want[key][0][field], key + "." + field)
+	var base: PackedByteArray = frame.slice(0, frame.size() - source.to_utf8_buffer().size() - 2)
+	for cut: int in [base.size() + 1, frame.size() - 1]:
+		var truncated: PackedByteArray = frame.slice(0, cut)
+		truncated.encode_u32(0, truncated.size() - 4)
+		check(SimProto.decode(truncated).has("decode_error"), "partial geography at %d" % cut)
+	for invalid: String in ["{", "[]", source.replace("2048", "2049"), source.replace("AAEB", "BAEB"),
+			source.replace("AAEB", "!aeb"), source.replace("9223372036854775807", "9223372036854775808"),
+			source.replace('"country":1', '"country":0'), source.replace('"cell":28', '"cell":24'),
+			source.replace('"cell":28', '"cell":2.5'), source.replace('"cell":28', '"cell":64'),
+			source.replace('"kind":"capital"', '"kind":"town"'), source.replace('"province":1', '"province":"1"')]:
+		var w := SimProto.Writer.new()
+		w.bytes(base)
+		w.string(invalid)
+		SimProto.end_frame(w, 0)
+		check(SimProto.decode(w.to_bytes()).has("decode_error"), "rejected bad geography " + invalid)
+
+
 func test_decode_chunk_data_all_sections() -> void:
 	var d: Dictionary = SimProto.decode(_bin("chunk_data"))
 	var m: Dictionary = _json("chunk_data")["message"]

@@ -308,15 +308,17 @@ func test_regional_paving_overview_worker() -> void:
 		pts.append(48.0 + 2.0 * i)
 		pts.append(512.0 + i)
 	var roads: Array = [{"class": 0, "width_m": 7.0, "pts": pts}]
-	var out: Array = [null, {}]
+	var out := SimMapFeed.OverviewRaster.new()
 	var start: int = Time.get_ticks_usec()
 	var job: int = ThreadGuard.task(SimMapFeed._overview_job.bind(out, 2, 4096.0,
-			PackedFloat32Array([0, 0, 0, 0]), PackedByteArray([0, 0, 0, 0]), PackedFloat32Array(), roads), "test regional overview")
+			PackedFloat32Array([0, 0, 0, 0]), PackedByteArray([0, 4, 5, 0]), PackedFloat32Array(), roads, true), "test regional overview")
 	while not WorkerThreadPool.is_task_completed(job):
 		await tree.process_frame
 	WorkerThreadPool.wait_for_task_completion(job)
 	var elapsed: int = Time.get_ticks_usec() - start
-	var atlas: Dictionary = out[1]
+	check_eq(out.rgb.size(), 12, "2x2 overview has four RGB pixels")
+	check_eq(out.water, PackedByteArray([0, 0, 0, 255, 0, 0, 0, 0]), "paving preserves the natural-water mask")
+	var atlas: Dictionary = out.paving
 	check_eq(atlas.size, Vector2i(4019, 2020), "full span uses a cropped atlas")
 	var nbytes: int = atlas.pixels.size()
 	check_eq(nbytes, 4019 * 2020 * 2, "bounded two-channel atlas")
@@ -325,6 +327,20 @@ func test_regional_paving_overview_worker() -> void:
 	SimMapFeed._apply_paving(mat, atlas, Vector2(-2048, -2048))
 	var commit: int = Time.get_ticks_usec() - start
 	print("    regional overview 2000 points: worker wait %.3f ms, texture setup %.3f ms, %d bytes" % [elapsed / 1000.0, commit / 1000.0, nbytes])
+
+
+func test_overview_layers_are_independent() -> void:
+	var collector := {"class": 0, "width_m": 7.0, "pts": PackedFloat32Array([0, 1, 2, 1])}
+	var heights := PackedFloat32Array([0, 0, 0, 0])
+	var flags := PackedByteArray([4, 0, 0, 0])
+	var expected: PackedByteArray = SimMapFeed.rasterize_overview(2, 2.0, heights, flags, PackedFloat32Array())
+	for paving: bool in [false, true]:
+		for countries: bool in [false, true]:
+			var out := SimMapFeed.OverviewRaster.new()
+			SimMapFeed._overview_job(out, 2, 2.0, heights, flags, PackedFloat32Array(), [collector] if paving else [], countries)
+			check_eq(out.rgb, expected, "optional layers preserve the terrain map")
+			check_eq(not out.paving.is_empty(), paving, "only trial roads need paving")
+			check_eq(out.water.size(), 8 if countries else 0, "only country maps need a water mask")
 
 
 func test_regional_grass_clears_diagonal_paving_after_rebase() -> void:

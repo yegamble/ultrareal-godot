@@ -3,8 +3,8 @@ extends Node
 ## Client side of the core protocol (docs/PROTOCOL.md) behind one API, over
 ## either transport (IPC child process or native GDExtension).
 ##
-## Threading: everything runs on the main thread except ChunkData decoding of
-## big frames, which goes to WorkerThreadPool (pure data, no scene access).
+## Large ChunkData and Overview frames decode on WorkerThreadPool threads
+## (pure data, no scene access). The main thread dispatches replies.
 ## Received frames are kept in arrival order: a frame is dispatched (signal
 ## emitted) only after every earlier frame was, so a ChunkDrop can never
 ## overtake the ChunkData it follows. Draining has a per-frame time budget
@@ -78,7 +78,7 @@ var shutdown_clean_exit: bool = false
 var drain_budget_ms: float = 2.0
 ## Bytes read from the transport per frame at most.
 var max_poll_bytes: int = 4 << 20
-## ChunkData frames at least this big are decoded on a worker thread.
+## ChunkData and Overview frames at least this big decode on a worker.
 var worker_decode_bytes: int = 16384
 ## Maximum frames received but not yet dispatched (backpressure beyond).
 var max_inbox: int = 64
@@ -435,8 +435,10 @@ func _pump(budget_ms: float) -> int:
 			it.frame = f
 			stat_frames += 1
 			stat_bytes += f.size()
-			if f.size() >= worker_decode_bytes and SimProto.frame_type(f) == SimProto.CHUNK_DATA:
-				it.task = ThreadGuard.task(SimClient._decode_task.bind(it), "chunk decode")
+			if f.size() >= worker_decode_bytes:
+				var kind: int = SimProto.frame_type(f)
+				if kind == SimProto.CHUNK_DATA or kind == SimProto.OVERVIEW:
+					it.task = ThreadGuard.task(SimClient._decode_task.bind(it), "map or chunk decode")
 			_inbox.append(it)
 	var n: int = 0
 	while not _inbox.is_empty():
