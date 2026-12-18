@@ -2,6 +2,16 @@
 
 Only verified facts go here, newest first.
 
+## 2026-12-18
+
+- The [Tern Coast country map](docs/reports/region-atlas.md) showed three
+  built sites, six road lines and two countries over IPC and native. On seed 7
+  the Merefield–Highfold link crossed a planned border. All three sites fell
+  in Normark on seed 42. The three seed 7 Godot views matched byte for byte.
+- A truncated geography trailer previously left the client waiting for an
+  overview. The client now returns the decode error to the map immediately
+  and discards the partial terrain and road data.
+
 ## 2026-12-17
 
 - [Phase 8.4 country map](docs/reports/geography.md) on `feat/region-geography`.

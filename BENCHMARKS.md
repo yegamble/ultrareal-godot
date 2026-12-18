@@ -5,6 +5,23 @@ This is a laptop SoC, not the eventual "reference desktop"; desktop numbers are 
 
 Numbers are added only from executed runs, with the command that produced them.
 
+## Combined regional map
+
+2026-12-18 · Linux amd64, four-CPU quota, Go 1.26.12, Godot 4.5.2 headless.
+One sample per seed and transport on a shared host. Times start after opening
+the world and querying the six routes. They include the whole 1024² overview
+request, worker jobs and map installation, with no 3D viewer. Concurrent
+tests affected wall time. These samples cannot establish relative transport
+speed or GPU frame time.
+
+| Seed | IPC | Native | Cropped RG8 paving | Separate LA8 mask |
+|---|---:|---:|---:|---:|
+| 7 | 3,265 ms | 3,643 ms | 877 × 2053 | 1024 × 1024 |
+| 42 | 4,116 ms | 4,115 ms | 2074 × 1677 | 1024 × 1024 |
+
+Run `tools/region_trial.sh --map-only seed=7` and repeat with `seed=42`.
+See the [rendered maps and measurements](docs/reports/region-atlas.md).
+
 ## R2 engine trial
 
 On `7e1d7e6`, Linux amd64, Intel Xeon Platinum 8573C, four CPUs, Go 1.26.12, production erosion. No renderer or competing test jobs ran during the measurements. The [trial report](docs/reports/region-roads.md) gives commands. Times include frame handling and delivery to the Go engine outbox, excluding client decode. The separate player runs exercise both transports.

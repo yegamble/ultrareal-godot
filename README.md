@@ -21,6 +21,9 @@ measured numbers are in [`BENCHMARKS.md`](BENCHMARKS.md). In short:
 - For a [country map](docs/reports/geography.md), choose the `small_city`,
   `metropolis` or `region` preset. Press **M** and choose **Countries** after the survey finishes.
   The map marks planned sites. Only the existing settlement is built in the world.
+- The separate [Tern Coast map trial](docs/reports/region-atlas.md) shows built
+  roads and three occupied sites together with the country plan. Run
+  `tools/region_trial.sh --map-only seed=7` to check both transports in memory.
 - Packaged builds run on macOS (verified locally and in CI), Windows and Linux
   (verified in CI by the release workflow's smoke test; see ACCEPTANCE.md for
   exactly which platform ran what).
