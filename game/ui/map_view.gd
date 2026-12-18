@@ -9,7 +9,7 @@ extends Control
 ##   set_roads(Array[PackedVector2Array], widths: PackedFloat32Array = [])
 ##   set_buildings(Array[PackedVector2Array])   footprint polygons
 ##   set_player(position: Vector2, heading_rad: float)
-##   add_marker(name, position, color)
+##   add_marker(name, position, color, built = false)   built sites also appear in Countries
 ##   set_tile(chunk_key, texture) / remove_tile(chunk_key)   64 m tiles (SimMapFeed)
 ##   set_world_bounds(size_m)    bounded worlds: square of side size_m centred on 0
 ##   set_people(positions, headings)   people markers (heading: atan2(dx, dz))
@@ -158,9 +158,16 @@ func set_player(pos: Vector2, heading: float) -> void:
 		queue_redraw()
 
 
-func add_marker(marker_name: String, pos: Vector2, color: Color) -> void:
-	markers.append({"name": marker_name, "pos": pos, "color": color})
+func add_marker(marker_name: String, pos: Vector2, color: Color, built: bool = false) -> void:
+	markers.append({"name": marker_name, "pos": pos, "color": color, "built": built})
 	queue_redraw()
+
+
+func has_built_sites() -> bool:
+	for marker: Dictionary in markers:
+		if marker.get("built", false):
+			return true
+	return false
 
 
 func world_to_screen(w: Vector2) -> Vector2:
@@ -221,6 +228,16 @@ func _process_body(delta: float) -> void:
 		zoom(1.0 - delta, size * 0.5)
 
 
+func _draw_local_roads() -> void:
+	for i: int in roads.size():
+		var w: float = road_widths[i] if i < road_widths.size() else 8.0
+		var pts := PackedVector2Array()
+		for p: Vector2 in roads[i]:
+			pts.append(world_to_screen(p))
+		draw_polyline(pts, Color(0.12, 0.12, 0.12), maxf(w / meters_per_px, 1.5) + 2.0, true)
+		draw_polyline(pts, Color(0.85, 0.8, 0.6), maxf(w / meters_per_px, 1.0), true)
+
+
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.06, 0.07))
 	if map_texture != null:
@@ -233,13 +250,9 @@ func _draw() -> void:
 		var a: Vector2 = world_to_screen(Vector2(-h, -h))
 		var b: Vector2 = world_to_screen(Vector2(h, h))
 		draw_rect(Rect2(a, b - a), Color(1.0, 0.85, 0.3, 0.9), false, 2.0)
-	for i: int in roads.size():
-		var w: float = road_widths[i] if i < road_widths.size() else 8.0
-		var pts := PackedVector2Array()
-		for p: Vector2 in roads[i]:
-			pts.append(world_to_screen(p))
-		draw_polyline(pts, Color(0.12, 0.12, 0.12), maxf(w / meters_per_px, 1.5) + 2.0, true)
-		draw_polyline(pts, Color(0.85, 0.8, 0.6), maxf(w / meters_per_px, 1.0), true)
+	# The country view draws the built network above the province tint.
+	if not geography_visible or not has_built_sites():
+		_draw_local_roads()
 	for poly: PackedVector2Array in buildings:
 		var pts := PackedVector2Array()
 		for p: Vector2 in poly:
@@ -249,6 +262,8 @@ func _draw() -> void:
 			pts.append(pts[0])
 			draw_polyline(pts, Color(0.2, 0.1, 0.08), 1.0)
 	for m: Dictionary in markers:
+		if geography_visible and m.get("built", false):
+			continue
 		var sp: Vector2 = world_to_screen(m["pos"])
 		draw_circle(sp, 5.0, m["color"])
 		draw_string(get_theme_default_font(), sp + Vector2(8, 4), m["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
