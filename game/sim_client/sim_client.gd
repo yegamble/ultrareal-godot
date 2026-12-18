@@ -477,11 +477,15 @@ static func _decode_task(it: InboxItem) -> void:
 func _dispatch(m: Dictionary) -> void:
 	if not ThreadGuard.main("SimClient._dispatch"):
 		return
-	if m.has("decode_error"):
-		push_warning("SimClient: dropped malformed %s frame: %s" % [SimProto.type_name(int(m["type"])), m["decode_error"]])
-		return
 	var t: int = int(m["type"])
 	var req: int = int(m["req"])
+	if m.has("decode_error"):
+		if t != SimProto.OVERVIEW or req == 0:
+			push_warning("SimClient: dropped malformed %s frame: %s" % [SimProto.type_name(t), m["decode_error"]])
+			return
+		# Release the map's long-running wait without exposing partial grids,
+		# road geometry or the success flag from the original header.
+		m = {"type": t, "req": req, "ok": false, "decode_error": m["decode_error"]}
 	if req != 0 and t >= 0x80:
 		_replies[req] = m
 		if _replies.size() > 256:

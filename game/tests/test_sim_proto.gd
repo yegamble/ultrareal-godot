@@ -248,6 +248,21 @@ func test_decode_small_replies() -> void:
 		check_eq(int((d["activity"] as PackedByteArray)[i]), int(npc["activity"]), "activity")
 
 
+func test_malformed_geography_completes_overview_request() -> void:
+	var frame: PackedByteArray = _bin("overview_geography")
+	frame.resize(frame.size() - 1)
+	frame.encode_u32(0, frame.size() - 4)
+	var message: Dictionary = SimProto.decode(frame)
+	var client := SimClient.new()
+	add(client)
+	client._dispatch(message)
+	var reply: Dictionary = await client.wait_reply(int(message.req))
+	check_eq(reply.get("decode_error"), "bad Overview geography length", "report the error to the waiting caller")
+	check_eq(reply.get("ok"), false, "a truncated map cannot claim success")
+	check(not reply.has("heights") and not reply.has("roads"), "never publish the partial overview")
+	check(client._replies.is_empty(), "the failure is consumed exactly once")
+
+
 func test_overview_geography() -> void:
 	check(not SimProto.decode(_bin("overview")).has("geography"), "legacy overview without a trailer")
 	var frame: PackedByteArray = _bin("overview_geography")
