@@ -13,6 +13,29 @@ the slice was played through the real menus (native and IPC) and `tools/test.sh`
 and `tools/run_milestone.sh` (both transports) were re-run. Rows it confirmed or
 contradicted carry a **[V2]** note.
 
+## Combined regional map
+
+| Check | Result | Evidence |
+|---|---|---|
+| Road and country layers share one overview | PASS | `test_overview_layers_are_independent` covers plain terrain, paving only, countries only and both layers. The worker test checks a full 2,000-point road against a separate water mask. |
+| Built sites and projected boundaries | PASS | [Tagged IPC and native trials](docs/reports/region-atlas.md) on seeds 7 and 42 checked every road point, both road classes, grass exclusion, texture alignment, jurisdiction at each built site and the return to local view. |
+| Legibility and zoom | PASS | `test_built_sites_have_priority_and_local_roads_survive_toggle` checks 800 × 450 and 1600 × 900 layouts. All three seed 7 captures matched across transports. |
+| Malformed map | PASS | `test_malformed_geography_completes_overview_request` reproduced the missing failure reply and confirms the map receives an error without partial grids. |
+| Public three-site world creation and border enforcement | UNVERIFIED | Only the isolated, memory-only road trial builds the three sites. Border policy remains a proposal. |
+
+## Phase 8.4 country map
+
+| Check | Result | Evidence |
+|---|---|---|
+| Connected territory and one capital per country | PASS | `TestPartitionProperties` follows every predecessor and checks costs across all dry edges on 32 synthetic landscapes. `TestAtlasSites` checks the hierarchy and byte-identical concurrent replays with 1, 2 and 8 workers. |
+| No suitable site | PASS | `TestPartitionLand`, `TestEmptyAtlas` and `test_no_suitable_land` cover islands, flooding, steep terrain and zero population or building density. |
+| Existing frames and optional geography | PASS | Go golden vectors and `test_overview_geography` cover both formats, truncation, IDs, cell labels and invalid references. |
+| IPC save, native reload and partial map | PASS | `test_geography_live` compares the complete layer on repeated full replies and after reload, excludes wet centres and verifies a local crop has no geography. |
+| Interactive planning map | PASS | `test_geography_view` covers shared boundaries, province lookup, pending state, zoom and restoring pan and player follow. [Godot captures](docs/reports/geography.md) show the whole plan and local map. |
+| 32 km terrain cache | PASS | `TestSampleRectRegional` limits cold builds to 360 on a reduced-erosion grid and checks the strip seam and outer columns against scalar samples. |
+| Integration with Phase 8.3 cities | BLOCKED | The local city revision `556529b` was unavailable. This preview uses the settlement on `13ceae0`. |
+| Physical planned settlements, border travel and economic effects | UNVERIFIED | Future work. No construction, routes or delays are enacted by the map. |
+
 ## Phase 8 · Tern Coast proposal
 
 The [survey](docs/region/survey.md) measures existing terrain. Each row

@@ -17,7 +17,13 @@ measured numbers are in [`BENCHMARKS.md`](BENCHMARKS.md). In short:
   seed, buildings with interiors, destruction into Jolt debris, pushing props,
   digging, environment (time, weather), save / quit / relaunch / load with
   everything restored, on both transports.
-- Population is simulated in the core; it is not rendered in Godot yet.
+- The core simulates residents. Godot renders and animates people near the player.
+- For a [country map](docs/reports/geography.md), choose the `small_city`,
+  `metropolis` or `region` preset. Press **M** and choose **Countries** after the survey finishes.
+  The map marks planned sites. Only the existing settlement is built in the world.
+- The separate [Tern Coast map trial](docs/reports/region-atlas.md) shows built
+  roads and three occupied sites together with the country plan. Run
+  `tools/region_trial.sh --map-only seed=7` to check both transports in memory.
 - Packaged builds run on macOS (verified locally and in CI), Windows and Linux
   (verified in CI by the release workflow's smoke test; see ACCEPTANCE.md for
   exactly which platform ran what).
@@ -30,7 +36,7 @@ GDExtension glue (C) · `tools/` scripts · `docs/` protocol, reports, benchmark
 
 ## Requirements (development)
 
-- Go 1.26+ (cgo enabled for the native library)
+- Go 1.26.12+ (cgo enabled for the native library)
 - Godot 4.5.2 stable (default path `/Applications/Godot.app/Contents/MacOS/Godot`; set `GODOT=/path/to/godot` otherwise)
 - For the native library: a C compiler and cmake ≥ 3.20 (macOS: Xcode CLT; Linux: gcc;
   Windows: MSYS2 UCRT64 `gcc cmake ninja` — MSVC cannot link Go c-archives)

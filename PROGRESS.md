@@ -2,6 +2,27 @@
 
 Only verified facts go here, newest first.
 
+## 2026-12-18
+
+- The [Tern Coast country map](docs/reports/region-atlas.md) showed three
+  built sites, six road lines and two countries over IPC and native. On seed 7
+  the Merefield–Highfold link crossed a planned border. All three sites fell
+  in Normark on seed 42. The three seed 7 Godot views matched byte for byte.
+- A truncated geography trailer previously left the client waiting for an
+  overview. The client now returns the decode error to the map immediately
+  and discards the partial terrain and road data.
+
+## 2026-12-17
+
+- [Phase 8.4 country map](docs/reports/geography.md) on `feat/region-geography`.
+  On Small City seed 7 the native Godot map displayed two countries, six provinces
+  and 20 planned sites. The 32 km Region map on seed 42 displayed four countries,
+  twelve provinces and 60 sites over IPC. A separate 2048 m fixture regenerated the same grid,
+  profiles and IDs when the native core reopened the IPC save.
+- Wide terrain surveys now visit strips that fit the erosion cache. The 32 km
+  regression fixture rebuilt 360 regions, down from 864, with the same 32-entry
+  cache. Sampled seam and edge columns matched scalar queries bit for bit.
+
 ## 2026-12-14
 - [R2 road trial](docs/reports/region-roads.md) connected three occupied frontages and an outside approach on seeds 7 and 42. Independent checks verified each road profile and six directed sidewalk walks per seed. The Jolt player completed 4.051 km and 8.926 km return trips over both IPC and native after corrections to a lamp and two kerbs. [CI](https://github.com/yegamble/ultrareal-godot/actions/runs/49191858249) passed on `d3966b2`. Forward+ captures show all three junctions and two seam crossings on seed 7. The trial is memory-only. Matched High frame times remain unverified on this software renderer.
 

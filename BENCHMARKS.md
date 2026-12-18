@@ -5,6 +5,23 @@ This is a laptop SoC, not the eventual "reference desktop"; desktop numbers are 
 
 Numbers are added only from executed runs, with the command that produced them.
 
+## Combined regional map
+
+2026-12-18 · Linux amd64, four-CPU quota, Go 1.26.12, Godot 4.5.2 headless.
+One sample per seed and transport on a shared host. Times start after opening
+the world and querying the six routes. They include the whole 1024² overview
+request, worker jobs and map installation, with no 3D viewer. Concurrent
+tests affected wall time. These samples cannot establish relative transport
+speed or GPU frame time.
+
+| Seed | IPC | Native | Cropped RG8 paving | Separate LA8 mask |
+|---|---:|---:|---:|---:|
+| 7 | 3,265 ms | 3,643 ms | 877 × 2053 | 1024 × 1024 |
+| 42 | 4,116 ms | 4,115 ms | 2074 × 1677 | 1024 × 1024 |
+
+Run `tools/region_trial.sh --map-only seed=7` and repeat with `seed=42`.
+See the [rendered maps and measurements](docs/reports/region-atlas.md).
+
 ## R2 engine trial
 
 On `7e1d7e6`, Linux amd64, Intel Xeon Platinum 8573C, four CPUs, Go 1.26.12, production erosion. No renderer or competing test jobs ran during the measurements. The [trial report](docs/reports/region-roads.md) gives commands. Times include frame handling and delivery to the Go engine outbox, excluding client decode. The separate player runs exercise both transports.
@@ -74,6 +91,26 @@ mouse, take focus or raise the window (AGENTS.md); macOS does not draw a covered
 window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
+
+## Country map
+
+2026-12-17, Linux amd64, AMD EPYC 9V74, four-CPU quota. The host was
+running tests and an isolated software renderer concurrently. These
+measurements are unsuitable for a frame-rate comparison.
+
+| Measurement | Result |
+|---|---|
+| Plan and encode a synthetic 128 × 128 survey, seed 7, Go 1.26.12 | 4 countries, 12 provinces, 60 sites, 28,354 JSON bytes. Three runs of 20 iterations took 87.85 / 56.36 / 17.62 ms per operation, 644–664 kB and 137–139 allocations per operation. Terrain sampling and map rendering are excluded. |
+| Cold 32 km map sampling, 1024² grid, seed 42, 32-entry cache | Visiting narrower strips reduced region builds from 864 to 360. With **test erosion** (256 m grid, 1 iteration), median allocations per call fell from 35.73 to 14.88 MB across three runs. These figures exclude the caller's sample buffer. The number of distinct region keys is 324. |
+| Small City 4 km, seed 7, native | One [Godot capture](docs/reports/geography.md) took 2.84 s from map request to installed layer. This includes production terrain, transport, worker rasterisation and texture upload, with no concurrent 3D streaming. |
+
+Run in `core/` with the same four-CPU limit. The first benchmark ran at
+reduced scheduling priority on the shared machine.
+
+```bash
+go test -v -run '^TestAtlasSites$' -bench '^BenchmarkAtlas$' -benchmem -benchtime=20x -count=3 ./region/geography
+go test -run '^TestSampleRectRegional$' -bench '^BenchmarkSampleRectRegional$' -benchmem -benchtime=3x -count=3 ./terrain
+```
 
 ## Game: leaf-cluster crowns at High, in-process against main 2b85abd's crowns (2026-12-02; details in docs/reports/veg-leafy.md Part B)
 

@@ -31,6 +31,14 @@ const COVER: Array[Color] = [Color(0.36, 0.48, 0.28), Color(0.5, 0.42, 0.3), Col
 ## Footprint record: centre x, z (chunk-local of the owning tile), half x, half z, cos, sin.
 const RECT_STRIDE: int = 6
 
+## Owned by a single overview worker until the main thread joins that task.
+## The full map, water mask and cropped road atlas use different pixel grids.
+class OverviewRaster:
+	var rgb := PackedByteArray()
+	var water := PackedByteArray()
+	var paving: Dictionary = {}
+
+
 var world: SimWorld
 var view: MapView
 ## Node whose position / `yaw` is the player marker (defaults to world.viewer).
@@ -61,7 +69,6 @@ var overview: Dictionary = {}
 var overview_image: Image
 var overview_rect: Rect2
 var _ov_task: int = -1
-var _ov_out: Array = []
 
 
 func setup(p_world: SimWorld, p_view: MapView) -> void:
@@ -78,7 +85,7 @@ func setup(p_world: SimWorld, p_view: MapView) -> void:
 	if region.get("version") == 1:
 		for site: Dictionary in region.sites:
 			var c: Array = site.center_xz_m
-			view.add_marker(site.name, Vector2(c[0], c[1]), BUILDING)
+			view.add_marker(site.name, Vector2(c[0], c[1]), BUILDING, true)
 
 
 func _exit_tree() -> void:
@@ -90,21 +97,32 @@ func _exit_tree() -> void:
 		_ov_task = -1
 
 
+## Cold overviews may need hundreds of 2 km erosion regions. Scale the
+## asynchronous wait with area, keeping explicit caller deadlines intact.
+static func overview_timeout_ms(size_m: float, requested_ms: int) -> int:
+	if requested_ms >= 0:
+		return requested_ms
+	var across: int = ceili(size_m / 2048.0) + 2
+	return clampi(across * across * 3000, 60000, 900000)
+
+
 ## Asks the core for the overview of the world (bounded: all of it; else
 ## 4096 m around the spawn) and makes it the map's base layer. Returns true
 ## when the map has it. Grid: ~2 m cells up to 1024 samples per side.
-func request_overview(timeout_ms: int = 60000) -> bool:
+func request_overview(timeout_ms: int = -1) -> bool:
 	if world == null or world.client == null or not world.client.is_ready():
 		return false
 	var size_m: float = float(world.config.get("size_m", 0.0))
 	var n: int = clampi(int(size_m / 2.0), 256, 1024) if size_m > 0.0 else 1024
+	if size_m >= 2048 and size_m <= 32768 and world.config.get("preset") in ["small_city", "metropolis", "region"]:
+		view.set_geography_pending()
 	var req: int = world.client.next_req()
 	world.client.send_frame(SimProto.encode_get_overview(req, 0.0, 0.0, 0.0, n))
-	var m: Dictionary = await world.client.wait_reply(req, timeout_ms)
+	var m: Dictionary = await world.client.wait_reply(req, overview_timeout_ms(size_m, timeout_ms))
 	if m.is_empty() or m.has("decode_error") or not bool(m.get("ok", false)):
+		view.set_geography({})
 		push_warning("SimMapFeed: no overview (%s)" % str(m.get("error", m.get("decode_error", "no reply"))))
 		return false
-	overview = m
 	# Footprints in metres relative to (x0, z0): centre, half extents, rotation.
 	var rects := PackedFloat32Array()
 	for b: Dictionary in m["buildings"]:
@@ -112,27 +130,31 @@ func request_overview(timeout_ms: int = 60000) -> bool:
 		var p: Vector2 = b["pos"]
 		var hh: Vector2 = b["half"]
 		rects.append_array(PackedFloat32Array([p.x, p.y, hh.x, hh.y, cos(a), sin(a)]))
-	var out: Array = [null, {}]
+	var out := OverviewRaster.new()
 	var roads: Array = m.roads.duplicate(true) if world.region_ground != null else []
 	var nn: int = int(m["n"])
 	var cell: float = float(m["cell_m"])
-	_ov_task = ThreadGuard.task(SimMapFeed._overview_job.bind(out, nn, cell, m["heights"], m["flags"], rects, roads), "map overview")
+	_ov_task = ThreadGuard.task(SimMapFeed._overview_job.bind(out, nn, cell, m["heights"], m["flags"], rects, roads, m.has("geography")), "map overview")
 	while not WorkerThreadPool.is_task_completed(_ov_task):
 		await get_tree().process_frame
 	WorkerThreadPool.wait_for_task_completion(_ov_task)
 	_ov_task = -1
-	overview_image = Image.create_from_data(nn, nn, false, Image.FORMAT_RGB8, out[0])
+	var regional: bool = world.info.get("region", {}).get("version") == 1
+	if regional and out.paving.is_empty():
+		view.set_geography({})
+		push_warning("SimMapFeed: invalid regional road overview")
+		return false
+	overview = m
+	overview_image = Image.create_from_data(nn, nn, false, Image.FORMAT_RGB8, out.rgb)
 	# Sample (i, j) sits at x0 + i*cell: pixel i covers [x0 + (i - 0.5) cell, x0 + (i + 0.5) cell).
 	overview_rect = Rect2(float(m["x0"]) - cell * 0.5, float(m["z0"]) - cell * 0.5, nn * cell, nn * cell)
 	view.set_heightmap(overview_image, overview_rect)
-	if world.info.get("region", {}).get("version") == 1:
+	if regional:
 		_set_region_roads(view, m)
-		if out[1].is_empty():
-			push_warning("SimMapFeed: invalid regional road overview")
-			return false
 		var origin := Vector2(m.x0, m.z0)
-		_apply_paving(world.region_ground, out[1], origin)
-		world.grass.set_region_paving(out[1], origin)
+		_apply_paving(world.region_ground, out.paving, origin)
+		world.grass.set_region_paving(out.paving, origin)
+	view.set_geography(m.get("geography", {}), out.water)
 	return true
 
 
@@ -232,7 +254,7 @@ static func _apply_paving(mat: ShaderMaterial, atlas: Dictionary, offset: Vector
 
 ## The overview grid as RGB8 n x n (same palette as the tiles); footprints
 ## are stamped per building over its bounding box only.
-static func rasterize_overview(n: int, cell: float, heights: PackedFloat32Array, flags: PackedByteArray, rects: PackedFloat32Array) -> PackedByteArray:
+static func rasterize_overview(n: int, cell: float, heights: PackedFloat32Array, flags: PackedByteArray, rects: PackedFloat32Array, water_mask: PackedByteArray = PackedByteArray()) -> PackedByteArray:
 	var px := PackedByteArray()
 	px.resize(n * n * 3)
 	var light := Vector3(-1.0, 1.4, -1.0).normalized()
@@ -248,6 +270,8 @@ static func rasterize_overview(n: int, cell: float, heights: PackedFloat32Array,
 				c = SIDEWALK
 			elif (f & TerrainChunkData.AUX_WET_BIT) != 0 and kind == TerrainChunkData.AUX_NATURAL:
 				c = WATER
+				if not water_mask.is_empty():
+					water_mask[2 * s + 1] = 255  # LA8 alpha cuts water out of the country tint.
 			else:
 				var hx: float = heights[j * n + mini(i + 1, n - 1)] - heights[j * n + maxi(i - 1, 0)]
 				var hz: float = heights[mini(j + 1, n - 1) * n + i] - heights[maxi(j - 1, 0) * n + i]
@@ -431,10 +455,12 @@ func _snapshot(k: Vector2i) -> Dictionary:
 	return d
 
 
-static func _overview_job(out: Array, nn: int, cell: float, heights: PackedFloat32Array, flags: PackedByteArray, rects: PackedFloat32Array, roads: Array) -> void:
-	out[0] = rasterize_overview(nn, cell, heights, flags, rects)
+static func _overview_job(out: OverviewRaster, nn: int, cell: float, heights: PackedFloat32Array, flags: PackedByteArray, rects: PackedFloat32Array, roads: Array, include_water: bool) -> void:
+	if include_water:
+		out.water.resize(nn * nn * 2)
+	out.rgb = rasterize_overview(nn, cell, heights, flags, rects, out.water)
 	if not roads.is_empty():
-		out[1] = paving_atlas(roads)
+		out.paving = paving_atlas(roads)
 
 
 static func _run_job(inputs: Array, out: Array) -> void:
