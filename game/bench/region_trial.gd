@@ -1,11 +1,13 @@
 extends SceneTree
 ## R2 functional check. Run once per transport and seed on a regiontrial build.
 ## Godot --headless --fixed-fps 8 --path game -s res://bench/region_trial.gd \
-##   -- --sim-transport=ipc seed=7 [--routes-only] </dev/null
+##   -- --sim-transport=ipc seed=7 [--routes-only|--map-only] </dev/null
+## For windowed maps use tools/region_trial.sh --map-only capture=/absolute/path
 ## Use scratch HOME or --log-file and ULTRAREAL_SAVE_ROOT per AGENTS.md.
 ## Fixed FPS accelerates wall time. Jolt still steps at the world's tick rate.
 
 const Trial = preload("res://bench/region_session.gd")
+const MapCheck = preload("res://bench/region_map_check.gd")
 
 ## Only the directional stick is scripted. The player keeps the game capsule,
 ## controller, acceleration, gravity, step climbing and collision mask.
@@ -47,25 +49,47 @@ func _finalize() -> void:
 func _run() -> void:
 	var seed_dec: String = "7"
 	var routes_only: bool = false
+	var map_only: bool = false
+	var capture: String = ""
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("seed="):
 			seed_dec = arg.trim_prefix("seed=")
 		elif arg == "--routes-only":
 			routes_only = true
+		elif arg == "--map-only":
+			map_only = true
+		elif arg.begins_with("capture="):
+			capture = arg.trim_prefix("capture=")
 		elif not arg.begins_with("--sim-transport="):
 			print("REGION FAIL unexpected argument " + arg)
 			quit(1)
 			return
+	if (map_only and routes_only) or (not capture.is_empty() and (
+			not map_only or not capture.is_absolute_path() or DisplayServer.get_name() == "headless")):
+		print("REGION FAIL use --map-only for maps and a window with an absolute capture path for images")
+		quit(1)
+		return
+	if map_only:
+		root.disable_3d = true
+	var scope: String = "routes" if routes_only else "routes+player"
 	var ok: bool = await session.open(self, SimClient.preferred_transport(), seed_dec)
-	if ok:
-		ok = await _negative_routes()
-	if ok and not routes_only:
-		ok = await _traverse()
-		Input.action_release("sprint")
+	if map_only:
+		scope = "map"
+		if ok:
+			world = SimWorld.new()
+			root.add_child(world)
+			world.setup(session.client, session.info, session.config)
+			ok = await MapCheck.run(self, world, session.sites, capture)
+	else:
+		if ok:
+			ok = await _negative_routes()
+		if ok and not routes_only:
+			ok = await _traverse()
+			Input.action_release("sprint")
 	if not await session.close():
 		ok = false
 	await Trial.dispose_world(self, world)
-	print("REGION %s scope=%s" % ["PASS" if ok else "FAIL", "routes" if routes_only else "routes+player"])
+	print("REGION %s scope=%s" % ["PASS" if ok else "FAIL", scope])
 	quit(0 if ok else 1)
 
 

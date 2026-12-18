@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Run the memory-only regional trial outside the installed game.
-# GODOT=/path/to/godot tools/region_trial.sh [--routes-only] [seed=7]
+# GODOT=/path/to/godot tools/region_trial.sh [--routes-only|--map-only|--stills] [seed=7]
 # Pass --sim-transport=ipc or --sim-transport=native to select one.
-# For windowed evidence pass capture=/absolute/output/directory.
+# For windowed evidence pass capture=/absolute/output/directory. With
+# --map-only this writes countries.jpg, zoom.jpg and local.jpg per transport.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 godot="${GODOT:-godot}"
@@ -16,7 +17,9 @@ for arg in "$@"; do
     case "$arg" in
         --sim-transport=ipc|--sim-transport=native) transports=("${arg#*=}") ;;
         capture=/*) capture="${arg#*=}" ;;
-        --routes-only|--stills) mode="$arg"; args+=("$arg") ;;
+        --routes-only|--map-only|--stills)
+            if [ -n "$mode" ]; then echo "choose one trial mode" >&2; exit 2; fi
+            mode="$arg"; args+=("$arg") ;;
         seed=*) args+=("$arg") ;;
         *) echo "unknown argument: $arg" >&2; exit 2 ;;
     esac
@@ -38,7 +41,9 @@ for transport in "${transports[@]}"; do
     run=(--headless --fixed-fps 8 -s res://bench/region_trial.gd)
     extra=()
     if [ -n "$capture" ]; then
-        run=(--fixed-fps 6 --windowed --resolution 800x450 --audio-driver Dummy --rendering-method forward_plus -s res://bench/region_capture.gd)
+        script=res://bench/region_capture.gd
+        if [ "$mode" = --map-only ]; then script=res://bench/region_trial.gd; fi
+        run=(--fixed-fps 6 --windowed --resolution 800x450 --audio-driver Dummy --rendering-method forward_plus -s "$script")
         out="$capture/$transport"
         mkdir -p "$out"
         git -C "$repo" rev-parse HEAD > "$out/revision.txt"
