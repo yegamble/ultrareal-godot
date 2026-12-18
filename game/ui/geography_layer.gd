@@ -6,12 +6,15 @@ extends RefCounted
 const SWATCHES: Array[Color] = [Color("efad56"), Color("51cfce"), Color("d996cd"), Color("b3d679")]
 const INK := Color("10191f")
 const PAPER := Color("fff8e8")
+const BUILT := Color("ff855d")
 const KEY_WIDTH := 248.0
 const LEFT := KEY_WIDTH + 40.0
 const KINDS: Array[String] = ["capital", "town", "village"]
 const LABEL_SIDES: Array[Vector2] = [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]
 
 var size_m: float
+## Screen bounds of built site labels in the latest country view.
+var built_labels: Dictionary[String, Rect2] = {}
 var _n: int
 var _cells: PackedByteArray
 var _countries: Array
@@ -23,6 +26,7 @@ var _samples: int
 var _borders := PackedVector2Array()
 var _divisions := PackedVector2Array()
 var _occupied: Array[Rect2] = []
+var _visible_places: Array[Dictionary] = []
 
 
 func _init(data: Dictionary, water_mask: PackedByteArray = PackedByteArray()) -> void:
@@ -121,39 +125,110 @@ func draw_map(view: MapView) -> void:
 		view.draw_multiline(_borders, INK, 4.0 / step, true)
 		view.draw_multiline(_borders, PAPER, 1.8 / step, true)
 	view.draw_set_transform(Vector2.ZERO)
-	var bounds := Rect2(8, 8, view.size.x - 16, view.size.y - 42)
-	_occupied.clear()
-	_occupied.append(Rect2(0, 0, LEFT - 12, _key_bottom(view)))
-	_occupied.append(Rect2(view.size.x - 80, 0, 80, 96))
-	_occupied.append(Rect2(view.world_to_screen(view.player_pos) - Vector2(14, 14), Vector2(28, 28)))
-	# Reserve visible marks before placing any names. Give capitals first
-	# choice of label position, then towns, then villages after zooming in.
-	for place: Dictionary in _places:
+	if view.has_built_sites():
+		_draw_roads(view)
+	var bounds: Rect2 = layout_sites(view)
+	for place: Dictionary in _visible_places:
 		var point: Vector2 = view.world_to_screen(cell_center(int(place["cell"])))
-		if bounds.has_point(point):
-			_occupied.append(Rect2(point - Vector2(8, 8), Vector2(16, 16)))
-	for place: Dictionary in _places:
-		var point: Vector2 = view.world_to_screen(cell_center(int(place["cell"])))
-		if not bounds.has_point(point):
-			continue
 		var kind: String = place["kind"]
 		_symbol(view, kind, point)
 		if kind != "village" or span >= 1000.0:
 			_label(view, bounds.intersection(world.grow(-6)), point, place["name"], 17 if kind == "capital" else 13)
+	for marker: Dictionary in view.markers:
+		if not marker.get("built", false):
+			continue
+		var point: Vector2 = view.world_to_screen(marker["pos"])
+		if bounds.has_point(point):
+			_built_symbol(view, point, _site_radius(view, point))
+		var label: String = marker["name"]
+		if built_labels.has(label):
+			var box: Rect2 = built_labels[label]
+			view.draw_rect(box, INK)
+			var font: Font = view.get_theme_default_font()
+			view.draw_string(font, box.position + Vector2(6, 2 + font.get_ascent(15)), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, PAPER)
+
+
+## Draw the actual overview polylines in world space. Draw the casings
+## first so intersections stay open, even at the whole-world scale.
+func _draw_roads(view: MapView) -> void:
+	view.draw_set_transform(view.world_to_screen(Vector2.ZERO), 0.0, Vector2.ONE / view.meters_per_px)
+	for pass_index: int in 2:
+		for i: int in view.roads.size():
+			var width: float = view.road_widths[i] if i < view.road_widths.size() else 8.0
+			var stroke: float = maxf(width, 2.5 * view.meters_per_px)
+			if pass_index == 0:
+				stroke += 2.5 * view.meters_per_px
+			view.draw_polyline(view.roads[i], INK if pass_index == 0 else BUILT, stroke, true)
+	view.draw_set_transform(Vector2.ZERO)
+
+
+func _site_radius(view: MapView, point: Vector2) -> float:
+	# Leave a visible diamond around the player arrow at the coastal spawn.
+	return 18.0 if point.distance_to(view.world_to_screen(view.player_pos)) < 15.0 else 11.0
+
+
+func _built_symbol(view: MapView, point: Vector2, radius: float) -> void:
+	var corners := PackedVector2Array([point + Vector2.UP * radius, point + Vector2.RIGHT * radius,
+		point + Vector2.DOWN * radius, point + Vector2.LEFT * radius])
+	view.draw_colored_polygon(corners, BUILT)
+	corners.append(corners[0])
+	view.draw_polyline(corners, INK, 2.0, true)
+	view.draw_circle(point, 3.0, INK, true, -1, true)
+
+
+## Built names have priority over planned settlements. Reserve sites and
+## text separately so a nearby planned icon cannot cover a built label.
+func layout_sites(view: MapView) -> Rect2:
+	var bounds := Rect2(8, 8, view.size.x - 16, view.size.y - 42)
+	_occupied.clear()
+	built_labels.clear()
+	_visible_places.clear()
+	_occupied.append(Rect2(0, 0, LEFT - 12, _key_bottom(view)))
+	_occupied.append(Rect2(view.size.x - 80, 0, 80, 96))
+	_occupied.append(Rect2(view.world_to_screen(view.player_pos) - Vector2(14, 14), Vector2(28, 28)))
+	var built: bool = view.has_built_sites()
+	if built:
+		_occupied.append(Rect2(0, view.size.y - 76, 172, 76))
+		for marker: Dictionary in view.markers:
+			if marker.get("built", false):
+				var point: Vector2 = view.world_to_screen(marker["pos"])
+				_occupied.append(Rect2(point, Vector2.ZERO).grow(_site_radius(view, point)))
+		for marker: Dictionary in view.markers:
+			var point: Vector2 = view.world_to_screen(marker["pos"])
+			if not marker.get("built", false) or not bounds.has_point(point):
+				continue
+			var text: String = marker["name"]
+			var extent: Vector2 = view.get_theme_default_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15)
+			var box: Rect2 = _label_box(bounds, point, extent + Vector2(12, 4), _site_radius(view, point) + 5.0)
+			if box.has_area():
+				built_labels[text] = box
+	for place: Dictionary in _places:
+		var point: Vector2 = view.world_to_screen(cell_center(int(place["cell"])))
+		var icon := Rect2(point, Vector2.ZERO).grow(9 if built else 8)
+		if bounds.has_point(point) and (not built or not _overlaps(icon)):
+			_occupied.append(icon)
+			_visible_places.append(place)
+	return bounds
 
 
 func _label(view: MapView, bounds: Rect2, point: Vector2, text: String, font_size: int) -> void:
 	var font: Font = view.get_theme_default_font()
 	var extent: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
-	for axis: Vector2 in LABEL_SIDES:
-		var box := Rect2((point + axis * (extent * 0.5 + Vector2.ONE * 12.0) - extent * 0.5).round(), extent)
-		if not bounds.encloses(box) or _overlaps(box):
-			continue
-		_occupied.append(box.grow(3))
+	var box: Rect2 = _label_box(bounds, point, extent, 12.0)
+	if box.has_area():
 		var base: Vector2 = box.position + Vector2(0, font.get_ascent(font_size))
 		view.draw_string_outline(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 5, INK)
 		view.draw_string(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, PAPER)
-		return
+
+
+func _label_box(bounds: Rect2, point: Vector2, extent: Vector2, gap: float) -> Rect2:
+	for axis: Vector2 in LABEL_SIDES:
+		var box := Rect2((point + axis * (extent * 0.5 + Vector2.ONE * gap) - extent * 0.5).round(), extent)
+		if not bounds.encloses(box) or _overlaps(box):
+			continue
+		_occupied.append(box.grow(3))
+		return box
+	return Rect2()
 
 
 func _overlaps(box: Rect2) -> bool:
@@ -176,12 +251,20 @@ func _symbol(view: MapView, kind: String, p: Vector2) -> void:
 		view.draw_circle(p, 2, PAPER, true, -1, true)
 
 
+func _compact(view: MapView) -> bool:
+	return view.size.y < (640.0 if view.has_built_sites() else 600.0)
+
+
 func _key_bottom(view: MapView) -> float:
-	return 274.0 + _countries.size() * 20 if view.size.y < 600 else 342.0 + _countries.size() * 46
+	var compact: bool = _compact(view)
+	var bottom: float = 274.0 + _countries.size() * 20 if compact else 342.0 + _countries.size() * 46
+	if view.has_built_sites():
+		bottom += 24.0 if compact else 32.0
+	return bottom
 
 
 func draw_key(view: MapView, cursor: Vector2, inspecting: bool) -> void:
-	var compact: bool = view.size.y < 600
+	var compact: bool = _compact(view)
 	var step: float = 20.0 if compact else 46.0
 	var province: int = province_at(cursor)
 	var selected: int = _country(province) if province > 0 else 0
@@ -199,6 +282,12 @@ func draw_key(view: MapView, cursor: Vector2, inspecting: bool) -> void:
 		y += step
 	view.draw_line(Vector2(32, y), Vector2(KEY_WIDTH, y), Color(PAPER, 0.22))
 	y += 20 if compact else 28
+	if view.has_built_sites():
+		_built_symbol(view, Vector2(40, y - 5), 9)
+		_text(view, 56, y, "Built site", 13, PAPER)
+		view.draw_line(Vector2(143, y - 4), Vector2(163, y - 4), BUILT, 3)
+		_text(view, 171, y, "Built road", 13, PAPER)
+		y += 24 if compact else 32
 	_text(view, 32, y, "Planned settlements", 14, PAPER)
 	y += 22 if compact else 26
 	for i: int in KINDS.size():
