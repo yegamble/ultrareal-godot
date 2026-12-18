@@ -17,7 +17,7 @@ static func run(tree: SceneTree, world: SimWorld, sites: Array[Dictionary], capt
 	var elapsed: int = Time.get_ticks_msec() - start
 	if not ok:
 		_fail("whole-world overview failed")
-	elif not _check_roads(world, sites, view, feed.overview) or not _check_geography(view, feed.overview):
+	elif not _check_roads(world, sites, view, feed.overview) or not _check_geography(view, feed.overview, str(world.config.seed)):
 		ok = false
 	else:
 		var plan: Dictionary = feed.overview.geography
@@ -75,7 +75,7 @@ static func _check_roads(world: SimWorld, sites: Array[Dictionary], view: MapVie
 	return classes == 3 or _fail("expected both collector and local roads")
 
 
-static func _check_geography(view: MapView, overview: Dictionary) -> bool:
+static func _check_geography(view: MapView, overview: Dictionary, seed_dec: String) -> bool:
 	var plan: Dictionary = overview.get("geography", {})
 	var layer: GeographyLayer = view.geography
 	if layer == null or layer.size_m != 4096 or layer._samples != 1024 or plan.get("n") != 16:
@@ -85,6 +85,22 @@ static func _check_geography(view: MapView, overview: Dictionary) -> bool:
 	for place: Dictionary in plan.places:
 		if layer.province_at(layer.cell_center(place.cell)) != place.province:
 			return _fail("wrong province under planned place " + place.name)
+	# These are the actual junctions in coast, fields, hills order. The
+	# second road crosses the planned border on 7. On 42 all three built
+	# sites lie on the same side. Catch offsets between the two grids.
+	var owners := PackedStringArray()
+	for marker: Dictionary in view.markers:
+		var province: int = layer.province_at(marker.pos)
+		if province == 0:
+			owners.append("unassigned")
+		else:
+			var country: int = plan.provinces[province - 1].country
+			owners.append(plan.countries[country - 1].name)
+	print("REGION built site countries ", owners)
+	if seed_dec == "7" and owners != PackedStringArray(["Doleria", "Doleria", "Dolland"]):
+		return _fail("unexpected territory along the seed 7 road")
+	if seed_dec == "42" and owners != PackedStringArray(["Normark", "Normark", "Normark"]):
+		return _fail("unexpected territory along the seed 42 road")
 	return true
 
 
@@ -97,6 +113,10 @@ static func _toggle(tree: SceneTree, view: MapView, capture: String) -> bool:
 	button.pressed.emit()
 	if not view.geography_visible or view.follow_player:
 		return _fail("country map did not open")
+	view.geography.layout_sites(view)
+	for marker: Dictionary in view.markers:
+		if not view.geography.built_labels.has(marker.name):
+			return _fail("whole map dropped built label " + marker.name)
 	if not await _save(tree, capture, "countries"):
 		return false
 	var anchor: Vector2 = view.world_to_screen(view.markers[1].pos)
