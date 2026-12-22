@@ -20,7 +20,14 @@ echo "res://ultrareal_native.gdextension" > "$proof/.godot/extension_list.cfg"
 
 run() { "$GODOT" --headless --path "$proof" --script res://tests/run_proof.gd -- "$@"; }
 
-alive() { kill -0 "$1" 2>/dev/null; }
+# A zombie has exited but its new parent (PID 1 after Godot is gone) has not
+# reaped it yet; kill -0 still succeeds on it. Some container inits reap only
+# every second or two, so a zombie counts as gone.
+alive() {
+  kill -0 "$1" 2>/dev/null || return 1
+  case "$(ps -o stat= -p "$1" 2>/dev/null)" in Z*) return 1 ;; esac
+  return 0
+}
 
 for transport in native ipc; do
   echo "######## proof: $transport"
