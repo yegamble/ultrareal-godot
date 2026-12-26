@@ -2105,6 +2105,13 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 					var curl := sin(th * 10.0 + v * 25.0 + phase + bend)
 					var crest := 0.38 * curl + 0.21 * bend + 0.11 * ripple
 					flow += 0.15 * curl + 0.11 * bend
+					# Short curls lie flatter beside the ear. Keep the fibre
+					# direction, but soften the steep ridges above the sideburn.
+					if v < 0.86 and sz > -0.14 and sz < 0.64:
+						var temple := smoothstep(0.54, 0.16, absf(sz - 0.10)) * smoothstep(0.86, 0.50, v)
+						temple *= smoothstep(-0.14, 0.26, sz)
+						crest *= 1.0 - 0.86 * temple
+						lift *= 1.0 - 0.52 * temple
 					lift *= 1.0 + crest * (1.0 - smoothstep(0.93, 0.99, v))
 					# The shorter curls behind the ears taper into the nape.
 					if sz < 0.54 and v < 0.74:
@@ -2162,6 +2169,21 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		var top: int = _vert(crown, Vector2(0.0, 1.0), part, 1.0, 0.0)
 		_cap(prev, n, top, Vector3.UP)
 		if not crowd:
+			if curly:
+				# A bundle reflects light across many strands. Blend the
+				# side ridges toward the scalp direction, leaving the
+				# central fringe and the crown's relief alone.
+				for col: int in n:
+					var weight := 0.80 * smoothstep(0.26, 0.70, absf(cos(angles[col])))
+					if weight == 0.0:
+						continue
+					for index: int in range(scalp_start + col, top, n):
+						var height := _c0[4 * index + 1]
+						if height >= 0.96:
+							break
+						var radial := (_v[index] - head_c).normalized()
+						var face := _normal_sum[index].normalized()
+						_normal_sum[index] = face.lerp(radial, weight * smoothstep(0.96, 0.79, height))
 			_hair_wisps(scalp_start, n, head_c, hs, phase, parting, brushed)
 	if not crowd and style == BodyParams.HAIR_LONG:
 		_temple_locks(phase, parting)

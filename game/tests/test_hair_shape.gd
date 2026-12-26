@@ -197,6 +197,38 @@ func test_curly_fringe_contour() -> void:
 		check(rms > 1.0 and rms < 5.5 and span > 20.0, "soft irregular roots retain the swept fringe")
 
 
+func test_curly_temple_tapers_ahead_of_the_ear() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.hair_style = BodyParams.HAIR_CURLY
+	var centre := Vector3(0.0, p.chin_y + 0.5 * p.head_h, -0.012 * p.height / 1.75)
+	for seed_id: int in [52, 51, 43, 442, 119]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		# Compare average lift in front of each ear to the fuller curls
+		# just behind it, excluding fringe wisps and the crown.
+		var total := Vector2.ZERO
+		var counts := Vector2.ZERO
+		for i: int in 44 * 20:
+			var h := m._c0[4 * i + 1]
+			if h < 0.53 or h > 0.72:
+				continue
+			var theta := m._uv[i].x * TAU
+			var z := sin(theta)
+			if not ((z > 0.08 and z < 0.36) or (z < -0.15 and z > -0.50)):
+				continue
+			var k := 0 if z > 0.0 else 1
+			var radius := m._head_r(cos(theta), z, h, false)
+			var scalp := centre + Vector3(radius * cos(theta), (h - 0.5) * p.head_h, radius * z)
+			total[k] += m._v[i].distance_to(scalp)
+			counts[k] += 1
+		if not check(counts.x > 0.0 and counts.y > 0.0, "both sides of the ear sampled"):
+			continue
+		var lift := total / counts
+		check(lift.x > 0.55 * lift.y and lift.x < 0.86 * lift.y, "taper curls without baring the ear")
+
+
 func test_long_hair_edge_coverage() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("female"))
 	p.hair_style = BodyParams.HAIR_LONG
