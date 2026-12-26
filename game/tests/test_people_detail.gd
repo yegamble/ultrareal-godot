@@ -2114,7 +2114,10 @@ func test_orbital_rim_relief() -> void:
 				rim[side] = points[i].z
 		var depth := (rim - lid) * 1000.0
 		print("    ", kind, " brow to upper lid depth in mm ", depth)
-		check(depth.x > 7.0 and depth.x < 13.0, "defined brow without an excessive overhang")
+		# The old 7..13 mm overhang joined brow and lash in side light.
+		# The authored contour alone is shallower still (about 1.2 mm
+		# at x = 32 mm). Retain some of each resident's original relief.
+		check(depth.x > 2.0 and depth.x < 7.0, "defined brow without an excessive overhang")
 		check_near(depth.x, depth.y, 0.01, "both orbital rims follow the same profile")
 
 
