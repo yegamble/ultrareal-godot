@@ -13,12 +13,12 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
 - Look work needs a capture: no new look row without a screenshot path.
 - Verification findings land here as triaged rows. They never create a new
   ACCEPTANCE.md section of their own (DECISIONS 84).
-- **Tier 2 is earned** (DECISIONS 205): each tier 1 item closed (PR merged) allows
+- **Tier 2 is earned** (DECISIONS 206): each tier 1 item closed (PR merged) allows
   one tier 2 item to start. `[owner]` and BLOCKED tier 1 items do not hold tier 2
   back, but they do not earn credit either.
-- **A decision is progress only with its artefact** (DECISIONS 205): a script,
+- **A decision is progress only with its artefact** (DECISIONS 206): a script,
   JSON file, test or capture in the same PR. A decision without one is a note.
-- **Near-head topology freeze** (DECISIONS 204): no new near-mesh topology work on
+- **Near-head topology freeze** (DECISIONS 205): no new near-mesh topology work on
   heads, faces, ears, lips or hair (ring layout, contours, columns) until one
   scanned or generated head from the asset pipeline is in the build. Shading, rig,
   expressions and the crowd tier are not frozen.
@@ -64,7 +64,7 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
 
 10. TODO **[high] The 255.7 ms frame.** Seen once in a Linux headless walk
     (`tools/trace_walk_linux.py`) with only 1.9 ms of measured world work, then
-    re-reported in five PROGRESS entries (23-24 Dec) without a row (DECISIONS 206).
+    re-reported in five PROGRESS entries (23-24 Dec) without a row (DECISIONS 207).
     Done when either a reproduction with phase samples is fixed with a regression
     test, or ten instrumented 60 s walks (`ULTRAREAL_WALK_S=60`, crowd and Laptop)
     show no frame over 100 ms and the CI stall limit guards it; then close it here,

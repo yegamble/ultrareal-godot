@@ -141,9 +141,10 @@ func test_pan_tracks_a_moving_edge() -> void:
 	previous.fill_rect(Rect2i(3, 0, 2, 2), Color.WHITE)
 	current.fill_rect(Rect2i(2, 0, 3, 2), Color.WHITE)
 	var patch := Rect2i(0, 0, 4, 2)
-	check(is_zero_approx(Capture.pan_error(previous, current, patch)), "one pixel of travel cancels")
+	check(Capture.pan_stats(previous, current, patch) == Vector2.ZERO, "one pixel of travel cancels")
 	current.set_pixel(2, 1, Color8(252, 252, 252))
-	check(is_equal_approx(Capture.pan_error(previous, current, patch), 9.0), "a three-level change adds nine")
+	current.set_pixel(1, 0, Color8(4, 4, 4))
+	check_eq(Capture.pan_stats(previous, current, patch), Vector2(25, 4), "peak and sum of squares stay distinct")
 
 
 func test_lid_contrast_normalizes_for_exposure() -> void:
@@ -177,3 +178,28 @@ func test_reused_head_radii_match_direct_profile() -> void:
 			var measured := Vector2(point.x, point.z - centre_z).length()
 			worst = maxf(worst, absf(measured - expected))
 	check(worst < 0.000001, "reused radii match the direct solve to a micrometre")
+
+
+func test_bald_temple_and_ear_profile() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	var widths: Array[float] = []
+	for seed_id: int in [43, 52, 119, 442, 942]:
+		p.seed = seed_id
+		p.hair_style = BodyParams.HAIR_BALD
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		# Check the mid-band on both sides and at the nape. Negative
+		# UV.y sets the minimum skin fraction on the balding scalp.
+		var row := 3 * 44
+		for i: int in [0, 22]:
+			var temple := -m._uv[row + i].y
+			check(temple > 0.65 and temple < 0.9, "skin shows above the ear")
+		var nape := -m._uv[row + 33].y
+		check(nape > 0.05 and nape < 0.25, "denser hair at the nape")
+		var start := m._v.size()
+		m._ear(1.0)
+		var width := (m._v[start + 12].z - m._v[start + 18].z) * 230.0 / p.head_h
+		widths.append(width)
+	check(widths.min() > 27.0 and widths.max() < 33.0, "plausible ear width on a 230 mm head")
+	check(widths.max() - widths.min() > 2.5, "ear outline varies on a fixed skull")

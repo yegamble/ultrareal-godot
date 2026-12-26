@@ -18,7 +18,8 @@ extends RefCounted
 ##   UV      = face coordinates (x, y - eye) / head height on head vertices,
 ##             trunk (x, z) scaled to 1.75 m, bag (kind, width fraction), shoe
 ##             (length fraction, height), near trouser folds (side * 2,
-##             signed relief in metres), else (around, coord)
+##             signed relief in metres), balding scalp (around, -skin fraction),
+##             else (around, coord)
 ##   BONES / WEIGHTS: 4 influences
 ##   CUSTOM1 (crowd templates only) = (segment a, segment b, weight of b, 0)
 
@@ -197,23 +198,37 @@ func _vert(pos: Vector3, uv: Vector2, part: float, coord: float, around: float, 
 		for i: int in 4:
 			_w.append(_ww[i] / sum)
 	if crowd:
-		# Two dominant limb segments for the crowd shader's 2-segment skinning.
-		var segs := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
-		for i: int in 4:
-			segs[HumanSkeleton.SEGMENT_OF_BONE[_wb[i]]] += _ww[i] / sum
-		var a: int = 0
-		for s: int in 11:
-			if segs[s] > segs[a]:
-				a = s
-		var b: int = -1
-		for s: int in 11:
-			if s != a and segs[s] > 0.0 and (b < 0 or segs[s] > segs[b]):
-				b = s
-		var wb: float = 0.0
-		if b >= 0:
-			wb = segs[b] / maxf(segs[a] + segs[b], 1e-6)
-		else:
+		# Most template vertices follow one limb. Use the normalized
+		# float32 weights already stored above, including for tie breaks.
+		var a: int = HumanSkeleton.SEGMENT_OF_BONE[_wb[0]]
+		var b := a
+		var wb := 0.0
+		if _ww[2] > 0.0:
+			# Three or four bones may combine on a single segment.
+			var segs := PackedFloat32Array()
+			segs.resize(11)
+			for i: int in 4:
+				segs[HumanSkeleton.SEGMENT_OF_BONE[_wb[i]]] += _ww[i] / sum
+			a = 0
+			for s: int in segs.size():
+				if segs[s] > segs[a]:
+					a = s
 			b = a
+			for s: int in segs.size():
+				if s != a and segs[s] > 0.0 and (b == a or segs[s] > segs[b]):
+					b = s
+			if b != a:
+				wb = segs[b] / maxf(segs[a] + segs[b], 1e-6)
+		elif _ww[1] > 0.0:
+			b = HumanSkeleton.SEGMENT_OF_BONE[_wb[1]]
+			if a != b:
+				var first := _w[-4]
+				var second := _w[-3]
+				if first < second or (first == second and a > b):
+					var swap := a
+					a = b
+					b = swap
+				wb = minf(first, second) / (first + second)
 		_c1.append(float(a)); _c1.append(float(b)); _c1.append(wb); _c1.append(0.0)
 	return _v.size() - 1
 
@@ -846,7 +861,11 @@ func _ear(sg: float) -> void:
 	_wreset()
 	_wadd(HumanSkeleton.HEAD, 1.0)
 	_ear_roots.append(_v.size())
-	var lobe_length := 0.029 + 0.00055 * sin(float(p.seed % 997) * 1.7)
+	var phase := float(p.seed % 997) * 1.7
+	var lobe_length := 0.029 + 0.00055 * sin(phase)
+	var rake := 0.22 + 0.075 * sin(phase * 1.8)
+	var width := 0.015 + 0.0014 * cos(phase)
+	var roll := 0.37 + 0.048 * sin(phase * 1.3)
 	for k: int in PROFILE.size():
 		var start: int = _v.size()
 		var profile: Vector3 = PROFILE[k]
@@ -854,8 +873,8 @@ func _ear(sg: float) -> void:
 			var t: float = TAU * float(i) / float(SIDES)
 			var radius := lobe_length if i == 9 else (0.0295 if i == 3 else 0.031)
 			var y: float = sin(t) * radius * profile.x
-			var z: float = cos(t) * 0.015 * profile.x * (1.0 + y * 9.0) - 0.22 * y
-			var x: float = profile.y - 0.37 * z + 0.12 * y
+			var z: float = cos(t) * width * profile.x * (1.0 + y * 9.0) - rake * y
+			var x: float = profile.y - roll * z + 0.12 * y
 			# Let the front edge meet the temple, with the tragus still
 			# projecting above it. Keep the rear edge free of the skull.
 			if k == 1 or k == 2:
@@ -1911,6 +1930,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 	# entire tip with one vertex. Ease back to regular spacing above it.
 	const TEMPLE := [0.0, 0.116, 0.211, 0.342, 0.512, 0.692]
 	var angles := PackedFloat32Array()
+	# Shape just the lower end of each temple. Keep the existing
+	# column pitch, crown positions and swept lock attachments.
+	var taper := PackedVector3Array()
+	var cropped := style == BodyParams.HAIR_SHORT or style == BodyParams.HAIR_PONYTAIL
 	for i: int in n:
 		var th: float = TAU * float(i) / float(n)
 		if not crowd and style == BodyParams.HAIR_SHORT and i <= 22:
@@ -1937,8 +1960,31 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			elif style == BodyParams.HAIR_LONG and sin(th) > 0.8:
 				root = maxf(root, 0.623)
 		roots.append(root)
+		if not crowd and not bald:
+			var depth := sin(th)
+			var edge := 1.0 - smoothstep(0.30, 0.65, absf(depth - 0.04))
+			var cut := Vector3.ZERO
+			if edge > 0.0:
+				var curl := sin(phase * 1.7 + 0.58 * signf(cos(th)))
+				var wisp := sin(17.0 * th + phase * 2.5)
+				# Vary the cut around the helix and let the paired
+				# sideburn roots travel together in front of the ear.
+				var tip := _g(depth - 0.16, 0.11)
+				cut.x = edge * lerpf(0.027 * wisp, 0.029 * curl - 0.016, tip)
+				if absf(depth) < 0.01:
+					cut.x = maxf(cut.x, 0.0)
+				cut.y = edge * (0.175 + 0.018 * wisp) * (1.0 if cropped else 0.70)
+				# Curve forward at the tip and back into the temple.
+				if depth > 0.04:
+					cut.z = signf(cos(th)) * edge * (0.058 * tip - 0.084 * _g(depth - 0.41, 0.15))
+			taper.append(cut)
 	if not crowd and not bald:
-		_shade_hairline(angles, roots)
+		var outline := angles.duplicate()
+		var heights := roots.duplicate()
+		for col: int in n:
+			outline[col] += taper[col].z
+			heights[col] += taper[col].x
+		_shade_hairline(outline, heights)
 	var side := signf(parting)
 	var sweep_angle := side * (0.32 + 0.10 * sin(phase))
 	var base: float = -0.002 if crowd or bald else -0.00076
@@ -1949,21 +1995,36 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		# Ease out near the crown where the columns converge.
 		var sweep := smoothstep(0.08, 0.76, u)
 		var bow := sweep * (1.0 - sweep)
+		var rim := 1.0 - smoothstep(1.0, 5.0, ri) if not crowd and not bald else 0.0
 		var start: int = _v.size()
 		for i: int in n:
 			var th: float = angles[i]
-			var cx: float = cos(th)
-			var sz: float = sin(th)
 			var root: float = minf(roots[i], 0.58) if bald else roots[i]
 			var v: float = lerpf(root - 0.024, 0.994, rise)
+			var fade := 0.0
+			if rim > 0.0:
+				var cut := taper[i] * rim
+				root += cut.x
+				v += cut.x
+				fade = cut.y
+				th += cut.z * (1.0 - smoothstep(0.0, 2.0, ri))
+			var cx: float = cos(th)
+			var sz: float = sin(th)
 			var mask: float = smoothstep(root - 0.025, root + (0.023 if crowd or bald else 0.035), v)
 			var lift: float = smoothstep(root + 0.014, root + 0.135, v)
 			var flow: float = th
+			var hair_uv := v
 			if bald:
-				v = lerpf(root, 0.574 + 0.167 * maxf(-sz + 0.18, 0.0) + 0.014 * cos(th * 7.0), u)
+				var temple := smoothstep(-0.78, 0.04, sz)
+				var height := 0.574 + 0.167 * maxf(-sz + 0.18, 0.0) + 0.014 * cos(th * 7.0)
+				height += temple * (0.068 + 0.022 * sin(phase + 5.0 * th))
+				v = lerpf(root, height, u)
 				mask = smoothstep(0.0, 0.24, u) * smoothstep(1.0, 0.63, u) * smoothstep(0.19 + 0.16 * u, 0.01, sz)
 				# Thin the greying band above the ear into sparse stubble.
-				mask *= 1.0 - 0.35 * smoothstep(-0.62, 0.14, sz)
+				mask *= 1.0 - (0.53 + 0.040 * sin(th * 15.0 + phase)) * temple
+				# Short temple hairs reveal skin even where the cutout
+				# remains opaque. Blend up toward the bare crown.
+				hair_uv = -minf(0.78, 0.075 + 0.39 * u * u + 0.68 * temple)
 				lift = mask
 			elif not crowd:
 				# Sweep across the part and settle into soft clumps toward the nape.
@@ -2015,7 +2076,9 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				var crest := sweep_height * _g(cross, 0.64) * smoothstep(0.0, 0.7, sz) * 0.73
 				crest *= smoothstep(0.7, 0.88, v) * (1.0 - smoothstep(0.936, 0.994, v)) * mask
 				pos += Vector3(-0.35 * side, 1.0, 0.38) * crest
-			_vert(pos, Vector2(th / TAU, v), part, v, flow / TAU, mask)
+			# Blend the lower roots toward skin. Keep dense fibres
+			# above the material's discard threshold even at minimum noise.
+			_vert(pos, Vector2(th / TAU, hair_uv), part, v, flow / TAU, minf(mask, 1.0 - fade))
 		if prev >= 0:
 			_strip(prev, start, n, head_c, head_c)
 		prev = start

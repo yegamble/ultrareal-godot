@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for [temple and pupil comparisons](docs/reports/temples.md). The hairline pan and matched stride retained the same render budgets. The isolated 128-person test passed. Photorealism remains open.
+
 Linux PASS for the [portrait comparison](docs/reports/resident-portraits.md). Both casts retained their draw and geometry counts. The short crown, neckline and direct skull profile checks passed. Daylight, shade, side light and a tracking walk still show smooth hair edges and uneven eye contrast.
 
 Linux PASS for [paired face captures](docs/reports/five-metres-faces.md), six facial structure and measurement tests, six hair shape tests, the walk timing series and exact ranking against the previous comparator. No crowd limit, tier range or render scale changed. Photorealism and physical Macs remain UNVERIFIED.

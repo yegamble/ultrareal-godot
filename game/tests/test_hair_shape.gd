@@ -221,3 +221,30 @@ func test_short_locks_stay_below_crest_and_separate() -> void:
 			gap = minf(gap, hair[tip].x - hair[tip + 7].x)
 		print("    seed %d lock above crest %.1f mm, smallest fringe separation %.1f mm" % [seed_id, 1000 * (lock - crown), 1000 * gap])
 		check(gap > p.head_h * 0.015, "short fringe tips stay distinct in front view")
+
+
+func test_temple_contour_and_coverage() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	p.hair_style = BodyParams.HAIR_SHORT
+	var levels: Array[float] = []
+	for seed_id: int in [43, 52, 119, 442]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		for ear: int in [0, 22]:
+			var step := 1 if ear == 0 else -1
+			var tip := ear + step
+			var temple := ear + 4 * step
+			levels.append(0.5 * (m._v[tip].y + m._v[tip + step].y))
+			# Measure the curl relative to each column above the taper.
+			var forward := m._uv[tip].x - m._uv[tip + 5 * 44].x
+			var back := m._uv[temple].x - m._uv[temple + 5 * 44].x
+			check(step * forward > 0.004 and step * back < -0.004, "tips curve forward below the temple")
+			for col: int in [tip, tip + step]:
+				var coverage := m._c0[4 * (2 * 44 + col) + 3]
+				# Bound the lowest possible alpha in human_common's strand noise.
+				var fringe := 1.0 - smoothstep(0.62, 0.95, coverage)
+				var minimum := coverage - 0.5 * (0.33 + 0.28 * fringe)
+				check(coverage < 0.9 and minimum > 0.5, "soft roots stay above the discard threshold")
+	check(levels.max() - levels.min() > 0.006, "the cut varies in length between residents")
