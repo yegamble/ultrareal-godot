@@ -89,7 +89,7 @@ func (h *house) addDoor(ri int, s side, a, b float64, other int, kind DoorKind, 
 		}
 	}
 	// Neither side may open onto the stair (or the stairwell above it).
-	if st := h.b.stair; st != nil && r.Storey <= 1 {
+	if st := h.b.stair; st != nil {
 		const reach = 1.0 // swing + step-through depth beyond the wall faces
 		var x0, z0, x1, z1 float64
 		if w.axis == 0 {
@@ -97,7 +97,7 @@ func (h *house) addDoor(ri int, s side, a, b float64, other int, kind DoorKind, 
 		} else {
 			x0, x1, z0, z1 = w.c0-reach, w.c1+reach, a, b
 		}
-		if x0 < st.x1 && st.x0 < x1 && z0 < st.z1 && st.z0 < z1 {
+		if z0 < st.z1 && st.z0 < z1 && (h.b.Floors > 2 || x0 < st.x1 && st.x0 < x1) {
 			return false
 		}
 	}
@@ -179,9 +179,9 @@ func (h *house) connect() {
 			}
 			lo, hiZ := r.Z0+0.3, r.Z1-0.3
 			blocked := [2]float64{math.Inf(1), math.Inf(-1)}
-			if st != nil && k <= 1 {
+			if st != nil {
 				stairOnThisWall := (s == sideRight && st.x0 <= r.X1+wallTOf(h, k)+1e-6) || (s == sideLeft && st.x1 >= r.X0-wallTOf(h, k)-1e-6)
-				if stairOnThisWall {
+				if b.Floors > 2 || stairOnThisWall {
 					blocked = [2]float64{st.z0 - 0.1, st.z1 + 0.1}
 				}
 			}
@@ -257,7 +257,7 @@ func (h *house) connect() {
 }
 
 func wallTOf(h *house, k int) float64 {
-	if len(h.b.Masses) > 0 && h.b.Masses[0].Floors > 1 && k == 0 {
+	if len(h.b.Masses) > 0 && (h.b.Floors > 2 || h.b.Masses[0].Floors > 1 && k == 0) {
 		return h.st.tBearing
 	}
 	return partT

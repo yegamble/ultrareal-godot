@@ -5,7 +5,8 @@
 // From outside: Schlick fresnel reflection of the sky / environment
 // (premultiplied blending keeps the specular reflection while the pane stays
 // see-through), a slight green-grey tint, dirt and rain rivulets, curtains at
-// the sides, and - beyond the range where real interiors are streamed - a
+// the sides, occasional slatted blinds, and - beyond the range where
+// real interiors are streamed - a
 // fake room behind the glass (interior mapping: back wall, side walls, floor,
 // ceiling, a furniture silhouette) instead of a see-through hole.
 // At night (ur_daylight low) a window with light (INSTANCE_CUSTOM.y, set from
@@ -125,6 +126,18 @@ void fragment() {
 		float curtain = (1.0 - smoothstep(cw - 0.02, cw, uvp.x)) + smoothstep(1.0 - cw, 1.0 - cw + 0.02, uvp.x);
 		curtain *= step(0.35, fract(v_hash * 11.7));
 		vec3 ccol = mix(vec3(0.55, 0.5, 0.42), vec3(0.3, 0.12, 0.08), step(0.7, fract(v_hash * 17.1))) * (0.85 + 0.15 * sin(p.x * 60.0));
+		// A few residents have lowered a blind behind the glass. Project
+		// onto the plane 55 mm inside the sash to get parallax on approach.
+		vec2 blind_p = p.xy + d.xy * ((-0.055 - p.z) / min(-0.001, d.z));
+		float drop = v_size.y * (0.25 + 0.46 * fract(v_hash * 8.27));
+		float down = v_size.y * 0.5 - blind_p.y;
+		float band = down / 0.041;
+		float slat = mix(fract(band), 0.5, smoothstep(0.2, 0.9, fwidth(band)));
+		float blind = step(0.64, fract(v_hash * 11.7)) * step(abs(blind_p.x), v_size.x * 0.5);
+		blind *= step(0.0, down) * (1.0 - smoothstep(drop - 0.01, drop, down));
+		vec3 fabric = mix(vec3(0.37, 0.33, 0.26), vec3(0.58, 0.62, 0.63), fract(v_hash * 3.9));
+		ccol = mix(ccol, fabric * (0.58 + slat * 0.57), blind);
+		curtain = max(curtain, 0.96 * blind);
 		float depth;
 		vec3 room = fake_room(p, d, lamp, day, depth);
 		room = mix(room, ccol * (vec3(1.0, 0.72, 0.42) * lamp * 1.2 + vec3(0.6, 0.65, 0.7) * day * 0.25), curtain);

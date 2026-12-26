@@ -18,8 +18,13 @@ extends Node3D
 ## tile lies inside one 64 m chunk; both are replaced, never mutated); the
 ## main thread only creates the RIDs, within [member budget_ms], and recycles
 ## tiles as the camera moves.
+## Highland Crossing adds one opaque MultiMesh per stone-bearing tile in
+## the same job and rendering budget. Stones do not affect clump counts.
 
 const TILE: float = 16.0
+## Combined rock and sand fraction where natural ground cover fades away.
+const MINERAL_FADE: float = 0.2
+const MINERAL_BARE: float = 0.55
 ## Relative clump density of the tile bands (1 = [member spacing]).
 const BANDS: PackedFloat32Array = [1.0, 0.55, 0.3]
 
@@ -30,6 +35,8 @@ var spacing: float = 0.4       # m between clump samples at full density
 var density: float = 1.0
 var budget_ms: float = 1.5
 var seed: int = 7
+var crossing_stones: bool = false
+var stone_seed: int = 7
 
 var max_jobs: int = 2
 
@@ -53,6 +60,9 @@ class TileJob:
 	var step: float
 	var band: int = 0
 	var seed: int
+	var stone_seed: int
+	var stone_density: float = 0.0
+	var stones := PackedFloat32Array()
 	var task: int = -1
 	var buf := PackedFloat32Array()
 	var count: int = 0
@@ -68,7 +78,16 @@ func _ready() -> void:
 		GroundCover.set_radius(radius)
 
 
+var _applied_settings: Array = []
+
+
+## Clears the tiles only when a key the grass reads changed: an audio or FOV
+## change must not rebuild the grass.
 func _apply_settings() -> void:
+	var sig: Array = [_settings.get_value("grass_radius"), _settings.get_value("veg_density")]
+	if sig == _applied_settings:
+		return
+	_applied_settings = sig
 	radius = _settings.get_f("grass_radius")
 	density = _settings.get_f("veg_density")
 	GroundCover.set_radius(radius)
@@ -224,6 +243,8 @@ func _make_job(k: Vector2i, cp: Vector3) -> TileJob:
 	j.band = band_for(_tile_dist(k, cp))
 	j.step = spacing / sqrt(maxf(density * BANDS[j.band], 0.02))
 	j.seed = seed
+	j.stone_seed = stone_seed
+	j.stone_density = density if crossing_stones else 0.0
 	j.origin = terrain.origin
 	var c := Vector2((k.x + 0.5) * TILE, (k.y + 0.5) * TILE)
 	var cx: int = floori((c.x + terrain.origin.x) / TerrainChunkData.CHUNK_SIZE_M)
@@ -236,6 +257,12 @@ func _make_job(k: Vector2i, cp: Vector3) -> TileJob:
 
 func _commit_tile(j: TileJob) -> void:
 	if j.gen != _gen or (_tiles.has(j.key) and int((_tiles[j.key] as Dictionary).get("band", -1)) == j.band):
+		return
+	# An edit or LOD change can replace a chunk while the worker is
+	# scattering. Never commit clumps at the previous surface's height.
+	if j.data != null and terrain.get_chunk_data(j.data.cx, j.data.cz) != j.data:
+		if _tile_dist(j.key, _cam_pos) < radius and not _queue.has(j.key):
+			_queue.append(j.key)
 		return
 	if j.missing and j.count == 0:
 		_queue.append(j.key) # terrain not loaded yet; retry later
@@ -252,6 +279,20 @@ func _commit_tile(j: TileJob) -> void:
 		tile["mm"] = mm
 		tile["inst"] = inst
 		tile["buf"] = j.buf
+	if not j.stones.is_empty():
+		var stones: RID = RenderingServer.multimesh_create()
+		RenderingServer.multimesh_set_mesh(stones, GroundStones.mesh().get_rid())
+		RenderingServer.multimesh_allocate_data(stones, j.stones.size() / 16, RenderingServer.MULTIMESH_TRANSFORM_3D, false, true)
+		RenderingServer.multimesh_set_buffer(stones, j.stones)
+		var rocks: RID = RenderingServer.instance_create2(stones, get_world_3d().scenario)
+		var offset := Vector3(j.key.x * TILE, -j.origin.y, j.key.y * TILE)
+		RenderingServer.instance_set_transform(rocks, Transform3D(Basis.IDENTITY, offset))
+		RenderingServer.instance_geometry_set_cast_shadows_setting(rocks, RenderingServer.SHADOW_CASTING_SETTING_OFF)
+		var extent: float = minf(radius, GroundStones.RANGE_M)
+		RenderingServer.instance_geometry_set_shader_parameter(rocks, &"stone_range", extent)
+		RenderingServer.instance_geometry_set_visibility_range(rocks, 0.0, extent + TILE, 0.0, 0.0, RenderingServer.VISIBILITY_RANGE_FADE_DISABLED)
+		tile["stones"] = stones
+		tile["rocks"] = rocks
 	if _tiles.has(j.key):
 		_free_tile(_tiles[j.key])   # replaced (band change)
 	_tiles[j.key] = tile
@@ -287,6 +328,9 @@ func _retarget(cp: Vector3) -> void:
 ## result depends only on the tile key, seed, band, density, terrain data and
 ## canopy raster.
 static func scatter(j: TileJob) -> void:
+	if j.data == null:
+		j.missing = true
+		return
 	var n: int = int(TILE / j.step)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector3i(j.key.x, j.key.y, j.seed))
@@ -309,19 +353,23 @@ static func scatter(j: TileJob) -> void:
 			var rank: float = rng.randf()
 			var phase: float = rng.randf()
 			var tint: float = rng.randf()
-			if data == null:
-				j.missing = true
-				continue
 			var wx: float = x + j.origin.x
 			var wz: float = z + j.origin.z
 			var lx: float = wx - data.cx * TerrainChunkData.CHUNK_SIZE_M
 			var lz: float = wz - data.cz * TerrainChunkData.CHUNK_SIZE_M
-			var h: float = data.height_at_local(lx, lz)
-			if is_nan(h):
-				j.missing = true
+			var aux: int = data.aux_at_local(lx, lz) & 3
+			if aux != TerrainChunkData.AUX_NATURAL and aux != TerrainChunkData.AUX_LAWN:
 				continue
 			var w: Color = data.splat_at_local(lx, lz)
-			var aux: int = data.aux_at_local(lx, lz) & 3
+			# Dunes and exposed rock still have some soil in the splat.
+			# Thin before picking a species so that residual soil and forest
+			# litter cannot seed grass on bare ground. Reuse the density roll.
+			var mineral: float = w.b + w.a
+			if aux == TerrainChunkData.AUX_NATURAL and mineral > MINERAL_FADE:
+				var keep: float = 1.0 - smoothstep(MINERAL_FADE, MINERAL_BARE, mineral)
+				if r1 >= keep:
+					continue
+				r1 /= keep
 			# Stand cover caps the cover (a lone tree does not make forest
 			# floor), settled ground keeps grass (as the terrain's
 			# ur_forest_floor).
@@ -332,6 +380,10 @@ static func scatter(j: TileJob) -> void:
 			var p: Vector3 = GroundCover.pick(aux, w.r + w.g * 0.55, cover, r1, r2, r3, patch)
 			if p.x < 0.0:
 				continue
+			var h: float = data.height_at_local(lx, lz)
+			if is_nan(h):
+				j.missing = true
+				continue
 			var b := Basis(Vector3.UP, yaw).scaled(Vector3(p.y, p.z, p.y))
 			buf[o] = b.x.x; buf[o + 1] = b.y.x; buf[o + 2] = b.z.x; buf[o + 3] = x
 			buf[o + 4] = b.x.y; buf[o + 5] = b.y.y; buf[o + 6] = b.z.y; buf[o + 7] = h - 0.03
@@ -339,15 +391,25 @@ static func scatter(j: TileJob) -> void:
 			buf[o + 12] = phase
 			buf[o + 13] = tint
 			buf[o + 14] = p.y
+			if j.stone_density > 0.0 and aux == TerrainChunkData.AUX_NATURAL and w.a > 0.025:
+				# Negative custom Z selects the dry scan gradually. Exposed
+				# sand kills the last clumps only after their blades yellow.
+				buf[o + 14] = -smoothstep(0.025, 0.38, w.a) * (0.77 + 0.23 * patch)
 			buf[o + 15] = p.x + 1.0 + rank * 0.999
 			o += 16
 			count += 1
 	buf.resize(count * 16)
 	j.buf = buf
 	j.count = count
+	if j.stone_density > 0.0:
+		var world_key := j.key + Vector2i(roundi(j.origin.x / TILE), roundi(j.origin.z / TILE))
+		j.stones = GroundStones.scatter(data, world_key, TILE, j.stone_seed, j.stone_density)
 
 
 func _free_tile(t: Dictionary) -> void:
 	if t.has("inst"):
 		RenderingServer.free_rid(t["inst"])
 		RenderingServer.free_rid(t["mm"])
+	if t.has("rocks"):
+		RenderingServer.free_rid(t["rocks"])
+		RenderingServer.free_rid(t["stones"])

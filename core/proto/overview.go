@@ -55,7 +55,7 @@ type Overview struct {
 	CellM     float32            `json:"cell_m"`
 	N         uint16             `json:"n"`
 	Heights   []float32          `json:"heights"` // N*N, graded ground without player edits
-	Flags     U8s                `json:"flags"`   // N*N, TERRAIN aux layout: bits 0-1 surface, bit 2 water
+	Flags     U8s                `json:"flags"`   // N*N, bits 0-1 surface, 2 water, 3-7 regional aridity
 	Roads     []OverviewRoad     `json:"roads"`
 	Buildings []OverviewBuilding `json:"buildings"`
 }

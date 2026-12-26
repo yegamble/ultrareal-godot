@@ -68,7 +68,7 @@ const (
 type Config struct {
 	Seed       uint64 `json:"seed,string"`
 	GenVersion uint32 `json:"gen_version"`
-	Preset     string `json:"preset"` // small, forest, village, town, suburb, small_city, metropolis, region, continent, planet, custom
+	Preset     string `json:"preset"` // see Presets
 
 	SizeM         float64 `json:"size_m"`          // side of the square playable area centered on the origin; 0 = unbounded
 	PlanetRadiusM float64 `json:"planet_radius_m"` // 0 = flat local world

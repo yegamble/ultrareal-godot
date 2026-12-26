@@ -32,6 +32,201 @@ func test_rasterize_surface_kinds_and_footprints() -> void:
 	check(g.g > g.r and g.g > g.b, "natural grass is green (%s)" % str(g))
 
 
+class SlowOverviewClient extends SimClient:
+	# Expire the initial wait immediately. Real dispatch and retrieval
+	# handle the delayed frame, without a three-minute sleep in CI.
+	func wait_reply(req: int, timeout_ms: int = 10000) -> Dictionary:
+		if timeout_ms > 0:
+			return {}
+		return await super.wait_reply(req, 0)
+
+
+func test_crossing_consumes_late_overview_once() -> void:
+	var client := SlowOverviewClient.new()
+	add(client)
+	client.state = SimClient.State.READY
+	var world := SimWorld.new()
+	world.client = client
+	world.config = {"preset": "highland_crossing", "size_m": 8192.0}
+	var view := MapView.new()
+	view.visible = false
+	add(view)
+	var feed := SimMapFeed.new()
+	add(feed)
+	feed.setup(world, view)
+	check(not await feed.request_overview(1), "explicit deadline respected")
+	check_eq(feed._late_req, 0, "no callback after an explicit deadline")
+	check(not await feed.request_overview(), "background call returns on time")
+	var req: int = feed._late_req
+	check(req > 0, "keep the original request ID")
+	client._dispatch({"type": SimProto.OVERVIEW, "req": req + 1, "ok": false})
+	check_eq(feed._late_req, req, "ignore unrelated replies")
+	var zoom: float = 1.25
+	view.meters_per_px = zoom
+	client._dispatch({"type": SimProto.OVERVIEW, "req": req, "ok": true, "n": 2,
+		"cell_m": 8192.0, "x0": -4096.0, "z0": -4096.0, "flags": PackedByteArray([0, 0, 0, 0]),
+		"heights": PackedFloat32Array([0, 1, 2, 3]), "roads": [], "buildings": []})
+	var start: int = Time.get_ticks_msec()
+	while feed.overview_image == null and Time.get_ticks_msec() - start < 15000:
+		await tree.process_frame
+	check(feed.overview_image != null, "late reply installs the map")
+	check_eq(view.meters_per_px, zoom, "late map preserves user zoom")
+	check_eq(feed._late_req, 0, "stop listening for the request")
+	check(not client._replies.has(req), "large reply removed from client queue")
+	feed.world = null
+	world.free()
+
+
+func test_crossing_route_uses_overview_collector_only() -> void:
+	var cfg: Dictionary = {"preset": "highland_crossing", "size_m": 8192.0}
+	check_eq(SimMapFeed.overview_timeout_ms(cfg), 180000, "large overview has the full cold-start budget")
+	check_eq(SimMapFeed.overview_timeout_ms({"preset": "suburb"}), 60000, "ordinary overview keeps its budget")
+	var street: Dictionary = {"class": 1, "pts": PackedFloat32Array([2000, 4100, 2000, 4190])}
+	var data: Dictionary = {"x0": -4096.0, "z0": -4096.0, "roads": [street]}
+	check(SimMapFeed.crossing_route(cfg, data).is_empty(), "no collector means no invented route")
+	data["roads"].append({"class": 0, "pts": PackedFloat32Array([1296, 4084, 4096, 4096, 7246, 4104])})
+	var expected := PackedVector2Array([Vector2(-2800, -12), Vector2.ZERO, Vector2(3150, 8)])
+	check_eq(SimMapFeed.crossing_route(cfg, data), expected, "collector keeps its bends and world origin")
+	cfg["size_m"] = 4096.0
+	check(SimMapFeed.crossing_route(cfg, data).is_empty(), "resized preset gets no crossing labels")
+	cfg["size_m"] = 8192.0
+	cfg["preset"] = "custom"
+	check(SimMapFeed.crossing_route(cfg, data).is_empty(), "ordinary 8 km world stays unchanged")
+
+
+func test_crossing_labels_follow_the_map() -> void:
+	var view := MapView.new()
+	add(view)
+	view.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	view.size = Vector2(800, 450)
+	view.set_player(Vector2(-600, 8), 0.0)
+	# Exercise setup without starting the simulation or streaming a world.
+	var world := SimWorld.new()
+	world.config = {"preset": "highland_crossing", "size_m": 8192.0}
+	world.client = SimClient.new()
+	world.add_child(world.client)
+	var feed := SimMapFeed.new()
+	world.add_child(feed)
+	feed.setup(world, view)
+	world.free()
+	check(view.crossing_label_rects().is_empty(), "wait for the collector before labelling")
+	view.set_tile(Vector2i.ZERO, ImageTexture.create_from_image(Image.create(1, 1, false, Image.FORMAT_RGB8)))
+	view.set_crossing_route(PackedVector2Array([Vector2(-2800, 12), Vector2.ZERO, Vector2(3150, -10)]))
+	var labels: Dictionary = view.crossing_label_rects()
+	var names: Array = ["West Forest", "Town", "Suburb", "City", "Foothills", "Mountain Pass", "East Desert"]
+	check_eq(labels.keys(), names, "the opening zoom shows all seven areas in order")
+	var taken: Array[Rect2] = [Rect2(16, 16, 120, 156), Rect2(744, 24, 40, 60), Rect2(384, 209, 32, 32)]
+	var last_x: float = 0.0
+	for area: String in labels:
+		var box: Rect2 = labels[area]
+		check(box.get_center().x > last_x, "%s lies east of the previous area" % area)
+		last_x = box.get_center().x
+		check(Rect2(0, 0, 800, 370).encloses(box), "%s fits above the controls" % area)
+		for obstacle: Rect2 in taken:
+			check(not obstacle.intersects(box), "%s clears labels, player and controls" % area)
+		taken.append(box)
+	view.meters_per_px = 1.0
+	check_eq(view.crossing_label_rects().keys(), ["Suburb"], "street zoom culls distant labels")
+	view.center = Vector2(250, 0)
+	check_eq(view.crossing_label_rects().keys(), ["City"], "panning follows the route")
+	view.center = Vector2(570, 145)
+	check(view.crossing_label_rects().is_empty(), "hide labels between the top edge and the legend")
+	view.center = Vector2.ZERO
+	view.meters_per_px = 24.0
+	check_eq(view.crossing_label_rects().keys(), ["Highland Crossing"], "distant overview has one name")
+	view.meters_per_px = 8.0
+	view.set_crossing_route(PackedVector2Array([Vector2(-900, 4), Vector2(600, -3)]))
+	check_eq(view.crossing_label_rects().keys(), ["Suburb", "City"], "only label the span actually supplied")
+
+
+func test_crossing_overview_landscape() -> void:
+	# A sloping plane with a dry east side. The tiny input deliberately
+	# exercises interpolation and all four boundaries of the overview.
+	var heights := PackedFloat32Array([10, 90, 50, 130])
+	var flags := PackedByteArray([0, 31 << 3, TerrainChunkData.AUX_WET_BIT, (31 << 3) | TerrainChunkData.AUX_ROAD])
+	var px: PackedByteArray = SimMapFeed.rasterize_overview(2, 8192.0, heights, flags, PackedFloat32Array())
+	var img: Image = Image.create_from_data(2, 2, false, Image.FORMAT_RGB8, px)
+	check(img.get_pixel(0, 0).g > img.get_pixel(0, 0).r, "west is meadow")
+	check(img.get_pixel(1, 0).r > img.get_pixel(1, 0).g, "dry ground shows sand on the map")
+	check_eq(img.get_pixel(1, 1).to_rgba32(), SimMapFeed.ROAD.to_rgba32(), "aridity preserves road flags")
+	check_eq(img.get_pixel(0, 1).to_rgba32(), SimMapFeed.WATER.to_rgba32(), "wet bit preserved")
+	var built: Dictionary = CrossingLandscape.build(2, heights, flags)
+	var arrays: Array = built["arrays"]
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var grid_size: int = 257 * 257
+	check_eq(vertices.size(), grid_size + 4 * 257, "32 m grid and four horizon strips")
+	check_eq(indices.size(), (256 * 256 + 4 * 256) * 6, "two triangles per cell and apron segment")
+	check_eq(vertices[0], Vector3(-4096, 10, -4096), "northwest endpoint")
+	check_eq(vertices[grid_size - 1], Vector3(4096, 130, 4096), "southeast endpoint")
+	check_eq(vertices[-1], Vector3(4864, 6, 4864), "southeast apron slopes below the horizon plane")
+	check_eq(colors[-1].r, 1.0, "sand continues past the eastern rim")
+	var mid: int = grid_size / 2
+	check_eq(vertices[mid], Vector3(0, 70, 0), "bilinear interpolation at world centre")
+	check_vec_near(normals[mid], Vector3(-80, 8192, -40).normalized(), 0.0001, "slope normal")
+	check_eq(colors[mid].a, 0.0, "a constant slope has open sky")
+	check_eq(colors[-1].a, 0.0, "no crease in the outer apron")
+	var relief: PackedVector3Array = vertices.duplicate()
+	relief[mid].y += 12.0
+	check_eq(CrossingLandscape.enclosure(relief, 128, 128), 0.0, "peaks remain exposed")
+	relief[mid].y -= 24.0
+	check(CrossingLandscape.enclosure(relief, 128, 128) > 0.9, "concave ravine receives less light")
+	check_eq(colors[0].r, 0.0, "meadow weight")
+	check_eq(colors[grid_size - 1].r, 1.0, "desert weight")
+	check_eq(colors[grid_size - 257].g, 1.0, "wet weight")
+	check_eq(built["min_height"], 10.0, "fallback plane can sit below the whole mesh")
+	check(CrossingLandscape.build(2, heights, PackedByteArray()).is_empty(), "missing overview leaves fallback alone")
+	var terrain := TerrainRenderer.new()
+	var land := CrossingLandscape.new()
+	land.setup(built, terrain)
+	terrain.chunk_built.emit(Vector2i(-1, 2))
+	check_eq(land._live.get_pixel(63, 66).r, 1.0, "committed terrain suppresses the corresponding far tile")
+	terrain.chunk_dropped.emit(Vector2i(-1, 2))
+	check_eq(land._live.get_pixel(63, 66).r, 0.0, "dropped terrain reveals its tile again")
+	land.free()
+	terrain.free()
+
+
+func test_crossing_wear_follows_bends_and_breaks_at_street_mouths() -> void:
+	var route := PackedVector2Array([Vector2(-100, -12), Vector2(0, 8), Vector2(100, 8)])
+	var roads: Array = [
+		{"class": 0, "width_m": 7.0},
+		{"class": 1, "width_m": 6.0, "pts": PackedFloat32Array([142, 50, 142, 108])},
+		{"class": 1, "width_m": 6.0, "pts": PackedFloat32Array([110, 50, 142, 50])},
+	]
+	var strip: PackedByteArray = CrossingLandscape.road_profile(route, roads, Vector2(-100, -100))
+	check_eq(strip.size(), 8192 * 8, "one half-float RGBA sample per metre")
+	var k: int = 4096 * 8
+	check_near(strip.decode_half(k - 50 * 8), -1.9, 0.002, "sloped segment at -49.5 m")
+	check_near(strip.decode_half(k - 50 * 8 + 2), 1.0 / sqrt(1.04), 0.001, "normal projects into the lane")
+	check_near(strip.decode_half(k + 8), 8.0, 0.001, "flat segment")
+	check_eq(strip.decode_half(k + 4), 3.5, "road half-width")
+	check_eq(strip.decode_half(k + 42 * 8 + 6), 0.0, "side street joins at its last point")
+	check_eq(strip.decode_half(k + 10 * 8 + 6), 1.0, "parallel street has no effect")
+	check_eq(strip.decode_half(k + 110 * 8 + 6), 0.0, "no extension past road")
+	check(CrossingLandscape.road_profile(route, [], Vector2.ZERO).is_empty(), "no invented width")
+	route.reverse()
+	check(CrossingLandscape.road_profile(route, roads, Vector2.ZERO).is_empty(), "unsupported bends leave material alone")
+
+
+func test_crossing_horizon_keeps_east_after_rebase() -> void:
+	var world := SimWorld.new()
+	world.config = {"preset": "highland_crossing", "size_m": 8192.0}
+	world._crossing_ground = MaterialLibrary.terrain_material().duplicate() as ShaderMaterial
+	world._build_horizon()
+	# The global origin wraps at 4096 m. The horizon needs the full offset
+	# before the overview arrives, even after crossing that wrap boundary.
+	for offset: float in [-4096.0, 0.0, 3072.0, 4096.0]:
+		world.origin = Vector3(offset, 0, -128)
+		world._place_horizon()
+		check_eq(world._crossing_ground.get_shader_parameter("road_origin"), Vector2(offset, -128), "wear follows both unwrapped axes")
+		for mat: ShaderMaterial in [world._horizon_mat, world._horizon_ring_mat]:
+			check_eq(mat.get_shader_parameter("crossing_origin"), Vector2(offset, 1), "plane and ring use unwrapped east")
+	world.free()
+
+
 func _streamed(transport: String) -> void:
 	var why: String = SimHarness.unavailable(transport)
 	if why != "" and skip(why):
