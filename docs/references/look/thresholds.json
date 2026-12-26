@@ -1,0 +1,55 @@
+{
+  "oak": {
+    "canopy_up": {
+      "coverage": {
+        "min": 0.849
+      },
+      "mean_hue_deg": {
+        "max": 132.3,
+        "min": 120.3
+      },
+      "mean_luma": {
+        "max": 0.113,
+        "min": 0.053
+      },
+      "mean_saturation": {
+        "max": 0.765,
+        "min": 0.665
+      }
+    },
+    "deg35_25m": {
+      "coverage": {
+        "min": 0.686
+      },
+      "mean_hue_deg": {
+        "max": 118.7,
+        "min": 106.7
+      },
+      "mean_luma": {
+        "max": 0.343,
+        "min": 0.283
+      },
+      "mean_saturation": {
+        "max": 0.663,
+        "min": 0.563
+      }
+    },
+    "eye_12m": {
+      "coverage": {
+        "min": 0.728
+      },
+      "mean_hue_deg": {
+        "max": 135.9,
+        "min": 123.9
+      },
+      "mean_luma": {
+        "max": 0.137,
+        "min": 0.077
+      },
+      "mean_saturation": {
+        "max": 0.816,
+        "min": 0.716
+      }
+    }
+  }
+}
