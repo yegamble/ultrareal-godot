@@ -338,6 +338,7 @@ func test_multimeshes_grouped_and_shadow_tiers() -> void:
 	add(vs)
 	for sp: VegetationSpecies in mapped:
 		vs.register_species(sp)
+	vs.density = 1.0   # every instance drawn, whatever the global preset's density
 	var inst := {"species": PackedInt32Array([0, 1, 0, 1, 5, 0, 0, 0]), "state": PackedByteArray([0, 0, 0, 0, 0, 0, 0, 0]),
 		"positions": PackedVector3Array([Vector3(4, 0, 4), Vector3(10, 0, 4), Vector3(4, 0, 10), Vector3(10, 0, 10), Vector3(16, 0, 16), Vector3(20, 0, 4), Vector3(24, 0, 8), Vector3(28, 0, 12)]),
 		"yaw": PackedFloat32Array([0, 1, 2, 3, 4, 5, 6, 7]), "scale": PackedFloat32Array([1, 1, 1, 1, 1, 1, 1, 1])}
