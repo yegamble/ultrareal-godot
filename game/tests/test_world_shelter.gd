@@ -36,6 +36,106 @@ func _h(hs: PackedFloat32Array, x0: float, z0: float, t: float, n: int, x: float
 	return hs[floori((z - z0) / t) * n + floori((x - x0) / t)]
 
 
+func _yard(cx: int) -> TerrainChunkData:
+	var data := TerrainChunkData.new()
+	data.cx = cx
+	data.allocate(65)
+	data.aux.fill(TerrainChunkData.AUX_LAWN)
+	return data
+
+
+func test_crossing_walks_end_at_pavement_across_chunks() -> void:
+	var a: TerrainChunkData = _yard(-1)
+	var b: TerrainChunkData = _yard(0)
+	var chunks: Dictionary = {a.key(): a}
+	var door := Vector2(-4, 8)
+	var f := Vector2.RIGHT
+	check_eq(CrossingGardens.walk_length(chunks, door, f), 0.0, "unloaded frontage")
+	chunks[b.key()] = b
+	check_eq(CrossingGardens.walk_length(chunks, door, f), 0.0, "no sidewalk")
+	b.aux[8 * b.n + 4] = TerrainChunkData.AUX_SIDEWALK
+	check_near(CrossingGardens.walk_length(chunks, door, f), 8.0, 0.1, "reaches the pavement centre")
+	for kind: int in [TerrainChunkData.AUX_ROAD, TerrainChunkData.AUX_NATURAL, TerrainChunkData.AUX_LAWN | TerrainChunkData.AUX_WET_BIT]:
+		a.aux[8 * a.n + 62] = kind
+		check_eq(CrossingGardens.walk_length(chunks, door, f), 0.0, "no crossing of surface %d" % kind)
+
+
+func test_crossing_garden_follows_front_door_and_yaw() -> void:
+	var house: SimBuilding = _building(999, PI * 0.5, [
+		[0, 0, Vector3.ZERO, Vector3(12, 0.4, 8)],
+		[7, 0, Vector3(1, 1.2, 4), Vector3(1, 2.1, 0.05)],
+		[7, 0, Vector3(-3, 1.2, 5), Vector3(3, 2.1, 0.05)],
+		[7, 0, Vector3(-1, 1.2, -4), Vector3(1, 2.1, 0.05)],
+	])
+	house.ox = 8.0
+	house.oz = 16.0
+	house.floors = 2
+	var data: TerrainChunkData = _yard(0)
+	for z: int in 65:
+		data.aux[z * 65 + 21] = TerrainChunkData.AUX_SIDEWALK
+	var chunks: Dictionary = {data.key(): data}
+	var pixels: PackedByteArray = CrossingGardens.rasterize([house], chunks, Vector2.ZERO, 0.25, 128)
+	if not check_eq(pixels.size(), 128 * 128 * 4, "RGBA garden coverage"):
+		return
+	var mid: int = (15 * 128 + 16) * 16
+	var flank: int = (13 * 128 + 12) * 16
+	check(pixels[mid] > 245 and pixels[mid + 1] == 0, "pedestrian door is centred and clear of plants")
+	check(pixels[flank + 1] > 100, "planting at the front wall")
+	check(pixels[mid + 2] == 0 and pixels[mid + 3] > 65, "residential turf")
+	check_eq(pixels[mid + 6 * 16], 0, "no path beyond the walk")
+	check_eq(pixels[mid + 4 * 128 * 16], 0, "garage excluded")
+	house.floors = 6
+	var shifted: PackedByteArray = CrossingGardens.rasterize([house], chunks, Vector2(2, 0), 0.25, 128)
+	check(shifted[mid - 2 * 16 + 2] > 240, "urban apron in the same place after moving the raster")
+	house.comp_bytes[SimProto.COMPONENT_BYTES + 3] = SimBuilding.FLAG_INTERIOR
+	check(CrossingGardens.rasterize([house], chunks, Vector2.ZERO, 0.25, 128).is_empty(), "no front door, no invented path")
+
+
+func test_crossing_garden_waits_for_terrain_and_survives_rebase() -> void:
+	var bs := BuildingSystem.new()
+	add(bs)
+	var ch := SimChunkData.new()
+	ch.has_buildings = true
+	var house: SimBuilding = _building(116, 0.0, [
+		[0, 0, Vector3.ZERO, Vector3(12, 0.4, 8)],
+		[7, 0, Vector3(1, 1.2, 4), Vector3(1, 2.1, 0.05)],
+	])
+	house.ox = 20.0
+	house.oz = 16.0
+	ch.buildings.append(house)
+	bs.set_chunk(ch)
+	var terrain := TerrainRenderer.new()
+	add(terrain)
+	var shelter := ShelterMap.new()
+	shelter.buildings = bs
+	shelter.garden_terrain = terrain
+	add(shelter)
+	terrain.chunk_built.connect(shelter.terrain_changed)
+	var eye := Vector3(20, 1.7, 24)
+	shelter.rebuild(eye)
+	check_eq(shelter.stat_garden_bytes, 0, "no yard data yet")
+	var data: TerrainChunkData = _yard(0)
+	for x: int in 65:
+		data.aux[28 * 65 + x] = TerrainChunkData.AUX_SIDEWALK
+	terrain.submit_chunk(data)
+	terrain.flush()
+	check(shelter._gardens_dirty, "streamed sidewalk triggers a new snapshot")
+	shelter.rebuild(eye)
+	if not check_eq(shelter.stat_garden_bytes, 320 * 320 * 4, "one near-field RGBA8 upload"):
+		return
+	var before: PackedByteArray = shelter._job_out[1]
+	shelter.start(eye)
+	var built: int = shelter.stat_builds
+	bs.set_origin(Vector3(64, 0, 0))
+	shelter.rebase()
+	shelter.rebuild(eye)
+	check_eq(shelter.stat_builds, built, "stale snapshot discarded")
+	shelter.rebuild(eye - bs.origin)
+	check(before == shelter._job_out[1], "identical world-space walk after rebase")
+	shelter.rebuild(eye + Vector3(500, 0, 500))
+	check_eq(shelter.stat_garden_bytes, 0, "rural frame clears the mask")
+
+
 func test_rasterize_roofs_and_slabs() -> void:
 	# gable roof 10 x 2 (rise) x 8 over a ceiling slab at 2.75..2.95, origin (0, 10, 0)
 	var b: SimBuilding = _building(1, 0.0, [

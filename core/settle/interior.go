@@ -35,16 +35,25 @@ func (b *Building) Interior() ([]Component, []Link) {
 		e.link(p[0], li, structure.Attached)
 		e.link(p[1], li, structure.Attached)
 	}
-	if st := b.stair; st != nil {
-		c := Component{Kind: KindStair, Material: material.Timber, Flags: FlagInterior, Room: b.roomAt(0, (st.x0+st.x1)/2, (st.z0+st.z1)/2),
-			Pos:  [3]float64{(st.x0 + st.x1) / 2, floorY(0) + storeyH/2, (st.z0 + st.z1) / 2},
-			Yaw:  math.Pi / 2, // rises toward local +X = building -Z
+	for k := 0; b.stair != nil && k+1 < int(b.Floors); k++ {
+		st := b.flight(k)
+		yaw, landing := math.Pi/2, st.z0
+		if k%2 != 0 {
+			yaw, landing = -yaw, st.z1
+		}
+		c := Component{Kind: KindStair, Material: material.Timber, Flags: FlagInterior, Storey: k, Room: b.roomAt(k, (st.x0+st.x1)/2, (st.z0+st.z1)/2),
+			Pos:  [3]float64{(st.x0 + st.x1) / 2, floorY(k) + storeyH/2, (st.z0 + st.z1) / 2},
+			Yaw:  yaw,
 			Size: [3]float64{st.z1 - st.z0, storeyH, st.x1 - st.x0}, Class: structure.Payload}
 		c.Mass = c.Size[0] * c.Size[1] * c.Size[2] * material.MustGet(material.Timber).Density * 0.05
 		si := e.add(c)
 		for i := range head { // hangs from the trimmer of the floor above
 			hc := &e.comps[i]
-			if hc.Kind == KindFloorSlab && hc.Storey == 1 && math.Abs(hc.Max()[2]-st.z0) < 1e-6 && hc.Min()[0] < st.x1 && hc.Max()[0] > st.x0 {
+			edge := hc.Max()[2]
+			if k%2 != 0 {
+				edge = hc.Min()[2]
+			}
+			if hc.Kind == KindFloorSlab && hc.Storey == k+1 && math.Abs(edge-landing) < 1e-6 && hc.Min()[0] < st.x1 && hc.Max()[0] > st.x0 {
 				e.link(i, si, structure.Attached)
 			}
 		}
@@ -354,7 +363,10 @@ func (b *Building) furnish(e *emitter, ri int, rng *rng) {
 			p.blocked = append(p.blocked, q)
 		}
 	}
-	if st := b.stair; st != nil && r.Type == RoomHall && r.Storey <= 1 {
+	if b.Floors > 2 && r.Type == RoomHall {
+		return // the stair landings and central aisle must remain clear
+	}
+	if st := b.stair; st != nil && r.Type == RoomHall {
 		// stair (and the landing at its foot / head)
 		q := rect{st.x0, st.z0, st.x1, st.z1}
 		if r.Storey == 0 {

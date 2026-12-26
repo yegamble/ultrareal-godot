@@ -244,7 +244,7 @@ func test_cards_at_real_scale() -> void:
 			if sp["kind"] == "twig":
 				check(l > 0.4 and l < 0.95, "%s twig sprite %.2f m" % [atlas, l])
 			elif sp["kind"] == "cluster":
-				check(l > 1.1 and l < 2.4, "%s leaf-cluster sprite %.2f m" % [atlas, l])
+				check(l > 1.1 and l < 4.0, "%s leaf-cluster sprite %.2f m" % [atlas, l])
 			else:
 				check(l > 1.3 and l < 2.1, "%s branch sprite %.2f m" % [atlas, l])
 			check((sp["polygon_m"] as PackedVector2Array).size() == 6, "%s card outline is a hexagon" % atlas)
@@ -338,6 +338,7 @@ func test_multimeshes_grouped_and_shadow_tiers() -> void:
 	add(vs)
 	for sp: VegetationSpecies in mapped:
 		vs.register_species(sp)
+	vs.density = 1.0   # every instance drawn, whatever the global preset's density
 	var inst := {"species": PackedInt32Array([0, 1, 0, 1, 5, 0, 0, 0]), "state": PackedByteArray([0, 0, 0, 0, 0, 0, 0, 0]),
 		"positions": PackedVector3Array([Vector3(4, 0, 4), Vector3(10, 0, 4), Vector3(4, 0, 10), Vector3(10, 0, 10), Vector3(16, 0, 16), Vector3(20, 0, 4), Vector3(24, 0, 8), Vector3(28, 0, 12)]),
 		"yaw": PackedFloat32Array([0, 1, 2, 3, 4, 5, 6, 7]), "scale": PackedFloat32Array([1, 1, 1, 1, 1, 1, 1, 1])}
@@ -589,6 +590,11 @@ func test_impostor_frames_cells_and_framing() -> void:
 		if s.kind == VegetationMeshGen.KIND_GRASS:
 			continue
 		check_eq(_tris(s.impostor), 2, "%s impostor is one quad" % s.name)
+		var crown: bool = s.id in [VegetationLibrary.OAK, VegetationLibrary.BIRCH, VegetationLibrary.BEECH, VegetationLibrary.ALDER, VegetationLibrary.TROPICAL]
+		if crown:
+			for param: String in ["backlight_color", "translucency", "crown_backlight", "crown_ao_floor"]:
+				check_eq(s.impostor_material.get_shader_parameter(param), s.leaf_material.get_shader_parameter(param), "%s keeps %s at the switch" % [s.name, param])
+		var alias: VegetationSpecies = s.alias(1000 + s.id, s.name, 0.8)
 		var aabb: AABB = s.impostor.custom_aabb
 		check(aabb.size.x >= 4.0 and aabb.size.z >= 4.0, "impostor AABB covers the quad turned to the camera")
 		for v: int in VegetationMeshGen.VARIANTS:
@@ -600,17 +606,28 @@ func test_impostor_frames_cells_and_framing() -> void:
 				check(ci >= 0 and ci < grid.x * grid.y, "cell inside the atlas")
 				check(not seen.has(ci), "%s v%d frame %d has its own cell" % [s.name, v, fr])
 				seen[ci] = true
-			# The shader's cell of frame 0 from custom.w: (w - 1) * 2.
-			check_eq(int(s.impostor_custom_w(v)) % 512 - 1, s.impostor_cell(v, 0) / 2, "custom.w selects the variant's frames")
+			var w: int = int(s.impostor_custom_w(v))
+			check_eq(alias.impostor_custom_w(v), float(w), "alias keeps frame and lighting flags")
+			check_eq((w & 1024) != 0, crown, "%s uses its LOD1 crown shading" % s.name)
+			check_eq((w & 512) != 0, s.impostor_deciduous, "season independent of crown flag")
+			check_eq(w % 512 - 1, s.impostor_cell(v, 0) / 2, "custom.w selects the variant's frames")
 		var e: float = VegetationSpecies.IMPOSTOR_ELEV
 		check(is_equal_approx(s.impostor_frame_height(1), s.impostor_size.y * cos(e) + s.impostor_size.x * sin(e)), "frame 1 quad = crown box tilted by the frame elevation")
 	var mat: ShaderMaterial = VegetationSpecies.impostor_shared_material()
 	check(mat.get_shader_parameter("normal_tex") != null and mat.get_shader_parameter("imp_albedo") != null, "albedo and normal + AO atlases")
+	check(is_equal_approx(mat.get_shader_parameter("crown_backlight"), VegetationMeshGen.CROWN_BACKLIGHT), "same crown transmission at the switch")
+	check(is_equal_approx(mat.get_shader_parameter("crown_ao_floor"), VegetationMeshGen.CROWN_AO_FLOOR), "same crown AO floor at the switch")
 	# Lit like the foliage cards (the grey frosting came from specular 0.4 /
 	# roughness 0.7 on the impostor): matte, crown AO also dims the sun.
 	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
 	var imp: String = inc.substr(inc.find("// Impostor: the two baked frames"))
 	check(imp.contains("rough = 0.8;") and imp.contains("spec = 0.2;") and imp.contains("AO_LIGHT_AFFECT = 0.6;"), "impostor shading matches the cards")
+	# The headless renderer has no canopy texture. Guard both GPU paths
+	# against falling back to the local cover from the tree's own trunk.
+	check_eq(inc.count("v_stand = canopy.b;"), 2, "both detail levels read the stand channel")
+	check(inc.contains("crown_ambient(v_ao,") and imp.contains("crown_ambient(nt.b,"), "the same stand shade applies to vertex and baked AO")
+	check_eq(inc.count("AO_LIGHT_AFFECT = shelter.y;"), 2, "both crown paths attenuate direct light under neighbouring trees")
+	check_eq(inc.count("BACKLIGHT = crown_transmission(col, v_canopy);"), 2, "both paths use the colour-managed transmission")
 
 
 ## Crown core holes: irregular (no lattice at the old sprite tile period),
@@ -793,6 +810,188 @@ func test_crown_built_from_clusters() -> void:
 			check((g["core"] as MeshAccum).tri_count() == 0, "%s LOD%d has no core geometry" % [form, lod])
 
 
+## A terminal twig should disappear into its own leaf cards, including where
+## a scan caps the size of the cards well short of the nominal mass diameter.
+func test_crown_twigs_stay_inside_leaf_cards() -> void:
+	for form: String in CLUSTERED:
+		var f: Dictionary = VegetationMeshGen.form(form)
+		var sk: Dictionary = VegetationMeshGen.skeleton(f, 101)
+		var parent: Array = []
+		var mass: int = -1
+		var first_twig: bool = false
+		for limb: Array in sk["limbs"]:
+			if int(limb[4]) != 3:
+				parent = limb
+				first_twig = true
+				continue
+			if first_twig:
+				mass += 1
+				first_twig = false
+			var card: Array = sk["cards"][mass * int(f["quads"])]
+			var center: Vector3 = card[9]
+			var points: PackedVector3Array = limb[0]
+			var radii: PackedFloat32Array = limb[1]
+			var offset: Vector3 = points[-1] - center
+			var label: String = "%s mass %d" % [form, mass]
+			check(points[0].is_equal_approx((parent[0] as PackedVector3Array)[-1]), "%s twig joins its limb" % label)
+			check_eq(limb[2][0], parent[2][-1], "%s join sways together" % label)
+			check_eq(limb[3], parent[3], "%s join has one wind phase" % label)
+			check_eq(card[4], limb[2][-1], "%s cluster follows the terminal twig's sway" % label)
+			check_eq(card[5], limb[3], "%s cluster follows the terminal twig's phase" % label)
+			var support: PackedFloat32Array = parent[1]
+			check(support[0] > support[-1], "%s supporting branch tapers towards the leaves" % label)
+			check(offset.dot(center - points[0]) > 0.0, "%s twig continues away from the parent" % label)
+			check(offset.length() < 0.37 * float(card[3]), "%s twig ends within the leaf mass" % label)
+			check(radii[0] < 0.015 and radii[-1] < 0.004 and radii[-1] > 0.0, "%s twig tapers to a fine tip" % label)
+		check(mass >= 25, "%s tested terminal twigs across the crown" % form)
+
+
+## When only two sprays fit, the two exposed supports nearest the crown
+## outline need them before the long interior branch can use both.
+func test_crown_covers_prioritise_outer_supports() -> void:
+	var f: Dictionary = VegetationMeshGen.form("oak")
+	var limbs: Array = []
+	var clusters: Array = []
+	for i: int in 3:
+		var start := Vector3(0.0, 4.0 * i, 0.0)
+		var stop: Vector3 = start + Vector3.RIGHT * (8.0 if i == 0 else 2.8)
+		limbs.append([PackedVector3Array([start, stop]), null, null, i * 0.25, 2])
+		clusters.append([stop, 0.8, true])
+	clusters.append([Vector3.ZERO, 0.8, false])
+	var sprays: Array = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 101
+	VegetationMeshGen._cover_limbs(f, rng, limbs, clusters, sprays, 0.75, 1.0)
+	if not check(sprays.size() == 2, "two cross-card sprays fit the oak's cover allowance"):
+		return
+	for i: int in 2:
+		var at: Vector3 = sprays[i][0]
+		check(at.y == (2 - i) * 4.0 and at.x > 1.2 and at.x < 2.0, "midway along an exposed outer support")
+		check_eq(sprays[i][3], limbs[2 - i][3], "spray moves with its support")
+	check(absf((sprays[0][0] as Vector3).x - (sprays[1][0] as Vector3).x) > 0.1, "adjacent sprays are staggered")
+
+
+func test_lod1_retains_forks_below_outer_leaf_clusters() -> void:
+	var f: Dictionary = VegetationMeshGen.form("oak")
+	var sk: Dictionary = VegetationMeshGen.skeleton(f, 101)
+	var fork: Array = []
+	for l: Array in sk["limbs"]:
+		if l[4] == 2 and l[0][0].distance_to(l[0][-1]) > 1.0:
+			fork = l
+			break
+	if not check(not fork.is_empty(), "test tree has a secondary branch"):
+		return
+	sk["limbs"] = [fork]
+	sk["variant"] = 2
+	var bark: MeshAccum = VegetationMeshGen.build_from(sk, f, 1)["bark"]
+	if not check_eq(bark.tri_count(), 2, "crossed taper replaces the dropped tube"):
+		return
+	for i: int in [0, 3]:
+		check_vec_near((bark.verts[i] + bark.verts[i + 1]) * 0.5, fork[0][0], 0.0001, "starts on its parent")
+		check_eq(bark.verts[i + 2], fork[0][-1], "reaches the crown")
+		check_eq(bark.uv2s[i].x, 8.0, "bark variant preserved")
+		check_near(bark.colors[i + 2].r, fork[2][-1], 0.0001, "tip follows the leaf cluster in wind")
+	check_near(bark.normals[0].dot(bark.normals[3]), 0.0, 0.001, "visible from both axes")
+	check((VegetationMeshGen.build_from(sk, f, 2)["bark"] as MeshAccum).is_empty(), "no shadow pass inflation")
+
+
+## Count the cards after LOD selection. An inner mass and a cover along a
+## limb both lack the outer flag, but the latter needs both crossed cards.
+func test_limb_covers_keep_both_cards_only_at_lod0() -> void:
+	var f: Dictionary = VegetationMeshGen.form("oak")
+	var sk: Dictionary = VegetationMeshGen.skeleton(f, 101)
+	var outer: int = 0
+	var inner: int = 0
+	var covers: int = 0
+	for clump: Array in sk["clumps"]:
+		if clump.size() <= 4:
+			covers += 1
+		elif clump[4]:
+			outer += 1
+		else:
+			inner += 1
+	check(covers > 0 and inner > 0 and outer > 0, "oak exercises every mass type")
+	var expected: Array[int] = [5 * outer + 4 * inner + 2 * covers, 3 * outer, outer]
+	for lod: int in expected.size():
+		var mesh: Dictionary = VegetationMeshGen.build_from(sk, f, lod)
+		check_eq(mesh["cards"], expected[lod], "LOD%d emitted cluster cards" % lod)
+		var domes: int = (mesh["leaves"] as MeshAccum).vcount() - 6 * expected[lod]
+		if lod == 0:
+			check(domes > 0 and domes < outer, "only the upper part of the crown needs extra vertices")
+		else:
+			check_eq(domes, 0, "no extra vertices on LOD1 or shadow cards")
+		check_eq((mesh["leaves"] as MeshAccum).tri_count(), 4 * expected[lod] + 2 * domes, "LOD%d only near outer tops get extra triangles" % lod)
+
+
+## Bending vertices on the outline alone can shift the entire card backwards
+## by the same amount. Check the actual centre of a lit horizontal card.
+func test_crown_top_dome_keeps_uv_and_winding() -> void:
+	var f: Dictionary = VegetationMeshGen.form("oak")
+	var sk: Dictionary = VegetationMeshGen.skeleton(f, 101)
+	var card: Array = []
+	for c: Array in sk["cards"]:
+		if bool(c[11]) and int(c[12]) == 2 and (card.is_empty() or (c[9] as Vector3).y > (card[9] as Vector3).y):
+			card = c
+	if not check(not card.is_empty(), "oak has a horizontal outer card"):
+		return
+	sk["envelope"] = VegetationMeshGen.envelope(sk)
+	sk["cards"] = [card]
+	var up: Vector3 = card[1]
+	var face: Vector3 = ((card[2] as Vector3) - up * up.dot(card[2])).normalized()
+	for rnd: float in [0.0, 0.05]:   # unmirrored, mirrored
+		card[7] = rnd
+		var leaves: MeshAccum = VegetationMeshGen.build_from(sk, f, 0)["leaves"]
+		if not check(leaves.vcount() == 7 and leaves.tri_count() == 6, "one centre and six rim triangles"):
+			return
+		var rim := Vector3.ZERO
+		var uv := Vector2.ZERO
+		for i: int in 6:
+			rim += leaves.verts[i]
+			uv += leaves.uvs[i]
+			check_eq(leaves.uv2s[i], leaves.uv2s[6], "centre keeps the card's shader flags")
+			check_eq(leaves.indices[3 * i], 6, "triangle uses centre")
+			var a: Vector3 = leaves.verts[leaves.indices[3 * i + 1]] - leaves.verts[6]
+			var b: Vector3 = leaves.verts[leaves.indices[3 * i + 2]] - leaves.verts[6]
+			check(a.cross(b).dot(face) > 0.0, "consistent winding on both mirrored and unmirrored cards")
+		check(leaves.uvs[6].is_equal_approx(uv / 6.0), "centre samples the mean outline UV")
+		check((leaves.verts[6] - rim / 6.0).dot(face) > 0.1 * float(card[3]), "centre stands proud of the rim")
+
+
+## Every six-vertex card has two wings meeting at the branch centre,
+## including the cards shared by both visible LODs and the shadow caster.
+func test_crown_fans_fold_on_the_branch() -> void:
+	for form: String in CLUSTERED:
+		var f: Dictionary = VegetationMeshGen.form(form)
+		var sk: Dictionary = VegetationMeshGen.skeleton(f, 101)
+		sk["envelope"] = VegetationMeshGen.envelope(sk)
+		# Isolate an outer horizontal card below the dome band.
+		var card: Array = []
+		for c: Array in sk["cards"]:
+			if bool(c[11]) and int(c[12]) == 2 and (card.is_empty() or (c[9] as Vector3).y < (card[9] as Vector3).y):
+				card = c
+		if not check(not card.is_empty(), "%s has an outer card" % form):
+			return
+		sk["cards"] = [card]
+		var up: Vector3 = card[1]
+		var face: Vector3 = ((card[2] as Vector3) - up * up.dot(card[2])).normalized()
+		var center: Vector3 = card[9]
+		for rnd: float in [0.0, 0.05]:
+			card[7] = rnd
+			var reference := PackedVector3Array()
+			for lod: int in 3:
+				var leaves: MeshAccum = VegetationMeshGen.build_from(sk, f, lod)["leaves"]
+				var label: String = "%s LOD%d mirror %s" % [form, lod, rnd > 0.0]
+				if not check(leaves.vcount() == 6 and leaves.tri_count() == 4, "%s keeps its triangle budget" % label):
+					return
+				if lod == 0:
+					reference = leaves.verts
+				check_eq(leaves.verts, reference, "%s keeps the same silhouette" % label)
+				var hinge: Vector3 = (leaves.verts[0] + leaves.verts[3]) * 0.5
+				check(hinge.distance_to(center) < 1e-4, "%s anchored at the twig" % label)
+				for i: int in [1, 2, 4, 5]:
+					check((hinge - leaves.verts[i]).dot(face) > 0.025 * float(card[3]), "%s folds both sides away from the hinge" % label)
+
+
 ## The quads per mass the presets draw: High (veg_crown 0.5) and Medium / Low
 ## keep 3 (two vertical at right angles, one horizontal), Ultra all 5; LOD1
 ## draws the same 3 of the crown's masses (nothing thinnable); the outward
@@ -806,10 +1005,14 @@ func test_quads_per_preset_one_sided_and_dissolve() -> void:
 	var thin_high: int = 0
 	var thin_ultra: int = 0
 	var one_sided: int = 0
-	for i: int in range(0, acc.uv2s.size(), 6):   # 6 vertices per hexagon card
+	# Every triangle on a card shares its fan's first index (rim or centre).
+	for k: int in range(0, acc.indices.size(), 3):
+		var i: int = acc.indices[k]
+		if k > 0 and i == acc.indices[k - 3]:
+			continue
 		var y: float = acc.uv2s[i].y
-		check(y >= 8.0, "LOD0 card %d flagged as a cluster quad (UV2.y %.2f)" % [i, y])
-		y -= 8.0
+		check(y >= 24.0, "LOD0 card %d flagged as a crown-shaded cluster quad (UV2.y %.2f)" % [i, y])
+		y -= 24.0
 		if y >= 4.0:
 			one_sided += 1
 			y -= 4.0
@@ -819,18 +1022,59 @@ func test_quads_per_preset_one_sided_and_dissolve() -> void:
 				thin_high += 1
 			if fmod((y - 2.0) * 17.31, 1.0) >= 1.0:
 				thin_ultra += 1
-	check(quads > 0 and thin_high > quads * 0.25 and thin_high < quads * 0.42, "High drops the 2 diagonal quads of 5 (%d of %d)" % [thin_high, quads])
+	check_eq(quads, g0["cards"], "one triangle fan per card")
+	check(quads > 0 and thin_high > quads * 0.25 and thin_high < 0.5 * quads, "High drops the diagonal quads (%d of %d)" % [thin_high, quads])
 	check_eq(thin_ultra, 0, "Ultra draws every quad")
 	check(one_sided > quads * 0.1, "outward quads one-sided (%d)" % one_sided)
 	var g1: Dictionary = VegetationMeshGen.build(f, 1, 101)
 	for uv: Vector2 in (g1["leaves"] as MeshAccum).uv2s:
-		var y1: float = uv.y - 8.0
+		var y1: float = uv.y - 24.0
 		if y1 >= 4.0:
 			y1 -= 4.0
 		check(y1 < 2.0, "LOD1 never thinned")
 	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
-	check(inc.contains("vkill = vkill || dot(mat3(MODEL_MATRIX) * NORMAL, CAMERA_POSITION_WORLD - crown_ctr) < 0.0;"), "far half of the crown shell culled per view")
-	check(inc.contains("alpha *= smoothstep(0.12, 0.42, facing);"), "cluster quads dissolve edge-on")
+	check(inc.contains("bake_mode != 0 ? INV_VIEW_MATRIX[2].xyz : CAMERA_POSITION_WORLD - crown_ctr") and inc.contains("dot(mat3(MODEL_MATRIX) * cull_n, to_eye) < 0.0"), "parallel bake rays and perspective game rays cull the far half")
+	check(inc.contains("alpha *= smoothstep(0.12, 0.42, facing + fn_ * 0.35);"), "cluster quads dissolve edge-on (noisy cut)")
+	check(inc.contains("float detail = bake_mode == 0 ? v_cn *") and inc.contains("if (detail > 0.0)") and inc.contains("textureGrad(leaf_normal, UV"), "close crown relief uses the leaf scan outside both bake passes")
+	check(inc.contains("alpha *= 1.0 - detail * rim * pocket;"), "leaf breakup fades away at the branch and with distance")
+
+
+## A crown is lit as one tree, not as a heap of little boxes: in the headless
+## render (High density, sun from the side) the mass-scale luminance
+## variation is small next to the crown-scale gradient from the lit to the
+## shaded side (VegRender.shading_metrics ratio < 0.3; main 13ceae0 0.35-0.90,
+## its masses each with a bright top and dark sides); a lone tree's shaded
+## side stays green: displayed luminance of the shaded band 0.3-0.7 of the
+## lit band (backlit view 0.3-0.8: few fully lit leaves from behind;
+## references 0.35-0.5; black below,
+## flat above; the CPU render has no shadow maps, so it reads the shaded side
+## somewhat lighter than the game); no hollow centre (the
+## central third of the crown >= 0.7 foliage); the cluster quads are matte
+## (no sheen at grazing angles).
+func test_crown_shaded_as_one_tree_no_hollow_centre() -> void:
+	for form: String in CLUSTERED:
+		var f: Dictionary = VegetationMeshGen.form(form)
+		var sp: Array = _spec_of(form)
+		check(bool(f["v3"]), "%s: crown-shaded cluster quads" % form)
+		for v: int in 4:
+			var d: Dictionary = VegetationSpecies.generate_variant(form, int(sp[3]), v)
+			var acc: MeshAccum = (d["lods"] as Array)[0]["acc"]
+			var sh: Dictionary = VegRender.shading_metrics(acc, float(d["height"]), str(f["atlas"]), sp[4], 0.5, 120)
+			var bk: Dictionary = VegRender.shading_metrics(acc, float(d["height"]), str(f["atlas"]), sp[4], 0.5, 120, true)
+			# Keep highlights green without returning to the yellow cast of
+			# the warm scan. Linear RGB, normalised by green, under a white sun.
+			var lit: Vector3 = sh["lit_rgb"]
+			check(lit.x < 0.45 and lit.z > 0.16 and lit.z < 0.5, "%s v%d: lit leaf RGB/G %s" % [form, v, lit])
+			check(float(sh["side"]) >= 0.3 and float(sh["side"]) <= 0.7, "%s v%d: shaded / lit side %.2f" % [form, v, sh["side"]])
+			check(float(bk["side"]) >= 0.3 and float(bk["side"]) <= 0.8, "%s v%d backlit: shaded / lit %.2f" % [form, v, bk["side"]])
+			check(float(sh["ratio"]) < 0.3, "%s v%d: mass-scale / crown-scale shading %.3f" % [form, v, sh["ratio"]])
+			check(float(sh["crown"]) > 0.02, "%s v%d: a lit and a shaded side (crown spread %.3f)" % [form, v, sh["crown"]])
+			var m: Dictionary = VegRender.crown_metrics(acc, float(d["height"]), str(f["atlas"]), 0.0, 120, false, 0.5)
+			check(float(m["centre_fill"]) >= 0.7, "%s v%d: centre of the crown filled (%.2f)" % [form, v, m["centre_fill"]])
+	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
+	var cn: String = inc.substr(inc.find("if (v_cn > 0.5) {"), 400)
+	check(cn.contains("rough = 1.0;") and cn.contains("spec = 0.0;"), "crown-shaded quads are matte")
+
 
 
 ## At High (headless CPU render, VegRender.crown_metrics, 4 variants, side

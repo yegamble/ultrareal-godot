@@ -260,19 +260,21 @@ func buildIndoor(b *settle.Building, doorOut vec3, nMembers int, couple bool) *i
 		if st.Kind != settle.KindStair {
 			continue
 		}
-		// The flight rises from local z1 (foot) toward z0 (top), see settle.
+		// A flight connects exactly two adjacent levels. Switchbacks
+		// reverse direction on alternate storeys.
 		z0, z1 := st.Pos[2]-st.Size[0]/2, st.Pos[2]+st.Size[0]/2
 		foot := [3]float64{st.Pos[0], 0, z1 + 0.4}
-		fr := roomAt(b, 0, foot[0], foot[2])
-		for k := 1; k < int(b.Floors); k++ {
-			top := [3]float64{st.Pos[0], 0, z0 - 0.4}
-			tr := roomAt(b, k, top[0], top[2])
-			if fr < 0 || tr < 0 {
-				continue
-			}
-			foot[1], top[1] = b.Rooms[fr].Floor, b.Rooms[tr].Floor
-			links = append(links, link{fr, tr, foot, top})
+		top := [3]float64{st.Pos[0], 0, z0 - 0.4}
+		if st.Yaw < 0 {
+			foot, top = top, foot
 		}
+		fr := roomAt(b, st.Storey, foot[0], foot[2])
+		tr := roomAt(b, st.Storey+1, top[0], top[2])
+		if fr < 0 || tr < 0 {
+			continue
+		}
+		foot[1], top[1] = b.Rooms[fr].Floor, b.Rooms[tr].Floor
+		links = append(links, link{fr, tr, foot, top})
 	}
 	par := make([]transition, len(b.Rooms))
 	seen := make([]bool, len(b.Rooms))
@@ -381,11 +383,33 @@ func buildIndoor(b *settle.Building, doorOut vec3, nMembers int, couple bool) *i
 		sp := &in.spots[si]
 		pts := []vec3{sp.pos}
 		rooms := []int16{sp.room}
+		// The sides of a mid-rise hall are occupied by flights and slab
+		// openings. Cross the hall at a landing, walk lengthwise in its aisle.
+		aisle := func(r int, dst [3]float64) {
+			if b.Floors <= 2 || b.Rooms[r].Type != settle.RoomHall {
+				return
+			}
+			src := pts[len(pts)-1]
+			x, z := worldToLocal(b.Origin, b.Yaw, src[0], src[2])
+			if math.Abs(z-dst[2]) < 1e-6 {
+				return
+			}
+			if math.Abs(x) > 1e-6 {
+				pts = append(pts, w([3]float64{0, dst[1], z}))
+				rooms = append(rooms, int16(r))
+			}
+			if math.Abs(dst[0]) > 1e-6 {
+				pts = append(pts, w([3]float64{0, dst[1], dst[2]}))
+				rooms = append(rooms, int16(r))
+			}
+		}
 		for r := int(sp.room); r != e.room; r = par[r].parent {
 			t := par[r]
+			aisle(r, t.inChild)
 			pts = append(pts, w(t.inChild), w(t.in))
 			rooms = append(rooms, int16(r), int16(t.parent))
 		}
+		aisle(e.room, e.inside)
 		pts = append(pts, w(e.inside), doorOut)
 		rooms = append(rooms, int16(e.room), -1)
 		in.routes[si] = newRoute(pts, rooms)

@@ -108,6 +108,54 @@ func test_canopy_turns_meadow_into_forest_floor() -> void:
 	check(ferns > 0, "ferns under the canopy")
 
 
+func _scatter_surface(weights: Vector4i, aux: int = TerrainChunkData.AUX_NATURAL) -> GrassField.TileJob:
+	var d: TerrainChunkData = _lawn_chunk(0, 0)
+	d.aux.fill(aux)
+	for k: int in d.n * d.n:
+		for channel: int in 4:
+			d.splat[4 * k + channel] = weights[channel]
+	var j := GrassField.TileJob.new()
+	j.key = Vector2i(1, 1)
+	j.data = d
+	j.step = 0.42
+	j.seed = 7
+	GrassField.scatter(j)
+	return j
+
+
+func test_natural_ground_cover_fades_out_on_sand_and_rock() -> void:
+	# Real dunes and ridges retain a soil contribution even when bare.
+	for weights: Vector4i in [Vector4i(0, 45, 0, 210), Vector4i(0, 65, 190, 0), Vector4i(10, 65, 90, 90)]:
+		var j: GrassField.TileJob = _scatter_surface(weights)
+		check_eq(j.count, 0, "no clumps on bare ground %s" % weights)
+		check(j.buf.is_empty() and not j.missing, "bare tile needs no buffer or retry")
+	var meadow: GrassField.TileJob = _scatter_surface(Vector4i(190, 65, 0, 0))
+	var edge: GrassField.TileJob = _scatter_surface(Vector4i(90, 65, 0, 100))
+	check(edge.count > 0 and edge.count < meadow.count * 0.5, "sparse dune fringe, dense meadow")
+	check(_scatter_surface(Vector4i(0, 255, 0, 0)).count > 500, "dry earth supports thinner meadow")
+	check(_scatter_surface(Vector4i(0, 45, 0, 210), TerrainChunkData.AUX_LAWN).count > 500, "maintained lawns keep their turf")
+
+
+func test_surface_change_discards_old_grass_heights() -> void:
+	var f: Array = _field()
+	var r: TerrainRenderer = f[0]
+	var g: GrassField = f[1]
+	var old: GrassField.TileJob = g._make_job(Vector2i.ZERO, Vector3.ZERO)
+	GrassField.scatter(old)
+	var lowered: TerrainChunkData = _lawn_chunk(0, 0)
+	lowered.heights.fill(-3.0)
+	r.submit_chunk(lowered)
+	r.flush()
+	g._commit_tile(old)
+	check_eq(g.tile_count(), 0, "old clumps cannot float above lowered terrain")
+	check(g._queue.has(old.key), "affected tile queued for a fresh scatter")
+	var fresh: GrassField.TileJob = g._make_job(old.key, Vector3.ZERO)
+	GrassField.scatter(fresh)
+	check(fresh.count > 0, "lowered terrain still gets grass")
+	if fresh.count > 0:
+		check_near(fresh.buf[7], -3.03, 1e-5, "roots sit 3 cm below the new mesh")
+
+
 func test_clear_drops_running_jobs() -> void:
 	var f: Array = _field()
 	var g: GrassField = f[1]

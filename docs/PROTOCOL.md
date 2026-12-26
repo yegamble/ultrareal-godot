@@ -174,6 +174,15 @@ new event kinds to a core whose HelloAck version supports them.
 | 0x92 | Route | `u8 ok, str error, f32 length_m, u32 n`, n x (`f64 x,y,z, u8 kind`) (see Routes) |
 | 0x93 | SaveRequest | `u8 kind` (1 auto), pushed with `req` 0 (version 2; a barrier): the core wants to commit while debris may be in flight; see Persistence |
 
+### Regional layout (OpenWorld 0x02)
+
+The optional OpenWorld preset `highland_crossing` selects a single
+8,192 m square world. Its valley districts, mountain pass and dry basin
+share one coordinate system, seed, streaming session and save. The
+regional layout requires `size_m = 8192` (the preset default). An explicit
+different size uses ordinary generation. Existing preset names, version
+4 saves and binary section layouts are unchanged.
+
 ### Overview (GetOverview 0x0D / Overview 0x8B)
 
 A coarse picture of a square region for the map and the distant view.
@@ -190,12 +199,16 @@ f64 x0, z0            // world position of sample (0, 0)
 f32 cell_m            // spacing: sample (i, j) at (x0 + i*cell_m, z0 + j*cell_m)
 u16 n
 f32 heights[n*n]      // row-major, z outer; graded generated ground (= LOD 0 TERRAIN height at that point), player edits not included
-u8  flags[n*n]        // TERRAIN aux layout: bits 0-1 surface kind, bit 2 water
+u8  flags[n*n]        // bits 0-1 surface kind, bit 2 water, bits 3-7 regional aridity
 u32 nroads, each: u8 class (0 collector, 1 local street), f32 width_m (carriageway), f32 bulb_r (cul-de-sac turning circle, 0 = none),
                   u32 npts, f32 pts[npts*2] (x, z relative to x0, z0)
 u32 nbuildings, each: u64 id, f32 x, z (footprint centre relative to x0, z0), f32 yaw (Basis(UP, yaw)), f32 half_x, half_z, u8 floors
 ```
 Roads are those touching the square; buildings those whose origin lies in it.
+The low three flag bits match TERRAIN aux. Highland Crossing also encodes
+the regional rain shadow as `round(31 * aridity)` in bits 3–7. Divide the
+upper five bits by 31 for a dry-ground blend from 0 to 1. These bits are
+zero in other worlds. The streamed TERRAIN aux byte is unchanged.
 
 ### Environment (EnvControl 0x08 / EnvState 0x88)
 
@@ -383,7 +396,7 @@ each:
   u64 id
   f64 ox, oy, oz      // world origin (footprint centre; oy = levelled pad, ground floor at +0.15)
   f32 yaw             // radians about Y, Godot Basis(UP, yaw); building-local +Z faces the street
-  u16 style, u8 floors, u8 flags  // style: low byte facade (0 timber siding, 1 brick, 2 stone), high byte archetype; flags: 1 garage, 2 chimney, 4 hip roof
+  u16 style, u8 floors, u8 flags  // style: low byte facade (0 timber siding, 1 brick, 2 stone), high byte archetype (8 mid-rise); flags: 1 garage, 2 chimney, 4 hip roof
   u32 ncomponents
   each component (index = position in list, stable for the building's lifetime):
     u8  kind          // enum ComponentKind
@@ -423,6 +436,10 @@ Shape conventions (box = the component's oriented box):
 - 22 roof_hip: hipped roof in its box: ridge along local X of length
   `max(sx - sz, 0)` at height `sy`, all four slopes at the same pitch.
 - 9 stair: straight flight filling its box, bottom step at local -X, rising toward +X.
+  Mid-rises alternate flights on opposite sides of the hall. The incoming
+  flight ends at the opening in each upper slab. The last slab is the flat
+  roof. Steel floor slabs have a concrete finish. Exterior panels are 0.30 m
+  thick and the bearing walls of the hall are 0.20 m thick.
 - 20 window_frame: box = outer extents of the frame (render as a ring);
   the glass (6, flag 4) sits inside it.
 - 3 beam: also precast lintels over openings in masonry walls.
