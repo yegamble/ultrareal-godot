@@ -279,7 +279,8 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 			alpha = ao;
 		}
 		if (L.detail > 0.5) {
-			float locks = hh_noise(vec2(around * 48.0, coord * 7.0));
+			bool hanging = part > 5.5 && part < 6.5;
+			float locks = hh_noise(vec2(around * 48.0, coord * (hanging ? 2.6 : 7.0)));
 			// Short facial hairs break up the colour more than the cutout.
 			vec2 frequency = part > 6.5 ? vec2(580.0, 64.0) : vec2(320.0, 17.0);
 			float strands = hh_noise(vec2(around, coord) * frequency + vec2(3.0 * locks, 0.0));
@@ -289,17 +290,22 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				// their direction instead of a uniform highlight on the shell.
 				float contrast = 1.0 - smoothstep(0.04, 0.42, L.hair.r);
 				fibers = mix(fibers, locks, 0.19 + 0.19 * contrast);
-				spec = 0.15 + 0.23 * locks;
+				spec = 0.08 + 0.18 * strands;
 				albedo *= 1.0 + (locks - 0.5) * (0.12 + 0.49 * contrast);
 			}
 			albedo *= mix(0.54, 1.56, fibers) * mix(0.72, 1.0, smoothstep(0.5, 0.93, ao));
-			rough = mix(0.71, 0.54, fibers);
-			// Break up only the hairline. Keep dense locks opaque.
-			float fringe = part < 5.5 ? 1.0 - smoothstep(0.62, 0.95, ao) : 0.0;
-			alpha += (strands - 0.5) * (part > 6.5 ? 0.075 : 0.33 + 0.28 * fringe);
-			// Let scalp show between sparse strands without a transparent pass.
-			float root = 1.0 - smoothstep(0.40, part < 5.5 ? 0.96 : 0.84, ao);
-			albedo = mix(albedo, L.skin, part > 6.5 ? (0.055 + root * (0.66 - 0.10 * strands)) : root * (0.73 - 0.38 * strands));
+			rough = part < 6.5 ? mix(0.77, 0.61, fibers) : mix(0.71, 0.54, fibers);
+			if (hanging) {
+				// Coherent gaps at loose edges and ends. The two faces
+				// share their flow coordinate, including through the hem.
+				alpha = ao + 0.74 * (locks - 0.5) + 0.14 * (strands - 0.5);
+			} else {
+				// Let scalp show between sparse strands without a transparent pass.
+				float fringe = part < 5.5 ? 1.0 - smoothstep(0.62, 0.95, ao) : 0.0;
+				alpha += (strands - 0.5) * (part > 6.5 ? 0.075 : 0.33 + 0.28 * fringe);
+				float root = 1.0 - smoothstep(0.40, part < 5.5 ? 0.96 : 0.84, ao);
+				albedo = mix(albedo, L.skin, part > 6.5 ? (0.055 + root * (0.66 - 0.10 * strands)) : root * (0.73 - 0.38 * strands));
+			}
 			if (part > 6.5) {
 				// Shorter, sparser fibres under the jaw reveal more skin.
 				float underside = 1.0 - smoothstep(0.018, 0.135, coord);
@@ -382,11 +388,14 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					float face_weight = smoothstep(0.06, 0.12, around);
 					sss *= 1.0 - (0.38 + 0.34 * small) * face_weight;
 					float wall = hh_ellipse(q, vec2(0.057 - 0.12 * (q.y + 0.13), -0.101), vec2(0.024, 0.085), 0.85);
-					albedo *= 1.0 - small * 0.21 * wall;
+					albedo *= 1.0 - small * 0.15 * wall;
 					float hollow = hh_ellipse(q, vec2(0.127, 0.013), vec2(0.094, 0.075), 0.58);
-					albedo *= vec3(1.0) - vec3(0.30, 0.39, 0.35) * hollow;
-					float flush = hh_ellipse(q, vec2(0.185, -0.127), vec2(0.082, 0.07), 0.75);
-					albedo *= vec3(1.0) + vec3(0.06, -0.133, -0.128) * flush;
+					// Broad socket occlusion already covers the orbital rim.
+					// Keep the lid readable as both shadows merge in one pixel.
+					albedo *= vec3(1.0) - vec3(0.19, 0.27, 0.23) * hollow;
+					albedo *= 1.0 + 0.18 * small * orbit;
+					float flush = hh_ellipse(q, vec2(0.178, -0.125), vec2(0.101, 0.102), 0.83);
+					albedo *= vec3(1.0) + vec3(0.11, -0.126, -0.131) * flush;
 					float fold = q.x - (0.093 - (q.y + 0.21) * 0.34);
 					float brow_fold = abs(q.y - 0.157 + q.x * q.x * 0.5);
 					albedo *= 1.0 - 0.12 * age * (1.0 - smoothstep(0.0, 0.006, brow_fold)) * (1.0 - smoothstep(0.115, 0.19, q.x));
@@ -495,14 +504,17 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						color = mix(color, iris * mix(0.83, 0.24, smoothstep(0.015, 0.025, radius)), 1.0 - smoothstep(0.024, 0.028, radius));
 						color = mix(vec3(0.006), color, smoothstep(0.009, 0.013, radius));
 						color *= 0.52 + 0.48 * smoothstep(0.0, 0.022, upper - q.y);
-						color += vec3(0.30) * hh_ellipse(uv, pupil + vec2(-0.007, 0.007), vec2(0.004), 0.4);
+						// Preserve catchlight energy as its footprint shrinks
+						// below one pixel, avoiding isolated white flashes.
+						float spread = 1.0 + 1.6 * small;
+						color += vec3(0.30 / (spread * spread)) * hh_ellipse(uv, pupil + vec2(-0.007, 0.007), vec2(0.004 * spread), 0.4);
 						float edge = 1.0 - smoothstep(0.83, 1.15, abs(x));
 						float lash = 1.0 - smoothstep(0.0025, 0.010, abs(q.y - upper));
 						// The fold unfolds above the moving lash line.
 						float fold_y = upper + 0.012 + 0.012 * trait + 0.021 * closing;
 						float crease = (1.0 - 0.78 * blink) * (1.0 - smoothstep(0.001, 0.009, abs(q.y - fold_y)));
 						float bag = 1.0 - smoothstep(0.0, 0.018, abs(q.y - lower + 0.023));
-						albedo *= 1.0 - edge * (0.87 * lash + 0.34 * crease + (0.11 + 0.27 * age) * bag);
+						albedo *= 1.0 - edge * ((0.87 - 0.23 * small) * lash + (0.34 - 0.14 * small) * crease + (0.11 + 0.27 * age) * bag);
 						albedo = mix(albedo, color, eye);
 						rough = mix(rough, 0.23, eye);
 						sss *= (1.0 - eye) * (1.0 - edge * lash);

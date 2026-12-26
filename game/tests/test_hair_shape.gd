@@ -113,3 +113,34 @@ func test_short_front_and_curly_outline() -> void:
 		check(relief > 4.0 and relief < 9.0, "distinct curls below the crown")
 		return
 	check(false, "curly scalp present")
+
+
+func test_long_hair_edge_coverage() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.hair_style = BodyParams.HAIR_LONG
+	for seed_id: int in [436, 445]:
+		p.seed = seed_id
+		var mesh := HumanMesh.build(p)
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var hair := PackedInt32Array()
+		for i: int in range(0, tags.size(), 4):
+			if tags[i] == HumanMesh.PART_HAIR_LONG:
+				hair.append(i)
+		if not check_eq(hair.size(), 98 + 28 * 24, "two cheek locks and the original curtain budget"):
+			return
+		var thin := 0
+		for row: int in 28:
+			for col: int in 12:
+				var start := 98 + row * 24
+				var front := hair[start + col]
+				var back := hair[start + 23 - col]
+				var density := tags[front + 3]
+				check_eq(tags[front + 2], tags[back + 2], "both sides follow the same strands")
+				check_eq(density, tags[back + 3], "cutouts pass through both layers")
+				# The near shader varies coverage by at most 0.44 before
+				# a 0.5 cutout. The central mass must stay fully opaque.
+				if density < 0.94:
+					thin += 1
+					check(row >= 20 or (row >= 8 and (col < 3 or col > 8)), "only free edges can separate")
+		print("    seed %d sparse edge samples %d/336" % [seed_id, thin])
+		check(thin > 40 and thin < 160, "sparse edges around a dense centre")

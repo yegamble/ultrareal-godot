@@ -1,5 +1,6 @@
 extends "res://devtools/people_preview.gd"
-## Paused five-metre walk. Use --disable-render-loop and pass an output directory.
+## Paused five-metre walk. Pass <directory> [walk|residents] [Laptop|Medium]
+## with --fixed-fps 60 --disable-render-loop. Omit preset for the original light.
 
 # Append "residents" to replay appearance fields from the native suburb
 # seed 7 at 08:15. Use local slots in place of world IDs. Three of the
@@ -26,6 +27,22 @@ const RESIDENTS: Array[Dictionary] = [
 func _run(mode: String) -> void:
 	_env()
 	BenchUtil.set_render_size(Vector2i(1600, 900))
+	var args := OS.get_cmdline_user_args()
+	if args.size() > 2:
+		var settings: Node = root.get_node("Settings")
+		var preset: int = settings.PRESET_NAMES.find(args[2].capitalize())
+		if not settings.is_preset(preset):
+			push_error("Unknown preset " + args[2])
+			quit(1)
+			return
+		settings.apply_preset(preset)
+		for node in root.get_children():
+			if node is WorldEnvironment:
+				settings.apply_to_environment(node.environment)
+			elif node is DirectionalLight3D:
+				settings.apply_to_sun(node)
+		print("Preset ", settings.PRESET_NAMES[preset], " scale ", root.scaling_3d_scale,
+			" upscaler ", settings.Upscaler.keys()[settings.effective_upscaler()])
 	RenderingServer.render_loop_enabled = false
 	for i: int in 5:
 		var d: Dictionary

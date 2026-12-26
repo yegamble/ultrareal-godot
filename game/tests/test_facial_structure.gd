@@ -1,0 +1,60 @@
+extends TestCase
+
+
+# Measure where a shader landmark falls between two actual mesh vertices.
+# Normalize to a 230 mm head to separate placement from overall stature.
+func _span(m: HumanMesh, level: float, u: float) -> float:
+	var start := m._jaw_start + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(level)
+	for i: int in range(start + m._jaw_columns / 2, start, -1):
+		if m._uv[i].x <= u and m._uv[i - 1].x >= u:
+			var f := inverse_lerp(m._uv[i].x, m._uv[i - 1].x, u)
+			return 460.0 * lerpf(m._v[i].x, m._v[i - 1].x, f) / m.p.head_h
+	return 0.0
+
+
+func _landmarks(p: BodyParams) -> Vector3:
+	var m := HumanMesh.new()
+	m.p = p
+	m.j = HumanSkeleton.joints(p)
+	m._trunk(52)
+	var jaw := m._jaw_start + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.113)
+	var setback := (m._v[jaw + 26].z - m._v[jaw + 20].z) * 230.0 / p.head_h
+	return Vector3(_span(m, 0.503, 0.139), _span(m, 0.196, 0.106), setback)
+
+
+func test_landmark_variation_on_fixed_skull() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	var low := Vector3.INF
+	var high := -Vector3.INF
+	for id: int in range(1, 17):
+		p.seed = id
+		var sample := _landmarks(p)
+		low = low.min(sample)
+		high = high.max(sample)
+	print("    eye spacing, lip span and jaw setback in mm ", low, " to ", high)
+	check(low.x > 57.0 and high.x < 71.0 and high.x - low.x > 7.0, "distinct eye spacing")
+	check(low.y > 45.0 and high.y < 56.0 and high.y - low.y > 6.0, "distinct mouth width")
+	check(high.z - low.z > 3.0, "distinct lower face planes")
+	var before := _landmarks(p)
+	p.top = BodyParams.Top.JACKET
+	p.ease = 0.019
+	check_eq(_landmarks(p), before, "clothing changes preserve the resident's face")
+
+
+func test_hairline_shade_tracks_cut() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	var shades := PackedFloat32Array()
+	for style: int in [BodyParams.HAIR_LONG, BodyParams.HAIR_SHORT, BodyParams.HAIR_BALD]:
+		p.hair_style = style
+		var m := HumanMesh.new()
+		m.p = p
+		m.j = HumanSkeleton.joints(p)
+		m._build()
+		var front := m._jaw_start + m._jaw_columns / 2
+		var forehead := front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.74)
+		var bridge := front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.54)
+		check_eq(m._c0[bridge * 4 + 3], 1.0, "bridge clear of fringe")
+		shades.append(m._c0[forehead * 4 + 3])
+	print("    forehead occlusion factors ", shades)
+	check(shades[0] < shades[1] and shades[1] < shades[2], "shade follows hairline height")
+	check_eq(shades[2], 1.0, "unshaded bald forehead")

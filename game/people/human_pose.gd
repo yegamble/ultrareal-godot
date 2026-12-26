@@ -155,6 +155,10 @@ var _eye_lead := 0.0
 var _look_index: int = 0
 var _swing: float = 0.0
 var _bias: float = 0.0
+var _shoulder_rise: float
+var _shoulder_slant: float
+var _neck_flex: float
+var _elbow_ease: Vector2
 enum Carriage { FREE, LOW, LEFT, RIGHT }
 var _carriage: int = Carriage.FREE
 var _street_carriage: int = Carriage.FREE
@@ -213,6 +217,13 @@ func _init(params: BodyParams) -> void:
 	# Independent traits, shared by the near rig and the crowd. Derive once.
 	_swing = lerpf(0.255, 0.375, _seed_f)
 	_bias = 2.0 * float(posmod(p.seed, 257)) / 256.0 - 1.0
+	# Independent of handedness and stride. Separate adjacent resident seeds
+	# without consuming any of the appearance or gait RNG streams.
+	_shoulder_rise = 0.018 + 0.11 * float(posmod(p.seed, 101) * 37 % 101) / 100.0
+	_shoulder_slant = 0.085 * (float(posmod(p.seed, 83) * 23 % 83) / 41.0 - 1.0)
+	_neck_flex = 0.065 + 0.09 * float(posmod(p.seed, 97) * 29 % 97) / 96.0
+	var bend := 0.04 + 0.30 * float(posmod(p.seed, 103) * 47 % 103) / 102.0
+	_elbow_ease = Vector2(bend, 0.0) if _bias > 0.0 else Vector2(0.0, bend)
 	_look_timer = 0.35 + 2.5 * _seed_f
 	var style: int = posmod(p.seed, 13)
 	if p.age >= 13.0 and style <= Carriage.RIGHT:
@@ -1092,6 +1103,16 @@ func _upper_body(dt: float, trace_near: bool = false) -> void:
 	var carriage: int = _street_carriage if outdoors else _carriage
 	if outdoors and p.bag == BodyParams.Bag.SATCHEL:
 		roll_l += 0.145  # swing outside the bag
+	# Some walkers lead slightly with one forearm. Let the elbow clear
+	# the ribs and the hand turn inward. Exclude all supported poses.
+	if carriage == Carriage.FREE and activity == ACT_WALK and not airborne and (not outdoors or p.bag == BodyParams.Bag.NONE):
+		var ease := _elbow_ease * (walk * (1.0 - w_run) * (1.0 - crouch))
+		elb_l += ease.x
+		elb_r += ease.y
+		roll_l += 0.15 * ease.x
+		roll_r += 0.15 * ease.y
+		inward_l = 0.60 * ease.x
+		inward_r = 0.60 * ease.y
 	if carriage != Carriage.FREE and not sitting and not airborne and (activity == ACT_IDLE or activity == ACT_WALK):
 		var hold: float = (1.0 - w_run) * (1.0 - crouch)
 		var pack: bool = outdoors and p.bag == BodyParams.Bag.PACK
@@ -1379,8 +1400,12 @@ func _upper_body(dt: float, trace_near: bool = false) -> void:
 		lean_amt = -lean_amt
 	rot[HumanSkeleton.SPINE] = Quaternion(Vector3.BACK, balance) * Quaternion(Vector3.UP, -pelvis_yaw * 0.8) * Quaternion(Vector3.RIGHT, _s[S.SPINE_P]) * Quaternion(lean_axis, lean_amt * 0.5)
 	rot[HumanSkeleton.CHEST] = Quaternion(Vector3.UP, -pelvis_yaw * 0.9 + _look_yaw * 0.2) * Quaternion(Vector3.RIGHT, _s[S.CHEST_P]) * Quaternion(lean_axis, lean_amt * 0.5)
-	rot[HumanSkeleton.NECK] = Quaternion(Vector3.UP, _look_yaw * 0.3) * Quaternion(Vector3.RIGHT, -(_s[S.SPINE_P] + _s[S.CHEST_P]) * 0.4 + _s[S.HEAD_P] * 0.4)
-	rot[HumanSkeleton.HEAD] = Quaternion(Vector3.UP, _look_yaw * 0.5) * Quaternion(Vector3.RIGHT, -(_s[S.SPINE_P] + _s[S.CHEST_P]) * 0.5 + _s[S.HEAD_P] * 0.6)
+	# A slight lower-neck flexion carries the chin forward. Counter at the
+	# skull before applying its yaw so a glance stays on the same target.
+	var upright := (1.0 - w_sit) * (1.0 - w_lie) * (1.0 - react_w) * (1.0 - crouch)
+	var neck := _neck_flex * upright
+	rot[HumanSkeleton.NECK] = Quaternion(Vector3.UP, _look_yaw * 0.3) * Quaternion(Vector3.RIGHT, -(_s[S.SPINE_P] + _s[S.CHEST_P]) * 0.4 + _s[S.HEAD_P] * 0.4 + neck)
+	rot[HumanSkeleton.HEAD] = Quaternion(Vector3.RIGHT, -neck) * Quaternion(Vector3.UP, _look_yaw * 0.5) * Quaternion(Vector3.RIGHT, -(_s[S.SPINE_P] + _s[S.CHEST_P]) * 0.5 + _s[S.HEAD_P] * 0.6)
 	if turn >= 0.0 and reaction == REACT_NONE and look_at_dir.length_squared() > 0.01:
 		_follow_partner(turn, dt)
 	elif tracking:
@@ -1399,10 +1424,26 @@ func _upper_body(dt: float, trace_near: bool = false) -> void:
 	# moves the hand to +Z), abduction about Z.
 	var breathe_sh: float = 0.01 * br
 	var tilt: float = 0.035 * _bias * (1.0 - w_lie)
-	rot[HumanSkeleton.L_SHOULDER] = Quaternion(Vector3.BACK, breathe_sh + tilt)
-	rot[HumanSkeleton.R_SHOULDER] = Quaternion(Vector3.BACK, -breathe_sh + tilt)
-	rot[HumanSkeleton.L_UPPER_ARM] = Quaternion(Vector3.BACK, _s[S.ARM_L_R] - p.arm_out * 0.3) * Quaternion(Vector3.RIGHT, -_s[S.ARM_L_P]) * Quaternion(Vector3.UP, -_s[S.IN_L])
-	rot[HumanSkeleton.R_UPPER_ARM] = Quaternion(Vector3.BACK, -_s[S.ARM_R_R] + p.arm_out * 0.3) * Quaternion(Vector3.RIGHT, -_s[S.ARM_R_P]) * Quaternion(Vector3.UP, _s[S.IN_R])
+	# Let the shoulder over the loaded hip settle. The forward swinging
+	# arm brings its clavicle around the ribcage and up a little. A bag
+	# braces the shoulder on the strap side, leaving the other side free.
+	var slope := _shoulder_slant - 0.055 * _s[S.LOAD] - 0.095 * swing
+	var left := upright
+	var right := upright
+	if p.bag != BodyParams.Bag.NONE:
+		right *= 0.25
+		if p.bag == BodyParams.Bag.PACK:
+			left *= 0.25
+	var l_roll := (_shoulder_rise + slope) * left
+	var r_roll := (-_shoulder_rise + slope) * right
+	var l_yaw := Quaternion(Vector3.UP, (-0.067 + 0.15 * swing) * left)
+	var r_yaw := Quaternion(Vector3.UP, (0.067 + 0.15 * swing) * right)
+	rot[HumanSkeleton.L_SHOULDER] = Quaternion(Vector3.BACK, breathe_sh + tilt + l_roll) * l_yaw
+	rot[HumanSkeleton.R_SHOULDER] = Quaternion(Vector3.BACK, -breathe_sh + tilt + r_roll) * r_yaw
+	# Cancel the additional rotation at the socket. Only the pivot travels,
+	# preserving the elbow bend and wrist orientation through each stride.
+	rot[HumanSkeleton.L_UPPER_ARM] = l_yaw.inverse() * Quaternion(Vector3.BACK, _s[S.ARM_L_R] - p.arm_out * 0.3 - l_roll) * Quaternion(Vector3.RIGHT, -_s[S.ARM_L_P]) * Quaternion(Vector3.UP, -_s[S.IN_L])
+	rot[HumanSkeleton.R_UPPER_ARM] = r_yaw.inverse() * Quaternion(Vector3.BACK, -_s[S.ARM_R_R] + p.arm_out * 0.3 - r_roll) * Quaternion(Vector3.RIGHT, -_s[S.ARM_R_P]) * Quaternion(Vector3.UP, _s[S.IN_R])
 	rot[HumanSkeleton.L_LOWER_ARM] = Quaternion(Vector3.RIGHT, -_s[S.ELB_L]) * Quaternion(Vector3.UP, -0.4)
 	rot[HumanSkeleton.R_LOWER_ARM] = Quaternion(Vector3.RIGHT, -_s[S.ELB_R]) * Quaternion(Vector3.UP, 0.4)
 	# A relaxed hand trails the moving forearm. The gap to the smoothed
@@ -1958,6 +1999,9 @@ func _crowd_arms(sitting: float) -> float:
 				return _pack_arms(0.08, 2.37, r, flex + swing * 0.4)
 			Carriage.RIGHT:
 				return _pack_arms(l, flex - swing * 0.4, 0.08, 2.37)
+			Carriage.FREE:
+				if activity == ACT_WALK and (not outdoors or p.bag == BodyParams.Bag.NONE):
+					return _pack_arms(l, flex - swing * 0.4 + _elbow_ease.x * w_walk, r, flex + swing * 0.4 + _elbow_ease.y * w_walk)
 	return _pack_arms(l, flex - swing * 0.4, r, flex + swing * 0.4)
 
 
