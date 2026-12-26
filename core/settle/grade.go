@@ -55,7 +55,13 @@ type gradeIndex struct {
 }
 
 func (pl *planner) buildGradeIndex() {
-	g := &gradeIndex{x0: pl.tg.x0, z0: pl.tg.z0, cell: 16}
+	// The index is centred on the origin. A regional plan swaps pl.tg for
+	// a small lot-fitting window, but its roads span the whole world.
+	x0, z0 := pl.tg.x0, pl.tg.z0
+	if pl.region != nil {
+		x0, z0 = -pl.p.half, -pl.p.half
+	}
+	g := &gradeIndex{x0: x0, z0: z0, cell: 16}
 	g.n = int(math.Ceil(-2*g.x0/g.cell)) + 1
 	g.nz = int(math.Ceil(-2*g.z0/g.cell)) + 1
 	g.cells = make([]gradeCell, g.n*g.nz)

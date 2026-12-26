@@ -196,7 +196,7 @@ func checkCutSidewalk(t *testing.T, m *Model, sites [3]trialSite) {
 	})
 	disconnected := &Graph{portal: g.portal, door: slices.Clone(g.door), curb: slices.Clone(g.curb), sidewalkNodes: g.sidewalkNodes}
 	disconnected.finish(b)
-	broken := &Model{cfg: m.cfg, graph: disconnected, plan: m.plan, census: newCensus(m.cfg, m.plan, disconnected)}
+	broken := &Model{cfg: m.cfg, graph: disconnected, plan: m.plan, census: newCensus(m.cfg, m.plan, disconnected, m.census.mixed)}
 	p := &trialPopulation{Population: New(broken, nil, 1)}
 	if err := p.prepare(); err == nil {
 		t.Fatal("accepted a disconnected residential sidewalk")

@@ -28,7 +28,7 @@ func (pl *planner) frontage(ctx context.Context, g *terrain.Generator, router *r
 	// Existing lot fitting needs a height grid. Use a window on the
 	// shared terrain survey rather than sampling another whole world.
 	const n = 33
-	tg := &terrainGrid{x0: gate.X - 128, z0: gate.Z - 128, cell: 8, n: n, h: make([]float64, n*n)}
+	tg := &terrainGrid{x0: gate.X - 128, z0: gate.Z - 128, cell: 8, n: n, nz: n, h: make([]float64, n*n)}
 	for i := range tg.h {
 		q := region.Point{X: int(tg.x0) + 8*(i%n), Z: int(tg.z0) + 8*(i/n)}
 		h, _, ok := router.Raw(q)
