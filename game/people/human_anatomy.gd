@@ -357,6 +357,11 @@ static func neck_plus_head(hard: bool) -> Limits:
 	return l
 
 
+## Ball joints limit flex and abd together (a cone), hinges axis by axis.
+static func _is_ball(kind: int) -> bool:
+	return kind != Kind.ELBOW and kind != Kind.KNEE and kind != Kind.ANKLE and kind != Kind.TOES
+
+
 static func _fill(l: Limits, rows: PackedFloat64Array, at: int, hard: bool) -> void:
 	var o: int = at + (2 if hard else 0)
 	for i: int in 3:
@@ -369,7 +374,7 @@ static func _fill(l: Limits, rows: PackedFloat64Array, at: int, hard: bool) -> v
 static func limits(joint: int, q: Angles, hard: bool, loaded: bool = false) -> Limits:
 	var kind: int = KIND[joint]
 	var l := Limits.new()
-	l.is_cone = kind != Kind.ELBOW and kind != Kind.KNEE and kind != Kind.ANKLE and kind != Kind.TOES
+	l.is_cone = _is_ball(kind)
 	_fill(l, TABLE, kind * 12, hard)
 	match kind:
 		Kind.SHOULDER:   # C6: the rotation range moves with elevation, linear between the two rows
@@ -500,6 +505,10 @@ static func _limit_name(kind: int, i: int, is_cone: bool) -> String:
 	return "swing" if is_cone and i == 0 else AXIS_NAMES[kind * 3 + i]
 
 
+static func _angles_text(at: Vector3) -> String:
+	return "(flex %.1f, abd %.1f, twist %.1f)" % [at.x, at.y, at.z]
+
+
 ## Records every axis past a limit, at the level it is past.
 static func _find_axes(r: Report, who: String, kind: int, is_cone: bool, hard: Excess, normal: Excess, at: Vector3) -> void:
 	for i: int in 3:
@@ -527,32 +536,31 @@ static func validate(_p: BodyParams, now: Angles, before: Angles, dt: float, inj
 		var hard: Excess = _excess(j, now, true, loaded)
 		var normal: Excess = _excess(j, now, false, loaded)
 		var kind: int = KIND[j]
-		var is_cone: bool = limits(j, now, true, loaded).is_cone
+		var is_cone: bool = _is_ball(kind)
 		var at := Vector3(rad_to_deg(now.flex(j)), rad_to_deg(now.abd(j)), rad_to_deg(now.twist(j)))
-		var angles: String = "(flex %.1f, abd %.1f, twist %.1f)" % [at.x, at.y, at.z]
 		var w: int = hard.worst()
 		var n: int = normal.worst()
 		# The straight knee's twist range is zero: ignore 32-bit rounding there.
 		r.margin[j] = -hard.past[w] if hard.past[w] > 1e-3 else hard.room
 		if inj.joint(j):
 			if hard.count(HARD_SLACK) > 1:
-				r.note(true, "%s: injured, but past its hard stops in %d directions; an injury frees one %s" % [joint_name(j), hard.count(HARD_SLACK), angles])
+				r.note(true, "%s: injured, but past its hard stops in %d directions; an injury frees one %s" % [joint_name(j), hard.count(HARD_SLACK), _angles_text(at)])
 				_find_axes(r, KIND_NAMES[kind], kind, is_cone, hard, normal, at)
 			elif hard.past[w] > INJURY_ALLOWANCE + HARD_SLACK:
-				r.note(true, "%s: injured, but %s is %.1f deg past the hard stop; an injury allows 30 %s" % [joint_name(j), _limit_name(kind, w, is_cone), hard.past[w], angles])
+				r.note(true, "%s: injured, but %s is %.1f deg past the hard stop; an injury allows 30 %s" % [joint_name(j), _limit_name(kind, w, is_cone), hard.past[w], _angles_text(at)])
 				_find_axes(r, KIND_NAMES[kind], kind, is_cone, hard, normal, at)
 			continue
 		_find_axes(r, KIND_NAMES[kind], kind, is_cone, hard, normal, at)
 		if hard.past[w] > HARD_SLACK:
-			r.note(true, "%s: %s is %.1f deg past its hard stop %s" % [joint_name(j), _limit_name(kind, w, is_cone), hard.past[w], angles])
+			r.note(true, "%s: %s is %.1f deg past its hard stop %s" % [joint_name(j), _limit_name(kind, w, is_cone), hard.past[w], _angles_text(at)])
 		elif normal.past[n] > NORMAL_SLACK:
-			r.note(false, "%s: %s is %.1f deg outside the normal range %s" % [joint_name(j), _limit_name(kind, n, is_cone), normal.past[n], angles])
+			r.note(false, "%s: %s is %.1f deg outside the normal range %s" % [joint_name(j), _limit_name(kind, n, is_cone), normal.past[n], _angles_text(at)])
 		elif kind == Kind.SHOULDER:   # C6, a warning only: the amount depends on how the twist is measured
 			var raised: float = _elevation(j, now)
 			var needed: float = shoulder_twist_needed(raised)
 			var missing: float = rad_to_deg(needed - now.twist(j))
 			if needed > 0.0 and raised <= deg_to_rad(SWING_MEASURABLE) and missing > NORMAL_SLACK:
-				r.note(false, "%s: raised %.0f deg, which needs %.0f deg of external rotation %s" % [joint_name(j), rad_to_deg(raised), rad_to_deg(needed), angles])
+				r.note(false, "%s: raised %.0f deg, which needs %.0f deg of external rotation %s" % [joint_name(j), rad_to_deg(raised), rad_to_deg(needed), _angles_text(at)])
 				r.find("shoulder", "rotation when raised", false, false, missing, at)
 	if not inj.joint(NECK) and not inj.joint(HEAD):   # C9
 		_check_neck_sum(r, now)
