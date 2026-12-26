@@ -1,8 +1,8 @@
 # Decisions
 
-The [regional generation proposal](docs/region/README.md) has a standalone
-site selector. Proposed configuration, wire additions and migration stay
-under review. The existing runtime contracts still apply.
+The [regional trial](docs/reports/region-roads.md) extends the site selector
+only in isolated test builds. Public world creation and saves retain the
+existing contracts.
 
 | # | Date | Decision | Why |
 |---|---|---|---|
@@ -205,3 +205,5 @@ under review. The existing runtime contracts still apply.
 | 197 | 2026-12-26 | Compare fixed walking poses at five metres. Reuse existing head, sleeve and leg rings and vary facial crease shading with projected size. |
 | 198 | 2026-12-26 | Vary hair silhouettes on near meshes and store resting expressions in three unused colour alphas. Share dye and garment cuts between tiers. Reuse winding normals while emitting triangles and compare both paused casts after changes. |
 | 199 | 2026-12-26 | Compare paused walkers at fixed depth on both Laptop and Medium. Let the two shoulders carry load differently and incline the head about its sight line. Reuse skin occlusion for hairline and jaw contact. |
+| 202 | 2026-12-14 | [R2](docs/region/astra-02.md) builds one Go plan with a shared grade and two inter-site links. Only the `regiontrial` wiring can open the fixture. Trial clients check the core version marker first. | A dry site may be unreachable after grading. Reject the combination and retry within one search budget. The trial has no store and checks the exact fixture before opening it. Protocol 2, generation 4, normal region and suburb saves remain unchanged. |
+| 203 | 2026-12-14 | Use the same [regional crossings](core/settle/region_crossings.go) to place verge posts and drop both kerbs. Reconstruct trial pavement from overview polylines on a worker. | A shortest path can intersect a lamp or a raised kerb. Jolt reproduced both on seed 42. A one-metre grid also leaves jagged edges on diagonal streets. The cropped two-channel distance field is presentation only. It preserves the core's terrain and collision and follows the floating origin. |
