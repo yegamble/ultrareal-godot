@@ -652,6 +652,8 @@ func _trunk(n: int) -> void:
 	# original sleeves and collar, recess the inner panel on this loft.
 	var open_shirt := p.top == BodyParams.Top.JACKET and p.ease < 0.020
 	var panels := not crowd and (p.top == BodyParams.Top.OVERSHIRT or p.top == BodyParams.Top.JACKET)
+	var binding := (0.0045 if p.top == BodyParams.Top.KNIT else 0.003) * s
+	var crew := not crowd and (p.top < BodyParams.Top.SHIRT or p.top == BodyParams.Top.KNIT)
 	# Plain and patterned knits share geometry. The upper part of the
 	# unused panel channel is outside the occlusion interval below 0.9.
 	var knit_border := not crowd and p.top == BodyParams.Top.KNIT and p.ease > 0.013
@@ -692,6 +694,11 @@ func _trunk(n: int) -> void:
 			prof[2] += (maxf(0.0, p.hip_d * 0.52 - prof[2]) + 0.009 * s) * skirt
 			prof[1] += 0.005 * s * skirt
 			folds = drape * (1.0 - smoothstep(0.42, 0.84, rise)) if not crowd else 0.0
+		# Pull the ribbed edge up the sides and nape. A deep neckline
+		# should fall at the throat without baring the shoulder ridge.
+		var lift := 0.0
+		if crew and not is_head:
+			lift = smoothstep(p.shoulder_y - 0.056 * s, p.neck_y - 0.010 * s, yy)
 		var opening := 0.0
 		var drift := 0.0
 		if panels and not is_head:
@@ -708,6 +715,7 @@ func _trunk(n: int) -> void:
 			var cx: float = cos(th)
 			var sz: float = sin(th)
 			var pos: Vector3
+			var raised := 0.0
 			var around: float = fposmod(th / TAU, 1.0)
 			var panel_edge := opening + signf(cx) * drift if panels else 0.0
 			if is_head:
@@ -732,6 +740,16 @@ func _trunk(n: int) -> void:
 				if panels and sz > 0.0 and fit > 0.0:
 					var edge := absf(dir.x * rl / s) - panel_edge
 					rl -= fit * 0.68 * s * (1.0 - smoothstep(-0.016, 0.016, edge))
+				if lift > 0.0:
+					var scoop := smoothstep(-0.025 * s, 0.036 * s, prof[4] + dir.y * rl)
+					scoop *= 1.0 - smoothstep(0.34, 1.16, absf(dir.x * rl) / p.neck_r)
+					raised = lift * (0.009 * s + p.neckline * (1.0 - scoop))
+					# A rib-knit crew has a shallower round front than the tee.
+					if p.top == BodyParams.Top.KNIT:
+						raised += lift * scoop * 0.015 * s * _g(dir.x * rl, 0.034 * s)
+					# Roll the existing fabric rings outward just below the edge.
+					var seam := p.neck_y + raised - p.neckline - 0.036 * s * scoop
+					rl += binding * _g(yy - seam + 0.008 * s, 0.014 * s)
 				pos = Vector3(dir.x * rl, yy, prof[4] + dir.y * rl)
 				if not crowd and yy > p.shoulder_y - 0.032 * s:
 					# A shallow trapezius ridge rises toward the nape. Keep
@@ -772,7 +790,7 @@ func _trunk(n: int) -> void:
 				ao = 1.0 - shade * smoothstep(0.0, 0.48, sz)
 			# Above the jaw the skin shader reads age in centuries.
 			# Keep height through the collar and neck transition.
-			var coord: float = float(p.age) * 0.01 if is_head and v > 0.08 else yy / p.height
+			var coord: float = float(p.age) * 0.01 if is_head and v > 0.08 else (yy - raised) / p.height
 			if not crowd and yy < p.shirt_y - 0.004 * s:
 				_hips.append(_v.size())
 			_vert(pos, uv, part, coord, around, ao)
