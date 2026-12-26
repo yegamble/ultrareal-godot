@@ -205,7 +205,7 @@ def main():
                 # Keep all peaks even if the frame was under 30 ms or
                 # the bounded list of slow frames had already filled.
                 frames = {f["frame"]: f for f in walk["slow_frames"]}
-                for peak in (walk["longest"], walk["client_peak"], walk["receive_peak"], walk["people_peak"]):
+                for peak in (walk["longest"], walk["vegetation_peak"], walk["client_peak"], walk["receive_peak"], walk["people_peak"]):
                     if "unix_ms" in peak:
                         frames.setdefault(peak["frame"], peak)
                 for frame in frames.values():
@@ -215,6 +215,8 @@ def main():
         if args.minute:
             error = check_minute(measurement, args.crowd, sampled)
             if error:
+                # Keep the final JSON record intact when both streams share a log.
+                sys.stdout.flush()
                 print("TRACE FAILED:", error, file=sys.stderr)
                 return 1
         if "SCRIPT ERROR" in output or "1 passed, 0 failed" not in output:

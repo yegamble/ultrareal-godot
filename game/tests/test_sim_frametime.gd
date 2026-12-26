@@ -290,6 +290,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 	var longest: Dictionary = {}
 	var receive_peak: Dictionary = {}
 	var client_peak: Dictionary = {}
+	var vegetation_peak: Dictionary = {}
+	var peak_vegetation_us := -1
 	var peak_client_us := -1
 	var peak_receive_us := -1
 	var peak_us: int = 0
@@ -314,11 +316,13 @@ func _walk(transport: String, preset: String = "High") -> void:
 		var received := int(cnt.get(&"client_receive_us", 0))
 		var client_time := int(fr.get(&"sim_client.proc", 0))
 		var is_client_peak := client_time > peak_client_us
+		var vegetation_time := int(fr.get(&"vegetation_system.proc", 0))
+		var is_vegetation_peak := vegetation_time > peak_vegetation_us
 		var is_receive_peak := received > peak_receive_us
 		var is_peak: bool = now - last > peak_us
 		var slow: bool = trace_slow and fms >= 30.0
 		var sample: Dictionary = {}
-		if (is_peak or slow or is_receive_peak or is_client_peak) and tail.process_end >= last:
+		if (is_peak or slow or is_receive_peak or is_client_peak or is_vegetation_peak) and tail.process_end >= last:
 			peak_us = maxi(peak_us, now - last)
 			var has_physics: bool = tail.physics_start >= tail.process_end and tail.physics_end >= tail.physics_start
 			var start: int = tail.physics_start if has_physics else now
@@ -334,6 +338,9 @@ func _walk(transport: String, preset: String = "High") -> void:
 				"physics_gaps_us": tail.gaps_us.duplicate() if has_physics else PackedInt64Array()}
 			if is_peak:
 				longest = sample
+			if is_vegetation_peak:
+				peak_vegetation_us = vegetation_time
+				vegetation_peak = sample
 			if is_client_peak:
 				peak_client_us = client_time
 				client_peak = sample
@@ -456,6 +463,10 @@ func _walk(transport: String, preset: String = "High") -> void:
 				if timings.labels[key] & WalkTimings.WORLD:
 					world_us[key] = fr[key]
 			sample["world_systems_us"] = world_us
+			var viewer_us := int(cnt.get(&"vegetation_viewer_us", 0))
+			var collect_us := int(cnt.get(&"vegetation_collect_us", 0))
+			sample["vegetation_us"] = {"viewer": viewer_us, "collect": collect_us,
+				"other": int(fr.get(&"vegetation_system.proc", 0)) - viewer_us - collect_us}
 			# Aggregate over the same physics ticks as people_system.phys.
 			# Residual includes scanning, transform setup and probe overhead.
 			var collision := {}
@@ -512,7 +523,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 			"low_processor_mode": OS.low_processor_usage_mode, "low_processor_sleep_us": OS.low_processor_usage_mode_sleep_usec},
 		"frame_ms": FrameStats.summarize(frame_ms), "own_main_thread_ms": FrameStats.summarize(own), "systems_ms": sys,
 		"building_dropped_busy": dropped_busy,
-		"slow_count": slow_count, "slow_frames": slow_frames, "longest": longest, "client_peak": client_peak, "receive_peak": receive_peak, "people_peak": people_peak, "people_visible_max": visible_max, "props_max": props_max, "group_uploads_max_per_frame": uploads_max,
+		"slow_count": slow_count, "slow_frames": slow_frames, "longest": longest,
+		"vegetation_peak": vegetation_peak, "client_peak": client_peak, "receive_peak": receive_peak, "people_peak": people_peak, "people_visible_max": visible_max, "props_max": props_max, "group_uploads_max_per_frame": uploads_max,
 		"stalls": stalls, "load_avg": _load_avg(), "world": w.summary(),
 	}
 	print("WALK " + JSON.stringify(res))
@@ -537,6 +549,9 @@ func _walk(transport: String, preset: String = "High") -> void:
 	check(not client_peak.is_empty() and int(client_peak.world_systems_us.get(&"sim_client.proc", 0)) == peak_client_us, "preserve peak client timing")
 	if not client_peak.is_empty():
 		recorded.append(client_peak)
+	check(not vegetation_peak.is_empty() and int(vegetation_peak.world_systems_us.get(&"vegetation_system.proc", 0)) == peak_vegetation_us, "preserve peak vegetation timing")
+	if not vegetation_peak.is_empty():
+		recorded.append(vegetation_peak)
 	if not receive_peak.is_empty():
 		recorded.append(receive_peak)
 	for sample: Dictionary in recorded:
@@ -545,6 +560,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 		for duration: int in sample.world_systems_us.values():
 			total_us += duration
 		check_eq(total_us, roundi(sample.world_ms * 1000.0), "same-frame system timings cover the world total")
+		check(sample.vegetation_us.other >= 0, "vegetation timings fit inside the callback")
 		var client_us := 0
 		for duration: int in sample.client_us.values():
 			check(duration >= 0, "client phases fit inside process")
