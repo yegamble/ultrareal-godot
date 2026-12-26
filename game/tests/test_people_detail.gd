@@ -1310,6 +1310,107 @@ func test_seated_elbow_width() -> void:
 		check(minimum > 0.75, "preserve elbow width through seated reach")
 
 
+# Replay a promotion followed by opposite points in the same stride.
+func test_satchel_swing_clears_sleeve_and_thigh() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	const SPEED := 1.42518746852875
+	const DT := 1.0 / 60.0
+	const BAG := HumanSkeleton.WEBBING
+	var p := BodyParams.from_identity(Cast.RESIDENTS[0])
+	check_eq(p.bag, BodyParams.Bag.SATCHEL, "cross-body bag")
+	var pose := HumanPose.new(p)
+	pose.activity = HumanPose.ACT_WALK
+	pose.outdoors = true
+	pose.reported_speed = SPEED
+	pose.snap(Vector3.ZERO, 0.0)
+	for tick: int in 150:
+		pose.pos.z += SPEED * DT
+		pose.update_crowd(DT)
+	pose.phase = 0.125
+	var mesh := HumanMesh.build(p)
+	var rig := HumanRig.new()
+	rig.assign(1, p, HumanMesh.to_mesh(mesh), HumanSkeleton.make_skin(pose.joints), pose.joints)
+	var low := INF
+	var high := 0.0
+	for tick: int in range(1, 94):
+		pose.pos.z += SPEED * DT
+		pose.update(DT)
+		rig.apply_pose(pose)
+		var arm := pose.rot[HumanSkeleton.L_LOWER_ARM]
+		var neutral := Quaternion(Vector3.RIGHT, -pose._s[HumanPose.S.ELB_L]) * Quaternion(Vector3.UP, -0.4)
+		var wrist := pose.off[HumanSkeleton.L_HAND]
+		check((arm * wrist).distance_to(neutral * wrist) < 0.00001, "forearm twist keeps wrist on its arc")
+		var twist := arm.angle_to(neutral)
+		low = minf(low, twist)
+		high = maxf(high, twist)
+		if tick in [1, 14, 74, 93]:
+			_check_walking_bag(mesh, pose, tick)
+			check(rig.get_bone_pose_rotation(BAG).is_equal_approx(pose.rot[BAG]), "rendered bag follows thigh")
+			check(rig.get_bone_pose_position(BAG).is_equal_approx(pose.off[BAG]), "rendered strap anchor")
+		if tick == 74:
+			check(pose.rot[BAG].is_equal_approx(Quaternion.IDENTITY), "bag hangs as leg trails")
+	print("    satchel free forearm twist %.1f to %.1f degrees" % [rad_to_deg(low), rad_to_deg(high)])
+	check(high - low > 0.05 and high < 0.3, "subtle change of palm angle through the stride")
+	check(pose.rot[BAG].x < -0.08, "rising thigh pushes lower edge forward")
+	pose.snap(Vector3.ZERO, 0.0)
+	rig.apply_pose(pose)
+	check(rig.get_bone_pose_rotation(BAG) == Quaternion.IDENTITY, "release bag rotation on snap")
+	check(rig.get_bone_pose_position(BAG) == Vector3.ZERO, "release strap lift on snap")
+	rig.free()
+
+
+func _check_walking_bag(mesh: Array, pose: HumanPose, tick: int) -> void:
+	var g := pose.fk()
+	var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+	var idx: PackedInt32Array = mesh[Mesh.ARRAY_INDEX]
+	var skin := PackedVector3Array()
+	skin.resize(tags.size() >> 2)
+	var bounds := _skin_satchel(mesh, pose.joints, g, skin)
+	var bag := PackedInt32Array()
+	for i: int in range(0, idx.size(), 3):
+		if tags[4 * idx[i]] == HumanMesh.PART_BAG:
+			bag.append(i)
+	check(not bag.is_empty(), "sample bag surface")
+	for i: int in range(0, idx.size(), 3):
+		var part := tags[4 * idx[i]]
+		if part != HumanMesh.PART_ARM and part != HumanMesh.PART_LEG:
+			continue
+		var a := skin[idx[i]]
+		var b := skin[idx[i + 1]]
+		var c := skin[idx[i + 2]]
+		if not bounds.intersects(AABB(a, Vector3.ZERO).expand(b).expand(c)):
+			continue
+		if _bag_pierces(a, b, c, idx, bag, skin):
+			check(false, "satchel cuts limb %d on tick %d" % [part, tick])
+			return
+
+
+static func _skin_satchel(mesh: Array, joints: PackedVector3Array, g: Array[Transform3D], skin: PackedVector3Array) -> AABB:
+	var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+	var box := AABB()
+	var first := true
+	for i: int in skin.size():
+		var part := tags[4 * i]
+		if part in [HumanMesh.PART_ARM, HumanMesh.PART_LEG, HumanMesh.PART_BAG, HumanMesh.PART_HAND]:
+			skin[i] = _skin_point(mesh, i, joints, g)
+		if part == HumanMesh.PART_BAG:
+			box = AABB(skin[i], Vector3.ZERO) if first else box.expand(skin[i])
+			first = false
+	return box
+
+
+static func _bag_pierces(a: Vector3, b: Vector3, c: Vector3, idx: PackedInt32Array, bag: PackedInt32Array, skin: PackedVector3Array) -> bool:
+	for j: int in bag:
+		var u := skin[idx[j]]
+		var v := skin[idx[j + 1]]
+		var w := skin[idx[j + 2]]
+		if (Geometry3D.segment_intersects_triangle(u, v, a, b, c) != null
+				or Geometry3D.segment_intersects_triangle(v, w, a, b, c) != null
+				or Geometry3D.segment_intersects_triangle(w, u, a, b, c) != null):
+			return true
+	return false
+
+
 func test_seated_satchel_clearance() -> void:
 	for kind: String in ["male", "female", "elder"]:
 		_check_satchel(kind)
@@ -1349,15 +1450,7 @@ func _check_satchel(kind: String) -> void:
 	for tick: int in 120:
 		pose.update(1.0 / 60.0)
 		var g := pose.fk()
-		var box := AABB()
-		var first := true
-		for i: int in skin.size():
-			var part := tags[4 * i]
-			if part in [HumanMesh.PART_ARM, HumanMesh.PART_LEG, HumanMesh.PART_BAG, HumanMesh.PART_HAND]:
-				skin[i] = _skin_point(mesh, i, pose.joints, g)
-			if part == HumanMesh.PART_BAG:
-				box = AABB(skin[i], Vector3.ZERO) if first else box.expand(skin[i])
-				first = false
+		var box := _skin_satchel(mesh, pose.joints, g, skin)
 		if tick == 5 or tick == 14:
 			var lift := pose.off[HumanSkeleton.WEBBING].y
 			print("    ", kind, " tick ", tick, " lift %.2f mm" % (lift * 1000.0))
@@ -1389,15 +1482,8 @@ func _check_satchel(kind: String) -> void:
 							gap = minf(gap, skin[k].y - hit.y)
 			if not box.intersects(AABB(a, Vector3.ZERO).expand(b).expand(c)):
 				continue
-			for j: int in bag:
-				var u := skin[idx[j]]
-				var v := skin[idx[j + 1]]
-				var w := skin[idx[j + 2]]
-				if (Geometry3D.segment_intersects_triangle(u, v, a, b, c) != null
-						or Geometry3D.segment_intersects_triangle(v, w, a, b, c) != null
-						or Geometry3D.segment_intersects_triangle(w, u, a, b, c) != null):
-					crossings += 1
-					break
+			if _bag_pierces(a, b, c, idx, bag, skin):
+				crossings += 1
 		if tick == 119:
 			print("    satchel ", kind, " gap %.2f mm" % (gap * 1000.0))
 			check(gap >= 0.0 and gap < 0.03, "satchel settles close to lap")

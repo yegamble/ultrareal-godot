@@ -143,10 +143,14 @@ func apply_pose(pose: HumanPose) -> void:
 		set_bone_pose_rotation(HumanSkeleton.LOOSE_HAIR, pose.rot[HumanSkeleton.LOOSE_HAIR])
 	elif params.hair_style == BodyParams.HAIR_PONYTAIL:
 		set_bone_pose_rotation(HumanSkeleton.TAIL, pose.rot[HumanSkeleton.TAIL])
-	var pull_changed := _pull != pose.off[HumanSkeleton.WEBBING]
-	if pull_changed:
+	# Only lateral travel across the lap changes the painted strap.
+	var across_changed := false
+	if _pull != pose.off[HumanSkeleton.WEBBING]:
+		across_changed = _pull.x != pose.off[HumanSkeleton.WEBBING].x
 		_pull = pose.off[HumanSkeleton.WEBBING]
 		set_bone_pose_position(HumanSkeleton.WEBBING, _pull)
+		if params.bag == BodyParams.Bag.SATCHEL:
+			set_bone_pose_rotation(HumanSkeleton.WEBBING, pose.rot[HumanSkeleton.WEBBING])
 	# Only write the chains that moved. Most hands stay in the rest mesh.
 	var fingers: Vector4 = pose.inner_shape
 	if _hand_shape != pose.hand_shape or _inner != fingers:
@@ -170,7 +174,7 @@ func apply_pose(pose: HumanPose) -> void:
 		mesh_instance.set_instance_shader_parameter(&"folds", _folds)
 	if params.top == BodyParams.Top.JACKET or params.top == BodyParams.Top.OVERSHIRT:
 		_settle_hem(pose.t)
-	if pull_changed and params.bag == BodyParams.Bag.SATCHEL:
+	if across_changed and params.bag == BodyParams.Bag.SATCHEL:
 		mesh_instance.set_instance_shader_parameter(&"satchel_travel", -_pull.x / (HumanPose.SATCHEL_SHIFT * params.hip_half_w))
 	# Track the head even while a rounded vowel holds its shape.
 	if _speech.y != 0.0:

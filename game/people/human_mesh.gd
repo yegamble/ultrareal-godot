@@ -1226,7 +1226,7 @@ func _bag(pack: bool) -> void:
 		var half_w: float = 0.146 * s
 		var half_d: float = 0.097 * s
 		if not pack:
-			c = Vector3(p.hip_half_w * (0.83 - t * 0.13), p.hip_y + (t * 0.213 - 0.046) * s, 0.43 * p.hip_d + (0.046 - t * 0.006) * s + p.belly * 0.6)
+			c = p.satchel_center(t)
 			if not crowd:
 				c.z += BodyParams.SATCHEL_STANDOFF * p.stoop * s
 			half_w = 0.112 * s
