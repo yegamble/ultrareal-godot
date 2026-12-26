@@ -1991,6 +1991,8 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		sweep_height *= 0.35
 	var thick: float = _hair_thickness(style) * (1.0 + 0.28 * sin(phase))
 	var head_c := Vector3(0.0, p.chin_y + 0.5 * p.head_h, -0.012 * p.height / 1.75)
+	# Match _shell's arithmetic order for the offset direction.
+	var shell_c := Vector3(0.0, head_c.y, -0.012 * (p.height / 1.75))
 	var roots := PackedFloat32Array()
 	var scalp_start := _v.size()
 	var prev: int = -1
@@ -2000,6 +2002,9 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 	# entire tip with one vertex. Ease back to regular spacing above it.
 	const TEMPLE := [0.0, 0.116, 0.211, 0.342, 0.512, 0.692]
 	var angles := PackedFloat32Array()
+	# The shell uses the stored angles, but keeps their trig in full precision.
+	var cosines := PackedFloat64Array()
+	var sines := PackedFloat64Array()
 	# Shape just the lower end of each temple. Keep the existing
 	# column pitch, crown positions and swept lock attachments.
 	var taper := PackedVector3Array()
@@ -2011,6 +2016,8 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			if column < TEMPLE.size():
 				th = TEMPLE[column] if i < 11 else PI - TEMPLE[column]
 		angles.append(th)
+		cosines.append(cos(angles[i]))
+		sines.append(sin(angles[i]))
 		var line: float = _hairline(style, cos(th), sin(th), parting)
 		var scatter: float = 0.009
 		if style == BodyParams.HAIR_LONG:
@@ -2070,6 +2077,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		var sweep := smoothstep(0.08, 0.76, u)
 		var bow := sweep * (1.0 - sweep)
 		var rim := 1.0 - smoothstep(1.0, 5.0, ri) if not crowd and not bald else 0.0
+		var turn := 1.0 - smoothstep(0.0, 2.0, ri)
 		# Brushed roots form a denser, shorter taper. Use the same
 		# attenuation across a row, then localize it in front of the ear.
 		var sparse := 0.0
@@ -2078,6 +2086,8 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		var start: int = _v.size()
 		for i: int in n:
 			var th: float = angles[i]
+			var cx: float = cosines[i]
+			var sz: float = sines[i]
 			var root: float = minf(roots[i], 0.58) if bald else roots[i]
 			var v: float = lerpf(root - 0.024, 0.994, rise)
 			var fade := 0.0
@@ -2086,9 +2096,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				root += cut.x
 				v += cut.x
 				fade = cut.y
-				th += cut.z * (1.0 - smoothstep(0.0, 2.0, ri))
-			var cx: float = cos(th)
-			var sz: float = sin(th)
+				if turn > 0.0 and cut.z != 0.0:
+					th += cut.z * turn
+					cx = cos(th)
+					sz = sin(th)
 			var mask: float = smoothstep(root - 0.025, root + (0.023 if crowd or bald else 0.035), v)
 			var lift: float = smoothstep(root + 0.014, root + 0.135, v)
 			var flow: float = th
@@ -2172,7 +2183,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			var scalp: Vector3 = head_c + Vector3(cx * r, (v - 0.5) * p.head_h, sz * r)
 			# Leave a little space for the sparse roots to be visible before
 			# the opaque locks lift away from the forehead.
-			var pos: Vector3 = _shell(scalp, thick * lift + lerpf(base, 0.0018, mask) * hs)
+			var amount := thick * lift + lerpf(base, 0.0018, mask) * hs
+			var radial := scalp - shell_c
+			var length := radial.length()
+			var pos := scalp + (radial / length) * amount if length > 1e-5 else scalp
 			if not crowd and style == BodyParams.HAIR_SHORT and v > 0.82:
 				var offset := _short_crown(cx * r / hs, sz * r / hs, phase, side)
 				pos.y += offset * hs * smoothstep(0.82, 0.95, v) * mask
