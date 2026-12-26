@@ -1925,6 +1925,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 	# entire tip with one vertex. Ease back to regular spacing above it.
 	const TEMPLE := [0.0, 0.116, 0.211, 0.342, 0.512, 0.692]
 	var angles := PackedFloat32Array()
+	# Shape just the lower end of each temple. Keep the existing
+	# column pitch, crown positions and swept lock attachments.
+	var taper := PackedVector3Array()
+	var cropped := style == BodyParams.HAIR_SHORT or style == BodyParams.HAIR_PONYTAIL
 	for i: int in n:
 		var th: float = TAU * float(i) / float(n)
 		if not crowd and style == BodyParams.HAIR_SHORT and i <= 22:
@@ -1951,8 +1955,31 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			elif style == BodyParams.HAIR_LONG and sin(th) > 0.8:
 				root = maxf(root, 0.623)
 		roots.append(root)
+		if not crowd and not bald:
+			var depth := sin(th)
+			var edge := 1.0 - smoothstep(0.30, 0.65, absf(depth - 0.04))
+			var cut := Vector3.ZERO
+			if edge > 0.0:
+				var curl := sin(phase * 1.7 + 0.58 * signf(cos(th)))
+				var wisp := sin(17.0 * th + phase * 2.5)
+				# Vary the cut around the helix and let the paired
+				# sideburn roots travel together in front of the ear.
+				var tip := _g(depth - 0.16, 0.11)
+				cut.x = edge * lerpf(0.039 * wisp, 0.029 * curl - 0.016, tip)
+				if absf(depth) < 0.01:
+					cut.x = maxf(cut.x, 0.0)
+				cut.y = edge * (0.214 + 0.016 * wisp) * (1.0 if cropped else 0.70)
+				# Curve forward at the tip and back into the temple.
+				if depth > 0.04:
+					cut.z = signf(cos(th)) * edge * (0.058 * tip - 0.084 * _g(depth - 0.41, 0.15))
+			taper.append(cut)
 	if not crowd and not bald:
-		_shade_hairline(angles, roots)
+		var outline := angles.duplicate()
+		var heights := roots.duplicate()
+		for col: int in n:
+			outline[col] += taper[col].z
+			heights[col] += taper[col].x
+		_shade_hairline(outline, heights)
 	var side := signf(parting)
 	var sweep_angle := side * (0.32 + 0.10 * sin(phase))
 	var base: float = -0.002 if crowd or bald else -0.00076
@@ -1963,13 +1990,21 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		# Ease out near the crown where the columns converge.
 		var sweep := smoothstep(0.08, 0.76, u)
 		var bow := sweep * (1.0 - sweep)
+		var rim := 1.0 - smoothstep(2.0, 5.0, ri) if not crowd and not bald else 0.0
 		var start: int = _v.size()
 		for i: int in n:
 			var th: float = angles[i]
-			var cx: float = cos(th)
-			var sz: float = sin(th)
 			var root: float = minf(roots[i], 0.58) if bald else roots[i]
 			var v: float = lerpf(root - 0.024, 0.994, rise)
+			var fade := 0.0
+			if rim > 0.0:
+				var cut := taper[i] * rim
+				root += cut.x
+				v += cut.x
+				fade = cut.y
+				th += cut.z
+			var cx: float = cos(th)
+			var sz: float = sin(th)
 			var mask: float = smoothstep(root - 0.025, root + (0.023 if crowd or bald else 0.035), v)
 			var lift: float = smoothstep(root + 0.014, root + 0.135, v)
 			var flow: float = th
@@ -2029,7 +2064,9 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				var crest := sweep_height * _g(cross, 0.64) * smoothstep(0.0, 0.7, sz) * 0.73
 				crest *= smoothstep(0.7, 0.88, v) * (1.0 - smoothstep(0.936, 0.994, v)) * mask
 				pos += Vector3(-0.35 * side, 1.0, 0.38) * crest
-			_vert(pos, Vector2(th / TAU, v), part, v, flow / TAU, mask)
+			# Blend the lower roots toward skin. Keep dense fibres
+			# above the material's discard threshold even at minimum noise.
+			_vert(pos, Vector2(th / TAU, v), part, v, flow / TAU, minf(mask, 1.0 - fade))
 		if prev >= 0:
 			_strip(prev, start, n, head_c, head_c)
 		prev = start
