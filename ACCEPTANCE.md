@@ -448,6 +448,19 @@ requires separate [implementation evidence](docs/region/review.md).
 | R4 | UNVERIFIED | Travel time, capacity, deliveries and unmet demand respond to the actual network |
 | R5 | UNVERIFIED | Opt-in creation, migrations, cross-transport reload, visual and performance gates pass |
 
+## Phase 8.4 country map
+
+| Check | Result | Evidence |
+|---|---|---|
+| Connected territory and one capital per country | PASS | `TestPartitionProperties` follows every predecessor and checks costs across all dry edges on 32 synthetic landscapes. `TestAtlasSites` checks the hierarchy and byte-identical concurrent replays with 1, 2 and 8 workers. |
+| No suitable site | PASS | `TestPartitionLand`, `TestEmptyAtlas` and `test_no_suitable_land` cover islands, flooding, steep terrain and zero population or building density. |
+| Existing frames and optional geography | PASS | Go golden vectors and `test_overview_geography` cover both formats, truncation, IDs, cell labels and invalid references. |
+| IPC save, native reload and partial map | PASS | `test_geography_live` compares the complete layer on repeated full replies and after reload, excludes wet centres and verifies a local crop has no geography. |
+| Interactive planning map | PASS | `test_geography_view` covers shared boundaries, province lookup, pending state, zoom and restoring pan and player follow. [Godot captures](docs/reports/geography.md) show the whole plan and local map. |
+| 32 km terrain cache | PASS | `TestSampleRectRegional` limits cold builds to 360 on a reduced-erosion grid and checks the strip seam and outer columns against scalar samples. |
+| Integration with Phase 8.3 cities | BLOCKED | The local city revision `556529b` was unavailable. This preview uses the settlement on `13ceae0`. |
+| Physical planned settlements, border travel and economic effects | UNVERIFIED | Future work. No construction, routes or delays are enacted by the map. |
+
 ## Automated tests
 | Test | Status | Evidence |
 |---|---|---|

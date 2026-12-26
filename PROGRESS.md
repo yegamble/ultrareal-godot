@@ -180,6 +180,17 @@ Only verified facts go here, newest first.
 - Broadleaf crowns taper through their forks and use staggered sprays with varied orientation. The compact rendering path preserves the visible faces at Low through High. A coarse overview supplies terrain relief outside the live chunks. Laptop is selectable in Settings and the walk benchmark. The Apple Silicon IPC executable cross-compiled on Linux. Metal performance remains unverified.
 - The full Go suites ran with and without the race detector. Later road, population and terrain changes received focused checks in both modes. The broad Godot run had 274 passes, one failure and no skips. The failed pause test passed after correcting terrain cancellation. A new High walk run failed under concurrent load, then passed alongside Laptop in isolation. The broad run and focused reruns together cover all 278 current Godot tests with a pass for each. The full suite was not repeated on the final revision. See [acceptance](ACCEPTANCE.md) for the rechecks and remaining device coverage.
 
+## 2026-12-17
+
+- [Phase 8.4 country map](docs/reports/geography.md) on `feat/region-geography`.
+  On Small City seed 7 the native Godot map displayed two countries, six provinces
+  and 20 planned sites. The 32 km Region map on seed 42 displayed four countries,
+  twelve provinces and 60 sites over IPC. A separate 2048 m fixture regenerated the same grid,
+  profiles and IDs when the native core reopened the IPC save.
+- Wide terrain surveys now visit strips that fit the erosion cache. The 32 km
+  regression fixture rebuilt 360 regions, down from 864, with the same 32-entry
+  cache. Sampled seam and edge columns matched scalar queries bit for bit.
+
 ## 2026-12-13
 - [R1 site selection](docs/reports/region-sites.md) on `998b763` returned eight alternatives each for seeds 7, 42, 73, 2026 and a held-back unsigned seed. Independent enumeration matched all 1,490 integer fields. The reviewer measured 14.13 s cold and 84.325 ms warm medians on four CPUs. The existing suburb launched and rendered over native and IPC. [CI](https://github.com/yegamble/ultrareal-godot/actions/runs/49156011155) passed on Go 1.26.12. A separate water check flagged seeds 7 and 73 for future harbour review. The selector has no gameplay entry point.
 - [Regional design survey](docs/region/survey.md) on `13ceae0`: sampled four seeds with production terrain. Three hand-picked seed 7 sites lie in the same connected dry component at 16 m spacing. The 14 listed existing Go tests passed. This survey preceded site selection. Road feasibility and regional renders remain UNVERIFIED.

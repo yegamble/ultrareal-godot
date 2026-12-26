@@ -154,6 +154,13 @@ func goldenCases() []goldenCase {
 			},
 			Buildings: []OverviewBuilding{{ID: 77, Pos: [2]float32{530, 600.5}, Yaw: 1.5, Half: [2]float32{6, 4.5}, Floors: 2}},
 		}},
+		// A reduced terrain raster keeps the geography extension vector small.
+		{"overview_geography", 14, &Overview{OK: true, X0: -1024, Z0: -1024, CellM: 1024, N: 3,
+			Heights: []float32{0, 3, 0, 0, 4, 0, 0, 5, 0},
+			Flags:   U8s{4, 0, 4, 4, 0, 4, 4, 0, 4},
+			Roads:   []OverviewRoad{}, Buildings: []OverviewBuilding{},
+			GeographyJSON: `{"n":8,"size_m":2048,"cells":"AAEBAQEBAQAAAQEBAQEBAAABAQEBAQEAAAEBAQEBAQAAAQEBAQEBAAABAQEBAQEAAAEBAQEBAQAAAQEBAQEBAA==","countries":[{"id":"9223372036854775807","name":"Linden","capital":"Dell","works":"Granite","delay_s":90}],"provinces":[{"id":"42","name":"Dale","country":1}],"places":[{"id":"99","name":"Dell","kind":"capital","cell":28,"province":1}]}`,
+		}},
 		{"overview_error", 11, &Overview{OK: false, Error: "no world open", Heights: []float32{}, Flags: U8s{}, Roads: []OverviewRoad{}, Buildings: []OverviewBuilding{}}},
 		{"obstacles", 0, &Obstacles{Obstacles: []Obstacle{
 			{Kind: ObstaclePlayer, Pos: [3]float64{12.5, 3.25, -40}, RadiusM: 0.375, HeightM: 1.75},
@@ -282,6 +289,37 @@ func equalMsg(a, b Message) bool {
 		return false
 	}
 	return bytes.Equal(a.AppendPayload(nil), b.AppendPayload(nil))
+}
+
+func TestOverviewGeography(t *testing.T) {
+	m := goldenByName(t, "overview_geography").(*Overview)
+	extended := m.AppendPayload(nil)
+	legacy := *m
+	legacy.GeographyJSON = ""
+	base := legacy.AppendPayload(nil)
+	if !bytes.HasPrefix(extended, base) {
+		t.Fatal("geography changed the legacy Overview prefix")
+	}
+	var got Overview
+	if err := got.DecodePayload(extended); err != nil || got.GeographyJSON != m.GeographyJSON {
+		t.Fatalf("extended decode: %v, geography %q", err, got.GeographyJSON)
+	}
+	if err := got.DecodePayload(base); err != nil || got.GeographyJSON != "" {
+		t.Fatalf("reused decoder retained geography: %v, %q", err, got.GeographyJSON)
+	}
+	for n := len(base) + 1; n < len(extended); n++ {
+		if err := got.DecodePayload(extended[:n]); !errors.Is(err, ErrShort) {
+			t.Fatalf("extension cut at %d: %v", n, err)
+		}
+	}
+	for _, bad := range []string{"", "{", "null", "[]", "{\"name\":\"\xff\"}"} {
+		if err := got.DecodePayload(appendStr(base, bad)); !errors.Is(err, ErrMalformed) {
+			t.Fatalf("malformed trailer %q: %v", bad, err)
+		}
+	}
+	if err := got.DecodePayload(append(extended, 0)); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("unexpected bytes after extension: %v", err)
+	}
 }
 
 func TestFrameHeaderLayout(t *testing.T) {
