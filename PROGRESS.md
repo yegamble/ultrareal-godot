@@ -4,6 +4,7 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
+- [Five-metre posture](docs/reports/five-metres-posture.md) separates head inclination from shoulder height, varies facial landmarks and follows cut-specific hair roots. Both paused casts retained their draw and primitive counts. The hair mass and forward expressions still look stylized.
 - [Five-metre variation](docs/reports/five-metre-variation.md) adds tapered hair, resting expressions and layered outfits. Reusing triangle normals and skin weights preserved all 48 sampled meshes byte for byte. Check side-lit curls, shared head carriage and crowd transitions next.
 - [Five-metre models](docs/reports/five-metres.md) changed orbital and nose relief, jaw, hair, shoulders and trouser cut. Next check stiff hair edges and similar expressions.
 - [Walking gaze](docs/reports/crowd-eyes.md) now leads spontaneous head turns in both tiers. The crowd eye still lacks a distinct lid. The peak client frame caught a 22.047 ms tick send with nine futex wait samples. Trace native lock timing next.

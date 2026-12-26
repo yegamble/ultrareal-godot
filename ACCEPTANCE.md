@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for the follow-up [posture and appearance comparisons](docs/reports/five-metres-posture.md) on Laptop and Medium. Five shoulder and head tests, two face tests, five hair shape tests and the existing jaw lighting test pass. The new head inclination check failed on the first pass and passed after correction. Physical Mac performance and photorealism remain UNVERIFIED.
+
 Linux PASS for 4 hair, 3 wardrobe, 2 expression, 4 shirt, 54 detail, 44 people, 4 robustness and 1 native suburb tests. Both [paused casts](docs/reports/five-metre-variation.md) rendered. The crowd dye regression failed with the old decoder and passed with the fix. All 128 walkers were submitted on every measured stress frame. Five Linux sampler unit tests and two headless Laptop walks passed. The long hitch remains unresolved. Photorealism, physical Macs, full suite and CI UNVERIFIED.
 
 ## Five-metre models · 2026-12-26

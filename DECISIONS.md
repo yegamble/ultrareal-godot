@@ -199,3 +199,4 @@
 | 195 | 2026-12-26 | Reuse one request-zero tick packet per client. Retain the peak client sample separately from the peak receive and whole-frame samples. |
 | 196 | 2026-12-26 | Compare fixed walking poses at five metres. Reuse existing head, sleeve and leg rings and vary facial crease shading with projected size. |
 | 197 | 2026-12-26 | Vary hair silhouettes on near meshes and store resting expressions in three unused colour alphas. Share dye and garment cuts between tiers. Reuse winding normals while emitting triangles and compare both paused casts after changes. |
+| 198 | 2026-12-26 | Compare paused walkers at fixed depth on both Laptop and Medium. Let the two shoulders carry load differently and incline the head about its sight line. Reuse skin occlusion for hairline and jaw contact. |
