@@ -77,7 +77,7 @@ func test_laptop_profile_and_saved_choices() -> void:
 	var laptop: int = s.Preset.LAPTOP
 	check_eq(s.first_run_preset("Apple M2"), laptop, "base M2")
 	check_eq(s.first_run_preset("Apple A18 Pro"), laptop, "Neo")
-	check_eq(s.first_run_preset("Apple M2 Max"), s.Preset.HIGH, "unmatched GPUs keep their default")
+	check_eq(s.first_run_preset("Apple M2 Max"), s.Preset.MEDIUM, "unmatched GPUs use the new default")
 	check_eq(s.PRESET_NAMES[laptop], "Laptop", "exposed in menu")
 	check(not s.is_preset(5), "existing Custom settings keep their ID")
 	s.apply_preset(laptop, false)
@@ -114,5 +114,33 @@ func test_laptop_revert_from_custom() -> void:
 	check_eq(screen._preset_opt.selected, s.Preset.CUSTOM, "manual edit")
 	screen._revert_preset()
 	check_eq(s.get_i("preset"), s.Preset.LAPTOP, "revert returns to laptop")
+	s.values = old
+	s.apply()
+
+
+func test_new_players_start_on_medium() -> void:
+	var fresh: Node = (load("res://autoload/settings.gd") as GDScript).new()
+	check_eq(int(fresh.values["preset"]), 1, "default preset is Medium")
+	for k: String in fresh.preset_values(1):
+		check_eq(fresh.values[k], fresh.preset_values(1)[k], "default value %s is Medium's" % k)
+	fresh.free()
+
+
+func test_unrelated_setting_does_not_rebuild_vegetation_or_grass() -> void:
+	var s: Node = _settings()
+	var old: Dictionary = s.values.duplicate()
+	var vs := VegetationSystem.new()
+	add(vs)
+	var grass := GrassField.new()
+	add(grass)
+	var rebuilds: int = vs.settings_rebuilds
+	var grass_gen: int = grass._gen
+	s.set_value("master_volume", 0.31)
+	s.set_value("fov", 81.0)
+	check_eq(vs.settings_rebuilds, rebuilds, "audio / FOV change does not rebuild vegetation")
+	check_eq(grass._gen, grass_gen, "audio / FOV change does not clear the grass")
+	s.set_value("veg_density", float(s.get_f("veg_density")) * 0.5)
+	check_eq(vs.settings_rebuilds, rebuilds + 1, "vegetation density change rebuilds vegetation")
+	check(grass._gen > grass_gen, "vegetation density change clears the grass")
 	s.values = old
 	s.apply()
