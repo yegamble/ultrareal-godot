@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for [paired face captures](docs/reports/five-metres-faces.md), four facial structure and measurement tests, six hair shape tests and exact ranking against the previous comparator. No crowd limit, tier range or render scale changed. Photorealism and physical Macs remain UNVERIFIED.
+
 Linux PASS for the follow-up [posture and appearance comparisons](docs/reports/five-metres-posture.md) on Laptop and Medium. Five shoulder and head tests, two face tests, five hair shape tests and the existing jaw lighting test pass. The new head inclination check failed on the first pass and passed after correction. Integrated revision 8ad20ae passed tools/test.sh on Linux (455 Godot tests, zero Godot skips) and GitHub CI. A separate native and IPC bridge proof also passed. Physical Mac performance and photorealism remain UNVERIFIED.
 
 Linux PASS for 4 hair, 3 wardrobe, 2 expression, 4 shirt, 54 detail, 44 people, 4 robustness and 1 native suburb tests. Both [paused casts](docs/reports/five-metre-variation.md) rendered. The crowd dye regression failed with the old decoder and passed with the fix. All 128 walkers were submitted on every measured stress frame. Five Linux sampler unit tests and two headless Laptop walks passed. The long hitch remains unresolved. Photorealism and physical Macs UNVERIFIED.
