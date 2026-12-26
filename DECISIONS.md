@@ -1,8 +1,8 @@
 # Decisions
 
-The [regional generation proposal](docs/region/README.md) has a standalone
-site selector. Proposed configuration, wire additions and migration stay
-under review. The existing runtime contracts still apply.
+The [regional trial](docs/reports/region-roads.md) extends the site selector
+only in isolated test builds. Public world creation and saves retain the
+existing contracts.
 
 | # | Date | Decision | Why |
 |---|---|---|---|
@@ -196,20 +196,26 @@ under review. The existing runtime contracts still apply.
 | 188 | 2026-12-25 | Use shorter noise patterns on facial hair and vary root colour more than cutout coverage to avoid deep notches. |
 | 189 | 2026-12-25 | Shade the incisor edge separately from the upper lip and require a visible highlight between shadows in the spread vowel replay. |
 | 190 | 2026-12-25 | Vary the skin visible through short beard fibres under the jaw and scale subsurface scattering by the same fraction. |
+| 190a | 2026-12-26 | [Filter fine beard fibres and thin the sideburn in front of the ear](docs/reports/temple-contact.md). Keep root height in CUSTOM0.y while UV.y carries skin exposure. |
 | 191 | 2026-12-25 | Carry lateral load in the crowd knee word and fade displacement at the ankles to preserve shoe placement and the 20-float instance layout. |
 | 192 | 2026-12-26 | Fade crowd brow, iris and nose shading by projected face size. Keep broad socket and lip shadows at distance. |
 | 193 | 2026-12-26 | Share glance timing across pedestrian tiers and encode crowd head yaw in the left knee word at 1/64 radian per step. |
 | 194 | 2026-12-26 | Derive crowd shoulder twist from existing head yaw. Weight straps with the shirt and keep the arms attached through their swing. |
 | 195 | 2026-12-26 | Use a 50 ms neck delay for spontaneous walking glances. Store signed iris travel in the top three bits of the crowd shirt word. |
 | 196 | 2026-12-26 | Reuse one request-zero tick packet per client. Retain the peak client sample separately from the peak receive and whole-frame samples. |
+| 196a | 2026-12-26 | For the [one-minute Linux check](BENCHMARKS.md#complete-walk-intervals), keep full wall time through the frame crossing the deadline and record peak pedestrian cost separately. | A stall can span the deadline or occur outside pedestrian updates. |
 | 197 | 2026-12-26 | Compare fixed walking poses at five metres. Reuse existing head, sleeve and leg rings and vary facial crease shading with projected size. |
 | 198 | 2026-12-26 | Vary hair silhouettes on near meshes and store resting expressions in three unused colour alphas. Share dye and garment cuts between tiers. Reuse winding normals while emitting triangles and compare both paused casts after changes. |
 | 199 | 2026-12-26 | Compare paused walkers at fixed depth on both Laptop and Medium. Let the two shoulders carry load differently and incline the head about its sight line. Reuse skin occlusion for hairline and jaw contact. |
 | 200 | 2026-12-17 | Derive the [country plan](docs/reports/geography.md) from the whole-world Overview's 1024² natural samples in Go. Use one province raster and an optional trailing string. | Sharing the existing asynchronous job avoids a second terrain survey. A single raster defines both sides of a border. Old clients ignore the suffix and generation 4 saves need no extra records. |
 | 201 | 2026-12-17 | Fit the width of a terrain sampling strip to the existing erosion cache. | The 32 km overview had 864 cold region builds for 324 distinct keys. A narrower strip costs 360 builds and retains the same 32-entry limit. |
 | 202 | 2026-12-26 | Measure lid separation on the centre walker at the output resolution. Keep the hair topology, vary root width and flow and measure shimmer in a one-pixel pan. Sort native distance keys only when lossless and unique to preserve rig priority. |
+| 202a | 2026-12-26 | [Compare the centre and ends of the eye](docs/reports/lid-shadows.md) alongside the existing lid check. Reuse the cheek lock rings and submit the rig before measuring speech. |
+| 202b | 2026-12-26 | Blend [authored brow and cheek depths](docs/reports/authored-orbit.md) into existing near vertices during mesh construction. Preserve more of each individual eyelid. | The dark brow bar persisted after shading changes. A stronger fit made cheek profiles too similar. A compact sample grid keeps Blender and source geometry out of the game. |
 | 203 | 2026-12-26 | Reuse opposite neutral skull radii per ring and evaluate weights and expressions independently. Check the same walker in shade and through a stride. | The neutral profile is symmetric. A daylight still can hide overly bright lids and unstable hair. |
 | 204 | 2026-12-26 | Measure temple motion independently of the crown. Pack up to two crowd bone influences directly and combine larger sets by limb. | A stable crown hid a bright pixel at the temple. Rigid vertices and pairs can preserve the same tie and normalization rules without a segment search. |
-| 205 | 2026-12-26 | Near-head mesh topology is frozen until one scanned or generated head from the asset pipeline (DECISIONS 80) is in the build: no new ring layout, contour, lip, ear, sideburn or hair-column work on the procedural near head. Shading, rig, expressions and the crowd tier continue. Topology work after that targets the new mesh. | Decisions 168-203 spent two days on procedural head topology that the pipeline head replaces; shading, rig and expressions survive the swap, topology does not. |
-| 206 | 2026-12-26 | Tier 2 is earned: each closed (merged) tier 1 item allows one tier 2 item to start. A decision row counts as progress only when its artefact (script, JSON, test or capture) lands in the same PR. | The tier rule bound tier 3 but not tier 2: tier 1 items 4-9 stayed TODO while 36 tier 2 decisions landed, and the perf gate and scoring harness existed only as decisions. |
-| 207 | 2026-12-26 | A problem re-reported in a second PROGRESS entry becomes a `TASKS.md` row with a done condition; PROGRESS links the row instead of restating it. | The 255.7 ms frame rode along in five PROGRESS entries over two days and never became work. |
+| 205 | 2026-12-14 | [R2](docs/region/astra-02.md) builds one Go plan with a shared grade and two inter-site links. Only the `regiontrial` wiring can open the fixture. Trial clients check the core version marker first. | A dry site may be unreachable after grading. Reject the combination and retry within one search budget. The trial has no store and checks the exact fixture before opening it. Protocol 2, generation 4, normal region and suburb saves remain unchanged. |
+| 206 | 2026-12-14 | Use the same [regional crossings](core/settle/region_crossings.go) to place verge posts and drop both kerbs. Reconstruct trial pavement from overview polylines on a worker. | A shortest path can intersect a lamp or a raised kerb. Jolt reproduced both on seed 42. A one-metre grid also leaves jagged edges on diagonal streets. The cropped two-channel distance field is presentation only. It preserves the core's terrain and collision and follows the floating origin. |
+| 207 | 2026-12-26 | Near-head mesh topology is frozen until one scanned or generated head from the asset pipeline (DECISIONS 80) is in the build: no new ring layout, contour, lip, ear, sideburn or hair-column work on the procedural near head. Shading, rig, expressions and the crowd tier continue. Topology work after that targets the new mesh. | Decisions 168-203 spent two days on procedural head topology that the pipeline head replaces; shading, rig and expressions survive the swap, topology does not. |
+| 208 | 2026-12-26 | Tier 2 is earned: each closed (merged) tier 1 item allows one tier 2 item to start. A decision row counts as progress only when its artefact (script, JSON, test or capture) lands in the same PR. | The tier rule bound tier 3 but not tier 2: tier 1 items 4-9 stayed TODO while 36 tier 2 decisions landed, and the perf gate and scoring harness existed only as decisions. |
+| 209 | 2026-12-26 | A problem re-reported in a second PROGRESS entry becomes a `TASKS.md` row with a done condition; PROGRESS links the row instead of restating it. | The 255.7 ms frame rode along in five PROGRESS entries over two days and never became work. |

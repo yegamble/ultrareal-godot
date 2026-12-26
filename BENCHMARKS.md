@@ -5,6 +5,70 @@ This is a laptop SoC, not the eventual "reference desktop"; desktop numbers are 
 
 Numbers are added only from executed runs, with the command that produced them.
 
+## Complete walk intervals
+
+2026-12-26 on Linux x86-64 (EPYC 9V74 VM, four CPUs of quota), Godot 4.5.2 headless, native bridge, a13d1a4. Run the following pair five times in sequence after building the core and importing the game. Both commands wait for the first frame ending at or beyond 60 s. Each rejects a wall frame over 100 ms even if the host was busy, and requires scheduler samples bracketing the maximum.
+
+```sh
+python3 tools/trace_walk_linux.py --minute --crowd
+python3 tools/trace_walk_linux.py --minute
+```
+
+Only 8/10 passed the strict wall check across 86,012 measured frames. Times are milliseconds. Crowd counts are the minimum submitted per measured frame in the 128-person stress test. It reverses every 240 frames after walking across a fixed grid. The short 50-person control and first 61 warm-up frames are excluded. Laptop counts are peak visible residents on the streamed suburb route at 5.5 m/s. The two workloads are separate.
+
+| Run | Frames | Residents | Longest frame | People on that frame | Peak people | Widest sample gap at longest frame |
+|---|---:|---:|---:|---:|---:|---:|
+| Crowd 1 | 8,543 | 128 | 73.995 | 67.542 | 67.542 | 51.501 |
+| Laptop 1 | 8,691 | 37 | 29.126 | 26.872 | 26.872 | 3.897 |
+| Crowd 2 | 8,521 | 128 | 93.563 | 72.481 | 72.481 | 32.195 |
+| Laptop 2 | 8,651 | 37 | 95.784 | 59.699 | 59.699 | 4.506 |
+| Crowd 3 | 8,571 | 128 | 79.555 | 62.349 | 64.271 | 23.123 |
+| Laptop 3 | 8,652 | 37 | 231.238 | 1.292 | 16.019 | 3.598 |
+| Crowd 4 | 8,462 | 128 | 58.666 | 48.828 | 48.828 | 15.741 |
+| Laptop 4 | 8,661 | 37 | 110.083 | 0.333 | 10.923 | 3.049 |
+| Crowd 5 | 8,577 | 128 | 74.293 | 61.566 | 61.566 | 22.593 |
+| Laptop 5 | 8,683 | 37 | 43.039 | 0.938 | 33.882 | 2.465 |
+
+On e91668d, ten earlier 60 s Laptop runs with `ULTRAREAL_WALK_S=60 python3 tools/trace_walk_linux.py` logged 86,812 frames and 37 visible at peak. Walk 9 frame 4168 took 87.831 ms, including 1.196 ms in world systems and 80.684 ms after the physics callbacks. The sampler missed 67.858 ms and reported 80 ms of CPU steal in the surrounding 88.76 ms window. Steal is a virtual CPU counter with coarse accounting. It cannot establish which thread lost time. The old test discarded the interval crossing the deadline, so those runs are excluded from the table.
+
+Laptop 3, frame 2218, spent 199.246 ms in the vegetation callback. In a 234.03 ms sample window the main thread stayed on CPU 2, with 103 runnable observations, zero runnable wait, zero quota throttles and 220 ms of CPU steal. Laptop 4 also stayed on CPU 2. Frame 6855 lasted 110.083 ms and included just 1.891 ms of world work, similar to the historical pause. The previous signal handler's test bookkeeping accounted for 85.412 ms in this interval. Its 112.42 ms sample window recorded 120 ms of steal, an example of delayed accounting. Neither event can be waived or charged to the crowd.
+
+The follow-up reuses each chunk's viewer distance for both collision and detail, skips idle collection and reports the viewer and collection time on the peak vegetation frame. On a fixed 10×10 grid of empty chunks from (−5,−5) through (4,4), alternate viewer X 31.99 and 32.01 at Z 32 without yielding to workers. Ten batches of 400 crossings per process after one warm-up batch, three processes per revision, order ABBAAB. Median of batch medians fell from 139.22 to 90.13 µs per crossing. Each ended with five bodies and 100 pending builds. The test isolates range checks. It does not measure mesh construction.
+
+One follow-up Laptop minute passed over 8,685 frames with 37 visible at peak. The maximum was 47.320 ms, vegetation p99 0.179 ms. The vegetation peak of 5.054 ms included 5.036 ms collecting jobs. One 128-person minute passed over 8,542 frames, with a maximum of 85.906 ms and mean people cost 4.37 ms. Both earlier failures remain in the table.
+
+[Five-metre tree control](docs/screenshots/realism/tree-line-control.png) on software Vulkan. Replay `res://devtools/people_five_metres.gd -- <out_dir> residents Laptop trees` using the [fixed capture settings](docs/reports/resident-portraits.md#reproduce). With the same capture script on a13d1a4 and 99b5c7c, both 1600×900 PNGs were byte-identical, so one is stored. Each run registered six plants across two chunks and ended with two collision bodies and no pending builds, 31 draws and 226,138 primitives. This staged scene checks preservation only. The dark canopy and stiff front-facing walker remain conspicuous.
+
+The historical 255.7 ms pause did not recur. Its cause is still unknown. These measurements say nothing about GPU frame rate or physical Macs. The strict minute check is opt-in. The separate CI stall limit is unchanged.
+
+## R2 engine trial
+
+On `7e1d7e6`, Linux amd64, Intel Xeon Platinum 8573C, four CPUs, Go 1.26.12, production erosion. No renderer or competing test jobs ran during the measurements. The [trial report](docs/reports/region-roads.md) gives commands. Times include frame handling and delivery to the Go engine outbox, excluding client decode. The separate player runs exercise both transports.
+
+| Seed and metric | Five series in order | Median | Worst | Limit |
+|---|---|---:|---:|---:|
+| 7 · fresh open, s | 14.061, 13.844, 13.968, 14.023, 13.443 | 13.968 | 14.061 | 25 median, 45 each |
+| 42 · fresh open, s | 13.024, 12.772, 13.586, 15.035, 13.443 | 13.443 | 15.035 | 25 median, 45 each |
+| 7 · walk p95, ms | 0.452, 0.373, 0.559, 0.432, 0.495 | 0.452 | 0.559 | 5 |
+| 42 · walk p95, ms | 0.899, 1.305, 1.439, 0.860, 0.964 | 0.964 | 1.439 | 5 |
+| 7 · detail chunk p95, ms | 5.056, 4.286, 4.261, 4.478, 4.102 | 4.286 | 5.056 | 12 |
+| 42 · detail chunk p95, ms | 4.577, 4.034, 4.735, 4.067, 4.450 | 4.450 | 4.735 | 12 |
+
+Percentiles use nearest rank, independently recomputed from every raw series. Each series measured 108 unique unordered pairs of sidewalk nodes. The full-detail LOD 0 samples covered the chunks containing centreline samples and house origins. One warm-up lap preceded five laps of 41 chunks on seed 7 and three of 89 on seed 42. The largest frames were 114,594 and 110,022 bytes respectively. Across all ten runs WorldInfo JSON peaked at 12,546 bytes and Stats JSON at 1,193 bytes. No invalid frames or failed jobs. These sizes cover the sampled regional corridor, without an exhaustive sweep of the whole 4,096-chunk world.
+
+All opens computed 16 erosion regions and evicted zero. Median allocated bytes per open including harness and decode were 181,871,704 and 176,666,608. With generator caches warm, five full seed 7 plan constructions averaged 1.501 s, 49,337,331 B and 23,974 allocations per operation with zero additional regions and evictions. The [per-run data](docs/reports/region-road-series.json) records opens, sizes and percentiles. Earlier exploratory runs with several processes competing for the same four cores exceeded the limits. The table is an isolated core measurement. Rendered High and 60 FPS remain separate gates.
+
+### Repeat after crossing and surface corrections
+
+I repeated both commands on 2026-12-14 at `aa78566` (code at `d3966b2`) on the same four CPUs, after stopping the captures and completing the Jolt runs. I recomputed the nearest-rank percentiles and checked the wire limits on all [ten series](docs/reports/region-road-final.json). Each cell gives the median and worst of five runs.
+
+| Seed | Cold open, s | Uncached walk p95, ms | LOD 0 chunk p95, ms | Allocated per open, bytes | Largest chunk, bytes |
+|---|---:|---:|---:|---:|---:|
+| 7 | 15.501 / 15.868 | 0.495 / 0.656 | 5.381 / 8.190 | 181,871,784 / 181,971,280 | 114,594 |
+| 42 | 14.788 / 15.542 | 1.337 / 2.241 | 5.960 / 7.010 | 176,668,560 / 176,669,984 | 109,662 |
+
+The repeat covered 1,080 walk queries and 2,360 warm detail samples. WorldInfo and Stats peaked at 12,546 and 1,194 bytes. All ten engines had three households, 16 erosion regions computed, zero evictions, zero invalid frames and zero failed jobs. Five warm seed 7 plans averaged 1.666 s, 49,340,137 B and 24,000 allocations per operation with no further regions or evictions. All measured engine costs passed their limits. The [High comparison](docs/reports/region-roads.md#remaining-performance-gate) still needs hardware rendering.
+
 ## R1 site selection
 
 2026-12-13 · `998b763` · Linux amd64 · Intel Xeon Platinum 8573C · four CPUs of cgroup quota, 16 GiB memory · Go 1.26.12 · `GOMAXPROCS=4`. Astra and the reviewer ran the [same benchmark commands](docs/region/astra-01.md#verification) in separate windows with the local test and rendering workloads idle. Timings exclude the race detector. These are planner measurements on seed 7, independent of game frame times.
@@ -48,6 +112,24 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
 ## Five-metre variation · 2026-12-26
+
+[Authored brow and cheek relief](docs/reports/authored-orbit.md), 1258ae2 to 831aa5b, Godot 4.5.2 Linux x86-64, four CPUs of quota. Software Vulkan (llvmpipe) at 1600×900 retained 23 draws / 217,926 primitives for Laptop daylight, 11 / 72,642 in shade, 35 / 368,875 on Medium and 19 / 147,554 during the Medium turn. No hardware GPU timing or Mac measurements.
+
+In three headless trials alternating the two builders, each with six warm-up and 60 timed pairs, median near mesh construction took 42.25 / 38.76 / 40.97 ms before and 39.87 / 40.50 / 41.74 ms after. Individual builds remain costly. Use the five portrait body types, seeds 301–366 and repeating hair indices 0,2,5,4,3. All pairs retained the same vertex count. Fifteen separate crowd builds with the default hairstyles and seeds 301–315 retained byte-identical surface arrays.
+
+Both [strict Linux minutes](#complete-walk-intervals) passed on 831aa5b. Laptop recorded 8,664 frames with 37 visible at peak, people p99 2.378 ms. The longest frame took 77.578 ms with 0.636 ms in people and 1.99 ms in measured world systems. Its 82.16 ms sampling window on CPU 4 included 70 ms of reported steal. Stress submitted all 128 in each of 8,571 frames, averaging 4.40 ms per update. Its 92.994 ms peak included an 83.351 ms update, 39.308 ms in crowd drive and 23.350 ms in crowd pose. Five physics steps totalled 4.734 ms and reused 512 of 640 body targets. The 31.48 ms sampling gap and 30 ms of reported steal prevent attributing the spike precisely. The old 255.7 ms hitch remains unresolved.
+
+[Shaded eyes and loose hair](docs/reports/lid-shadows.md), 5efbd2b to 5973222. Godot 4.5.2 on Linux with four CPUs of quota and software Vulkan (llvmpipe). Laptop at 1600×900 retained 11 draws and 72,642 primitives in shade and 23 and 217,926 in daylight. Medium retained 35 and 368,875 in daylight and 19 and 147,554 on the turn. Temple luma RMSE during the pan moved from 1.900 to 1.901, peak 30 both times. The new shading uses existing surfaces and no additional textures. GPU time on M2 and MacBook Neo is unverified.
+
+Before the physics change, `python3 tools/trace_walk_linux.py --minute` peaked at 97.436 ms in 8,609 Laptop frames. Adding `--crowd` **failed** at 145.053 ms in 8,504 frames. All 128 were submitted. People physics totalled 80.454 ms, with only 10.329 ms timed in transform writes. The people process callback took 52.087 ms. The 148.5 ms sampling window included 22.3 ms queued and a CPU migration. This trace cannot separate the original physics steps or explain the whole delay.
+
+4179766 preserves collision checks on every tick. It caches the standing offset and avoids resending exactly equal targets on live bodies. In a headless microbenchmark with 128 capsules, each iteration advanced every root by 1 cm then repeated the physics callback seven times. After 15 warm-ups, the median of three run medians over 150 iterations each fell from 133 to 99 µs for the moving call and from 146 to 74 µs per repeat. A rejected cache-only trial took 152 µs on the moving call. These are isolated callback times. The full step also includes engine physics.
+
+Both one-minute retests passed the strict 100 ms interval check. Laptop peaked at 44.658 ms across 8,690 frames with 37 visible at peak. The stress run retained 128 people in every one of 8,470 frames. Its longest interval was 92.705 ms. The five PeopleSystem physics callbacks in that frame totalled 4.763 ms, the longest 3.741 ms. Of 640 targets, 512 were identical repeats. The main people update still reached 82.211 ms, up from 64.830 ms before. This includes 17.081 ms in ranking, 15.149 ms in visibility and 14.716 ms in near poses. The historical 255.7 ms stall remains unexplained. Two runs on a shared host cannot establish a stable frame rate or a causal improvement in maximum frame time.
+
+[Hair contact](docs/reports/temple-contact.md), f436b89 to 8d593f6. On Linux with a four-CPU quota and Godot 4.5.2 Forward+ via llvmpipe, 1600×900 Laptop retained 23 draws and 217,926 primitives. Medium retained 35 and 368,875 in daylight and 19 and 147,554 in the side view. No added textures, passes or topology. Across eight one-pixel Laptop camera steps, motion-compensated luma RMSE fell from 1.714 to 1.528 on the jaw (peak 13 → 12) and 2.003 to 1.900 at the temples (31 → 30). The crown stayed at 1.620.
+
+The isolated 128-person update averaged 3.75 ms with a peak of 8.73 ms. A headless Laptop minute covered 8,654 frames, with 37 visible at peak, a longest interval of 63.003 ms and 2.341 ms p99 for the people system. These are CPU observations on a shared Linux host. GPU time and performance on Apple hardware remain unverified.
 
 [Temple follow-up](docs/reports/temples.md), f772c54 to 55855da. On Linux with a four-CPU quota and Godot 4.5.2, 60 alternating mesh build pairs after six warm-ups measured 7.66 → 6.12 ms median and 12.86 → 9.29 ms p95 for crowd templates. Every returned crowd array matched. Near builds went from 39.99 to 40.61 ms median and 61.17 to 55.88 ms p95. These are construction times. The separate headless `tools/trace_walk_linux.py --crowd` run kept 128 walkers, averaging 3.93 ms and peaking at 7.74 ms for the update. The 50-person pass averaged 2.89 ms and peaked at 15.65 ms. At 1600×900 llvmpipe retained 23 draws and 217,926 primitives on Laptop, 35 and 368,875 on Medium. Physical GPU and Mac timings remain unknown.
 

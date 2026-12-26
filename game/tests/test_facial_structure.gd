@@ -147,6 +147,36 @@ func test_pan_tracks_a_moving_edge() -> void:
 	check_eq(Capture.pan_stats(previous, current, patch), Vector2(25, 4), "peak and sum of squares stay distinct")
 
 
+func test_beard_edge_distinguishes_a_taper_from_missing_hair() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(6, 3, false, Image.FORMAT_RGB8)
+	var patch := Rect2i(1, 1, 4, 2)
+	image.fill_rect(patch, Color8(150, 150, 150))
+	check_eq(Capture.beard_edge(image, patch), Vector2.ZERO, "missing hair loses all contrast")
+	image.fill_rect(Rect2i(3, 1, 2, 2), Color8(90, 90, 90))
+	check_eq(Capture.beard_edge(image, patch), Vector2(60, 60), "abrupt boundary")
+	for y: int in range(1, 3):
+		image.set_pixel(2, y, Color8(130, 130, 130))
+		image.set_pixel(3, y, Color8(110, 110, 110))
+		check_eq(Capture.beard_edge(image, patch), Vector2(60 - 20 * y, 60), "mean step falls at fixed contrast")
+
+
+func test_eye_shadow_distinguishes_taper_from_pupil_fade() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(11, 8, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(5, 2)
+	for value: int in [80, 200]:
+		patch.fill(Color8(value, value, value))
+		check_eq(Capture.eye_shadow(patch, centre), Vector2.ZERO, "no shadow on a flat patch")
+		patch.fill_rect(Rect2i(4, 2, 3, 1), Color.BLACK)
+		check_eq(Capture.eye_shadow(patch, centre), Vector2(1, 0), "isolated pupil")
+		var half := value >> 1
+		patch.fill_rect(Rect2i(0, 0, 11, 1), Color8(half, half, half))
+		check_eq(Capture.eye_shadow(patch, centre), Vector2(1, 0.5), "taper preserves the dark centre")
+		patch.fill_rect(Rect2i(4, 2, 3, 1), Color8(half, half, half))
+		check_eq(Capture.eye_shadow(patch, centre), Vector2(0.5, 1), "faded centre loses the gaze")
+
+
 func test_lid_contrast_normalizes_for_exposure() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var patch := Image.create(7, 16, false, Image.FORMAT_RGB8)
@@ -203,3 +233,54 @@ func test_bald_temple_and_ear_profile() -> void:
 		widths.append(width)
 	check(widths.min() > 27.0 and widths.max() < 33.0, "plausible ear width on a 230 mm head")
 	check(widths.max() - widths.min() > 2.5, "ear outline varies on a fixed skull")
+
+
+# Cross each face ring at a fixed lateral distance, then interpolate
+# between those crossings using their actual heights on a 230 mm head.
+func _face_depth_mm(m: HumanMesh, x_mm: float, y_mm: float) -> float:
+	var scale := 230.0 / m.p.head_h
+	var x := x_mm / scale
+	var y := m.p.eye_y + y_mm / scale
+	var previous := Vector3.INF
+	for row: int in HumanMesh.HEAD_LEVELS.size():
+		var start := m._jaw_start + row * m._jaw_columns
+		for i: int in range(start + m._jaw_columns / 2, start, -1):
+			var a := m._v[i]
+			var b := m._v[i - 1]
+			if a.x <= x and x < b.x:
+				var point := a.lerp(b, inverse_lerp(a.x, b.x, x))
+				if previous.y <= y and y < point.y:
+					return scale * lerpf(previous.z, point.z, inverse_lerp(previous.y, point.y, y))
+				previous = point
+				break
+	return NAN
+
+
+func test_brow_and_cheek_relief() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var cast: Array[Dictionary] = Capture.RESIDENTS.duplicate()
+	for i: int in 5:
+		var d := BodyParams.canonical(["male", "female", "male", "female", "elder"][i])
+		d.appearance_seed = [52, 51, 43, 442, 119][i]
+		cast.append(d)
+	var total := Vector2.ZERO
+	var low := Vector2.INF
+	var high := -Vector2.INF
+	for identity: Dictionary in cast:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(identity)
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var relief := Vector2(
+			_face_depth_mm(m, 32, 20) - _face_depth_mm(m, 32, 9),
+			_face_depth_mm(m, 44, -24) - _face_depth_mm(m, 44, -10))
+		if not check(relief.is_finite(), "mesh spans the brow and cheek samples"):
+			return
+		total += relief
+		low = low.min(relief)
+		high = high.max(relief)
+	var mean := total / cast.size()
+	print("    brow and cheek relief in mm, mean ", mean, ", range ", low, " to ", high)
+	check(mean.x > 1.5 and mean.x < 6.0, "shallow crease below a distinct brow")
+	check(mean.y > 2.0 and mean.y < 5.0, "cheek rises below the lower lid")
+	check(high.x - low.x > 0.5 and high.y - low.y > 0.5, "both contours vary across residents")

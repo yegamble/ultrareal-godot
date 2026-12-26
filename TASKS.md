@@ -13,12 +13,12 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
 - Look work needs a capture: no new look row without a screenshot path.
 - Verification findings land here as triaged rows. They never create a new
   ACCEPTANCE.md section of their own (DECISIONS 84).
-- **Tier 2 is earned** (DECISIONS 206): each tier 1 item closed (PR merged) allows
+- **Tier 2 is earned** (DECISIONS 208): each tier 1 item closed (PR merged) allows
   one tier 2 item to start. `[owner]` and BLOCKED tier 1 items do not hold tier 2
   back, but they do not earn credit either.
-- **A decision is progress only with its artefact** (DECISIONS 206): a script,
+- **A decision is progress only with its artefact** (DECISIONS 208): a script,
   JSON file, test or capture in the same PR. A decision without one is a note.
-- **Near-head topology freeze** (DECISIONS 205): no new near-mesh topology work on
+- **Near-head topology freeze** (DECISIONS 207): no new near-mesh topology work on
   heads, faces, ears, lips or hair (ring layout, contours, columns) until one
   scanned or generated head from the asset pipeline is in the build. Shading, rig,
   expressions and the crowd tier are not frozen.
@@ -64,7 +64,7 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
 
 10. TODO **[high] The 255.7 ms frame.** Seen once in a Linux headless walk
     (`tools/trace_walk_linux.py`) with only 1.9 ms of measured world work, then
-    re-reported in five PROGRESS entries (23-24 Dec) without a row (DECISIONS 207).
+    re-reported in five PROGRESS entries (23-24 Dec) without a row (DECISIONS 209).
     Done when either a reproduction with phase samples is fixed with a regression
     test, or ten instrumented 60 s walks (`ULTRAREAL_WALK_S=60`, crowd and Laptop)
     show no frame over 100 ms and the CI stall limit guards it; then close it here,
@@ -93,7 +93,9 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
 - TODO Characters from the asset pipeline: MPFB-class generated humans (CC0 /
   AGPL-exempt output), hair cards, CC0 mocap clips for walk / idle / sit. Procedural
   rigs stay as the far tier. [Procedural comparison](docs/reports/five-metres-posture.md)
-  shows where side-lit hair and faces still need work at five metres.
+  shows where side-lit hair and faces still need work at five metres. The
+  [first authored patch](docs/reports/authored-orbit.md) covers adult brows and
+  cheeks. The rest of the head, hair and body still need authored surfaces.
 - TODO Forest interior still light: moss and understory layer, darker lower crowns;
   bright patches visible from the forest floor (report C10).
 - TODO Far forest beyond the loaded terrain is a flat mottled plane: distant relief
@@ -116,8 +118,8 @@ Not worked while tiers 1-2 have open, unblocked items.
 
 - Skyline cities (towers to ~100 storeys) and dense urban: no generator yet; phase 8.
 - Phase 8 regional proposal ([Tern Coast](docs/region/README.md)): R1 site selection
-  merged (#49, [astra-01](docs/region/astra-01.md)). R2 roads (#50, draft), country map
-  (#51) and the atlas (#52, stacked on #50) still have to be rebased onto `main`.
+  merged (#49, [astra-01](docs/region/astra-01.md)). Country map merged (#51). R2 roads
+  rebased onto `main` as a draft that replaces #50. The atlas (#52) still has to be rebased.
 - Planetary: `planet_radius_m` is validated but unused; cube-sphere terrain; phase 9.
 - Tectonics and biome map (`seed.Biomes` unused).
 - Destruction breadth (barn, concrete, glass-and-steel, cars, neighbour shake,

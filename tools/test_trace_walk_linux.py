@@ -57,3 +57,23 @@ class WalkTraceTest(TestCase):
                             (302, 2, 9, "R", "", 1, 0, None, 9250000, 121003000)])
         self.assertNotIn("thread_running_ms", data)
         self.assertNotIn("thread_queued_ms", data)
+
+    def test_minute_requires_complete_population_and_window(self):
+        row = dict(population=128, submitted_min=128, measured_s=60.003, frames=8000, frame_ms=100)
+        self.assertIsNone(trace.check_minute(row, True, True))
+        for changes in (dict(submitted_min=127), dict(measured_s=59.999), dict(frame_ms=100.001)):
+            self.assertTrue(trace.check_minute(dict(row, **changes), True, True))
+        self.assertTrue(trace.check_minute(row, True, False))
+        self.assertTrue(trace.check_minute(None, True, False))
+
+    def test_minute_uses_full_wall_peak_even_if_heartbeat_late(self):
+        row = dict(measured_s=60.2, frames=8000, transport="native", preset="Laptop", people_visible_max=37,
+                   frame_ms=dict(max_ms=255.671997), longest=dict(frame_ms=255.672, heartbeat_late_ms=252))
+        self.assertIn("255.672", trace.check_minute(row, False, True))
+        row["longest"]["frame_ms"] = 37.75
+        self.assertIn("maximum", trace.check_minute(row, False, True))
+        row["frame_ms"]["max_ms"] = 37.75
+        self.assertIsNone(trace.check_minute(row, False, True))
+        row["longest"]["frame_ms"] = 100
+        row["frame_ms"]["max_ms"] = 100.00099945
+        self.assertTrue(trace.check_minute(row, False, True))

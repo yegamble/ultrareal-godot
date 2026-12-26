@@ -15,6 +15,12 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for the [authored brow and cheek comparison](docs/reports/authored-orbit.md), 76 focused checks, both speech sequences at two timings and 15 byte-identical crowd mesh comparisons. The eyes in shade and hair silhouettes still look artificial.
+
+Linux PASS for [matched eye shadows and the turn](docs/reports/lid-shadows.md), 75 focused checks, both speech replays at both timings and the 128-person run. The lit iris still loses contrast. Photorealism remains open.
+
+Linux PASS for [hair contact and beard comparisons](docs/reports/temple-contact.md), 73 focused tests and the isolated 128-person update. The matched turn and stride retain the render budgets. Eyes in shade and skin detail still look artificial.
+
 Linux PASS for [temple and pupil comparisons](docs/reports/temples.md). The hairline pan and matched stride retained the same render budgets. The isolated 128-person test passed. Photorealism remains open.
 
 Linux PASS for the [portrait comparison](docs/reports/resident-portraits.md). Both casts retained their draw and geometry counts. The short crown, neckline and direct skull profile checks passed. Daylight, shade, side light and a tracking walk still show smooth hair edges and uneven eye contrast.
@@ -339,6 +345,8 @@ PASS on Linux for 10 people detail tests, two wardrobe checks and the 50/128-per
 
 ## Hair and frame tracing · 2026-12-23
 
+- MIXED on Linux. Seven sampler tests passed. The new 100 ms wall limit caught 2 failures in [ten complete one-minute traces](BENCHMARKS.md#complete-walk-intervals) with a 231.238 ms maximum. The original stall's cause remains UNVERIFIED. Both follow-up minutes and three vegetation tests passed. The [tree control](docs/screenshots/realism/tree-line-control.png) matched pixel for pixel.
+
 - PASS on Linux, Godot 4.5.2. All 42 people tests passed without skips, including the new [hair motion check](docs/reports/hair-motion.md) at 30, 60 and 120 Hz. Pose robustness (4), wardrobe (2), sole contacts (1) and stall detection (2) passed separately.
 - PASS on [seven Laptop walks](BENCHMARKS.md#hair-and-frame-tracing--2026-12-23) including one through the checked-in Linux sampler. The cause of the historical hitch, full CI and performance on physical M2 and MacBook Neo machines remain UNVERIFIED.
 
@@ -449,7 +457,11 @@ requires separate [implementation evidence](docs/region/review.md).
 | Gate | Status | Required result |
 |---|---|---|
 | R1 | PASS | [Review of `998b763`](docs/reports/region-sites.md) matched 40 ranked triples across five seeds, met the [cost limits](BENCHMARKS.md#r1-site-selection) and verified both suburb transports. Harbour access and graded roads remain open. |
-| R2 | UNVERIFIED | Three centres connect by graded roads, six directed walks and grounded traversal |
+| R2 · Roads and walking | PASS | [Independent checks](docs/reports/region-roads.md#why-these-roads) on seeds 7 and 42 verified grades, dry reserves, ownership and all six directed shortest walks per seed. IPC and native both refused invalid requests. |
+| R2 · Player and streaming | PASS | [Grounded return trips](docs/reports/region-roads.md#replaying-the-player-test) on both transports, 12 and 28 rebases, worst arrival error under 3.6 cm. The same chunks matched across three orders and two worker counts. Seed 42 produced a Jolt capacity warning. |
+| R2 · Visible continuity | PASS | [Seed 7 junctions](docs/reports/region-roads.md#junction-review) matched between IPC and native. Two [10 s approaches](docs/reports/region-roads.md#seam-sequences) showed continuous pavement across chunk boundaries. This covers the roads only. |
+| R2 · Engine budgets | PASS | [Ten isolated starts](BENCHMARKS.md#repeat-after-crossing-and-surface-corrections) on four CPUs. Worst open 15.868 s, worst walk p95 2.241 ms and worst detail p95 8.190 ms. All sampled frames and JSON within limits. |
+| R2 · High performance | BLOCKED | [Hardware comparison](docs/reports/region-roads.md#remaining-performance-gate) requires a GPU. This host only has software Vulkan. R2 remains open. |
 | R3 | UNVERIFIED | Distinct settlement profiles, historical layers, reachable interiors and structural tests pass rendered review |
 | R4 | UNVERIFIED | Travel time, capacity, deliveries and unmet demand respond to the actual network |
 | R5 | UNVERIFIED | Opt-in creation, migrations, cross-transport reload, visual and performance gates pass |

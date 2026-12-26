@@ -4,6 +4,14 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
+- [Authored facial relief](docs/reports/authored-orbit.md) reduced average brow projection from 10.05 to 5.51 mm across ten faces. The lit eye remains distinct in the tracking pan. The live street replay exposes blunt curls, stiff shoulders and possible hand contact with the thigh.
+
+- [Shaded eyes and loose hair](docs/reports/lid-shadows.md) broaden the eye shadow and taper loose ends through a glance. The side-view speech replay again retains the lip shadow. Next check the soft lit iris, especially during walking, and the smooth cheeks.
+
+- [Hair contact](docs/reports/temple-contact.md) softened the seam in front of the ear and filtered short beard fibres. The profile brightness drop fell from 64.51% to 14.75%. Next check dark eye shapes in shade and loss of detail during glances.
+
+- [Complete walk intervals](BENCHMARKS.md#complete-walk-intervals) include the last frame and separate the longest crowd frame from the peak people update. Five full-density stress runs and five Laptop walks covered 86,012 frames. Two runs exceeded 100 ms. Sharing viewer distances cut the cost of a 100-chunk range check by 35%.
+
 - [Temples and pupils](docs/reports/temples.md) soften sideburn roots and the eye corners. Direct packing preserved crowd template data. Next check long hair crossing the ear and the regular outline of beards.
 
 - [Resident portraits](docs/reports/resident-portraits.md) round the short crown, separate fringe tips, shade the upper lid and fit the neck binding. Reusing neutral head radii preserved the sampled meshes. Next check the temple outline and the bearded walker’s pupils during turns.
@@ -196,6 +204,9 @@ Only verified facts go here, newest first.
 - Wide terrain surveys now visit strips that fit the erosion cache. The 32 km
   regression fixture rebuilt 360 regions, down from 864, with the same 32-entry
   cache. Sampled seam and edge columns matched scalar queries bit for bit.
+
+## 2026-12-14
+- [R2 road trial](docs/reports/region-roads.md) connected three occupied frontages and an outside approach on seeds 7 and 42. Independent checks verified each road profile and six directed sidewalk walks per seed. The Jolt player completed 4.051 km and 8.926 km return trips over both IPC and native after corrections to a lamp and two kerbs. [CI](https://github.com/yegamble/ultrareal-godot/actions/runs/49191858249) passed on `d3966b2`. Forward+ captures show all three junctions and two seam crossings on seed 7. The trial is memory-only. Matched High frame times remain unverified on this software renderer.
 
 ## 2026-12-13
 - [R1 site selection](docs/reports/region-sites.md) on `998b763` returned eight alternatives each for seeds 7, 42, 73, 2026 and a held-back unsigned seed. Independent enumeration matched all 1,490 integer fields. The reviewer measured 14.13 s cold and 84.325 ms warm medians on four CPUs. The existing suburb launched and rendered over native and IPC. [CI](https://github.com/yegamble/ultrareal-godot/actions/runs/49156011155) passed on Go 1.26.12. A separate water check flagged seeds 7 and 73 for future harbour review. The selector has no gameplay entry point.
