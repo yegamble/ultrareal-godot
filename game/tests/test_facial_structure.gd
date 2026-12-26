@@ -41,6 +41,35 @@ func test_landmark_variation_on_fixed_skull() -> void:
 	check_eq(_landmarks(p), before, "clothing changes preserve the resident's face")
 
 
+func test_nasal_profile_and_landmark_alignment() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	var scale := 230.0 / p.head_h
+	var low := Vector2.INF
+	var high := -Vector2.INF
+	for id: int in range(1, 17):
+		p.seed = id
+		var m := HumanMesh.new()
+		m.p = p
+		m.j = HumanSkeleton.joints(p)
+		m._trunk(52)
+		var front := m._jaw_start + m._jaw_columns / 2
+		var lip := front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.215)
+		var tip := lip
+		for row: int in range(HumanMesh.HEAD_LEVELS.find(0.26), HumanMesh.HEAD_LEVELS.find(0.486)):
+			var i := front + row * m._jaw_columns
+			var prev := i - m._jaw_columns
+			check(m._v[i].y > m._v[prev].y, "nasal rings stay ordered")
+			check_near(m._uv[i].y, HumanMesh.HEAD_LEVELS[row] - 0.5, 0.00001, "nose shading follows the mesh")
+			if m._v[i].z > m._v[tip].z:
+				tip = i
+		var profile := Vector2(p.eye_y - m._v[tip].y, m._v[tip].z - m._v[lip].z) * scale
+		low = low.min(profile)
+		high = high.max(profile)
+	print("    nose tip below eyes and ahead of upper lip in mm ", low, " to ", high)
+	check(low.x > 25.0 and high.x < 41.0 and high.x - low.x > 5.0, "varied nose length on a fixed skull")
+	check(low.y > 8.0 and high.y < 21.0 and high.y - low.y > 4.0, "bounded variation of tip projection")
+
+
 func test_hairline_shade_tracks_cut() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("female"))
 	var shades := PackedFloat32Array()
@@ -58,3 +87,60 @@ func test_hairline_shade_tracks_cut() -> void:
 	print("    forehead occlusion factors ", shades)
 	check(shades[0] < shades[1] and shades[1] < shades[2], "shade follows hairline height")
 	check_eq(shades[2], 1.0, "unshaded bald forehead")
+
+
+func test_lid_contrast_rejects_merged_shadows() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var strip := Image.create(3, 10, false, Image.FORMAT_RGB8)
+	strip.fill(Color8(180, 180, 180))
+	strip.fill_rect(Rect2i(0, 2, 3, 6), Color8(80, 80, 80))
+	check(is_zero_approx(Capture.lid_contrast(strip, 1, 8)), "one shadow has no ridge")
+	strip.fill_rect(Rect2i(0, 4, 3, 2), Color8(95, 95, 95))
+	check(is_equal_approx(Capture.lid_contrast(strip, 1, 8), 15.0), "lit lid between lash and brow")
+
+
+func test_nose_wing_and_lip_contours() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	var low := Vector3.INF
+	var high := -Vector3.INF
+	for id: int in range(1, 17):
+		p.seed = id
+		var m := HumanMesh.new()
+		m.p = p
+		m.j = HumanSkeleton.joints(p)
+		m._trunk(52)
+		var n := m._normals()
+		var front := m._jaw_start + m._jaw_columns / 2
+		var tip := front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.363)
+		var wing := front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.335)
+		var base := front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.320)
+		var upper := front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.215)
+		var lower := front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.177)
+		var chin := front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.085)
+		# First lateral sample lies on the lip bow, second under the wing,
+		# third on its outer edge where the underside turns into cheek.
+		for side: int in [-1, 1]:
+			check(n[base + 3 * side].y > -0.40, "underside shadow tapers before the cheek")
+			var profile := Vector3(
+				m._v[tip].z - m._v[wing + 2 * side].z,
+				m._v[upper].z - m._v[upper + side].z,
+				m._v[chin].z - m._v[lower].z
+			) * (230.0 / p.head_h)
+			low = low.min(profile)
+			high = high.max(profile)
+	print("    wing setback, upper lip roll and chin projection in mm ", low, " to ", high)
+	check(low.x > 6.0 and high.x < 13.0, "both wings sit behind the rounded tip")
+	check(low.y > 0.1 and high.y < 1.0, "upper lip curves out between the philtrum ridges")
+	check(low.z < -2.0 and high.z > 1.0, "chin can lead or trail the lower lip")
+
+
+func test_pan_tracks_a_moving_edge() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var previous := Image.create(5, 2, false, Image.FORMAT_RGB8)
+	var current := Image.create(5, 2, false, Image.FORMAT_RGB8)
+	previous.fill_rect(Rect2i(3, 0, 2, 2), Color.WHITE)
+	current.fill_rect(Rect2i(2, 0, 3, 2), Color.WHITE)
+	var patch := Rect2i(0, 0, 4, 2)
+	check(is_zero_approx(Capture.pan_error(previous, current, patch)), "one pixel of travel cancels")
+	current.set_pixel(2, 1, Color8(252, 252, 252))
+	check(is_equal_approx(Capture.pan_error(previous, current, patch), 9.0), "a three-level change adds nine")
