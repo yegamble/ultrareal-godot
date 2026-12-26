@@ -154,6 +154,9 @@ var _look_timer: float = 0.0
 var _eye_lead := 0.0
 var _look_index: int = 0
 var _swing: float = 0.0
+var _swing_scale: float
+var _breath_period: float
+var _strap_reach: float
 var _bias: float = 0.0
 var _shoulder_rise: float
 var _shoulder_slant: float
@@ -218,6 +221,9 @@ func _init(params: BodyParams) -> void:
 	_s.resize(S.COUNT)
 	_seed_f = float(posmod(p.seed, 1000)) / 1000.0
 	# Independent traits, shared by the near rig and the crowd. Derive once.
+	_swing_scale = 1.15 if p.age < 12.0 else (0.75 if p.age > 70.0 else 1.0)
+	_breath_period = 3.6 if p.age > 12.0 else 2.4
+	_strap_reach = 0.31 + 0.15 * p.build + p.bust * 1.8
 	_swing = lerpf(0.255, 0.375, _seed_f)
 	_bias = 2.0 * float(posmod(p.seed, 257)) / 256.0 - 1.0
 	# Independent of handedness and stride. Separate adjacent resident seeds
@@ -1100,14 +1106,16 @@ func _walk_eyes(target: float, dt: float) -> void:
 
 func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> void:
 	var upper_start := Time.get_ticks_usec() if trace_near else 0
+	var stoop := p.stoop
+	var bag := p.bag
 	var walk: float = w_walk * (1.0 - w_sit)
 	var c: float = cos(TAU * phase)
-	var amp: float = clampf(speed / 1.4, 0.0, 1.0) * lerpf(_swing, 0.62, w_run) * (1.15 if p.age < 12.0 else 1.0) * (0.75 if p.age > 70.0 else 1.0)
+	var amp: float = clampf(speed / 1.4, 0.0, 1.0) * lerpf(_swing, 0.62, w_run) * _swing_scale
 	var sitting: bool = _wants_sit() or w_sit > 0.5
 	# Targets.
-	var spine_p: float = 0.02 + 0.06 * w_run * walk + p.stoop * 0.12
-	var chest_p: float = 0.0 + p.stoop * 0.16
-	var head_p: float = -p.stoop * 0.2
+	var spine_p: float = 0.02 + 0.06 * w_run * walk + stoop * 0.12
+	var chest_p: float = 0.0 + stoop * 0.16
+	var head_p: float = -stoop * 0.2
 	# Arm swing follows opposite heel strike. A soft elbow at rest lets
 	# the upper arm hang slightly behind the side seam. The forearm follows
 	# through the reversal, with stronger flexion at higher speeds.
@@ -1130,7 +1138,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	var inward_l: float = 0.0
 	var inward_r: float = 0.0
 	var carriage: int = _street_carriage if outdoors else _carriage
-	if outdoors and p.bag == BodyParams.Bag.SATCHEL:
+	if outdoors and bag == BodyParams.Bag.SATCHEL:
 		roll_l += 0.145  # swing outside the bag
 		if activity == ACT_WALK and not sitting and not airborne and reaction == REACT_NONE:
 			# Open the elbow out as the sleeve comes alongside the bag.
@@ -1148,7 +1156,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 			_s[S.ARM_L_R] = maxf(_s[S.ARM_L_R], roll_l)
 	# Some walkers lead slightly with one forearm. Let the elbow clear
 	# the ribs and the hand turn inward. Exclude all supported poses.
-	if carriage == Carriage.FREE and activity == ACT_WALK and not airborne and (not outdoors or p.bag == BodyParams.Bag.NONE):
+	if carriage == Carriage.FREE and activity == ACT_WALK and not airborne and (not outdoors or bag == BodyParams.Bag.NONE):
 		var ease := _elbow_ease * (walk * (1.0 - w_run) * (1.0 - crouch))
 		elb_l += ease.x
 		elb_r += ease.y
@@ -1158,11 +1166,10 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 		inward_r = 0.60 * ease.y
 	if carriage != Carriage.FREE and not sitting and not airborne and (activity == ACT_IDLE or activity == ACT_WALK):
 		var hold: float = (1.0 - w_run) * (1.0 - crouch)
-		var pack: bool = outdoors and p.bag == BodyParams.Bag.PACK
+		var pack: bool = outdoors and bag == BodyParams.Bag.PACK
 		# Direct the elbow around the clothed torso. Open the hinge by
 		# the same amount so the palm continues to face the strap.
-		var reach: float = 0.31 + 0.15 * p.build + p.bust * 1.8
-		var fold: float = (2.68 if pack else 2.61) - reach
+		var fold: float = (2.68 if pack else 2.61) - _strap_reach
 		var across: float = 0.63 if pack else 0.78
 		match carriage:
 			Carriage.LOW:
@@ -1175,12 +1182,12 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 				inward_l = 0.055 * hold
 				inward_r = 0.055 * hold
 			Carriage.LEFT:
-				arm_l = lerpf(arm_l, reach - 0.07 * swing, hold)
+				arm_l = lerpf(arm_l, _strap_reach - 0.07 * swing, hold)
 				elb_l = lerpf(elb_l, fold, hold)
 				roll_l += 0.105 * hold
 				inward_l = across * hold
 			Carriage.RIGHT:
-				arm_r = lerpf(arm_r, reach + 0.07 * swing, hold)
+				arm_r = lerpf(arm_r, _strap_reach + 0.07 * swing, hold)
 				elb_r = lerpf(elb_r, fold, hold)
 				roll_r += 0.105 * hold
 				inward_r = across * hold
@@ -1200,7 +1207,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 			roll_l += open
 			elb_l += bend
 			arm_l -= 0.075 * settle
-			if p.bag != BodyParams.Bag.SATCHEL:
+			if bag != BodyParams.Bag.SATCHEL:
 				inward_l += 0.36 * settle
 		else:
 			roll_r += open
@@ -1208,18 +1215,18 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 			arm_r -= 0.075 * settle
 			inward_r += 0.36 * settle
 	# Breathing.
-	var br: float = sin(TAU * t / (3.6 if p.age > 12.0 else 2.4) + _seed_f * 5.0)
+	var br: float = sin(TAU * t / _breath_period + _seed_f * 5.0)
 	chest_p -= 0.012 * br * (2.0 if activity == ACT_SLEEP else 1.0)
 	if sitting:
 		spine_p = -0.05
-		chest_p = 0.1 + p.stoop * 0.1
+		chest_p = 0.1 + stoop * 0.1
 		arm_l = 0.42
 		arm_r = 0.42
 		elb_l = 0.75
 		elb_r = 0.75
 		roll_l = 0.12
 		roll_r = 0.12
-		if outdoors and p.bag == BodyParams.Bag.SATCHEL and activity == ACT_SIT:
+		if outdoors and bag == BodyParams.Bag.SATCHEL and activity == ACT_SIT:
 			roll_l += 0.185
 			roll_r += 0.06
 	match activity:
@@ -1268,10 +1275,9 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 				rest_pitch = -0.16 * rest
 				rest_flex = 1.04 * rest
 				rest_inward = 0.56 * rest
-				if outdoors and p.bag == BodyParams.Bag.PACK:
+				if outdoors and bag == BodyParams.Bag.PACK:
 					strap = hold
-					var reach: float = 0.31 + 0.15 * p.build + p.bust * 1.8
-					rest_pitch = (reach + 0.08) * hold
+					rest_pitch = (_strap_reach + 0.08) * hold
 					var fold: float = 2.15 + 0.07 * absf(_bias) - 0.42 * clearance
 					# Stop short of the extra fabric over the chest.
 					fold -= (p.ease - 0.02) * 2.8
@@ -1280,7 +1286,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 					rest_flex = fold * hold
 					rest_inward = PACK_INWARD * hold
 					rest_roll = lerpf(rest_roll, 0.19, hold)
-				if outdoors and p.bag == BodyParams.Bag.SATCHEL:
+				if outdoors and bag == BodyParams.Bag.SATCHEL:
 					roll_l += 0.145
 					if _bias <= 0.0:
 						rest_inward *= 0.25
@@ -1477,9 +1483,9 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	var slope := _shoulder_slant - 0.055 * _s[S.LOAD] - 0.095 * swing
 	var left := upright
 	var right := upright
-	if p.bag != BodyParams.Bag.NONE:
+	if bag != BodyParams.Bag.NONE:
 		right *= 0.25
-		if p.bag == BodyParams.Bag.PACK:
+		if bag == BodyParams.Bag.PACK:
 			left *= 0.25
 	var l_roll := (_shoulder_rise + slope) * left
 	var r_roll := (-_shoulder_rise + slope) * right
@@ -1489,8 +1495,9 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	rot[HumanSkeleton.R_SHOULDER] = Quaternion(Vector3.BACK, -breathe_sh + tilt + r_roll) * r_yaw
 	# Cancel the additional rotation at the socket. Only the pivot travels,
 	# preserving the elbow bend and wrist orientation through each stride.
-	rot[HumanSkeleton.L_UPPER_ARM] = l_yaw.inverse() * Quaternion(Vector3.BACK, _s[S.ARM_L_R] - p.arm_out * 0.3 - l_roll) * Quaternion(Vector3.RIGHT, -_s[S.ARM_L_P]) * Quaternion(Vector3.UP, -_s[S.IN_L])
-	rot[HumanSkeleton.R_UPPER_ARM] = r_yaw.inverse() * Quaternion(Vector3.BACK, -_s[S.ARM_R_R] + p.arm_out * 0.3 - r_roll) * Quaternion(Vector3.RIGHT, -_s[S.ARM_R_P]) * Quaternion(Vector3.UP, _s[S.IN_R])
+	var arm_out := p.arm_out * 0.3
+	rot[HumanSkeleton.L_UPPER_ARM] = l_yaw.inverse() * Quaternion(Vector3.BACK, _s[S.ARM_L_R] - arm_out - l_roll) * Quaternion(Vector3.RIGHT, -_s[S.ARM_L_P]) * Quaternion(Vector3.UP, -_s[S.IN_L])
+	rot[HumanSkeleton.R_UPPER_ARM] = r_yaw.inverse() * Quaternion(Vector3.BACK, -_s[S.ARM_R_R] + arm_out - r_roll) * Quaternion(Vector3.RIGHT, -_s[S.ARM_R_P]) * Quaternion(Vector3.UP, _s[S.IN_R])
 	rot[HumanSkeleton.L_LOWER_ARM] = Quaternion(Vector3.RIGHT, -_s[S.ELB_L]) * Quaternion(Vector3.UP, -0.4)
 	rot[HumanSkeleton.R_LOWER_ARM] = Quaternion(Vector3.RIGHT, -_s[S.ELB_R]) * Quaternion(Vector3.UP, 0.4)
 	# A relaxed hand trails the moving forearm. The gap to the smoothed
@@ -1523,7 +1530,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 		# The left arm swings wide of the satchel. Let the thumb turn
 		# forward as the fingers gather on the backswing. Roll about
 		# the forearm so the wrist keeps its clearance over the bag.
-		if outdoors and p.bag == BodyParams.Bag.SATCHEL and _walk_curl.x < 0.0:
+		if outdoors and bag == BodyParams.Bag.SATCHEL and _walk_curl.x < 0.0:
 			var relax := 0.12 * smoothstep(0.0, 0.12, -_walk_curl.x) - 0.24 * _walk_curl.x
 			rot[HumanSkeleton.L_LOWER_ARM] *= Quaternion(off[HumanSkeleton.L_HAND].normalized(), -relax)
 	if turn >= 0.0 or _s[S.PALM] != 0.0 or _s[S.WRIST] != 0.0 or _s[S.STRAP] != 0.0:
