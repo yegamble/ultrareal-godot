@@ -592,7 +592,8 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// Filter the two lids separately. A narrow aperture can
 						// fall between pixel centres, a closed one stays closed.
 						float pixel = 0.0025 + 0.0075 * small;
-						float eye = smoothstep(-pixel, pixel, q.y - lower) - smoothstep(-pixel, pixel, q.y - upper);
+						float above_lower = smoothstep(-pixel, pixel, q.y - lower);
+						float eye = above_lower - smoothstep(-pixel, pixel, q.y - upper);
 						vec2 pupil = vec2(sign(uv.x) * socket.x, 0.001) + gaze;
 						float radius = length(uv - pupil);
 						// Shade the exposed curve and inner corner when looking aside.
@@ -615,6 +616,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// A closed lash should narrow to a line at street scale.
 						float lash_width = 0.010 + (0.026 + 0.006 * abs(x)) * small * (1.0 - 0.53 * blink);
 						float lash = 1.0 - smoothstep(0.0025, lash_width, abs(q.y - upper));
+						// The filtered upper lash can spill onto skin below the
+						// eye corners. Keep the lower margin tied to the lid.
+						float open_lid = small * (1.0 - blink);
+						lash *= 1.0 - open_lid * (1.0 - above_lower) * (0.80 - 0.60 * arc);
 						// The fold unfolds above the moving lash line.
 						float fold_y = upper + 0.012 + 0.012 * trait + 0.021 * closing;
 						float crease = (1.0 - 0.78 * blink) * (1.0 - smoothstep(0.001, 0.009, abs(q.y - fold_y)));
@@ -627,7 +632,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float cover = small * edge * (0.16 * lid + 0.14 * corner);
 						occl *= 1.0 - cover;
 						albedo *= 1.0 + (0.24 + 0.14 * small) * edge * lid;
-						albedo *= 1.0 - edge * ((0.87 - 0.16 * small) * lash + (0.34 - 0.27 * small) * crease + (0.09 + 0.23 * age) * bag);
+						albedo *= 1.0 - edge * ((0.87 - 0.16 * small) * lash + (0.34 - 0.27 * small) * crease + (0.09 + 0.23 * age + 0.20 * open_lid) * bag);
 						// Resolve the reflected lid at subpixel apertures.
 						color = mix(color, L.skin, 0.045 * small * arc);
 						albedo = mix(albedo, color * (1.0 - 0.32 * small), eye);
@@ -637,7 +642,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						albedo *= 1.0 - lash_shadow * (0.39 + 0.30 * eye);
 						// An open eye exposes a taper of sclera. At a distance
 						// the lashes merge into it before they reach the corners.
-						float taper = small * edge * (1.0 - blink) * rim;
+						float taper = open_lid * edge * rim;
 						albedo *= 1.0 - 0.55 * small * edge * corner * (1.0 - 0.56 * taper);
 						albedo *= 1.0 + 0.56 * taper * lash;
 						rough = mix(rough, 0.23 + 0.61 * small, eye);
