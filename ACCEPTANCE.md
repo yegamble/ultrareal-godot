@@ -435,7 +435,7 @@ replace them (DECISIONS 82). The "reference desktop" 60 FPS target is retired
 | High at least 30 FPS on the M2 | FAIL (13-19 FPS measured) | `docs/reports/perf-high-preset.md` |
 | New players start on Medium | PASS on PR #56 | `test_settings:test_new_players_start_on_medium` |
 | A setting the vegetation does not read leaves vegetation and grass alone | PASS on PR #56 | `test_settings:test_unrelated_setting_does_not_rebuild_vegetation_or_grass` |
-| Oak meets its look thresholds at all three views | UNVERIFIED (harness not built: TASKS tier 1 item 6) | `tools/look_score.sh oak` |
+| Oak meets its look thresholds at all three views | PASS on PR #64 against regression bands at the current scores; reference IoU / EMD UNVERIFIED (no reference frames yet: TASKS 6b) | `tools/look_score.sh oak`, `docs/screenshots/look/oak/` |
 
 ## Phase 8 · Tern Coast proposal
 

@@ -34,10 +34,16 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
    vegetation shadow cutoff (vegetation ~50 % and shadows ~45 % of the High GPU frame,
    `docs/reports/perf-high-preset.md`). Done when High passes 30 FPS on the gate,
    with before/after captures showing no visible loss at Medium.
-6. TODO **Visual scoring harness, first species (oak).** See "Visual scoring harness"
+6. WIP **Visual scoring harness, first species (oak).** PR #64: harness runs, oak
+   thresholds recorded (regression bands; reference metrics wait for item 6b). See "Visual scoring harness"
    below. Done when `tools/look_score.sh oak` runs headless or windowed-unattended,
    writes `build/look/<species>/score.json`, and the oak thresholds are recorded.
    Replaces every "Trees look like the references" row in ACCEPTANCE.md.
+6b. TODO **[owner] Oak reference frames and crown masks.** `tools/look_score.sh` scores
+   IoU and luma EMD only with `docs/references/look/oak/<view>.png` plus a hand-drawn
+   `<view>_mask.png` (white crown) and `SOURCES.md` (source, licence) for `eye_12m`,
+   `deg35_25m` and `canopy_up`. Owner supplies frames or approves CC0 photos; then
+   tighten `thresholds.json` towards the reference (`docs/references/look/README.md`).
 7. TODO **Damage visuals read as white camouflage.** Replace the pale patches with
    cracks, spalling and exposed substrate (`game/materials/building.gdshader` damage
    block). Before/after captures of brick, render and timber walls at 25/50/80 % damage
