@@ -159,6 +159,40 @@ func test_short_front_and_curly_outline() -> void:
 	check(false, "curly scalp present")
 
 
+func test_curly_crown_rounds_off() -> void:
+	# The high points of the outer curls used to form a flat shelf.
+	# Compare their height to the centre on a 230 mm head.
+	const SEEDS := [52, 51, 43, 442, 119]
+	const KINDS := ["male", "female", "male", "female", "elder"]
+	const CAP := 44 * 20
+	var heights: Array[float] = []
+	for k: int in SEEDS.size():
+		var d := BodyParams.canonical(KINDS[k])
+		d.appearance_seed = SEEDS[k]
+		d.hair_style = BodyParams.HAIR_CURLY
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(d)
+		m._hair_shell(20, m.p.hair_style, HumanMesh.PART_HAIR)
+		if not check_eq(m._v.size(), CAP + 1 + 15 * 7, "same scalp and lock budget"):
+			continue
+		var scale := 230.0 / m.p.head_h
+		var apex := m._v[CAP]
+		heights.append((apex.y - m.p.height) * scale)
+		var drop := INF
+		var coverage := 1.0
+		for i: int in CAP:
+			var offset := (m._v[i] - apex) * scale
+			var radius := Vector2(offset.x, offset.z).length()
+			if radius >= 48.0 and radius <= 66.0:
+				drop = minf(drop, -offset.y)
+			if m._c0[4 * i + 1] >= 0.90:
+				coverage = minf(coverage, m._c0[4 * i + 3])
+		print("    seed %d crown drop %.1f mm" % [SEEDS[k], drop])
+		check(drop > 6.0 and drop < 14.0, "outer curls below a rounded crown")
+		check(coverage > 0.90, "dense coverage at the crown")
+	check(heights.size() == SEEDS.size() and heights.max() - heights.min() > 4.0, "vary the height of the curls")
+
+
 func test_curly_fringe_contour() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("female"))
 	p.hair_style = BodyParams.HAIR_CURLY

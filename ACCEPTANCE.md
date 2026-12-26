@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for [curly crowns and lip placement](docs/reports/crown-silhouette.md), 94 distinct focused tests, four speech captures and the blink preview. The 128-person trace missed the optional 100 ms target. Tier 2 Characters remains open.
+
 Linux PASS for the [five-metre turn and temple comparison](docs/reports/eye-lighting.md), 91 distinct focused tests, the level-head blink preview and four speech captures. The matched no-lift control failed both late closure checks as intended. Tier 2 Characters remains open.
 
 Linux PASS for [the fringe and first detailed stride](docs/reports/curly-fringe.md), 79 distinct focused tests and 15 identical crowd mesh comparisons. The grey curls and ear edge still stand out. Tier 2 Characters remains open.

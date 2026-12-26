@@ -113,6 +113,20 @@ from the project. Earlier runs used a 1600x900 always-on-top window.
 
 ## Five-metre variation · 2026-12-26
 
+[Crown silhouette and mouth landmarks](docs/reports/crown-silhouette.md), 0ce7f76 to 0c7f89b. Godot 4.5.2 on Linux x86-64 with four CPUs of quota. At 1600×900 llvmpipe kept Laptop at 23 draws / 217,926 primitives in daylight and 11 / 72,642 in shade. Medium retained 35 / 353,675 and 19 / 141,474 in the turn. Aligned Laptop hair luma RMSE rose from 1.52 to 1.58. The peak beard step rose from 12 to 18 levels despite RMSE falling from 1.53 to 1.51. No hardware GPU or Mac timing.
+
+Use the alternating build procedure below with the same five bodies and hair indices. Reusing bone weights on the rigid part of the skull (4075829) matched all 66 pairs byte for byte, including six warm-ups. Across three trials its median build times fell from 48.47 / 43.87 / 41.40 to 45.47 / 41.84 / 39.08 ms. With all changes the medians went from 42.85 / 44.98 / 46.29 to 41.33 / 42.18 / 45.03 ms. The respective p95s went from 111.08 / 63.77 / 65.01 to 76.46 / 66.36 / 143.85 ms. Long builds still occur. Near vertex counts and the 15 default crowd arrays matched.
+
+[Strict minute traces](#complete-walk-intervals) on 0c7f89b. Laptop passed on 8,628 frames, 37 visible at peak, people p99 3.133 ms. Its 90.629 ms maximum had 0.338 ms in people, with 90 ms CPU steal on CPU 1 over the enclosing 92.28 ms.
+
+| 128 submitted every frame | Frames | Mean people ms | Worst frame ms | People on worst frame ms | 100 ms limit |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 1 | 8,444 | 4.76 | 100.705 | 74.282 | FAIL |
+| 2 | 8,513 | 4.61 | 57.731 | 56.055 | PASS |
+| 3 | 8,639 | 4.42 | 39.332 | 37.853 | PASS |
+
+The first maximum included 35.899 ms in crowd drive, 20.242 ms in pose and five physics steps. No mesh jobs ran at the people peak. CPU 2 showed 40 ms of steal in the enclosing 102.64 ms with a 22.20 ms sampling gap and no quota throttles. Those observations cannot explain the entire delay. The optional target and the earlier 255.7 ms hitch remain open.
+
 [Eye lighting and temple curls](docs/reports/eye-lighting.md), 5be34ed to dedd0a5, Linux x86-64, Godot 4.5.2, four CPUs of quota. At 1600×900 llvmpipe retained Laptop daylight 23 draws / 217,926 primitives and shade 11 / 72,642. Medium retained 35 / 353,675 and 19 / 141,474 in side light. Aligned Laptop pan luma RMSE went from 1.54 to 1.52 across the hair and 1.88 to 1.93 at the temple, peak 30 on both. No hardware GPU or Mac timing.
 
 Each of three offline headless trials alternated 60 build pairs after six warm-ups with the portrait body types, seeds 301–366 and hair indices 0,2,5,4,3. Mesh strip reuse alone (0348253) retained byte-identical arrays. The median of trial medians fell from 40.72 to 39.79 ms. With the new hair, medians went from 40.99 / 39.95 / 44.43 to 40.33 / 39.12 / 46.03 ms. The respective p95s went from 70.60 / 50.44 / 61.97 to 75.13 / 51.30 / 64.31 ms. No consistent speedup overall. All near vertex counts matched. Fifteen crowd templates with default hair (seeds 301–315) retained byte-identical arrays.

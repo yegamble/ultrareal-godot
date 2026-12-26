@@ -428,6 +428,7 @@ func test_face_profile_and_lip_clearance() -> void:
 		var mesh: Array = HumanMesh.build(p)
 		var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
 		var attrs: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
 		var normals: PackedVector3Array = mesh[Mesh.ARRAY_NORMAL]
 		var jaw: float = 0.0
 		var cheek: float = 0.0
@@ -449,15 +450,18 @@ func test_face_profile_and_lip_clearance() -> void:
 				cheek = maxf(cheek, absf(v.x))
 			if absf(v.x) > 0.001:
 				continue
+			# The lip rows travel with the mouth. Read their rest levels
+			# from the shader coordinates and measure depth on the mesh.
+			var level := uv[i].y + 0.5
 			if h >= 0.30 and h < 0.40:
 				tip = maxf(tip, v.z)
 				section_count += 1
 				check(normals[i].z > 0.50, "no dark shelf under the nose")
-			elif h >= 0.19 and h < 0.24:
+			elif level >= 0.19 and level < 0.24:
 				lip = maxf(lip, v.z)
-			elif absf(h - 0.177) < 0.001:
+			elif absf(level - 0.177) < 0.001:
 				lower_lip = maxf(lower_lip, v.z)
-			elif absf(h - 0.139) < 0.001:
+			elif absf(level - 0.139) < 0.001:
 				hollow = maxf(hollow, v.z)
 			elif absf(h - 0.085) < 0.001:
 				chin = maxf(chin, v.z)
@@ -481,6 +485,7 @@ func test_jaw_skinning_and_speech_transitions() -> void:
 	var bones: PackedInt32Array = mesh[Mesh.ARRAY_BONES]
 	var weights: PackedFloat32Array = mesh[Mesh.ARRAY_WEIGHTS]
 	var attrs: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+	var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
 	var lip: int = -1
 	var lip_weight: float = 0.0
 	var beard_weight: float = 0.0
@@ -492,9 +497,14 @@ func test_jaw_skinning_and_speech_transitions() -> void:
 			if bones[k] != HumanSkeleton.JAW or weights[k] == 0.0:
 				continue
 			var part: float = attrs[4 * i]
-			if h > 0.28 or v.z < -0.013 or (h >= 0.2145 and absf(v.x) < 0.024):
+			var level := h
+			if part == HumanMesh.PART_HEAD:
+				level = uv[i].y + 0.5
+			elif part == HumanMesh.PART_BEARD:
+				level = attrs[4 * i + 1]
+			if h > 0.28 or v.z < -0.013 or (level >= 0.2145 and absf(v.x) < 0.024):
 				stray += 1
-			if part == HumanMesh.PART_HEAD and absf(v.x) < 0.001 and absf(h - 0.177) < 0.002:
+			if part == HumanMesh.PART_HEAD and absf(v.x) < 0.001 and absf(level - 0.177) < 0.002:
 				lip = i
 				lip_weight = weights[k]
 			if part == HumanMesh.PART_BEARD:
@@ -2008,18 +2018,22 @@ func test_ear_lobe_attachment() -> void:
 
 
 func test_chin_profile_turn() -> void:
-	for kind: String in ["male", "female", "child", "elder"]:
+	# Include a low mouth on an older face, where the hollow can pinch.
+	for index: int in 5:
+		var kind: String = ["male", "female", "child", "elder", "elder"][index]
 		var d := BodyParams.canonical(kind)
-		d.appearance_seed = 11
+		d.appearance_seed = 46 if index == 4 else 11
 		var p := BodyParams.from_identity(d)
 		var mesh := HumanMesh.build(p)
 		var v: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
 		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		# Select anatomical rows in rest UVs, then measure the displaced profile.
+		var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
 		var profile := PackedVector3Array()
 		for i: int in v.size():
 			if tags[i * 4] != HumanMesh.PART_HEAD or tags[i * 4 + 2] != 0.25:
 				continue
-			var h := (v[i].y - p.chin_y) / p.head_h
+			var h := uv[i].y + 0.5
 			if h > 0.01 and h < 0.14:
 				profile.append(v[i])
 		check_eq(profile.size(), 6, "chin through the hollow below the lower lip")
@@ -2035,19 +2049,23 @@ func test_chin_profile_turn() -> void:
 func test_lower_lip_roundness() -> void:
 	# Seed 1 has a shallow lower lip. Include it to catch a seam that
 	# projects past the lip even when the curvature looks smooth.
-	for index: int in 8:
+	# Seed 26 places the seam low, compressing the chin below it.
+	const SEEDS := [11, 1, 26]
+	for index: int in 4 * SEEDS.size():
 		var kind: String = ["male", "female", "child", "elder"][index % 4]
 		var d := BodyParams.canonical(kind)
-		d.appearance_seed = 11 if index < 4 else 1
+		d.appearance_seed = SEEDS[index / 4]
 		var p := BodyParams.from_identity(d)
 		var mesh := HumanMesh.build(p)
 		var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
 		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		# Select anatomical rows in rest UVs, then measure the displaced profile.
+		var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
 		var profile := PackedVector3Array()
 		for i: int in points.size():
 			if tags[i * 4] != HumanMesh.PART_HEAD or tags[i * 4 + 2] != 0.25:
 				continue
-			var h := (points[i].y - p.chin_y) / p.head_h
+			var h := uv[i].y + 0.5
 			if h > 0.11 and h < 0.22:
 				profile.append(points[i])
 		check_eq(profile.size(), 6, "upper chin through upper lip")
@@ -2158,6 +2176,28 @@ func test_trouser_knee_shape() -> void:
 			widths[i] += (bounds.y - bounds.x) / bands[i].size()
 	print("    knee and calf widths mm ", widths * 1000)
 	check(widths.x > 0.095 and widths.y - widths.x > 0.004, "side seam narrows around the knee")
+
+
+func test_upper_head_follows_one_bone() -> void:
+	for kind: String in ["toddler", "child", "female", "male", "elder"]:
+		for crowd: bool in [false, true]:
+			var m := HumanMesh.new()
+			m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+			m.j = HumanSkeleton.joints(m.p)
+			m.crowd = crowd
+			m.detail = HumanMesh.DETAIL_CROWD if crowd else HumanMesh.DETAIL_NEAR
+			m._trunk(14 if crowd else 52)
+			var sampled := 0
+			for i: int in m._v.size():
+				if m._c0[4 * i] != HumanMesh.PART_HEAD or m._uv[i].y < -0.23:
+					continue
+				sampled += 1
+				var base := 4 * i
+				if not check(m._bones[base] == HumanSkeleton.HEAD and m._w[base] == 1.0, kind + " rigid skull"):
+					break
+				if not check(m._w[base + 1] + m._w[base + 2] + m._w[base + 3] == 0.0, kind + " no jaw or neck bleed"):
+					break
+			check(sampled > 14, kind + " upper head sampled")
 
 
 func test_strip_matches_individual_triangles() -> void:
