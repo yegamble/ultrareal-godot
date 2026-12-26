@@ -1918,6 +1918,13 @@ func _hairline(style: int, cx: float, sz: float, parting: float) -> float:
 			offset += 0.27 * sweep * signf(parting)
 			notch *= 1.0 - 0.65 * sweep
 			line += 0.046 * sweep * smoothstep(0.53, 1.0, sz)
+		elif not crowd and style == BodyParams.HAIR_PONYTAIL:
+			# Tension lifts the roots beside the part. The heavier side
+			# sweeps down to the temple before meeting the sideburn.
+			var across := -cx * signf(parting)
+			fringe *= 0.20
+			notch *= 0.38
+			line += (0.058 - 0.138 * smoothstep(0.16, 0.78, across)) * smoothstep(0.38, 0.68, sz)
 		elif not crowd and style == BodyParams.HAIR_SHORT:
 			# Vary the outline from a blunt crop to a peak. A lifted
 			# centre softens the transition toward receding temples.
@@ -2009,6 +2016,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		brushed = smoothstep(0.36, 0.86, 0.5 + 0.5 * cos(float(posmod(p.seed, 997)) * 2.4))
 	elif style == BodyParams.HAIR_PONYTAIL:
 		sweep_height *= 0.35
+		brushed = 0.75
 	var thick: float = _hair_thickness(style) * (1.0 + 0.28 * sin(phase))
 	var head_c := Vector3(0.0, p.chin_y + 0.5 * p.head_h, -0.012 * p.height / 1.75)
 	# Match _shell's arithmetic order for the offset direction.
@@ -2249,7 +2257,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 
 # Tapered bundles rooted in the actual shell. Keep the existing head
 # weights, surface and cutout material. A tuft costs five triangles.
-func _hair_wisps(first: int, n: int, head: Vector3, hs: float, phase: float, parting: float, brushed: float) -> void:
+func _hair_wisps(first: int, n: int, head: Vector3, hs: float, phase: float, parting: float, swept: float) -> void:
 	# Eight fringe locks and seven crown locks. Stagger their roots
 	# and spans to let the tips overlap on their way to the temples.
 	const COLUMNS := [4, 6, 8, 10, 12, 13, 16, 18, 2, 6, 9, 11, 13, 16, 20]
@@ -2260,7 +2268,6 @@ func _hair_wisps(first: int, n: int, head: Vector3, hs: float, phase: float, par
 	var short := p.hair_style == BodyParams.HAIR_SHORT
 	var curly := p.hair_style == BodyParams.HAIR_CURLY
 	# Brushed styles keep the forehead clear. Reuse the part's sweep.
-	var swept := 0.75 if p.hair_style == BodyParams.HAIR_PONYTAIL else brushed
 	var fringe_row := 2 if swept > 0.6 else 1
 	for k: int in COLUMNS.size():
 		var col: int = COLUMNS[k]
