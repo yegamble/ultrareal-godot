@@ -105,8 +105,14 @@ void fragment() {
 	ALBEDO = alb;
 	ROUGHNESS = rough;
 	SPECULAR = spec;
+	float through = v_part > 4.5 && v_part < 6.5 ? 1.25 : 0.25;
+	// The ear uses a separate UV chart. Transmit light through the
+	// exposed rim while retaining the dark folds in the bowl.
+	if (v_part > 8.5 && v_part < 9.5 && v_c0.z > 0.5) {
+		through += 0.9 * v_c0.w;
+	}
 	SSS_STRENGTH = sss * sss_scale;
 	AO = occl;
 	AO_LIGHT_AFFECT = 0.3;
-	BACKLIGHT = vec3(sss * 0.25) * alb;
+	BACKLIGHT = vec3(sss * through) * alb;
 }

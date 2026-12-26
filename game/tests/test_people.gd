@@ -770,6 +770,33 @@ func test_cpu_cost_50_and_128_people() -> void:
 	check(costs[1] < costs[0] * 2.5 + 0.02, "per-person cost %.3f ms (50) vs %.3f ms (128)" % [costs[0], costs[1]])
 
 
+func test_pose_support_preserves_the_sample_and_floor_cache() -> void:
+	var sys := PeopleSystem.new()
+	var p := Person.new()
+	p.set_identity(_ident(1, 0, 38, 1.65))
+	p.activity = HumanPose.ACT_WALK
+	p.pos.y = 0.1
+	sys._drive_pose(p)
+	check_eq(p.pose.floor_y, p.pos.y, "missing terrain falls back to sample height")
+	# Simulate a cached path just below the interpolated walkway.
+	p.floor_cache = 0.0
+	p.pos.z = 0.011
+	sys._drive_pose(p)
+	check_eq(p.pose.pos, Vector3(0, 0, 0.011), "walker follows ground within cache range")
+	check_eq(p.pos, Vector3(0, 0.1, 0.011), "grounding preserves sample")
+	p.pos.z = 0.022
+	sys._drive_pose(p)
+	check_eq(p.pose.floor_y, p.pos.y, "small steps accumulate from the last query")
+	p.floor_cache = -0.4
+	p.activity = HumanPose.ACT_TALK
+	sys._drive_pose(p)
+	check(p.pose.seated_by_height and p.pose.pos == p.pos, "retain seat height on a cache hit")
+	p.indoors = true
+	sys._drive_pose(p)
+	check(not p.pose.seated_by_height and not p.pose.outdoors, "entering a building invalidates outdoor support")
+	sys.free()
+
+
 func test_converted_workplace_and_stair_heights() -> void:
 	var sys: PeopleSystem = _system()
 	var w := SimWorld.new()

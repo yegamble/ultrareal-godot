@@ -300,6 +300,17 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				// Wider groups survive downsampling. Vary the sheen along
 				// their direction instead of a uniform highlight on the shell.
 				float contrast = 1.0 - smoothstep(0.04, 0.42, L.hair.r);
+				// Grey and white fibres scatter more light. The blue channel
+				// separates them from even the lightest blond in linear RGB.
+				if (L.hair.b > 0.11) {
+					float pale = smoothstep(0.11, 0.40, L.hair.b);
+					sss = 0.14 * pale;
+					if (!hanging) {
+						// Some light returns through shorter hair from the scalp.
+						float undercoat = 1.0 - smoothstep(0.35, 0.88, coord);
+						albedo = mix(albedo, L.skin, 0.28 * pale * undercoat);
+					}
+				}
 				fibers = mix(fibers, locks, 0.27 + 0.19 * contrast);
 				// A band of lighter fibres curves over each lock. Break it
 				// at the valleys and keep recessed roots out of the sheen.

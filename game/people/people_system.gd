@@ -218,7 +218,7 @@ func _on_batch(m: Dictionary) -> void:
 			p.extra_delay = 0.0
 			p.hold = 0.0
 			p.sample(now)
-			_ground_person(p)
+			p.ground_pose(self)
 			p.pose.activity = p.activity
 			p.pose.snap(p.pos, p.heading)
 			p.lie_resolved = false
@@ -503,8 +503,8 @@ func _physics_process_body(_delta: float) -> void:
 func floor_at(p: Person, x: float, z: float, hint: float) -> float:
 	if world == null:
 		return NAN
-	var bid: int = int(p.place.get("building", 0))
-	if p.indoors and bid != 0:
+	var bid: int = int(p.place.get("building", 0)) if p.indoors else 0
+	if bid != 0:
 		var b: SimBuilding = world.buildings.get_building(bid)
 		if b != null:
 			var bf: BuildingFloors = _floors_of(b)
@@ -566,13 +566,7 @@ func _floors_of(b: SimBuilding) -> BuildingFloors:
 
 ## Body support height for the person this frame, and pose inputs.
 func _drive_pose(p: Person) -> void:
-	var pose: HumanPose = p.pose
-	pose.pos = p.pos
-	pose.heading = p.heading
-	pose.activity = p.activity
-	pose.reported_speed = p.speed
-	pose.outdoors = not p.indoors
-	_ground_person(p)
+	p.drive_pose(self)
 	if p.activity == HumanPose.ACT_SLEEP and not p.lie_resolved:
 		_resolve_lie(p)
 
@@ -766,28 +760,6 @@ func _rank_candidates() -> void:
 
 static func _closer(a: Person, b: Person) -> bool:
 	return a.dist < b.dist
-
-
-func _ground_person(p: Person) -> void:
-	# Re-evaluated only when the person moved (floors / terrain are static per frame).
-	var f: float
-	if p.floor_valid and p.floor_indoor == p.indoors and absf(p.pos.x - p.floor_at_pos.x) < 0.02 and absf(p.pos.z - p.floor_at_pos.z) < 0.02 and absf(p.pos.y - p.floor_at_pos.y) < 0.02:
-		f = p.floor_cache
-	else:
-		f = floor_at(p, p.pos.x, p.pos.z, p.pos.y)
-		if is_nan(f):
-			f = p.pos.y
-		p.floor_cache = f
-		p.floor_at_pos = p.pos
-		p.floor_valid = true
-		p.floor_indoor = p.indoors
-	var pose: HumanPose = p.pose
-	pose.floor_y = f
-	pose.seated_by_height = p.pos.y - f > 0.3
-	# Walking / standing: the feet follow the rendered ground, not the core's
-	# walkway height.
-	if (p.activity == HumanPose.ACT_WALK or p.activity == HumanPose.ACT_IDLE or p.activity == HumanPose.ACT_DISTRESS) and p.pos.y - f < 0.2:
-		pose.pos.y = f
 
 
 ## Sleeping: lie along the bed (or sofa) under the spot, head at the wall end.

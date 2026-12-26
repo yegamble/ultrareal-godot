@@ -799,6 +799,11 @@ func _trunk(n: int) -> void:
 		if rigid_head:
 			_wreset()
 			_wadd(HumanSkeleton.HEAD, 1.0)
+		# The lobe ends 29 mm below the ear centre on a 230 mm head.
+		# Shade the skin beneath the overhang, fading into the upper jaw.
+		var lobe := 0.0
+		if not crowd and rigid_head and v < 0.42:
+			lobe = 0.68 * _g(v - 0.350, 0.036)
 		for i: int in n:
 			var th := angles[i]
 			var cx := cosines[i]
@@ -888,6 +893,9 @@ func _trunk(n: int) -> void:
 				# single ring creates a dark line as the head inclines.
 				var shade := 0.18 * (1.0 - smoothstep(-0.01, 0.11, v)) if crowd else 0.43 * (1.0 - smoothstep(-0.06, 0.16, v))
 				ao = 1.0 - shade * smoothstep(0.0, 0.48, sz)
+			elif lobe > 0.0 and absf(sz) < 0.32:
+				var depth := (pos.z - ring_c.z) / p.head_h
+				ao *= 1.0 - lobe * _g(depth + 0.012, 0.050)
 			# Above the jaw the skin shader reads age in centuries.
 			# Keep height through the collar and neck transition.
 			var coord: float = float(p.age) * 0.01 if is_head and v > 0.08 else (yy - raised) / p.height
