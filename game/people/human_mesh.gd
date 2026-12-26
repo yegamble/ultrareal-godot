@@ -2256,9 +2256,12 @@ func _temple_locks(phase: float, parting: float) -> void:
 			_wadd(HumanSkeleton.HEAD, 1.0 - loose)
 			_wadd(HumanSkeleton.LOOSE_HAIR, loose)
 			var start: int = _v.size()
+			# Narrow the loose lock in profile below the ear. Keep its
+			# cheek clearance and the width seen from the front.
+			var depth := 1.8 if tucked else 1.8 - 0.80 * smoothstep(0.45, 1.0, t)
 			for i: int in SIDES:
 				var th: float = TAU * float(i) / float(SIDES)
-				var pos: Vector3 = c + r * Vector3(cos(th), 0.0, 1.8 * sin(th))
+				var pos: Vector3 = c + r * Vector3(cos(th), 0.0, depth * sin(th))
 				if not tucked and k == 7:
 					# Stagger the cut across the bundle instead of a conical point.
 					pos.y += hs * (0.006 * sin(th) - sg * 0.005 * cos(th) + 0.0015 * cos(2.0 * th + phase) + 0.0025)

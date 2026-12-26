@@ -96,6 +96,13 @@ func _run(mode: String) -> void:
 	if variant not in ["side", "turn"] and args.size() > 2 and image.get_size() == Vector2i(1600, 900):
 		if mode == "residents" and args[2].capitalize() == "Laptop":
 			_report_lids(image, 792, 807, 298)
+			# Six eyes with a visible cheek below, across the five residents.
+			if variant in ["shade", "pan"]:
+				for centre: Vector2i in [Vector2i(356, 327), Vector2i(572, 333), Vector2i(792, 298),
+						Vector2i(807, 298), Vector2i(1031, 338), Vector2i(1236, 308)]:
+					var shadow := eye_shadow(image, centre)
+					print("Eye at %s: centre/skin %.1f%%, ends/centre %.1f%%" % [
+						centre, 100.0 * shadow.x, 100.0 * shadow.y])
 			var edge := beard_edge(image, Rect2i(788, 315, 6, 8))
 			print("Beard cheek edge, mean steepest step %.2f, mean contrast %.2f" % [edge.x, edge.y])
 		elif mode == "walk" and args[2].capitalize() == "Medium":
@@ -213,6 +220,29 @@ static func beard_edge(image: Image, patch: Rect2i) -> Vector2:
 			previous = level
 		total += Vector2(step, skin - lowest)
 	return total / patch.size.y
+
+
+# Compare the dark centre with the tapered ends. The cheek is a
+# steadier reference than the forehead when a fringe crosses the brow.
+static func eye_shadow(image: Image, centre: Vector2i) -> Vector2:
+	var skin := 0.0
+	for y: int in [centre.y + 4, centre.y + 5]:
+		for x: int in range(centre.x - 3, centre.x + 4):
+			skin += _luma(image.get_pixel(x, y))
+	skin /= 14.0
+	var core := 0.0
+	var ends := 0.0
+	for dx: int in range(-5, 6):
+		var lowest := skin
+		for y: int in range(centre.y - 2, centre.y + 3):
+			lowest = minf(lowest, _luma(image.get_pixel(centre.x + dx, y)))
+		if absi(dx) <= 1:
+			core += skin - lowest
+		elif absi(dx) >= 3:
+			ends += skin - lowest
+	if core == 0.0:
+		return Vector2.ZERO
+	return Vector2(core / (3.0 * skin), ends / (2.0 * core))
 
 
 # Brightest ridge between two darker rows in a 3 by 10 pixel column.
