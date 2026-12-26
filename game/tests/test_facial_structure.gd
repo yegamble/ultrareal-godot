@@ -99,6 +99,24 @@ func test_lid_contrast_rejects_merged_shadows() -> void:
 	check(is_equal_approx(Capture.lid_contrast(strip, 1, 8), 15.0), "lit lid between lash and brow")
 
 
+func test_nose_separation_requires_two_shadows() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(6, 7, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(3, 5)
+	image.fill(Color.BLACK)
+	check_eq(Capture.nose_separation(image, centre), 0.0, "unlit tip")
+	for value: int in [80, 200]:
+		var half := value >> 1
+		var mid := value - (value >> 2)
+		image.fill(Color8(value, value, value))
+		image.fill_rect(Rect2i(0, 5, 6, 2), Color8(half, half, half))
+		check_eq(Capture.nose_separation(image, centre), 0.0, "dark bar")
+		image.fill_rect(Rect2i(2, 5, 2, 2), Color8(mid, mid, mid))
+		check_eq(Capture.nose_separation(image, centre), 0.25, "lit septum between two wings")
+		image.fill_rect(Rect2i(4, 5, 2, 2), Color8(value, value, value))
+		check_eq(Capture.nose_separation(image, centre), 0.0, "one shadow cannot suggest a pair")
+
+
 func test_nose_wing_and_lip_contours() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("female"))
 	var low := Vector3.INF
@@ -175,6 +193,26 @@ func test_eye_shadow_distinguishes_taper_from_pupil_fade() -> void:
 		check_eq(Capture.eye_shadow(patch, centre), Vector2(1, 0.5), "taper preserves the dark centre")
 		patch.fill_rect(Rect2i(4, 2, 3, 1), Color8(half, half, half))
 		check_eq(Capture.eye_shadow(patch, centre), Vector2(0.5, 1), "faded centre loses the gaze")
+
+
+func test_eye_band_needs_adjacent_rows_and_columns() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(7, 8, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(3, 2)
+	patch.fill(Color.BLACK)
+	check_eq(Capture.eye_band(patch, centre), Vector2.ZERO, "unlit cheek")
+	for value: int in [80, 200]:
+		var skin := Color8(value, value, value)
+		var half := value >> 1
+		var shadow := Color8(half, half, half)
+		patch.fill(skin)
+		patch.fill_rect(Rect2i(2, 4, 3, 1), shadow)
+		check_eq(Capture.eye_band(patch, centre), Vector2(0.25, 0), "one thin line fades across two rows")
+		patch.fill_rect(Rect2i(2, 3, 3, 1), shadow)
+		check_eq(Capture.eye_band(patch, centre), Vector2(0.5, 3), "stable moving eye")
+		patch.fill_rect(Rect2i(0, 0, 7, 1), shadow)
+		patch.fill_rect(Rect2i(0, 3, 1, 2), shadow)
+		check_eq(Capture.eye_band(patch, centre), Vector2(0.5, 3), "ignore the brow and a separate dot")
 
 
 func test_lid_contrast_normalizes_for_exposure() -> void:
