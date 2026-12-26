@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
+- [The satchel swings clear of the thigh](docs/reports/satchel-arm.md). The moving sleeve and bag no longer intersect in the sampled stride. Next inspect the hard cheek shadow in profile and the unassigned time in nearby pose updates.
+
 - [Crown shape and mouth height](docs/reports/crown-silhouette.md) lowered the near-level width of the turning haircut from 61–64% to 29–38%. Lip height now varies with the face, and the beard follows. Next inspect shaded eyes and the straight arm beside the satchel through a stride.
 
 - [Eyes in motion and short curls](docs/reports/eye-lighting.md) retained three to five pixels of dark eye detail through four sampled turn frames and removed the white stripe across the silver temple. Shaded sockets still look too dark, and the mouths look similar at rest.

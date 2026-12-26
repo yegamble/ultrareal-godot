@@ -184,6 +184,8 @@ var hand_shape := Vector2.ZERO
 # Middle and ring flexion for the left hand (xy) and right hand (zw).
 var inner_shape := Vector4.ZERO
 var _walk_curl := Vector2.ZERO
+var _satchel_pivot := Vector3.ZERO
+var _satchel_room := 0.0
 const PACK_INWARD: float = 0.34
 const SATCHEL_REACH_TIME: float = 0.25
 const SATCHEL_SHIFT: float = 0.77
@@ -236,6 +238,9 @@ func _init(params: BodyParams) -> void:
 	# steady the strap with the right hand. Packs have a strap each side.
 	var steady: bool = posmod(p.seed * 3 + 1, 7) < 3
 	if p.bag == BodyParams.Bag.SATCHEL:
+		_satchel_pivot = p.satchel_center(1.0) - joints[HumanSkeleton.CHEST]
+		_satchel_pivot.z += BodyParams.SATCHEL_STANDOFF * p.stoop * p.height / 1.75
+		_satchel_room = clampf(0.10 + (p.hip_half_w - p.shoulder_half) / p.elbow_drop, 0.045, 0.16)
 		_street_carriage = Carriage.RIGHT if steady else Carriage.FREE
 	elif p.bag == BodyParams.Bag.PACK and steady:
 		_street_carriage = Carriage.LEFT if _bias > 0.0 else Carriage.RIGHT
@@ -787,6 +792,17 @@ func _update(dt: float, trace_near: bool = false) -> void:
 		travel = 1.0 - travel * travel * travel
 		var across := lerpf(travel, smoothstep(0.22, 0.85, sitting), 0.55)
 		off[HumanSkeleton.WEBBING] = Vector3(-SATCHEL_SHIFT * p.hip_half_w * across, lift * (2.0 - travel) * travel, (0.021 - BodyParams.SATCHEL_STANDOFF * p.stoop) * s * travel)
+		# Swing the lower edge around the strap attachment as the thigh
+		# comes forward. Measure in the bag's frame after leg IK.
+		rot[HumanSkeleton.WEBBING] = Quaternion.IDENTITY
+		if outdoors and w_walk > 0.001:
+			var chest := rot[HumanSkeleton.SPINE] * rot[HumanSkeleton.CHEST]
+			var thigh := chest.inverse() * (rot[HumanSkeleton.L_UPPER_LEG] * rest_thigh_dir[0])
+			var rise := maxf(thigh.z - 0.24, 0.0) * w_walk * (1.0 - travel) * (1.0 - w_lie)
+			if rise > 0.0:
+				var tilt := Quaternion(Vector3.RIGHT, -0.65 * rise)
+				rot[HumanSkeleton.WEBBING] = tilt
+				off[HumanSkeleton.WEBBING] += _satchel_pivot - tilt * _satchel_pivot + Vector3.UP * (0.036 * s * rise)
 	if trace_near:
 		FrameProbe.end(&"people.pose_webbing", adjust_start)
 		adjust_start = Time.get_ticks_usec()
@@ -1106,6 +1122,16 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	var carriage: int = _street_carriage if outdoors else _carriage
 	if outdoors and p.bag == BodyParams.Bag.SATCHEL:
 		roll_l += 0.145  # swing outside the bag
+		if activity == ACT_WALK and not sitting and not airborne and reaction == REACT_NONE:
+			# Open the elbow out as the sleeve comes alongside the bag.
+			# Wider hips need a little more room below the shoulder.
+			var ease := walk * (1.0 - w_run) * (1.0 - crouch)
+			var forward := 1.0 - smoothstep(-0.55, 0.90, c)
+			roll_l += _satchel_room * forward * ease
+			# Let the upper arm trail the hand through the forward arc.
+			var bend := (0.10 + 0.14 * forward) * ease
+			arm_l -= 0.32 * bend
+			elb_l += bend
 		# The crowd stores arm pitch and elbow bend only. On recovery
 		# the bag is already at the hip, so start with its clearance.
 		if recover and activity == ACT_WALK:
@@ -1484,6 +1510,12 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 		_walk_curl = _walk_curl.lerp(target, 1.0 - exp(-10.0 * dt))
 		if trail == 0.0 and _walk_curl.length_squared() < 0.000001:
 			_walk_curl = Vector2.ZERO
+		# The left arm swings wide of the satchel. Let the thumb turn
+		# forward as the fingers gather on the backswing. Roll about
+		# the forearm so the wrist keeps its clearance over the bag.
+		if outdoors and p.bag == BodyParams.Bag.SATCHEL and _walk_curl.x < 0.0:
+			var relax := 0.12 * smoothstep(0.0, 0.12, -_walk_curl.x) - 0.24 * _walk_curl.x
+			rot[HumanSkeleton.L_LOWER_ARM] *= Quaternion(off[HumanSkeleton.L_HAND].normalized(), -relax)
 	if turn >= 0.0 or _s[S.PALM] != 0.0 or _s[S.WRIST] != 0.0 or _s[S.STRAP] != 0.0:
 		# Twist around the elbow-to-wrist line so turning the palm never
 		# pulls the wrist out of its arc. Ease out on a change of activity.
@@ -1582,10 +1614,10 @@ func _guide_satchel(weight: float) -> void:
 	var parent := rot[HumanSkeleton.L_SHOULDER]
 	var shoulder := off[HumanSkeleton.L_SHOULDER] + parent * off[arm]
 	var s := p.height / 1.75
-	var normal := Vector3.BACK.rotated(Vector3.UP, 0.59)
-	var across := Vector3.RIGHT.rotated(Vector3.UP, 0.59)
+	var normal := rot[HumanSkeleton.WEBBING] * Vector3.BACK.rotated(Vector3.UP, 0.59)
+	var across := rot[HumanSkeleton.WEBBING] * Vector3.RIGHT.rotated(Vector3.UP, 0.59)
 	var center := Vector3(0.76 * p.hip_half_w, p.hip_y + 0.085 * s, 0.43 * p.hip_d + (0.042 + BodyParams.SATCHEL_STANDOFF * p.stoop) * s + p.belly * 0.6)
-	var wrist := center + off[HumanSkeleton.WEBBING] - joints[HumanSkeleton.CHEST]
+	var wrist := rot[HumanSkeleton.WEBBING] * (center - joints[HumanSkeleton.CHEST]) + off[HumanSkeleton.WEBBING]
 	wrist += (across * 0.105 + normal * (0.065 + 0.15 * (1.0 - weight))) * s
 	var fingers := (-across + Vector3.DOWN * 0.35 + normal * 0.21).normalized()
 	_reach_arm(arm, parent, wrist - shoulder, Vector3(1.0, -1.0, -0.3), fingers, normal.slide(fingers).normalized(), off[arm + 1].length(), off[arm + 2].length(), weight)
@@ -1614,6 +1646,7 @@ func rest_hands() -> void:
 	_s[S.SATCHEL_REACH] = 0.0
 	_s[S.LAP] = 0.0
 	_walk_curl = Vector2.ZERO
+	rot[HumanSkeleton.WEBBING] = Quaternion.IDENTITY
 	off[HumanSkeleton.WEBBING] = Vector3.ZERO
 	_hand_shapes(Vector2.ZERO, 0.0, true)
 	_s[S.PALM] = 0.0

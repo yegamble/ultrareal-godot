@@ -113,6 +113,10 @@ from the project. Earlier runs used a 1600x900 always-on-top window.
 
 ## Five-metre variation · 2026-12-26
 
+[Satchel stride](docs/reports/satchel-arm.md), b392cfb. Linux x86-64, Godot 4.5.2, four CPUs of quota. The strict Laptop minute covered 8,634 frames with up to 37 people visible. People p99 was 2.587 ms. The longest frame took 73.938 ms, including 19.848 ms in people. A different 42.739 ms frame spent 29.523 ms in near poses, 29.202 ms outside named phases and 0.002 ms in webbing. The enclosing 45.143 ms sample included 40 ms CPU steal. Attribution is open.
+
+The [strict crowd minute](#complete-walk-intervals) submitted 128 people on all 8,594 frames. People averaged 4.20 ms. The peak frame took 73.751 ms with 65.861 ms in people, 44.78 ms for 10 near and 17.69 ms for 118 crowd, zero mesh jobs. Neither trace reproduced 255.7 ms. Render checks used llvmpipe at 1600×900 on Laptop and Medium. No hardware GPU or Mac timing.
+
 [Crown silhouette and mouth landmarks](docs/reports/crown-silhouette.md), 0ce7f76 to 0c7f89b. Godot 4.5.2 on Linux x86-64 with four CPUs of quota. At 1600×900 llvmpipe kept Laptop at 23 draws / 217,926 primitives in daylight and 11 / 72,642 in shade. Medium retained 35 / 353,675 and 19 / 141,474 in the turn. Aligned Laptop hair luma RMSE rose from 1.52 to 1.58. The peak beard step rose from 12 to 18 levels despite RMSE falling from 1.53 to 1.51. No hardware GPU or Mac timing.
 
 Use the alternating build procedure below with the same five bodies and hair indices. Reusing bone weights on the rigid part of the skull (4075829) matched all 66 pairs byte for byte, including six warm-ups. Across three trials its median build times fell from 48.47 / 43.87 / 41.40 to 45.47 / 41.84 / 39.08 ms. With all changes the medians went from 42.85 / 44.98 / 46.29 to 41.33 / 42.18 / 45.03 ms. The respective p95s went from 111.08 / 63.77 / 65.01 to 76.46 / 66.36 / 143.85 ms. Long builds still occur. Near vertex counts and the 15 default crowd arrays matched.
