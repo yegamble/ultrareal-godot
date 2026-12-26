@@ -1978,13 +1978,17 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		if style == BodyParams.HAIR_LONG:
 			scatter = lerpf(0.019, 0.003, brushed)
 		elif curly:
-			scatter += 0.024 * smoothstep(0.4, 0.86, sin(th))
+			# At 44 columns the two shortest waves have only three
+			# samples per curl. Leave the broad sweep to the roots
+			# and let the overlapping wisps break up its edge.
+			scatter += (0.024 if crowd else 0.0075) * smoothstep(0.4, 0.86, sin(th))
 		var root := line + scatter * sin(th * 13.0 + phase)
 		if not crowd and not bald:
 			# Two uneven breaks at the front leave room for overlapping
 			# wisps. Do not move the sideburns at the ears.
 			var fringe := smoothstep(0.43, 0.77, sin(th)) * (1.0 - brushed)
-			root += fringe * (0.014 * sin(th * 7.0 + phase) + 0.007 * sin(th * 17.0 - phase))
+			var fine := 0.0025 if curly else 0.007
+			root += fringe * (0.014 * sin(th * 7.0 + phase) + fine * sin(th * 17.0 - phase))
 			if style == BodyParams.HAIR_SHORT:
 				# Let one loose section escape toward the heavier temple.
 				var drop := cos(th) * signf(parting) + 0.38 + 0.16 * sin(phase)
@@ -2086,6 +2090,15 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 					var crest := 0.38 * curl + 0.21 * bend + 0.11 * ripple
 					flow += 0.15 * curl + 0.11 * bend
 					lift *= 1.0 + crest * (1.0 - smoothstep(0.93, 0.99, v))
+					# The shorter curls behind the ears taper into the nape.
+					if sz < 0.54 and v < 0.74:
+						var tuck := lerpf(0.34, 0.56, smoothstep(0.0, -0.36, sz))
+						lift *= 1.0 - tuck * smoothstep(0.54, 0.16, sz) * smoothstep(0.74, 0.48, v)
+					if rim > 0.0 and sz > 0.56:
+						# Reuse sparse scalp coverage to let skin show
+						# through the roots without shifting the cutout.
+						var front := smoothstep(0.56, 0.84, sz)
+						hair_uv = -0.47 * rim * front * (0.86 + 0.14 * ripple)
 				else:
 					# Neighbouring locks take different arcs between the
 					# part and temples. Keep the underlying waves broad.
