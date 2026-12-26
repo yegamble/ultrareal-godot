@@ -612,6 +612,17 @@ func test_crowd_slots_follow_the_current_pose_and_identity() -> void:
 		var start: int = who.template * renderer.capacity * CrowdRenderer.STRIDE
 		check(renderer._all.slice(start, start + CrowdRenderer.STRIDE) == expected, "all 20 floats match on tick %d" % tick)
 		check_eq(renderer.count(), 2 if tick < 3 else 1, "all visible people submitted")
+	# The last visible walker leaves. The next frame must have no record.
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	sys._process_body(1.0 / 60.0)
+	FrameProbe.take()
+	check_eq(FrameProbe.take_counts().get(&"crowd_slow_ordinal", 0), 1, "one visible walker")
+	b.place["purpose"] = 9
+	sys._process_body(1.0 / 60.0)
+	check_eq(FrameProbe.take().get(&"people.crowd_slowest", -1), 0, "empty crowd")
+	check(not FrameProbe.take_counts().has(&"crowd_slow_start_us"), "empty frame clears resident trace")
+	FrameProbe.set_enabled(probing)
 
 
 func test_candidate_ranking_matches_comparator() -> void:
@@ -646,6 +657,24 @@ func test_candidate_ranking_matches_comparator() -> void:
 	sys.free()
 
 
+# Check both peaks after timing. A stale frame or a mix of independent
+# maxima would place the interval outside its frame or break the sum.
+func _crowd_resident(probes: Dictionary, counts: Dictionary, start: int, end: int, population: int) -> Dictionary:
+	var ordinal := int(counts.get(&"crowd_slow_ordinal", 0))
+	var offset := int(counts.get(&"crowd_slow_start_us", -1)) - start
+	var drive := int(counts.get(&"crowd_slow_drive_us", -1))
+	var pose := int(counts.get(&"crowd_slow_pose_us", -1))
+	var prep := int(counts.get(&"crowd_slow_prep_us", -1))
+	var write := int(counts.get(&"crowd_slow_write_us", -1))
+	var elapsed := int(probes.get(&"people.crowd_slowest", 0))
+	check(ordinal > 0 and ordinal <= population, "crowd ordinal in the measured batch")
+	check(offset >= 0 and offset + elapsed <= end - start, "slow resident belongs to this frame")
+	check(drive >= 0 and pose >= 0 and prep >= 0 and write >= 0, "all resident phases present")
+	check_eq(drive + pose + prep + write, elapsed, "split covers exactly one slow resident")
+	return {"ordinal": ordinal, "was_hidden": bool(counts.get(&"crowd_slow_hidden", 0)),
+		"start_us": offset, "drive_us": drive, "pose_us": pose, "prep_us": prep, "write_us": write}
+
+
 func test_cpu_cost_50_and_128_people() -> void:
 	var costs: Array[float] = []
 	for n: int in [50, 128]:
@@ -668,6 +697,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 		var peak_jobs: int = 0
 		var peak_counts := Vector2i.ZERO
 		var peak_probes: Dictionary = {}
+		var peak_counters: Dictionary = {}
 		var submitted: int = n
 		var crowd_times := PackedFloat32Array()
 		var peak_start: int = 0
@@ -721,6 +751,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 					peak_jobs = sys._jobs.size()
 					peak_counts = Vector2i(sys.stat_near, sys.stat_crowd)
 					peak_probes = probes
+					peak_counters = counts
 					peak_start = last
 					peak_end = now
 				count += 1
@@ -730,6 +761,8 @@ func test_cpu_cost_50_and_128_people() -> void:
 		hb.stop()
 		check(last - start >= duration_us, "include the final crowd frame")
 		check(frame_peak_us >= peak_end - peak_start, "cover the frame containing the peak people update")
+		var frame_resident := _crowd_resident(frame_probes, frame_counts, frame_peak_end - frame_peak_us, frame_peak_end, n)
+		var peak_resident := _crowd_resident(peak_probes, peak_counters, peak_start, peak_end, peak_counts.y)
 		if trace:
 			# Relate the peak update to the entire frame between two
 			# process_frame signals without sampling wall time in the loop.
@@ -739,6 +772,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 				"population": n, "submitted_min": submitted, "frames": count, "measured_s": (last - start) / 1e6,
 				"unix_ms": unix_ms - (now - frame_peak_end) / 1000.0, "people_ms": frame_people_ms,
 				"frame_ms": frame_peak_us / 1000.0, "steps_us": frame_probes,
+				"crowd_resident": frame_resident,
 				"physics_steps": frame_counts.get(&"people_physics_steps", 0),
 				"longest_physics_step_us": frame_counts.get(&"people_physics_max_us", 0),
 				"body_targets": frame_counts.get(&"people_body_targets", 0),
@@ -747,6 +781,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 			print("CROWD_PEAK ", JSON.stringify({
 				"population": n, "unix_ms": unix_ms - (now - peak_end) / 1000.0, "people_ms": worst,
 				"frame_ms": (peak_end - peak_start) / 1000.0, "steps_us": peak_probes,
+				"crowd_resident": peak_resident,
 			}))
 		check_eq(submitted, n, "every measured frame includes every walker")
 		var parts: int = int(peak_probes.get(&"people.crowd_drive", 0)) + int(peak_probes.get(&"people.crowd_pose", 0)) + int(peak_probes.get(&"people.crowd_pack", 0))
