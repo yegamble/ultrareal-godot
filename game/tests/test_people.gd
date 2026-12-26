@@ -1332,6 +1332,52 @@ func test_crowd_arm_word() -> void:
 	check_near(float((packed >> 18) & 63) / 24.0, 2.37, 0.021, "right elbow")
 
 
+# The satchel-side fingers used to pass through the trousers for the
+# first few near frames. Check both skinned outlines as the thigh rises.
+func test_satchel_hand_clears_thigh_on_promotion() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var p := BodyParams.from_identity(Capture.RESIDENTS[0])
+	check_eq(p.bag, BodyParams.Bag.SATCHEL, "outdoor satchel walker")
+	var pose := HumanPose.new(p)
+	pose.activity = HumanPose.ACT_WALK
+	pose.outdoors = true
+	pose.snap(Vector3.ZERO, 0.0)
+	for tick: int in 40:
+		pose.pos.z += 1.425 / 20.0
+		pose.update_crowd(1.0 / 20.0)
+	pose.phase = 0.125
+	var mesh := HumanMesh.new()
+	mesh.p = p
+	mesh.j = pose.joints
+	var wrist := mesh._arm(1.0, HumanMesh.ARM_SIDES)
+	mesh._hand(1.0, HumanMesh.HAND_SIDES, wrist)
+	mesh._leg(1.0, 16)
+	var gap := INF
+	for tick: int in 12:
+		pose.pos.z += 1.425 / 60.0
+		pose.update(1.0 / 60.0)
+		var g := pose.fk()
+		var hand := INF
+		var thigh := -INF
+		for i: int in mesh._v.size():
+			var part := mesh._c0[4 * i]
+			if part != HumanMesh.PART_HAND and part != HumanMesh.PART_LEG:
+				continue
+			var x := 0.0
+			for k: int in 4:
+				var j := 4 * i + k
+				if mesh._w[j] > 0.0:
+					var bone := mesh._bones[j]
+					x += mesh._w[j] * (g[bone] * (mesh._v[i] - pose.joints[bone])).x
+			if part == HumanMesh.PART_HAND:
+				hand = minf(hand, x)
+			else:
+				thigh = maxf(thigh, x)
+		gap = minf(gap, hand - thigh)
+	print("    left hand to trouser seam %.1f mm" % (gap * 1000.0))
+	check(is_finite(gap) and gap > 0.0, "hand stays outside the thigh from the first near frame")
+
+
 func test_satchel_follows_outdoor_wardrobe() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("male"))
 	p.seed = 98
