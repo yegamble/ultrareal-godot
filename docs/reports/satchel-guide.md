@@ -1,0 +1,7 @@
+# Steadying a satchel · 2026-12-23
+
+[Before on left, revised on right](../screenshots/realism/satchel-guide.mp4). Same 44 cm seat, seed 87 and framing as [the clearance pass](seated-satchel.md). At tick 250 the original satchel shifts across the shirt with both hands down. The revised left hand steadies its front while the right settles independently. The hand clears the bag on release and returns to the lap. All 17 pairs match in draw and primitive counts on Linux llvmpipe, settling at 9 draws and 28,016 primitives.
+
+In [MOT17-09](https://motchallenge.net/sequenceVideos/MOT17-09-DPM-raw.mp4#t=5.27,5.69) one hand holds the strap while the other gestures. [MOT17-02](https://motchallenge.net/sequenceVideos/MOT17-02-DPM-raw.mp4#t=1,10) shows compact bent arms around the bench and carried bags. Neither shows this full transition. The brief panel contact is an inferred action. The initial lift still precedes the hand, and the fingers remain spread during the hold.
+
+After 90 idle ticks the test samples all 120 seated entry ticks at 60 Hz for three adult builds. At ticks 15, 23 and 29, rays from the left hand along the panel normal missed the bag on all nine baseline samples. Minimum signed gaps on the revised CPU mesh were 1.65 mm for male, 1.29 mm for female and 1.49 mm for elder. No bag edges crossed sampled hand, arm or leg triangles in 360 poses. This does not guarantee clearance at every body size or during an interrupted reach.

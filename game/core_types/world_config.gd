@@ -32,7 +32,7 @@ const BASE: Dictionary = {
 	"size_m": 2000.0, "planet_radius_m": 0.0, "gravity": 9.80665,
 	"population_density": 0.3, "urban_density": 0.3, "building_density": 0.3, "water_coverage": 0.15,
 	"terrain_elevation": 0.4, "climate": 0.5, "geological_age": 0.5, "vegetation_density": 0.5,
-	"infrastructure_density": 0.3, "arch_style": "contemporary", "tech_era": "modern",
+	"infrastructure_density": 0.3, "connected_rooms": true, "arch_style": "contemporary", "tech_era": "modern",
 	"env_complexity": 2, "physics_complexity": 2, "destruction_fidelity": 2, "persistence": 2,
 	"max_active_npcs": 0,
 }
@@ -158,6 +158,7 @@ const TOOLTIPS: Dictionary = {
 	"geological_age": "Geological age, 0 (young, rugged) .. 1 (old, eroded).",
 	"vegetation_density": "Plant cover, 0 (barren) .. 1 (dense forest).",
 	"infrastructure_density": "Roads, sidewalks and street furniture, 0 .. 1.",
+	"connected_rooms": "Varied front entries, direct kitchen connections and smaller bathrooms. Older saves retain their layouts.",
 	"arch_style": "Architectural style keyword (free text in the core; matched by keyword by core/settle).",
 	"tech_era": "Technology era keyword (free text in the core).",
 	"env_complexity": "Environment simulation fidelity, 0 Low .. 4 Experimental.",
@@ -197,7 +198,9 @@ func to_dict() -> Dictionary:
 	var out: Dictionary = {}
 	for k: String in BASE:
 		var v: Variant = data.get(k, BASE[k])
-		if typeof(BASE[k]) == TYPE_INT:
+		if typeof(BASE[k]) == TYPE_BOOL:
+			out[k] = bool(v)
+		elif typeof(BASE[k]) == TYPE_INT:
 			out[k] = int(v)
 		elif typeof(BASE[k]) == TYPE_FLOAT:
 			out[k] = float(v)
@@ -213,10 +216,14 @@ static func from_json(text: String) -> WorldConfig:
 		return null
 	var d: Dictionary = parsed
 	var c := WorldConfig.new()
+	if d.has("gen_version"):
+		c.data["connected_rooms"] = false
 	for k: String in BASE:
 		if not d.has(k):
 			continue
 		match typeof(BASE[k]):
+			TYPE_BOOL:
+				c.data[k] = bool(d[k])
 			TYPE_INT:
 				c.data[k] = int(d[k])
 			TYPE_FLOAT:

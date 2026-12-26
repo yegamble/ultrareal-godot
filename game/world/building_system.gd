@@ -16,11 +16,10 @@ extends Node3D
 ## computed on WorkerThreadPool from immutable snapshots; the main thread only
 ## creates RIDs, within [member budget_ms].
 ## Per-instance custom data (every group, see building.gdshader): x = damage
-## (from health / state 1), y = window light on glass or base height on
-## facade components (see [method weather_offset]), z = interior (1) or
-## floor / ceiling slab ([constant CUSTOM_SLAB]: its underside always reads as
-## a ceiling, see [method face_reads_interior]), negative for a coordinated
-## facade finish ([method facade_z]), w = 1.
+## (from health / state 1), y = window light on glass or facade_finish,
+## z = interior (1), floor / ceiling slab ([constant CUSTOM_SLAB]), or
+## negative for a coordinated facade finish and panel offset ([method facade_z]).
+## w = window treatment on glass, otherwise 1 + [method weather_offset].
 ## Collision (chunks with lod <= [member collision_max_lod]): one static
 ## PhysicsServer body per chunk holding a shape per intact component (boxes and
 ## convex hulls, shared by size), so a raycast hit (body RID + shape index)
@@ -62,6 +61,16 @@ var interior_range: float = 70.0
 var exterior_range: float = 2500.0
 var budget_ms: float = 2.0
 var max_jobs: int = 2
+## Rebuild the affected chunks through the normal bounded worker path
+## when a quality change moves the silhouette and fine detail limits.
+var small_details: bool = true:
+	set(enabled):
+		if enabled == small_details:
+			return
+		small_details = enabled
+		for c: BChunk in _chunks.values():
+			if c.detail > 0 or c.lod == 1:
+				c.dirty = true
 ## Smallest damage worth reporting from a contact.
 var min_report_damage: float = 0.02
 ## World fidelity (destruction.debris_bodies): false = detached components
@@ -70,7 +79,20 @@ var debris_bodies: bool = true
 ## World fidelity (destruction.damaged_visuals): false = damage is not drawn.
 var damaged_visuals: bool = true
 
+# A short-lived opening for a walking occupant. Its frame is relative to
+# the chunk, so origin shifts need no changes to the hinge or animation.
+class Passage:
+	var bi: int
+	var comp: int
+	var key: String
+	var chunk: Vector2i
+	var threshold: Vector3
+	var normal: Vector3
+	var hold: float
+	var fraction: float
+
 class BChunk:
+	var passages: Array[Passage] = []
 	var key: Vector2i
 	var lod: int = 0
 	var detail: int = 0
@@ -103,6 +125,7 @@ class BuildJob:
 	var cz: int
 	var buildings: Array[SimBuilding] = []
 	var states: Array[PackedByteArray] = []
+	var roles: PackedStringArray = []
 	var exclude: Dictionary = {}
 	var debris_pose: Dictionary = {}
 	var inflight_pose: Dictionary = {}   # "bid:comp" -> Transform3D (in flight, not yet a body)
@@ -110,6 +133,9 @@ class BuildJob:
 	var lit: Dictionary = {}             # "bid:comp" -> window light 0..1
 	var damage_shown: bool = true
 	var want_collision: bool = false
+	var near_detail: bool = true
+	var small_details: bool = false
+	var architecture: bool = false
 	# output
 	var group_keys: PackedInt32Array = PackedInt32Array()
 	var groups: Array[GroupData] = []
@@ -124,12 +150,17 @@ class GroupData:
 	var keys: PackedInt32Array = PackedInt32Array()
 
 var _chunks: Dictionary = {}          # Vector2i -> BChunk
+# Jobs own immutable snapshots. A dropped chunk can go away immediately
+# while its worker finishes, still counting against the same job limit.
+var _retired_tasks: Array[int] = []
 var _dirty_chunks: Dictionary = {}    # Vector2i -> true: chunks with groups to upload
 var _upload_hooked: bool = false
 ## Group buffers uploaded after single-instance changes (see [method upload_instances]).
 var stat_group_uploads: int = 0
 var _bld_chunk: Dictionary = {}       # building id -> Vector2i
 var _body_chunk: Dictionary = {}      # body RID -> Vector2i
+var _crossing: Dictionary[String, Passage] = {}
+var _passage_timer: float = 0.0
 var _open_doors: Dictionary = {}      # "bid:comp" -> true
 ## Detached components waiting to become rigid bodies ("bid:comp" -> impulse),
 ## in arrival order: a StructuralUpdate can detach hundreds of components at
@@ -176,6 +207,7 @@ static func dkey(building: int, comp: int) -> String:
 
 
 func _exit_tree() -> void:
+	_collect_retired(true)
 	if RenderingServer.frame_pre_draw.is_connected(upload_instances):
 		RenderingServer.frame_pre_draw.disconnect(upload_instances)
 	_upload_hooked = false
@@ -212,6 +244,7 @@ func set_chunk(ch: SimChunkData) -> void:
 		for b: SimBuilding in c.buildings:
 			if _bld_chunk.get(b.id) == key:
 				_bld_chunk.erase(b.id)
+		_forget_passages(c)
 		c.buildings = ch.buildings
 		for b: SimBuilding in c.buildings:
 			_bld_chunk[b.id] = key
@@ -233,10 +266,22 @@ func set_chunk(ch: SimChunkData) -> void:
 			c.inflight[dkey(ch.moving_building[i], ch.moving_component[i])] = [Transform3D(Basis(q), p), ch.moving_lin[i], ch.moving_ang[i], int(ch.moving_flags[i])]
 	_reconcile_debris(c)
 	if ch.has_buildings:
-		# Doors: the core's persisted state (component flag 8) is authoritative.
-		for b: SimBuilding in c.buildings:
+		# The core's persisted door state (component flag 8) is authoritative.
+		for bi: int in c.buildings.size():
+			var b: SimBuilding = c.buildings[bi]
 			for i: int in b.count():
 				if b.kind(i) == SimBuilding.KIND_DOOR:
+					var size: Vector3 = b.size(i)
+					if c.lod <= collision_max_lod and maxf(size.x, size.z) <= 1.35:
+						var frame := Transform3D(b.basis(), Vector3(b.ox - key.x * 64.0, b.oy, b.oz - key.y * 64.0)) * b.local_frame(i)
+						var door := Passage.new()
+						door.chunk = key
+						door.bi = bi
+						door.comp = i
+						door.key = dkey(b.id, i)
+						door.threshold = frame.origin - Vector3.UP * (size.y * 0.5)
+						door.normal = frame.basis.z if size.x >= size.z else frame.basis.x
+						c.passages.append(door)
 					if (b.cflags(i) & SimBuilding.FLAG_DOOR_OPEN) != 0:
 						_open_doors[dkey(b.id, i)] = true
 					else:
@@ -272,13 +317,16 @@ func drop_chunk(key: Vector2i) -> void:
 	if c == null:
 		return
 	if c.task >= 0:
-		WorkerThreadPool.wait_for_task_completion(c.task)
+		if FrameProbe.enabled and not WorkerThreadPool.is_task_completed(c.task):
+			FrameProbe.count(&"building_dropped_busy")
+		_retired_tasks.append(c.task)
 		c.task = -1
 	for b: SimBuilding in c.buildings:
 		if debris != null:
 			debris.release_building(b.id)
 		if _bld_chunk.get(b.id) == key:
 			_bld_chunk.erase(b.id)
+	_forget_passages(c)
 	_free_render(c)
 	_free_body(c)
 	_chunks.erase(key)
@@ -302,7 +350,7 @@ func building_count() -> int:
 
 
 func pending_count() -> int:
-	var n: int = 0
+	var n: int = _retired_tasks.size()
 	for k: Vector2i in _chunks:
 		var c: BChunk = _chunks[k]
 		if c.dirty or c.task >= 0:
@@ -346,10 +394,11 @@ func _process(delta: float) -> void:
 	FrameProbe.end(&"building_system.proc", t0)
 
 
-func _process_body(_delta: float) -> void:
+func _process_body(delta: float) -> void:
 	upload_instances()   # normally done before drawing; this catches frames that were not drawn
 	_spawn_waiting()
 	pump(budget_ms)
+	_animate_passages(delta)
 	var now: int = Time.get_ticks_msec()
 	if now - _t_room_lights > 300:
 		_t_room_lights = now
@@ -409,9 +458,22 @@ func _update_room_lights() -> void:
 			l.light_energy = 1.2 * float(cands[k][2]) * night
 
 
+# Never publish an obsolete result, even if the same key has reloaded.
+# Only teardown and explicit synchronous flushes may wait on unfinished work.
+func _collect_retired(block: bool) -> void:
+	var i: int = _retired_tasks.size()
+	while i > 0:
+		i -= 1
+		var task: int = _retired_tasks[i]
+		if block or WorkerThreadPool.is_task_completed(task):
+			WorkerThreadPool.wait_for_task_completion(task)
+			_retired_tasks.remove_at(i)
+
+
 func pump(ms: float) -> void:
 	var t0: int = Time.get_ticks_usec()
-	var running: int = 0
+	_collect_retired(false)
+	var running: int = _retired_tasks.size()
 	for k: Vector2i in _chunks:
 		var c: BChunk = _chunks[k]
 		if c.task >= 0:
@@ -445,6 +507,7 @@ func pump(ms: float) -> void:
 
 ## Synchronously builds everything pending (tests, loading screen).
 func flush() -> void:
+	_collect_retired(true)
 	for i: int in 100:
 		var any: bool = false
 		for k: Vector2i in _chunks:
@@ -478,6 +541,7 @@ func _start(c: BChunk) -> void:
 	for b: SimBuilding in c.buildings:
 		j.buildings.append(b.snapshot())   # the live objects keep changing on this thread
 		j.states.append(b.states.duplicate())
+		j.roles.append(building_role(b.id))
 		if debris != null:
 			for i: int in b.count():
 				if b.states[i] == STATE_DETACHED and debris.has_debris(b.id, i):
@@ -489,6 +553,11 @@ func _start(c: BChunk) -> void:
 	j.lit = _lit.duplicate()
 	j.damage_shown = damaged_visuals
 	j.want_collision = c.lod <= collision_max_lod
+	j.near_detail = c.detail > 0
+	j.small_details = j.near_detail and small_details
+	# Preserve silhouettes through the first 192 m on Laptop. Higher
+	# settings carry the additions one LOD ring farther, out to 384 m.
+	j.architecture = j.near_detail or c.lod == 0 or (small_details and c.lod == 1)
 	c.job = j
 	c.dirty = false
 	c.task = ThreadGuard.task(BuildingSystem._build_job.bind(j), "building chunk")
@@ -502,11 +571,15 @@ static func _build_job(j: BuildJob) -> void:
 	for bi: int in j.buildings.size():
 		var b: SimBuilding = j.buildings[bi]
 		var st: PackedByteArray = j.states[bi]
+		var role: String = j.roles[bi] if bi < j.roles.size() else ""
+		var finish: float = facade_finish(b.id, role)
+		var glazing: float = BuildingFrontage.glazing(role)
 		var bx := Transform3D(Basis(Vector3.UP, b.yaw), Vector3(float(b.ox - corner_x), float(b.oy), float(b.oz - corner_z)))
 		var wall_t: float = exterior_wall_thickness(b.style)
 		var midrise: bool = (b.style >> 8) == ARCH_MIDRISE
 		var layout: int = _hash3(b.id, b.style >> 8, 0)
 		var footprint: Vector3 = b.size(0) if midrise and b.count() > 0 and b.kind(0) == SimBuilding.KIND_FOUNDATION else Vector3.ZERO
+		var design: BuildingArchitecture = BuildingArchitecture.plan(b, wall_t, role, j.near_detail) if j.architecture and not midrise else BuildingArchitecture.new()
 		for i: int in b.count():
 			var s: int = st[i]
 			if s == STATE_REMOVED:
@@ -534,10 +607,12 @@ static func _build_job(j: BuildJob) -> void:
 				mat = panel_finish(b.style, b.pos(i).y)
 			var key: int = ckey(bi, i)
 			var ibit: int = INTERIOR_BIT if interior else 0
-			var light_or_base: float = float(j.lit.get(dk, 0.0)) if kind == SimBuilding.KIND_WINDOW_GLASS else weather_offset(b, i, kind)
-			var custom := Color(component_damage(s, b.health(i)) if j.damage_shown else 0.0, light_or_base, facade_z(b, i, kind, interior, layout), 1.0)
+			var glass := kind == SimBuilding.KIND_WINDOW_GLASS
+			var look: float = float(j.lit.get(dk, 0.0)) if glass else (0.0 if interior else finish)
+			var treatment: float = glazing if glass else 1.0 + weather_offset(b, i, kind)
+			var custom := Color(component_damage(s, b.health(i)) if j.damage_shown else 0.0, look, facade_z(b, i, kind, interior, layout), treatment)
 			if midrise and kind == SimBuilding.KIND_FLOOR_SLAB and s != STATE_DETACHED:
-				var fittings := Color(custom.r, 1.0, 0.0, 1.0)
+				var fittings := Color(custom.r, 0.0, 0.0, 2.0)
 				if b.pos(i).y > b.floors * STOREY_H:
 					for cap: Array in roof_edges(b.pos(i).x, size, frame):
 						_append(j, groups, cap[0], cap[1], key, custom)
@@ -548,12 +623,28 @@ static func _build_job(j: BuildJob) -> void:
 					var storey: int = roundi((b.pos(i).y + size.y * 0.5 - GROUND_FLOOR) / STOREY_H)
 					for band: Array in string_course(layout >> 12, storey, b.floors, footprint, local, size, frame):
 						_append(j, groups, band[0], band[1], key, fittings)
-			if _has_parts(kind, mat) and not (s == STATE_DETACHED and kind == SimBuilding.KIND_DOOR):
-				var parts: Array = render_parts(b, i, frame, s != STATE_DETACHED and j.open_doors.has(dk), wall_t, layout if s != STATE_DETACHED else 0)
+			if i == design.bay:
+				for part: Array in BuildingArchitecture.bay_parts(frame, size, wall_t, design.roof_material):
+					_append(j, groups, part[0], part[1], key, custom)
+			elif design.bay >= 0 and i == design.bay + 1 and s < STATE_DETACHED:
+				for pane: Transform3D in BuildingArchitecture.bay_panes(frame, b.size(design.bay), wall_t):
+					_append(j, groups, GLASS * 1024, pane, key, custom)
+			elif _has_parts(kind, mat) and not (s == STATE_DETACHED and kind == SimBuilding.KIND_DOOR):
+				# Each opening gets one treatment. A fitted shutter, awning or
+				# canopy supersedes the standard surround or porch hood.
+				var shades := layout if s < STATE_DETACHED else 0
+				if kind == SimBuilding.KIND_WINDOW_FRAME and not midrise and (design.shutters.has(i) or i in design.awnings or role == "abandoned"):
+					shades = 0
+				var hood := kind == SimBuilding.KIND_DOOR and role == "" and hash(b.id) % 3 == 0 and design.canopy < 0 and design.entry_clearance > 0.81
+				var parts: Array = render_parts(b, i, frame, s != STATE_DETACHED and j.open_doors.has(dk), wall_t, shades, j.near_detail, 1.0, hood)
+				if not interior and s < STATE_DETACHED and not (midrise and kind == SimBuilding.KIND_DOOR):
+					BuildingFrontage.append(parts, b, i, frame, wall_t, role, j.small_details if kind == SimBuilding.KIND_WINDOW_FRAME else j.near_detail, design)
 				for p: Array in parts:
 					_append(j, groups, int(p[0]) + ibit, p[1], key, custom)
 			else:
 				var shape: int = BuildingShapes.render_shape(kind, size, b.material(i), b.mass(i))
+				if interior and kind == SimBuilding.KIND_FIXTURE and s < STATE_DETACHED:
+					shape = DetailMeshes.fixture_for(shape, role, b.pos(i).y)
 				var f: Transform3D = frame
 				var sz: Vector3 = size
 				if kind == SimBuilding.KIND_WINDOW_GLASS or kind == SimBuilding.KIND_DOOR:
@@ -561,6 +652,16 @@ static func _build_job(j: BuildJob) -> void:
 					f = cf[0]
 					sz = cf[1]
 				_append(j, groups, mat * 1024 + shape + ibit, f * Transform3D(Basis.from_scale(sz), Vector3.ZERO), key, custom)
+				if i == design.border_base and s < STATE_DETACHED:
+					_append(j, groups, BuildingFrontage.TRIM + design.border_shape, frame * design.border, key, custom)
+				if interior and kind == SimBuilding.KIND_TABLE and j.small_details and s < STATE_DETACHED:
+					var seed: int = hash([b.id, i])
+					var setting: int = DetailMeshes.tabletop_for(size, role, seed)
+					if setting >= 0:
+						var dims: Vector3 = DetailMeshes.TABLETOP_SIZES[setting - DetailMeshes.WORKSTATION]
+						var bias: float = (float(seed % 19) - 9.0) * 0.008
+						var pose := Transform3D(Basis.from_scale(dims), Vector3(bias, (size.y + dims.y) * 0.5, 0))
+						_append(j, groups, mat * 1024 + setting + ibit, frame * pose, key, custom)
 			var collide: bool = j.want_collision and kind != SimBuilding.KIND_WINDOW_FRAME and (s != STATE_DETACHED or j.debris_pose.has(dk))
 			if collide:
 				var cframe: Transform3D = frame
@@ -574,6 +675,24 @@ static func _build_job(j: BuildJob) -> void:
 		j.instance_count += gd.keys.size()
 
 
+## WorldInfo uses decimal strings to keep the full integer ID in JSON.
+## Old cores and worlds without a population have no special uses.
+func building_role(id: int) -> String:
+	var population: Variant = world.info.get("population") if world != null else null
+	if population is Dictionary:
+		var roles: Variant = population.get("building_roles")
+		if roles is Dictionary:
+			return str(roles.get(str(id), ""))
+	return ""
+
+
+## A stable paint/roof palette per property, independent of chunk, LOD and
+## individual wall sections. The whole part is the maintenance category.
+static func facade_finish(id: int, role: String) -> float:
+	var category: int = 3 if role == "abandoned" else (2 if role == "vacant" else 1)
+	return float(category) + float(hash(id) & 0xffff) / 65536.0
+
+
 ## Damage shown by the shaders for a component in state [param s] with
 ## [param health] (0 intact .. 1 destroyed).
 static func component_damage(s: int, health: float) -> float:
@@ -584,7 +703,7 @@ static func component_damage(s: int, health: float) -> float:
 
 
 static func _has_parts(kind: int, mat: int) -> bool:
-	if kind == SimBuilding.KIND_DOOR or kind == SimBuilding.KIND_WINDOW_FRAME:
+	if kind == SimBuilding.KIND_DOOR or kind == SimBuilding.KIND_WINDOW_FRAME or kind == SimBuilding.KIND_CHIMNEY:
 		return true
 	return (kind == SimBuilding.KIND_ROOF_PITCHED or kind == SimBuilding.KIND_ROOF_HIP) and _is_roof_material(mat)
 
@@ -687,10 +806,30 @@ static func roof_services(layout: int, local_x: float, size: Vector3, frame: Tra
 	return out
 
 
+## Gen 4 splits one roof along its ridge into consecutive prisms. Only
+## exposed gable ends carry verge trim. Test in the roof's own frame, as
+## consecutive IDs run in opposite directions on an east/west vs north/south
+## ridge. Adjacent roofs at a different height or pitch keep their end boards.
+static func roof_ends(b: SimBuilding, i: int) -> int:
+	var mask: int = 3
+	var size: Vector3 = b.size(i)
+	var frame: Transform3D = b.local_frame(i)
+	for other: int in [i - 1, i + 1]:
+		if other < 0 or other >= b.count() or b.kind(other) != SimBuilding.KIND_ROOF_PITCHED or b.material(other) != b.material(i):
+			continue
+		var s: Vector3 = b.size(other)
+		var delta: Vector3 = frame.basis.transposed() * (b.pos(other) - frame.origin)
+		if absf(b.cyaw(i) - b.cyaw(other)) > 0.001 or absf(s.y - size.y) > 0.001 or absf(s.z - size.z) > 0.001:
+			continue
+		if absf(delta.y) < 0.001 and absf(delta.z) < 0.001 and absf(absf(delta.x) - (size.x + s.x) * 0.5) < 0.001:
+			mask &= 2 if delta.x < 0.0 else 1
+	return mask
+
+
 ## Render instances of a multi-part component: [[group key without the
 ## interior bit, Transform3D (scaled)], ...] in a fixed order (slot order;
 ## [method toggle_door] relies on it).
-static func render_parts(b: SimBuilding, i: int, frame: Transform3D, open: bool, wall_t: float, shade_layout: int = 0) -> Array:
+static func render_parts(b: SimBuilding, i: int, frame: Transform3D, open: bool, wall_t: float, shade_layout: int = 0, near_detail: bool = true, swing: float = 1.0, porch_hood: bool = true) -> Array:
 	var kind: int = b.kind(i)
 	var size: Vector3 = b.size(i)
 	var interior: bool = b.is_interior(i)
@@ -707,20 +846,31 @@ static func render_parts(b: SimBuilding, i: int, frame: Transform3D, open: bool,
 		var bw: float = minf(0.065, minf(w, h) * 0.2)
 		var sw: float = minf(0.04, minf(w, h) * 0.1)
 		var sd: float = minf(0.05, t)
-		_part(out, trim, f, Vector3(0, h * 0.5 - bw * 0.5, 0), Vector3(w, bw, t))
-		_part(out, trim, f, Vector3(0, -h * 0.5 + bw * 0.5, 0), Vector3(w, bw, t))
-		_part(out, trim, f, Vector3(-w * 0.5 + bw * 0.5, 0, 0), Vector3(bw, h - 2.0 * bw, t))
-		_part(out, trim, f, Vector3(w * 0.5 - bw * 0.5, 0, 0), Vector3(bw, h - 2.0 * bw, t))
+		var surround: float = bw if near_detail else bw + sw
+		_part(out, trim, f, Vector3(0, h * 0.5 - surround * 0.5, 0), Vector3(w, surround, t))
+		_part(out, trim, f, Vector3(0, -h * 0.5 + surround * 0.5, 0), Vector3(w, surround, t))
+		_part(out, trim, f, Vector3(-w * 0.5 + surround * 0.5, 0, 0), Vector3(surround, h - 2.0 * surround, t))
+		_part(out, trim, f, Vector3(w * 0.5 - surround * 0.5, 0, 0), Vector3(surround, h - 2.0 * surround, t))
 		var iw: float = w - 2.0 * bw
 		var ih: float = h - 2.0 * bw
-		_part(out, trim, f, Vector3(0, ih * 0.5 - sw * 0.5, 0.005), Vector3(iw, sw, sd))
-		_part(out, trim, f, Vector3(0, -ih * 0.5 + sw * 0.5, 0.005), Vector3(iw, sw, sd))
-		_part(out, trim, f, Vector3(-iw * 0.5 + sw * 0.5, 0, 0.005), Vector3(sw, ih - 2.0 * sw, sd))
-		_part(out, trim, f, Vector3(iw * 0.5 - sw * 0.5, 0, 0.005), Vector3(sw, ih - 2.0 * sw, sd))
-		if w > 1.25:
-			_part(out, trim, f, Vector3(0, 0, 0.005), Vector3(0.05, ih - 2.0 * sw, sd))
-		if h > 1.35:
-			_part(out, trim, f, Vector3(0, ih * 0.5 - ih * 0.3, 0.005), Vector3(iw - 2.0 * sw, 0.045, sd))
+		# Beyond the detail radius, bake the 40 mm sash into the outer
+		# surround. The glass aperture and the muntins stay the same size.
+		if near_detail:
+			_part(out, trim, f, Vector3(0, ih * 0.5 - sw * 0.5, 0.005), Vector3(iw, sw, sd))
+			_part(out, trim, f, Vector3(0, -ih * 0.5 + sw * 0.5, 0.005), Vector3(iw, sw, sd))
+			_part(out, trim, f, Vector3(-iw * 0.5 + sw * 0.5, 0, 0.005), Vector3(sw, ih - 2.0 * sw, sd))
+			_part(out, trim, f, Vector3(iw * 0.5 - sw * 0.5, 0, 0.005), Vector3(sw, ih - 2.0 * sw, sd))
+		# Replacement windows typically match across a house. Preserve the
+		# same major divisions at all LODs, including narrow side windows.
+		var sash: int = hash([b.id, 891]) % 4
+		var opening := Vector2(iw - 2.0 * sw, ih - 2.0 * sw)
+		if sash == 1 and w > 1.4:
+			for side: float in [-1.0, 1.0]:
+				_part(out, trim, f, Vector3(opening.x * 0.26 * side, 0, 0.005), Vector3(0.046, opening.y, sd))
+		elif w > (1.85 if sash == 0 else 1.25):
+			_part(out, trim, f, Vector3(0, 0, 0.005), Vector3(0.05, opening.y, sd))
+		if (sash == 2 and h > 1.0) or (sash == 3 and h > 1.22):
+			_part(out, trim, f, Vector3(0, 0 if sash == 2 else ih * 0.2, 0.005), Vector3(opening.x, 0.045, sd))
 		var bottom: float = b.pos(i).y - h * 0.5
 		var above_floor: float = fposmod(bottom - GROUND_FLOOR, STOREY_H)
 		if above_floor > 0.3 and above_floor < STOREY_H - 0.3:
@@ -729,7 +879,7 @@ static func render_parts(b: SimBuilding, i: int, frame: Transform3D, open: bool,
 			var in_d: float = tw * 0.5 + 0.03
 			_part(out, trim, f, Vector3(0, -h * 0.5 - 0.0125, -in_d * 0.5), Vector3(w + 0.06, 0.025, in_d))
 		if (b.style >> 8) != ARCH_MIDRISE:
-			if shade_layout != 0 and not interior and w > 0.85:
+			if near_detail and shade_layout != 0 and not interior and w > 0.85:
 				# The core leaves 450 mm between openings. Each casing or
 				# decorative shutter uses at most 210 mm of its neighbour's pier.
 				var shutters: bool = (shade_layout & 1) != 0
@@ -759,11 +909,17 @@ static func render_parts(b: SimBuilding, i: int, frame: Transform3D, open: bool,
 		var cf: Array = BuildingShapes.canonical(frame, size)
 		var f: Transform3D = cf[0]
 		var s: Vector3 = cf[1]
-		var leaf_f: Transform3D = _door_open_canonical(f, s) if open else f
+		var leaf_f: Transform3D = _door_open_canonical(f, s, swing) if open else f
 		var mat: int = MaterialLibrary.component_material_id(kind, b.material(i), interior)
 		var shape: int = BuildingShapes.render_shape(kind, s, b.material(i), b.mass(i))
-		out.append([mat * 1024 + shape, leaf_f * Transform3D(Basis.from_scale(s), Vector3.ZERO)])
 		var garage: bool = shape == DetailMeshes.GARAGE_DOOR
+		if garage and hash([b.id, 903]) % 2 == 1:
+			shape = BuildingArchitecture.CARRIAGE
+		elif not garage and not interior:
+			match hash([b.id, 904]) % 3:
+				1: shape = DetailMeshes.DOOR_PAIR
+				2: shape = DetailMeshes.DOOR_HORIZONTAL
+		out.append([mat * 1024 + shape, leaf_f * Transform3D(Basis.from_scale(s), Vector3.ZERO)])
 		if not garage:
 			var steel: int = MaterialLibrary.Mat.STEEL * 1024 + BuildingShapes.SHAPE_BOX
 			var hx: float = s.x * 0.5 - 0.075
@@ -793,7 +949,7 @@ static func render_parts(b: SimBuilding, i: int, frame: Transform3D, open: bool,
 			var y: float = h * 0.5 + 0.27
 			_part(out, steel_key, outer, Vector3(0, y, 0.85), Vector3(w + 1.2, 0.12, 1.5))
 			_part(out, trim, outer, Vector3(0, y - 0.075, 0.86), Vector3(w + 1.12, 0.03, 1.4))
-		elif not interior and not garage and size.x > size.z and b.pos(i).z > 0.0:
+		elif porch_hood and not interior and not garage and size.x > size.z and b.pos(i).z > 0.0:
 			# Front porch hood carried on two short raking brackets. Clear
 			# the swing and the neighbouring windows' trim on narrow piers.
 			var z0: float = tw * 0.5
@@ -810,6 +966,8 @@ static func render_parts(b: SimBuilding, i: int, frame: Transform3D, open: bool,
 	var mat2: int = MaterialLibrary.component_material_id(kind, b.material(i), interior)
 	var shape2: int = BuildingShapes.shape_for(kind, size)
 	out.append([mat2 * 1024 + shape2, frame * Transform3D(Basis.from_scale(size), Vector3.ZERO)])
+	if kind == SimBuilding.KIND_CHIMNEY:
+		return out
 	var fh: float = 0.2
 	var ft: float = 0.03
 	var y0: float = -size.y * 0.5
@@ -821,14 +979,10 @@ static func render_parts(b: SimBuilding, i: int, frame: Transform3D, open: bool,
 		return out
 	var run: float = size.z * 0.5
 	var slope_len: float = sqrt(size.y * size.y + run * run)
-	# Gen 4 splits a gable along its ridge into consecutive sections.
-	# Barge boards belong only on the two free ends of the whole run.
-	var ridge: Vector3 = b.local_frame(i).basis.x
+	var ends: int = roof_ends(b, i)
 	for sx: float in [-1.0, 1.0]:
-		var next: int = i + (1 if sx * (ridge.x + ridge.z) > 0.0 else -1)
-		if next >= 0 and next < b.count() and b.kind(next) == kind and b.material(next) == b.material(i) and b.size(next).is_equal_approx(size):
-			if b.pos(next).distance_to(b.pos(i) + ridge * (sx * size.x)) < 0.001:
-				continue
+		if (ends & (1 if sx < 0.0 else 2)) == 0:
+			continue
 		for sz: float in [-1.0, 1.0]:
 			# verge from the eave (z = sz * run, y = y0) up to the ridge (z = 0, y = -y0)
 			var up_out := Vector3(0.0, run, sz * size.y) / slope_len
@@ -859,16 +1013,16 @@ static func _append(j: BuildJob, groups: Dictionary, gkey: int, xf: Transform3D,
 
 ## Canonical door frame (width X, thickness Z) swung open about its hinge
 ## edge (local -X side).
-static func _door_open_canonical(f: Transform3D, s: Vector3) -> Transform3D:
+static func _door_open_canonical(f: Transform3D, s: Vector3, swing: float = 1.0) -> Transform3D:
 	var hinge := Vector3(-s.x * 0.5, 0.0, 0.0)
-	return f * Transform3D(Basis.IDENTITY, hinge) * Transform3D(Basis(Vector3.UP, DOOR_OPEN_ANGLE), Vector3.ZERO) * Transform3D(Basis.IDENTITY, -hinge)
+	return f * Transform3D(Basis.IDENTITY, hinge) * Transform3D(Basis(Vector3.UP, DOOR_OPEN_ANGLE * swing), Vector3.ZERO) * Transform3D(Basis.IDENTITY, -hinge)
 
 
 ## Door component frame (wire axes, for its collision box) swung open about
 ## the hinge edge of its width.
-static func door_open_frame(frame: Transform3D, size: Vector3) -> Transform3D:
+static func door_open_frame(frame: Transform3D, size: Vector3, swing: float = 1.0) -> Transform3D:
 	var cf: Array = BuildingShapes.canonical(frame, size)
-	var opened: Transform3D = _door_open_canonical(cf[0], cf[1])
+	var opened: Transform3D = _door_open_canonical(cf[0], cf[1], swing)
 	if size.x < size.z:
 		opened = opened * Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3.ZERO)
 	return opened
@@ -942,6 +1096,9 @@ func _commit(c: BChunk) -> void:
 	if old_body.is_valid():
 		PhysicsServer3D.free_rid(old_body)
 	c.built = true
+	for door: Passage in c.passages:
+		if door.fraction > 0.0 and c.buildings[door.bi].states[door.comp] < STATE_DETACHED:
+			_update_leaf(c, door.bi, door.comp, _door_swing(door.key))
 	stat_builds += 1
 	_recount()
 	# State changed while the job ran: hide what must not be static any more,
@@ -966,6 +1123,7 @@ func _place(c: BChunk) -> void:
 	var xf := Transform3D(Basis.IDENTITY, Vector3(c.key.x * 64.0, 0.0, c.key.y * 64.0) - origin)
 	for inst: RID in c.instances:
 		RenderingServer.instance_set_transform(inst, xf)
+		RenderingServer.instance_geometry_set_shader_parameter(inst, &"chunk_origin", xf.origin)
 	if c.body.is_valid():
 		PhysicsServer3D.body_set_state(c.body, PhysicsServer3D.BODY_STATE_TRANSFORM, xf)
 
@@ -1047,8 +1205,10 @@ func component_transform(c: BChunk, b: SimBuilding, i: int) -> Transform3D:
 		return Transform3D(Basis.IDENTITY, corner) * (c.inflight[dk][0] as Transform3D)
 	var bx := Transform3D(Basis(Vector3.UP, b.yaw), Vector3(float(b.ox - c.key.x * 64.0), float(b.oy), float(b.oz - c.key.y * 64.0)))
 	var f: Transform3D = Transform3D(Basis.IDENTITY, corner) * bx * b.local_frame(i)
-	if b.kind(i) == SimBuilding.KIND_DOOR and _open_doors.has(dk):
-		f = door_open_frame(f, b.size(i))
+	if b.kind(i) == SimBuilding.KIND_DOOR:
+		var swing: float = _door_swing(dk)
+		if swing > 0.0:
+			f = door_open_frame(f, b.size(i), swing)
 	return f
 
 
@@ -1290,7 +1450,80 @@ func _hit(h: Dictionary, j: float, impulse: Vector3, from_tool: bool) -> String:
 	return "damaged"
 
 
-## Opens / closes a door hit by a ray (client-side only; not persisted).
+func _forget_passages(c: BChunk) -> void:
+	for door: Passage in c.passages:
+		_crossing.erase(door.key)
+	c.passages.clear()
+
+
+func _door_swing(key: String) -> float:
+	if _open_doors.has(key):
+		return 1.0
+	var door: Passage = _crossing.get(key)
+	return smoothstep(0.0, 1.0, door.fraction) if door != null else 0.0
+
+
+# Check walking trajectories near the viewer at 10 Hz. Test the projected
+# intersection with the door plane to ignore people walking along a wall.
+func _check_passages(p: Person) -> void:
+	var ahead := Vector3(sin(p.heading), 0, cos(p.heading))
+	var cell: Vector2i = world.chunk_of_local(p.pos)
+	for x: int in range(cell.x - 1, cell.x + 2):
+		for z: int in range(cell.y - 1, cell.y + 2):
+			var c: BChunk = _chunks.get(Vector2i(x, z))
+			if c == null or not c.built or c.dirty or c.passages.is_empty():
+				continue
+			var feet: Vector3 = p.pos + origin - Vector3(x * 64.0, 0, z * 64.0)
+			for door: Passage in c.passages:
+				var gap: Vector3 = door.threshold - feet
+				if absf(gap.y) > 0.64 or gap.length_squared() > 3.9:
+					continue
+				gap.y = 0.0
+				var approach: float = ahead.dot(door.normal)
+				if gap.length_squared() > 0.48:
+					if absf(approach) < 0.3:
+						continue
+					var distance: float = gap.dot(door.normal) / approach
+					# Paths can turn square to the wall at a landing
+					# 80 cm out from the door.
+					var tolerance: float = 0.95 if gap.length_squared() < 2.5 else 0.5
+					if distance < 0.0 or (gap - ahead * distance).length_squared() > tolerance * tolerance:
+						continue
+				if _open_doors.has(door.key) or c.buildings[door.bi].states[door.comp] >= STATE_DETACHED:
+					continue
+				door.hold = 0.68
+				_crossing[door.key] = door
+
+
+func _animate_passages(delta: float) -> void:
+	if world == null or world.people == null:
+		return
+	_passage_timer -= delta
+	if _passage_timer <= 0.0:
+		_passage_timer = 0.1
+		for id: int in world.people.people:
+			var p: Person = world.people.people[id]
+			if p.visible and p.dist < 38.0 and p.activity == HumanPose.ACT_WALK:
+				_check_passages(p)
+	if _crossing.is_empty():
+		return
+	for key: String in _crossing.keys():
+		var door: Passage = _crossing[key]
+		var c: BChunk = _chunks[door.chunk]
+		if _open_doors.has(key) or c.buildings[door.bi].states[door.comp] >= STATE_DETACHED:
+			_crossing.erase(key)
+			door.fraction = 0.0
+			continue
+		door.hold = maxf(0.0, door.hold - delta)
+		var previous: float = door.fraction
+		door.fraction = move_toward(previous, 1.0 if door.hold > 0.0 else 0.0, delta / (0.43 if door.hold > 0.0 else 0.70))
+		if door.fraction <= 0.0:
+			_crossing.erase(key)
+		if door.fraction != previous:
+			_update_leaf(c, door.bi, door.comp, _door_swing(key))
+
+
+## Player actions persist. Brief crossings never send DoorState events.
 func toggle_door(hit: Dictionary) -> bool:
 	var h: Dictionary = lookup(hit.get("rid", RID()), int(hit.get("shape", -1)))
 	if h.is_empty():
@@ -1310,11 +1543,15 @@ func toggle_door(hit: Dictionary) -> bool:
 	if world != null and world.client != null:
 		world.client.events.door_state(b.id, i, _open_doors.has(dk))
 		stat_events_door += 1
-	var corner: Vector3 = Vector3(c.key.x * 64.0, 0.0, c.key.y * 64.0) - origin
-	var local: Transform3D = Transform3D(Basis.IDENTITY, -corner) * component_transform(c, b, i)
+	_update_leaf(c, int(h["bi"]), i, _door_swing(dk))
+	return true
+
+
+func _update_leaf(c: BChunk, bi: int, i: int, swing: float) -> void:
+	var b: SimBuilding = c.buildings[bi]
 	var closed: Transform3D = Transform3D(Basis(Vector3.UP, b.yaw), Vector3(float(b.ox - c.key.x * 64.0), float(b.oy), float(b.oz - c.key.y * 64.0))) * b.local_frame(i)
-	var parts: Array = render_parts(b, i, closed, _open_doors.has(dk), exterior_wall_thickness(b.style))
-	var k: int = ckey(int(h["bi"]), i)
+	var parts: Array = render_parts(b, i, closed, swing > 0.0, exterior_wall_thickness(b.style), 0, c.detail > 0, swing, false)
+	var k: int = ckey(bi, i)
 	var sl: PackedInt32Array = c.slots.get(k, PackedInt32Array())
 	# Slots are ordered by group, parts by construction: match them per group.
 	var ibit: int = INTERIOR_BIT if b.is_interior(i) else 0
@@ -1329,8 +1566,8 @@ func toggle_door(hit: Dictionary) -> bool:
 				used[n] = 1
 				break
 	if c.body.is_valid() and c.shape_of.has(k):
+		var local: Transform3D = door_open_frame(closed, b.size(i), swing) if swing > 0.0 else closed
 		PhysicsServer3D.body_set_shape_transform(c.body, int(c.shape_of[k]), local)
-	return true
 
 
 ## Offset the panel-local height by the distance to the ground floor.
@@ -1374,9 +1611,13 @@ static func facade_z(b: SimBuilding, i: int, kind: int, interior: bool, layout: 
 ## Per-instance custom data of a component as the shaders get it.
 func component_custom(b: SimBuilding, i: int) -> Color:
 	var kind: int = b.kind(i)
-	var light_or_base: float = float(_lit.get(dkey(b.id, i), 0.0)) if kind == SimBuilding.KIND_WINDOW_GLASS else weather_offset(b, i, kind)
 	var layout: int = _hash3(b.id, b.style >> 8, 0)
-	return Color(component_damage(b.states[i], b.health(i)) if damaged_visuals else 0.0, light_or_base, facade_z(b, i, kind, b.is_interior(i), layout), 1.0)
+	var interior: bool = b.is_interior(i)
+	var role: String = building_role(b.id)
+	var glass := kind == SimBuilding.KIND_WINDOW_GLASS
+	var look: float = float(_lit.get(dkey(b.id, i), 0.0)) if glass else (0.0 if interior else facade_finish(b.id, role))
+	var treatment: float = BuildingFrontage.glazing(role) if glass else 1.0 + weather_offset(b, i, kind)
+	return Color(component_damage(b.states[i], b.health(i)) if damaged_visuals else 0.0, look, facade_z(b, i, kind, interior, layout), treatment)
 
 
 ## Custom data z of a component: 1 interior, [constant CUSTOM_SLAB] floor /
@@ -1714,7 +1955,7 @@ static func _hash3(a: int, b: int, c: int) -> int:
 
 
 func is_door_open(building: int, comp: int) -> bool:
-	return _open_doors.has(dkey(building, comp))
+	return _door_swing(dkey(building, comp)) > 0.5
 
 
 ## Debris handed back by the pool (cap): render it static at its pose.

@@ -281,6 +281,21 @@ func test_overview_geography() -> void:
 		check(SimProto.decode(w.to_bytes()).has("decode_error"), "rejected bad geography " + invalid)
 
 
+func test_decode_vehicle_batch() -> void:
+	var packet: PackedByteArray = _bin("vehicle_batch")
+	var d: Dictionary = SimProto.decode(packet)
+	var cars: PackedByteArray = d["vehicles"]
+	check_eq(cars.size(), 2 * SimProto.VEHICLE_BYTES, "two cars")
+	check_near(d["calendar"], 10368000.5, 0.00001, "calendar")
+	check_eq(cars.decode_u64(8), 1001, "driver")
+	check_eq(cars.decode_u64(16), 77, "destination")
+	check_near(cars.decode_double(40), -567890.125, 0.00001, "world z")
+	check_near(cars.decode_float(52), -1.5, 0.00001, "reverse")
+	check_eq(cars[58], 10, "appointment")
+	check_eq(cars.decode_u64(59), 77002, "second household")
+	check(not SimProto.decode(packet.slice(0, packet.size() - 1)).has("vehicles"), "refuse incomplete set")
+
+
 func test_decode_chunk_data_all_sections() -> void:
 	var d: Dictionary = SimProto.decode(_bin("chunk_data"))
 	var m: Dictionary = _json("chunk_data")["message"]
@@ -490,3 +505,14 @@ func test_decode_population() -> void:
 		check_eq(gp[i]["building"], u64(places[i]["building"]), "building")
 		for k: String in ["purpose", "storey", "room"]:
 			check_eq(int(gp[i][k]), int(places[i][k]), k)
+
+
+func test_reused_tick_frame() -> void:
+	var client := SimClient.new()
+	var other := SimClient.new()
+	for elapsed: float in [0.016, 0.0, 0.2557, -0.1, 1.4, 0.033]:
+		client._encode_elapsed(elapsed)
+		check(client._tick_frame == SimProto.encode_tick(0, clampf(elapsed, 0, 1)), "reused tick matches encoder")
+		check(other._tick_frame == SimProto.encode_tick(0, 0), "tick frames are private")
+	client.free()
+	other.free()

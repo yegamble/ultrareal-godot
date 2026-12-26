@@ -41,6 +41,9 @@ struct HumanLook {
 	vec3 lip;
 	vec3 iris;
 	vec3 frame;
+	float cut;
+	float bag;
+	float satchel_travel;
 	float sleeve;     // fraction of the arm covered
 	float hem;        // fraction of the leg covered
 	float collar;     // trunk coord (y / H) of the neckline
@@ -48,7 +51,25 @@ struct HumanLook {
 	float stubble;    // 0..1 darker lower face (adult men without a beard)
 	float outdoors;   // 1 = gets wet in rain
 	float detail;     // 1 near (full face), 0 crowd
+	float turn_blink;
+	vec2 speech;      // jaw opening, lip rounding
+	vec4 attention;   // pupil shift, brow response, paired
 };
+
+float hh_checks(float x, float h) {
+	vec2 line = abs(fract(vec2(x, h * 0.57) * 11.0) - 0.5);
+	return 0.62 + 0.27 * smoothstep(0.05, 0.19, line.x) + 0.27 * smoothstep(0.05, 0.19, line.y);
+}
+
+// Paired yarn stripes in the rest pose. Dissolve to the mean when
+// the narrow band would alias at a grazing angle.
+float hh_polo(float line) {
+	float band = abs(fract(line) - 0.5);
+	float aa = clamp(fwidth(line), 0.015, 0.30);
+	float yarn = 1.0 - smoothstep(0.04 - aa, 0.04 + aa, band);
+	yarn += 0.6 * (1.0 - smoothstep(0.02 - aa, 0.02 + aa, abs(band - 0.16)));
+	return mix(yarn, 0.13, smoothstep(0.12, 0.30, aa));
+}
 
 void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLook L,
 		out vec3 albedo, out float rough, out float spec, out float sss, out float occl, out float alpha) {
@@ -60,41 +81,238 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 	alpha = 1.0;
 	bool skin = false;
 	float cloth_k = 0.0;
-	if (part < 0.5) {
-		// Trunk (below the head): neck skin above the collar, then top, then bottom.
-		float front = smoothstep(0.1, 0.25, around) - smoothstep(0.25, 0.4, around);
-		float collar = L.collar - front * 0.008;
+	// BodyParams.Top, 0 tee, 1 striped, 2 shirt, 3 knit, 4 jacket,
+	// 5 hoodie, 6 overshirt, 7 quilted vest. Work in the rest pose so
+	// plackets, straps and edges follow the skin through a whole stride.
+	if (part > 10.5 && part < 11.5) {
+		rough = 0.7;
+		vec3 leather = mix(vec3(0.027, 0.018, 0.013), L.bottom, 0.24);
+		if (uv.x < 1.5) { leather = mix(leather, L.top, 0.28); }
+		if (L.detail > 0.5 && uv.x < 1.5) {
+			// Reinforced bottom and a curved seam around the lid.
+			float x2 = uv.y * uv.y;
+			float seam = coord - 0.855 + 0.19 * x2 * x2;
+			albedo = leather * mix(0.52, 1.32, smoothstep(0.085, 0.10, coord));
+			albedo *= 0.68 + 0.32 * smoothstep(0.003, 0.014, abs(seam));
+		} else if (uv.x > 3.5) {
+			float x = uv.y;
+			float line = coord - 0.74 - 0.045 * x * x;
+			float aa = clamp(fwidth(line), 0.005, 0.08);
+			float zipper = (1.0 - smoothstep(0.009, 0.009 + aa, abs(line))) * min(1.0, 0.026 / aa);
+			float piping = smoothstep(0.89, 0.95, abs(x));
+			albedo = mix(leather, L.top, 0.20) * (1.65 - 0.76 * piping);
+			albedo *= mix(0.65, 1.0, smoothstep(0.03, 0.12, coord));
+			albedo *= 0.45 + 0.55 * smoothstep(0.01, 0.05, abs(line));
+			albedo = mix(albedo, vec3(0.26, 0.24, 0.21), zipper * 0.78);
+			float pull = abs(x - (around < 0.5 ? -0.64 : 0.64) - line * 0.15);
+			if (pull < 0.045 && line > -0.17 && line < 0.02) {
+				albedo = vec3(0.38, 0.34, 0.27);
+				rough = 0.32;
+			}
+		} else if (uv.x > 2.5) {
+			albedo = mix(vec3(0.018, 0.014, 0.012), L.bottom, 0.24);
+			albedo *= 1.0 + 0.35 * smoothstep(0.68, 0.9, abs(uv.y));
+		} else {
+			float edge = 0.58 + 0.085 * uv.y * uv.y;
+			float flap = smoothstep(edge - 0.012, edge, coord);
+			albedo = leather * (0.9 + flap * 0.5);
+			if (L.detail > 0.5) {
+				albedo *= 0.6 + 0.4 * smoothstep(0.0, 0.022, abs(coord - edge));
+				if (abs(uv.y - 0.21) < 0.074 && abs(coord - edge) < 0.045) {
+					albedo = vec3(0.26, 0.21, 0.13);
+				}
+			}
+		}
+	} else if (part > 11.5 && part < 12.5) {
+		albedo = L.top * mix(0.7, 1.12, coord);
+		cloth_k = 1.0;
+	} else if (part < 0.5) {
+		float x = abs(uv.x);
+		float front = step(0.0, uv.y);
+		// Wrap the neckline around the throat without a step at the side.
+		float throat = smoothstep(-0.035, 0.035, uv.y);
+		float collar = L.collar - throat * (1.0 - smoothstep(0.0, 0.085, x)) * 0.021;
+		float h = (coord - L.waist) / (L.collar - L.waist);
 		if (coord > collar) {
 			skin = true;
-		} else if (coord > L.waist) {
-			albedo = L.top;
+			// Height is normalized by stature. Keep contact local to the
+			// first centimetre above the sewn edge on the near rig.
+			if (L.detail > 0.5) {
+				occl = mix(0.59, 1.0, smoothstep(0.0, 0.006, coord - collar));
+				// The underside of the jaw shields the throat from skylight.
+				occl *= 1.0 - 0.43 * throat * smoothstep(0.006, 0.043, coord - L.collar);
+			}
+		} else if (h > 0.0) {
 			cloth_k = 1.0;
+			albedo = L.top;
+			if (L.cut == 4.0 || L.cut == 6.0) {
+				float opening = L.detail > 0.5 ? 1.0 - ao : 0.052 + 0.038 * smoothstep(0.54, 0.98, h);
+				float lapel = x - opening;
+				if (L.detail > 0.5 && L.cut == 6.0) {
+					albedo *= hh_checks(uv.x, h);
+				}
+				if (throat > 0.0) {
+					albedo *= 0.58 + 0.42 * smoothstep(0.001, 0.009, abs(lapel));
+					vec3 tee = mix(vec3(0.64, 0.59, 0.49), L.top, 0.22);
+					if (L.detail > 0.5 && uv.x > 0.0 && abs(lapel - 0.011) < 0.005 && abs(fract(h * 6.0) - 0.5) < 0.048) {
+						albedo = mix(albedo, vec3(0.55), 0.54);
+					}
+					albedo = mix(albedo, tee * (0.62 + 0.38 * smoothstep(0.0, 0.018, -lapel)), throat * (1.0 - smoothstep(-0.002, 0.002, lapel)));
+				}
+			} else if (L.cut == 1.0) {
+				albedo = mix(albedo, vec3(0.68, 0.66, 0.6), 0.39 * (1.0 - smoothstep(0.07, 0.15, abs(fract(h * 9.0) - 0.5))));
+			} else if (L.detail > 0.5) {
+				bool polo = L.cut == 2.0 && L.sleeve < 0.9;
+				if (polo) {
+					float weave = hh_polo(h * 9.0);
+					albedo = mix(albedo, vec3(0.62, 0.59, 0.53), 0.28 * weave);
+				}
+				if (L.cut == 3.0 && ao < 0.97) {
+					// Subtle knitted border on the looser jumpers.
+					float band = abs(h - 0.68);
+					float repeat_x = uv.x * 23.0;
+					float cable = abs(fract(repeat_x) - 0.5);
+					float motif = 1.0 - smoothstep(0.004, 0.015, abs(band - cable * 0.096));
+					float trim = 1.0 - smoothstep(0.002, 0.011, abs(band - 0.068));
+					float coverage = 1.0 - smoothstep(0.14, 0.42, max(fwidth(repeat_x), 9.0 * fwidth(h)));
+					albedo = mix(albedo, vec3(0.54, 0.47, 0.38), coverage * (0.26 * motif + 0.18 * trim));
+				}
+				if (L.cut == 3.0) { albedo *= mix(0.72, 1.0, smoothstep(0.068, 0.08, h)); }
+				if (L.cut == 7.0) {
+					albedo *= mix(0.55, 1.0, smoothstep(0.0, 0.12, abs(fract(7.0 * h) - 0.5)));
+				}
+				if (front > 0.5 && L.cut == 2.0 && !polo) {
+					// Breast pocket, top welt and a shallow pointed base.
+					float side = abs(uv.x - 0.096);
+					float lower = 0.51 + side * 0.52;
+					float hem = min(0.055 - side, min(0.74 - h, h - lower));
+					albedo *= 1.0 - 0.36 * (1.0 - smoothstep(0.001, 0.006, abs(hem)));
+					if (hem > 0.0) { albedo *= h > 0.706 ? 0.78 : 1.09; }
+				}
+				if (front > 0.5 && (L.cut == 2.0 || L.cut >= 5.0) && (!polo || h > 0.73)) {
+					if (polo && x < 0.012) { albedo = L.top; }
+					albedo *= 0.58 + 0.42 * smoothstep(0.002, 0.006, abs(x - 0.009));
+					if (L.cut == 2.0 && x < 0.005 && abs(fract(h * 6.0) - 0.5) < 0.055) {
+						albedo = mix(albedo, vec3(0.55), 0.45);
+					}
+					if (L.cut != 2.0 && x < 0.003) { albedo = vec3(0.12); }
+				}
+			}
+			albedo *= 0.68 + 0.32 * smoothstep(0.007, 0.011, collar - coord);
+			albedo *= 0.77 + 0.23 * smoothstep(0.025, 0.045, h);
+			if (L.bag > 0.5 && (L.detail < 0.5 || L.bag > 1.5)) {
+				float strap = (L.bag < 1.5) ? abs(x - (0.173 - 0.067 * h)) : abs(uv.x - (0.163 - h * 0.29));
+				// The lower strap disappears behind the lifted satchel.
+				if (L.satchel_travel > 0.0 && front > 0.5) {
+					strap = max(strap, 0.32 * L.satchel_travel - h);
+				}
+				float width = L.bag < 1.5 ? 0.022 : 0.014;
+				vec3 webbing = mix(vec3(0.018, 0.014, 0.012), L.bottom, 0.24);
+				albedo = mix(webbing, albedo, smoothstep(width - 0.002, width + 0.002, strap));
+			}
 		} else {
-			albedo = L.bottom;
+			albedo = L.bottom * (0.52 + 0.48 * smoothstep(0.0, 0.055, -h));
 			cloth_k = 2.0;
 		}
 	} else if (part < 1.5) {
-		if (coord < L.sleeve) { albedo = L.top; cloth_k = 1.0; } else { skin = true; }
+		if (coord < L.sleeve) {
+			albedo = (L.cut == 7.0 ? mix(vec3(0.36, 0.32, 0.29), L.top, 0.34) : L.top);
+			if (L.detail > 0.5 && L.cut == 2.0 && L.sleeve < 0.9) {
+				float stripes = hh_polo(8.0 - 9.0 * coord);
+				albedo = mix(albedo, vec3(0.62, 0.59, 0.53), 0.28 * stripes * (1.0 - smoothstep(0.34, 0.37, coord)));
+			}
+			if (L.detail > 0.5 && L.cut == 6.0) {
+				albedo *= hh_checks(uv.x, (uv.y - L.waist) / (L.collar - L.waist));
+			}
+			albedo *= mix(0.65, 1.0, smoothstep(0.042, 0.052, L.sleeve - coord));
+			cloth_k = 1.0;
+		} else { skin = true; }
 	} else if (part < 2.5) {
-		if (coord < L.hem) { albedo = L.bottom; cloth_k = 2.0; } else { skin = true; }
+		if (coord < L.hem) {
+			albedo = L.bottom * ao * mix(0.75, 1.0, smoothstep(0.026, 0.034, L.hem - coord));
+			cloth_k = 2.0;
+		} else if (coord > 0.9) {
+			albedo = mix(vec3(0.18), L.shoe, 0.6);
+			cloth_k = 2.0;
+		} else { skin = true; }
 	} else if (part < 3.5) {
 		skin = true;
 		occl = mix(0.85, 1.0, coord);
 	} else if (part < 4.5) {
-		// Shoe: upper, darker sole band, slightly lighter toe cap.
 		albedo = L.shoe;
-		if (uv.y < 0.16) { albedo = mix(vec3(0.05), L.shoe * 0.6, 0.4); rough = 0.8; } else { rough = 0.45; spec = 0.4; }
+		// Brown leather has a thin dark welt. Trainers have a deeper rubber sole.
+		bool leather = L.shoe.b < 0.60 * L.shoe.r;
+		rough = leather ? 0.43 : 0.62;
+		float sole = leather ? 0.011 : 0.019 + 0.006 * (1.0 - smoothstep(0.1, 0.6, uv.x));
+		if (uv.y < sole) {
+			vec3 rim = leather ? vec3(0.035, 0.021, 0.012) : mix(vec3(0.38, 0.36, 0.32), L.shoe, 0.25);
+			albedo = uv.y < 0.005 ? vec3(0.016) : rim;
+			rough = 0.8;
+		} else if (L.detail > 0.5) {
+			float panel = abs(uv.x - (leather ? 0.74 : 0.66) + (uv.y - 0.02) * (leather ? 1.4 : 4.7));
+			albedo *= 0.6 + 0.4 * smoothstep(0.0, 0.025, panel);
+			// Keep the tongue and laces on the instep.
+			float side = (around - 0.25) * 10.0;
+			if (!leather) {
+				// Recess the mesh between the heel counter and rubber toe guard.
+				float guard = smoothstep(0.77, 0.80, uv.x + 1.7 * (0.05 - uv.y));
+				float heel = 1.0 - smoothstep(0.15, 0.18, uv.x);
+				albedo *= 0.59 + 0.35 * (guard + heel);
+				albedo *= 0.54 + 0.46 * smoothstep(sole, sole + 0.008, uv.y);
+			}
+			if (uv.y > 0.045 && uv.x > 0.33 && uv.x < 0.62 && abs(side) < 1.0) {
+				albedo *= leather ? 0.85 : 0.40;
+				float row = (uv.x - 0.33) * 14.0;
+				vec2 crosses = abs(fract(row + vec2(-0.44, 0.44) * side) - 0.5);
+				float lace = 1.0 - smoothstep(0.05, 0.16, min(crosses.x, crosses.y));
+				vec3 cord = leather ? L.shoe * 0.36 : mix(L.shoe, vec3(0.72), 0.63);
+				albedo = mix(albedo, cord, lace);
+			}
+		}
 	} else if (part < 7.5) {
-		// Hair / long hair / beard: strand noise along the fall direction.
-		float strands = hh_noise(vec2(around * 380.0, coord * 18.0)) * 0.5 + hh_noise(vec2(around * 900.0, coord * 40.0)) * 0.5;
-		albedo = L.hair * mix(0.72, 1.18, strands);
-		rough = mix(0.42, 0.6, strands);
-		spec = 0.45;
-		// Shell coverage (scalp / beard area) cut with alpha scissor: crisp,
-		// smooth hairline independent of the mesh rings.
+		// Broad locks first, then narrower strands following the flow
+		// coordinate baked by the near mesh. The crowd needs only coverage.
+		albedo = L.hair;
+		rough = 0.65;
+		spec = 0.28;
 		if (part < 5.5 || part > 6.5) {
-			alpha = ao + (hh_noise(vec2(around * 700.0, coord * 90.0)) - 0.5) * 0.25;
-			albedo *= mix(0.8, 1.0, smoothstep(0.5, 0.9, ao));
+			alpha = ao;
+		}
+		if (L.detail > 0.5) {
+			bool hanging = part > 5.5 && part < 6.5;
+			float locks = hh_noise(vec2(around * 48.0, coord * (hanging ? 2.6 : 7.0)));
+			// Short facial hairs break up the colour more than the cutout.
+			vec2 frequency = part > 6.5 ? vec2(580.0, 64.0) : vec2(320.0, 17.0);
+			float strands = hh_noise(vec2(around, coord) * frequency + vec2(3.0 * locks, 0.0));
+			float fibers = 0.42 * locks + 0.58 * strands;
+			if (part < 6.5) {
+				// Wider groups survive downsampling. Vary the sheen along
+				// their direction instead of a uniform highlight on the shell.
+				float contrast = 1.0 - smoothstep(0.04, 0.42, L.hair.r);
+				fibers = mix(fibers, locks, 0.19 + 0.19 * contrast);
+				spec = 0.08 + 0.18 * strands;
+				albedo *= 1.0 + (locks - 0.5) * (0.12 + 0.49 * contrast);
+			}
+			albedo *= mix(0.54, 1.56, fibers) * mix(0.72, 1.0, smoothstep(0.5, 0.93, ao));
+			rough = part < 6.5 ? mix(0.77, 0.61, fibers) : mix(0.71, 0.54, fibers);
+			if (hanging) {
+				// Coherent gaps at loose edges and ends. The two faces
+				// share their flow coordinate, including through the hem.
+				alpha = ao + 0.74 * (locks - 0.5) + 0.14 * (strands - 0.5);
+			} else {
+				// Let scalp show between sparse strands without a transparent pass.
+				float fringe = part < 5.5 ? 1.0 - smoothstep(0.62, 0.95, ao) : 0.0;
+				alpha += (strands - 0.5) * (part > 6.5 ? 0.075 : 0.33 + 0.28 * fringe);
+				float root = 1.0 - smoothstep(0.40, part < 5.5 ? 0.96 : 0.84, ao);
+				albedo = mix(albedo, L.skin, part > 6.5 ? (0.055 + root * (0.66 - 0.10 * strands)) : root * (0.73 - 0.38 * strands));
+			}
+			if (part > 6.5) {
+				// Shorter, sparser fibres under the jaw reveal more skin.
+				float underside = 1.0 - smoothstep(0.018, 0.135, coord);
+				float skin_fraction = underside * (0.46 - 0.28 * fibers);
+				albedo = mix(albedo, L.skin, skin_fraction);
+				sss = 0.35 * skin_fraction;
+			}
 		}
 	} else if (part < 8.5) {
 		albedo = L.frame;
@@ -103,60 +321,221 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 	} else if (part < 9.5) {
 		skin = true;
 	} else {
-		float strands = hh_noise(vec2(around * 60.0, coord * 30.0));
-		albedo = L.hair * mix(0.75, 1.15, strands);
-		rough = 0.5;
-		spec = 0.45;
+		float strands = hh_noise(vec2(around * 60.0, coord * 9.0));
+		albedo = L.hair * mix(0.68, 1.25, strands);
+		rough = 0.62;
+		spec = 0.28;
 	}
 	if (skin) {
 		albedo = L.skin;
+		if (part < 0.5) { albedo *= occl; }
 		sss = 0.35;
 		rough = 0.5;
 		spec = 0.3;
-		if (part > 8.5 && part < 9.5) {
-			// Face, painted in face coordinates (x, y - eye) / head height,
-			// on the front of the head only.
-			float frontm = smoothstep(0.08, 0.16, around) * (1.0 - smoothstep(0.34, 0.42, around));
-			vec2 q = vec2(abs(uv.x), uv.y);
-			// Cheeks and lips.
-			albedo = mix(albedo, albedo * vec3(1.04, 0.92, 0.9), hh_ellipse(q, vec2(0.2, -0.13), vec2(0.09, 0.07), 0.6) * 0.5 * frontm);
-			float lips = hh_ellipse(q, vec2(0.0, -0.305), vec2(0.105, 0.034), 0.25) * frontm;
-			albedo = mix(albedo, L.lip, lips * 0.85);
-			float mouth = hh_ellipse(q, vec2(0.0, -0.305), vec2(0.1, 0.006), 0.5) * frontm;
-			albedo = mix(albedo, L.lip * 0.35, mouth * 0.8);
-			rough = mix(rough, 0.35, lips);
-			// Stubble shadow on the lower face.
-			float jaw = (1.0 - smoothstep(-0.3, -0.18, uv.y)) * smoothstep(-0.05, 0.25, around) * (1.0 - smoothstep(0.25, 0.55, around));
-			albedo = mix(albedo, albedo * vec3(0.78, 0.78, 0.8), jaw * L.stubble * 0.55 * (1.0 - lips));
-			// Nostrils.
-			albedo *= 1.0 - 0.5 * hh_ellipse(q, vec2(0.045, -0.165), vec2(0.018, 0.01), 0.6) * frontm;
-			// Eyebrows.
-			float bx = (q.x - 0.14) / 0.09;
-			float brow_y = 0.105 + 0.02 * (1.0 - bx * bx);
-			float brow = (1.0 - smoothstep(0.8, 1.05, abs(bx))) * (1.0 - smoothstep(0.006 + 0.006 * (1.0 - abs(bx)), 0.014 + 0.006 * (1.0 - abs(bx)), abs(uv.y - brow_y))) * frontm;
-			albedo = mix(albedo, L.hair * 0.8, brow * 0.85);
-			// Eyes: sclera, iris, pupil, upper lid line.
-			vec2 ec = vec2(0.139, 0.0);
-			float eye = hh_ellipse(q, ec, vec2(0.052, 0.021), 0.25) * frontm * (1.0 - smoothstep(0.012, 0.02, uv.y - ec.y + 0.012 * (1.0 - pow((q.x - ec.x) / 0.052, 2.0))));
-			vec3 eyecol = vec3(0.74, 0.72, 0.68);
-			float iris = hh_ellipse(q, ec + vec2(0.0, -0.002), vec2(0.022, 0.022), 0.2);
-			eyecol = mix(eyecol, L.iris, iris);
-			eyecol = mix(eyecol, vec3(0.02), hh_ellipse(q, ec + vec2(0.0, -0.002), vec2(0.009, 0.009), 0.25));
-			eyecol += vec3(0.25) * hh_ellipse(q, ec + vec2(-0.008, 0.009), vec2(0.004, 0.004), 0.5) * L.detail;
-			albedo = mix(albedo, eyecol, eye);
-			float lid = (1.0 - smoothstep(0.004, 0.012, abs((q.y - 0.024 + 3.0 * (q.x - 0.139) * (q.x - 0.139)) ))) * (1.0 - smoothstep(0.05, 0.075, abs(q.x - 0.139))) * frontm;
-			albedo = mix(albedo, albedo * 0.35, lid * 0.8);
-			rough = mix(rough, 0.15, eye);
-			sss *= 1.0 - eye;
-			occl = 1.0 - 0.25 * hh_ellipse(q, ec + vec2(0.0, 0.01), vec2(0.09, 0.06), 0.8) * frontm * (1.0 - eye);
+		// Sample skin variation once. Reuse it for sheen and edge detail.
+		float grain = 0.5;
+		if (L.detail > 0.5) {
+			grain = hh_noise(uv * 70.0 + vec2(coord * 50.0));
+			rough += 0.07 * (grain - 0.5);
 		}
-		// Subtle skin mottling.
-		albedo *= mix(0.95, 1.04, hh_noise(uv * 70.0 + vec2(coord * 50.0)));
+		if (part > 2.5 && part < 3.5) {
+			albedo *= mix(vec3(0.84, 0.71, 0.69), vec3(1.0), ao);
+		}
+		if (part > 8.5 && part < 9.5) {
+			// UV is in head heights above the eye line. Outside the frontal
+			// arc skip the face work entirely. Ear folds carry their own AO.
+			vec2 q = vec2(abs(uv.x), uv.y);
+			albedo *= mix(vec3(0.65, 0.44, 0.39), vec3(1.0), ao);
+			if (around > 0.06 && around < 0.44 && q.y > -0.46 && q.y < 0.25) {
+				vec2 socket = vec2(0.139, 0.0);
+				float orbit = hh_ellipse(q, socket, vec2(0.085, 0.05), 0.7);
+				albedo *= 1.0 - 0.34 * orbit;
+				occl = 1.0 - 0.42 * orbit;
+				if (L.detail < 0.5) {
+					// Let fine landmarks merge into the socket and lip shadows
+					// once the projected head falls below about twenty pixels.
+					float detail = 1.0 - smoothstep(0.032, 0.085, fwidth(uv.y));
+					float eye = hh_ellipse(q, socket, vec2(0.067, 0.023), 0.65);
+					float mouth = hh_ellipse(q, vec2(0.0, -0.305), vec2(0.109, 0.023), 0.68);
+					albedo *= (1.0 - 0.44 * eye) * (vec3(1.0) - vec3(0.32, 0.49, 0.44) * mouth);
+					if (detail > 0.0) {
+						float arch = q.x - 0.155;
+						float brow = hh_ellipse(q, vec2(0.143, 0.074 - 1.55 * arch * arch), vec2(0.094, 0.021), 0.78);
+						vec2 pupil = socket + vec2(sign(uv.x) * L.attention.x, 0.0);
+						float iris = hh_ellipse(q, pupil, vec2(0.026, 0.024), 0.7);
+						float nose = hh_ellipse(q, vec2(0.024, -0.177 + 0.22 * q.x), vec2(0.049, 0.023), 0.82);
+						float bridge = hh_ellipse(q, vec2(0.0, -0.106), vec2(0.041, 0.081), 0.75);
+						albedo = mix(albedo, L.hair, 0.52 * detail * brow);
+						albedo *= 1.0 + detail * (0.16 * bridge - 0.35 * nose - 0.49 * iris);
+					}
+				} else {
+					// Once a head spans roughly 50 pixels, narrow creases and
+					// brows fall below one sample. Preserve their soft penumbra.
+					float small = smoothstep(0.008, 0.022, fwidth(uv.y));
+					float age = smoothstep(0.32, 0.82, coord);
+					float trait = hh_hash(L.skin.rg + L.iris.gb);
+					vec3 rest = vec3(0.0);
+#ifdef HH_RESTING_FACE
+					rest = vec3(lip_col.a, iris_col.a, frame_col.a) * 2.0 - 1.0;
+#endif
+					// Lift one corner a little more than the other. Release
+					// the lip and cheek tension as speech takes over.
+					float quiet = 1.0 - smoothstep(0.0, 0.38, max(L.speech.x, abs(L.speech.y)));
+					float smile = smoothstep(0.22, 0.92, rest.x) * quiet;
+					float side = sign(uv.x) * rest.z;
+					// Thin skin over the orbit is darker and cooler. Retain the
+					// rim of the eyelid when diffusion is enabled.
+					float face_weight = smoothstep(0.06, 0.12, around);
+					sss *= 1.0 - (0.38 + 0.34 * small) * face_weight;
+					float wall = hh_ellipse(q, vec2(0.057 - 0.12 * (q.y + 0.13), -0.101), vec2(0.024, 0.085), 0.85);
+					albedo *= 1.0 - small * 0.15 * wall;
+					float hollow = hh_ellipse(q, vec2(0.127, 0.013), vec2(0.094, 0.075), 0.58);
+					// Broad socket occlusion already covers the orbital rim.
+					// Keep the lid readable as both shadows merge in one pixel.
+					albedo *= vec3(1.0) - vec3(0.19, 0.27, 0.23) * hollow;
+					albedo *= 1.0 + 0.18 * small * orbit;
+					float flush = hh_ellipse(q, vec2(0.178, -0.125), vec2(0.101, 0.102), 0.83);
+					albedo *= vec3(1.0) + vec3(0.11, -0.126, -0.131) * flush;
+					float fold = q.x - (0.093 - (q.y + 0.21) * 0.34);
+					float brow_fold = abs(q.y - 0.157 + q.x * q.x * 0.5);
+					albedo *= 1.0 - 0.12 * age * (1.0 - smoothstep(0.0, 0.006, brow_fold)) * (1.0 - smoothstep(0.115, 0.19, q.x));
+					albedo *= 1.0 - (0.05 + 0.15 * age) * hh_ellipse(vec2(fold, q.y), vec2(0.0, -0.252), vec2(0.009, 0.078), 0.8);
+					if (q.y < -0.075 && q.y > -0.235 && q.x < 0.105) {
+						// Separate the two nostrils with a narrow strip of skin.
+						float nostril = hh_ellipse(vec2(q.x, q.y + 0.22 * (q.x - 0.044)),
+								vec2(0.044, -0.171), vec2(0.014, 0.008), 0.76);
+						float tip = hh_ellipse(q, vec2(0.0, -0.144), vec2(0.068, 0.054), 0.52);
+						albedo *= vec3(1.0) + vec3(0.09, -0.036, -0.055) * tip;
+						float base = hh_ellipse(q, vec2(0.018, -0.175 + 0.07 * q.x), vec2(0.054, 0.021), 0.72);
+						albedo *= (1.0 - 0.82 * nostril) * (1.0 - 0.31 * small * base);
+						sss *= 1.0 - 0.53 * nostril;
+					}
+					if (q.y < -0.185) {
+						float mx = q.x / (mix(0.094, 0.119, trait) * (1.0 - 0.24 * L.speech.y + 0.09 * smile));
+						float width = max(0.0, 1.0 - mx * mx);
+						float seam = -0.305 + mx * mx * (trait - 0.33) * 0.019 + uv.x * (0.04 - trait * 0.08);
+						seam += smoothstep(0.12, 1.0, mx) * (quiet * (0.012 * rest.x + 0.006 * side) + 0.018 * smile);
+						seam -= quiet * mx * mx * (trait - 0.33) * 0.013;
+						float bow = 1.0 - smoothstep(0.0, 0.28, abs(mx - 0.26));
+						// Central upper-lip fullness dips into the contact line.
+						// Fade to the existing corner positions during speech.
+						seam += (0.005 * bow - 0.0035) * width;
+						// The jaw bone already stretches the strip between the lips.
+						// Open a narrow gap in rest UVs, keeping the corners sealed.
+						float gap = L.speech.x * width * width * (0.012 + 0.002 * L.speech.y);
+						float dy = q.y - seam + gap * 0.25;
+						// At a grazing angle one pixel can span both sides of
+						// the lip seam. Filter its coverage in rest UV space.
+						float feather = min(0.5 * fwidth(dy), 0.010) * smoothstep(0.0, 0.003, gap);
+						float edge_y = abs(dy) - gap;
+						float height = (dy > 0.0 ? 0.025 + 0.006 * bow : 0.029 + 0.006 * bow) * width - gap * 0.72;
+						float lips = 1.0 - smoothstep(-0.004, 0.009, edge_y - height);
+						lips *= 1.0 - smoothstep(0.82, 1.1, mx);
+						float jaw = smoothstep(0.185, 0.3, -q.y) * (1.0 - lips);
+						jaw *= (0.64 + 0.84 * grain) * face_weight;
+						albedo *= 1.0 - jaw * L.stubble * vec3(0.25, 0.21, 0.15);
+						float lower = smoothstep(-0.032, -0.013, dy + gap);
+						// Vary the reflected band across the curved lower lip.
+						float roll = lower * (0.50 + 0.50 * width);
+						vec3 tint = L.lip * (dy > 0.0 ? 0.48 + 0.12 * width : 0.51 + 0.58 * roll);
+						albedo = mix(albedo, tint, lips);
+						float mouth = (1.0 - smoothstep(0.0008 - feather, 0.009 + 0.009 * small + feather, edge_y)) * (1.0 - smoothstep(0.9, 1.08, mx));
+						albedo *= 1.0 - (0.46 + 0.33 * width) * mouth;
+						sss *= 1.0 - 0.58 * mouth;
+						rough = mix(rough, 0.38, lips);
+						if (gap > 0.0 && mouth > 0.0) {
+							float inside = smoothstep(0.0, 0.006 + 0.65 * feather, gap) * mouth;
+							// The incisors sit behind the lip. Their lower edge follows
+							// the dental arch independently of the moving lip bow.
+							float tooth_y = q.y + 0.305 - 0.008 * mx * mx;
+							// Soften the junction of the central incisors at distance.
+							float join_width = 0.006 + min(feather, 0.006);
+							float join_shadow = 1.0 - smoothstep(0.0, join_width, q.x);
+							tooth_y -= 0.0009 * join_shadow;
+							float enamel = smoothstep(-0.002 - feather, 0.002 + feather, tooth_y);
+							enamel *= smoothstep(0.0015, 0.005, gap) * (1.0 - smoothstep(0.32, 0.69, mx));
+							enamel *= 1.0 - smoothstep(-0.002 - feather, 0.003 + feather, dy - gap);
+							enamel *= 1.0 - smoothstep(-0.25, 0.65, L.speech.y);
+							vec3 cavity = mix(vec3(0.064, 0.013, 0.014), vec3(0.018, 0.003, 0.005), smoothstep(-gap, 0.0, dy));
+							albedo = mix(albedo, mix(cavity, vec3(0.31, 0.22, 0.15), enamel * (1.0 - 0.18 * join_shadow)), inside);
+							sss *= 1.0 - inside;
+							spec *= 1.0 - 0.9 * inside;
+						}
+					}
+					if (q.y > 0.0 && q.y < 0.15 && q.x < 0.26) {
+						// Sparse inner ends, denser arch and a fine outer tail.
+						float bx = (q.x - 0.144) / 0.1;
+						float brow_y = 0.068 + trait * 0.019 - (0.010 + 0.019 * trait) * bx * bx + 0.005 * bx + uv.x * 0.018;
+						brow_y += 0.009 + (0.014 * rest.y + 0.009 * side) * (1.0 - 0.44 * bx);
+						brow_y += 0.017 * L.attention.z * (0.9 - 0.27 * bx + uv.x);
+						float bw = (0.009 + 0.005 * trait + 0.002 * grain + 0.010 * small) * (1.0 - smoothstep(0.0, 1.0, bx));
+						float brow = smoothstep(-1.0, -0.62, bx) * (1.0 - smoothstep(0.69, 1.06, bx));
+						brow *= 1.0 - smoothstep(-0.007, 0.008, abs(q.y - brow_y) - bw);
+						albedo = mix(albedo, min(L.hair * 0.85, L.skin * 0.45), brow * (0.77 + 0.12 * grain));
+					}
+					if (abs(q.y) < 0.08 && abs(q.x - socket.x) < 0.073) {
+						// Partners share a turn clock but still blink independently.
+						float beat = fract(TIME / (3.05 + 2.2 * trait) + trait);
+						float blink = smoothstep(0.0, 0.017, beat) * (1.0 - smoothstep(0.021, 0.052, beat));
+						blink = max(blink, L.turn_blink);
+						float glance = smoothstep(0.42, 0.44, beat) * (1.0 - smoothstep(0.60, 0.63, beat));
+						vec2 drift = vec2((trait - 0.5) * 0.021, -0.003) * glance;
+						vec2 gaze = mix(drift, L.attention.xy, L.attention.w);
+						float x = (q.x - socket.x) / 0.062;
+						float arc = max(0.0, 1.0 - x * x);
+						float tilt = mix(-0.003, 0.007, trait) - age * 0.003;
+						float lower = -0.004 + tilt * x - arc * (0.014 - 0.24 * gaze.y);
+						lower += arc * 0.005 * smile;
+						float follow = 0.40 * gaze.y + 0.004 * L.attention.z;
+						follow += 0.008 * rest.y - 0.005 * smile;
+						// The lower lid rises a little to meet the upper one.
+						// Keep both corners fixed and preserve the open aperture.
+						float closing = arc * blink;
+						// Most lower lid travel occurs as the lids meet.
+						lower += 0.0065 * closing * blink;
+						float upper = lower + arc * (0.033 + 0.007 * trait + follow) * (1.0 - blink);
+						float eye = smoothstep(0.0, 0.005, min(q.y - lower, upper - q.y));
+						vec2 pupil = vec2(sign(uv.x) * socket.x, 0.001) + gaze;
+						float radius = length(uv - pupil);
+						// Shade the exposed curve and inner corner when looking aside.
+						vec3 color = mix(vec3(0.11, 0.061, 0.05), vec3(0.22, 0.20, 0.18), arc * smoothstep(-1.0, -0.57, x));
+						color *= 0.63 + 0.37 * smoothstep(0.0, 0.012, q.y - lower);
+						vec3 iris = mix(L.iris, vec3(dot(L.iris, vec3(0.3, 0.6, 0.1))), 0.23);
+						color = mix(color, iris * mix(0.83, 0.24, smoothstep(0.015, 0.025, radius)), 1.0 - smoothstep(0.024, 0.028, radius));
+						color = mix(vec3(0.006), color, smoothstep(0.009, 0.013, radius));
+						color *= 0.52 + 0.48 * smoothstep(0.0, 0.022, upper - q.y);
+						// Preserve catchlight energy as its footprint shrinks
+						// below one pixel, avoiding isolated white flashes.
+						float spread = 1.0 + 1.6 * small;
+						color += vec3(0.30 / (spread * spread)) * hh_ellipse(uv, pupil + vec2(-0.007, 0.007), vec2(0.004 * spread), 0.4);
+						float edge = 1.0 - smoothstep(0.83, 1.15, abs(x));
+						float lash = 1.0 - smoothstep(0.0025, 0.010, abs(q.y - upper));
+						// The fold unfolds above the moving lash line.
+						float fold_y = upper + 0.012 + 0.012 * trait + 0.021 * closing;
+						float crease = (1.0 - 0.78 * blink) * (1.0 - smoothstep(0.001, 0.009, abs(q.y - fold_y)));
+						float bag = 1.0 - smoothstep(0.0, 0.018, abs(q.y - lower + 0.023));
+						albedo *= 1.0 - edge * ((0.87 - 0.23 * small) * lash + (0.34 - 0.14 * small) * crease + (0.11 + 0.27 * age) * bag);
+						albedo = mix(albedo, color, eye);
+						rough = mix(rough, 0.23, eye);
+						sss *= (1.0 - eye) * (1.0 - edge * lash);
+						// The socket attenuates diffuse skin. Let the exposed eye
+						// receive skylight even when the face is in full shade.
+						occl = mix(occl, 1.0, edge * (0.55 + 0.45 * eye));
+						spec *= 1.0 - 0.46 * eye;
+					}
+				}
+			}
+		}
+		if (L.detail > 0.5) {
+			albedo *= mix(0.946, 1.053, grain);
+		}
 	}
 	if (cloth_k > 0.5) {
 		// Weave / knit micro texture and a faint seam line at the sides.
-		float n = hh_noise(vec2(around * 420.0, coord * 260.0));
-		albedo *= mix(0.9, 1.06, n);
+		if (L.detail > 0.5) {
+			float n = hh_noise(vec2(around * 420.0, coord * 260.0));
+			albedo *= mix(0.9, 1.06, n);
+		}
 		rough = 0.86;
 		spec = 0.22;
 		float seam = 1.0 - smoothstep(0.0, 0.006, min(abs(around - 0.0), min(abs(around - 0.5), abs(around - 1.0))));

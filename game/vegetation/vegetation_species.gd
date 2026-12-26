@@ -95,9 +95,12 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 	m.set_shader_parameter("backlight_color", look.get("backlight", CROWN_BACKLIGHT_COLOR))
 	m.set_shader_parameter("translucency", float(look.get("translucency", CROWN_TRANSLUCENCY)))
 	m.set_shader_parameter("stiffness", float(look.get("stiffness", 1.0)))
-	m.set_shader_parameter("alpha_cut", 0.5)
 	m.set_shader_parameter("crown_backlight", VegetationMeshGen.CROWN_BACKLIGHT)
 	m.set_shader_parameter("crown_ao_floor", VegetationMeshGen.CROWN_AO_FLOOR)
+	# Needles are narrower than the leaf scans. Preserve fine whorls
+	# through mip filtering and the small impostor bake viewport.
+	var needles: bool = str(f["foliage"]) in ["conifer", "tufts"]
+	m.set_shader_parameter("alpha_cut", 0.34 if needles else 0.5)
 	m.set_shader_parameter("detail_tex", NoiseLib.detail())
 	s.bark_material = m
 	s.leaf_material = m
@@ -122,6 +125,8 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 			meshes.append(mesh)
 			vstats.append({"tris": acc.tri_count(), "cards": g["cards"], "card_min": g["card_min"], "card_max": g["card_max"], "ms": g["ms"]})
 			if lod == 0:
+				if int(f["quads"]) > 0:
+					s._crowns.append(Crown.new(mesh, acc))
 				var aabb: AABB = mesh.get_aabb()
 				s.crown_radius = maxf(s.crown_radius if vi > 0 else 0.0, maxf(maxf(absf(aabb.position.x), absf(aabb.end.x)), maxf(absf(aabb.position.z), absf(aabb.end.z))))
 				y_lo = minf(y_lo, aabb.position.y)
@@ -154,7 +159,67 @@ static func create_tree(species_id: int, species_name: String, kind: int, form_n
 	return s
 
 
+# Source arrays are shared by aliases and retained only for clustered
+# crowns. The disk cache always contains the complete LOD0. Replacing the
+# index stream on the same ArrayMesh keeps live MultiMesh RIDs valid.
+class Crown:
+	var mesh: ArrayMesh
+	var source: MeshAccum
+	var reduced := PackedInt32Array()
+	var compact: bool = false
+
+	func _init(full_mesh: ArrayMesh, acc: MeshAccum) -> void:
+		mesh = full_mesh
+		source = acc
+
+	# Match foliage_inc.gdshaderinc. UV2.y has +8 on a cluster quad,
+	# +4 on one-sided cards, +16 on crown shading and +2 on thinnable
+	# cards. Flags and random are constant across each sprite.
+	func _build_indices() -> void:
+		var idx: PackedInt32Array = source.indices
+		var flags: PackedVector2Array = source.uv2s
+		reduced.resize(idx.size())
+		var n: int = 0
+		for i: int in range(0, idx.size(), 3):
+			var uv: Vector2 = flags[idx[i]]
+			if uv.y >= 10.0 and int(uv.x) % 4 == VegetationMeshGen.PART_LEAF:
+				var y: float = fmod(uv.y, 4.0)
+				if y >= 2.0:
+					# Leave borderline float32 comparisons to the GPU.
+					var rank: float = fmod((y - 2.0) * 17.31, 1.0)
+					if rank > 0.50001 and rank < 0.99999:
+						continue
+			reduced[n] = idx[i]
+			reduced[n + 1] = idx[i + 1]
+			reduced[n + 2] = idx[i + 2]
+			n += 3
+		reduced.resize(n)
+
+	func set_compact(enabled: bool) -> void:
+		if compact == enabled:
+			return
+		compact = enabled
+		if reduced.is_empty():
+			_build_indices()
+		var arr: Array = source.to_arrays()
+		if enabled:
+			arr[Mesh.ARRAY_INDEX] = reduced
+		var mat: Material = mesh.surface_get_material(0)
+		mesh.clear_surfaces()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		mesh.surface_set_material(0, mat)
+
+
+var _crowns: Array[Crown] = []
 var _lod1_merged: ArrayMesh
+
+
+## Low through High never draw the diagonal cluster cards. Omit their
+## triangles entirely, preserving the shader for custom slider values.
+func set_crown_keep(keep: float) -> void:
+	leaf_material.set_shader_parameter("crown_keep", keep)
+	for crown: Crown in _crowns:
+		crown.set_compact(keep <= 0.5)
 
 
 ## Diagnosis (VegetationSystem.lod1_merged_variants): the LOD1 meshes of every
@@ -363,6 +428,7 @@ func alias(new_id: int, new_name: String, factor: float, trunk_r: float = -1.0) 
 	a.lods = lods
 	a.shadow_near_mesh = shadow_near_mesh
 	a.variant_lods = variant_lods
+	a._crowns = _crowns
 	a.variant_stats = variant_stats
 	a.crowd_variants = crowd_variants
 	a.impostor = impostor

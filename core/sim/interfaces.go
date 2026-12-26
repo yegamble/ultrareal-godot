@@ -119,6 +119,8 @@ type WorldContext struct {
 	Settlement  Settlement
 	Environment Environment
 	SimTime     float64
+	// PopulationState lets a factory identify a legacy census before creating households.
+	PopulationState []byte
 	// TerrainEditOffset (population layer only) returns the current height
 	// change of the ground at a world position caused by TerrainEdit events
 	// (0 where nothing was edited): the edited surface is the generated,

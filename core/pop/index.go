@@ -244,7 +244,7 @@ func (p *Population) indexResident(i int, t float64) {
 		p.setWalkWindow(int32(i), vec3(st.Pos), cal, off, end, s.speed)
 		return
 	}
-	ix.set(int32(i), st.Pos[0], st.Pos[2], idxMargin, end-off, st.Away, !st.Away)
+	ix.set(int32(i), st.Pos[0], st.Pos[2], idxMargin, end-off, st.Away, !st.Away && !st.InCar)
 }
 
 // setWalkWindow makes a long walk's entry: centred on its position at

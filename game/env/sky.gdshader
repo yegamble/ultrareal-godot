@@ -26,6 +26,8 @@ uniform float star_brightness = 1.0;
 uniform float turbidity = 2.0;            // aerosol (Mie) density multiplier
 uniform float exposure = 1.0;
 uniform int cloud_steps = 16;
+uniform bool temporal_clouds = true;
+uniform float cloud_jitter_span = 1.0;
 uniform float cloud_bottom = 1400.0;
 uniform float cloud_top = 3200.0;
 uniform float cloud_density = 0.035;
@@ -130,7 +132,10 @@ float remap(float v, float a, float b, float c, float d) {
 
 float cloud_density_at(vec3 p, float hfrac, float lod) {
 	vec2 wuv = (p.xz - ur_wind_offset) / 24000.0;
-	float weather = texture(weather_map, wuv).r;
+	// One weather texel spans 94 m. Implicit derivatives here include
+	// the random march offset (hundreds of metres on grazing rays) and
+	// select unrelated mip levels on adjacent pixels.
+	float weather = textureLod(weather_map, wuv, 0.0).r;
 	float cover = clamp(ur_cloud_cover, 0.0, 1.0);
 	float base = remap(weather, 1.0 - cover * 1.05 - 0.02, 1.0, 0.0, 1.0);
 	// Cumulus height profile: flat-ish base, rounded top; overcast fills the slab.
@@ -149,15 +154,25 @@ float cloud_density_at(vec3 p, float hfrac, float lod) {
 
 // Ray-marched cloud slab between two spheres; returns premultiplied colour, alpha = opacity.
 vec4 clouds(vec3 rd, vec3 sky_horizon, vec3 zenith_ambient, int steps, float lod, float jitter) {
-	if (rd.y < -0.02 || ur_cloud_cover < 0.01) return vec4(0.0);
+	if (steps <= 0 || rd.y < -0.02 || ur_cloud_cover < 0.01) return vec4(0.0);
 	vec3 ro = vec3(0.0, R_PLANET + 2.0, 0.0);
 	float t0 = ray_sphere(ro, rd, R_PLANET + cloud_bottom).y;
 	float t1 = ray_sphere(ro, rd, R_PLANET + cloud_top).y;
 	t1 = min(t1, t0 + 9000.0);
 	if (t0 > 70000.0) return vec4(0.0);
-	// Grazing rays cross much more cloud: spend up to 2x the steps there.
-	steps = int(float(steps) * mix(2.0, 1.0, clamp(rd.y * 4.0, 0.0, 1.0)));
-	float ds = (t1 - t0) / float(max(steps, 1));
+	// Anchor coarse samples to distance shells. Marching by fixed height
+	// slices flattens the volume into horizontal streaks at grazing angles.
+	// Each shell covers the same fraction of distance. Adjacent rays see
+	// the same billow at the same depth, even when one enters a step later.
+	bool coarse = steps <= 8;
+	int budget = coarse ? steps + steps / 2 : steps;
+	float log_step = log2(cloud_top / cloud_bottom) / float(budget);
+	float scale = exp2(log_step);
+	float first = ceil(log2(t0 / cloud_bottom) / log_step - jitter) + jitter;
+	float shell = cloud_bottom * exp2(first * log_step);
+	float count = float(steps) * mix(2.0, 1.0, clamp(rd.y * 4.0, 0.0, 1.0));
+	steps = coarse ? budget : int(ceil(count));
+	float stride = (t1 - t0) / count;
 	float trans = 1.0;
 	vec3 col = vec3(0.0);
 	float mu = dot(rd, sun_dir);
@@ -169,11 +184,17 @@ vec4 clouds(vec3 rd, vec3 sky_horizon, vec3 zenith_ambient, int steps, float lod
 	float sigma = cloud_density;
 	for (int i = 0; i < steps; i++) {
 		if (trans < 0.02) break;
-		vec3 p = ro + rd * (t0 + ds * (float(i) + jitter));
+		float t = coarse ? shell : t0 + stride * (float(i) + jitter);
+		if (t >= t1) break;
+		float ds = coarse ? t * (scale - 1.0) * inversesqrt(scale) : stride;
+		shell *= scale;
+		vec3 p = ro + rd * t;
 		float h = length(p) - R_PLANET;
 		float hfrac = clamp((h - cloud_bottom) / (cloud_top - cloud_bottom), 0.0, 1.0);
 		vec3 pw = vec3(p.x, h, p.z);
 		float d = cloud_density_at(pw, hfrac, lod);
+		// Fade at the far work limit instead of clipping a complete shell.
+		if (coarse) d *= smoothstep(0.0, ds, t1 - t);
 		if (d <= 0.001) continue;
 		// Light march towards the sun (3 taps, growing step).
 		float od = 0.0;
@@ -298,9 +319,15 @@ void sky() {
 		col = below_horizon(rd, col, 10);
 		vec3 tr_z;
 		vec3 zen = atmosphere(vec3(0.0, 1.0, 0.0), sun_dir, sun_intensity, 6, tr_z) + vec3(0.002, 0.003, 0.006) * moon_intensity * 20.0;
-		// Interleaved gradient noise, rotated per frame so TAA integrates the step jitter.
-		float ign = fract(52.9829189 * fract(dot(SCREEN_UV * vec2(960.0, 540.0) + vec2(fract(time_s * 7.0) * 37.0), vec2(0.06711056, 0.00583715))));
-		vec4 cl = clouds(rd, col, zen, cloud_steps, 0.0, ign);
+		// Sample in actual half-resolution pixels. A fixed UV multiplier
+		// aliases the interleaved pattern into lines on scaled viewports.
+		vec2 pixel = SCREEN_UV / fwidth(SCREEN_UV);
+		float cycle = temporal_clouds ? fract(time_s * 7.0) * 37.0 : 0.0;
+		float ign = fract(52.9829189 * fract(dot(pixel + vec2(cycle), vec2(0.06711056, 0.00583715))));
+		// Without a temporal history a whole step of jitter turns thin
+		// clouds into a permanent screen door. Integrate near the midpoint
+		// instead. Ramp up the sampling interval as step lengths shrink.
+		vec4 cl = clouds(rd, col, zen, cloud_steps, 0.0, 0.5 + (ign - 0.5) * cloud_jitter_span);
 		col = col * (1.0 - cl.a) + cl.rgb;
 		col += vec3(0.0012, 0.0018, 0.0036); // airglow
 		col += vec3(0.5, 0.55, 0.7) * ur_lightning * 0.4 * smoothstep(-0.05, 0.3, rd.y);

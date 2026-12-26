@@ -22,8 +22,8 @@ type Occupation uint8
 
 const (
 	OccChild      Occupation = iota // under school age: accompanies a carer
-	OccPupil                        // school off the map on school days
-	OccCommuter                     // works off the map
+	OccPupil                        // pupil at a local or off-map school
+	OccCommuter                     // commutes to a local or off-map job
 	OccRemote                       // works from home
 	OccHomemaker                    // at home, errands, carer
 	OccRetired                      // retired
@@ -38,16 +38,17 @@ var OccupationNames = []string{"young_child", "pupil", "commuter", "works_from_h
 // a pure function of (seed, home building) and is rebuilt when a world
 // opens; nothing about residents is persisted.
 type Person struct {
-	ID        world.EntityID
-	Household int32 // index into Census households
-	Member    uint8 // index within the household
-	Age       uint8
-	Sex       Sex
-	Occ       Occupation
-	Carer     int8    // household member this person accompanies (young children), -1 none
-	Speed     float32 // preferred walking speed, m/s
-	Wake      float32 // usual wake-up time, hours after midnight
-	Bed       float32 // usual bedtime, hours after midnight (may exceed 24)
+	destination anchor // assigned seat at work or school, otherwise the portal
+	ID          world.EntityID
+	Household   int32 // index into Census households
+	Member      uint8 // index within the household
+	Age         uint8
+	Sex         Sex
+	Occ         Occupation
+	Carer       int8    // household member this person accompanies (young children), -1 none
+	Speed       float32 // preferred walking speed, m/s
+	Wake        float32 // usual wake-up time, hours after midnight
+	Bed         float32 // usual bedtime, hours after midnight (may exceed 24)
 }
 
 // Household is the people living in one house.

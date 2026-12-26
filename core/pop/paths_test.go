@@ -238,3 +238,74 @@ func checkRoute(t *testing.T, m *Model, lg *leg, r *route) {
 		}
 	}
 }
+
+func TestStepOffFurniture(t *testing.T) {
+	m := testModel(t, 42)
+	for bi, b := range m.census.blds {
+		in := m.rooms.get(bi)
+		if in == nil {
+			continue
+		}
+		for si, s := range in.spots {
+			if s.kind == spotStand {
+				continue
+			}
+			p := in.routes[si].pl.pts[1]
+			if s.pos.distXZ(p) > 0.451 || math.Abs(p[1]-b.Origin[1]-b.Rooms[s.room].Floor) > 0.001 {
+				t.Fatalf("building %d, spot %d, first step from %v to %v", bi, si, s.pos, p)
+			}
+		}
+	}
+}
+
+// Check that the extra door actually shortens the walk without making
+// someone cut through a wall or enter the hallway on the return trip.
+func TestAdjoiningRooms(t *testing.T) {
+	count := 0
+	var metres float64
+	for _, seed := range testSeeds {
+		cfg := testConfig(seed)
+		cfg.ConnectedRooms = true
+		base := hills(seed)
+		plan := settle.NewPlan(cfg, base)
+		m := NewModel(cfg, plan, func(x, z float64) float64 { return plan.Height(x, z, base(x, z)) }, testSky)
+		for bi, b := range m.census.blds {
+			in := m.rooms.get(bi)
+			if in == nil || in.adjacent == nil {
+				continue
+			}
+			for i, a := range in.spots {
+				for j, z := range in.spots {
+					direct := in.leg(int16(i), int16(j))
+					if direct.a == &in.routes[i] {
+						continue
+					}
+					base := *in
+					base.adjacent = nil
+					old := base.leg(int16(i), int16(j))
+					back := in.leg(int16(j), int16(i))
+					if direct.length() >= old.length() || math.Abs(back.length()-direct.length()) > 1e-6 {
+						t.Fatal("unexpected detour between adjoining rooms")
+					}
+					metres += old.length() - direct.length()
+					count++
+					p, q := direct.a.pl.pts[direct.iA], direct.b.pl.pts[direct.iB]
+					r := newRoute([]vec3{p, q}, []int16{a.room, z.room})
+					parent := &leg{a: anchor{bld: int32(bi)}}
+					checkRoute(t, m, parent, &r)
+					for d := 0.0; d < direct.length(); d += 0.12 {
+						pt, _, _, room := direct.at(d)
+						other, _, _, _ := back.at(back.length() - d)
+						if pt.dist(other) > 0.001 || (room != a.room && room != z.room) {
+							t.Fatalf("invalid shortcut through building %d", b.ID)
+						}
+					}
+				}
+			}
+		}
+	}
+	if count == 0 {
+		t.Fatal("no direct connections")
+	}
+	t.Logf("%d directed connections save %.2f m on average", count, metres/float64(count))
+}

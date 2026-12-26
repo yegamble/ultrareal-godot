@@ -15,11 +15,14 @@ const (
 	FeatureHydrant
 	FeatureMailbox
 	FeatureSign
+	FeatureSedan
+	FeatureHatchback
+	FeatureCrossover
 )
 
-// PointFeature is a piece of fixed street furniture. Pos is the world
+// PointFeature represents street furniture or a parked car. Pos is the world
 // position of its base on the graded terrain; Yaw makes local +Z face the
-// road (lamp arms, sign faces, mailbox doors).
+// road for street furniture and forward for parked vehicles.
 type PointFeature struct {
 	Kind FeatureKind `json:"kind"`
 	Pos  [3]float64  `json:"pos"`

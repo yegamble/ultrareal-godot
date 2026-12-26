@@ -71,15 +71,11 @@ static func building_material(mat_id: int) -> Material:
 		m.set_shader_parameter("detail_tex", NoiseLib.detail())
 		var p: Dictionary = BUILDING_PARAMS.get(mat_id, BUILDING_PARAMS[Mat.CONCRETE])
 		for k: String in p:
-			var v: Variant = p[k]
-			if v is Color:
-				var c: Color = v
-				m.set_shader_parameter(k, Vector3(c.r, c.g, c.b))
-			else:
-				m.set_shader_parameter(k, v)
+			# source_color performs sRGB -> linear only for a Color.
+			m.set_shader_parameter(k, p[k])
 		if not p.has("alt_color"):
 			var c: Color = p["base_color"]
-			m.set_shader_parameter("alt_color", Vector3(c.r, c.g, c.b) * 0.9)
+			m.set_shader_parameter("alt_color", c.darkened(0.1))
 	_building[mat_id] = m
 	return m
 
@@ -158,14 +154,10 @@ static func render_material(id: int) -> Material:
 	m.set_shader_parameter("detail_tex", NoiseLib.detail())
 	var p: Dictionary = PSEUDO_PARAMS[id]
 	for k: String in p:
-		var v: Variant = p[k]
-		if v is Color:
-			m.set_shader_parameter(k, Vector3((v as Color).r, (v as Color).g, (v as Color).b))
-		else:
-			m.set_shader_parameter(k, v)
+		m.set_shader_parameter(k, p[k])
 	if not p.has("alt_color"):
 		var c: Color = p["base_color"]
-		m.set_shader_parameter("alt_color", Vector3(c.r, c.g, c.b) * 0.9)
+		m.set_shader_parameter("alt_color", c.darkened(0.1))
 	_building[id] = m
 	return m
 

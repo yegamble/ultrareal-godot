@@ -45,6 +45,7 @@ type meshPiece struct {
 	side   float64
 	s0, s1 float64 // arc length (kerbs, markings) or angle (bulb kerbs)
 	drive  int
+	edge   []kerbSection // shared by all pieces on one road side
 }
 
 const (
@@ -56,10 +57,14 @@ const (
 )
 
 func (pl *planner) addRange(kind pieceKind, r *Road, side, s0, s1 float64) {
+	pl.addEdgeRange(kind, r, side, s0, s1, nil)
+}
+
+func (pl *planner) addEdgeRange(kind pieceKind, r *Road, side, s0, s1 float64, edge []kerbSection) {
 	for s := s0; s < s1-1e-6; s += pieceLen {
 		e := math.Min(s+pieceLen, s1)
 		p, _, _, _ := r.frame((s + e) / 2)
-		pl.pieces = append(pl.pieces, meshPiece{chunk: world.ChunkOf(p.X, p.Z), kind: kind, road: r.Index, side: side, s0: s, s1: e})
+		pl.pieces = append(pl.pieces, meshPiece{chunk: world.ChunkOf(p.X, p.Z), kind: kind, road: r.Index, side: side, s0: s, s1: e, edge: edge})
 	}
 }
 
@@ -70,6 +75,7 @@ func (pl *planner) buildRoadMeshes() {
 	for _, r := range pl.roads {
 		L := r.Length()
 		for _, side := range []float64{1, -1} {
+			edge := r.kerbEdge(side)
 			var gaps [][2]float64
 			lo, hi := 0.0, L
 			if r.Start.Road >= 0 {
@@ -113,12 +119,12 @@ func (pl *planner) buildRoadMeshes() {
 			cur := lo
 			for _, g := range gaps {
 				if g[0] > cur {
-					pl.addRange(pieceKerb, r, side, cur, math.Min(g[0], hi))
+					pl.addEdgeRange(pieceKerb, r, side, cur, math.Min(g[0], hi), edge)
 				}
 				cur = math.Max(cur, g[1])
 			}
 			if cur < hi {
-				pl.addRange(pieceKerb, r, side, cur, hi)
+				pl.addEdgeRange(pieceKerb, r, side, cur, hi, edge)
 			}
 		}
 		if r.Class == Collector {
@@ -292,6 +298,7 @@ func (p *Plan) RoadMeshesIn(c world.ChunkCoord) []Mesh {
 			p.bulbKerb(kerb, pc)
 		case pieceDrive:
 			p.driveSlab(drive, pc.drive)
+			p.walkSlab(drive, &p.drives[pc.drive])
 		}
 	}
 	var out []Mesh
@@ -303,6 +310,50 @@ func (p *Plan) RoadMeshesIn(c world.ChunkCoord) []Mesh {
 	return out
 }
 
+type kerbSection struct{ in, out Vec2 }
+
+// kerbEdge intersects the offset straights at each centreline knot. Offsetting
+// the tangent at each sample instead makes a kerb jump across the road where
+// the tangent changes abruptly. All chunks sample the same continuous edge.
+func (r *Road) kerbEdge(side float64) []kerbSection {
+	edge := make([]kerbSection, len(r.Pts))
+	w := r.HalfAsphalt()
+	for i, pt := range r.Pts {
+		a := pt.Sub(r.Pts[max(0, i-1)]).Norm()
+		b := r.Pts[min(i+1, len(r.Pts)-1)].Sub(pt).Norm()
+		n := a.Add(b).Perp().Norm().Scale(side)
+		if i > 0 && i < len(r.Pts)-1 {
+			// Mitre scale is secant of half the turn. Limit at hairpins.
+			n = n.Scale(1 / math.Max(2.0/3, math.Sqrt((1+a.Dot(b))/2)))
+		}
+		cur := kerbSection{pt.Add(n.Scale(w)), pt.Add(n.Scale(w + kerbW))}
+		// Inside a very tight bend neighbouring mitres can pass each
+		// other. Collapse reversed spans before extruding the strip.
+		if i > 0 {
+			prev := edge[i-1]
+			if cur.in.Sub(prev.in).Cross(prev.out.Sub(prev.in))*side <= 0 || cur.out.Sub(prev.out).Cross(cur.out.Sub(cur.in))*side <= 0 {
+				cur = kerbSection{prev.in.Lerp(cur.in, 0.5), prev.out.Lerp(cur.out, 0.5)}
+				for j := i - 1; j >= 0 && edge[j] == prev; j-- {
+					edge[j] = cur
+				}
+			}
+		}
+		edge[i] = cur
+	}
+	return edge
+}
+
+// roadY samples the same one-metre grade triangles as the close terrain
+// surface. Inside the road reserve grading fully replaces the base height.
+func (p *Plan) roadY(q Vec2, fallback float64) float64 {
+	x, z := math.Floor(q.X), math.Floor(q.Z)
+	u, v := q.X-x, q.Z-z
+	if u+v <= 1 {
+		return (1-u-v)*p.Height(x, z, fallback) + u*p.Height(x+1, z, fallback) + v*p.Height(x, z+1, fallback)
+	}
+	return (u+v-1)*p.Height(x+1, z+1, fallback) + (1-u)*p.Height(x, z+1, fallback) + (1-v)*p.Height(x+1, z, fallback)
+}
+
 // kerbStrip extrudes the kerb profile (inner face, top, outer face) along
 // the road edge.
 func (p *Plan) kerbStrip(mb *meshBuilder, pc meshPiece) {
@@ -311,15 +362,20 @@ func (p *Plan) kerbStrip(mb *meshBuilder, pc meshPiece) {
 	var prev [4][3]float64
 	for k := 0; k <= n; k++ {
 		s := lerp(pc.s0, pc.s1, float64(k)/float64(n))
-		pt, t, h := r.At(s)
-		nn := t.Perp().Scale(pc.side)
-		in := pt.Add(nn.Scale(r.HalfAsphalt()))
-		out := pt.Add(nn.Scale(r.HalfAsphalt() + kerbW))
+		_, _, i, f := r.frame(s)
+		a, b := pc.edge[i-1], pc.edge[i]
+		in, out := a.in.Lerp(b.in, f), a.out.Lerp(b.out, f)
+		h := lerp(r.H[i-1], r.H[i], f)
+		// Take the blended grade just inside the asphalt, keeping the foot
+		// buried and the lip exposed on the sampled terrain.
+		y := p.roadY(in, h)
+		road := in.Lerp(out, -1)
+		h = clamp(p.Height(road.X, road.Z, h), y-0.09, y-0.03)
 		cur := [4][3]float64{
 			{in.X, h + kerbBottom, in.Z}, {in.X, h + kerbTop, in.Z},
 			{out.X, h + kerbTop, out.Z}, {out.X, h + kerbBottom, out.Z},
 		}
-		if k > 0 {
+		if k > 0 && prev != cur {
 			p.extrude(mb, prev, cur, pc.side)
 		}
 		prev = cur
@@ -397,6 +453,8 @@ func (p *Plan) paintBand(mb *meshBuilder, pc meshPiece, lo, hi float64, col [4]u
 		// asphalt the road fully replaces the underlying terrain sample.
 		if p.cfg.IsCrossing() {
 			h = p.Height(q.X, q.Z, h)
+		} else {
+			h = p.roadY(q, h)
 		}
 		return [3]float64{q.X, h + lift, q.Z}
 	}
@@ -413,13 +471,15 @@ func (p *Plan) paintBand(mb *meshBuilder, pc meshPiece, lo, hi float64, col [4]u
 	}
 }
 
+func (d *driveway) slabCount() int { return max(1, int(math.Ceil(d.a.Dist(d.b)/1.5))) }
+
 // driveSlab lays the driveway surface 3 cm above the graded terrain.
 func (p *Plan) driveSlab(mb *meshBuilder, di int) {
 	d := p.drives[di]
 	L := d.a.Dist(d.b)
 	u := d.b.Sub(d.a).Norm()
 	v := u.Perp()
-	n := max(1, int(math.Ceil(L/1.5)))
+	n := d.slabCount()
 	pt := func(i, j int) [3]float64 {
 		q := d.a.Add(u.Scale(L * float64(i) / float64(n))).Add(v.Scale(d.halfW * float64(j-1)))
 		return [3]float64{q.X, p.groundY(q) + 0.03, q.Z}

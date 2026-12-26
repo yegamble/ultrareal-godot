@@ -354,10 +354,19 @@ func (p *Population) placeOnLeg(n *near, lg *leg, along, speed float64) {
 		pos = pos.add(childShift.scale(childFade(lg, along)))
 	}
 	if n.outdoor > 0 {
-		sn, cs := math.Sincos(n.heading)
-		off := n.lat * n.outdoor
-		pos[0] -= off * cs // right = -X local = (-cos, sin)
-		pos[2] += off * sn
+		// Keep the right-hand offset continuous around corners. Rotating
+		// it by an entire street angle in one tick teleports the walker.
+		// Use a stride-length chord, shortening the offset in sharp bends.
+		const halfStride = 0.75
+		s := along - lg.l1
+		a, _, _ := p.m.graph.pathAt(lg.p, lg.rev, s-halfStride)
+		b, _, _ := p.m.graph.pathAt(lg.p, lg.rev, s+halfStride)
+		if h, ok := heading(a, b); ok {
+			n.heading = h
+		}
+		off := n.lat * n.outdoor / (2 * halfStride)
+		pos[0] -= off * (b[2] - a[2])
+		pos[2] += off * (b[0] - a[0])
 	}
 	n.pos = pos
 }

@@ -166,3 +166,26 @@ func TestClockJumpDoesNotTeleport(t *testing.T) {
 
 // mutableSky is a FixedSky whose calendar offset a test can jump.
 type mutableSky struct{ FixedSky }
+
+// At a crossing the direction changes by 90 degrees. Keep-right must
+// follow the turn continuously in either direction at a walking pace.
+func TestTurnDoesNotJumpAcrossSidewalk(t *testing.T) {
+	m := &Model{
+		graph:  &Graph{pos: []vec3{{0, 0, 0}, {0, 0, 5}, {5, 0, 5}}},
+		census: &Census{people: []Person{{Carer: -1}}},
+	}
+	p := New(m, nil, 1)
+	lg := leg{p: &path{nodes: []int32{0, 1, 2}, cum: []float64{0, 5, 10}}, l2: 10, total: 10}
+	for _, rev := range []bool{false, true} {
+		lg.rev = rev
+		n := near{lat: passOffset}
+		p.placeOnLeg(&n, &lg, 4, 1.5)
+		for i := 1; i <= 80; i++ {
+			before := n.pos
+			p.placeOnLeg(&n, &lg, 4+float64(i)*1.5/60, 1.5)
+			if d := n.pos.dist(before); d > 0.05 {
+				t.Fatalf("sidewalk jump %.3f m in one tick (reverse %t)", d, rev)
+			}
+		}
+	}
+}

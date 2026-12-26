@@ -9,7 +9,8 @@ extends RefCounted
 ##   0 box; 1 gable prism (kind 15); 100 + k hip roof with ridge fraction k/16
 ##   (kind 22); 200 + n straight stair with n steps (kind 9);
 ##   300.. detailed render-only variants (doors, furniture, fixtures:
-##   [DetailMeshes]); 400 + k prop kinds ([DetailMeshes.PROP_NAMES]).
+##   [DetailMeshes]), 349..355 [BuildingFrontage], 360..366 [BuildingArchitecture],
+##   400 + k prop kinds ([DetailMeshes.PROP_NAMES]).
 ## [method shape_for] is the collision shape (box / prism / hip / stair);
 ## [method render_shape] the mesh drawn for a component (detail variants keep
 ## the component box as collision).
@@ -176,9 +177,30 @@ class Builder:
 		c.append(col); c.append(col); c.append(col)
 		idx.append(base); idx.append(base + 1); idx.append(base + 2)
 
+	## Both triangles have the same normal and colour. Share the diagonal's
+	## vertices inside this face only, keeping hard edges between faces.
 	func quad(a: Vector3, b: Vector3, cc: Vector3, d: Vector3, nrm: Vector3) -> void:
-		tri(a, b, cc, nrm)
-		tri(a, cc, d, nrm)
+		var start: int = v.size()
+		var pa: Vector3 = _p(a)
+		var pb: Vector3 = _p(b)
+		var pc: Vector3 = _p(cc)
+		var pd: Vector3 = _p(d)
+		var normal: Vector3 = _nrm(nrm)
+		v.append(pa)
+		v.append(pb)
+		v.append(pc)
+		v.append(pd)
+		for k: int in 4:
+			n.append(normal)
+			c.append(col)
+		var first: bool = (pc - pa).cross(pb - pa).dot(normal) < 0.0
+		var second: bool = (pd - pa).cross(pc - pa).dot(normal) < 0.0
+		idx.append(start)
+		idx.append(start + (2 if first else 1))
+		idx.append(start + (1 if first else 2))
+		idx.append(start)
+		idx.append(start + (3 if second else 2))
+		idx.append(start + (2 if second else 3))
 
 	## Axis-aligned box from [param lo] to [param hi]. [param skip_bottom]
 	## leaves out the face nobody sees (resting on a floor).
@@ -324,6 +346,10 @@ static func _build(shape: int) -> ArrayMesh:
 			var x0: float = -0.5 + float(k) / steps
 			var x1: float = -0.5 + float(k + 1) / steps
 			b.box(Vector3(x0, -0.5, -0.5), Vector3(x1, -0.5 + float(k + 1) / steps, 0.5))
+	elif shape >= BuildingArchitecture.PORTICO and shape <= BuildingArchitecture.GRASSES:
+		BuildingArchitecture.build(shape, b)
+	elif shape >= BuildingFrontage.CONDITIONER and shape < BuildingFrontage.SIGN_BASE + BuildingFrontage.USES.size():
+		BuildingFrontage.build(shape, b)
 	elif shape >= SHAPE_DETAIL_BASE:
 		DetailMeshes.build(shape, b)
 	else:

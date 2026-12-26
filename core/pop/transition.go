@@ -34,7 +34,7 @@ type planTransition struct {
 func (p *Population) beginTransitions(simDT float64) {
 	for i := range p.active {
 		n := &p.active[i]
-		if n.fresh || n.tr.on || n.far.Away {
+		if n.fresh || n.tr.on || n.far.Away || n.far.InCar {
 			continue
 		}
 		c := p.cachedOf(int(n.res))

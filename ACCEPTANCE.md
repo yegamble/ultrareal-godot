@@ -13,6 +13,412 @@ the slice was played through the real menus (native and IPC) and `tools/test.sh`
 and `tools/run_milestone.sh` (both transports) were re-run. Rows it confirmed or
 contradicted carry a **[V2]** note.
 
+## Five-metre variation · 2026-12-26
+
+Linux PASS for the follow-up [posture and appearance comparisons](docs/reports/five-metres-posture.md) on Laptop and Medium. Five shoulder and head tests, two face tests, five hair shape tests and the existing jaw lighting test pass. The new head inclination check failed on the first pass and passed after correction. Integrated revision 8ad20ae passed tools/test.sh on Linux (455 Godot tests, zero Godot skips) and GitHub CI. A separate native and IPC bridge proof also passed. Physical Mac performance and photorealism remain UNVERIFIED.
+
+Linux PASS for 4 hair, 3 wardrobe, 2 expression, 4 shirt, 54 detail, 44 people, 4 robustness and 1 native suburb tests. Both [paused casts](docs/reports/five-metre-variation.md) rendered. The crowd dye regression failed with the old decoder and passed with the fix. All 128 walkers were submitted on every measured stress frame. Five Linux sampler unit tests and two headless Laptop walks passed. The long hitch remains unresolved. Photorealism and physical Macs UNVERIFIED.
+
+## Five-metre models · 2026-12-26
+
+Linux PASS for 53 detail, 44 people and 4 robustness tests. [Paused inspection](docs/reports/five-metres.md) includes a frontal walk and oblique views. Orbital relief, temple recession and knee cut covered. Realism target still open. Physical Macs UNVERIFIED.
+
+## Walking gaze and client ticks · 2026-12-26
+
+Linux PASS on final build. [Walking gaze](docs/reports/crowd-eyes.md) led the head by 50, 33 and 50 ms at 20, 30 and 60 Hz across two directions and both tiers. People 44/44, detail 50/50, robustness 4/4, protocol 14/14 and client 9/9. The final walk passed after two intermediate failures documented in BENCHMARKS.md. Historical hitch unresolved. Physical Macs UNVERIFIED.
+
+## Crowd shoulders · 2026-12-26
+
+Linux PASS. The [frozen stride test](docs/reports/crowd-follow.md) failed on d971537 with zero strap travel and passed with 3.28 px. Foot region stable within one 8-bit level. People 43/43, detail 50/50 and pose robustness 4/4 passed. Physical Macs UNVERIFIED.
+
+## Crowd glances · 2026-12-26
+
+Linux PASS. [Glance replay](docs/reports/crowd-glance.md) and `test_crowd_walking_glance` verified opposite turns of 18.80° and 11.64° at 20, 30 and 60 Hz, return to centre and maximum left knee error 0.00000381 rad. Frontal control 22/22. People 43/43, detail 50/50 and pose robustness 4/4 passed after restricting first-glance staggering to crowd walkers. Physical Macs UNVERIFIED.
+
+## Crowd faces · 2026-12-26
+
+Linux PASS. The [moving face check](docs/reports/crowd-face.md) failed on 57dd77c at 0/22 frames and passed at 22/22. Median nose contrast rose from 0.3 to 14.9 luma levels and mouth contrast from 5.7 to 20.4. Eight wide frames checked visually. People 42/42, detail 50/50 and pose robustness 4/4 passed. Physical Macs UNVERIFIED.
+
+## Crowd transfer · 2026-12-25
+
+Linux PASS. [Matching renders](docs/reports/crowd-transfer.md) and `test_crowd_weight_transfer` verified alternating support, both load extremes, settling and 0.00000381 rad maximum sampled knee error. People 42/42, detail 50/50 and pose robustness 4/4 passed. Physical Macs UNVERIFIED.
+
+## Beard shadow · 2026-12-25
+
+Linux PASS. [Chin shadow check](docs/reports/beard-shadow.md) failed on 24974b7 and passed with mean luma 14.14 and standard deviation 1.40. Incisor and moustache checks passed. People 41/41, detail 50/50 and pose robustness 4/4 passed. Physical Macs UNVERIFIED.
+
+Linux PASS. Simulation client 9/9 across native and IPC. The [Laptop walk](BENCHMARKS.md#beard-shadow--2026-12-25) retained the peak receive frame below the slow threshold. Native calls, other polling, decode submission and remaining queue time were nonnegative and summed to receive time.
+
+## Speech teeth · 2026-12-25
+
+Linux PASS. [Spread vowel check](docs/reports/speech-teeth.md) failed on 89b9603 with peak luma 153.52 and 6 lit columns. Revised peak 129.09 and 17 lit columns. Profile passed with 20.60 peak dip and 130 dark samples. Beard centre remained covered. People 41/41, detail 50/50 and pose robustness 4/4 passed. Physical Macs UNVERIFIED.
+
+## Beard edge · 2026-12-25
+
+Linux PASS. [Beard check](docs/reports/beard-edge.md) failed on 8ea6575 at 4.71 equivalent pixels and passed at 1.13. No exposed centre pixels in either replay. People 41/41, detail 50/50 and pose robustness 4/4 passed. Physical Macs UNVERIFIED.
+
+Linux PASS. People 41/41 repeated with upper-body probes. The 255.672 ms recovery input checks nested timings and identical rotations, root and hand shape with tracing enabled. Both [walk traces](BENCHMARKS.md#beard-edge--2026-12-25) passed.
+
+## Beard speech · 2026-12-25
+
+Linux PASS. [Beard motion regression](docs/reports/beard-speech.md) failed on 5981d27 with 96 exposed pixels and passed on the revised shader with zero. People 41/41, detail 50/50 and pose robustness 4/4 passed. Physical Macs UNVERIFIED.
+
+## Mouth stability · 2026-12-25
+
+Linux PASS. [Motion check](docs/reports/mouth-stability.md) failed on 61bec90 and passed on the revised shader. Native fixed-jaw check passed with 3.56 px forward travel, 1.44 px retraction and full release. People 41/41, detail 50/50 and pose robustness 4/4 passed. Physical Macs UNVERIFIED.
+
+## Speech rounding · 2026-12-25
+
+Linux PASS. [Fixed-jaw profile regression](docs/reports/speech-rounding.md) failed on ca1ba8b and passed with the revision. People 41/41, detail 50/50 and pose robustness 4/4 passed. Head rotation, release and rig reuse covered. Physical Macs UNVERIFIED.
+
+## Lower lip turn · 2026-12-25
+
+Linux PASS. Four seed-11 profiles failed the new turn limit on 7d99616. Revised people 41/41, detail 49/49 and pose robustness 4/4 passed, including the existing chin, lip clearance and speech tests. [Matched turn](docs/reports/lower-lip-turn.md) covers one wearer. Physical Macs UNVERIFIED.
+
+## Chin profile · 2026-12-25
+
+Linux PASS. Four profile fixtures failed the new turn limit on 2be783d. Revised people 41/41, detail 48/48 and pose robustness 4/4 passed, including lip clearance and hidden rig reuse. [Matched turn](docs/reports/chin-profile.md) covers one wearer. Physical Macs UNVERIFIED.
+
+## Ear attachment · 2026-12-25
+
+Linux PASS. All four lobe fixtures failed on f48fc67. Revised people 41/41, detail 47/47 and pose robustness 4/4 passed. No rim crossings in 16 long styles. [Matched turn](docs/reports/ear-lobe.md) covers one wearer. Physical Macs UNVERIFIED.
+
+## Cheek profile · 2026-12-25
+
+Linux PASS. All four cheek fixtures failed the new normal test on 33f04cd. Revised people 41/41, detail 46/46 and pose robustness 4/4 passed. The traced recovery pose matched the ordinary pose. [Matched turn](docs/reports/cheek-profile.md) covers one rendered identity. Physical Macs UNVERIFIED.
+
+## Sleeve checks · 2026-12-25
+
+Linux PASS. The sleeve spacing test failed on 8c36b42. Revised people 41/41, detail 45/45 including cuff return and sleeve spacing, pose robustness 4/4. [Matched renders](docs/reports/sleeve-checks.md) show the printed sleeve through a turn. Physical Macs UNVERIFIED.
+
+## Jacket release · 2026-12-25
+
+Linux PASS. The release test failed at all three baseline rates. People 41/41, detail 44/44 and pose robustness 4/4 passed with the revised rig. The [fixed-pose render and matched walk](docs/reports/jacket-settle.md) preserved independent hip contact. Physical Macs UNVERIFIED.
+
+## Jacket motion · 2026-12-25
+
+Linux PASS. The [fixed-pose render regression](docs/reports/jacket-motion.md) failed on the original shader and passed after revision. People 41/41, detail 43/43 and pose robustness 4/4 passed. Physical Macs UNVERIFIED.
+
+## Jacket walk · 2026-12-25
+
+Linux PASS. People 41/41, detail 43/43, pose robustness 4/4. The new panel test failed on the original mesh, which lacked the opening data. Held fingers cleared the shirt by 6.05 mm and the strap by 0.56 and 1.11 mm. [Matched replay](docs/reports/jacket-walk.md). Physical Macs UNVERIFIED.
+
+## Neckline · 2026-12-25
+
+Linux PASS. The [render regression](docs/reports/neckline.md) failed on the original captures and passed on two revised runs. People 41/41, detail 42/42 and pose robustness 4/4 passed. Physical Macs UNVERIFIED.
+
+## Jaw light · 2026-12-25
+
+Linux PASS. The new jaw test failed on all four baseline rigs. People 41/41, detail 42/42, pose robustness 4/4 and simulation client 9/9 passed. [Matched replay and limits](docs/reports/jaw-light.md). Physical Macs UNVERIFIED.
+
+## Short crown · 2026-12-25
+
+Linux PASS. The new short crown test failed on all three original cuts. People 41/41, detail 41/41 and pose robustness 4/4 passed after revision. [Matched turn and limits](docs/reports/short-crown.md). Physical Macs UNVERIFIED.
+
+## Short hair · 2026-12-25
+
+Linux PASS. The new short sideburn test failed on all six original tips. People 41/41, detail 40/40 and pose robustness 4/4 passed after revision. [Matched turn and limits](docs/reports/sideburn.md). Physical Macs UNVERIFIED.
+
+## Cheek shading · 2026-12-25
+
+Linux PASS. The new face wrap test failed on both original mesh tiers. People 41/41, detail 39/39 and pose robustness 4/4 passed after the change. [Matched views and limits](docs/reports/cheek-seam.md). Physical Macs UNVERIFIED.
+
+## Shoulder curve · 2026-12-25
+
+Linux PASS. People 41/41, detail 38/38 and pose robustness 4/4. All three original peak angles exceeded the new 35° limit. Grip distances were 0.56 and 1.11 mm. [Comparison and limits](docs/reports/strap-curve.md). Physical Macs UNVERIFIED.
+
+## Strap rest · 2026-12-25
+
+Linux PASS. The new unloaded strap test failed on 21b37fc for all three rigs. People 41/41, detail 37/37 and pose robustness 4/4 passed after revision. [Replay and limits](docs/reports/strap-rest.md). Physical Macs UNVERIFIED.
+
+## Turn reach · 2026-12-25
+
+Linux PASS. New leg reach check failed on c5f0fd8 at 30, 60 and 120 Hz. People 41/41, detail 36/36, pose robustness 4/4 and both 60 s walk guards passed. The first walk contained a 198.396 ms spike despite passing. [Replay and limitations](docs/reports/turn-reach.md). Physical Macs UNVERIFIED.
+
+## Turn approach · 2026-12-25
+
+Linux PASS. Extended turning heel check failed at all three rates on bd3876a. People 41/41, detail 35/35, pose robustness 4/4 and Laptop walk 1/1 passed after revision. [Replay and limitations](docs/reports/turn-approach.md). Physical Macs UNVERIFIED.
+
+## Turning heel · 2026-12-24
+
+Linux PASS. The new turning contact test failed at all three rates on 3c81700. Revised people 41/41, detail 35/35, pose robustness 4/4 and Laptop walk 1/1. [Replay and limits](docs/reports/turn-contact.md). Physical Macs UNVERIFIED.
+
+## Heel contact · 2026-12-24
+
+Linux PASS. The heel contact test failed on a002ca5 at 30, 60 and 120 Hz. Revised people 41/41, detail 34/34 and pose robustness 4/4. [Matched replay and limitations](docs/reports/heel-contact.md). Physical Macs UNVERIFIED.
+
+## Forefoot release · 2026-12-24
+
+Linux PASS. The new shoe release check failed at all three rates on 6819f5d. People 41/41, detail 33/33 and pose robustness 4/4 passed after revision, including the timing hierarchy during a simulated long step. [Matched replay](docs/reports/toe-release.md). Physical Macs UNVERIFIED.
+
+## Trouser hems · 2026-12-24
+
+Linux PASS. Width and drape checks failed on b3331e1. The revision passes those checks and the rear normal check. People 41/41, detail 32/32 and pose robustness 4/4. [Replay and limits](docs/reports/trouser-cuffs.md). Physical Macs UNVERIFIED.
+
+## Footwear · 2026-12-24
+
+Linux PASS. The new shoe test failed on 0b64280 for toe profile and crowd colour and passed after revision. People 41/41, detail 31/31, pose robustness 4/4 and [Laptop walk](BENCHMARKS.md#footwear--2026-12-24) 1/1. [Replay](docs/reports/footwear.md). Physical Macs UNVERIFIED.
+
+## Blink trails · 2026-12-24
+
+Linux PASS. The [blink preview](docs/reports/blink-trails.md) failed two contrast checks on b804922 and passed all contrast and height checks on the revision. People 41/41, detail 30/30, pose robustness 4/4, [Laptop walk](BENCHMARKS.md#blink-trails--2026-12-24) 1/1. Physical Macs UNVERIFIED.
+
+## Lid motion · 2026-12-24
+
+Linux PASS. [Render check](docs/reports/lid-motion.md) failed the four closure samples on c6e811a and passed all five samples on the revision. People 41/41, detail 30/30, pose robustness 4/4, [Laptop walk](BENCHMARKS.md#lid-motion--2026-12-24) 1/1. Physical Macs UNVERIFIED.
+
+## Turn blink · 2026-12-24
+
+Linux PASS for people 41/41, detail 30/30 and pose robustness 4/4. [Laptop walk](BENCHMARKS.md#turn-blink--2026-12-24) FAIL then PASS unchanged. [Turn replay and limits](docs/reports/turn-blink.md). Physical Macs UNVERIFIED.
+
+## Lip profile · 2026-12-24
+
+PASS on Linux. Extended face profile test failed on 1acc21f and passed after revision. People 40/40, detail 30/30, pose robustness 4/4, [Laptop walk](BENCHMARKS.md#lip-profile--2026-12-24) 1/1. [Closed-mouth comparison](docs/reports/lip-profile.md). Real Macs UNVERIFIED.
+
+## Stationary samples · 2026-12-24
+
+PASS on Linux. People 40/40 including rewind, shift, re-entry and tied timestamps. Pose robustness 4/4, [Laptop walk](BENCHMARKS.md#stationary-samples--2026-12-24) 1/1. A local differential replay of 900 pushes × 7 sample offsets produced byte-identical positions, headings, speeds, activities, indoor flags and newest indices versus 8161b4b.
+
+## Shoulder hair · 2026-12-24
+
+PASS on Linux. The extended jaw clearance test failed on 8161b4b and passed on the revision. Detail 30/30 including 16 seeds × 44 turn frames with zero measured jaw crossings. [Replay and limitations](docs/reports/shoulder-hair.md). Physical Macs UNVERIFIED.
+
+## Hair ends · 2026-12-24
+
+PASS on Linux. The extended cheek drape test failed on 856af18 for all four seeds and passed on the revision. People 40/40, detail 30/30, pose robustness 4/4 and [Laptop walk](BENCHMARKS.md#hair-ends--2026-12-24) 1/1. [Matched replay](docs/reports/hair-ends.md). Real Macs UNVERIFIED.
+
+## Cheek fall · 2026-12-24
+
+PASS on Linux. `test_cheek_hair_drape` failed on d877d08 and passed after fitting. People 40/40, detail 30/30, pose robustness 4/4, pending props and native suburb streaming 2/2. The [120 s Laptop walk](BENCHMARKS.md#cheek-fall--2026-12-24) failed the people guard before the prop change and passed on repeat. [Replay and measurement limits](docs/reports/cheek-fall.md). Real Macs UNVERIFIED.
+
+## Cheek contour · 2026-12-24
+
+PASS on Linux. `test_cheek_contour` failed on 24dc7e3 and passed on the revision. People 40/40, detail 29/29, pose robustness 4/4, native Laptop walk 1/1. [Comparison and limits](docs/reports/cheek-contour.md). Real Macs UNVERIFIED.
+
+## Jaw locks · 2026-12-24
+
+PASS on Linux. `test_jaw_lock_clearance` failed on cbc4327 and passed on the revision. People 40/40, detail 28/28 including ear and raised collar checks, pose robustness 4/4, sampler 3/3. [Matched replay](docs/reports/jaw-locks.md) and [25 s and 60 s walks](BENCHMARKS.md#jaw-locks--2026-12-24). Physical Macs UNVERIFIED.
+
+## Ear folds · 2026-12-24
+
+PASS on Linux. `test_ear_fold_relief` failed on fe83988 and passed on the updated mesh. People 40/40, detail 27/27, pose robustness 4/4 and native Laptop walk 1/1 including physics interval accounting. [Matched replay](docs/reports/ear-folds.md). Physical Macs UNVERIFIED.
+
+## Ear clearance · 2026-12-24
+
+PASS on Linux. `test_long_hair_clears_ear_rims` failed on c9cd5bc and passed on the final mesh. People 40/40, detail 26/26, pose robustness 4/4. [Matched replay and limits](docs/reports/ear-clearance.md). The [Laptop walk](BENCHMARKS.md#ear-clearance--2026-12-24) failed under concurrent load and passed in isolation. Physical Macs UNVERIFIED.
+
+## Forehead and hairline · 2026-12-24
+
+PASS on Linux. `test_long_hair_fringe_range` failed on 18c5019 and passed with the revised mesh. People 40/40, detail 25/25, pose robustness 4/4 and native Laptop walk 1/1. [Matched renders and limitations](docs/reports/fringe.md). Real Macs UNVERIFIED.
+
+## Temple locks · 2026-12-24
+
+PASS on Linux. `test_temple_lock_follow_through` failed on 4d73dfe and passed with the revised weights. People 40/40, detail 24/24, pose robustness 4/4. [Matched glance](docs/reports/temple-locks.md) retained draw counts and geometry. Physical Macs UNVERIFIED.
+
+## Glance release · 2026-12-24
+
+PASS on Linux Godot 4.5.2, skips disabled. All 40 people, 23 detail and four robustness tests passed. The [release regression](docs/reports/glance-release.md) failed for both peak turn speed and eye lead on 74c11a7 at 30, 60 and 120 Hz.
+
+## Corner glances · 2026-12-24
+
+PASS on Linux Godot 4.5.2 with skips disabled. All 39 people, 23 detail and four robustness tests passed. The [corner regression](docs/reports/corner-glances.md) failed three checks at 3fae206. Additional coverage verifies vehicle ordering and the two-ray cap.
+
+## Passing sightlines · 2026-12-24
+
+PASS on Linux Godot 4.5.2 with skips disabled. All 37 people, 23 detail and four robustness tests passed. The [wall test](docs/reports/sightlines.md) failed three checks on 85daf66 and now passes for acquisition, emergence, interruption and vehicle self-contact. Unobstructed walker and car looks remain 66 and 51 ticks.
+
+## Passing glances · 2026-12-24
+
+PASS on Linux Godot 4.5.2. All 36 people, 23 detail, four robustness and four traffic tests passed with skips disabled, including both clinic transports. The [passing replay](docs/reports/passby.md) exercised gaze direction, turn rate, eye control, timing and foot placement. Negative cases include parked, receding, rear and elevated targets. Terrain tests include hidden cars and diagonal tyre support after an origin offset.
+
+## Elbow release · 2026-12-24
+
+PASS on Linux Godot 4.5.2 with skips disabled. All 35 people, 23 detail and four robustness tests passed. The [sustained lean regression](docs/reports/waiting-variation.md) failed for both seeds at 2f5d2a8 and passed after the change.
+
+## Free arms · 2026-12-24
+
+PASS on Linux Godot 4.5.2 with skips disabled. All 34 people, 23 detail and four robustness tests passed. [Waiting arms](docs/reports/waiting-arms.md) failed on 25330be for both replay seeds. Additional cases verified a left strap hold and a two-hand low hold.
+
+## Waiting pedestrians · 2026-12-24
+
+PASS on Linux Godot 4.5.2 with skips disabled. All 33 people, 23 detail and four robustness tests passed. The [waiting regression](docs/reports/idle-stance.md) failed on 1233932. The conversation test now checks hand release on returning to idle and standing load release on walking away, since outdoor waiting also loads a leg.
+
+## Residential postboxes · 2026-12-24
+
+PASS on Linux Godot 4.5.2 with skips disabled. Seven building architecture and 19 world quality tests passed. The [postbox regression](docs/reports/postboxes.md) exercises 32 IDs, four occupancy roles and both detail levels. It failed on 5a5c222.
+
+## Window daylight · 2026-12-23
+
+PASS on Linux Godot 4.5.2. Six building architecture and four simulation building tests passed without skips. The [pixel regression](docs/reports/window-daylight.md) failed on the original pair and passed on the revised pair. All six matched views retained the same draw and primitive counts.
+
+## Satchel timing · 2026-12-23
+
+PASS on Godot 4.5.2 Linux with skips disabled. 23 detail, 32 people and 4 pose robustness tests passed. [Contact before lift](docs/reports/satchel-timing.md) failed on all three baseline fixtures. The new descent timing test covers 30, 60 and 120 Hz and already seated snaps.
+
+## Satchel guide · 2026-12-23
+
+PASS on Godot 4.5.2 Linux with skips disabled. 22 detail, 32 people and 4 pose robustness tests passed. The extended contact test failed at a1bae02. [Matched renders and clearance](docs/reports/satchel-guide.md).
+
+## Seated satchel · 2026-12-23
+
+PASS on Linux Godot 4.5.2, skips disabled. 22 detail, 32 people and 4 pose robustness tests passed including the return to standing. [Clearance test and matching video](docs/reports/seated-satchel.md). All 17 llvmpipe pairs matched draw and primitive counts, settling at 9 draws and 28,016 primitives.
+
+## Seated elbows · 2026-12-23
+
+PASS on Linux Godot 4.5.2 with skips disabled. 21 detail, 32 people and 4 pose robustness tests passed. All four bodies failed the new width test at 9633748. [Matched captures and measurements](docs/reports/seated-elbows.md).
+
+## Seated hands · 2026-12-23
+
+PASS on Linux, Godot 4.5.2, skips disabled. 20 detail, 32 people and 4 pose robustness tests passed. The new seated regression failed on all eight hands before the change. [Measured gaps and matched renders](docs/reports/seated-hands.md).
+
+## Hitch investigation · 2026-12-23
+
+PASS on Linux. Two 90 s walks and a 25 s walk passed the unchanged Laptop guard. Two sampler tests passed with `python3 -B -m unittest discover -s tools -p 'test_trace_walk_linux.py'`. [Evidence and limits](BENCHMARKS.md#hitch-investigation--2026-12-23). Original hitch fix unverified.
+
+## Fabric motion · 2026-12-23
+
+PASS on Linux with Godot 4.5.2 and skips disabled. 19 detail, 32 people and 4 pose robustness tests passed. [Walk, knee bend, seat and rig reuse](docs/reports/fabric-motion.md). Metal on physical M2 and MacBook Neo unverified.
+
+## Trouser folds · 2026-12-23
+
+PASS on Linux with Godot 4.5.2 and skips disabled. 18 detail, 32 people and 4 pose robustness tests passed. The new test checks the slope of an upper thigh crease, knee and ankle shading, exposed skin below shorts and the crowd template. [Matched walking comparison](docs/reports/trouser-folds.md).
+
+## Thumb web · 2026-12-23
+
+PASS on Linux, Godot 4.5.2. With skips disabled, 17 detail, 32 people and 4 pose robustness tests passed. The old traversal excluded both disconnected thumbs. Requiring ten tips failed at c2de796 and passed on five revised body types. [Matched renders and grip checks](docs/reports/thumb-web.md).
+
+## Sleeve edge · 2026-12-23
+
+PASS on Linux, Godot 4.5.2. With skips disabled, 17 detail, 32 people and 4 pose robustness tests passed. The new cuff check failed on both outfits at be17693 and passed on the revised mesh across 25 poses. [Matched renders and measurement](docs/reports/sleeve-edge.md).
+
+## Wrist skin · 2026-12-23
+
+PASS on Linux, Godot 4.5.2. With skips disabled, 16 detail, 32 people and 4 pose robustness tests passed. The new wrist regression measured zero matching pairs at d03682f and all 24 after for both sleeve lengths. The former palm-only traversal now checks the surface through the shoulder because the internal wrist caps are gone. [Walking and cuff comparisons](docs/reports/wrist-skin.md).
+
+## Knuckles · 2026-12-23
+
+PASS on Linux. With skips disabled, Godot 4.5.2 passed 15 detail, 32 people and 4 pose robustness tests. The new wrist traversal failed at f30aeef and now reaches all eight fingers with consistent triangle winding. [Visual and grip checks](docs/reports/knuckles.md).
+
+## Rounded fingertips · 2026-12-23
+
+PASS on Linux with Godot 4.5.2. All 50 tests across `test_people_detail`, `test_people:` and `test_pose_robustness` passed with skips disabled. The new cap test failed on all ten original tips and passed on the revised mesh. [Matched replay and strap checks](docs/reports/fingertips.md).
+
+## Independent fingers · 2026-12-23
+
+PASS on Linux for 13 people detail tests. Individual hinge isolation, distinct curl and release timing at 30/60/120 Hz and rig reset are covered. [Video and method](docs/reports/inner-fingers.md).
+
+## Building unload · 2026-12-23
+
+PASS on Linux for 19 world quality tests including immediate key removal, same-key reload, retained job cap, explicit flush and normal asynchronous collection. Four native and IPC building integration tests, 32 people tests, four pose robustness tests and the 120 s native Laptop walk also passed. No evidence that the historical 255.672 ms frame used this path.
+
+## Walking fingers · 2026-12-23
+
+PASS on Linux for 32 people, 11 people detail and four pose robustness tests plus five native Laptop walks. [Skinned fingertip motion](docs/reports/walking-fingers.md) measured at 30, 60 and 120 Hz. Injecting 255.672 ms of elapsed time produced three recovery steps with identical traced and untraced poses. The original wall-clock stall remains unresolved.
+
+## Walking wrists · 2026-12-23
+
+PASS on Linux for two walking arm tests, four pose robustness tests, ten people detail tests and the native Laptop walk. [Matched wrist views](docs/reports/walking-wrist.md) and three-rate checks cover free and supported hands and stopping.
+
+## Domestic curtains · 2026-12-23
+
+PASS on Linux for 18 world quality tests including all six window uses, the [rendered gap check](docs/reports/drapes.md#pixel-check) and the headless native Laptop walk. Rental and shop control renders were pixel-identical to their respective baselines.
+
+## Street entrances · 2026-12-23
+
+PASS on Linux for 17 world quality tests, six building architecture tests and the native Laptop walk. The new test checks layout coverage over 48 IDs, bevel normals on both faces, one surface and the original triangle ceiling. The swing test checks that opening preserves the layout. [Matched renders](docs/reports/entrances.md).
+
+## Backpack pocket · 2026-12-23
+
+PASS on Linux for 10 people detail tests, two wardrobe checks and the 50/128-person CPU test. The new pocket regression failed on c3f2be0 and passed on the new mesh. In the [matched replay](docs/reports/pack-pocket.md), the separate 128-walker check produced four byte-identical images and fingerprint 3404096658 across 120 updates. Full CI and real Macs remain UNVERIFIED. The earlier 255.7 ms route hitch remains open.
+
+## Hair and frame tracing · 2026-12-23
+
+- PASS on Linux, Godot 4.5.2. All 42 people tests passed without skips, including the new [hair motion check](docs/reports/hair-motion.md) at 30, 60 and 120 Hz. Pose robustness (4), wardrobe (2), sole contacts (1) and stall detection (2) passed separately.
+- PASS on [seven Laptop walks](BENCHMARKS.md#hair-and-frame-tracing--2026-12-23) including one through the checked-in Linux sampler. The cause of the historical hitch, full CI and performance on physical M2 and MacBook Neo machines remain UNVERIFIED.
+
+## Collar clearance · 2026-12-23
+
+PASS on Linux for eight people detail checks, two wardrobe checks and the 50/128-person CPU test. The 16-pose regression counted 105 collar edge crossings on 2eaf3db and zero on 04a67a6. [Matched renders and reference notes](docs/reports/strap-grip.md#collar-clearance). Full CI and physical Macs remain UNVERIFIED.
+
+## Curved straps · 2026-12-23
+
+PASS on Linux for seven people detail tests, two wardrobe checks and the 50/128-person CPU check. The [strap bend regression](docs/reports/strap-grip.md#following-the-jacket) failed at 54.93° on f3b20bf and passed at 19.12° after reshaping. Full CI and physical Macs remain UNVERIFIED.
+
+## Strap grip and frame timing · 2026-12-23
+
+- PASS on Linux. The people suite passed 38 checks before the capsule fix. The expanded detail suite passed all six checks, including [digit contact and strap release](docs/reports/strap-grip.md). Robustness, wardrobe and sole contacts passed seven checks. The new capsule test failed at −5 m instead of +5 m before the fix. It and the existing collision response test passed afterward.
+- PASS on the [final Laptop walk](BENCHMARKS.md#strap-grip-and-frame-timing--2026-12-23). Elimination of the earlier 255.7 ms stall, full CI and physical M2 and MacBook Neo performance remain UNVERIFIED.
+
+## Hand motion · 2026-12-23
+
+- PASS on Linux with Godot 4.5.2. The headless filters `test_people` (37), `test_pose_robustness` (4), `test_wardrobe` (2) and `test_sole_contacts` (1) passed with no skips. Tests cover both gesturing sides, pooled rig reset, interruption, and fingertip depth against the shirt. [Matched evidence](docs/reports/hand-motion.md) includes two street recordings, an eight-second motion check and a four-second close-up.
+- MIXED on the [Laptop route](BENCHMARKS.md#hand-motion--2026-12-23). The first run failed on a 255.7 ms frame. Two unchanged repeats passed. The full-frame pause remains unresolved. Full CI and physical M2 and MacBook Neo performance remain UNVERIFIED.
+
+## Crowd and stance · 2026-12-23
+
+- PASS with Godot 4.5.2 on Linux. `ULTRAREAL_NO_SKIP=1 tools/test_godot.sh test_people` passed 35 checks, including full walker submissions, slot changes, peak accounting, planted transfers, wrist motion and shirt clearance. All three `frametime_walk_laptop` runs and five direct repeats of `test_cpu_cost_50_and_128_people` passed. The headless filters `test_pose_robustness` (4), `test_wardrobe` (2) and `test_sole_contacts` (1) also passed. Both `clinic_arrival` paths passed before the final outdoor sleeve adjustment. The robustness test deliberately injects a NaN and logs diagnostics before recovery.
+- [Matched views](docs/reports/crowd-stance.md) verified unchanged crowd output at four points and an unchanged buffer fingerprint over 120 updates. [Stress and Laptop results](BENCHMARKS.md#crowd-and-stance--2026-12-23) show the remaining intermittent peaks. Elimination of the historical 186 ms hitch, full CI and real M2 and MacBook Neo performance remain UNVERIFIED.
+
+## Conversation gaze · 2026-12-23
+
+- PASS on Linux with Godot 4.5.2. Using `ULTRAREAL_NO_SKIP=1 tools/test_godot.sh`, the filters `test_people` (32), `clinic_arrival` (2), `test_pose_robustness` (4), `test_wardrobe` (2), `test_sole_contacts` (1) and `frametime_walk_laptop` (1, run twice) passed with no skips. The deliberate NaN injection produced engine diagnostics before the tested recovery.
+- Both native and IPC appointments verified the patient and clinician target one another after parking and walking inside. The [paired replay](docs/reports/attention.md) and tests cover nods, seated turns, a glance away and rig reassignment. Both baseline [Laptop walks](BENCHMARKS.md#conversation-gaze--2026-12-23) failed the 60 ms people maximum. A separate dense-crowd check still shows occasional long updates. Full CI, Metal GPU cost and real M2 and MacBook Neo timings are UNVERIFIED.
+
+## Conversation · 2026-12-23
+
+- PASS on Linux, Godot 4.5.2. With `ULTRAREAL_NO_SKIP=1 tools/test_godot.sh`, the filters `test_people` (30), `test_pose_robustness` (4), `test_wardrobe` (2), `test_sole_contacts` (1) and `frametime_walk_laptop` (1) passed with no skips. The final playback change was followed by two Laptop walks and all 30 people checks, including a wraparound test of delayed activities.
+- [Conversation evidence](docs/reports/conversation.md) covers the timed jaw, skin weights, rig reuse, interruption and paired turns. Checked both reverse angles and the wide views. [Timing results](BENCHMARKS.md#conversation--2026-12-23) include occasional hitches. Full CI, GPU cost and sustained M2 and MacBook Neo performance remain UNVERIFIED.
+
+## Facial profiles · 2026-12-23
+
+- PASS on Linux with Godot 4.5.2. With `ULTRAREAL_NO_SKIP=1`, the `tools/test_godot.sh` filters `test_people`, `test_wardrobe` and `frametime_walk_laptop` passed 28, 2 and 1 distinct checks with zero skips. The new [profile regression](game/tests/test_people_detail.gd) checks jaw width, nasal projection, surface normals and the ring budget on four body types.
+- Inspected [sun, skylight, profile and distance captures](docs/reports/facial-profiles.md). [Headless Linux CPU measurements](BENCHMARKS.md#facial-profiles--2026-12-23) cover the Laptop walk. Full CI, Metal GPU cost and sustained M2 and MacBook Neo performance remain UNVERIFIED for this change.
+
+## People and street frontages · 2026-12-23
+
+| Check | Status | Evidence |
+|---|---|---|
+| Body, hands, motion, speech gestures and integration | PASS | All 27 checks selected by `test_people` passed together. They include the 24 sharp turns at two update rates, real suburb tests over both transports and a late walking update after a crowd transition. Four `test_pose_robustness` checks passed separately. |
+| Clothing on near rigs and in the crowd | PASS | Both `test_wardrobe` checks passed. They exercise 256 appearance seeds, packed attributes, cuffs, upper leg clearance and mesh sizes. The [walking clip](docs/screenshots/realism/walk-comparison.mp4) compares the same paths at 20 recorded frames per second. |
+| Drive, park and walk in | PASS | Two `test_vehicle_traffic` arrival checks followed the same driver through parking, walking, opening the clinic door and reaching the appointment on native and IPC. |
+| Shoe and vehicle shadows when SSAO is off | PASS | `test_sole_contacts` checks lift, toe roll, transformed parents, pooling and distance. The third `test_vehicle_traffic` check verifies the texture. The native arrival includes projection alignment, origin shift and preset switching. See the [clinic capture and shutdown warning](docs/reports/pedestrians-and-homes.md#why-the-walker-looked-like-he-was-floating). |
+| Exterior variation, clearance and mesh quality | PASS | Six `test_building_architecture` checks and 17 `test_world_quality` checks passed. The [street review](docs/reports/pedestrians-and-homes.md) includes three matching pairs of game captures. |
+| Frame-time limits | PASS | Two isolated `sim_frametime` runs passed five checks each. The Laptop walk passed again with the final heel correction. [Results and the earlier contended failure](BENCHMARKS.md#pedestrians-and-occupied-homes--2026-12-23) include the added CPU cost for people. |
+| Sustained M2 and MacBook Neo rendering | UNVERIFIED | No Apple GPU was available. This pass ran the focused checks above. The full project suite and remote CI remain unverified for this revision. |
+
+## Connected rooms and daily travel · 2026-12-23
+
+| Check | Status | Evidence |
+|---|---|---|
+| Plans against the historical sample | PASS | [Two Coronado bungalows](docs/reports/house-plans.md) and [Hutchings office](docs/reports/venue-plan.md). The repeatable `TestSuburbStreetLife` covers the revised sample, which preserves the footprint and identity of all 45 homes. It has windows in 45 kitchens and all 125 bedrooms. |
+| Direct indoor routes | PASS | `TestAdjoiningRooms` checks 1,056 directed connections, both directions and wall crossings in four generated settlements. `TestClinicConsultation` checks check-in and checkout, both walks, staff duty, separation and heading in 45 visits. |
+| Travel, parking and pavement | PASS | `TestDriveRoundTrips`, `TestDriveStream`, `TestFrontWalk` and `TestDoorToDoorPathsValid`. The exercise includes cars turning, reversing, stopping, parking and returning. [Street captures](docs/reports/street-life.md) show the final approach. |
+| Real game handoffs | PASS | Both tests in `test_vehicle_traffic` use a core-generated appointment. They check the transfer to walking, opening and closing the door, car collision, visible slots, shared meeting location, foot contact after turning and origin shift. |
+| Exterior meshes and vegetation | PASS | `test_world_quality` passed 17 checks including geometry bounds, surface normals, damage and clinic cabinets. The vegetation filter passed 39 checks including branch support. |
+| CPU budgets in isolation | PASS | All five `test_sim_frametime` checks passed in the isolated run. [Details including the initial failures under load](BENCHMARKS.md). |
+| Sustained Apple graphics and power consumption | UNVERIFIED | The simulator cross-compiled for Darwin arm64. This workspace has no Apple GPU or thermal sensors. |
+
+The broad Godot run started before the last updates to the controls, doors and conifers. It reported 281 passes and ten failures, plus a floor-plan UI script error. The affected filters were then rerun on the updated files. The ten failing checks and the UI round trip passed on those reruns. The full suite was not repeated in one process. Several diagnostic captures reported an ObjectDB warning at shutdown. A verbose repeat of the world quality tests exited cleanly.
+
+## Neighbourhood review · 2026-12-22
+
+| Check | Status | Evidence |
+|---|---|---|
+| Schedules, service capacity and recovery | PASS | `pop.TestLocalLife` checked five settlements with 568 residents over a week, plus `TestDamagedVenue` and `TestLegacyCensus`. Both transports exercised the People presentation. |
+| Movement | PASS | `pop.TestTurnDoesNotJumpAcrossSidewalk`, `TestStepOffFurniture` and the Godot People tests. |
+| Presentation by building use | PASS | `test_world_quality` covers roof runs, finishes, use, boarding, lettering, tabletop settings and damage. |
+| Interior and exterior wall finish | PASS | `test_plaster_stays_inside_rotated_walls` and [café and market captures](docs/reports/neighbourhood-realism.md#street-level-activity). |
+| Parked vehicles | PASS | `settle.TestParkingClearances`, `TestParkingEra`, `test_parked_car` including 120 actual tire contacts and a terrain-only collision update. |
+| Curbs and road paint | PASS | `TestKerbAtSharpBend` and `TestRoadMeshTopFaces` under the race detector and the [street cameras](docs/reports/neighbourhood-realism.md#lighting-at-the-curb). |
+| Trees and distant land | PASS | `test_clustered_taper_and_orientation`, `test_compact_crown_submission`, `test_ipc_horizon_relief` and `test_delayed_overview`. |
+| Shutdown during terrain work | PASS after fix | The native pause test exceeded eight seconds in the broad run. `TestCancelledOverviewStopsStartingRegions` reproduced the extra work and passed with the fix under the race detector. Both native and IPC pause tests passed on the rebuilt core. |
+| Light and shade | PASS | `test_shadow_filter_on_low_tap_budgets` plus clear, overcast and dusk captures on software Vulkan. |
+| Laptop selection and upscaling budget | PASS | `test_laptop_profile_and_saved_choices`, `test_laptop_revert_from_custom` and `test_cloud_jitter_follows_reconstruction`. |
+| Laptop CPU walk | PASS | [Same route on High and Laptop](BENCHMARKS.md#laptop-cpu-check). Both passed in isolation. High also had a stall during a separate concurrent run. |
+| Standalone resident cleanup | PASS | Verbose output traced three retained scripts to a person and pose referencing each other in the interpolation test. A weak reference now verifies release. All ten `test_people:` checks passed without the exit warning. |
+| M2 and MacBook Neo sustained performance | UNVERIFIED | No Apple hardware or Metal device on this Linux runner. |
+| Remote CI | UNVERIFIED | Local branch only. |
+
 ## Targets (from 2026-12-25)
 
 These rows decide the slice now. The "Trees look like the reference(s)" and

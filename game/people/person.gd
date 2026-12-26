@@ -14,6 +14,7 @@ var params: BodyParams
 var pose: HumanPose
 var look := Vector3i.ZERO        # crowd colour words
 var template: int = 0
+var crowd_scale := Vector3.ZERO  # computed on first use of this identity
 var system: Object               # PeopleSystem (foot_ground callback)
 
 # sample ring (oldest .. newest), fixed capacity, no allocation per sample
@@ -24,7 +25,13 @@ var sp := PackedFloat32Array()
 var act := PackedByteArray()
 var fl := PackedByteArray()
 var n: int = 0
+var _last: int = RING - 1       # updated on batch arrival, read every frame
 var head: int = 0                # index of the oldest sample
+
+# Start of the identical stationary suffix. Older samples remain
+# available for delayed reactions and rewinds.
+var _steady_from: float = INF
+var _steady_sampled: bool = false
 
 # render state (interpolated)
 var pos := Vector3.ZERO
@@ -37,10 +44,16 @@ var dist: float = 1e9
 ## Extra interpolation delay accumulated while a reaction holds the person.
 var extra_delay: float = 0.0
 var hold: float = 0.0
+var watch_until: float = 0.0
+var watch_next: float = 0.0
+var sight_check: float = 0.0
+var watch_id: int = 0
+var watch_car: VehicleTraffic.Car
 var last_seen: float = 0.0
 
 # assigned resources
 var tier: int = 0                # 0 hidden, 1 crowd, 2 near
+var wants_rig: bool = false      # selected for this frame, before reassigning rigs
 var rig: HumanRig
 var body: RID
 var mesh_state: int = 0          # 0 none, 1 building, 2 ready
@@ -69,8 +82,13 @@ func set_identity(d: Dictionary) -> void:
 	identity = d
 	params = BodyParams.from_identity(d)
 	pose = HumanPose.new(params)
-	pose.ground = self
+	# Only residents attached to a PeopleSystem can query its floor.
+	# That system clears the callback on release. Standalone poses use
+	# floor_y directly and must not keep their owner alive.
+	if system != null:
+		pose.ground = self
 	template = CrowdRenderer.template_for(params)
+	crowd_scale = Vector3.ZERO
 	look = CrowdRenderer.pack_look(params, clampf(float(d.get("skin", 100)) / 255.0, 0.0, 1.0))
 
 
@@ -86,16 +104,23 @@ func push(time: float, p: Vector3, heading_rad: float, speed_ms: float, activity
 	else:
 		i = head
 		head = (head + 1) % RING
+	_last = i
 	t[i] = time
 	px[i] = p
 	hd[i] = heading_rad
 	sp[i] = speed_ms
 	act[i] = activity_id
 	fl[i] = flags
+	var prev: int = (i + RING - 1) % RING
+	if n > 1 and sp[i] == 0.0 and sp[prev] == 0.0 and px[i] == px[prev] and hd[i] == hd[prev] and act[i] == act[prev] and fl[i] == fl[prev]:
+		_steady_from = maxf(t[head], minf(_steady_from, t[prev]))
+	else:
+		_steady_from = INF
+		_steady_sampled = false
 
 
 func newest() -> int:
-	return (head + n - 1) % RING
+	return _last
 
 
 ## Interpolated state at local time [param rt] (snapshot interpolation; short
@@ -103,9 +128,17 @@ func newest() -> int:
 func sample(rt: float) -> void:
 	if n == 0:
 		return
+	# A repeated stationary snapshot has already populated every output.
+	# Rewinds must still resample history. Origin shifts move pos and px together.
+	if rt >= _steady_from and rt > t[head]:
+		if _steady_sampled:
+			return
+		_steady_sampled = true
+	elif _steady_sampled:
+		_steady_sampled = false
 	var first: int = head
-	var last: int = newest()
-	if n == 1 or rt <= t[first]:
+	var last: int = _last
+	if _steady_sampled or n == 1 or rt <= t[first]:
 		var k: int = first if rt <= t[first] else last
 		pos = px[k]
 		heading = hd[k]
@@ -114,18 +147,22 @@ func sample(rt: float) -> void:
 		indoors = (fl[k] & 1) != 0
 		return
 	if rt >= t[last]:
-		var ahead: float = minf(rt - t[last], 0.25)
 		var hh: float = hd[last]
-		pos = px[last] + Vector3(sin(hh), 0.0, cos(hh)) * (sp[last] * ahead)
+		pos = px[last]
+		if sp[last] != 0.0:
+			var ahead: float = minf(rt - t[last], 0.25)
+			pos += Vector3(sin(hh), 0.0, cos(hh)) * (sp[last] * ahead)
 		heading = hh
 		speed = sp[last]
 		activity = act[last]
 		indoors = (fl[last] & 1) != 0
 		return
+	# At 5 Hz the usual 240 ms render delay puts the target in one of
+	# the last two intervals. Walk back through older samples only on holds.
+	var b: int = last
 	for j: int in n - 1:
-		var a: int = (head + j) % RING
-		var b: int = (a + 1) % RING
-		if rt < t[b]:
+		var a: int = (b + RING - 1) % RING
+		if t[a] <= rt:
 			var f: float = clampf((rt - t[a]) / maxf(t[b] - t[a], 1e-4), 0.0, 1.0)
 			pos = px[a].lerp(px[b], f)
 			heading = lerp_angle(hd[a], hd[b], f)
@@ -134,6 +171,7 @@ func sample(rt: float) -> void:
 			activity = act[k2]
 			indoors = (fl[k2] & 1) != 0
 			return
+		b = a
 
 
 func shift(d: Vector3) -> void:

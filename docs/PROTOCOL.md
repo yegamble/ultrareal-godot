@@ -172,6 +172,7 @@ new event kinds to a core whose HelloAck version supports them.
 | 0x90 | ChunkData | below |
 | 0x91 | ChunkDrop | `i32 cx, i32 cz` |
 | 0x92 | Route | `u8 ok, str error, f32 length_m, u32 n`, n x (`f64 x,y,z, u8 kind`) (see Routes) |
+| 0x94 | VehicleBatch | `f64 calendar, u32 n`, n × (`u64 id, u64 driver, u64 building, f64 x, f64 y, f64 z, f32 heading, f32 speed, u8 kind, u8 phase, u8 purpose`) |
 | 0x93 | SaveRequest | `u8 kind` (1 auto), pushed with `req` 0 (version 2; a barrier): the core wants to commit while debris may be in flight; see Persistence |
 
 ### Regional layout (OpenWorld 0x02)
@@ -261,21 +262,33 @@ EnvState fields:
 - `wetness` 0..1 surface water film (0.8 mm interception); `snow_depth_m` snow pack depth in meters.
 - `lightning`: 0 = no strike since the previous EnvState; otherwise the distance in km (0.2..15) of the nearest strike since then. A strike also triggers an immediate push. Clients flash and delay thunder by distance / 0.343 s.
 
+### Household vehicles (VehicleBatch 0x94)
+
+Optional version 2 push. Each changed set replaces the previous one, including
+an empty set on exit. Calendar is the plan clock in seconds at the sample.
+ID is the household. Driver and destination building identify the outing
+(zero at home). Coordinates are absolute metres at ground level. Heading
+in radians turns +Z toward +X. Negative m/s means reversing. Kind uses
+the POINTS car codes. Phases 0–3 are parked at home, outbound, parked at
+the destination and returning. Purpose uses NpcPlace codes for the visit.
+While riding, the occupants leave NpcBatch. They re-enter as pedestrians
+by the car door. Clients without traffic rendering can skip this push.
+
 ### Population (NpcBatch 0x8D / NpcIdentity 0x8E / NpcPlace 0x8F)
 
-Residents are generated per house from the world seed (`core/pop`, details in
-`docs/reports/core-pop.md`). People within the viewer's `detail_radius_m`
-(last SetViewer) who are on the map are simulated individually, nearest first,
-up to `max_active_npcs` (config; 0 = core default, Stats `npc_active_cap`).
-Everyone else is evaluated in closed form and never sent. While the client
+Residents are generated per occupied home from the world seed (`core/pop`,
+details in `docs/reports/core-pop.md`). The core simulates pedestrians within
+the viewer's `detail_radius_m` (last SetViewer) individually, nearest first,
+up to `max_active_npcs` (0 = core default, Stats `npc_active_cap`).
+Other residents are evaluated in closed form and omitted from NpcBatch. While the client
 sends Tick, the core pushes, every 0.2 s of real time, in this order: one
 NpcIdentity for people that entered the active set (if any), one NpcPlace for
 entries and changes (if any), then one NpcBatch with **every** active person
 (nearest first as of the last selection, which runs at 2 Hz; selection cost
 scales with the people near the viewer, not the population). An id missing
 from a batch has left the active set; the client drops it (and its identity,
-which is re-sent if it comes back). When the last person leaves, one empty
-NpcBatch is sent; nothing is pushed while nobody is active.
+which is re-sent if it comes back). When the last pedestrian leaves, one
+empty NpcBatch is sent. VehicleBatch updates can continue independently.
 
 NpcBatch fields:
 - `x,y,z` world position in meters: the feet while standing or walking (on the
@@ -296,16 +309,17 @@ NpcBatch fields:
 - `speed` m/s along the path (0 when not walking); clients drive the walk cycle
   from it and may interpolate positions between batches.
 - `activity`: 0 idle (standing), 1 walking, 2 sitting, 3 sleeping (lying on a
-  bed or sofa), 4 working (desk), 5 talking (visiting), 6 distressed (standing
-  outside a destroyed home).
+  bed or sofa), 4 working (desk), 5 talking (visiting or consulting), 6 distressed (standing
+  outside a destroyed home). A clinician keeps work purpose 3 and uses
+  pose 0 or 5 at a standing consultation station.
 - `flags`: 1 indoors (inside `building` of the last NpcPlace; clients that do
   not render interiors hide the person), 2 entered (first batch after entering
   the active set: place without interpolation). Other bits are 0.
 
 NpcIdentity fields: `household` id shared by everyone in a home; `home_building`
 the BUILDINGS id of their house (0 = none); `appearance_seed` for any further
-procedural variation the client wants (stable per person); `sex` 0 female,
-1 male; `occupation` 0 young child, 1 pupil, 2 commuter (works off the map),
+procedural variation the client wants (stable per person). `sex` is 0 for female
+and 1 for male. `occupation` is 0 young child, 1 pupil, 2 commuter (local or off-map job),
 3 works from home, 4 homemaker / carer, 5 retired, 6 not working, 7 student
 (off the map); `build` 0 slender .. 255 heavy; `skin` 0 lightest .. 255
 darkest tone; `hair_color` 0 black, 1 dark brown, 2 brown, 3 light brown,
@@ -315,7 +329,8 @@ height; `top_rgb` / `bottom_rgb` clothing colours (sRGB); `name` display name.
 
 NpcPlace fields: `building` the BUILDINGS id the person is inside (0 =
 outdoors); `purpose` 0 at home, 1 sleeping, 2 commuting, 3 working, 4 school,
-5 errand, 6 leisure, 7 visiting, 8 displaced (home uninhabitable), 9 away;
+5 errand, 6 leisure, 7 visiting, 8 displaced (home uninhabitable), 9 away,
+10 clinic appointment;
 `storey` 0 = ground floor; `room` the room type (settle `RoomType`: 0 hall,
 1 living, 2 kitchen, 3 dining, 4 bedroom, 5 master bedroom, 6 bathroom, 7 wc,
 8 utility, 9 study, 10 family, 11 garage), 255 outdoors.
@@ -327,8 +342,22 @@ age band, occupation and household size, `max_active`, enum names); it is
 detail radius before the cap), `npc_away`, `npc_displaced` (households),
 `npc_tick_us`, `npc_obstacles` (client obstacles used by the last tick),
 `npc_avoiding` / `npc_waiting` (active people stepping around / waiting for an
-obstacle) and `obstacles_invalid` (dropped Obstacles entries). Config
-`max_active_npcs` (int, 0..4096, optional) is the only new config field.
+obstacle) and `obstacles_invalid` (dropped Obstacles entries). The optional
+config field `max_active_npcs` accepts integers from 0 to 4096.
+`population.activities` includes 7 (driving). Riders leave the pedestrian
+set, so NpcBatch still uses activities 0–6.
+
+The optional `population.building_roles` object maps **decimal string**
+building IDs to `"rental"`, `"vacant"`, `"abandoned"`, `"shop"`, `"cafe"`,
+`"clinic"`, `"office"` or `"school"`. A missing entry uses the ordinary
+owner-occupied residential presentation. Renters have a home and household
+like owners. `vacant_houses` counts unoccupied dwellings, including abandoned
+and unreachable homes, and excludes businesses and schools. Roles describe
+intended use. Actual occupants arrive and leave through NpcPlace and NpcBatch.
+Commuters and pupils can attend a local job or school. People without a local
+place still walk to the map exit. A shop visit uses purpose 5, a cafe visit
+uses 6, and an appointment uses 10. Clients unaware of the new purpose may
+show it as unknown. No binary field sizes or earlier enum values changed.
 
 **Obstacles (0x0E)**: the client reports the player's body (kind 0) and other
 large bodies (kind 1: vehicles, crates, debris piles) as upright cylinders:
@@ -438,6 +467,12 @@ Exterior and structural components always come first in the list, interior
 components (flag 2) last. At `detail = 0` the interior tail is omitted
 (`ncomponents` is just the exterior count, links only reference sent
 components), so component indices are identical at both detail levels.
+
+The `connected_rooms` boolean in the generation config selects the newer
+entry, kitchen and compact bungalow plans. New presets enable it. A saved
+or shared versioned config without this field selects the original plans
+so its door, wall and furnishing indices still match persistent edits.
+
 Since gen_version 4 the top ceiling of each house block (kind 4) and its
 gable roof (kind 15, roof material) come in consecutive sections of about
 3.2 m (ceiling strips side by side across the joists, roof prisms along the
@@ -492,8 +527,16 @@ each: u64 id, u16 kind, u16 flags (1 moved_from_origin, 2 player_placed), f64 x,
 **6 STREETLIGHTS / POINT FEATURES**
 ```
 u32 n
-each: u16 kind (0 streetlight, 1 utility_pole, 2 hydrant, 3 mailbox, 4 sign), f32 x,y,z (chunk-local), f32 yaw
+each: u16 kind (0 streetlight, 1 utility_pole, 2 hydrant, 3 mailbox, 4 sign, 5 sedan, 6 hatchback, 7 crossover), f32 x,y,z (chunk-local), f32 yaw
 ```
+
+Kinds 5–7 are fixed parked vehicles. The position is the centre of the
+vehicle footprint at road height. Local +Z points forward after rotation
+about +Y by yaw in radians. The entire footprint fits in the owning chunk
+so a renderer can align the wheels to TERRAIN. These are generated point
+features without prop IDs or saved motion. The settlement summary's
+`features` array now has eight counts indexed by kind. Fixed parking
+can appear in older worlds independently of household traffic.
 
 **7 DEBRIS** - exact resting poses of detached components (state 2) that Godot reported with `DebrisSettled`; sent with the chunk owning the building (the building's origin chunk), whenever BUILDINGS is sent
 ```
@@ -573,6 +616,16 @@ are committed; world changes last for the session only), 2 persistent (sparse
 per-chunk deltas against the generated world), 3 historical (2 plus a
 timestamped log of every applied event and named snapshots: `Save` kind 2 with
 a name; kind 2 is rejected below level 3).
+
+Population state version 1 records `mixed_use`. A stored population record
+without that flag keeps the residential census and any displaced households.
+It has no local clinics or household traffic. If the entire population record
+is absent, the core enables mixed use as it does for a new world. This choice
+is independent of `connected_rooms`.
+
+Generation version 4 predates `connected_rooms`. Avoid opening a connected
+layout with a core that ignores this field. It can apply saved damage and
+door states to different components even though the version matches.
 
 Loading a world created by another `gen_version`: the core migrates it through
 its registered generation steps when every step since that version is

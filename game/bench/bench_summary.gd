@@ -5,7 +5,7 @@ extends SceneTree
 ## a per scenario x preset table (median of the runs) plus every run.
 
 const SCENARIO_ORDER: PackedStringArray = ["suburb_flythrough", "neighbourhood_walk", "forest", "destruction_stress", "weather_night", "unbounded_flythrough"]
-const PRESET_ORDER: PackedStringArray = ["Low", "Medium", "High", "Ultra"]
+const PRESET_ORDER: PackedStringArray = ["Low", "Laptop", "Medium", "High", "Ultra"]
 
 
 func _initialize() -> void:

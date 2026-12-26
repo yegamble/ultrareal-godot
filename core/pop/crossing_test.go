@@ -26,7 +26,7 @@ func TestCrossingWalkAndStoreys(t *testing.T) {
 		if door < 0 {
 			t.Fatalf("mid-rise %d has no entry", j)
 		}
-		in := buildIndoor(b, m.graph.pos[door], 2, false)
+		in := buildIndoor(b, m.graph.pos[door], 2, false, false)
 		if in == nil {
 			t.Fatal("no interior")
 		}

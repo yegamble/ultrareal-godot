@@ -85,8 +85,11 @@ type Config struct {
 	VegetationDensity     float64 `json:"vegetation_density"`
 	InfrastructureDensity float64 `json:"infrastructure_density"`
 
-	ArchStyle string `json:"arch_style"`
-	TechEra   string `json:"tech_era"`
+	// ConnectedRooms opts into varied entrances and kitchen circulation.
+	// Old saves omit this field and keep their original component indices.
+	ConnectedRooms bool   `json:"connected_rooms,omitempty"`
+	ArchStyle      string `json:"arch_style"`
+	TechEra        string `json:"tech_era"`
 
 	// Fidelity levels 0 (low) .. 4 (experimental).
 	EnvComplexity       int `json:"env_complexity"`

@@ -27,6 +27,7 @@ static var load_note: String = ""
 static var _load_tried: bool = false
 
 var _native: Object
+var last_native_us := 0
 
 
 func _init() -> void:
@@ -120,12 +121,16 @@ func send(frame: PackedByteArray) -> void:
 
 
 func poll(out: Array[PackedByteArray], max_bytes: int) -> int:
+	last_native_us = 0
 	if status != Status.OPEN:
 		return 0
 	var total: int = 0
 	var n: int = 0
 	while total < max_bytes:
+		var start := FrameProbe.begin()
 		var data: PackedByteArray = _native.call("poll", max_bytes - total)
+		if start != 0:
+			last_native_us += Time.get_ticks_usec() - start
 		if data.is_empty():
 			break
 		total += data.size()

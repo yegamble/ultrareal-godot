@@ -162,6 +162,7 @@ func _setup_world(info: Dictionary, cfg_d: Dictionary) -> void:
 	map_feed.setup(world, ui.map_view)
 	ui.map_feed = map_feed
 	map_feed.request_overview()
+	world.start_distant_terrain()
 	client.stats_received.connect(ui.diagnostics.set_core_stats)
 
 
@@ -321,6 +322,9 @@ func _shutdown() -> void:
 		await session.quit()
 	elif client != null:
 		await client.shutdown_and_close()
+	# A pending Overview waiter checks the closed client on the next frame.
+	if world != null and world.distant_terrain != null and world.distant_terrain._requesting:
+		await get_tree().process_frame
 
 
 func _notification(what: int) -> void:

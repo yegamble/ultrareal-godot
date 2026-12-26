@@ -17,6 +17,11 @@ var materials: Array[ShaderMaterial] = []
 var _mm: Array[RID] = []
 var _inst: Array[RID] = []
 var _all := PackedFloat32Array()   # 4 templates x capacity x STRIDE, written in place
+# A slot often keeps its orientation and clothing while the person walks.
+# Cache the exact values by buffer offset, independent of resident order.
+var _basis: Array[Basis] = []
+var _scale := PackedVector3Array()
+var _look: Array[Vector3i] = []
 var _count := PackedInt32Array([0, 0, 0, 0])
 var _last := PackedInt32Array([0, 0, 0, 0])
 var _shadows: bool = true
@@ -26,6 +31,10 @@ var stat_instances: int = 0
 func setup(scenario: RID, cap: int = 160) -> void:
 	capacity = cap
 	_all.resize(4 * capacity * STRIDE)
+	_basis.resize(4 * capacity)
+	_scale.resize(4 * capacity)
+	_basis.fill(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO))
+	_look.resize(4 * capacity)
 	for k: int in KINDS.size():
 		var p: BodyParams = BodyParams.from_identity(BodyParams.canonical(KINDS[k]))
 		templates.append(p)
@@ -42,7 +51,7 @@ func setup(scenario: RID, cap: int = 160) -> void:
 		mat.set_shader_parameter(&"head_c", Vector3(0.0, p.eye_y, -0.01))
 		var cl: Vector4 = HumanRig.look_cloth(p)
 		mat.set_shader_parameter(&"collar", cl.z)
-		mat.set_shader_parameter(&"waist", cl.w)
+		mat.set_shader_parameter(&"waist", p.hip_y / p.height)
 		materials.append(mat)
 		var mm: RID = RenderingServer.multimesh_create()
 		RenderingServer.multimesh_set_mesh(mm, mesh.get_rid())
@@ -94,11 +103,13 @@ static func pack_look(p: BodyParams, skin_v: float) -> Vector3i:
 	var sc: Color = p.shoe_color
 	if sc.r > 0.6:
 		shoe = 2
-	elif sc.r > 0.2 and sc.b < sc.r * 0.6:
+	elif sc.b < sc.r * 0.6:
 		shoe = 1
 	elif sc.r > 0.15:
 		shoe = 3
-	return Vector3i(pack565(p.top_color) | (flags << 16), pack565(p.bottom_color) | (clampi(roundi(skin_v * 255.0), 0, 255) << 16), pack565(p.hair_color) | (shoe << 16))
+	# Reserve bits 21–23 of the first word for signed eye displacement.
+	var wear: int = shoe | (p.top << 2) | (p.bag << 5)
+	return Vector3i(pack565(p.top_color) | (flags << 16), pack565(p.bottom_color) | (clampi(roundi(skin_v * 255.0), 0, 255) << 16), pack565(p.hair_color) | (wear << 16))
 
 
 func begin() -> void:
@@ -107,23 +118,41 @@ func begin() -> void:
 
 
 ## Adds one instance; [param look] from [method pack_look]; returns false when full.
-func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float, hl: float, kl: float, hr: float, kr: float) -> bool:
+func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float, hl: float, kl: float, hr: float, kr: float, load_side: float = 0.0, head_yaw: float = 0.0, eye_x: float = 0.0, body_scale: Vector3 = Vector3.ONE) -> bool:
 	var n: int = _count[kind]
 	if n >= capacity:
 		return false
-	var o: int = (kind * capacity + n) * STRIDE
-	var bs: Basis = xf.basis
-	_all[o] = bs.x.x; _all[o + 1] = bs.y.x; _all[o + 2] = bs.z.x; _all[o + 3] = xf.origin.x
-	_all[o + 4] = bs.x.y; _all[o + 5] = bs.y.y; _all[o + 6] = bs.z.y; _all[o + 7] = xf.origin.y
-	_all[o + 8] = bs.x.z; _all[o + 9] = bs.y.z; _all[o + 10] = bs.z.z; _all[o + 11] = xf.origin.z
-	_all[o + 12] = float(look.x | (16 << 16) if outdoors else look.x)
-	_all[o + 13] = float(look.y)
-	_all[o + 14] = float(look.z)
+	var slot: int = kind * capacity + n
+	var o: int = slot * STRIDE
+	# Translation changes every step. Only rescale the axes on a turn
+	# or a change of occupant or body dimensions.
+	if _basis[slot] != xf.basis or _scale[slot] != body_scale:
+		_basis[slot] = xf.basis
+		_scale[slot] = body_scale
+		var bs := xf.scaled_local(body_scale).basis
+		_all[o] = bs.x.x; _all[o + 1] = bs.y.x; _all[o + 2] = bs.z.x
+		_all[o + 4] = bs.x.y; _all[o + 5] = bs.y.y; _all[o + 6] = bs.z.y
+		_all[o + 8] = bs.x.z; _all[o + 9] = bs.y.z; _all[o + 10] = bs.z.z
+	if outdoors:
+		look.x |= 16 << 16
+	if eye_x != 0.0:
+		look.x |= (clampi(roundi(eye_x * 128.0), -3, 3) & 7) << 21
+	if _look[slot] != look:
+		_look[slot] = look
+		_all[o + 12] = float(look.x)
+		_all[o + 13] = float(look.y)
+		_all[o + 14] = float(look.z)
+	_all[o + 3] = xf.origin.x
+	_all[o + 7] = xf.origin.y
+	_all[o + 11] = xf.origin.z
 	_all[o + 15] = arm
 	_all[o + 16] = hl
-	_all[o + 17] = kl
+	# Encode the head turn in the left knee word at 1/64 radian.
+	_all[o + 17] = kl + 4.0 * roundi(64.0 * head_yaw)
 	_all[o + 18] = hr
-	_all[o + 19] = kr
+	# Knee flexion stays in [0, PI]. Each 4-radian interval carries
+	# one load level. Float32 knee error stays below 0.00001 radians.
+	_all[o + 19] = kr + 4.0 * roundi(31.0 * load_side)
 	_count[kind] = n + 1
 	return true
 
@@ -131,10 +160,11 @@ func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float,
 func commit() -> void:
 	var total: int = 0
 	for k: int in 4:
-		if _count[k] > 0 or _last[k] > 0:
+		if _count[k] > 0:
 			RenderingServer.multimesh_set_buffer(_mm[k], _all.slice(k * capacity * STRIDE, (k + 1) * capacity * STRIDE))
-		_last[k] = _count[k]
-		RenderingServer.multimesh_set_visible_instances(_mm[k], _count[k])
+		if _last[k] != _count[k]:
+			RenderingServer.multimesh_set_visible_instances(_mm[k], _count[k])
+			_last[k] = _count[k]
 		total += _count[k]
 	stat_instances = total
 

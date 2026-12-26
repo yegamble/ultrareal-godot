@@ -8,7 +8,7 @@
 #
 # Usage: tools/bench.sh [scenario|all] [preset|all] [options]
 #   scenarios: suburb_flythrough neighbourhood_walk forest destruction_stress weather_night unbounded_flythrough
-#   presets:   low medium high ultra
+#   presets:   low medium high ultra (also laptop by name)
 # Options:
 #   --repeat=N           runs per scenario x preset x transport (default 2; interleaved)
 #   --transport=ipc|native|both  core transport (default ipc)

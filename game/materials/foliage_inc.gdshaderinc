@@ -190,6 +190,19 @@ void vertex() {
 	// Another variant's geometry, or a thinned card: collapse to a point
 	// (culled as degenerate, no fragment work).
 	bool vkill = (INSTANCE_CUSTOM.w > 0.5 && abs(vtag - (INSTANCE_CUSTOM.w - 1.0)) > 0.5) || (thinnable && fract(v_rnd * 17.31) >= crown_keep);
+	if (deciduous > 0.5 && ur_leaf < 0.99) {
+		// Cluster scans contain disconnected brown flecks. Drop each
+		// spray as a unit and let its real woody skeleton show through.
+		vkill = vkill || (v_cq > 0.5 && ur_leaf < v_rnd * 0.98 + 0.01);
+		if (v_part < 0.5 && UV2.y < 0.035) {
+			// Reduce aliasing on exposed subpixel twigs. Convert half
+			// a pixel to mesh units and keep the branches tapered.
+			float depth = abs((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).z);
+			float w = mix(depth, 1.0, PROJECTION_MATRIX[3][3]);
+			float half_pixel = w / max(VIEWPORT_SIZE.y * abs(PROJECTION_MATRIX[1][1]) * length(MODEL_MATRIX[0].xyz), 0.01);
+			VERTEX += NORMAL * (1.0 - ur_leaf) * max(0.0, min(1.2 * half_pixel, 0.035) - UV2.y) * 0.78;
+		}
+	}
 	if (one_sided) {
 		// The far half of the crown's shell faces away: those quads are behind
 		// the near half and are dropped whole (the quad's normal is constant;
@@ -259,7 +272,8 @@ void vertex() {
 	v_imp_dec = step(511.5, wv);
 	float base_cell = floor(max(wv - v_imp_dec * 512.0 - 1.0, 0.0) + 0.5) * 2.0;
 	v_fcell = vec4(mod(base_cell, impostor_grid.x), floor(base_cell / impostor_grid.x), mod(base_cell + 1.0, impostor_grid.x), floor((base_cell + 1.0) / impostor_grid.x)) / impostor_grid.xyxy;
-	// Mirrored per instance (one baked azimuth).
+	// Mirror both the silhouette and the baked normal's horizontal
+	// component, or half the stand receives light from the wrong side.
 	bool mirrored = fract(INSTANCE_CUSTOM.x * 7.0) > 0.5;
 	float u = mirrored ? 1.0 - UV.x : UV.x;
 	v_fuv = vec4(u, 0.5 - VERTEX.y * hq / syh, u, 0.5 - VERTEX.y * hq / hq1);
@@ -545,8 +559,11 @@ void fragment() {
 	vec2 q1 = v_fuv.zw;
 	float in0 = step(0.0, q0.y) * step(q0.y, 1.0);
 	float in1 = step(0.0, q1.y) * step(q1.y, 1.0);
-	vec2 a0 = v_fcell.xy + clamp(q0, 0.002, 0.998) / impostor_grid;
-	vec2 a1 = v_fcell.zw + clamp(q1, 0.002, 0.998) / impostor_grid;
+	// Stay at least half an albedo texel inside each cell. A sliver
+	// of the next frame's trunk would leave floating dots above the crown.
+	vec2 pad = 0.5 * impostor_grid / vec2(textureSize(imp_albedo, 0));
+	vec2 a0 = v_fcell.xy + clamp(q0, pad, 1.0 - pad) / impostor_grid;
+	vec2 a1 = v_fcell.zw + clamp(q1, pad, 1.0 - pad) / impostor_grid;
 	// One frame per pixel, chosen by a stable dither against the blend
 	// weight (temporal AA smooths it): one albedo and one normal fetch.
 	float fd = fract(sin(dot(floor(FRAGCOORD.xy), vec2(12.9898, 78.233))) * 43758.5453);
@@ -565,6 +582,17 @@ void fragment() {
 	// leaves now carry their LOD1 albedo without a per-species correction.
 	col = tex.rgb * (v_imp_dec > 0.5 ? 1.0 : 1.3) * mix(0.92, 1.08, v_tint);
 	if (v_imp_dec > 0.5) {
+		// At the near edge of the impostor band, filtered alpha smooths
+		// whole shoots into solid plates. Resolve mixed texels by a
+		// repeatable choice in the crown, fading before they are subpixel.
+		vec2 pixel = (abs(gx) + abs(gy)) * impostor_grid;
+		float detail = smoothstep(0.13, 0.37, v_hf) * clamp(1.8 - 90.0 * max(pixel.x, pixel.y), 0.0, 1.0);
+		vec2 twig = floor(q0 * 144.0);
+		float grain = fract(52.982 * fract(dot(twig, vec2(0.06711056, 0.00583715)))) - 0.5;
+		alpha = clamp(alpha + detail * grain * 0.7, 0.0, 1.0);
+		// Filtering the AO and normals washes out recessed branches.
+		col *= 1.0 + detail * (0.35 * grain + 0.3 * (nt.b - 0.66));
+		nt.rg = (nt.rg - 0.5) * 1.1 + 0.5;
 		// Seasons on the baked card: autumn tint, bare crowns read as a thin grey-brown twig haze.
 		col = autumn_tint(col, v_tint, ur_autumn);
 		float bare = 1.0 - ur_leaf;

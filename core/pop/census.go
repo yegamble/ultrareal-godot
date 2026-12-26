@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"math"
 	"slices"
+	"strconv"
 
 	"ultrareal/core/proto"
 	"ultrareal/core/seed"
@@ -11,8 +12,8 @@ import (
 	"ultrareal/core/world"
 )
 
-// Census is the resident table of a world: one household per reachable
-// house, generated from (seed, building id). It is immutable after
+// Census is the resident table of a world: one household per occupied
+// dwelling, generated from (seed, building id). It is immutable after
 // construction.
 type Census struct {
 	seed       uint64
@@ -20,19 +21,30 @@ type Census struct {
 	households []Household
 	people     []Person
 	byID       map[world.EntityID]int32
-	byBuilding []int32 // household index per plan building, -1 if vacant
-	unreached  int     // houses without a walkable entrance (left vacant)
+	byBuilding []int32 // household index per plan building, -1 without a household
+	roles      []string
+	mixed      bool
+	unreached  int // houses without a walkable entrance (left vacant)
 }
 
-// newCensus generates the households of every house whose entrance is on
+// newCensus generates the households of occupied homes whose entrance is on
 // the walkway graph.
-func newCensus(cfg world.Config, plan *settle.Plan, g *Graph) *Census {
+func newCensus(cfg world.Config, plan *settle.Plan, g *Graph, mixed bool) *Census {
 	c := &Census{seed: cfg.Seed, blds: plan.Buildings(), byID: map[world.EntityID]int32{}}
+	c.roles = make([]string, len(c.blds))
+	c.mixed = mixed
+	if mixed {
+		c.assignRoles(plan, g)
+	}
 	c.byBuilding = make([]int32, len(c.blds))
 	for bi, b := range c.blds {
 		c.byBuilding[bi] = -1
 		if g.door[bi] < 0 {
 			c.unreached++
+			c.roles[bi] = vacant
+			continue
+		}
+		if !residential(c.roles[bi]) {
 			continue
 		}
 		specs, couple := genHousehold(cfg.Seed, b, cfg.PopulationDensity)
@@ -125,26 +137,35 @@ func (c *Census) Identity(i int) proto.NpcPerson {
 
 // summary is WorldInfo.info_json.population.
 type summary struct {
-	Residents      int            `json:"residents"`
-	Households     int            `json:"households"`
-	VacantHouses   int            `json:"vacant_houses"`
-	AgeBands       map[string]int `json:"age_bands"`
-	Occupations    map[string]int `json:"occupations"`
-	HouseholdSizes [6]int         `json:"household_sizes"` // index = size
-	MaxActive      int            `json:"max_active"`
-	Activities     []string       `json:"activities"`
-	Purposes       []string       `json:"purposes"`
-	OccupationEnum []string       `json:"occupation_names"`
-	Portal         *[3]float64    `json:"portal"`
-	WalkwayNodes   int            `json:"walkway_nodes"`
-	WalkwayEdges   int            `json:"walkway_edges"`
+	Residents      int               `json:"residents"`
+	Households     int               `json:"households"`
+	BuildingRoles  map[string]string `json:"building_roles,omitempty"`
+	VacantHouses   int               `json:"vacant_houses"`
+	AgeBands       map[string]int    `json:"age_bands"`
+	Occupations    map[string]int    `json:"occupations"`
+	HouseholdSizes [6]int            `json:"household_sizes"` // index = size
+	MaxActive      int               `json:"max_active"`
+	Activities     []string          `json:"activities"`
+	Purposes       []string          `json:"purposes"`
+	OccupationEnum []string          `json:"occupation_names"`
+	Portal         *[3]float64       `json:"portal"`
+	WalkwayNodes   int               `json:"walkway_nodes"`
+	WalkwayEdges   int               `json:"walkway_edges"`
 }
 
 func (c *Census) summary(g *Graph, maxActive int) summary {
-	s := summary{Residents: len(c.people), Households: len(c.households), VacantHouses: len(c.blds) - len(c.households),
+	s := summary{Residents: len(c.people), Households: len(c.households), BuildingRoles: make(map[string]string),
 		AgeBands: map[string]int{"0-4": 0, "5-17": 0, "18-34": 0, "35-64": 0, "65+": 0}, Occupations: map[string]int{},
 		MaxActive: maxActive, Activities: ActivityNames, Purposes: PurposeNames, OccupationEnum: OccupationNames,
 		WalkwayNodes: g.NodeCount(), WalkwayEdges: g.EdgeCount()}
+	for bi, role := range c.roles {
+		if role == vacant || role == abandoned {
+			s.VacantHouses++
+		}
+		if role != owner {
+			s.BuildingRoles[strconv.FormatUint(uint64(c.blds[bi].ID), 10)] = role
+		}
+	}
 	for _, n := range OccupationNames {
 		s.Occupations[n] = 0
 	}

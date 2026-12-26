@@ -347,7 +347,7 @@ func TestPushSequence(t *testing.T) {
 	simT := simAt(m, 1, 8)
 	var rec recorder
 	p.Advance(simT, 0, 0.2, v, rec.emit)
-	if len(rec.order) != 3 || rec.order[0] != proto.TypeNpcIdentity || rec.order[1] != proto.TypeNpcPlace || rec.order[2] != proto.TypeNpcBatch {
+	if len(rec.order) != 4 || rec.order[3] != proto.TypeVehicleBatch || rec.order[0] != proto.TypeNpcIdentity || rec.order[1] != proto.TypeNpcPlace || rec.order[2] != proto.TypeNpcBatch {
 		t.Fatalf("first push order %v", rec.order)
 	}
 	ids := map[uint64]bool{}

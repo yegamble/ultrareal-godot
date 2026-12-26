@@ -398,8 +398,9 @@ func (e *Engine) route(m *proto.GetRoute) *proto.Route {
 
 func parseConfig(js string) (world.Config, error) {
 	var hdr struct {
-		Preset string `json:"preset"`
-		Seed   uint64 `json:"seed,string"`
+		Version uint32 `json:"gen_version"`
+		Preset  string `json:"preset"`
+		Seed    uint64 `json:"seed,string"`
 	}
 	if js == "" {
 		js = "{}"
@@ -411,6 +412,10 @@ func parseConfig(js string) (world.Config, error) {
 		hdr.Preset = "custom"
 	}
 	cfg := world.DefaultConfig(hdr.Preset, hdr.Seed)
+	// An old complete configuration still recreates its original floor plan.
+	if hdr.Version != 0 {
+		cfg.ConnectedRooms = false
+	}
 	if err := json.Unmarshal([]byte(js), &cfg); err != nil {
 		return world.Config{}, fmt.Errorf("config_json: %w", err)
 	}
@@ -647,7 +652,7 @@ func (e *Engine) buildWorld(m *proto.OpenWorld, st Store, disk bool) (*worldStat
 	}
 	if e.opts.Population != nil {
 		if w.pop, err = e.opts.Population(ctx, WorldContext{Config: w.cfg, Terrain: gen,
-			Settlement: w.settle, Environment: w.env, SimTime: meta.SimTimeS, TerrainEditOffset: w.editOffset}); err != nil {
+			Settlement: w.settle, Environment: w.env, SimTime: meta.SimTimeS, PopulationState: meta.Pop, TerrainEditOffset: w.editOffset}); err != nil {
 			return nil, nil, fmt.Errorf("population: %w", err)
 		}
 		if p, ok := w.pop.(PopulationPersister); ok && len(meta.Pop) > 0 {

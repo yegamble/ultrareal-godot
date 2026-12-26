@@ -333,3 +333,44 @@ func test_lightning_flash_and_thunder_share_the_strike() -> void:
 	env.apply_state(s)
 	check_eq(strikes.size(), 3, "two more strikes")
 	check(float(strikes[1][1]) > float(strikes[2][1]), "0.5 km brighter than 12 km")
+
+
+func test_shadow_filter_on_low_tap_budgets() -> void:
+	var settings: Node = tree.root.get_node("Settings")
+	var old: Dictionary = settings.values.duplicate()
+	var env := EnvSystem.new()
+	add(env)
+	var state := EnvState.new()
+	for preset: int in [settings.Preset.LOW, settings.Preset.LAPTOP]:
+		settings.apply_preset(preset)
+		state.cloud_cover = 0.0
+		env.snap_state(state)
+		check_eq(env.sun.light_angular_distance, 0.0, "filtered sun shadows without a sparse blocker search")
+		check_eq(env.moon.light_angular_distance, 0.0, "filtered moon shadows on the same budget")
+		var clear: float = env.sun.shadow_blur
+		state.cloud_cover = 0.74
+		env.snap_state(state)
+		check(env.sun.shadow_blur > clear, "cloud cover still softens shadows")
+	settings.apply_preset(settings.Preset.HIGH)
+	env.snap_state(state)
+	check(env.sun.light_angular_distance > EnvSystem.SUN_ANGULAR_DEG and env.moon.light_angular_distance > 0.0, "large filters restore angular lighting")
+	check_eq(env.sun.shadow_blur, 1.0, "no residual blur after a live change")
+	settings.values = old
+	settings.apply()
+
+
+func test_cloud_jitter_follows_reconstruction() -> void:
+	var settings: Node = tree.root.get_node("Settings")
+	var old: Dictionary = settings.values.duplicate()
+	var env := EnvSystem.new()
+	add(env)
+	settings.apply_preset(settings.Preset.LOW)
+	check_eq(env.sky_material.get_shader_parameter("temporal_clouds"), false, "no rotating noise on FSR1")
+	check_near(env.sky_material.get_shader_parameter("cloud_jitter_span"), 0.04, 1e-5, "static dither limited to four percent of a step")
+	settings.apply_preset(settings.Preset.LAPTOP)
+	check(env.sky_material.get_shader_parameter("cloud_jitter_span") <= 0.5, "long steps limit sample variance")
+	settings.apply_preset(settings.Preset.ULTRA)
+	check_eq(env.sky_material.get_shader_parameter("temporal_clouds"), true, "TAA integrates moving cloud samples")
+	check_near(env.sky_material.get_shader_parameter("cloud_jitter_span"), 1.0, 1e-5, "full sampling on short steps with TAA")
+	settings.values = old
+	settings.apply()

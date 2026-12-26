@@ -109,6 +109,7 @@ func NewPlan(cfg world.Config, base HeightFunc, opts ...Option) *Plan {
 	pl.placeFeatures()
 	pl.placeProps()
 	pl.buildRoadMeshes()
+	pl.placeParking()
 	pl.index()
 	return pl.Plan
 }
@@ -256,7 +257,7 @@ func (p *Plan) PropsIn(c world.ChunkCoord) []Prop {
 // Props returns all generated props (shared, read-only).
 func (p *Plan) Props() []Prop { return p.props }
 
-// PointFeaturesIn returns the street furniture located in chunk c.
+// PointFeaturesIn returns the fixed street features located in chunk c.
 func (p *Plan) PointFeaturesIn(c world.ChunkCoord) []PointFeature {
 	idx := p.chunkFeature[c]
 	out := make([]PointFeature, len(idx))
@@ -266,5 +267,5 @@ func (p *Plan) PointFeaturesIn(c world.ChunkCoord) []PointFeature {
 	return out
 }
 
-// PointFeatures returns all street furniture (shared, read-only).
+// PointFeatures returns all fixed street features (shared, read-only).
 func (p *Plan) PointFeatures() []PointFeature { return p.features }

@@ -37,6 +37,7 @@ type driveway struct {
 	road     int
 	sa, sb   float64 // arc-length interval of the kerb crossing on the road
 	roadSide int
+	walk     *frontWalk
 }
 
 const (
@@ -278,6 +279,19 @@ func (pl *planner) addDriveway(l *Lot, b *Building) {
 	d := driveway{lot: l.Index, a: kerb, b: end, halfW: halfW, ha: hk, hb: l.PadLevel + groundFloor - 0.05, road: r.Index,
 		sa: sKerb - halfW - 1, sb: sKerb + halfW + 1, roadSide: l.Side}
 	d.box = OBB{C: kerb.Lerp(end, 0.5), U: end.Sub(kerb).Norm(), HU: kerb.Dist(end) / 2, HV: halfW}
+	if era, _ := world.TechEraBase(pl.cfg.TechEra); pl.cfg.ConnectedRooms && era != "medieval" {
+		d.walk = d.frontWalk(l, b)
+	}
 	l.Driveway = len(pl.drives)
 	pl.drives = append(pl.drives, d)
+}
+
+// Driveway returns the kerb, the parking end and the road arc length
+// at the entrance to a developed lot's paved driveway.
+func (p *Plan) Driveway(lot int) (kerb, end Vec2, s float64, ok bool) {
+	if lot < 0 || lot >= len(p.lots) || p.lots[lot].Driveway < 0 {
+		return
+	}
+	d := &p.drives[p.lots[lot].Driveway]
+	return d.a, d.b, (d.sa + d.sb) / 2, true
 }

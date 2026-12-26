@@ -20,6 +20,7 @@ var radius_spin: SpinBox
 var gravity_spin: SpinBox
 var density_sliders: Dictionary = {}
 var arch_opt: OptionButton
+var floor_plan_opt: OptionButton
 var era_opt: OptionButton
 var fidelity_opts: Dictionary = {}
 var persist_opt: OptionButton
@@ -106,6 +107,8 @@ func _ready() -> void:
 	_row(grid, "Architectural style", "arch_style")
 	arch_opt = UIKit.option(grid, WorldConfig.ARCH_STYLES, 0, func(i: int) -> void: _set_field("arch_style", WorldConfig.ARCH_STYLES[i]))
 	arch_opt.custom_minimum_size.x = 400
+	_row(grid, "Floor plan", "connected_rooms")
+	floor_plan_opt = UIKit.option(grid, PackedStringArray(["Connected rooms", "Classic hall"]), 0, func(i: int) -> void: _set_field("connected_rooms", i == 0))
 	_row(grid, "Tech era", "tech_era")
 	era_opt = UIKit.option(grid, WorldConfig.TECH_ERAS, 0, func(i: int) -> void: _set_field("tech_era", WorldConfig.TECH_ERAS[i]))
 	for k: String in ["env_complexity", "physics_complexity", "destruction_fidelity"]:
@@ -297,6 +300,7 @@ func _refresh(update_seed_field: bool = true) -> void:
 	var ai: int = WorldConfig.ARCH_STYLES.find(str(d["arch_style"]))
 	if ai >= 0:
 		arch_opt.select(ai)
+	floor_plan_opt.select(0 if bool(d["connected_rooms"]) else 1)
 	var ei: int = WorldConfig.TECH_ERAS.find(str(d["tech_era"]))
 	if ei >= 0:
 		era_opt.select(ei)

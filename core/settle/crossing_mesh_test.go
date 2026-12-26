@@ -59,11 +59,11 @@ func TestCrossingPaintPlacement(t *testing.T) {
 			t.Fatalf("seed %d: town %d, suburb %d, city %d, rural %.1fm", seed, town, suburb, city, rural)
 		}
 		for i, z := range zebras {
-			if slices.Contains(zebras[:i], z) {
+			if slices.ContainsFunc(zebras[:i], func(pc meshPiece) bool { return reflect.DeepEqual(pc, z) }) {
 				t.Fatalf("duplicate zebra %+v", z)
 			}
 			for _, pc := range p.pieces {
-				if pc.road == 0 && pc.kind != pieceKerb && pc.kind != pieceDrive && pc != z && pc.s0 < z.s1 && pc.s1 > z.s0 {
+				if pc.road == 0 && pc.kind != pieceKerb && pc.kind != pieceDrive && !reflect.DeepEqual(pc, z) && pc.s0 < z.s1 && pc.s1 > z.s0 {
 					t.Fatalf("paint %+v overlaps zebra %+v", pc, z)
 				}
 			}
@@ -74,7 +74,7 @@ func TestCrossingPaintPlacement(t *testing.T) {
 func TestCrossingPaintGeometry(t *testing.T) {
 	cfg := world.DefaultConfig("highland_crossing", 42)
 	p, other := NewPlan(cfg, crossingSlope), NewPlan(cfg, crossingSlope)
-	if !slices.Equal(p.pieces, other.pieces) {
+	if !reflect.DeepEqual(p.pieces, other.pieces) {
 		t.Fatal("inconsistent road furniture plan")
 	}
 	for _, pc := range p.pieces {

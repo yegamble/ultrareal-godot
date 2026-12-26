@@ -70,6 +70,7 @@ const (
 
 // params are the planning knobs derived from world.Config.
 type params struct {
+	connected  bool
 	half       float64 // half side of the planning region
 	siteRadius float64 // nominal radius of the built-up area
 
@@ -147,6 +148,7 @@ func deriveParams(cfg world.Config) params {
 	if !strings.Contains(era, "future") && !strings.Contains(era, "contemporary") {
 		p.poleSpacing = 45
 	}
+	p.connected = cfg.ConnectedRooms
 	p.style = styleFor(cfg.ArchStyle, era)
 	if p.style.name != archProfiles[0].name { // the default profile keeps gen_version 2 values bit for bit
 		p.twoStorey = clamp(p.twoStorey+p.style.twoStorey, 0, 1)
