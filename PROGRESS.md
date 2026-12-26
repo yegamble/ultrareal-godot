@@ -6,6 +6,8 @@ Only verified facts go here, newest first.
 
 - [Joint limits of people](docs/reports/people-joint-limits.md). A validator now checks poses against measured human joint ranges and speeds. The sweep recorded 57 kinds of error in today's poses, mainly ankles in every gait, folded elbows and the legs in a jump. The animation is unchanged.
 
+- [Tied hair in profile and from behind](docs/reports/tied-hair-flow.md). Two tapered locks break up the outline below the tie. The highlight follows the curve through a turn. The main tip still looks blunt.
+
 - [Cheek lighting and pose cost](docs/reports/cheek-light-falloff.md). The shadow below the eye now turns gradually toward the jaw. Two profiles still have a hard edge near the temple. The pose solver reuses arm and breathing measurements.
 
 - [Tied hair at five metres](docs/reports/tied-roots.md). The roots now sweep down toward the heavy temple as in the lit street clip. The tail still looks solid and the cheek lighting changes abruptly below the eyes.
