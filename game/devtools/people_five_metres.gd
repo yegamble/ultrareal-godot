@@ -462,7 +462,6 @@ static func eye_shadow(image: Image, centre: Vector2i) -> Vector2:
 	return Vector2(core / (3.0 * skin), ends / (2.0 * core))
 
 
-# A single dark sample can survive even when a moving eye disappears.
 # From the iris down to the cheek, find the steepest rise in brightness.
 # Average five columns before differencing so the moving pupil stays inside.
 static func lower_lid_step(image: Image, centre: Vector2i) -> float:
@@ -481,6 +480,7 @@ static func lower_lid_step(image: Image, centre: Vector2i) -> float:
 	return peak / (5.0 * skin)
 
 
+# A single dark sample can survive even when a moving eye disappears.
 # Find the darkest central 3x2 patch, then measure the longest continuous
 # run at least 30% darker than the cheek across those same two rows.
 static func eye_band(image: Image, centre: Vector2i) -> Vector2:
