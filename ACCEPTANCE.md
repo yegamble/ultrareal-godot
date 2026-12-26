@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for the [authored brow and cheek comparison](docs/reports/authored-orbit.md), 76 focused checks, both speech sequences at two timings and 15 byte-identical crowd mesh comparisons. The eyes in shade and hair silhouettes still look artificial.
+
 Linux PASS for [matched eye shadows and the turn](docs/reports/lid-shadows.md), 75 focused checks, both speech replays at both timings and the 128-person run. The lit iris still loses contrast. Photorealism remains open.
 
 Linux PASS for [hair contact and beard comparisons](docs/reports/temple-contact.md), 73 focused tests and the isolated 128-person update. The matched turn and stride retain the render budgets. Eyes in shade and skin detail still look artificial.
