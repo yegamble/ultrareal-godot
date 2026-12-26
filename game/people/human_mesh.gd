@@ -764,8 +764,11 @@ func _trunk(n: int) -> void:
 					# A rib-knit crew has a shallower round front than the tee.
 					if p.top == BodyParams.Top.KNIT:
 						raised += lift * scoop * 0.015 * s * _g(dir.x * rl, 0.034 * s)
-					# Roll the existing fabric rings outward just below the edge.
-					var seam := p.neck_y + raised - p.neckline - 0.036 * s * scoop
+					# The cut follows neck width. Centre the roll just below the
+					# shader's separate, stature-normalized skin boundary.
+					var throat := smoothstep(-0.035, 0.035, (prof[4] + dir.y * rl) / s)
+					throat *= 1.0 - smoothstep(0.0, 0.085, absf(dir.x * rl) / s)
+					var seam := p.neck_y + raised - p.neckline - 0.021 * p.height * throat
 					rl += binding * _g(yy - seam + 0.008 * s, 0.014 * s)
 				pos = Vector3(dir.x * rl, yy, prof[4] + dir.y * rl)
 				if not crowd and yy > p.shoulder_y - 0.032 * s:
