@@ -49,6 +49,8 @@ from the project. Earlier runs used a 1600x900 always-on-top window.
 
 ## Five-metre variation · 2026-12-26
 
+[Temple follow-up](docs/reports/temples.md), f772c54 to 55855da. On Linux with a four-CPU quota and Godot 4.5.2, 60 alternating mesh build pairs after six warm-ups measured 7.66 → 6.12 ms median and 12.86 → 9.29 ms p95 for crowd templates. Every returned crowd array matched. Near builds went from 39.99 to 40.61 ms median and 61.17 to 55.88 ms p95. These are construction times. The separate headless `tools/trace_walk_linux.py --crowd` run kept 128 walkers, averaging 3.93 ms and peaking at 7.74 ms for the update. The 50-person pass averaged 2.89 ms and peaked at 15.65 ms. At 1600×900 llvmpipe retained 23 draws and 217,926 primitives on Laptop, 35 and 368,875 on Medium. Physical GPU and Mac timings remain unknown.
+
 [Resident portraits](docs/reports/resident-portraits.md), 3dfc056 to b5ac54d. Godot 4.5.2 on Linux with a four-CPU quota and llvmpipe. At 1600×900, FSR2 Laptop 75% retained 23 draws and 217,926 primitives. Medium 80% retained 35 and 368,875. No Mac or physical GPU measurements.
 
 After six warm-ups, 60 alternating pairs of near builds took 43.52 → 38.84 ms median and 59.17 → 62.38 ms p95. The tail regressed in this sample. With only radius and angle reuse toggled on the final models, median fell from 42.58 to 39.46 ms near and 7.40 to 6.95 ms for crowd templates. All returned arrays matched in the reuse comparison. The 52-column head needs 1,188 direct radii instead of 2,288. Timings cover worker construction, separate from frame time.

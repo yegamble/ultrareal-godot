@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
+- [Temples and pupils](docs/reports/temples.md) soften sideburn roots and the eye corners. Direct packing preserved crowd template data. Next check long hair crossing the ear and the regular outline of beards.
+
 - [Resident portraits](docs/reports/resident-portraits.md) round the short crown, separate fringe tips, shade the upper lid and fit the neck binding. Reusing neutral head radii preserved the sampled meshes. Next check the temple outline and the bearded walker’s pupils during turns.
 
 - [Paused faces](docs/reports/five-metres-faces.md) separate the lids from the brows and vary nose length and hair roots. Native distance sorting preserved candidate order. A follow-up narrowed the nose shadow, staggered the swept locks and reduced motion-compensated luma change by 11%. Next check the bright Laptop eye, hard crown edges and soft mouths.
