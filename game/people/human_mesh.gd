@@ -780,6 +780,12 @@ func _trunk(n: int) -> void:
 			if open_shirt:
 				opening *= 0.79
 			drift = bias * (1.0 - smoothstep(0.3, 0.72, h)) * (1.0 - 1.6 * flare)
+		# Every vertex above the jaw follows the head alone. Even the
+		# lowest displaced nose row clears the 20 mm neck blending zone.
+		var rigid_head := is_head and v >= 0.27
+		if rigid_head:
+			_wreset()
+			_wadd(HumanSkeleton.HEAD, 1.0)
 		for i: int in n:
 			var th := angles[i]
 			var cx := cosines[i]
@@ -834,10 +840,11 @@ func _trunk(n: int) -> void:
 					# the front of the collar in its original position.
 					var ridge := smoothstep(0.82, 1.35, absf(pos.x) / p.neck_r) * (1.0 - smoothstep(0.56, 0.86, absf(pos.x) / p.shoulder_half))
 					pos.y += 0.011 * s * ridge * _g((yy - p.neck_y) / s + 0.016, 0.024)
-			if is_head and not crowd:
-				_face_weights(pos, v, sz)
-			else:
-				_trunk_weights(pos)
+			if not rigid_head:
+				if is_head and not crowd:
+					_face_weights(pos, v, sz)
+				else:
+					_trunk_weights(pos)
 			var uv: Vector2
 			var part: float = PART_TRUNK
 			# Never interpolate the face UVs into a triangle at the collar.

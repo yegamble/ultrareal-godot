@@ -2160,6 +2160,28 @@ func test_trouser_knee_shape() -> void:
 	check(widths.x > 0.095 and widths.y - widths.x > 0.004, "side seam narrows around the knee")
 
 
+func test_upper_head_follows_one_bone() -> void:
+	for kind: String in ["toddler", "child", "female", "male", "elder"]:
+		for crowd: bool in [false, true]:
+			var m := HumanMesh.new()
+			m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+			m.j = HumanSkeleton.joints(m.p)
+			m.crowd = crowd
+			m.detail = HumanMesh.DETAIL_CROWD if crowd else HumanMesh.DETAIL_NEAR
+			m._trunk(14 if crowd else 52)
+			var sampled := 0
+			for i: int in m._v.size():
+				if m._c0[4 * i] != HumanMesh.PART_HEAD or m._uv[i].y < -0.23:
+					continue
+				sampled += 1
+				var base := 4 * i
+				if not check(m._bones[base] == HumanSkeleton.HEAD and m._w[base] == 1.0, kind + " rigid skull"):
+					break
+				if not check(m._w[base + 1] + m._w[base + 2] + m._w[base + 3] == 0.0, kind + " no jaw or neck bleed"):
+					break
+			check(sampled > 14, kind + " upper head sampled")
+
+
 func test_strip_matches_individual_triangles() -> void:
 	var strip := HumanMesh.new()
 	var separate := HumanMesh.new()
