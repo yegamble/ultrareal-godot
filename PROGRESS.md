@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
+- [Resident portraits](docs/reports/resident-portraits.md) round the short crown, separate fringe tips, shade the upper lid and fit the neck binding. Reusing neutral head radii preserved the sampled meshes. Next check the temple outline and the bearded walker’s pupils during turns.
+
 - [Paused faces](docs/reports/five-metres-faces.md) separate the lids from the brows and vary nose length and hair roots. Native distance sorting preserved candidate order. A follow-up narrowed the nose shadow, staggered the swept locks and reduced motion-compensated luma change by 11%. Next check the bright Laptop eye, hard crown edges and soft mouths.
 
 - [Five-metre posture](docs/reports/five-metres-posture.md) separates head inclination from shoulder height, varies facial landmarks and follows cut-specific hair roots. Both paused casts retained their draw and primitive counts. The hair mass and forward expressions still look stylized.

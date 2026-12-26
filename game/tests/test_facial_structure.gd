@@ -144,3 +144,36 @@ func test_pan_tracks_a_moving_edge() -> void:
 	check(is_zero_approx(Capture.pan_error(previous, current, patch)), "one pixel of travel cancels")
 	current.set_pixel(2, 1, Color8(252, 252, 252))
 	check(is_equal_approx(Capture.pan_error(previous, current, patch), 9.0), "a three-level change adds nine")
+
+
+func test_lid_contrast_normalizes_for_exposure() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(7, 16, false, Image.FORMAT_RGB8)
+	patch.fill(Color.BLACK)
+	check(is_zero_approx(Capture.relative_lid_contrast(patch, 3, 10)), "black surround is safe")
+	for scale: int in [1, 2]:
+		var skin := 100 * scale
+		var lid := 70 * scale
+		patch.fill(Color8(skin, skin, skin))
+		patch.fill_rect(Rect2i(2, 2, 3, 10), Color8(60 * scale, 60 * scale, 60 * scale))
+		patch.fill_rect(Rect2i(2, 5, 3, 1), Color8(lid, lid, lid))
+		check(is_equal_approx(Capture.relative_lid_contrast(patch, 3, 10), 0.1), "ridge stays 10% of skin")
+
+
+func test_reused_head_radii_match_direct_profile() -> void:
+	var m := HumanMesh.new()
+	m.p = BodyParams.from_identity(BodyParams.canonical("male"))
+	m.j = HumanSkeleton.joints(m.p)
+	m._trunk(52)
+	var centre_z := -0.012 * m.p.height / 1.75
+	var worst := 0.0
+	for row: int in HumanMesh.HEAD_LEVELS.size():
+		var level: float = HumanMesh.HEAD_LEVELS[row]
+		var start := m._jaw_start + row * m._jaw_columns
+		for i: int in range(m._jaw_columns / 2 + 1, m._jaw_columns):
+			var angle := HumanMesh._theta(i, m._jaw_columns)
+			var expected := m._face_r(cos(angle), sin(angle), level)
+			var point := m._v[start + i]
+			var measured := Vector2(point.x, point.z - centre_z).length()
+			worst = maxf(worst, absf(measured - expected))
+	check(worst < 0.000001, "reused radii match the direct solve to a micrometre")
