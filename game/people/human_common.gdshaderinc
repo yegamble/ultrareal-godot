@@ -433,10 +433,12 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					float quiet = 1.0 - smoothstep(0.0, 0.38, max(L.speech.x, abs(L.speech.y)));
 					float smile = smoothstep(0.22, 0.92, rest.x) * quiet;
 					float side = sign(uv.x) * rest.z;
-					// Let light spread over the cheek, easing in below the
-					// lower lid and outside the sides of the nose and lips.
-					float cheek = smoothstep(0.078, 0.158, min(q.x, -0.13 - 2.0 * q.y));
-					sss *= 1.0 - (0.38 + 0.34 * small) * (1.0 - cheek);
+					// Return to the surrounding skin over the temples, forehead
+					// and chin. The cheekbone rises towards the ear, so the
+					// transition below the lid curves up at its outer end.
+					float face = smoothstep(0.06, 0.15, around) * smoothstep(0.0, 0.09, min(0.25 - q.y, q.y + 0.46));
+					float cheek = smoothstep(0.078, 0.158, min(q.x, -0.13 * face - 2.0 * q.y));
+					sss *= 1.0 - (0.38 + 0.34 * small) * (1.0 - cheek) * face;
 					float wall = hh_ellipse(q, vec2(0.057 - 0.12 * (q.y + 0.13), -0.101), vec2(0.024, 0.085), 0.85);
 					albedo *= 1.0 - small * 0.15 * wall;
 					float hollow = hh_ellipse(q, vec2(0.127, 0.013), vec2(0.094, 0.075), 0.58);
@@ -446,9 +448,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					albedo *= 1.0 + 0.21 * small * orbit;
 					occl += 0.13 * small * orbit;
 					float flush = hh_ellipse(q, vec2(0.178, -0.125), vec2(0.101, 0.102), 0.83);
-					albedo *= vec3(1.0) + vec3(0.155, -0.104, -0.146) * flush;
+					albedo *= vec3(1.0) + vec3(0.155, -0.104, -0.146) * (flush * face);
 					// Gradual colour zones, independent of the light direction.
-					albedo *= mix(vec3(0.95, 0.987, 1.02), vec3(1.06, 1.035, 0.925), smoothstep(-0.32, 0.12, q.y));
+					vec3 skin_tint = mix(vec3(0.95, 0.987, 1.02), vec3(1.06, 1.035, 0.925), smoothstep(-0.32, 0.12, q.y));
+					albedo *= mix(vec3(1.0), skin_tint, face);
 					// Let the lower lid roll into a diagonal crease towards
 					// the temple. The cheek pushes up against it in a smile.
 					float orbit_edge = q.y + 0.068 - 2.25 * (q.x - 0.136) * (q.x - 0.136) - smile * 0.016;
