@@ -614,6 +614,38 @@ func test_crowd_slots_follow_the_current_pose_and_identity() -> void:
 		check_eq(renderer.count(), 2 if tick < 3 else 1, "all visible people submitted")
 
 
+func test_candidate_ranking_matches_comparator() -> void:
+	var sys := PeopleSystem.new()
+	# Include symmetric groups twice and shrink the list while a tie is
+	# remembered. All entries have distinct identities even at equal depths.
+	for scenario: int in 8:
+		sys._cand.clear()
+		var count: int = [128, 128, 128, 12, 24, 12, 12, 7][scenario]
+		for i: int in count:
+			var who := Person.new()
+			who.dist = float((37 * i + 3) % 131)
+			match scenario:
+				1, 2:
+					if i >= 123:
+						who.dist = 4.0
+				3:
+					who.dist = 10.0 + float(count - i) * 0.0000000001
+				4:
+					who.dist = float(count - i) * 1099511627776.0
+				5:
+					if i == 3:
+						who.dist = NAN
+				6:
+					if i == 5:
+						who.dist = INF
+			sys._cand.append(who)
+		var reference := sys._cand.duplicate()
+		reference.sort_custom(PeopleSystem._closer)
+		sys._rank_candidates()
+		check(sys._cand == reference, "same candidate order in case %d" % scenario)
+	sys.free()
+
+
 func test_cpu_cost_50_and_128_people() -> void:
 	var costs: Array[float] = []
 	for n: int in [50, 128]:

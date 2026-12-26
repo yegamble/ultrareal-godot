@@ -84,6 +84,8 @@ var _frame: int = 0
 var _settings: Node
 var _order: Array[Person] = []
 var _cand: Array[Person] = []
+var _rank_keys := PackedVector2Array()
+var _rank_tie := Vector2i(-1, -1)
 var _rest: Array[Person] = []
 
 class MeshJob:
@@ -278,7 +280,7 @@ func _process_body(delta: float) -> void:
 	# slot first so the incoming person can reuse that rig this frame.
 	var tr: int = FrameProbe.begin()
 	if _cand.size() > 1:
-		_cand.sort_custom(_closer)
+		_rank_candidates()
 	var slots: int = near_count
 	for p: Person in _cand:
 		if slots > 0 and (p.tier == 2 or p.dist < near_range) and _ensure_mesh(p):
@@ -702,6 +704,43 @@ static func _eye_offset(p: Person) -> float:
 	if p.pose.seated_by_height:
 		y -= p.params.hip_y - 0.095 * p.params.height / 1.75
 	return y
+
+
+# Sort distance and source index in native code. Distances come directly
+# from Vector3.distance_to, so Vector2 uses the same precision. On a tie,
+# preserve the original comparator's exact priority for rigs and glances.
+func _rank_candidates() -> void:
+	var n := _cand.size()
+	# A symmetric group can tie every frame. Recheck one previously tied
+	# pair in the current list before building another set of keys.
+	var tie := _rank_tie
+	if n < 10 or (tie.x >= 0 and tie.y < n and _cand[tie.x].dist == _cand[tie.y].dist):
+		_cand.sort_custom(_closer)
+		return
+	_rank_keys.resize(n)
+	for i: int in n:
+		var distance: float = _cand[i].dist
+		var key := Vector2(distance, i)
+		if not is_finite(distance) or key.x != distance or key.y != i:
+			_cand.sort_custom(_closer)
+			return
+		_rank_keys[i] = key
+	_rank_keys.sort()
+	# Borrow the draw list until the full order is assembled by the caller.
+	_order.clear()
+	var previous := Vector2(-INF, -1)
+	for key: Vector2 in _rank_keys:
+		if key.x == previous.x:
+			var a := int(previous.y)
+			var b := int(key.y)
+			_rank_tie = Vector2i(mini(a, b), maxi(a, b))
+			_cand.sort_custom(_closer)
+			return
+		_order.append(_cand[int(key.y)])
+		previous = key
+	var source := _cand
+	_cand = _order
+	_order = source
 
 
 static func _closer(a: Person, b: Person) -> bool:
