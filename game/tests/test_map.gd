@@ -503,15 +503,17 @@ func test_regional_paving_overview_worker() -> void:
 		pts.append(48.0 + 2.0 * i)
 		pts.append(512.0 + i)
 	var roads: Array = [{"class": 0, "width_m": 7.0, "pts": pts}]
-	var out: Array = [null, {}]
+	var out: Array = [null, {}, PackedByteArray(), {}]
+	var data := {"n": 2, "cell_m": 4096.0, "heights": PackedFloat32Array([0, 0, 0, 0]), "flags": PackedByteArray([0, 0, 0, 0])}
 	var start: int = Time.get_ticks_usec()
-	var job: int = ThreadGuard.task(SimMapFeed._overview_job.bind(out, 2, 4096.0,
-			PackedFloat32Array([0, 0, 0, 0]), PackedByteArray([0, 0, 0, 0]), PackedFloat32Array(), roads), "test regional overview")
+	var job: int = ThreadGuard.task(SimMapFeed._overview_job.bind(out, data, PackedFloat32Array(), false,
+			PackedVector2Array(), roads), "test regional overview")
 	while not WorkerThreadPool.is_task_completed(job):
 		await tree.process_frame
 	WorkerThreadPool.wait_for_task_completion(job)
 	var elapsed: int = Time.get_ticks_usec() - start
-	var atlas: Dictionary = out[1]
+	var atlas: Dictionary = out[3]
+	check(not atlas.is_empty(), "worker built the paving atlas")
 	check_eq(atlas.size, Vector2i(4019, 2020), "full span uses a cropped atlas")
 	var nbytes: int = atlas.pixels.size()
 	check_eq(nbytes, 4019 * 2020 * 2, "bounded two-channel atlas")

@@ -45,7 +45,7 @@ for transport in "${transports[@]}"; do
         extra+=("capture=$out")
     fi
     "$godot" --path "$work/game" --log-file "$work/$transport.log" "${run[@]}" -- \
-        "--sim-transport=$transport" "${args[@]}" "${extra[@]}" </dev/null 2>&1 | tee "$work/stdout"
+        "--sim-transport=$transport" ${args[@]+"${args[@]}"} ${extra[@]+"${extra[@]}"} </dev/null 2>&1 | tee "$work/stdout"
     if grep -Eq 'SCRIPT ERROR|Parse Error|^ERROR:|^WARNING: ObjectDB instances leaked' "$work/stdout"; then exit 1; fi
     grep -Eq '^REGION (capture )?PASS( |$)' "$work/stdout" || { echo "trial did not complete" >&2; exit 1; }
 done
