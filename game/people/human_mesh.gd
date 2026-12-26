@@ -483,6 +483,7 @@ var _chin_width: float
 var _jaw_angle: float
 var _cheek_height: float
 var _mouth_scale: float
+var _mouth_lift: float
 var _nose_drop: float
 var _bridge_depth: float
 var _cheek_plane: float
@@ -652,6 +653,13 @@ func _face_r(cx: float, sz: float, v: float) -> float:
 	return lerpf(neck, maxf(neck, r), smoothstep(-0.028, 0.014, v))
 
 
+## Move both lips and their hollow together. Blend to the philtrum and
+## the chin. Skin and beard keep their rest levels and jaw weights.
+func _mouth_shift(v: float, x: float) -> float:
+	var band := smoothstep(0.081, 0.117, v) * smoothstep(0.30, 0.234, v)
+	return _mouth_lift * band * smoothstep(0.154, 0.104, absf(x) / p.head_h)
+
+
 func _trunk(n: int) -> void:
 	# Keep these traits independent of clothing choices and their random stream.
 	var face_rng := RandomNumberGenerator.new()
@@ -680,6 +688,11 @@ func _trunk(n: int) -> void:
 	_cheek_plane = face_rng.randf_range(-0.002, 0.005)
 	_chin_projection = face_rng.randf_range(-0.001, 0.0033) * maturity
 	_lip_bow = face_rng.randf_range(0.00075, 0.0012) + 0.18 * (_upper_lip - _lower_lip)
+	# Leave space for the philtrum when the nose sits low. The upper
+	# lip follows part of the drop, with some independent variation.
+	if not crowd:
+		var lift := face_rng.randf_range(-0.010, 0.010) - _nose_drop / 3.0
+		_mouth_lift = clampf(lift, -0.014, 0.014) * p.head_h * maturity
 	var keys: Array[PackedFloat32Array] = _trunk_keys()
 	var s: float = p.height / 1.75
 	var ys := PackedFloat32Array()
@@ -802,6 +815,8 @@ func _trunk(n: int) -> void:
 					radii[i] = _face_r(cx, sz, v)
 				var r := radii[mini(i, n - i)]
 				pos = ring_c + Vector3(cx * r, 0.0, sz * r)
+				if not crowd and sz > 0.0 and v > 0.081 and v < 0.30:
+					pos.y += _mouth_shift(v, pos.x)
 				# Move the nasal rings as a unit. Keep the lips, eyes and
 				# side planes fixed, with room for the philtrum in between.
 				if sz > 0.0 and v > 0.234 and v < 0.486:
@@ -2119,7 +2134,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 						temple *= smoothstep(-0.14, 0.26, sz)
 						crest *= 1.0 - 0.86 * temple
 						lift *= 1.0 - 0.52 * temple
-					lift *= 1.0 + crest * (1.0 - smoothstep(0.93, 0.99, v))
+					# Ease the raised curls down before they reach the height
+					# of the crown. Keep the hollows between them distinct.
+					var taper_start := 0.86 - 0.030 * side * cx if crest > 0.0 else 0.93
+					lift *= 1.0 + crest * (1.0 - smoothstep(taper_start, 0.99, v))
 					# The shorter curls behind the ears taper into the nape.
 					if sz < 0.54 and v < 0.74:
 						var tuck := lerpf(0.34, 0.56, smoothstep(0.0, -0.36, sz))
@@ -2588,6 +2606,8 @@ func _beard(rings: int) -> void:
 			var depth: float = lerpf(thick * m * m + 0.00045 * hs,
 					thick * smoothstep(0.50, 1.0, m) - 0.0011 * hs, smoothstep(0.027, 0.048, x))
 			var pos: Vector3 = _shell(c + Vector3(cx * r, 0.0, sz * r), depth)
+			if sz > 0.0 and v > 0.081 and v < 0.30:
+				pos.y += _mouth_shift(v, cx * r)
 			_face_weights(pos, v, sz)
 			_vert(pos, Vector2(pos.x / p.head_h, (pos.y - p.eye_y) / p.head_h), PART_BEARD, v, fposmod(th / TAU, 1.0), m)
 		if prev >= 0:
