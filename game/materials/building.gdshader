@@ -10,8 +10,10 @@
 // mapping from the analytic pattern height (no textures besides shared noise).
 //
 // Per-instance data (BuildingSystem MultiMesh custom data, INSTANCE_CUSTOM):
-//   x = damage 0..1 (1 - health, at least 0.35 for state 1): cracks,
-//       darkening, spalled render / broken bricks
+//   x = damage 0..1 (1 - health, at least 0.35 for state 1): breaks grow
+//       outwards from the middle of the component, each in the way of its
+//       material: missing bricks and stepped joint cracks, render fallen off
+//       its backing, snapped boards, concrete spalled to the aggregate
 //   y = exterior finish category + fractional property seed (0 for interiors
 //       and props). Glass uses this channel for window light instead.
 //   z = 1 for interior components (no weather: wetness, moss, streaks, snow),
@@ -47,7 +49,7 @@ uniform float crack_amount = 0.3;
 uniform float dirt_amount = 0.5;
 uniform float bump_strength = 1.0;
 uniform vec2 module = vec2(0.225, 0.075); // brick / board / tile module (m)
-// What shows where damaged render falls off (0 grey blockwork, 1 brick, 2 laths/studs).
+// What shows where the surface breaks away (0 the material's own rough core, 1 brick, 2 studs and cavity).
 uniform int substrate = 0;
 uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
 // Extents of the mesh in its own units (1 for the unit components of a
@@ -74,6 +76,40 @@ float hash12(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
 	p3 += dot(p3, p3.yzx + 33.33);
 	return fract((p3.x + p3.y) * p3.z);
+}
+
+// How likely the surface is to have broken at p (metres along the face): high
+// near the middle of the component (r = position / half extent), ragged by
+// noise (rag = share of the fine noise). Compared with a threshold that falls as damage grows. Explicit LOD:
+// some callers sample one point per brick or board, which has no derivative.
+float break_field(vec2 p, vec2 r, float seed, float rag) {
+	float broad = textureLod(detail_tex, p * 0.21 + seed * 9.0, 1.0).r;
+	float ragged = textureLod(detail_tex, p * 0.93 + seed * 3.0, 0.0).r;
+	return 0.35 * (1.0 - dot(r, r)) + 0.9 * broad + 0.24 * mix(0.5, ragged, rag);
+}
+
+// Fragment pattern of a cracked surface: xy = fragment id, z = distance to the
+// nearest border (cell units).
+vec3 fragments(vec2 p) {
+	vec2 ip = floor(p);
+	vec2 best = vec2(0.0);
+	float d1 = 8.0;
+	float d2 = 8.0;
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			vec2 c = ip + vec2(float(x), float(y));
+			vec2 o = c + vec2(hash12(c), hash12(c + 71.3)) - p;
+			float d = dot(o, o);
+			if (d < d1) {
+				d2 = d1;
+				d1 = d;
+				best = c;
+			} else if (d < d2) {
+				d2 = d;
+			}
+		}
+	}
+	return vec3(best, (sqrt(d2) - sqrt(d1)) * 0.5);
 }
 
 void vertex() {
@@ -160,8 +196,7 @@ void fragment() {
 	float outdoor = 1.0 - step(0.75, v_custom.z);
 	bool slab = abs(v_custom.z - 0.5) < 0.25;
 	float dmg = clamp(v_custom.x, 0.0, 1.0);
-	// Damage clusters in patches (more of the face as damage grows).
-	float dregion = dmg > 0.001 ? smoothstep(1.0 - dmg * 1.3, 1.15 - dmg * 1.3, texture(detail_tex, uv * 0.11 + v_hash * 9.0).r + 0.1) : 0.0;
+	bool plastered = false;   // inside face of an exterior component
 
 	if (part < 0.875) {
 		// Override parts of detailed meshes: plain albedo from the vertex colour.
@@ -208,11 +243,8 @@ void fragment() {
 			vec3 stone = mix(vec3(0.47, 0.56, 0.68), vec3(1.40, 1.22, 1.08), stock);
 			brick *= module.x < 0.4 ? clay : stone;
 		}
-		// Damage: broken / missing bricks (dark voids) in damaged areas.
-		float gone = step(1.0 - dmg * 0.3, hash12(id * 2.3 + v_hash * 5.0)) * step(0.2, dmg) * step(0.65, dregion);
-		brick = mix(brick, vec3(0.13, 0.12, 0.11) * mix(0.6, 1.2, n2.r), gone);
-		col = mix(brick, joint_color * mix(0.9, 1.05, n2.r), mortar * (1.0 - gone));
-		h = (1.0 - mortar) * 0.008 * (1.0 - gone) - gone * 0.03 + n2.a * 0.0015;
+		col = mix(brick, joint_color * mix(0.9, 1.05, n2.r), mortar);
+		h = (1.0 - mortar) * 0.008 + n2.a * 0.0015;
 		rough = mix(roughness, 0.95, mortar);
 	} else if (pattern == 2 && joinery) {
 		// Painted wooden shutter. The raised rails frame recessed louvers.
@@ -262,6 +294,7 @@ void fragment() {
 		col *= mix(0.45, 1.0, gap);
 		col *= mix(0.6, 1.0, mix(smoothstep(0.0, 0.15, f.y), 0.925, smoothstep(0.12, 0.5, span.y)));
 		// Damage: missing / slipped tiles.
+		float dregion = dmg > 0.001 ? smoothstep(1.0 - dmg * 1.3, 1.15 - dmg * 1.3, texture(detail_tex, uv * 0.11 + v_hash * 9.0).r + 0.1) : 0.0;
 		float gone = step(1.0 - dmg * 0.5, hash12(id * 3.1 + v_hash)) * step(0.2, dmg) * step(0.5, dregion);
 		col = mix(col, vec3(0.05, 0.04, 0.035), gone);
 		h = (f.y * 0.006) * gap * (1.0 - gone) - gone * 0.02 + n2.a * 0.001;
@@ -352,6 +385,7 @@ void fragment() {
 				col = mix(vec3(0.8, 0.78, 0.73), vec3(0.74, 0.76, 0.74), step(0.5, fract(v_hash * 3.1))) * mix(0.96, 1.02, n2.a);
 				rough = 0.9;
 				h = n2.a * 0.0004;
+				plastered = true;
 			}
 			metal = 0.0;
 		}
@@ -420,38 +454,148 @@ void fragment() {
 	// Cracks on brittle renders.
 	float crack = smoothstep(0.93, 0.98, texture(detail_tex, uv * 0.18 + v_hash * 3.0).b) * crack_amount;
 
-	// --- damage: crack network, spalled render, dust/soot darkening ---
+	// --- damage: every material breaks in its own way ---
 	float spall = 0.0;
-	if (dmg > 0.001) {
-		float region = dregion;
-		float c1 = smoothstep(0.9 - dmg * 0.12, 0.97 - dmg * 0.08, texture(detail_tex, uv * 0.3 + v_hash * 4.0).b);
-		float c2 = smoothstep(0.92 - dmg * 0.1, 0.975 - dmg * 0.06, texture(detail_tex, uv * 0.9 + 1.7).b) * region;
-		crack = max(crack, max(c1 * max(region, 0.35), c2) * smoothstep(0.0, 0.25, dmg));
-		// Render / plaster / board faces lose patches above ~20 % damage.
-		float pn = texture(detail_tex, uv * 0.22 + v_hash * 2.0 + 0.37).r;
-		spall = smoothstep(0.66 - dmg * 0.32, 0.69 - dmg * 0.32, pn) * smoothstep(0.15, 0.3, dmg) * step(0.875, part) * max(region, 0.3);
-		if (pattern == 1 || pattern == 3) {
-			spall = 0.0;   // masonry / tiles break bricks instead (above)
-		}
-		vec3 sub;
-		if (substrate == 1) {
-			vec2 bc = vec2(uv.x / 0.225 + mod(floor(uv.y / 0.075), 2.0) * 0.5, uv.y / 0.075);
-			float bm = step(0.08, fract(bc.x)) * step(0.12, fract(bc.y));
-			sub = mix(vec3(0.45, 0.43, 0.4), vec3(0.4, 0.17, 0.11) * mix(0.8, 1.1, hash12(floor(bc))), bm);
-		} else if (substrate == 2) {
-			float stud = step(0.85, fract(uv.x / 0.4));
-			sub = mix(vec3(0.33, 0.24, 0.15) * mix(0.8, 1.1, n2.r), vec3(0.22, 0.15, 0.09), stud) * mix(0.6, 1.0, step(0.3, fract(uv.y / 0.05)));
+	float cavity = 0.0;   // sky light the recess does not get
+	if (dmg > 0.001 && part >= 0.875 && pattern != 3) {
+		vec2 half_face = max(abs(face_uv(v_size, ln)) * 0.5, vec2(0.05));
+		vec2 rel = face_uv(lp, ln) / half_face;
+		float limit = mix(1.32, 0.78, smoothstep(0.08, 0.95, dmg));
+		float field = break_field(uv, rel, v_hash, 1.0);
+		float px = max(max(fwidth(uv.x), fwidth(uv.y)), 1e-4);
+		// Bruised, dusty zone around the breaks.
+		float halo = smoothstep(limit - 0.3, limit, field);
+		float reach = smoothstep(limit - 0.42, limit - 0.12, field);   // how far cracks run
+		float shadow = 0.0;    // cast by the broken edge onto the recess
+		float lip = 0.0;       // freshly broken edge
+		vec3 inside = col;     // what the break exposes
+		vec3 raw = col;        // colour of the broken edge
+		float deep = 0.0;      // depth of the recess (m)
+		vec2 wob = (vec2(n1.g, n2.r) - 0.5) * 0.5;
+
+		if (metallic > 0.5) {
+			// Sheet and sections dent and rust. Nothing falls off.
+			float dent = smoothstep(limit - 0.25, limit + 0.1, field);
+			h -= dent * 0.02;
+			float rust = dent * smoothstep(0.45, 0.62, n2.r);
+			col = mix(col, vec3(0.13, 0.06, 0.035) * mix(0.7, 1.2, n2.a), rust * 0.8);
+			metal *= 1.0 - rust;
+			rough = mix(rough, 0.85, rust);
+		} else if (pattern == 1 && !plastered) {
+			// Whole bricks drop out, others lose their face, and cracks
+			// step along the joints.
+			vec2 m = module + vec2(0.01);
+			float row = floor(uv.y / m.y);
+			float off = mod(row, 2.0) * 0.5;
+			vec2 cell = vec2(uv.x / m.x + off, uv.y / m.y);
+			vec2 id = floor(cell);
+			vec2 f = cell - id;
+			vec2 centre = (id + vec2(0.5 - off, 0.5)) * m;
+			vec2 to_face = (centre - uv) / half_face;
+			float at_brick = break_field(centre, rel + to_face, v_hash, 1.0);
+			float luck = hash12(id * 2.3 + v_hash * 5.0);
+			float gone = step(limit + 0.02 + luck * 0.16, at_brick);
+			vec2 edge = min(f, 1.0 - f) * m;
+			float in_face = smoothstep(0.004, 0.009, min(edge.x, edge.y));
+			// A spalled face: the fired skin is off, the softer body shows.
+			float skin = (1.0 - gone) * in_face * smoothstep(limit - 0.1, limit - 0.06, field + (luck - 0.5) * 0.2);
+			col = mix(col, col * vec3(0.72, 0.6, 0.55) * mix(0.75, 1.1, n2.a), skin);
+			h -= skin * (0.004 + 0.004 * n2.r);
+			spall = gone;
+			// The hole: old bedding mortar in the shade of the course above.
+			inside = vec3(0.04, 0.032, 0.027) * mix(0.55, 1.5, n2.r);
+			vec2 over = vec2(uv.x, centre.y + m.y);
+			float over_off = 0.5 - off;
+			vec2 over_id = vec2(floor(uv.x / m.x + over_off), row + 1.0);
+			over.x = (over_id.x + 0.5 - over_off) * m.x;
+			float over_gone = step(limit + 0.02 + hash12(over_id * 2.3 + v_hash * 5.0) * 0.16, break_field(over, rel + (over - uv) / half_face, v_hash, 1.0));
+			shadow = (1.0 - over_gone) * (1.0 - smoothstep(0.015, 0.045, (1.0 - f.y) * m.y));
+			deep = 0.03;
+			h *= 1.0 - spall;
+			// Joint crack: the bricks either side belong to different fragments.
+			vec2 side = edge.x < edge.y ? vec2(f.x < 0.5 ? -m.x : m.x, 0.0) : vec2(f.x < 0.5 ? -m.x * 0.5 : m.x * 0.5, f.y < 0.5 ? -m.y : m.y);
+			vec3 here = fragments(centre * 1.5 + v_hash * 40.0);
+			vec3 there = fragments((centre + side) * 1.5 + v_hash * 40.0);
+			float split = step(0.5, length(here.xy - there.xy)) * (1.0 - smoothstep(0.005, 0.006 + px, min(edge.x, edge.y)));
+			crack = max(crack, split * reach * (1.0 - spall));
+		} else if (pattern == 2 && !plastered) {
+			// Boards snap across the grain and split along it.
+			float b = uv.y / module.y;
+			float id = floor(b);
+			float f = b - id;
+			float jitter = (hash12(vec2(id, v_hash * 23.0)) - 0.5) * 0.3;
+			vec2 mid = vec2(uv.x, (id + 0.5) * module.y);
+			float splinter = textureLod(detail_tex, vec2(uv.x * 0.35, uv.y * 5.0 + id * 0.37), 0.0).r - 0.5;
+			float at_board = break_field(mid, vec2(rel.x, rel.y + (mid.y - uv.y) / half_face.y), v_hash, 0.2) + jitter + splinter * 0.08;
+			float cut = limit + 0.04;
+			spall = smoothstep(cut, cut + 0.012, at_board);
+			lip = smoothstep(cut - 0.035, cut - 0.02, at_board) * (1.0 - spall);
+			raw = porosity < 0.2 ? col * 0.8 : vec3(0.30, 0.205, 0.12) * mix(0.7, 1.15, n2.a);
+			float stud = 1.0 - smoothstep(0.024, 0.027, abs(fract(uv.x / 0.4) - 0.5) * 0.4);
+			inside = mix(vec3(0.034, 0.028, 0.024), vec3(0.15, 0.1, 0.06), stud) * mix(0.7, 1.2, n2.r);
+			// The board above, where it still hangs, shades the gap.
+			vec2 over = mid + vec2(0.0, module.y);
+			float over_jitter = (hash12(vec2(id + 1.0, v_hash * 23.0)) - 0.5) * 0.3;
+			float over_gone = step(cut, break_field(over, rel + (over - uv) / half_face, v_hash, 0.2) + over_jitter);
+			shadow = (1.0 - over_gone) * (1.0 - smoothstep(0.0, 0.05, (1.0 - f) * module.y));
+			h *= 1.0 - spall;
+			deep = 0.02;
+			float line = abs(f - 0.35 - 0.3 * hash12(vec2(id, 7.0)) - (n1.r - 0.5) * 0.25) * module.y;
+			crack = max(crack, (1.0 - smoothstep(0.0015, 0.002 + px, line)) * smoothstep(limit - 0.3, limit - 0.15, at_board) * (1.0 - spall));
+			halo *= 0.6;
 		} else {
-			vec2 bc = vec2(uv.x / 0.44 + mod(floor(uv.y / 0.215), 2.0) * 0.5, uv.y / 0.215);
-			float bm = step(0.03, fract(bc.x)) * step(0.05, fract(bc.y));
-			sub = mix(vec3(0.3), vec3(0.47, 0.46, 0.44) * mix(0.85, 1.1, hash12(floor(bc))), bm);
+			// Render, plasterboard and concrete: a ragged sheet comes away
+			// from what is behind it, cracked round about.
+			spall = smoothstep(limit, limit + 0.012, field);
+			lip = smoothstep(limit - 0.022, limit - 0.012, field) * (1.0 - spall);
+			raw = col * mix(0.7, 0.95, n2.a);
+			// The edge above and to the left throws a short shadow.
+			vec2 up = uv + vec2(-0.012, 0.024);
+			shadow = 1.0 - smoothstep(limit, limit + 0.012, break_field(up, rel + (up - uv) / half_face, v_hash, 1.0));
+			deep = 0.014;
+			bool on_brick = substrate == 1 || (plastered && pattern == 1);
+			bool on_studs = !on_brick && (substrate == 2 || (plastered && pattern == 4));
+			if (on_brick) {
+				vec2 bc = vec2(uv.x / 0.225 + mod(floor(uv.y / 0.075), 2.0) * 0.5, uv.y / 0.075);
+				vec2 bf = fract(bc);
+				float bm = smoothstep(0.02, 0.07, min(bf.x, 1.0 - bf.x)) * smoothstep(0.05, 0.17, min(bf.y, 1.0 - bf.y));
+				inside = mix(vec3(0.19, 0.175, 0.155), vec3(0.25, 0.105, 0.068) * mix(0.65, 1.15, hash12(floor(bc))), bm);
+				// Render keyed into the wall leaves smears on the bricks.
+				inside = mix(inside, vec3(0.27, 0.25, 0.22), smoothstep(0.56, 0.68, n1.r) * 0.55);
+				h -= spall * (1.0 - bm) * 0.006;
+				// The thickest losses take bricks with them.
+				float hole = step(limit + 0.2 + 0.2 * hash12(floor(bc) + 5.0), field);
+				inside *= mix(1.0, 0.3, hole * bm);
+			} else if (on_studs) {
+				float stud = 1.0 - smoothstep(0.024, 0.027, abs(fract(uv.x / 0.4) - 0.5) * 0.4);
+				inside = mix(vec3(0.04, 0.033, 0.028), vec3(0.17, 0.115, 0.07), stud) * mix(0.7, 1.2, n2.r);
+			} else {
+				// The material's own core: stones in a darker matrix.
+				vec4 agg = texture(detail_tex, uv * 1.9 + v_hash);
+				float stone = smoothstep(0.32, 0.18, agg.g);
+				inside = base_color * mix(0.42, mix(0.42, 0.74, agg.r), stone) * vec3(1.04, 1.0, 0.93);
+				h += spall * stone * 0.004;
+				if (pattern == 6) {
+					// Reinforcement shows, rusted, where the loss is deepest.
+					vec2 bar = abs(fract(uv / vec2(0.2, 0.3) + v_hash) - 0.5) * vec2(0.2, 0.3);
+					float steel = 1.0 - smoothstep(0.006, 0.007 + px, min(bar.x, bar.y));
+					steel *= smoothstep(limit + 0.07, limit + 0.1, field);
+					inside = mix(inside, vec3(0.16, 0.07, 0.038) * mix(0.6, 1.2, n2.a), steel);
+				}
+			}
+			vec3 frag = fragments((uv + wob * 0.16) * 2.1 + v_hash * 40.0);
+			float width = 0.0012 + 0.003 * reach * dmg;
+			float line = frag.z / 2.1;
+			float seen = clamp(width * 2.5 / px, 0.25, 1.0);
+			crack = max(crack, (1.0 - smoothstep(width, width + px, line)) * seen * reach * (1.0 - spall));
 		}
-		col = mix(col, sub * mix(0.8, 1.05, n2.a), spall);
-		h -= spall * 0.008;
-		// Dust and soot: darker, duller overall; edges of spalls darkest.
-		col *= 1.0 - dmg * 0.18 - region * dmg * 0.15;
-		col = mix(col, vec3(0.16, 0.15, 0.14), clamp(dmg * region * 0.35 * (n1.g + 0.3), 0.0, 0.35));
-		rough = mix(rough, 1.0, dmg * 0.6);
+		col *= 1.0 - halo * (0.12 + 0.16 * n1.g);
+		col = mix(col, raw, lip * 0.8);
+		col = mix(col, inside * mix(1.0, 0.42, shadow), spall);
+		h -= spall * deep;
+		rough = mix(rough, 1.0, max(spall, halo * 0.5));
+		spec = mix(spec, 0.2, spall);
+		cavity = spall * clamp(deep * 25.0, 0.0, 0.7);
 	}
 	col *= 1.0 - crack * 0.75;
 	h -= crack * 0.006;
@@ -500,5 +644,5 @@ void fragment() {
 	ROUGHNESS = clamp(rough, 0.02, 1.0);
 	METALLIC = metal * (1.0 - moss_m) * (1.0 - snow);
 	SPECULAR = spec;
-	AO = 1.0 - (grime * 0.3 + crack * 0.4 + spall * 0.3);
+	AO = 1.0 - (grime * 0.3 + crack * 0.4 + cavity);
 }
