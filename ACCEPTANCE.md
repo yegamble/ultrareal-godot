@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for the [side-lit jaw fixture](docs/reports/jaw-shadow.md). The prior shader failed. This covers three jaw patches on each of two residents. Tier 2 Characters remains open.
+
 Linux PASS for the [lower eyelid fixture](docs/reports/lower-lid-light.md). The Medium render check failed against the previous shader. Both eyes respond to the gaze direction and the closed views remain identical. Tier 2 Characters remains open.
 
 Linux PASS for [the temple seam](docs/reports/temple-light.md). The Medium side render check failed against the previous shader. Both temples passed after the fade. The six focused groups passed 108 tests. Mesh arrays matched byte for byte across 20 comparisons. The front view still has a straight edge towards the ear. Tier 2 Characters remains open.

@@ -682,5 +682,16 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 	occl *= ao < 0.9 && part < 0.5 ? mix(0.7, 1.0, ao) : 1.0;
 	if (part > 8.5 && part < 9.5) {
 		occl *= mix(0.8, 1.0, ao);
+		if (L.detail > 0.5 && uv.y < -0.20) {
+			// The underside of the jaw shelters the neck from the sky.
+			// Follow its rise towards the ear, fading into the existing
+			// chin shadow and back to open skin above the collar.
+			float under = uv.y + 0.31 + 0.66 * around;
+			float shelter = smoothstep(-0.04, 0.035, around) * smoothstep(-0.50, -0.40, uv.y);
+			shelter *= 1.0 - smoothstep(-0.04, 0.08, under);
+			shelter *= 1.0 - smoothstep(0.09, 0.17, around);
+			occl *= 1.0 - 0.12 * shelter;
+			albedo *= 1.0 - 0.25 * shelter;
+		}
 	}
 }
