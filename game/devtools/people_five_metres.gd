@@ -2,6 +2,7 @@ extends "res://devtools/people_preview.gd"
 ## Paused five-metre walk. Pass <directory> [walk|residents] [Laptop|Medium]
 ## Append "pan" to "residents Laptop" to check hair stability at walking distance.
 ## Use "shade" to isolate skylight, or "side" for alternate headings in low sun.
+## Use "stride" to track the centre walker for another 0.4 s.
 ## Run with --fixed-fps 60 --disable-render-loop. Omit preset for the original light.
 
 # Append "residents" to replay appearance fields from the native suburb
@@ -31,7 +32,7 @@ func _run(mode: String) -> void:
 	BenchUtil.set_render_size(Vector2i(1600, 900))
 	var args := OS.get_cmdline_user_args()
 	var variant: String = args[3] if args.size() > 3 else ""
-	if variant not in ["", "shade", "side", "pan"]:
+	if variant not in ["", "shade", "side", "pan", "stride"]:
 		push_error("Unknown five-metre variant " + variant)
 		quit(1)
 		return
@@ -55,6 +56,7 @@ func _run(mode: String) -> void:
 		print("Preset ", settings.PRESET_NAMES[preset], " scale ", root.scaling_3d_scale,
 			" upscaler ", settings.Upscaler.keys()[settings.effective_upscaler()])
 	RenderingServer.render_loop_enabled = false
+	var steps := PackedVector3Array()
 	for i: int in 5:
 		var d: Dictionary
 		if mode == "residents":
@@ -67,6 +69,7 @@ func _run(mode: String) -> void:
 			yaw = [-1.03, 1.23, 0.78, -0.87, 0.48][i]
 		var end := Vector3((i - 2) * 0.95, 0, 0)
 		var step := Vector3(sin(yaw), 0, cos(yaw)) * 1.28 / 60.0
+		steps.append(step)
 		var ticks := 56 + i * 9
 		_person(d, end - step * ticks, yaw)
 		var pose := poses[i]
@@ -99,7 +102,27 @@ func _run(mode: String) -> void:
 			quit(1)
 			return
 		await _pan(image)
+	elif variant == "stride":
+		await _stride(steps)
 	quit()
+
+
+# Continue the walk at 60 Hz. The central resident walks straight ahead,
+# so moving the camera with them holds the same five-metre depth.
+func _stride(steps: PackedVector3Array) -> void:
+	for frame: int in range(1, 25):
+		await process_frame
+		for i: int in poses.size():
+			var pose := poses[i]
+			pose.pos += steps[i]
+			pose.update(1.0 / 60)
+			rigs[i].global_transform = pose.root
+			rigs[i].apply_pose(pose)
+		cam.position += steps[2]
+		RenderingServer.force_draw(false, 1.0 / 60)
+		if frame % 6 == 0:
+			var image := root.get_texture().get_image()
+			BenchUtil.save_image(image, out_dir.path_join("stride%d.png" % frame))
 
 
 # A one-pixel lateral step in the depth plane of the walkers. Keep the

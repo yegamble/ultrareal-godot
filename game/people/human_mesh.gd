@@ -529,12 +529,12 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 	var eye_x := x - _eye_offset
 	bump -= 0.0076 * _g(eye_x - 0.031, 0.023) * _g(v - 0.508, 0.064)
 	bump += 0.0068 * _g(eye_x - 0.032, 0.017) * _g(v - 0.49, 0.030)
-	bump += (0.0045 if p.sex == BodyParams.SEX_MALE else 0.003) * _g(eye_x - 0.026, 0.031) * _g(v - 0.577, 0.041)
+	bump += (0.0045 if p.sex == BodyParams.SEX_MALE else 0.003) * _g(eye_x - 0.030, 0.023) * _g(v - 0.577, 0.041)
 	if not crowd and v > 0.379 and v < 0.66 and x < 0.069:
 		# Arch the orbital rim over the eye and roll the upper lid back
 		# into its crease. Retain the bridge between the inner corners.
 		var across := (eye_x - 0.032) / 0.024
-		var arch := 0.572 + 0.012 * across - 0.024 * across * across
+		var arch := 0.572 + 0.012 * across - 0.030 * across * across
 		var span := _g(across, 1.05)
 		bump += span * (_brow_depth * _g(v - arch, 0.038) - _orbit_depth * _g(v - 0.528, 0.026))
 		bump -= 0.0018 * _g(x - 0.019, 0.010) * _g(v - 0.473, 0.046)
