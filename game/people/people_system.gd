@@ -372,26 +372,27 @@ func _process_body(delta: float) -> void:
 			p.tier = 1
 			var gait_start: int = Time.get_ticks_usec() if probe else 0
 			# Far crowd: gait at 1/2 or 1/3 rate (travel accumulates), root every frame.
-			var every: int = 1 if p.dist < 40.0 else (2 if p.dist < 80.0 else 3)
-			p.crowd_dt += delta
-			if was_hidden or every == 1 or (_frame + p.id) % every == 0:
-				p.pose.update_crowd(p.crowd_dt)
+			var pose: HumanPose = p.pose
+			var distance: float = p.dist
+			var dt: float = p.crowd_dt + delta
+			if was_hidden or distance < 40.0 or (_frame + p.id) % (2 if distance < 80.0 else 3) == 0:
+				pose.update_crowd(dt)
 				p.crowd_dt = 0.0
 			else:
+				p.crowd_dt = dt
 				var dp: Vector3 = p.pos - p.root_pos
-				p.pose.crowd_root.origin += Vector3(dp.x, p.pose.floor_y - p.root_floor, dp.z)
+				pose.crowd_root.origin += Vector3(dp.x, pose.floor_y - p.root_floor, dp.z)
 			if probe:
 				drive_us += gait_start - tp
 				pose_end = Time.get_ticks_usec()
 				pose_us += pose_end - gait_start
 			p.root_pos = p.pos
-			p.root_floor = p.pose.floor_y
+			p.root_floor = pose.floor_y
 			if p.crowd_scale.y == 0.0:
 				var template: BodyParams = crowd.templates[p.template]
 				var sc: float = p.params.height / template.height
 				var g: float = clampf(sqrt(p.params.girth / template.girth), 0.9, 1.15)
 				p.crowd_scale = Vector3(sc * g, sc, sc * g)
-			var pose: HumanPose = p.pose
 			var write_start := Time.get_ticks_usec() if probe else 0
 			crowd.add(p.template, pose.crowd_root, p.look, not p.indoors, pose.crowd_arm, pose.crowd_hip_l, pose.crowd_knee_l, pose.crowd_hip_r, pose.crowd_knee_r, pose.crowd_load, pose.crowd_yaw, pose.attention.x, p.crowd_scale)
 			stat_crowd += 1

@@ -391,6 +391,29 @@ func _batch(ids: Array[int], positions: Array[Vector3], activity: int, flags: in
 	return {"ids": pid, "pos": pp, "heading": hd, "speed": spd, "activity": act, "flags": fl}
 
 
+func test_crowd_cadence_keeps_root_and_elapsed_time() -> void:
+	var sys: PeopleSystem = _system()
+	sys.set_process(false)
+	sys.near_count = 0
+	sys._on_identity([_ident(77, 1, 30, 1.75)])
+	var p: Person = sys.people[77]
+	# Frame + id starts at 78. Cross both cadence thresholds while
+	# accumulating time, using binary fractions for exact comparisons.
+	var distances: Array[float] = [80.0, 80.0, 80.0, 80.0, 80.0, 39.5, 40.0, 40.0, 39.5]
+	var pending: Array[int] = [0, 1, 2, 0, 1, 0, 0, 1, 0]
+	var step := Vector3(0, 0.03125, 0.0625)
+	for tick: int in distances.size():
+		var pos := step * tick
+		sys.camera.position = pos + Vector3.RIGHT * distances[tick]
+		p.push(0.0, pos, 0.0, 2.0, HumanPose.ACT_WALK, 2)
+		var previous := p.pose.crowd_root.origin
+		sys._process_body(0.03125)
+		check_eq(p.crowd_dt, pending[tick] * 0.03125, "pending time on tick %d" % tick)
+		check_eq(p.pose.t + p.crowd_dt, (tick + 1) * 0.03125, "elapsed time counted exactly once")
+		if pending[tick] > 0:
+			check_eq(p.pose.crowd_root.origin, previous + step, "root follows travel and floor on skipped ticks")
+
+
 func test_near_rig_accounts_for_skipped_crowd_frames() -> void:
 	var sys: PeopleSystem = _system()
 	sys.set_process(false)
