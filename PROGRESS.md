@@ -205,6 +205,9 @@ Only verified facts go here, newest first.
   regression fixture rebuilt 360 regions, down from 864, with the same 32-entry
   cache. Sampled seam and edge columns matched scalar queries bit for bit.
 
+## 2026-12-14
+- [R2 road trial](docs/reports/region-roads.md) connected three occupied frontages and an outside approach on seeds 7 and 42. Independent checks verified each road profile and six directed sidewalk walks per seed. The Jolt player completed 4.051 km and 8.926 km return trips over both IPC and native after corrections to a lamp and two kerbs. [CI](https://github.com/yegamble/ultrareal-godot/actions/runs/49191858249) passed on `d3966b2`. Forward+ captures show all three junctions and two seam crossings on seed 7. The trial is memory-only. Matched High frame times remain unverified on this software renderer.
+
 ## 2026-12-13
 - [R1 site selection](docs/reports/region-sites.md) on `998b763` returned eight alternatives each for seeds 7, 42, 73, 2026 and a held-back unsigned seed. Independent enumeration matched all 1,490 integer fields. The reviewer measured 14.13 s cold and 84.325 ms warm medians on four CPUs. The existing suburb launched and rendered over native and IPC. [CI](https://github.com/yegamble/ultrareal-godot/actions/runs/49156011155) passed on Go 1.26.12. A separate water check flagged seeds 7 and 73 for future harbour review. The selector has no gameplay entry point.
 - [Regional design survey](docs/region/survey.md) on `13ceae0`: sampled four seeds with production terrain. Three hand-picked seed 7 sites lie in the same connected dry component at 16 m spacing. The 14 listed existing Go tests passed. This survey preceded site selection. Road feasibility and regional renders remain UNVERIFIED.

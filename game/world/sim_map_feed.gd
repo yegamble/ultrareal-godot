@@ -77,6 +77,13 @@ func setup(p_world: SimWorld, p_view: MapView) -> void:
 		# Frame both ends from the suburban spawn. Do this before the
 		# asynchronous overview so it never resets the player's zoom.
 		view.meters_per_px = clampf(9000.0 / maxf(640.0, view.size.x), 2.0, 14.0)
+	# Site coordinates already use world metres. Unlike the overview,
+	# these markers do not change when the map image is refreshed.
+	var region: Dictionary = world.info.get("region", {})
+	if region.get("version") == 1:
+		for site: Dictionary in region.sites:
+			var c: Array = site.center_xz_m
+			view.add_marker(site.name, Vector2(c[0], c[1]), BUILDING)
 
 
 func _exit_tree() -> void:
@@ -150,14 +157,16 @@ func _install_overview(m: Dictionary) -> bool:
 		var p: Vector2 = b["pos"]
 		var hh: Vector2 = b["half"]
 		rects.append_array(PackedFloat32Array([p.x, p.y, hh.x, hh.y, cos(a), sin(a)]))
-	# out[0] map RGB, out[1] Highland landscape, out[2] country water mask (LA8).
-	var out: Array = [null, {}, PackedByteArray()]
+	# out[0] map RGB, out[1] Highland landscape, out[2] country water mask (LA8),
+	# out[3] regional paving atlas.
+	var out: Array = [null, {}, PackedByteArray(), {}]
+	var roads: Array = m.roads.duplicate(true) if world.region_ground != null else []
 	var nn: int = int(m["n"])
 	if m.has("geography"):
 		out[2].resize(nn * nn * 2)
 	var cell: float = float(m["cell_m"])
 	var route: PackedVector2Array = crossing_route(world.config, m)
-	_ov_task = ThreadGuard.task(SimMapFeed._overview_job.bind(out, m, rects, CrossingLandscape.enabled(world.config), route), "map overview")
+	_ov_task = ThreadGuard.task(SimMapFeed._overview_job.bind(out, m, rects, CrossingLandscape.enabled(world.config), route, roads), "map overview")
 	while not WorkerThreadPool.is_task_completed(_ov_task):
 		await get_tree().process_frame
 	WorkerThreadPool.wait_for_task_completion(_ov_task)
@@ -170,6 +179,14 @@ func _install_overview(m: Dictionary) -> bool:
 	if not (out[1] as Dictionary).is_empty():
 		world.set_crossing_landscape(out[1])
 	view.set_geography(m.get("geography", {}), out[2])
+	if world.info.get("region", {}).get("version") == 1:
+		_set_region_roads(view, m)
+		if (out[3] as Dictionary).is_empty():
+			push_warning("SimMapFeed: invalid regional road overview")
+			return false
+		var origin := Vector2(m.x0, m.z0)
+		_apply_paving(world.region_ground, out[3], origin)
+		world.grass.set_region_paving(out[3], origin)
 	return true
 
 
@@ -190,6 +207,100 @@ static func crossing_route(config: Dictionary, data: Dictionary) -> PackedVector
 			route.append(origin + Vector2(pts[i], pts[i + 1]))
 		break
 	return route
+
+
+# At 4 m per overview sample the asphalt raster alone can miss a bend.
+# Reuse the final core polylines, which are relative to the first sample.
+static func _set_region_roads(target: MapView, m: Dictionary) -> void:
+	var offset := Vector2(m.x0, m.z0)
+	var lines: Array[PackedVector2Array] = []
+	var widths := PackedFloat32Array()
+	for road: Dictionary in m.roads:
+		var p: PackedFloat32Array = road.pts
+		if p.size() < 4:
+			continue
+		var line := PackedVector2Array()
+		for i: int in range(0, p.size(), 2):
+			line.append(offset + Vector2(p[i], p[i + 1]))
+		lines.append(line)
+		widths.append(road.width_m)
+	target.set_roads(lines, widths)
+
+
+## One metre per texel, cropped to the roads plus a border. The two
+## channels hold distance to the closest collector and local centreline
+## at 4 cm per unit. Linear sampling reconstructs a straight edge at any
+## bearing, independently of the terrain triangles and LOD. Coordinates
+## are relative to Overview's first sample, not the map's half-cell extent.
+static func paving_atlas(roads: Array) -> Dictionary:
+	const SIZE_M: int = 4096
+	const PAD: int = 10
+	var lo := Vector2(SIZE_M, SIZE_M)
+	var hi := Vector2.ZERO
+	if roads.is_empty() or roads.size() > 96:
+		return {}
+	for road: Dictionary in roads:
+		var pts: PackedFloat32Array = road.pts
+		var kind: int = road["class"]
+		if pts.size() < 4 or pts.size() % 2 != 0 or kind not in [0, 1] or road.width_m != (7.0 if kind == 0 else 6.0):
+			return {}
+		for i: int in range(0, pts.size(), 2):
+			var q := Vector2(pts[i], pts[i + 1])
+			if not q.is_finite() or q.x < 0.0 or q.y < 0.0 or q.x > SIZE_M or q.y > SIZE_M:
+				return {}
+			lo = lo.min(q)
+			hi = hi.max(q)
+		var bulb: float = road.get("bulb_r", 0.0)
+		if bulb != 0.0:
+			if kind != 1 or bulb != 9.0:
+				return {}
+			var end := Vector2(pts[-2], pts[-1])
+			var extra: Vector2 = Vector2.ONE * (bulb - road.width_m * 0.5)
+			lo = lo.min(end - extra)
+			hi = hi.max(end + extra)
+	var left := Vector2i(lo.floor() - Vector2.ONE * PAD).max(Vector2i.ZERO)
+	var right := Vector2i(hi.ceil() + Vector2.ONE * PAD).min(Vector2i.ONE * SIZE_M)
+	var size: Vector2i = right - left + Vector2i.ONE
+	var px := PackedByteArray()
+	px.resize(size.x * size.y * 2)
+	px.fill(255)
+	for road: Dictionary in roads:
+		var pts: PackedFloat32Array = road.pts
+		var channel: int = road["class"]
+		var a := Vector2(pts[0], pts[1]) - Vector2(left)
+		for i: int in range(2, pts.size(), 2):
+			var b := Vector2(pts[i], pts[i + 1]) - Vector2(left)
+			var low := Vector2i(a.min(b).floor()) - Vector2i.ONE * PAD
+			var high := Vector2i(a.max(b).ceil()) + Vector2i.ONE * PAD
+			for z: int in range(maxi(low.y, 0), mini(high.y + 1, size.y)):
+				var row: int = z * size.x
+				for x: int in range(maxi(low.x, 0), mini(high.x + 1, size.x)):
+					var q := Vector2(x, z)
+					var d: float = q.distance_to(Geometry2D.get_closest_point_to_segment(q, a, b))
+					var k: int = (row + x) * 2 + channel
+					px[k] = mini(px[k], roundi(d * 25.0))
+			a = b
+		# Local turning circles have the same verge and sidewalk widths
+		# as the approach. Offset their radial distance so the asphalt
+		# threshold still represents the full 9 m turning radius.
+		var bulb: float = road.get("bulb_r", 0.0)
+		if bulb > 0.0:
+			var extra: float = bulb - road.width_m * 0.5
+			var reach: int = PAD + ceili(extra)
+			for z: int in range(maxi(floori(a.y) - reach, 0), mini(ceili(a.y) + reach + 1, size.y)):
+				for x: int in range(maxi(floori(a.x) - reach, 0), mini(ceili(a.x) + reach + 1, size.x)):
+					var d: float = maxf(0.0, Vector2(x, z).distance_to(a) - extra)
+					var k: int = (z * size.x + x) * 2 + channel
+					px[k] = mini(px[k], roundi(d * 25.0))
+	return {"pixels": px, "left": left, "size": size}
+
+
+static func _apply_paving(mat: ShaderMaterial, atlas: Dictionary, offset: Vector2) -> void:
+	var size: Vector2i = atlas.size
+	var image: Image = Image.create_from_data(size.x, size.y, false, Image.FORMAT_RG8, atlas.pixels)
+	var start := offset + Vector2(atlas.left) - Vector2(0.5, 0.5)
+	mat.set_shader_parameter("region_paving", ImageTexture.create_from_image(image))
+	mat.set_shader_parameter("region_paving_uv", Vector4(start.x, start.y, 1.0 / size.x, 1.0 / size.y))
 
 
 ## The overview grid as RGB8 n x n (same palette as the tiles); footprints
@@ -396,7 +507,7 @@ func _snapshot(k: Vector2i) -> Dictionary:
 	return d
 
 
-static func _overview_job(out: Array, data: Dictionary, rects: PackedFloat32Array, crossing: bool, route: PackedVector2Array) -> void:
+static func _overview_job(out: Array, data: Dictionary, rects: PackedFloat32Array, crossing: bool, route: PackedVector2Array, roads: Array) -> void:
 	var nn: int = int(data["n"])
 	out[0] = rasterize_overview(nn, data["cell_m"], data["heights"], data["flags"], rects, out[2])
 	if crossing:
@@ -405,6 +516,8 @@ static func _overview_job(out: Array, data: Dictionary, rects: PackedFloat32Arra
 			var origin := Vector2(data["x0"], data["z0"])
 			land["road"] = CrossingLandscape.road_profile(route, data["roads"], origin)
 		out[1] = land
+	if not roads.is_empty():
+		out[3] = paving_atlas(roads)
 
 
 static func _run_job(inputs: Array, out: Array) -> void:
