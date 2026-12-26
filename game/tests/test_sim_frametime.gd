@@ -110,12 +110,13 @@ func _flight(transport: String) -> void:
 	var chunks0: int = h.client.stat_chunks
 	var bytes0: int = h.client.stat_bytes
 	h.client.stat_pump_ms_max = 0.0
-	while true:
+	# A frame that starts before the deadline belongs to the trace even
+	# when a stall delays the next signal until after the deadline.
+	var deadline := t_start + roundi(dur_s * 1e6)
+	while last < deadline:
 		await tree.process_frame
 		var now: int = Time.get_ticks_usec()
 		var t: float = float(now - t_start) / 1e6
-		if t > dur_s:
-			break
 		var fms: float = float(now - last) * 0.001
 		frame_ms.append(fms)
 		last = now
@@ -139,7 +140,7 @@ func _flight(transport: String) -> void:
 	hb.stop()
 	var fs: Dictionary = FrameStats.summarize(frame_ms)
 	var res: Dictionary = {
-		"preset": "Low", "transport": transport, "duration_s": dur_s, "speed_mps": speed, "frames": frame_ms.size(),
+		"preset": "Low", "transport": transport, "duration_s": dur_s, "measured_s": (last - t_start) / 1e6, "speed_mps": speed, "frames": frame_ms.size(),
 		"headless": DisplayServer.get_name() == "headless",
 		"frame_ms": fs, "pump_ms": FrameStats.summarize(pump), "apply_ms": FrameStats.summarize(apply),
 		"terrain_commit_ms": FrameStats.summarize(tcommit), "building_commit_ms": FrameStats.summarize(bcommit),
@@ -149,6 +150,7 @@ func _flight(transport: String) -> void:
 		"world": w.summary(),
 	}
 	print("FRAMETIME " + JSON.stringify(res))
+	check(last >= deadline, "include the final flight frame")
 	var own_max: float = float((res["own_main_thread_ms"] as Dictionary).get("max_ms", 0.0))
 	check(own_max < STALL_MS, "the game's own streaming work never stalls a frame: max %.1f ms (limit %.0f)" % [own_max, STALL_MS])
 	var ours: Array = stalls.filter(func(st: Array) -> bool: return StallDetector.is_game_stall(float(st[0]), float(st[1]), float(st[2])))
@@ -299,12 +301,13 @@ func _walk(transport: String, preset: String = "High") -> void:
 	var last: int = t_start
 	# The previous signal handler runs inside the interval starting at last.
 	var bookkeeping_us := 0
-	while true:
+	# A frame that starts before the deadline belongs to the trace even
+	# when a stall delays the next signal until after the deadline.
+	var deadline := t_start + roundi(dur_s * 1e6)
+	while last < deadline:
 		await tree.process_frame
 		var now: int = Time.get_ticks_usec()
 		var t: float = float(now - t_start) / 1e6
-		if t > dur_s:
-			break
 		var fms: float = float(now - last) * 0.001
 		var fr: Dictionary = FrameProbe.take()
 		var cnt: Dictionary = FrameProbe.take_counts()
@@ -338,7 +341,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 				peak_receive_us = received
 				receive_peak = sample
 			if trace_slow:
-				sample["unix_ms"] = Time.get_unix_time_from_system() * 1000.0
+				sample["unix_ms"] = Time.get_unix_time_from_system() * 1000.0 - (Time.get_ticks_usec() - now) * 0.001
 				sample["end_us"] = now
 			if slow:
 				slow_count += 1
@@ -504,7 +507,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 	for k: StringName in timings.per:
 		sys[str(k)] = FrameStats.summarize(timings.per[k])
 	var res: Dictionary = {
-		"preset": preset, "transport": transport, "duration_s": dur_s, "frames": frame_ms.size(), "route_m": route.length_m,
+		"preset": preset, "transport": transport, "duration_s": dur_s, "measured_s": (last - t_start) / 1e6, "frames": frame_ms.size(), "route_m": route.length_m,
 		"pacing": {"max_fps": Engine.max_fps, "physics_hz": Engine.physics_ticks_per_second,
 			"low_processor_mode": OS.low_processor_usage_mode, "low_processor_sleep_us": OS.low_processor_usage_mode_sleep_usec},
 		"frame_ms": FrameStats.summarize(frame_ms), "own_main_thread_ms": FrameStats.summarize(own), "systems_ms": sys,
@@ -513,6 +516,9 @@ func _walk(transport: String, preset: String = "High") -> void:
 		"stalls": stalls, "load_avg": _load_avg(), "world": w.summary(),
 	}
 	print("WALK " + JSON.stringify(res))
+	check(last >= deadline, "include the final walk frame")
+	if not longest.is_empty():
+		check_near(longest.frame_ms, res.frame_ms.max_ms, 0.001, "phase trace includes the actual maximum frame")
 	if not people_peak.is_empty():
 		var rig_ms: float = people_peak.pose.rig_bones_ms + people_peak.pose.rig_materials_ms
 		rig_ms += people_peak.pose.rig_transform_ms + people_peak.pose.rig_outdoors_ms
