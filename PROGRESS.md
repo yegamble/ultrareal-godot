@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
+- [Eyes in motion and short curls](docs/reports/eye-lighting.md) retained three to five pixels of dark eye detail through four sampled turn frames and removed the white stripe across the silver temple. Shaded sockets still look too dark, and the mouths look similar at rest.
+
 - [Curls and satchel clearance](docs/reports/curly-fringe.md) softened the forehead edge from 1.44 to 2.39 pixels. The hand crossed the trousers in 60 of 336 sampled poses before and none after. The sleeve still clips the bag.
 
 - [Authored facial relief](docs/reports/authored-orbit.md) reduced average brow projection from 10.05 to 5.51 mm across ten faces. The lit eye remains distinct in the tracking pan. The live street replay exposes blunt curls, stiff shoulders and possible hand contact with the thigh.

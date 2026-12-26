@@ -113,6 +113,20 @@ from the project. Earlier runs used a 1600x900 always-on-top window.
 
 ## Five-metre variation · 2026-12-26
 
+[Eye lighting and temple curls](docs/reports/eye-lighting.md), 5be34ed to dedd0a5, Linux x86-64, Godot 4.5.2, four CPUs of quota. At 1600×900 llvmpipe retained Laptop daylight 23 draws / 217,926 primitives and shade 11 / 72,642. Medium retained 35 / 353,675 and 19 / 141,474 in side light. Aligned Laptop pan luma RMSE went from 1.54 to 1.52 across the hair and 1.88 to 1.93 at the temple, peak 30 on both. No hardware GPU or Mac timing.
+
+Each of three offline headless trials alternated 60 build pairs after six warm-ups with the portrait body types, seeds 301–366 and hair indices 0,2,5,4,3. Mesh strip reuse alone (0348253) retained byte-identical arrays. The median of trial medians fell from 40.72 to 39.79 ms. With the new hair, medians went from 40.99 / 39.95 / 44.43 to 40.33 / 39.12 / 46.03 ms. The respective p95s went from 70.60 / 50.44 / 61.97 to 75.13 / 51.30 / 64.31 ms. No consistent speedup overall. All near vertex counts matched. Fifteen crowd templates with default hair (seeds 301–315) retained byte-identical arrays.
+
+[Strict Linux minutes](#complete-walk-intervals) on dedd0a5 with the native bridge. Laptop passed over 8,644 frames, 37 visible at peak and 2.584 ms p99 people time. Its 76.815 ms maximum included 1.154 ms in people and 67.902 ms after physics callbacks, with a 67.53 ms sampling gap.
+
+| 128 submitted every frame | Frames | Mean people ms | Worst frame ms | People on worst frame ms | 100 ms limit |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 1 | 8,565 | 4.39 | 126.256 | 121.460 | FAIL |
+| 2 | 8,647 | 4.17 | 51.784 | 40.939 | PASS |
+| 3 | 8,598 | 4.52 | 82.516 | 9.688 | PASS |
+
+On the failed frame, 56 samples saw the main thread runnable on CPU 1 with no quota throttles. That CPU accumulated 120 ms of steal in the 127.27 ms bracket. Crowd pose alone spanned 63.213 ms and drive 32.568 ms. Timings include interruptions. The bracket suggests host contention without proving the cause of this frame or the historical 255.7 ms pause. The optional 100 ms target remains open.
+
 [Curly hair and first detailed pose](docs/reports/curly-fringe.md), 42f9b1a to ec156de, Godot 4.5.2 on Linux x86-64 with four CPUs of quota. Software Vulkan at 1600×900 retained Laptop daylight 23 draws / 217,926 primitives and shade 11 / 72,642. With all five cuts set to curly for the Medium comparison both builds gave 35 / 353,675 and 19 / 141,474 during the turn. M2, MacBook Neo and hardware GPU timings remain unverified.
 
 Three headless trials each alternated 60 pairs after six warm-ups, five walk body types, seeds 301–366 and curly hair. Median near mesh build times in ms were 38.00 / 40.01 / 39.70 before and 38.18 / 41.02 / 40.30 after. The added cost merits watching. All near vertex counts matched. Fifteen crowd pairs using default hair with seeds 301–315 retained byte-identical mesh arrays.

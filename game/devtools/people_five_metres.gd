@@ -104,10 +104,16 @@ func _run(mode: String) -> void:
 				for centre: Vector2i in [Vector2i(356, 327), Vector2i(572, 333), Vector2i(792, 298),
 						Vector2i(807, 298), Vector2i(1031, 338), Vector2i(1236, 308)]:
 					var shadow := eye_shadow(image, centre)
+					var band := eye_band(image, centre)
 					print("Eye at %s: centre/skin %.1f%%, ends/centre %.1f%%" % [
 						centre, 100.0 * shadow.x, 100.0 * shadow.y])
+					print("    two-row contrast %.1f%%, width %d px" % [100.0 * band.x, band.y])
 			var edge := beard_edge(image, Rect2i(788, 315, 6, 8))
 			print("Beard cheek edge, mean steepest step %.2f, mean contrast %.2f" % [edge.x, edge.y])
+		elif mode == "curls" and args[2].capitalize() == "Medium" and variant == "":
+			for centre: Vector2i in [Vector2i(571, 336), Vector2i(800, 310)]:
+				print("Nose at %s, central separation %.1f%% of tip" % [
+					centre, 100.0 * nose_separation(image, centre)])
 		elif mode == "walk" and args[2].capitalize() == "Medium":
 			_report_lids(image, 793, 807, 300)
 	print("draws ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
@@ -123,13 +129,17 @@ func _run(mode: String) -> void:
 		if variant == "turn":
 			subject = 1
 			poses[subject].look_at_dir = Vector3(0.34, 0, 1)
-		await _stride(steps, subject)
+		var calibrated := mode == "curls" and args[2].capitalize() == "Medium" and variant == "turn"
+		await _stride(steps, subject, calibrated)
 	quit()
 
 
 # Match camera travel to the selected walker at 60 Hz. Their initial
 # five-metre depth stays fixed through the stride and glance.
-func _stride(steps: PackedVector3Array, subject: int) -> void:
+func _stride(steps: PackedVector3Array, subject: int, calibrated: bool) -> void:
+	# Screen-right eye of the second walker. The head also rises and
+	# falls within the camera's tracking frame.
+	const GLANCE := [Vector2i(585, 327), Vector2i(591, 320), Vector2i(589, 314), Vector2i(587, 321)]
 	for frame: int in range(1, 25):
 		await process_frame
 		for i: int in poses.size():
@@ -143,6 +153,9 @@ func _stride(steps: PackedVector3Array, subject: int) -> void:
 		if frame % 6 == 0:
 			var image := root.get_texture().get_image()
 			BenchUtil.save_image(image, out_dir.path_join("stride%d.png" % frame))
+			if calibrated and image.get_size() == Vector2i(1600, 900):
+				var band := eye_band(image, GLANCE[frame / 6 - 1])
+				print("Eye at tick %d: two-row contrast %.1f%%, width %d px" % [frame, 100.0 * band.x, band.y])
 
 
 # A one-pixel lateral step in the depth plane of the walkers. Keep the
@@ -195,6 +208,25 @@ static func _luma(c: Color) -> float:
 	return roundf(0.299 * c.r8 + 0.587 * c.g8 + 0.114 * c.b8)
 
 
+# On a frontal view, require two darker wings beside the septum. A
+# single hard shadow can give a deep dip but leaves no central ridge.
+static func nose_separation(image: Image, centre: Vector2i) -> float:
+	var tip := 0.0
+	for dy: int in range(-5, -1):
+		var row := 0.0
+		for dx: int in range(-2, 3):
+			row += _luma(image.get_pixel(centre.x + dx, centre.y + dy))
+		tip = maxf(tip, row / 5.0)
+	if tip == 0.0:
+		return 0.0
+	# Three adjacent 2x2 patches, from the left wing across to the right.
+	var band := Vector3.ZERO
+	for dx: int in 6:
+		for dy: int in 2:
+			band[dx >> 1] += 0.25 * _luma(image.get_pixel(centre.x - 3 + dx, centre.y + dy))
+	return maxf(0.0, minf(tip, band.y) - maxf(band.x, band.z)) / tip
+
+
 # Sum of squared luma differences and largest absolute single-pixel change.
 static func pan_stats(previous: Image, current: Image, patch: Rect2i) -> Vector2:
 	var peak := 0.0
@@ -225,14 +257,18 @@ static func beard_edge(image: Image, patch: Rect2i) -> Vector2:
 	return total / patch.size.y
 
 
-# Compare the dark centre with the tapered ends. The cheek is a
-# steadier reference than the forehead when a fringe crosses the brow.
-static func eye_shadow(image: Image, centre: Vector2i) -> Vector2:
+static func _cheek_luma(image: Image, centre: Vector2i) -> float:
 	var skin := 0.0
 	for y: int in [centre.y + 4, centre.y + 5]:
 		for x: int in range(centre.x - 3, centre.x + 4):
 			skin += _luma(image.get_pixel(x, y))
-	skin /= 14.0
+	return skin / 14.0
+
+
+# Compare the dark centre with the tapered ends. The cheek is a
+# steadier reference than the forehead when a fringe crosses the brow.
+static func eye_shadow(image: Image, centre: Vector2i) -> Vector2:
+	var skin := _cheek_luma(image, centre)
 	var core := 0.0
 	var ends := 0.0
 	for dx: int in range(-5, 6):
@@ -246,6 +282,31 @@ static func eye_shadow(image: Image, centre: Vector2i) -> Vector2:
 	if core == 0.0:
 		return Vector2.ZERO
 	return Vector2(core / (3.0 * skin), ends / (2.0 * core))
+
+
+# A single dark sample can survive even when a moving eye disappears.
+# Find the darkest central 3x2 patch, then measure the longest continuous
+# run at least 30% darker than the cheek across those same two rows.
+static func eye_band(image: Image, centre: Vector2i) -> Vector2:
+	var pair := 2.0 * _cheek_luma(image, centre)
+	if pair == 0.0:
+		return Vector2.ZERO
+	var best := INF
+	var row := centre.y
+	for y: int in range(centre.y - 2, centre.y + 2):
+		var total := 0.0
+		for x: int in range(centre.x - 1, centre.x + 2):
+			total += _luma(image.get_pixel(x, y)) + _luma(image.get_pixel(x, y + 1))
+		if total < best:
+			best = total
+			row = y
+	var run := 0
+	var width := 0
+	for x: int in range(centre.x - 3, centre.x + 4):
+		var level := _luma(image.get_pixel(x, row)) + _luma(image.get_pixel(x, row + 1))
+		run = run + 1 if level <= 0.70 * pair else 0
+		width = maxi(width, run)
+	return Vector2(1.0 - best / (3.0 * pair), width)
 
 
 # Brightest ridge between two darker rows in a 3 by 10 pixel column.
