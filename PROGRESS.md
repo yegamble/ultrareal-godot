@@ -180,6 +180,17 @@ Only verified facts go here, newest first.
 - Broadleaf crowns taper through their forks and use staggered sprays with varied orientation. The compact rendering path preserves the visible faces at Low through High. A coarse overview supplies terrain relief outside the live chunks. Laptop is selectable in Settings and the walk benchmark. The Apple Silicon IPC executable cross-compiled on Linux. Metal performance remains unverified.
 - The full Go suites ran with and without the race detector. Later road, population and terrain changes received focused checks in both modes. The broad Godot run had 274 passes, one failure and no skips. The failed pause test passed after correcting terrain cancellation. A new High walk run failed under concurrent load, then passed alongside Laptop in isolation. The broad run and focused reruns together cover all 278 current Godot tests with a pass for each. The full suite was not repeated on the final revision. See [acceptance](ACCEPTANCE.md) for the rechecks and remaining device coverage.
 
+## 2026-12-17
+
+- [Phase 8.4 country map](docs/reports/geography.md) on `feat/region-geography`.
+  On Small City seed 7 the native Godot map displayed two countries, six provinces
+  and 20 planned sites. The 32 km Region map on seed 42 displayed four countries,
+  twelve provinces and 60 sites over IPC. A separate 2048 m fixture regenerated the same grid,
+  profiles and IDs when the native core reopened the IPC save.
+- Wide terrain surveys now visit strips that fit the erosion cache. The 32 km
+  regression fixture rebuilt 360 regions, down from 864, with the same 32-entry
+  cache. Sampled seam and edge columns matched scalar queries bit for bit.
+
 ## 2026-12-14
 - [R2 road trial](docs/reports/region-roads.md) connected three occupied frontages and an outside approach on seeds 7 and 42. Independent checks verified each road profile and six directed sidewalk walks per seed. The Jolt player completed 4.051 km and 8.926 km return trips over both IPC and native after corrections to a lamp and two kerbs. [CI](https://github.com/yegamble/ultrareal-godot/actions/runs/49191858249) passed on `d3966b2`. Forward+ captures show all three junctions and two seam crossings on seed 7. The trial is memory-only. Matched High frame times remain unverified on this software renderer.
 
