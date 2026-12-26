@@ -49,7 +49,7 @@ uniform float crack_amount = 0.3;
 uniform float dirt_amount = 0.5;
 uniform float bump_strength = 1.0;
 uniform vec2 module = vec2(0.225, 0.075); // brick / board / tile module (m)
-// What shows where the surface breaks away (0 the material's own rough core, 1 brick, 2 studs and cavity).
+// What shows where the surface breaks away (0 the material's own rough core, 1 brick, 2 studs and cavity, 3 raw wood).
 uniform int substrate = 0;
 uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
 // Extents of the mesh in its own units (1 for the unit components of a
@@ -461,6 +461,7 @@ void fragment() {
 		vec2 half_face = max(abs(face_uv(v_size, ln)) * 0.5, vec2(0.05));
 		vec2 rel = face_uv(lp, ln) / half_face;
 		float limit = mix(1.32, 0.78, smoothstep(0.08, 0.95, dmg));
+		limit += substrate == 3 ? 0.22 : 0.0;   // solid wood only chips
 		float field = break_field(uv, rel, v_hash, 1.0);
 		float px = max(max(fwidth(uv.x), fwidth(uv.y)), 1e-4);
 		// Bruised, dusty zone around the breaks.
@@ -475,12 +476,16 @@ void fragment() {
 
 		if (metallic > 0.5) {
 			// Sheet and sections dent and rust. Nothing falls off.
-			float dent = smoothstep(limit - 0.25, limit + 0.1, field);
-			h -= dent * 0.02;
-			float rust = dent * smoothstep(0.45, 0.62, n2.r);
-			col = mix(col, vec3(0.13, 0.06, 0.035) * mix(0.7, 1.2, n2.a), rust * 0.8);
-			metal *= 1.0 - rust;
-			rough = mix(rough, 0.85, rust);
+			// Analytic buckles: 8-bit noise is too coarse for a mirror.
+			float hit = clamp(1.0 - dot(rel, rel) * 0.8, 0.0, 1.0) * dmg;
+			float buckle = sin(uv.x * 4.7 + uv.y * 1.9 + v_hash * 6.0) + sin(uv.y * 5.6 - uv.x * 2.3 + v_hash * 9.0) + 0.6 * sin(uv.x * 8.3 + uv.y * 6.1);
+			h += buckle * hit * 0.012;
+			float rust = smoothstep(limit - 0.08, limit + 0.06, field);
+			col = mix(col * (1.0 - hit * 0.3), vec3(0.085, 0.034, 0.017) * mix(0.5, 1.3, n1.g), rust);
+			metal *= 1.0 - rust * 0.7;
+			spec = mix(spec, 0.15, rust);
+			rough = mix(rough, 0.9, rust);
+			halo = 0.0;
 		} else if (pattern == 1 && !plastered) {
 			// Whole bricks drop out, others lose their face, and cracks
 			// step along the joints.
@@ -569,6 +574,10 @@ void fragment() {
 			} else if (on_studs) {
 				float stud = 1.0 - smoothstep(0.024, 0.027, abs(fract(uv.x / 0.4) - 0.5) * 0.4);
 				inside = mix(vec3(0.04, 0.033, 0.028), vec3(0.17, 0.115, 0.07), stud) * mix(0.7, 1.2, n2.r);
+			} else if (substrate == 3) {
+				float grain = texture(detail_tex, vec2(uv.x * 0.35, uv.y * 7.0) + v_hash).r;
+				inside = vec3(0.24, 0.16, 0.092) * mix(0.5, 1.25, grain);
+				deep = 0.004;
 			} else {
 				// The material's own core: stones in a darker matrix.
 				vec4 agg = texture(detail_tex, uv * 1.9 + v_hash);

@@ -38,10 +38,10 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
    below. Done when `tools/look_score.sh oak` runs headless or windowed-unattended,
    writes `build/look/<species>/score.json`, and the oak thresholds are recorded.
    Replaces every "Trees look like the references" row in ACCEPTANCE.md.
-7. TODO **Damage visuals read as white camouflage.** Replace the pale patches with
-   cracks, spalling and exposed substrate (`game/materials/building.gdshader` damage
-   block). Before/after captures of brick, render and timber walls at 25/50/80 % damage
-   next to real reference photos in `docs/screenshots/damage/`.
+7. WIP **Damage visuals read as white camouflage.** PR_LINK. Each material now breaks in
+   its own way, scored by `game/bench/damage_preview.gd`
+   ([captures](docs/screenshots/damage/README.md)). Left: a reference photo for broken
+   timber and concrete.
 8. TODO **Asset pipeline bootstrap.** Blender 4.5.15 LTS is installed
    (`/Applications/Blender.app`). Add `tools/assets/` with a headless Blender script
    that turns one CC0 scanned tree (Poly Haven / ambientCG) into a Godot-ready glTF

@@ -10,6 +10,9 @@ const LEVELS: PackedFloat32Array = [0.0, 0.25, 0.5, 0.8]
 const PANEL := Vector3(3.6, 2.6, 0.2)
 const MAX_PALE: float = 0.05
 const MIN_CHANGED: float = 0.15
+## Metal dents and solid wood chips: neither loses much of its surface.
+const MIN_CHANGED_SOLID: float = 0.04
+const SOLID: PackedStringArray = ["metal", "trim", "furniture"]
 ## Finish name -> [material, property seed (BuildingSystem.facade_finish)].
 ## The seeds pick a dark blue, a cream and an unpainted property.
 const FINISHES: Dictionary = {
@@ -19,6 +22,12 @@ const FINISHES: Dictionary = {
 	"timber_blue": [MaterialLibrary.Mat.TIMBER, 0.005],
 	"timber_bare": [MaterialLibrary.Mat.TIMBER, 0.067],
 	"concrete": [MaterialLibrary.Mat.CONCRETE, 0.05],
+	"stone": [MaterialLibrary.Mat.STONE, 0.05],
+	"plasterboard": [MaterialLibrary.Mat.GYPSUM_BOARD, 0.067],
+	"siding": [MaterialLibrary.Mat.VINYL_SIDING, 0.0546],
+	"metal": [MaterialLibrary.Mat.METAL_SHEET, 0.05],
+	"trim": [MaterialLibrary.PAINTED_TRIM, 0.067],
+	"furniture": [MaterialLibrary.FURNITURE_WOOD, 0.067],
 }
 
 var out_dir: String = "user://damage_preview"
@@ -71,7 +80,7 @@ func _run() -> void:
 	wall.multimesh = mm
 	stage.add_child(wall)
 
-	var tile := Vector2i(480, 270)
+	var tile := Vector2i(400, 225)
 	var sheet := Image.create(tile.x * LEVELS.size(), tile.y * FINISHES.size(), false, Image.FORMAT_RGB8)
 	var report: Dictionary = {"step": DamageScore.STEP, "max_pale": MAX_PALE, "min_changed": MIN_CHANGED, "finishes": {}}
 	var problems := PackedStringArray()
@@ -104,7 +113,7 @@ func _run() -> void:
 		if not drawn:
 			break
 		report["finishes"][finish] = levels
-		problems.append_array(DamageScore.problems(finish, levels, MAX_PALE, MIN_CHANGED))
+		problems.append_array(DamageScore.problems(finish, levels, MAX_PALE, MIN_CHANGED_SOLID if SOLID.has(finish) else MIN_CHANGED))
 		row += 1
 	report["status"] = "UNVERIFIED" if not drawn else ("PASS" if problems.is_empty() else "FAIL")
 	report["problems"] = problems

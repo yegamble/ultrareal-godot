@@ -25,9 +25,10 @@ const PATTERN_FABRIC: int = 8
 const PATTERN_WOOD: int = 9
 
 # Substrate exposed where damaged render / boards fall off (building.gdshader).
-const SUBSTRATE_BLOCK: int = 0
+const SUBSTRATE_OWN: int = 0     # the material's own rough core
 const SUBSTRATE_BRICK: int = 1
 const SUBSTRATE_STUDS: int = 2
+const SUBSTRATE_WOOD: int = 3    # solid joinery and furniture
 
 const BUILDING_SHADER: Shader = preload("res://materials/building.gdshader")
 const GLASS_SHADER: Shader = preload("res://materials/glass.gdshader")
@@ -97,8 +98,8 @@ const PSEUDO_PARAMS: Dictionary = {
 	ROOF_TILE: {"pattern": PATTERN_SHINGLES, "base_color": Color(0.42, 0.17, 0.1), "alt_color": Color(0.5, 0.24, 0.14), "module": Vector2(0.28, 0.2), "roughness": 0.75, "porosity": 0.5, "moss_affinity": 0.8, "crack_amount": 0.0, "dirt_amount": 0.6},
 	SANITARY: {"pattern": PATTERN_PLAIN, "base_color": Color(0.86, 0.86, 0.85), "roughness": 0.12, "porosity": 0.0, "moss_affinity": 0.0, "crack_amount": 0.0, "dirt_amount": 0.1},
 	APPLIANCE: {"pattern": PATTERN_PLAIN, "base_color": Color(0.84, 0.84, 0.83), "roughness": 0.3, "porosity": 0.0, "moss_affinity": 0.0, "crack_amount": 0.0, "dirt_amount": 0.1},
-	FURNITURE_WOOD: {"pattern": PATTERN_WOOD, "base_color": Color(0.3, 0.19, 0.11), "alt_color": Color(0.55, 0.4, 0.25), "roughness": 0.55, "porosity": 0.5, "moss_affinity": 0.25, "crack_amount": 0.0, "dirt_amount": 0.25, "substrate": SUBSTRATE_STUDS},
-	PAINTED_TRIM: {"pattern": PATTERN_PLAIN, "base_color": Color(0.8, 0.79, 0.76), "roughness": 0.45, "porosity": 0.2, "moss_affinity": 0.15, "crack_amount": 0.1, "dirt_amount": 0.5, "substrate": SUBSTRATE_STUDS},
+	FURNITURE_WOOD: {"pattern": PATTERN_WOOD, "base_color": Color(0.3, 0.19, 0.11), "alt_color": Color(0.55, 0.4, 0.25), "roughness": 0.55, "porosity": 0.5, "moss_affinity": 0.25, "crack_amount": 0.0, "dirt_amount": 0.25, "substrate": SUBSTRATE_WOOD},
+	PAINTED_TRIM: {"pattern": PATTERN_PLAIN, "base_color": Color(0.8, 0.79, 0.76), "roughness": 0.45, "porosity": 0.2, "moss_affinity": 0.15, "crack_amount": 0.1, "dirt_amount": 0.5, "substrate": SUBSTRATE_WOOD},
 	PAVING: {"pattern": PATTERN_STUCCO, "base_color": Color(0.52, 0.51, 0.48), "roughness": 0.85, "porosity": 0.6, "moss_affinity": 0.2, "crack_amount": 0.15, "dirt_amount": 0.15},
 	PROP_PAINT: {"pattern": PATTERN_PLAIN, "base_color": Color(0.8, 0.8, 0.8), "roughness": 0.5, "porosity": 0.1, "moss_affinity": 0.1, "crack_amount": 0.0, "dirt_amount": 0.35},
 }
