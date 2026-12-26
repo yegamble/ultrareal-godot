@@ -24,6 +24,8 @@ const UPSCALER_NAMES: PackedStringArray = ["Native + TAA", "FSR 2.2", "MetalFX T
 const SAVE_PATH_DEFAULT: String = "user://settings.cfg"
 
 ## Keys shared by all presets. Gameplay keys are not touched by presets.
+## New players start on Medium: the target is 60 FPS at Medium on the M2
+## (DECISIONS.md); High ran at 13-16 FPS there.
 const PRESETS: Array[Dictionary] = [
 	{ # LOW
 		"render_scale": 0.67, "upscaler": Upscaler.FSR1, "msaa": 0,
@@ -78,7 +80,7 @@ const PRESETS: Array[Dictionary] = [
 ]
 
 const GAMEPLAY_DEFAULTS: Dictionary = {
-	"preset": Preset.HIGH,
+	"preset": Preset.MEDIUM,
 	"fov": 75.0,
 	"mouse_sensitivity": 0.0025,
 	"gamepad_look_speed": 2.6,
@@ -101,7 +103,7 @@ var save_path: String = SAVE_PATH_DEFAULT
 
 func _init() -> void:
 	values = GAMEPLAY_DEFAULTS.duplicate()
-	values.merge(PRESETS[Preset.HIGH], true)
+	values.merge(PRESETS[Preset.MEDIUM], true)
 
 
 func _ready() -> void:
@@ -250,7 +252,7 @@ func load_from_disk() -> Error:
 	var err: Error = cfg.load(save_path)
 	if err != OK:
 		return err
-	var preset: int = int(cfg.get_value("settings", "preset", Preset.HIGH))
+	var preset: int = int(cfg.get_value("settings", "preset", Preset.MEDIUM))
 	if preset >= 0 and preset < PRESETS.size():
 		values.merge(PRESETS[preset], true)
 	for key: String in cfg.get_section_keys("settings"):

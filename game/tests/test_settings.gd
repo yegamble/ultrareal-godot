@@ -68,3 +68,31 @@ func test_persistence_round_trip() -> void:
 	s.save_path = old_path
 	s.values = old
 	s.apply()
+
+
+func test_new_players_start_on_medium() -> void:
+	var fresh: Node = (load("res://autoload/settings.gd") as GDScript).new()
+	check_eq(int(fresh.values["preset"]), 1, "default preset is Medium")
+	for k: String in fresh.preset_values(1):
+		check_eq(fresh.values[k], fresh.preset_values(1)[k], "default value %s is Medium's" % k)
+	fresh.free()
+
+
+func test_unrelated_setting_does_not_rebuild_vegetation_or_grass() -> void:
+	var s: Node = _settings()
+	var old: Dictionary = s.values.duplicate()
+	var vs := VegetationSystem.new()
+	add(vs)
+	var grass := GrassField.new()
+	add(grass)
+	var rebuilds: int = vs.settings_rebuilds
+	var grass_gen: int = grass._gen
+	s.set_value("master_volume", 0.31)
+	s.set_value("fov", 81.0)
+	check_eq(vs.settings_rebuilds, rebuilds, "audio / FOV change does not rebuild vegetation")
+	check_eq(grass._gen, grass_gen, "audio / FOV change does not clear the grass")
+	s.set_value("veg_density", float(s.get_f("veg_density")) * 0.5)
+	check_eq(vs.settings_rebuilds, rebuilds + 1, "vegetation density change rebuilds vegetation")
+	check(grass._gen > grass_gen, "vegetation density change clears the grass")
+	s.values = old
+	s.apply()
