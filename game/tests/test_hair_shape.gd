@@ -155,6 +155,84 @@ func test_tied_roots_rise_at_front_and_trail_on_heavy_side() -> void:
 		check(front - heights[heavy] > 0.065 and front - heights[heavy] < 0.18, "heavy side trails toward the ear")
 
 
+func test_ponytail_spreads_below_the_tie() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for identity: Dictionary in Capture.RESIDENTS:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(identity)
+		m.p.hair_style = BodyParams.HAIR_PONYTAIL
+		m._ponytail()
+		# 102 vertices for the main bundle and at most 48 for loose locks.
+		if not check(m._v.size() >= 102 and m._v.size() <= 150, "near tail vertex budget"):
+			continue
+		var mm := 230.0 / m.p.head_h
+		var spans: Array[Vector2] = []
+		var offset := 0.0
+		for row: int in 10:
+			var i := 10 * row
+			var low := Vector3.INF
+			var high := -Vector3.INF
+			for col: int in 10:
+				low = low.min(m._v[i + col])
+				high = high.max(m._v[i + col])
+			spans.append(Vector2(high.x - low.x, high.z - low.z) * mm)
+			if row >= 3 and row <= 5:
+				# Opposite pairs share a midpoint on any ellipse. Let the
+				# free locks break that symmetry by a few millimetres.
+				var a := m._v[i].lerp(m._v[i + 5], 0.5)
+				var b := m._v[i + 2].lerp(m._v[i + 7], 0.5)
+				offset = maxf(offset, a.distance_to(b) * mm)
+		var middle := (spans[3] + spans[4] + spans[5]) / 3.0
+		print("    ponytail width and depth in mm ", middle, ", midpoint offset ", offset)
+		check(absf(spans[1].x - 42.0) < 0.2 and absf(spans[1].y - 40.0) < 0.2, "tie stays round")
+		check(middle.x > 1.3 * spans[1].x and middle.x < 1.9 * spans[1].x, "fan opens below the tie")
+		check(middle.y > 0.60 * middle.x and middle.y < 0.89 * middle.x, "profile retains depth")
+		check(offset > 2.0 and offset < 10.0, "asymmetric lengths stay together")
+		check(spans[9].x < 0.55 * middle.x and spans[9].y < 0.55 * middle.y, "tips taper in both views")
+
+
+func test_tail_locks_follow_the_bundle() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.top = BodyParams.Top.HOODIE
+	# Check every possible phase, including both orders of the tips.
+	for phase: int in 43:
+		p.seed = phase
+		var m := HumanMesh.new()
+		m.p = p
+		m._ponytail()
+		if not check(m._v.size() > 102, "loose tips on the near tail"):
+			return
+		var section := PackedVector2Array()
+		for i: int in range(30, 40):
+			section.append(Vector2(m._v[i].x, m._v[i].z))
+		var tips := PackedFloat32Array()
+		for i: int in range(102, m._v.size()):
+			var u := m._uv[i].y
+			var row := roundi(u * 9.0)
+			var bundle := row * 10
+			if row == 3:
+				var point := Vector2(m._v[i].x, m._v[i].z)
+				check(Geometry2D.is_point_in_polygon(point, section), "lock starts inside the bundle")
+			# Skinning must keep the lock attached through turns.
+			check_eq(m._bones.slice(i * 4, i * 4 + 4), m._bones.slice(bundle * 4, bundle * 4 + 4), "same joints")
+			check_eq(m._w.slice(i * 4, i * 4 + 4), m._w.slice(bundle * 4, bundle * 4 + 4), "same weights")
+			var near_mm := INF
+			for col: int in [6, 9]:
+				near_mm = minf(near_mm, m._v[i].distance_to(m._v[bundle + col]) * 230.0 / p.head_h)
+			check(near_mm < 28.0, "no detached loops")
+			# Each lock ends at a single point before the next root.
+			if i == m._v.size() - 1 or m._v[i].y < m._v[i + 1].y:
+				tips.append(m._v[i].y)
+		if check_eq(tips.size(), 2, "two distinct ends"):
+			check(absf(tips[0] - tips[1]) > 0.01, "ends staggered in height")
+	var far := HumanMesh.new()
+	far.p = p
+	far.crowd = true
+	far.detail = HumanMesh.DETAIL_CROWD
+	far._ponytail()
+	check_eq(far._v.size(), 27, "crowd keeps five rings and two caps")
+
+
 func test_short_front_and_curly_outline() -> void:
 	var m := HumanMesh.new()
 	m.p = BodyParams.from_identity(BodyParams.canonical("male"))
