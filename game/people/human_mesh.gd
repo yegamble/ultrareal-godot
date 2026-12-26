@@ -2209,20 +2209,19 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		_cap(prev, n, top, Vector3.UP)
 		if not crowd:
 			if curly:
-				# A bundle reflects light across many strands. Blend the
-				# side ridges toward the scalp direction, leaving the
-				# central fringe and the crown's relief alone.
+				# Each ridge represents a bundle of fibres. Spread the light
+				# over the fringe too, retaining more relief across the
+				# forehead than at the sides. Fade out at the crown.
 				for col: int in n:
-					var weight := 0.80 * smoothstep(0.26, 0.70, absf(cos(angles[col])))
-					if weight == 0.0:
-						continue
+					var side_mix := smoothstep(0.26, 0.70, absf(cosines[col]))
+					var weight := lerpf(0.52, 0.80, side_mix)
 					for index: int in range(scalp_start + col, top, n):
 						var height := _c0[4 * index + 1]
-						if height >= 0.96:
+						if height >= 0.995:
 							break
 						var radial := (_v[index] - head_c).normalized()
 						var face := _normal_sum[index].normalized()
-						_normal_sum[index] = face.lerp(radial, weight * smoothstep(0.96, 0.79, height))
+						_normal_sum[index] = face.lerp(radial, weight * smoothstep(0.995, 0.92, height))
 			_hair_wisps(scalp_start, n, head_c, hs, phase, parting, brushed)
 	if not crowd and style == BodyParams.HAIR_LONG:
 		_temple_locks(phase, parting)
@@ -2305,6 +2304,12 @@ func _hair_wisps(first: int, n: int, head: Vector3, hs: float, phase: float, par
 				_vert(c + width_axis * (width * delta), uv, PART_HAIR, v, arc + delta * 0.009)
 		for i: int in 5:
 			_tri(start + i, start + i + 1, start + i + 2, normal)
+		if curly and k < 8:
+			# The thin ribbons bend off the scalp. Their face normals
+			# alone can turn the tip black even on a sunlit curl.
+			for i: int in range(start, start + 7):
+				var radial := (_v[i] - head).normalized()
+				_normal_sum[i] = _normal_sum[i].normalized().lerp(radial, 0.40)
 
 
 static func _lock_weight(t: float, tucked: bool) -> float:
