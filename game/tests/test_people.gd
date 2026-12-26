@@ -1701,6 +1701,39 @@ func test_stationary_history_rewind_and_release() -> void:
 	check_eq(person.pos, Vector3.RIGHT, "stationary suffix wins after tied arrivals")
 
 
+func test_resident_scans_follow_membership() -> void:
+	var sys := _system()
+	sys.set_process(false)
+	sys.set_physics_process(false)
+	sys.near_count = 0
+	sys._on_place([{"id": 5}, {"id": 2}])
+	sys._on_identity([_ident(2, 1, 30, 1.8), _ident(8, 0, 34, 1.7)])
+	var first: Array[int] = [8, 3, 2, 5]
+	var pos: Array[Vector3] = [Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]
+	sys._on_batch(_batch(first, pos, 0, 2))
+	sys._process_body(0.016)
+	sys._physics_process_body(0.016)
+	check_eq(sys.stat_bodies, 4, "place, identity and batch entries all have capsules")
+	check_eq(sys._residents, sys.people.values(), "arrival order, independent of batch order")
+	var departed := sys.person(2)
+	var staying := sys.person(3)
+	sys._on_batch(_batch([3, 3, 9, 8] as Array[int], pos, 0, 2))
+	check(not departed.body.is_valid(), "departure releases the capsule before the next scan")
+	sys._physics_process_body(0.016)
+	check_eq(sys.stat_bodies, 2, "between batch and display only the two survivors are visible")
+	sys._process_body(0.016)
+	sys._physics_process_body(0.016)
+	check_eq(sys.stat_bodies, 3, "newcomer gains one capsule")
+	check_eq(sys.people.keys(), [8, 3, 9], "departures keep the order of survivors")
+	check_eq(sys._residents, sys.people.values(), "no stale or duplicate residents")
+	check(sys.person(3) == staying, "survivor keeps pose history")
+	sys._on_batch(_batch([] as Array[int], [] as Array[Vector3], 0))
+	sys._physics_process_body(0.016)
+	check(sys._residents.is_empty() and sys.stat_bodies == 0, "empty batch releases everyone")
+	sys._on_batch(_batch(first, pos, 0, 2))
+	check(sys.person(2) != departed and sys._residents == sys.people.values(), "clean arrival after empty batch")
+
+
 func test_catch_up_capsules_follow_exact_targets() -> void:
 	var sys := _system()
 	sys.set_process(false)
