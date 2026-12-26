@@ -188,3 +188,36 @@ func test_long_hair_edge_coverage() -> void:
 					check(row >= 20 or (row >= 8 and (col < 3 or col > 8)), "only free edges can separate")
 		print("    seed %d sparse edge samples %d/336" % [seed_id, thin])
 		check(thin > 40 and thin < 160, "sparse edges around a dense centre")
+
+
+func test_short_locks_stay_below_crest_and_separate() -> void:
+	# Include the short blond cut from the five-metre resident capture.
+	for seed_id: int in [-221004274964534385, 43, 52, 119]:
+		var d := BodyParams.canonical("male")
+		d.appearance_seed = seed_id
+		var p := BodyParams.from_identity(d)
+		p.hair_style = BodyParams.HAIR_SHORT
+		var mesh := HumanMesh.build(p)
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+		var hair := PackedVector3Array()
+		for i: int in points.size():
+			if tags[4 * i] == HumanMesh.PART_HAIR:
+				hair.append(points[i])
+		const SHELL := 44 * 20 + 1
+		if not check_eq(hair.size(), SHELL + 15 * 7, "keep the short scalp and lock budget"):
+			return
+		var crown := -INF
+		var lock := -INF
+		for i: int in SHELL:
+			crown = maxf(crown, hair[i].y)
+		for i: int in range(SHELL, hair.size()):
+			lock = maxf(lock, hair[i].y)
+		# A single high ribbon forms a visible point above a smooth cap.
+		check(lock - crown < p.head_h * 0.008, "no isolated ridge above the short crown")
+		var gap := INF
+		for k: int in 7:
+			var tip := SHELL + 7 * k + 6
+			gap = minf(gap, hair[tip].x - hair[tip + 7].x)
+		print("    seed %d lock above crest %.1f mm, smallest fringe separation %.1f mm" % [seed_id, 1000 * (lock - crown), 1000 * gap])
+		check(gap > p.head_h * 0.015, "short fringe tips stay distinct in front view")

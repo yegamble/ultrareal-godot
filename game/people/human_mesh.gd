@@ -1809,9 +1809,11 @@ func _hair_thickness(style: int) -> float:
 # where all the angular columns meet. Heights are in metres at adult scale.
 static func _short_crown(x: float, z: float, phase: float, side: float) -> float:
 	var across := side * x + 0.38 * z
-	var sweep := 0.004 * sin(53.0 * across + 0.6 * sin(phase))
-	var tufts := 0.0018 * sin(183.0 * across + phase) * cos(92.0 * z - phase)
-	var lift := 0.006 * (1.0 - smoothstep(0.0, 0.05, absf(x + 0.011 * side)))
+	# Spread the lift across the heavier side. A narrow central roll
+	# beneath the swept locks gives a pointed profile in front view.
+	var sweep := 0.003 * sin(42.0 * across + 0.6 * sin(phase))
+	var tufts := 0.0013 * sin(183.0 * across + phase) * cos(92.0 * z - phase)
+	var lift := 0.0045 * (1.0 - smoothstep(0.0, 0.063, absf(across + 0.017)))
 	return 0.002 + lift + sweep + tufts + 0.004 * smoothstep(0.0, 0.05, z)
 
 
@@ -1852,7 +1854,9 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 	# The heavy side of the part carries more volume over the forehead.
 	var sweep_height := (0.005 + 0.012 * (0.5 + 0.5 * cos(phase * 3.0))) * hs
 	var brushed := 0.0
-	if style == BodyParams.HAIR_LONG:
+	if style == BodyParams.HAIR_SHORT:
+		sweep_height *= 0.67
+	elif style == BodyParams.HAIR_LONG:
 		# Weight of longer hair pulls the crest back toward the scalp.
 		sweep_height *= 0.57
 		brushed = smoothstep(0.36, 0.86, 0.5 + 0.5 * cos(float(posmod(p.seed, 997)) * 2.4))
@@ -1888,7 +1892,11 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			# wisps. Do not move the sideburns at the ears.
 			var fringe := smoothstep(0.43, 0.77, sin(th)) * (1.0 - brushed)
 			root += fringe * (0.014 * sin(th * 7.0 + phase) + 0.007 * sin(th * 17.0 - phase))
-			if style == BodyParams.HAIR_LONG and sin(th) > 0.8:
+			if style == BodyParams.HAIR_SHORT:
+				# Let one loose section escape toward the heavier temple.
+				var drop := cos(th) * signf(parting) + 0.38 + 0.16 * sin(phase)
+				root -= fringe * _g(drop, 0.26) * (0.023 + 0.012 * cos(phase))
+			elif style == BodyParams.HAIR_LONG and sin(th) > 0.8:
 				root = maxf(root, 0.623)
 		roots.append(root)
 	if not crowd and not bald:
@@ -1952,6 +1960,9 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 						lift *= 1.0 - 0.34 * front * (1.0 - smoothstep(0.70, 0.92, v))
 					if style == BodyParams.HAIR_SHORT:
 						crest -= 0.45 * smoothstep(0.78, 0.47, v)
+						# Vary the sampled fibres independently of volume.
+						# Short locks diverge around the larger wave.
+						flow += phase + front * 0.072 * ripple
 					lift *= 1.0 + crest * (1.0 - smoothstep(0.91, 0.992, v))
 			var r: float = _head_r(cx, sz, v, false)
 			var scalp: Vector3 = head_c + Vector3(cx * r, (v - 0.5) * p.head_h, sz * r)
@@ -1990,6 +2001,9 @@ func _hair_wisps(first: int, n: int, head: Vector3, hs: float, phase: float, par
 	const COLUMNS := [4, 6, 8, 10, 12, 13, 16, 18, 2, 6, 9, 11, 13, 16, 20]
 	const ROWS := [5, 7, 5, 8, 5, 6, 7, 5, 12, 15, 13, 16, 11, 14, 12]
 	const SPANS := [0, 2, 1, 3, 1, 2, 2, 0, 3, 4, 5, 3, 4, 5, 3]
+	# A shorter sweep keeps neighbouring ends on separate columns.
+	const CROPPED := [0, 1, 1, 2, 1, 1, 1, 0]
+	var short := p.hair_style == BodyParams.HAIR_SHORT
 	var curly := p.hair_style == BodyParams.HAIR_CURLY
 	# Brushed styles keep the forehead clear. Reuse the part's sweep.
 	var swept := 0.75 if p.hair_style == BodyParams.HAIR_PONYTAIL else brushed
@@ -2005,7 +2019,8 @@ func _hair_wisps(first: int, n: int, head: Vector3, hs: float, phase: float, par
 		var base := _v[anchor]
 		var mid: Vector3
 		var tip: Vector3
-		var end_col: int = col + SPANS[k] * int(side)
+		var span: int = CROPPED[k] if short and k < 8 else SPANS[k]
+		var end_col := col + span * int(side)
 		var end_row: int = fringe_row if k < 8 else ROWS[k] - (5 + k % 4)
 		var dest := first + posmod(end_col, n) + end_row * n
 		var end_point := _v[dest]
@@ -2026,10 +2041,14 @@ func _hair_wisps(first: int, n: int, head: Vector3, hs: float, phase: float, par
 		var row_start := first + roundi(lerpf(ROWS[k], end_row, 0.5)) * n
 		var middle := floori(lerpf(col, end_col, 0.5))
 		var support := _v[row_start + posmod(middle, n)]
-		if SPANS[k] % 2 != 0:
+		if span % 2 != 0:
 			support = support.lerp(_v[row_start + posmod(middle + 1, n)], 0.5)
 		normal = (support - head).normalized()
 		mid = 2.0 * support - base.lerp(tip, 0.5) + normal * hs * (0.0045 + 0.0025 * wave)
+		if short and k >= 8:
+			# The quadratic handle can kick up above the crown even
+			# when both ends lie flat. Let the lock follow the crest.
+			mid.y = minf(mid.y, maxf(base.y, support.y) + 0.001 * hs)
 		if curly or k == 0 or k == 7:
 			mid += across * side * hs * (0.014 if curly else 0.005)
 		var width_axis := (tip - base).cross(normal).normalized()
