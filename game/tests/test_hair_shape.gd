@@ -25,6 +25,8 @@ func test_hair_bundles_follow_scalp() -> void:
 		check_eq(locks.size(), 15 * 7, "tapered fringe and crown bundles")
 		if locks.size() != 105:
 			continue
+		var spread: Array[float] = []
+		var centre_z := -0.012 * p.height / 1.75
 		for k: int in 15:
 			var a := locks[k * 7]
 			var anchor := points[a].lerp(points[a + 1], 0.5)
@@ -40,6 +42,12 @@ func test_hair_bundles_follow_scalp() -> void:
 				check(tip.y > p.eye_y + p.head_h * 0.10, "fringe clears the brow")
 			else:
 				check(tip_gap < 0.002 * 0.002, "swept tip returns within 2 mm of the crown")
+				var root_dir := Vector2(anchor.x, anchor.z - centre_z)
+				var tip_dir := Vector2(tip.x, tip.z - centre_z)
+				spread.append(rad_to_deg(absf(root_dir.angle_to(tip_dir))))
+				check(anchor.y - tip.y > 0.035 * p.head_h, "crown lock descends toward the temple")
+		check(spread.min() > 12.0 and spread.max() < 55.0, "locks sweep gently across the scalp")
+		check(spread.max() - spread.min() > 10.0, "vary the angular span of overlapping locks")
 
 
 func test_crowd_hair_budget() -> void:

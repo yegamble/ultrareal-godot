@@ -97,3 +97,38 @@ func test_lid_contrast_rejects_merged_shadows() -> void:
 	check(is_zero_approx(Capture.lid_contrast(strip, 1, 8)), "one shadow has no ridge")
 	strip.fill_rect(Rect2i(0, 4, 3, 2), Color8(95, 95, 95))
 	check(is_equal_approx(Capture.lid_contrast(strip, 1, 8), 15.0), "lit lid between lash and brow")
+
+
+func test_nose_wing_and_lip_contours() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	var low := Vector3.INF
+	var high := -Vector3.INF
+	for id: int in range(1, 17):
+		p.seed = id
+		var m := HumanMesh.new()
+		m.p = p
+		m.j = HumanSkeleton.joints(p)
+		m._trunk(52)
+		var n := m._normals()
+		var front := m._jaw_start + m._jaw_columns / 2
+		var tip := front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.363)
+		var wing := front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.335)
+		var base := front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.320)
+		var upper := front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.215)
+		var lower := front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.177)
+		var chin := front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.085)
+		# First lateral sample lies on the lip bow, second under the wing,
+		# third on its outer edge where the underside turns into cheek.
+		for side: int in [-1, 1]:
+			check(n[base + 3 * side].y > -0.40, "underside shadow tapers before the cheek")
+			var profile := Vector3(
+				m._v[tip].z - m._v[wing + 2 * side].z,
+				m._v[upper].z - m._v[upper + side].z,
+				m._v[chin].z - m._v[lower].z
+			) * (230.0 / p.head_h)
+			low = low.min(profile)
+			high = high.max(profile)
+	print("    wing setback, upper lip roll and chin projection in mm ", low, " to ", high)
+	check(low.x > 6.0 and high.x < 13.0, "both wings sit behind the rounded tip")
+	check(low.y > 0.1 and high.y < 1.0, "upper lip curves out between the philtrum ridges")
+	check(low.z < -2.0 and high.z > 1.0, "chin can lead or trail the lower lip")
