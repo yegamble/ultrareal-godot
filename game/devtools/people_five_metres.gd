@@ -3,6 +3,7 @@ extends "res://devtools/people_preview.gd"
 ## Append "pan" to "residents Laptop" to check hair stability at walking distance.
 ## Use "shade" to isolate skylight, or "side" for alternate headings in low sun.
 ## Use "stride" to track the centre walker for another 0.4 s.
+## Use "trees" to compare the same walkers against streamed vegetation.
 ## Run with --fixed-fps 60 --disable-render-loop. Omit preset for the original light.
 
 # Append "residents" to replay appearance fields from the native suburb
@@ -32,7 +33,7 @@ func _run(mode: String) -> void:
 	BenchUtil.set_render_size(Vector2i(1600, 900))
 	var args := OS.get_cmdline_user_args()
 	var variant: String = args[3] if args.size() > 3 else ""
-	if variant not in ["", "shade", "side", "pan", "stride"]:
+	if variant not in ["", "shade", "side", "pan", "stride", "trees"]:
 		push_error("Unknown five-metre variant " + variant)
 		quit(1)
 		return
@@ -82,6 +83,8 @@ func _run(mode: String) -> void:
 	cam.position = Vector3(0, 1.55, 5)
 	cam.fov = 42
 	cam.look_at(Vector3(0, 0.94, 0))
+	if variant == "trees":
+		_tree_line()
 	for i: int in 8:
 		await process_frame
 		RenderingServer.force_draw(false, 1.0 / 60)
@@ -210,3 +213,28 @@ func _report_lids(image: Image, left: int, right: int, y: int) -> void:
 	print("Lid contrast ", lid_contrast(image, left, y), ", ", lid_contrast(image, right, y))
 	print("Lid contrast / skin %.1f%%, %.1f%%" % [
 		100.0 * relative_lid_contrast(image, left, y), 100.0 * relative_lid_contrast(image, right, y)])
+
+
+# Exercise a distant and a near build of the same two chunks before
+# capturing the walkers. No extra scenery in the neutral control views.
+func _tree_line() -> void:
+	var trees := VegetationSystem.new()
+	root.add_child(trees)
+	for species: VegetationSpecies in VegetationLibrary.create_default():
+		trees.register_species(species)
+	trees.update_viewer(Vector3(600, 0, 600))
+	for x: int in [-1, 0]:
+		var edge := 64.0 if x < 0 else 0.0
+		var side := -1.0 if x < 0 else 1.0
+		trees.set_chunk(x, -1, {
+			"species": PackedInt32Array([VegetationLibrary.BIRCH, VegetationLibrary.HAZEL_BUSH, VegetationLibrary.OAK]),
+			"state": PackedByteArray([0, 0, 0]),
+			"positions": PackedVector3Array([Vector3(edge + side * 3.6, 0, 59),
+				Vector3(edge + side * 1.4, 0, 56 + x), Vector3(edge + side * 1.9, 0, 49 - x * 2)]),
+			"yaw": PackedFloat32Array([side * 1.8, side, side * 0.7]),
+			"scale": PackedFloat32Array([0.9 + 0.25 * x, 1.2 - x * 0.18, 1.1]),
+		})
+	trees.flush()
+	trees.update_viewer(cam.global_position)
+	trees.flush()
+	print("Trees ", trees.instance_count(), " collision bodies ", trees.collision_body_count(), " pending ", trees.pending_builds())

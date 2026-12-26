@@ -676,17 +676,39 @@ func test_cpu_cost_50_and_128_people() -> void:
 		hb.start()
 		var probing: bool = FrameProbe.enabled
 		FrameProbe.set_enabled(true)
+		# Only the opt-in 128-person trace extends the benchmark. Measure
+		# complete frames after warm-up and turn back before leaving the grid.
+		var trace := OS.get_environment("ULTRAREAL_WALK_TRACE") == "1"
+		var duration_us := roundi(float(OS.get_environment("ULTRAREAL_WALK_S")) * 1e6) if trace and n == 128 else 0
+		var frame_peak_us := 0
+		var frame_peak_end := 0
+		var frame_people_ms := 0.0
+		var frame_probes: Dictionary = {}
+		var f := 0
 		var last: int = Time.get_ticks_usec()
-		for f: int in 240:
+		var start := last
+		while f < 240 or last - start < duration_us:
+			var forward := f % 480 < 240
+			var step := Vector3(0, 0, (1.3 if forward else -1.3) / 60.0)
 			for i: int in pos.size():
-				pos[i] += Vector3(0, 0, 1.3 / 60.0)
+				pos[i] += step
 			if f % 12 == 0:
-				sys._on_batch(_batch(ids, pos, HumanPose.ACT_WALK))
+				var batch := _batch(ids, pos, HumanPose.ACT_WALK)
+				if not forward:
+					batch.heading.fill(PI)
+				sys._on_batch(batch)
 			await tree.process_frame
 			var now: int = Time.get_ticks_usec()
 			var probes: Dictionary = FrameProbe.take()
 			FrameProbe.take_counts()
+			if f == 60:
+				start = now
 			if f > 60:
+				if now - last > frame_peak_us:
+					frame_peak_us = now - last
+					frame_peak_end = now
+					frame_people_ms = sys.stat_update_ms
+					frame_probes = probes
 				crowd_times.append(sys.stat_crowd_ms)
 				submitted = mini(submitted, sys.stat_near + sys.crowd.count())
 				total += sys.stat_update_ms
@@ -701,15 +723,23 @@ func test_cpu_cost_50_and_128_people() -> void:
 					peak_end = now
 				count += 1
 			last = now
+			f += 1
 		FrameProbe.set_enabled(probing)
 		hb.stop()
-		if OS.get_environment("ULTRAREAL_WALK_TRACE") == "1":
+		check(last - start >= duration_us, "include the final crowd frame")
+		check(frame_peak_us >= peak_end - peak_start, "cover the frame containing the peak people update")
+		if trace:
 			# Relate the peak update to the entire frame between two
 			# process_frame signals without sampling wall time in the loop.
 			var unix_ms := Time.get_unix_time_from_system() * 1000.0
-			unix_ms -= (Time.get_ticks_usec() - peak_end) / 1000.0
+			var now := Time.get_ticks_usec()
+			print("CROWD_FRAME ", JSON.stringify({
+				"population": n, "submitted_min": submitted, "frames": count, "measured_s": (last - start) / 1e6,
+				"unix_ms": unix_ms - (now - frame_peak_end) / 1000.0, "people_ms": frame_people_ms,
+				"frame_ms": frame_peak_us / 1000.0, "steps_us": frame_probes,
+			}))
 			print("CROWD_PEAK ", JSON.stringify({
-				"population": n, "unix_ms": unix_ms, "people_ms": worst,
+				"population": n, "unix_ms": unix_ms - (now - peak_end) / 1000.0, "people_ms": worst,
 				"frame_ms": (peak_end - peak_start) / 1000.0, "steps_us": peak_probes,
 			}))
 		check_eq(submitted, n, "every measured frame includes every walker")

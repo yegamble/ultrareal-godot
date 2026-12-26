@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
+- [Complete walk intervals](BENCHMARKS.md#complete-walk-intervals) include the last frame and separate the longest crowd frame from the peak people update. Five full-density stress runs and five Laptop walks covered 86,012 frames. Two runs exceeded 100 ms. Sharing viewer distances cut the cost of a 100-chunk range check by 35%.
+
 - [Temples and pupils](docs/reports/temples.md) soften sideburn roots and the eye corners. Direct packing preserved crowd template data. Next check long hair crossing the ear and the regular outline of beards.
 
 - [Resident portraits](docs/reports/resident-portraits.md) round the short crown, separate fringe tips, shade the upper lid and fit the neck binding. Reusing neutral head radii preserved the sampled meshes. Next check the temple outline and the bearded walker’s pupils during turns.

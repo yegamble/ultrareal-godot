@@ -339,6 +339,8 @@ PASS on Linux for 10 people detail tests, two wardrobe checks and the 50/128-per
 
 ## Hair and frame tracing · 2026-12-23
 
+- MIXED on Linux. Seven sampler tests passed. The new 100 ms wall limit caught 2 failures in [ten complete one-minute traces](BENCHMARKS.md#complete-walk-intervals) with a 231.238 ms maximum. The original stall's cause remains UNVERIFIED. Both follow-up minutes and three vegetation tests passed. The [tree control](docs/screenshots/realism/tree-line-control.png) matched pixel for pixel.
+
 - PASS on Linux, Godot 4.5.2. All 42 people tests passed without skips, including the new [hair motion check](docs/reports/hair-motion.md) at 30, 60 and 120 Hz. Pose robustness (4), wardrobe (2), sole contacts (1) and stall detection (2) passed separately.
 - PASS on [seven Laptop walks](BENCHMARKS.md#hair-and-frame-tracing--2026-12-23) including one through the checked-in Linux sampler. The cause of the historical hitch, full CI and performance on physical M2 and MacBook Neo machines remain UNVERIFIED.
 

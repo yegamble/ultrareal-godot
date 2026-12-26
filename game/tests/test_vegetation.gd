@@ -73,6 +73,24 @@ func test_chunk_instances_and_collision() -> void:
 	check_eq(vs.instance_count(), 24, "drop removes instances")
 
 
+func test_viewer_distance_controls_collision_and_detail_independently() -> void:
+	var vs := VegetationSystem.new()
+	add(vs)
+	vs.collision_radius = 32.0
+	vs.near_tier_radius = 96.0
+	vs.update_viewer(Vector3(32, 0, 32))
+	vs.set_chunk(0, 0, _inst(1))
+	var chunk: VegetationSystem.ChunkVeg = vs._chunks[Vector2i.ZERO]
+	check(chunk.near and chunk.body.is_valid(), "inside both radii")
+	vs.update_viewer(Vector3(96, 0, 32))
+	check(chunk.near and not chunk.body.is_valid(), "exact collision boundary keeps near detail")
+	vs.update_viewer(Vector3(160, 0, 32))
+	check(not chunk.near and not chunk.body.is_valid(), "exact detail boundary")
+	vs.update_viewer(Vector3(32, 0, 32))
+	check(chunk.near and chunk.body.is_valid(), "return restores both")
+	vs.drop_chunk(0, 0)
+
+
 func test_core_species_table_mapping() -> void:
 	var lib: Array[VegetationSpecies] = VegetationLibrary.create_default()
 	var core: Array = [

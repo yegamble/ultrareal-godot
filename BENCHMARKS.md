@@ -5,6 +5,42 @@ This is a laptop SoC, not the eventual "reference desktop"; desktop numbers are 
 
 Numbers are added only from executed runs, with the command that produced them.
 
+## Complete walk intervals
+
+2026-12-26 on Linux x86-64 (EPYC 9V74 VM, four CPUs of quota), Godot 4.5.2 headless, native bridge, a13d1a4. Run the following pair five times in sequence after building the core and importing the game. Both commands wait for the first frame ending at or beyond 60 s. Each rejects a wall frame over 100 ms even if the host was busy, and requires scheduler samples bracketing the maximum.
+
+```sh
+python3 tools/trace_walk_linux.py --minute --crowd
+python3 tools/trace_walk_linux.py --minute
+```
+
+Only 8/10 passed the strict wall check across 86,012 measured frames. Times are milliseconds. Crowd counts are the minimum submitted per measured frame in the 128-person stress test. It reverses every 240 frames after walking across a fixed grid. The short 50-person control and first 61 warm-up frames are excluded. Laptop counts are peak visible residents on the streamed suburb route at 5.5 m/s. The two workloads are separate.
+
+| Run | Frames | Residents | Longest frame | People on that frame | Peak people | Widest sample gap at longest frame |
+|---|---:|---:|---:|---:|---:|---:|
+| Crowd 1 | 8,543 | 128 | 73.995 | 67.542 | 67.542 | 51.501 |
+| Laptop 1 | 8,691 | 37 | 29.126 | 26.872 | 26.872 | 3.897 |
+| Crowd 2 | 8,521 | 128 | 93.563 | 72.481 | 72.481 | 32.195 |
+| Laptop 2 | 8,651 | 37 | 95.784 | 59.699 | 59.699 | 4.506 |
+| Crowd 3 | 8,571 | 128 | 79.555 | 62.349 | 64.271 | 23.123 |
+| Laptop 3 | 8,652 | 37 | 231.238 | 1.292 | 16.019 | 3.598 |
+| Crowd 4 | 8,462 | 128 | 58.666 | 48.828 | 48.828 | 15.741 |
+| Laptop 4 | 8,661 | 37 | 110.083 | 0.333 | 10.923 | 3.049 |
+| Crowd 5 | 8,577 | 128 | 74.293 | 61.566 | 61.566 | 22.593 |
+| Laptop 5 | 8,683 | 37 | 43.039 | 0.938 | 33.882 | 2.465 |
+
+On e91668d, ten earlier 60 s Laptop runs with `ULTRAREAL_WALK_S=60 python3 tools/trace_walk_linux.py` logged 86,812 frames and 37 visible at peak. Walk 9 frame 4168 took 87.831 ms, including 1.196 ms in world systems and 80.684 ms after the physics callbacks. The sampler missed 67.858 ms and reported 80 ms of CPU steal in the surrounding 88.76 ms window. Steal is a virtual CPU counter with coarse accounting. It cannot establish which thread lost time. The old test discarded the interval crossing the deadline, so those runs are excluded from the table.
+
+Laptop 3, frame 2218, spent 199.246 ms in the vegetation callback. In a 234.03 ms sample window the main thread stayed on CPU 2, with 103 runnable observations, zero runnable wait, zero quota throttles and 220 ms of CPU steal. Laptop 4 also stayed on CPU 2. Frame 6855 lasted 110.083 ms and included just 1.891 ms of world work, similar to the historical pause. The previous signal handler's test bookkeeping accounted for 85.412 ms in this interval. Its 112.42 ms sample window recorded 120 ms of steal, an example of delayed accounting. Neither event can be waived or charged to the crowd.
+
+The follow-up reuses each chunk's viewer distance for both collision and detail, skips idle collection and reports the viewer and collection time on the peak vegetation frame. On a fixed 10×10 grid of empty chunks from (−5,−5) through (4,4), alternate viewer X 31.99 and 32.01 at Z 32 without yielding to workers. Ten batches of 400 crossings per process after one warm-up batch, three processes per revision, order ABBAAB. Median of batch medians fell from 139.22 to 90.13 µs per crossing. Each ended with five bodies and 100 pending builds. The test isolates range checks. It does not measure mesh construction.
+
+One follow-up Laptop minute passed over 8,685 frames with 37 visible at peak. The maximum was 47.320 ms, vegetation p99 0.179 ms. The vegetation peak of 5.054 ms included 5.036 ms collecting jobs. One 128-person minute passed over 8,542 frames, with a maximum of 85.906 ms and mean people cost 4.37 ms. Both earlier failures remain in the table.
+
+[Five-metre tree control](docs/screenshots/realism/tree-line-control.png) on software Vulkan. Replay `res://devtools/people_five_metres.gd -- <out_dir> residents Laptop trees` using the [fixed capture settings](docs/reports/resident-portraits.md#reproduce). With the same capture script on a13d1a4 and 99b5c7c, both 1600×900 PNGs were byte-identical, so one is stored. Each run registered six plants across two chunks and ended with two collision bodies and no pending builds, 31 draws and 226,138 primitives. This staged scene checks preservation only. The dark canopy and stiff front-facing walker remain conspicuous.
+
+The historical 255.7 ms pause did not recur. Its cause is still unknown. These measurements say nothing about GPU frame rate or physical Macs. The strict minute check is opt-in. The separate CI stall limit is unchanged.
+
 ## R2 engine trial
 
 On `7e1d7e6`, Linux amd64, Intel Xeon Platinum 8573C, four CPUs, Go 1.26.12, production erosion. No renderer or competing test jobs ran during the measurements. The [trial report](docs/reports/region-roads.md) gives commands. Times include frame handling and delivery to the Go engine outbox, excluding client decode. The separate player runs exercise both transports.
