@@ -1898,3 +1898,22 @@ func test_walker_eye_lead() -> void:
 				print("    crowd %s seed %d at %d Hz eye lead %.1f ms" % [crowd, seed_value, hz, (head - eye) * dt * 1000])
 				check(eye >= 0 and head > eye and (head - eye) * dt <= 0.067, "eyes move before the head")
 				check(released, "eyes return while the head is still turned")
+
+
+func test_crowd_segment_priority() -> void:
+	var m := HumanMesh.new()
+	m.crowd = true
+	# Empty and rigid vertices, two bones in one segment, both orders,
+	# a tie and two smaller influences that win only when combined.
+	var bones := [HumanSkeleton.L_HAND, HumanSkeleton.L_LOWER_ARM, HumanSkeleton.L_UPPER_ARM, HumanSkeleton.CHEST]
+	var weights := [Vector4.ZERO, Vector4(2, 0, 0, 0), Vector4(3, 1, 0, 0),
+		Vector4(3, 0, 1, 0), Vector4(1, 0, 3, 0), Vector4(1, 0, 1, 0), Vector4(2, 2, 3, 1)]
+	var expected := [Vector3.ZERO, Vector3(8, 8, 0), Vector3(8, 8, 0),
+		Vector3(8, 7, 0.25), Vector3(7, 8, 0.25), Vector3(7, 8, 0.5), Vector3(8, 7, 3.0 / 7.0)]
+	for i: int in weights.size():
+		m._wreset()
+		for j: int in 4:
+			m._wadd(bones[j], weights[i][j])
+		m._vert(Vector3.ZERO, Vector2.ZERO, HumanMesh.PART_ARM, 0.0, 0.0)
+		var result := Vector3(m._c1[-4], m._c1[-3], m._c1[-2])
+		check(result.is_equal_approx(expected[i]), "crowd blend for weights %s" % weights[i])
