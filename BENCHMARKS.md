@@ -49,6 +49,12 @@ from the project. Earlier runs used a 1600x900 always-on-top window.
 
 ## Five-metre variation · 2026-12-26
 
+[Resident portraits](docs/reports/resident-portraits.md), 3dfc056 to b5ac54d. Godot 4.5.2 on Linux with a four-CPU quota and llvmpipe. At 1600×900, FSR2 Laptop 75% retained 23 draws and 217,926 primitives. Medium 80% retained 35 and 368,875. No Mac or physical GPU measurements.
+
+After six warm-ups, 60 alternating pairs of near builds took 43.52 → 38.84 ms median and 59.17 → 62.38 ms p95. The tail regressed in this sample. With only radius and angle reuse toggled on the final models, median fell from 42.58 to 39.46 ms near and 7.40 to 6.95 ms for crowd templates. All returned arrays matched in the reuse comparison. The 52-column head needs 1,188 direct radii instead of 2,288. Timings cover worker construction, separate from frame time.
+
+An isolated headless `python3 tools/trace_walk_linux.py --crowd` run averaged 2.40 ms for 50 walkers and 3.97 ms for 128. The latter peaked at 42.055 ms in a 48.638 ms frame with 10 near, 118 crowd and no mesh jobs. The older 255.7 ms hitch remains unresolved.
+
 [Face and hair follow-up](docs/reports/five-metres-faces.md) on Linux, Godot 4.5.2, four-CPU quota and llvmpipe. Before and after, Laptop FSR2 at 75% used 23 draws and 217,926 primitives. Medium FSR2 at 80% used 35 and 368,875. The headless people profile compared 1,100 pairs per case after 100 warmups. Median distance ranking time in µs changed from 179 to 49 for 128 candidates, 52 to 19 for 50 and 13 to 7 for 18. The symmetric 128-person case with ties kept the previous sort at 161 to 160 µs. Every order matched. These are isolated CPU times.
 
 The headless walk profiler now classifies label names on first use. A local 13,000-frame replay retained 56,034 history samples byte for byte and the same summaries. The original 255.7 ms frame logged only 1.9 ms of measured world work. The 11.578 ms people peak occurred on a different frame. Neither the ranking improvement nor lower profiling overhead explains the stall. The extra fragment work on Apple GPUs and the cause of the historical 255.7 ms stall remain unverified.
