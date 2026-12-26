@@ -129,6 +129,12 @@ func _stride(steps: PackedVector3Array) -> void:
 # pose fixed. Parallax and FSR2 reconstruction both contribute to change.
 func _pan(previous: Image) -> void:
 	var pitch := 10.0 * tan(deg_to_rad(cam.fov * 0.5)) / previous.get_height()
+	# The crown patches miss isolated flashes where short hair meets skin.
+	const TEMPLES := [Vector2i(333, 310), Vector2i(367, 310), Vector2i(581, 326),
+		Vector2i(778, 289), Vector2i(813, 289), Vector2i(1006, 333)]
+	const PATCH_SIZE := Vector2i(9, 13)
+	var temple_error := 0.0
+	var peak := 0.0
 	var total := 0.0
 	for frame: int in range(1, 9):
 		cam.position.x = pitch * frame
@@ -142,10 +148,17 @@ func _pan(previous: Image) -> void:
 		for patch: Rect2i in [Rect2i(341, 299, 30, 9), Rect2i(560, 312, 19, 6),
 				Rect2i(791, 274, 16, 7), Rect2i(1017, 310, 21, 12)]:
 			patch.position.x -= frame
-			error += pan_error(previous, current, patch)
+			error += pan_stats(previous, current, patch).x
 			pixels += patch.get_area()
 		total += error / pixels
+		for corner: Vector2i in TEMPLES:
+			var patch := Rect2i(corner - Vector2i(frame, 0), PATCH_SIZE)
+			var stats := pan_stats(previous, current, patch)
+			temple_error += stats.x
+			peak = maxf(peak, stats.y)
 		previous = current
+	var samples := 8 * TEMPLES.size() * PATCH_SIZE.x * PATCH_SIZE.y
+	print("Motion-compensated temple luma RMSE ", sqrt(temple_error / samples), " peak ", peak)
 	print("Motion-compensated hair luma RMSE ", sqrt(total / 8.0))
 
 
@@ -153,13 +166,16 @@ static func _luma(c: Color) -> float:
 	return roundf(0.299 * c.r8 + 0.587 * c.g8 + 0.114 * c.b8)
 
 
-static func pan_error(previous: Image, current: Image, patch: Rect2i) -> float:
+# Sum of squared luma differences and largest absolute single-pixel change.
+static func pan_stats(previous: Image, current: Image, patch: Rect2i) -> Vector2:
+	var peak := 0.0
 	var error := 0.0
 	for y: int in range(patch.position.y, patch.end.y):
 		for x: int in range(patch.position.x, patch.end.x):
 			var delta := _luma(previous.get_pixel(x + 1, y)) - _luma(current.get_pixel(x, y))
 			error += delta * delta
-	return error
+			peak = maxf(peak, absf(delta))
+	return Vector2(error, peak)
 
 
 # Brightest ridge between two darker rows in a 3 by 10 pixel column.
