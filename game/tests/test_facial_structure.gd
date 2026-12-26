@@ -161,6 +161,22 @@ func test_beard_edge_distinguishes_a_taper_from_missing_hair() -> void:
 		check_eq(Capture.beard_edge(image, patch), Vector2(60 - 20 * y, 60), "mean step falls at fixed contrast")
 
 
+func test_eye_shadow_distinguishes_taper_from_pupil_fade() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(11, 8, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(5, 2)
+	for value: int in [80, 200]:
+		patch.fill(Color8(value, value, value))
+		check_eq(Capture.eye_shadow(patch, centre), Vector2.ZERO, "no shadow on a flat patch")
+		patch.fill_rect(Rect2i(4, 2, 3, 1), Color.BLACK)
+		check_eq(Capture.eye_shadow(patch, centre), Vector2(1, 0), "isolated pupil")
+		var half := value >> 1
+		patch.fill_rect(Rect2i(0, 0, 11, 1), Color8(half, half, half))
+		check_eq(Capture.eye_shadow(patch, centre), Vector2(1, 0.5), "taper preserves the dark centre")
+		patch.fill_rect(Rect2i(4, 2, 3, 1), Color8(half, half, half))
+		check_eq(Capture.eye_shadow(patch, centre), Vector2(0.5, 1), "faded centre loses the gaze")
+
+
 func test_lid_contrast_normalizes_for_exposure() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var patch := Image.create(7, 16, false, Image.FORMAT_RGB8)

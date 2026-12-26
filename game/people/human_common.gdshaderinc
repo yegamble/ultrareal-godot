@@ -480,7 +480,11 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						tint *= vec3(1.13, 0.88, 0.93) + 0.31 * highlight;
 						albedo = mix(albedo, tint, lips);
 						float corner = hh_ellipse(vec2(mx, dy), vec2(0.91, -0.003), vec2(0.22, 0.017), 0.73);
-						albedo *= 1.0 - 0.38 * corner;
+						// Light falls off into the corners as the lips part.
+						// Reuse the lip and crease masks to keep the centre roll lit.
+						float recess = (1.0 - small) * (1.0 - quiet) * max(lips, corner) * (1.0 - width);
+						occl *= 1.0 - 0.86 * recess;
+						albedo *= 1.0 - 0.38 * corner - 0.30 * recess;
 						float mouth = (1.0 - smoothstep(0.0008 - feather, 0.009 + 0.006 * small + feather, edge_y)) * (1.0 - smoothstep(0.9, 1.08, mx));
 						albedo *= 1.0 - (0.42 + 0.34 * width) * mouth;
 						sss *= 1.0 - 0.58 * mouth;
@@ -567,8 +571,15 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float bag = 1.0 - smoothstep(0.0, 0.018, abs(q.y - lower + 0.023));
 						float lid = 1.0 - smoothstep(0.008, 0.032, abs(q.y - upper - 0.026));
 						lid *= 1.0 - smoothstep(0.07, 0.08, q.y);
-						albedo *= 1.0 + (0.24 + 0.47 * small) * edge * lid;
+						// The brow blocks more skylight near the corners. Keep a
+						// narrow lit plane above the lash in direct sun.
+						float corner = (1.0 - arc) * (1.0 - smoothstep(0.017, 0.052, abs(q.y - upper)));
+						float cover = small * edge * (0.30 * lid + 0.65 * corner);
+						occl *= 1.0 - cover;
+						albedo *= 1.0 + (0.24 + 0.61 * small) * edge * lid;
 						albedo *= 1.0 - edge * ((0.87 - 0.16 * small) * lash + (0.34 - 0.27 * small) * crease + (0.09 + 0.23 * age) * bag);
+						// Resolve the reflected lid at subpixel apertures.
+						color = mix(color, L.skin, 0.045 * small * arc);
 						albedo = mix(albedo, color, eye);
 						rough = mix(rough, 0.23, eye);
 						sss *= (1.0 - eye) * (1.0 - edge * lash);

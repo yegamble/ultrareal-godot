@@ -190,6 +190,35 @@ func test_long_hair_edge_coverage() -> void:
 		check(thin > 40 and thin < 160, "sparse edges around a dense centre")
 
 
+func test_loose_lock_tapers_below_the_ear() -> void:
+	# The profile walker and a cut parted on the other side. The two
+	# locks end the shell, each with eight hexagonal rings and a cap.
+	for seed_id: int in [51, 442]:
+		var d := BodyParams.canonical("female")
+		d.appearance_seed = seed_id
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(d)
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		m._hair_shell(20, BodyParams.HAIR_LONG, HumanMesh.PART_HAIR)
+		var first := m._v.size() - 98
+		var loose := first if m._v[first + 48].y < m._v[first + 97].y else first + 49
+		for lock: int in [first, first + 49]:
+			var previous := INF
+			for ring: int in 8:
+				var start := lock + ring * 6
+				var depth := m._v[start + 1].z - m._v[start + 5].z
+				var width := m._v[start].x - m._v[start + 3].x
+				var aspect := depth / width
+				if lock != loose or ring <= 3:
+					check(aspect > 1.5 and aspect < 1.6, "retain the tucked side and upper lock")
+				else:
+					check(aspect < previous, "progressively narrow the profile below the lobe")
+				previous = aspect
+			if lock == loose:
+				check(previous > 0.75 and previous < 1.0, "free end retains breadth without a deep profile")
+
+
 func test_short_locks_stay_below_crest_and_separate() -> void:
 	# Include the short blond cut from the five-metre resident capture.
 	for seed_id: int in [-221004274964534385, 43, 52, 119]:
