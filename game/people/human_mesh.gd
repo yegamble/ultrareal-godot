@@ -197,23 +197,37 @@ func _vert(pos: Vector3, uv: Vector2, part: float, coord: float, around: float, 
 		for i: int in 4:
 			_w.append(_ww[i] / sum)
 	if crowd:
-		# Two dominant limb segments for the crowd shader's 2-segment skinning.
-		var segs := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
-		for i: int in 4:
-			segs[HumanSkeleton.SEGMENT_OF_BONE[_wb[i]]] += _ww[i] / sum
-		var a: int = 0
-		for s: int in 11:
-			if segs[s] > segs[a]:
-				a = s
-		var b: int = -1
-		for s: int in 11:
-			if s != a and segs[s] > 0.0 and (b < 0 or segs[s] > segs[b]):
-				b = s
-		var wb: float = 0.0
-		if b >= 0:
-			wb = segs[b] / maxf(segs[a] + segs[b], 1e-6)
-		else:
+		# Most template vertices follow one limb. Use the normalized
+		# float32 weights already stored above, including for tie breaks.
+		var a: int = HumanSkeleton.SEGMENT_OF_BONE[_wb[0]]
+		var b := a
+		var wb := 0.0
+		if _ww[2] > 0.0:
+			# Three or four bones may combine on a single segment.
+			var segs := PackedFloat32Array()
+			segs.resize(11)
+			for i: int in 4:
+				segs[HumanSkeleton.SEGMENT_OF_BONE[_wb[i]]] += _ww[i] / sum
+			a = 0
+			for s: int in segs.size():
+				if segs[s] > segs[a]:
+					a = s
 			b = a
+			for s: int in segs.size():
+				if s != a and segs[s] > 0.0 and (b == a or segs[s] > segs[b]):
+					b = s
+			if b != a:
+				wb = segs[b] / maxf(segs[a] + segs[b], 1e-6)
+		elif _ww[1] > 0.0:
+			b = HumanSkeleton.SEGMENT_OF_BONE[_wb[1]]
+			if a != b:
+				var first := _w[-4]
+				var second := _w[-3]
+				if first < second or (first == second and a > b):
+					var swap := a
+					a = b
+					b = swap
+				wb = minf(first, second) / (first + second)
 		_c1.append(float(a)); _c1.append(float(b)); _c1.append(wb); _c1.append(0.0)
 	return _v.size() - 1
 
