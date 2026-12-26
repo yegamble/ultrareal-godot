@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
+- [Temple shadows and mesh cost](docs/reports/temple-light.md). The square patch between the outer eye and ear now fades into skin. Check a side-lit face with `residents Medium side check-temple`. The head builder reserves triangle indices once per strip.
+
 - [Tied hair in profile and from behind](docs/reports/tied-hair-flow.md). Two tapered locks break up the outline below the tie. The highlight follows the curve through a turn. The main tip still looks blunt.
 
 - [Cheek lighting and pose cost](docs/reports/cheek-light-falloff.md). The shadow below the eye now turns gradually toward the jaw. Two profiles still have a hard edge near the temple. The pose solver reuses arm and breathing measurements.

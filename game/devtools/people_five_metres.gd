@@ -3,6 +3,7 @@ extends "res://devtools/people_preview.gd"
 ## Use "curls" for the five walk identities with the same curly cut.
 ## Append "pan" to "residents Laptop" to check hair stability at walking distance.
 ## Use "shade" to isolate skylight, or "side" for alternate headings in low sun.
+## Append "check-temple" to "residents Medium side" for the lighting regression.
 ## Use "stride" to track the centre walker for another 0.4 s.
 ## Use "turn" for a profile glance while tracking the second walker.
 ## Use "trees" to compare the same walkers against streamed vegetation.
@@ -103,8 +104,26 @@ func _run(mode: String) -> void:
 		RenderingServer.force_draw(false, 1.0 / 60)
 	var image := root.get_texture().get_image()
 	BenchUtil.save_image(image, out_dir.path_join("walk42.png"))
-	# Only the centre walker is frontal. These windows are calibrated to
-	# this frame, cast and preset. Report contrast, never gate a light change.
+	# Only the centre walker is frontal. Report contrast on normal captures.
+	# The optional regression needs the calibrated cast, light and preset.
+	var verify_temple := args.has("check-temple")
+	if mode == "residents" and variant == "side" and args[2].capitalize() == "Medium" and image.get_size() == Vector2i(1600, 900):
+		var worst := 0.0
+		for patch: Rect2i in [Rect2i(794, 300, 6, 10), Rect2i(1244, 293, 6, 27)]:
+			var step := temple_step(image, patch)
+			print("Temple at %s, largest row step in luma %.2f and red minus blue %.2f" % [patch.position, step.x, step.y])
+			worst = maxf(worst, maxf(step.x, step.y))
+		if verify_temple:
+			# Reject a missing or washed-out face as well as a hard seam.
+			var eye := minf(eye_shadow(image, Vector2i(810, 298)).x, eye_shadow(image, Vector2i(1259, 309)).x)
+			if worst >= 5.0 or eye < 0.15:
+				push_error("Temple step %.2f, weaker eye contrast %.2f" % [worst, eye])
+				quit(1)
+				return
+	elif verify_temple:
+		push_error("Temple regression needs residents Medium side at 1600×900")
+		quit(1)
+		return
 	if mode == "curls" and variant in ["", "side"] and args.size() > 2 and args[2].capitalize() == "Medium":
 		var side := variant == "side"
 		var lit := hair_sample(image, Vector2i(1263, 287) if side else Vector2i(1244, 286))
@@ -297,6 +316,22 @@ static func hair_sample(image: Image, centre: Vector2i) -> Vector2:
 
 static func _luma(c: Color) -> float:
 	return roundf(0.299 * c.r8 + 0.587 * c.g8 + 0.114 * c.b8)
+
+
+# The hard edge of the face mask can show in brightness or skin tone.
+# Average across each row first so isolated pixels have less influence.
+static func temple_step(image: Image, patch: Rect2i) -> Vector2:
+	var peak := Vector2.ZERO
+	var previous := Vector2.ZERO
+	for y: int in range(patch.position.y, patch.end.y):
+		var row := Vector2.ZERO
+		for x: int in range(patch.position.x, patch.end.x):
+			var c := image.get_pixel(x, y)
+			row += Vector2(_luma(c), c.r8 - c.b8)
+		if y > patch.position.y:
+			peak = peak.max((row - previous).abs())
+		previous = row
+	return peak / patch.size.x
 
 
 # Cross the cheek from light to shade. Report the largest two-pixel

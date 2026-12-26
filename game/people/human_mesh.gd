@@ -240,25 +240,24 @@ func _tri(a: int, b: int, c: int, outward: Vector3) -> void:
 	# Reuse the winding cross product as the area-weighted normal.
 	# Vertices stay fixed once emitted, including at the thumb web.
 	var face := (_v[c] - pa).cross(_v[b] - pa)
-	face = _emit_face(a, b, c, face, outward)
-	_normal_sum[a] += face
-	_normal_sum[b] += face
-	_normal_sum[c] += face
-
-
-func _emit_face(a: int, b: int, c: int, face: Vector3, outward: Vector3) -> Vector3:
 	if face.dot(outward) < 0.0:
 		_idx.append(a); _idx.append(c); _idx.append(b)
 		face = -face
 	else:
 		_idx.append(a); _idx.append(b); _idx.append(c)
-	return face
+	_normal_sum[a] += face
+	_normal_sum[b] += face
+	_normal_sum[c] += face
 
 
 ## Connects ring r (start index s0) to ring r+1 (start s1), n points each,
-## closed around; [param centers] gives the axis points for the outward test.
+## closed around. [param c0] and [param c1] define the outward test.
 func _strip(s0: int, s1: int, n: int, c0: Vector3, c1: Vector3, opening: int = -1) -> void:
 	var axis := (c0 + c1) * 0.5
+	# Reserve both triangles together. The thumb web leaves one quad open.
+	var at := _idx.size()
+	var quads := n - 1 if opening >= 0 and opening < n else n
+	_idx.resize(at + 6 * quads)
 	for i: int in n:
 		if i == opening:
 			continue
@@ -275,8 +274,25 @@ func _strip(s0: int, s1: int, n: int, c0: Vector3, c1: Vector3, opening: int = -
 		# Both faces share the diagonal. Wind each independently, then
 		# accumulate in triangle order, including the previous rings.
 		var diag := pc - pa
-		var first := _emit_face(a, b, c, diag.cross(pb - pa), outward)
-		var second := _emit_face(a, c, d, (pd - pa).cross(diag), outward)
+		var first := diag.cross(pb - pa)
+		var second := (pd - pa).cross(diag)
+		_idx[at] = a
+		_idx[at + 3] = a
+		if first.dot(outward) < 0.0:
+			_idx[at + 1] = c
+			_idx[at + 2] = b
+			first = -first
+		else:
+			_idx[at + 1] = b
+			_idx[at + 2] = c
+		if second.dot(outward) < 0.0:
+			_idx[at + 4] = d
+			_idx[at + 5] = c
+			second = -second
+		else:
+			_idx[at + 4] = c
+			_idx[at + 5] = d
+		at += 6
 		_normal_sum[a] = _normal_sum[a] + first + second
 		_normal_sum[b] += first
 		_normal_sum[c] = _normal_sum[c] + first + second

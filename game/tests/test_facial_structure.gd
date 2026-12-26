@@ -234,6 +234,22 @@ func test_lid_contrast_rejects_merged_shadows() -> void:
 	check(is_equal_approx(Capture.lid_contrast(strip, 1, 8), 15.0), "lit lid between lash and brow")
 
 
+func test_temple_step_measures_brightness_and_tint_separately() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(6, 8, false, Image.FORMAT_RGB8)
+	var patch := Rect2i(1, 1, 4, 6)
+	image.fill(Color.WHITE)
+	image.fill_rect(patch, Color8(70, 70, 70))
+	check_eq(Capture.temple_step(image, patch), Vector2.ZERO, "ignore bright surroundings")
+	image.set_pixel(1, 3, Color8(110, 110, 110))
+	check_eq(Capture.temple_step(image, patch), Vector2(10, 0), "average within a row")
+	image.fill_rect(patch, Color8(70, 70, 70))
+	image.fill_rect(Rect2i(1, 4, 4, 2), Color8(76, 65, 80))
+	check_eq(Capture.temple_step(image, patch), Vector2(0, 4), "tint seam with equal rounded brightness")
+	image.fill_rect(Rect2i(1, 6, 4, 1), Color8(58, 58, 58))
+	check_eq(Capture.temple_step(image, patch), Vector2(12, 4), "include the last row and dark edges")
+
+
 func test_cheek_transition_separates_soft_light_from_flat_skin() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var strip := Image.create(8, 3, false, Image.FORMAT_RGB8)
