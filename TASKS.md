@@ -38,7 +38,7 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
    below. Done when `tools/look_score.sh oak` runs headless or windowed-unattended,
    writes `build/look/<species>/score.json`, and the oak thresholds are recorded.
    Replaces every "Trees look like the references" row in ACCEPTANCE.md.
-7. WIP **Damage visuals read as white camouflage.** PR_LINK. Each material now breaks in
+7. WIP **Damage visuals read as white camouflage.** [PR 82](https://github.com/yegamble/ultrareal-godot/pull/82). Each material now breaks in
    its own way, scored by `game/bench/damage_preview.gd`
    ([captures](docs/screenshots/damage/README.md)). Left: a reference photo for broken
    timber and concrete.
