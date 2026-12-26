@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for the [portrait comparison](docs/reports/resident-portraits.md). Both casts retained their draw and geometry counts. The short crown, neckline and direct skull profile checks passed. Daylight, shade, side light and a tracking walk still show smooth hair edges and uneven eye contrast.
+
 Linux PASS for [paired face captures](docs/reports/five-metres-faces.md), six facial structure and measurement tests, six hair shape tests, the walk timing series and exact ranking against the previous comparator. No crowd limit, tier range or render scale changed. Photorealism and physical Macs remain UNVERIFIED.
 
 Linux PASS for the follow-up [posture and appearance comparisons](docs/reports/five-metres-posture.md) on Laptop and Medium. Five shoulder and head tests, two face tests, five hair shape tests and the existing jaw lighting test pass. The new head inclination check failed on the first pass and passed after correction. Integrated revision 8ad20ae passed tools/test.sh on Linux (455 Godot tests, zero Godot skips) and GitHub CI. A separate native and IPC bridge proof also passed. Physical Mac performance and photorealism remain UNVERIFIED.

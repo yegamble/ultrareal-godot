@@ -406,8 +406,8 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					// The orbital recess already shades the upper lid. At street
 					// scale keep a narrow plane of skin between lash and brow.
 					albedo *= vec3(1.0) - vec3(0.13, 0.22, 0.20) * hollow;
-					albedo *= 1.0 + 0.27 * small * orbit;
-					occl += 0.20 * small * orbit;
+					albedo *= 1.0 + 0.21 * small * orbit;
+					occl += 0.13 * small * orbit;
 					float flush = hh_ellipse(q, vec2(0.178, -0.125), vec2(0.101, 0.102), 0.83);
 					albedo *= vec3(1.0) + vec3(0.155, -0.104, -0.146) * flush;
 					// Gradual colour zones, independent of the light direction.
@@ -502,7 +502,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float bw = (0.009 + 0.005 * trait + 0.002 * grain + 0.005 * small) * (1.0 - smoothstep(0.0, 1.0, bx));
 						float brow = smoothstep(-1.0, -0.62, bx) * (1.0 - smoothstep(0.69, 1.06, bx));
 						brow *= 1.0 - smoothstep(-0.007, 0.008, abs(q.y - brow_y) - bw);
-						albedo = mix(albedo, min(L.hair * 0.85, L.skin * 0.45), brow * (0.77 + 0.12 * grain));
+						albedo = mix(albedo, min(L.hair * 0.85, L.skin * 0.45), brow * (0.77 + 0.12 * grain - 0.085 * small));
 					}
 					if (abs(q.y) < 0.08 && abs(q.x - socket.x) < 0.073) {
 						// Partners share a turn clock but still blink independently.
@@ -520,11 +520,12 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float follow = 0.40 * gaze.y + 0.004 * L.attention.z;
 						follow += 0.008 * rest.y - 0.005 * smile;
 						// The lower lid rises a little to meet the upper one.
-						// Keep both corners fixed and preserve the open aperture.
+						// Keep both corners fixed. Allow the upper lid to overlap
+						// the iris a little as their edges become subpixel.
 						float closing = arc * blink;
 						// Most lower lid travel occurs as the lids meet.
 						lower += 0.0065 * closing * blink;
-						float upper = lower + arc * (0.033 + 0.007 * trait + follow) * (1.0 - blink);
+						float upper = lower + arc * (0.033 + 0.007 * trait - 0.003 * small + follow) * (1.0 - blink);
 						// Filter the two lids separately. A narrow aperture can
 						// fall between pixel centres, a closed one stays closed.
 						float pixel = 0.0025 + 0.0075 * small;
@@ -535,28 +536,29 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						vec3 color = mix(vec3(0.11, 0.061, 0.05), vec3(0.28, 0.255, 0.23), arc * smoothstep(-1.0, -0.57, x));
 						color *= 0.63 + 0.37 * smoothstep(0.0, 0.012, q.y - lower);
 						vec3 iris = mix(L.iris, vec3(dot(L.iris, vec3(0.3, 0.6, 0.1))), 0.23);
-						color = mix(color, iris * mix(0.83, 0.24, smoothstep(0.015, 0.025, radius)), 1.0 - smoothstep(0.024, 0.028, radius));
-						color = mix(vec3(0.006), color, smoothstep(0.009, 0.013, radius));
+						color = mix(color, iris * mix(0.83, 0.38, smoothstep(0.015, 0.025, radius)), 1.0 - smoothstep(0.024, 0.028, radius));
+						color = mix(vec3(0.006 + 0.010 * small), color, smoothstep(0.009, 0.013, radius));
 						color *= 0.52 + 0.48 * smoothstep(0.0, 0.022, upper - q.y);
 						// Preserve catchlight energy as its footprint shrinks
 						// below one pixel, avoiding isolated white flashes.
 						float spread = 1.0 + 1.9 * small;
 						color += vec3(0.39 / (spread * spread)) * hh_ellipse(uv, pupil + vec2(-0.007, 0.007), vec2(0.005 * spread), 0.52);
 						float edge = 1.0 - smoothstep(0.83, 1.15, abs(x));
-						float lash = 1.0 - smoothstep(0.0025, 0.010 + 0.006 * small, abs(q.y - upper));
+						float lash = 1.0 - smoothstep(0.0025, 0.010 + (0.006 + 0.010 * abs(x)) * small, abs(q.y - upper));
 						// The fold unfolds above the moving lash line.
 						float fold_y = upper + 0.012 + 0.012 * trait + 0.021 * closing;
 						float crease = (1.0 - 0.78 * blink) * (1.0 - smoothstep(0.001, 0.009, abs(q.y - fold_y)));
 						float bag = 1.0 - smoothstep(0.0, 0.018, abs(q.y - lower + 0.023));
 						float lid = 1.0 - smoothstep(0.008, 0.032, abs(q.y - upper - 0.026));
-						albedo *= 1.0 + (0.24 + 0.56 * small) * edge * lid;
+						lid *= 1.0 - smoothstep(0.07, 0.08, q.y);
+						albedo *= 1.0 + (0.24 + 0.47 * small) * edge * lid;
 						albedo *= 1.0 - edge * ((0.87 - 0.16 * small) * lash + (0.34 - 0.27 * small) * crease + (0.09 + 0.23 * age) * bag);
 						albedo = mix(albedo, color, eye);
 						rough = mix(rough, 0.23, eye);
 						sss *= (1.0 - eye) * (1.0 - edge * lash);
-						// The socket attenuates diffuse skin. Let the exposed eye
-						// receive skylight even when the face is in full shade.
-						occl = mix(occl, 1.0, edge * (0.55 + 0.45 * eye));
+						// Keep the orbital shadow on the lid. Only the exposed eye
+						// recovers skylight in the depths of the socket.
+						occl = mix(occl, 1.0, edge * eye);
 						spec *= 1.0 - 0.46 * eye;
 					}
 				}
