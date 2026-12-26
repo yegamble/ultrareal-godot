@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
+- [Gaze at five metres](docs/reports/gaze-contrast.md). With the head still, the dark centre now moves across both eyes. A narrower closed lash hides the gaze. Tied hair still looks sculpted, and in shade the eye sockets are too dark.
+
 - [Mouth shape in motion](docs/reports/lip-crease.md). Lip corners now rise or fall independently of the centre and the beard follows. On Medium the centre of the blue shirt’s lip crease gained contrast while both ends softened. Eye shadows still form a matching pair of bars, especially on the second walker.
 
 - [Pale hair and ear light](docs/reports/nape-light.md). The blue shift behind the ear dropped from 14.0 to 2.8 points in sunlight. Side light still looks cool. Examine the dark bars across the eyes and flat mouth in the front view.

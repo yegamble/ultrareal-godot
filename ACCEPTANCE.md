@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for [direction and blink controls](docs/reports/gaze-contrast.md). Across left, centre and right the darkest adjacent pair moved 2 and 3 pixels, previously 1 and 0. The closed controls matched exactly, as did the 44 moving close-ups against the prior build. The six shaded eyes still have excess contrast. Tier 2 Characters remains open.
+
 Linux PASS for [lip corner shape and speech](docs/reports/lip-crease.md). On 16 fixed-skull builds the old mesh gave 0 mm of bend. The revision spans −1.93 to +2.21 mm at 230 mm head height. The 85 focused Godot tests and eight Linux sampler tests passed. Some expressions still look rigid. Tier 2 Characters remains open.
 
 Linux PASS for [pale hair and the exposed ear](docs/reports/nape-light.md), 92 focused checks and three additional walking and crowd tests. The old ear failed the attachment test on both sides. Colour swaps with camera cuts still need investigation. Tier 2 Characters remains open.
