@@ -381,6 +381,22 @@ func test_eye_shadow_distinguishes_taper_from_pupil_fade() -> void:
 		check_eq(Capture.eye_shadow(patch, centre), Vector2(0.5, 1), "faded centre loses the gaze")
 
 
+func test_lower_lid_step_measures_the_return_to_skin() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(7, 7, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(3, 1)
+	patch.fill(Color.BLACK)
+	check_eq(Capture.lower_lid_step(patch, centre), 0.0, "unlit cheek")
+	for value: int in [80, 200]:
+		patch.fill(Color8(value, value, value))
+		var half := value >> 1
+		patch.fill_rect(Rect2i(1, 2, 5, 2), Color8(half, half, half))
+		check_eq(Capture.lower_lid_step(patch, centre), 0.5, "ignore the upper edge")
+		var mid := value - (value >> 2)
+		patch.fill_rect(Rect2i(1, 4, 5, 1), Color8(mid, mid, mid))
+		check_eq(Capture.lower_lid_step(patch, centre), 0.25, "same iris with a softer transition")
+
+
 func test_eye_band_needs_adjacent_rows_and_columns() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var patch := Image.create(7, 8, false, Image.FORMAT_RGB8)
