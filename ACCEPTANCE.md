@@ -29,6 +29,19 @@ replace them (DECISIONS 82). The "reference desktop" 60 FPS target is retired
 | A setting the vegetation does not read leaves vegetation and grass alone | PASS on PR #56 | `test_settings:test_unrelated_setting_does_not_rebuild_vegetation_or_grass` |
 | Oak meets its look thresholds at all three views | UNVERIFIED (harness not built: TASKS tier 1 item 6) | `tools/look_score.sh oak` |
 
+## Phase 8 · Tern Coast proposal
+
+The [survey](docs/region/survey.md) measures existing terrain. Each row
+requires separate [implementation evidence](docs/region/review.md).
+
+| Gate | Status | Required result |
+|---|---|---|
+| R1 | PASS | [Review of `998b763`](docs/reports/region-sites.md) matched 40 ranked triples across five seeds, met the [cost limits](BENCHMARKS.md#r1-site-selection) and verified both suburb transports. Harbour access and graded roads remain open. |
+| R2 | UNVERIFIED | Three centres connect by graded roads, six directed walks and grounded traversal |
+| R3 | UNVERIFIED | Distinct settlement profiles, historical layers, reachable interiors and structural tests pass rendered review |
+| R4 | UNVERIFIED | Travel time, capacity, deliveries and unmet demand respond to the actual network |
+| R5 | UNVERIFIED | Opt-in creation, migrations, cross-transport reload, visual and performance gates pass |
+
 ## Phase 8.4 country map
 
 | Check | Result | Evidence |

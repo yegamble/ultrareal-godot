@@ -149,7 +149,22 @@ func flush() -> void:
 				_finish(c)
 
 
+## Settings keys this system reads; any other change (audio, FOV, ...) must not
+## rebuild the vegetation.
+const SETTINGS_KEYS: PackedStringArray = ["veg_lod0", "veg_lod1", "veg_far", "veg_density", "veg_crown"]
+var _applied_settings: Array = []
+## Rebuilds caused by a settings change (tests and diagnostics).
+var settings_rebuilds: int = 0
+
+
 func _apply_settings() -> void:
+	var sig: Array = []
+	for k: String in SETTINGS_KEYS:
+		sig.append(_settings.get_value(k))
+	if sig == _applied_settings:
+		return
+	_applied_settings = sig
+	settings_rebuilds += 1
 	lod0_range = _settings.get_f("veg_lod0")
 	lod1_range = _settings.get_f("veg_lod1")
 	far_range = _settings.get_f("veg_far")

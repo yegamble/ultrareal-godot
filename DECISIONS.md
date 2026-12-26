@@ -1,5 +1,9 @@
 # Decisions
 
+The [regional generation proposal](docs/region/README.md) has a standalone
+site selector. Proposed configuration, wire additions and migration stay
+under review. The existing runtime contracts still apply.
+
 | # | Date | Decision | Why |
 |---|---|---|---|
 | 1 | 2026-12-01 | Go is the simulation language; Godot only presents and runs local physics; C only as GDExtension glue | Project requirement; keeps the core testable without an engine |
@@ -87,5 +91,6 @@
 | 83 | 2026-12-25 | `TASKS.md` is three tiers ordered by what the player sees: blocks the slice, improves the look, later. Tier 3 is not worked while tiers 1-2 have open, unblocked items. The slice is the 1 km suburb and the Highland Crossing valley; dense urban, skylines and the planet wait for phases 8-9. | A list of small items in creation order let low-value work compete with the default preset running at 14 FPS and with visible bugs. |
 | 84 | 2026-12-25 | One verification per phase. Its findings land as rows in the tiers of `TASKS.md`; a new tier 1-2 row displaces one or has the owner's go-ahead. | Every pass after verification-2 added rows faster than the product closed them. |
 | 85 | 2026-12-25 | Every PR targets `main`. Stacked PRs (a PR into another PR's branch) are not used; a dependent change waits for its base to merge, then rebases. A wave is not finished until its PR is mergeable into `main` with green CI. | #48 merged into #47's branch and #50/#52 into other feature branches; `main` did not move from 2 Dec to 25 Dec while 77 commits waited. |
+| 86 | 2026-12-13 | [R1](docs/reports/region-sites.md) ranks up to eight alternatives in Go with a 16 m terrain survey, spatial thinning and a bounded exhaustive search. Each selection owns its data. | A later road planner can reject an unsuitable alignment without changing a site ID, resampling the world or holding terrain buffers. Proximity to a sea sample does not guarantee a harbour connection. |
 | 87 | 2026-12-17 | Derive the [country plan](docs/reports/geography.md) from the whole-world Overview's 1024² natural samples in Go. Use one province raster and an optional trailing string. | Sharing the existing asynchronous job avoids a second terrain survey. A single raster defines both sides of a border. Old clients ignore the suffix and generation 4 saves need no extra records. |
 | 88 | 2026-12-17 | Fit the width of a terrain sampling strip to the existing erosion cache. | The 32 km overview had 864 cold region builds for 324 distinct keys. A narrower strip costs 360 builds and retains the same 32-entry limit. |
