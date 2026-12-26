@@ -203,7 +203,7 @@ func test_long_hair_fringe_range() -> void:
 		# Lowest opaque ring sample across the central 72 degrees of forehead.
 		for i: int in uv.size():
 			if tags[i * 4] == HumanMesh.PART_HAIR and tags[i * 4 + 3] >= 0.5 and absf(uv[i].x - 0.25) <= 0.1:
-				low = minf(low, uv[i].y)
+				low = minf(low, tags[4 * i + 1])
 		check(low > 0.60 and low < 0.84, "fringe between brow and crown")
 		if low < 0.69:
 			full += 1
@@ -1776,11 +1776,12 @@ func test_short_sideburn() -> void:
 		p.hair_style = BodyParams.HAIR_SHORT
 		var mesh := HumanMesh.build(p)
 		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
-		var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
+		# CUSTOM0.y carries the original height. UV.y now also encodes
+		# how much skin shows through the sideburn.
 		var roots := PackedFloat32Array()
-		for i: int in uv.size():
-			if tags[4 * i] == HumanMesh.PART_HAIR:
-				roots.append(uv[i].y)
+		for i: int in range(0, tags.size(), 4):
+			if tags[i] == HumanMesh.PART_HAIR:
+				roots.append(tags[i + 1])
 				if roots.size() == 44:
 					break
 		check_eq(roots.size(), 44, "retain the short cut column budget")

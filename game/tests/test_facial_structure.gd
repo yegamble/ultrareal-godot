@@ -147,6 +147,20 @@ func test_pan_tracks_a_moving_edge() -> void:
 	check_eq(Capture.pan_stats(previous, current, patch), Vector2(25, 4), "peak and sum of squares stay distinct")
 
 
+func test_beard_edge_distinguishes_a_taper_from_missing_hair() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(6, 3, false, Image.FORMAT_RGB8)
+	var patch := Rect2i(1, 1, 4, 2)
+	image.fill_rect(patch, Color8(150, 150, 150))
+	check_eq(Capture.beard_edge(image, patch), Vector2.ZERO, "missing hair loses all contrast")
+	image.fill_rect(Rect2i(3, 1, 2, 2), Color8(90, 90, 90))
+	check_eq(Capture.beard_edge(image, patch), Vector2(60, 60), "abrupt boundary")
+	for y: int in range(1, 3):
+		image.set_pixel(2, y, Color8(130, 130, 130))
+		image.set_pixel(3, y, Color8(110, 110, 110))
+		check_eq(Capture.beard_edge(image, patch), Vector2(60 - 20 * y, 60), "mean step falls at fixed contrast")
+
+
 func test_lid_contrast_normalizes_for_exposure() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var patch := Image.create(7, 16, false, Image.FORMAT_RGB8)

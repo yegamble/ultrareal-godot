@@ -248,3 +248,46 @@ func test_temple_contour_and_coverage() -> void:
 				var minimum := coverage - 0.5 * (0.33 + 0.28 * fringe)
 				check(coverage < 0.9 and minimum > 0.5, "soft roots stay above the discard threshold")
 	check(levels.max() - levels.min() > 0.006, "the cut varies in length between residents")
+
+
+func test_hair_contact_at_ear() -> void:
+	# Same head as the profile walker. Compare the exposed ear against
+	# locks falling over it without changing the head or the lighting.
+	var d := BodyParams.canonical("female")
+	d.appearance_seed = 51
+	var p := BodyParams.from_identity(d)
+	for style: int in [BodyParams.HAIR_SHORT, BodyParams.HAIR_LONG]:
+		p.hair_style = style
+		var m := HumanMesh.new()
+		m.p = p
+		m.j = HumanSkeleton.joints(p)
+		m._trunk(52)
+		var start := m._v.size()
+		m._hair_shell(20, style, HumanMesh.PART_HAIR)
+		check_eq(m._ear_roots.size(), 2, "check both ears")
+		for ear: int in m._ear_roots:
+			# On the first visible contour, compare the upper recess
+			# with the exposed lobe. The next contour is the raised rim.
+			var upper := m._c0[4 * (ear + 12 + 3) + 3]
+			var lobe := m._c0[4 * (ear + 12 + 9) + 3]
+			check(lobe > 0.8 and m._c0[4 * (ear + 24 + 3) + 3] == 1.0, "preserve the lobe and rolled rim")
+			if style == BodyParams.HAIR_LONG:
+				check(upper > 0.1 and upper < 0.6 * lobe, "overhanging hair shades the recess")
+			else:
+				check_eq(upper, lobe, "cut above ear leaves the recess clear")
+		for col: int in [1, 21]:
+			var tip := start + 2 * 44 + col
+			var skin := -m._uv[tip].y
+			var coverage := m._c0[4 * tip + 3]
+			if style == BodyParams.HAIR_LONG:
+				check(skin > 0.2 and skin < 0.45, "skin tint remains in the sparse sideburn")
+				check(coverage > 0.12 and coverage < 0.4, "gaps beside the long lock")
+				var transition := m._c0[4 * (tip + 44) + 3]
+				check(transition > coverage and transition < 0.8, "partial coverage blends the tip into the roots")
+			else:
+				check(skin > 0.10 and skin < 0.20, "denser short sideburn")
+				check(coverage > 0.8, "keep the cropped roots dense")
+			check(m._uv[start + col].y < 0.0, "carry the skin tint to the lower edge")
+			var rear := 43 if col == 1 else 23
+			check(m._uv[start + 2 * 44 + rear].y > 0.0, "no skin patch behind the ear")
+			check(m._uv[start + 5 * 44 + col].y > 0.0, "full hair colour above the taper")
