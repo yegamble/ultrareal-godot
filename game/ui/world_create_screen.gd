@@ -11,6 +11,7 @@ var config: WorldConfig = WorldConfig.from_preset(WorldConfig.DEFAULT_PRESET, Wo
 var _updating: bool = false
 
 var preset_opt: OptionButton
+var crossing_hint: Label
 var seed_edit: LineEdit
 var share_edit: LineEdit
 var name_edit: LineEdit
@@ -64,7 +65,8 @@ func _ready() -> void:
 	_row(grid, "Preset", "preset")
 	var preset_items := PackedStringArray()
 	for pn: String in WorldConfig.PRESETS:
-		preset_items.append(pn + (("  (" + WorldConfig.PRESET_NOTES[pn] + ")") if WorldConfig.PRESET_NOTES.has(pn) else ""))
+		var title: String = "Highland Crossing" if pn == "highland_crossing" else pn
+		preset_items.append(title + (("  (" + WorldConfig.PRESET_NOTES[pn] + ")") if WorldConfig.PRESET_NOTES.has(pn) else ""))
 	preset_opt = UIKit.option(grid, preset_items, WorldConfig.PRESETS.find(WorldConfig.DEFAULT_PRESET), _on_preset)
 	preset_opt.tooltip_text = WorldConfig.TOOLTIPS["preset"]
 
@@ -128,6 +130,8 @@ func _ready() -> void:
 
 	var right := UIKit.vbox(cols, 6)
 	right.custom_minimum_size.x = 420
+	crossing_hint = UIKit.label(right, "Start in the suburb. Follow the main road west through town to the forest, or east through the city and mountain pass to the desert. Keep the world size at 8192 m for this route.", 15, UIKit.TEXT_DIM)
+	crossing_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	UIKit.label(right, "Config JSON", 16, UIKit.ACCENT)
 	json_view = TextEdit.new()
 	json_view.editable = false
@@ -212,7 +216,9 @@ func _set_field(key: String, value: Variant) -> void:
 		return
 	config.data[key] = value
 	# Seed, persistence and the people budget are not part of a preset's look.
-	if key != "seed" and key != "persistence" and key != "max_active_npcs" and str(config.data["preset"]) != "custom":
+	# Crossing is a layout selector as well as a set of defaults.
+	var keep_layout: bool = config.data["preset"] == "highland_crossing" and float(config.data["size_m"]) == 8192.0
+	if not keep_layout and key != "seed" and key != "persistence" and key != "max_active_npcs":
 		config.data["preset"] = "custom"
 	_refresh()
 
@@ -276,6 +282,7 @@ func _refresh(update_seed_field: bool = true) -> void:
 	_updating = true
 	var d: Dictionary = config.data
 	preset_opt.select(maxi(WorldConfig.PRESETS.find(str(d["preset"])), 0))
+	crossing_hint.visible = d["preset"] == "highland_crossing" and float(d["size_m"]) == 8192.0
 	if update_seed_field:
 		seed_edit.text = str(d["seed"])
 	size_spin.value = float(d["size_m"])

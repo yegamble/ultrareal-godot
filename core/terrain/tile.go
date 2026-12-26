@@ -55,14 +55,15 @@ type Tile struct {
 	WaterKinds []uint8
 
 	// padded scratch, (N+2)^2
-	h     []float64
-	ch    []float32
-	lake  []float32
-	moist []float32
-	surf  []uint8
-	wl    []float32
-	wk    []uint8
-	sea   []bool
+	h       []float64
+	ch      []float32
+	lake    []float32
+	moist   []float32
+	aridity []float32 // Highland Crossing only
+	surf    []uint8
+	wl      []float32
+	wk      []uint8
+	sea     []bool
 
 	water   []float32 // backing arrays of Water / WaterKinds
 	waterKs []uint8
@@ -115,6 +116,9 @@ func (g *Generator) GenerateTile(ctx context.Context, c world.ChunkCoord, lod ui
 	t.ch = resize(t.ch, np*np)
 	t.lake = resize(t.lake, np*np)
 	t.moist = resize(t.moist, np*np)
+	if g.p.crossing {
+		t.aridity = resize(t.aridity, np*np)
+	}
 	t.surf = resize(t.surf, np*np)
 	t.wl = resize(t.wl, np*np)
 	t.wk = resize(t.wk, np*np)
@@ -133,6 +137,9 @@ func (g *Generator) GenerateTile(ctx context.Context, c world.ChunkCoord, lod ui
 			t.ch[k] = float32(s.Channel)
 			t.lake[k] = float32(s.Lake)
 			t.moist[k] = float32(s.Moisture)
+			if g.p.crossing {
+				t.aridity[k] = s.Aridity
+			}
 			t.wl[k] = float32(s.Water)
 			t.wk[k] = s.WaterKind
 			t.sea[k] = s.Sea
@@ -217,6 +224,15 @@ func (g *Generator) finishTile(t *Tile, np int, step float64) {
 			soil := 0.12 + 0.55*(1-m) + 0.5*smoothstep(0.1, 0.3, slope)
 			grass := 1.4 * m * (1 - smoothstep(0.18, 0.36, slope)) * (1 - alpine)
 			sand := 1.6 * ch
+			if p.crossing {
+				// Bare stone above the tree line and along steep escarpments.
+				// Wind-blown sand collects on gentler ground on the lee side.
+				dry := float64(t.aridity[k])
+				scarp := smoothstep(0.07, 0.24, slope)
+				rock += 2.1*alpine + 2.6*dry*scarp
+				grass *= 1 - dry
+				sand += 3 * dry * (1 - scarp) * (1 - alpine)
+			}
 			if t.sea[k] {
 				sand += 2.2 * (1 - smoothstep(0.4, 2.5, h))
 			}

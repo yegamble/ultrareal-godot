@@ -105,6 +105,50 @@ func TestOverviewMatchesChunks(t *testing.T) {
 	}
 }
 
+// A single open world has to serve the entire journey. Match the coarse
+// map to live ground samples even after dropping the previous district.
+func TestHighlandCrossingJourney(t *testing.T) {
+	c := client(t, newEngine(t, store.Options{}))
+	info := parseInfo(t, c.MustOpen(proto.OpenCreate, "", `{"seed":"7","preset":"highland_crossing","persistence":0}`))
+	if math.Abs(info.Spawn[0]+600) > 20 || math.Abs(info.Spawn[2]) > 25 {
+		t.Fatalf("spawn outside suburb: %v", info.Spawn)
+	}
+	ov := overview(t, c, &proto.GetOverview{N: 129}) // 64 m spacing
+	if !ov.OK || ov.CellM != 64 || ov.X0 != -4096 || ov.Z0 != -4096 || len(ov.Roads) == 0 {
+		t.Fatalf("crossing map: %s, spacing %g, %d roads", ov.Error, ov.CellM, len(ov.Roads))
+	}
+	for _, x := range []int{-2624, -1536, -576, 256, 1088, 1920, 3200} {
+		c.View(float64(x), 0, 68, 68, world.CrossingSizeM)
+		cc := world.ChunkOf(float64(x), 0)
+		d := c.Data[cc]
+		if d == nil || d.Terrain == nil || d.LOD != 0 {
+			t.Fatalf("missing detailed ground at %d", x)
+		}
+		i := 64*129 + 64 + x/64
+		if d.Terrain.Heights[0] != ov.Heights[i] || d.Terrain.Aux[0]&7 != ov.Flags[i]&7 {
+			t.Fatalf("ground and map disagree at %d", x)
+		}
+		dry := ov.Flags[i] >> 3
+		if x < 1200 && dry != 0 || x == 1920 && (dry == 0 || dry == 31) || x == 3200 && dry != 31 {
+			t.Fatalf("aridity %d/31 at %d", dry, x)
+		}
+		if x == 256 {
+			midrise := false
+			for _, chunk := range c.Data {
+				if chunk.Buildings == nil {
+					continue
+				}
+				for _, b := range chunk.Buildings.Buildings {
+					midrise = midrise || b.Style>>8 == 8 && b.Floors >= 3
+				}
+			}
+			if !midrise {
+				t.Fatal("city streamed without any mid-rise blocks")
+			}
+		}
+	}
+}
+
 // TestOverviewOffHotPath: while a large overview is generated the engine
 // keeps answering other requests.
 func TestOverviewOffHotPath(t *testing.T) {

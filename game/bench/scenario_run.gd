@@ -433,7 +433,8 @@ func _run() -> void:
 
 ## Frame cost per configuration with everything else fixed: at each viewpoint
 ## (a path distance, camera held still) every configuration is applied in
-## turn, [member ab_reps] rounds, interleaved (A B C A B C ...) so slow drifts
+## turn for an untimed warm-up, then [member ab_reps] interleaved rounds
+## (A B C, B C A, C A B) so slow drifts
 ## (thermals, other GPU clients) hit every configuration alike; each segment
 ## settles 0.6 s, then records 2.5 s of steady drawn frames. Writes
 ## {"ab": {config: {median_ms, segments: [...]}}} and quits. Windowed only:
@@ -449,68 +450,144 @@ func _gpu_ab(w: SimWorld, p: PlayerController) -> void:
 			var parsed: Variant = JSON.parse_string(item.get_slice(":", 1))
 			kv[item.get_slice(":", 0)] = parsed if parsed != null else item.get_slice(":", 1)
 		configs.append([nm, kv])
-	if ab_configs.contains("-crowns"):
-		_swap_crowns(w, false)   # generate main's meshes before any segment is timed
-	var base_values: Dictionary = settings.values.duplicate()
+	# Generate every compared generation's meshes before any segment is timed.
+	for lv: int in [1, 2, 3]:
+		if ab_configs.contains("-crowns%d" % lv) or (lv == crowns_base and ab_configs.contains("-crowns:")):
+			_swap_crowns(w, lv)
+			_swap_crowns(w, 0)
+	var views: PackedStringArray = ab_views.split(",", false)
 	var res: Dictionary = {}
 	for c: Array in configs:
 		res[c[0]] = []
+	var load0: String = _load_avg()
 	var on_post := func() -> void: _ph[3] = Time.get_ticks_usec()
-	RenderingServer.frame_post_draw.connect(on_post)
 	_ph = PackedInt64Array([0, 0, 0, 0, 0])
-	for vd: String in ab_views.split(",", false):
+	RenderingServer.frame_post_draw.connect(on_post)
+	var changes := BenchUtil.ABChanges.new()
+	var on_chunk: Callable = changes.on_chunk.bind(w.props._owner)
+	game.client.chunk_data.connect(on_chunk)
+	game.client.chunk_drop.connect(changes.on_drop)
+	var problem: String = await _sample_ab(w, p, configs, views, res, changes)
+	game.client.chunk_drop.disconnect(changes.on_drop)
+	game.client.chunk_data.disconnect(on_chunk)
+	RenderingServer.frame_post_draw.disconnect(on_post)
+	var load1: String = _load_avg()
+	var result: Dictionary = BenchUtil.ab_status(res, views.size() * ab_reps, _load1(load0), _load1(load1), contended_load, changes.warmup_undrawn)
+	if problem != "":
+		result["ok"] = false
+	var out: Dictionary = {}
+	result.merge({"scenario": scenario, "preset": preset_name, "ab": out, "veg_tiers": _veg_tier_stats(w), "load_avg": load1,
+		"timestamp": Time.get_datetime_string_from_system(true), "git_commit": _git_commit()})
+	# Keep the raw evidence on failure. Dropping a missing segment from the
+	# summary would compare different sets of viewpoints or rounds.
+	for c: Array in configs:
+		var segs: Array = res[c[0]]
+		out[c[0]] = {"settings": c[1], "segments": segs}
+		if not result["ok"]:
+			continue
+		var rel := PackedFloat32Array()
+		var abs_ms := PackedFloat32Array()
+		for k: int in segs.size():
+			var b: Dictionary = (res["base"] as Array)[k]
+			var m: float = float(segs[k]["median_ms"])
+			rel.append(m / float(b["median_ms"]))
+			abs_ms.append(m)
+		rel.sort()
+		abs_ms.sort()
+		out[c[0]]["median_ms"] = FrameStats.percentile(abs_ms, 0.5)
+		out[c[0]]["rel_to_base"] = FrameStats.percentile(rel, 0.5)
+		print("AB %-14s %7.2f ms  x%.3f" % [c[0], out[c[0]]["median_ms"], out[c[0]]["rel_to_base"]])
+	if not result["ok"]:
+		result["error"] = problem if problem != "" else "incomplete A/B run: missing steady drawn frames"
+		print("BENCH_FAIL %s %s: %s" % [scenario, preset_name, result["error"]])
+	_write(result)
+	if result["ok"] and shots_dir != "":
+		await _veg_shots(w)
+	await game._shutdown()
+	quit(0 if result["ok"] else 1)
+
+
+func _sample_ab(w: SimWorld, p: PlayerController, configs: Array, views: PackedStringArray, res: Dictionary, changes: BenchUtil.ABChanges) -> String:
+	var base_values: Dictionary = settings.values.duplicate()
+	for vd: String in views:
 		# Stream and settle at the viewpoint.
 		var d: float = float(vd)
 		var t_view: float = d / maxf(speed, 0.1)
-		for i: int in 240:
+		var view := BenchUtil.ABView.new()
+		var started: int = Time.get_ticks_msec()
+		var frames: int = 0
+		while true:
+			# The flythrough limits descent to 0.16 m per frame. A fixed
+			# viewpoint must start at its target height even after a big drop.
+			alt_smooth = NAN
+			var missing: int = ground_missing_frames
 			_drive(w, p, t_view, 0.0)
 			await process_frame
-		for rep: int in ab_reps:
-			for c: Array in configs:
-				_apply_ab(w, base_values, c[1], true)
+			if not _alive():
+				return "core disconnected while settling at %s m" % vd
+			frames += 1
+			var ready: bool = frames > 240 - BenchUtil.ABView.IDLE_FRAMES and missing == ground_missing_frames \
+				and BenchUtil.ABView.stream_idle(w.core_stats, game.client.stat_inbox) and not _pending_builds(w)
+			if view.observe(w.stat_chunks_applied, ready) and frames >= 240:
+				break
+			if Time.get_ticks_msec() - started > 60000:
+				return "world did not settle at %s m (loaded %s of %s, queued %s, running %s, bulk %s, inbox %d)" % [
+					vd, w.core_stats.get("chunks_loaded"), w.core_stats.get("chunks_tracked"), w.core_stats.get("queue_depth"),
+					w.core_stats.get("jobs_running"), w.core_stats.get("outbox_bulk"), game.client.stat_inbox]
+		var settled: int = changes.scene_changes
+		# New MultiMeshes arrive at every viewpoint. Exercise all swaps and
+		# restores here so the first base sample has also seen a restore.
+		for rep: int in range(-1, ab_reps):
+			var warmup: bool = rep < 0
+			# Sample between rounds, outside both the settle and timing intervals.
+			var round_load: float = -1.0 if warmup else _load1(_load_avg())
+			for index: int in BenchUtil.ab_order(configs.size(), rep):
+				var c: Array = configs[index]
+				var props_before: int = changes.prop_updates
+				if not _apply_ab(w, base_values, c[1], true):
+					_apply_ab(w, base_values, c[1], false)
+					return "no crown meshes swapped during %s at %s m" % [c[0], vd]
 				var ms := PackedFloat32Array()
 				var t0: int = Time.get_ticks_usec()
 				var last: int = 0
 				var prev_draw: int = 0
+				var undrawn: int = 0
 				while true:
 					_drive(w, p, t_view, 0.0)
 					await process_frame
 					var now: int = Time.get_ticks_usec()
+					if not _alive() or changes.scene_changes != settled:
+						_apply_ab(w, base_values, c[1], false)
+						if not _alive():
+							return "core disconnected during %s at %s m" % [c[0], vd]
+						return "%d late scene changes during %s at %s m" % [changes.scene_changes - settled, c[0], vd]
 					var drew: bool = _ph[3] > last and last > 0
+					if last > 0 and not drew:
+						undrawn += 1
+						if warmup:
+							changes.warmup_undrawn += 1
 					if drew and prev_draw > 0 and now - t0 > 600000:
+						if warmup:
+							break
 						ms.append((now - last) * 0.001)
 					prev_draw = 1 if drew else 0
 					last = now
 					if ms.size() > 0 and now - t0 > 3100000 or now - t0 > 15000000:
 						break
 				_apply_ab(w, base_values, c[1], false)
+				if warmup:
+					if prev_draw == 0:
+						return "window covered while warming %s at %s m" % [c[0], vd]
+					continue
 				var sorted: PackedFloat32Array = ms.duplicate()
 				sorted.sort()
-				(res[c[0]] as Array).append({"view_m": d, "rep": rep, "frames": ms.size(), "median_ms": FrameStats.percentile(sorted, 0.5) if not sorted.is_empty() else -1.0,
+				(res[c[0]] as Array).append({"view_m": d, "rep": rep, "frames": ms.size(), "iterations_undrawn": undrawn,
+					"prop_updates": changes.prop_updates - props_before, "load_1m_round": round_load,
+					"median_ms": FrameStats.percentile(sorted, 0.5) if not sorted.is_empty() else -1.0,
 					"draws": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), "prims": Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)})
-	RenderingServer.frame_post_draw.disconnect(on_post)
-	# Summary: per config, the median over segments of (segment median / the
-	# base median of the same view and round), and the plain median ms.
-	var out: Dictionary = {}
-	for c: Array in configs:
-		var segs: Array = res[c[0]]
-		var rel := PackedFloat32Array()
-		var abs_ms := PackedFloat32Array()
-		for k: int in segs.size():
-			var b: Dictionary = (res["base"] as Array)[k]
-			var m: float = float(segs[k]["median_ms"])
-			if m > 0.0 and float(b["median_ms"]) > 0.0:
-				rel.append(m / float(b["median_ms"]))
-				abs_ms.append(m)
-		rel.sort()
-		abs_ms.sort()
-		out[c[0]] = {"settings": c[1], "median_ms": FrameStats.percentile(abs_ms, 0.5), "rel_to_base": FrameStats.percentile(rel, 0.5), "segments": segs}
-		print("AB %-14s %7.2f ms  x%.3f" % [c[0], FrameStats.percentile(abs_ms, 0.5), FrameStats.percentile(rel, 0.5)])
-	_write({"ok": true, "scenario": scenario, "preset": preset_name, "ab": out, "veg_tiers": _veg_tier_stats(w), "load_avg": _load_avg(), "timestamp": Time.get_datetime_string_from_system(true), "git_commit": _git_commit()})
-	if shots_dir != "":
-		await _veg_shots(w)
-	await game._shutdown()
-	quit(0)
+				if ms.is_empty():
+					return "no steady drawn frames during %s at %s m" % [c[0], vd]
+	return ""
 
 
 ## Vegetation MultiMesh instances and instance counts per render tier.
@@ -529,16 +606,18 @@ static func _veg_tier_stats(w: SimWorld) -> Dictionary:
 	return out
 
 
-func _apply_ab(w: SimWorld, base_values: Dictionary, kv: Dictionary, on: bool) -> void:
+func _apply_ab(w: SimWorld, base_values: Dictionary, kv: Dictionary, on: bool) -> bool:
 	var touched_settings: bool = false
 	for k: String in kv:
 		if k.begins_with("-"):
-			_toggle(w, k.substr(1), not on)
+			if not _toggle(w, k.substr(1), not on):
+				return false
 		elif settings.values.has(k):
 			settings.values[k] = kv[k] if on else base_values[k]
 			touched_settings = true
 	if touched_settings:
 		_apply_render_only(w)
+	return true
 
 
 ## Settings.apply() without its `changed` signal: vegetation, grass and
@@ -594,59 +673,70 @@ func _veg_shots(w: SimWorld) -> void:
 		print("saved %s pos=%s at=%s fps=%d" % [c[0], c[1], c[2], Engine.get_frames_per_second()])
 
 
+static func _pending_builds(w: SimWorld) -> bool:
+	return w.terrain.pending_count() > 0 or w.buildings.pending_count() > 0 or not w._queue.is_empty() or w.vegetation.pending_builds() > 0
+
+
 func _shots_settle(w: SimWorld) -> void:
 	var t0: int = Time.get_ticks_msec()
 	var frames: int = 0
-	while frames < 90 or ((w.terrain.pending_count() > 0 or w.buildings.pending_count() > 0 or w._queue.size() > 0 or w.vegetation.pending_builds() > 0) and Time.get_ticks_msec() - t0 < 40000):
+	while frames < 90 or (_pending_builds(w) and Time.get_ticks_msec() - t0 < 40000):
 		await process_frame
 		frames += 1
 
 
-var _crown_map: Dictionary = {}       # mesh RID of the running build -> main's (legacy) mesh RID
-var _legacy_lib: Array[VegetationSpecies] = []
+var _crown_maps: Dictionary = {}      # generation -> {mesh RID of the running build -> that generation's mesh RID}
+var _legacy_libs: Dictionary = {}     # generation -> Array[VegetationSpecies] (kept alive)
 
 
-## Swaps every vegetation MultiMesh to main's (legacy) meshes of the same
-## species, variant and LOD ([param legacy] true) or back. The legacy library is
-## generated on first use (VegetationMeshGen.legacy, reproduces main's meshes).
-func _swap_crowns(w: SimWorld, legacy: bool) -> void:
-	if _legacy_lib.is_empty():
-		VegetationMeshGen.legacy = crowns_base
-		_legacy_lib = VegetationLibrary.create_default()
+## Swaps every vegetation MultiMesh to an earlier generation's meshes of the
+## same species, variant and LOD ([param level] = VegetationMeshGen.legacy:
+## 1 = main 2b85abd, 2 = 02bea1f, 3 = 13ceae0), or back to the running build's
+## (0). Each generation's library is generated on first use.
+func _swap_crowns(w: SimWorld, level: int) -> int:
+	if level > 0 and not _crown_maps.has(level):
+		VegetationMeshGen.legacy = level
+		var lib: Array[VegetationSpecies] = VegetationLibrary.create_default()
 		VegetationMeshGen.legacy = 0
+		_legacy_libs[level] = lib
+		var map: Dictionary = {}
 		var groups: Dictionary = {}
 		for sid: int in w.vegetation.species:
 			var s: VegetationSpecies = w.vegetation.species[sid]
 			groups[s.group] = s
 		for gid: int in groups:
 			var s: VegetationSpecies = groups[gid]
-			if s.kind == VegetationMeshGen.KIND_GRASS or gid >= _legacy_lib.size():
+			if s.kind == VegetationMeshGen.KIND_GRASS or gid >= lib.size():
 				continue
-			var l: VegetationSpecies = _legacy_lib[gid]
+			var l: VegetationSpecies = lib[gid]
 			w.vegetation._apply_crown(l)
 			for v: int in mini(s.variant_lods.size(), l.variant_lods.size()):
 				for k: int in 2:
-					_crown_map[((s.variant_lods[v] as Array)[k] as Mesh).get_rid()] = ((l.variant_lods[v] as Array)[k] as Mesh).get_rid()
+					map[((s.variant_lods[v] as Array)[k] as Mesh).get_rid()] = ((l.variant_lods[v] as Array)[k] as Mesh).get_rid()
 			for k: int in mini(s.lods.size(), l.lods.size()):
-				_crown_map[s.lods[k].get_rid()] = l.lods[k].get_rid()
+				map[s.lods[k].get_rid()] = l.lods[k].get_rid()
 			if s.shadow_near_mesh != null and l.shadow_near_mesh != null:
-				_crown_map[s.shadow_near_mesh.get_rid()] = l.shadow_near_mesh.get_rid()
+				map[s.shadow_near_mesh.get_rid()] = l.shadow_near_mesh.get_rid()
 			if s.shadow_mesh != null and l.shadow_mesh != null:
-				_crown_map[s.shadow_mesh.get_rid()] = l.shadow_mesh.get_rid()
-		notes.append("crowns A/B: %d meshes mapped to main's" % _crown_map.size())
+				map[s.shadow_mesh.get_rid()] = l.shadow_mesh.get_rid()
+		_crown_maps[level] = map
+		notes.append("crowns A/B: generation %d, %d meshes mapped" % [level, map.size()])
+	var m: Dictionary = _crown_maps.get(level, {})
 	var swapped: int = 0
 	for key: Vector2i in w.vegetation._chunks:
 		var c: Variant = w.vegetation._chunks[key]
 		for mm: RID in c.mesh_of:
 			var orig: RID = c.mesh_of[mm]
-			if _crown_map.has(orig):
-				RenderingServer.multimesh_set_mesh(mm, _crown_map[orig] if legacy else orig)
-				swapped += 1
-	if legacy:
-		print("CROWNS legacy: %d multimeshes" % swapped)
+			if level > 0 and not m.has(orig):
+				continue
+			RenderingServer.multimesh_set_mesh(mm, m.get(orig, orig))
+			swapped += 1
+	if level > 0:
+		print("CROWNS generation %d: %d multimeshes" % [level, swapped])
+	return swapped
 
 
-func _toggle(w: SimWorld, what: String, on: bool) -> void:
+func _toggle(w: SimWorld, what: String, on: bool) -> bool:
 	match what:
 		"people":
 			w.people.visible = on
@@ -675,12 +765,14 @@ func _toggle(w: SimWorld, what: String, on: bool) -> void:
 								RenderingServer.instance_geometry_set_cast_shadows_setting(c.rids[i * 2], c.casts[i] if on else RenderingServer.SHADOW_CASTING_SETTING_OFF)
 					elif what == "veg" or t == tier:
 						RenderingServer.instance_set_visible(c.rids[i * 2], on)
-		"crowns":
-			# Off: main 02bea1f's broadleaf crowns (VegetationMeshGen.legacy:
-			# lathe-hull cores, no clusters) on the same instances, so the new
-			# and the old trees are compared inside one process (A/B config
-			# "main=-crowns:1"). Impostors stay the new bake.
-			_swap_crowns(w, not on)
+		"crowns", "crowns1", "crowns2", "crowns3":
+			# Off: an earlier generation's broadleaf crowns on the same instances
+			# ("crowns": crowns_base; "crowns<n>": VegetationMeshGen.legacy n:
+			# 1 = main 2b85abd, 2 = 02bea1f, 3 = 13ceae0), so new and old trees are
+			# compared inside one process (A/B config "main=-crowns1:1").
+			# Impostors stay the new bake.
+			var lv: int = crowns_base if what == "crowns" else int(what.substr(6))
+			return _swap_crowns(w, 0 if on else lv) > 0
 		"veg_near_lod1_shadow":
 			# Off: trees in the LOD0 range cast their own (LOD0) shadow instead
 			# of the shadows-only LOD1 instance (what the near shadow costs).
@@ -717,6 +809,7 @@ func _toggle(w: SimWorld, what: String, on: bool) -> void:
 			w.env.environment.background_mode = Environment.BG_SKY if on else Environment.BG_COLOR
 		_:
 			notes.append("ab: unknown toggle %s" % what)
+	return true
 
 
 # --- scenarios -----------------------------------------------------------------------

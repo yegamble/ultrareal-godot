@@ -74,6 +74,92 @@ func test_bench_window_defaults_small() -> void:
 	check_eq(BenchUtil.window_size_for(r, PackedStringArray(["window=1280x720"])), Vector2i(1280, 720), "window=WxH")
 
 
+func test_ab_view_waits_for_core_and_decoder() -> void:
+	var stats: Dictionary = {"chunks_tracked": 8, "chunks_loaded": 8, "queue_depth": 0, "jobs_running": 0, "outbox_bulk": 0}
+	check(not BenchUtil.ABView.stream_idle({}, 0), "no core stats yet")
+	check(BenchUtil.ABView.stream_idle(stats, 0), "all tracked chunks delivered")
+	check(not BenchUtil.ABView.stream_idle(stats, 1), "the client has a pending decode")
+	for key: String in ["queue_depth", "jobs_running", "outbox_bulk", "chunks_loaded"]:
+		var busy: Dictionary = stats.duplicate()
+		busy[key] = 1
+		check(not BenchUtil.ABView.stream_idle(busy, 0), "empty local builds while streaming in %s" % key)
+
+
+func test_ab_only_allows_reissued_props_with_unchanged_membership() -> void:
+	var changes := BenchUtil.ABChanges.new()
+	var ch := SimChunkData.new()
+	ch.cx = -3
+	ch.cz = -7
+	var owners: Dictionary = {1: ch.key(), 2: ch.key(), 3: Vector2i.ZERO}
+	ch.has_props = true
+	ch.prop_ids = PackedInt64Array([2, 1])
+	changes.on_chunk(ch, owners)
+	check_eq(changes.prop_updates, 1, "a reordered list keeps the same bodies")
+	check_eq(changes.scene_changes, 0, "a prop update leaves the comparison valid")
+	for ids: Array in [[1], [1, 1], [1, 3], [1, 2, 4], []]:
+		ch.prop_ids = PackedInt64Array(ids)
+		changes.on_chunk(ch, owners)
+	check_eq(changes.scene_changes, 5, "missing, duplicate, replaced, added and cleared bodies")
+	ch.prop_ids = PackedInt64Array([1, 2])
+	ch.has_vegetation = true
+	changes.on_chunk(ch, owners)
+	ch.has_vegetation = false
+	ch.unknown_tags.append(99)
+	changes.on_chunk(ch, owners)
+	changes.on_drop(ch.cx, ch.cz)
+	check_eq(changes.scene_changes, 8, "mixed vegetation, unknown sections and drops invalidate the comparison")
+	check_eq(changes.prop_updates, 1, "only count unchanged prop lists")
+
+
+func test_ab_view_waits_for_streaming_and_rotates_first_slot() -> void:
+	var view := BenchUtil.ABView.new()
+	for i: int in BenchUtil.ABView.IDLE_FRAMES:
+		check(not view.observe(10, true), "initial viewpoint still settling")
+	check(not view.observe(11, true), "a late chunk resets settling even if its build finished")
+	for i: int in BenchUtil.ABView.IDLE_FRAMES - 1:
+		check(not view.observe(11, true), "waiting after the last chunk")
+	check(not view.observe(11, false), "missing terrain or pending builds reset settling")
+	for i: int in BenchUtil.ABView.IDLE_FRAMES:
+		check_eq(view.observe(11, true), i == BenchUtil.ABView.IDLE_FRAMES - 1, "needs consecutive ready frames")
+	var first := PackedInt32Array()
+	check_eq(BenchUtil.ab_order(4, -1), PackedInt32Array([0, 1, 2, 3]), "prime every configuration before round zero")
+	for rep: int in 4:
+		var order: PackedInt32Array = BenchUtil.ab_order(4, rep)
+		first.append(order[0])
+		order.sort()
+		check_eq(order, PackedInt32Array([0, 1, 2, 3]), "each round samples every configuration once")
+	check_eq(first, PackedInt32Array([0, 1, 2, 3]), "distribute first-slot bias across four rounds")
+
+
+func test_ab_benchmark_requires_drawn_pairs() -> void:
+	var drawn: Dictionary = {"frames": 50, "median_ms": 50.0, "iterations_undrawn": 0}
+	var other: Dictionary = drawn.duplicate()
+	var segments: Dictionary = {"base": [drawn, drawn], "other": [drawn, other]}
+	var status: Dictionary = BenchUtil.ab_status(segments, 2, 2.0, 3.0, 4.0)
+	check(status["ok"] and not status["contended"], "complete pairs on a quiet machine")
+	check_eq(status["frames_drawn"], 200, "steady frames from all configurations")
+	status = BenchUtil.ab_status(segments, 2, 2.0, 3.0, 4.0, 2)
+	check(status["contended"] and status["window_occluded"], "occlusion during warm-up counts")
+	check_eq(status["iterations_undrawn"], 2, "undrawn warm-up iterations included exactly once")
+	check(BenchUtil.ab_status(segments, 2, 5.0, 3.0, 4.0)["contended"], "load high at start")
+	check(BenchUtil.ab_status(segments, 2, 2.0, 5.0, 4.0)["contended"], "load high at end")
+	other["load_1m_round"] = 5.0
+	status = BenchUtil.ab_status(segments, 2, 2.0, 3.0, 4.0)
+	check(status["ok"] and status["contended"] and not status["window_occluded"], "load rose between quiet endpoints")
+	check_eq(status["load_1m_peak"], 5.0, "retain the highest sample across all rounds")
+	other["load_1m_round"] = 4.0
+	check(not BenchUtil.ab_status(segments, 2, 2.0, 3.0, 4.0)["contended"], "peak exactly at threshold")
+	other["iterations_undrawn"] = 1
+	status = BenchUtil.ab_status(segments, 2, 2.0, 3.0, 4.0)
+	check(status["ok"] and status["contended"] and status["window_occluded"], "a partly covered segment marks the run contended")
+	check_eq(status["iterations_undrawn"], 1, "undrawn iterations are counted separately")
+	other["frames"] = 0
+	other["median_ms"] = -1.0
+	check(not BenchUtil.ab_status(segments, 2, 2.0, 3.0, 4.0)["ok"], "a timed-out segment invalidates the comparison")
+	segments["other"] = [drawn]
+	check(not BenchUtil.ab_status(segments, 2, 2.0, 3.0, 4.0)["ok"], "a missing round invalidates the comparison")
+
+
 func test_no_forbidden_focus_or_mouse_calls() -> void:
 	var files: PackedStringArray = []
 	_collect("res://", ".gd", files)

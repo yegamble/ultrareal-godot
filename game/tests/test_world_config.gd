@@ -69,6 +69,26 @@ func test_create_form_defaults_to_the_suburb_slice() -> void:
 	check(c.validate().is_empty(), "default config valid")
 
 
+func test_highland_crossing_can_be_tuned_and_shared() -> void:
+	var ui := WorldCreateScreen.new()
+	add(ui)
+	await frames(1)
+	var index: int = WorldConfig.PRESETS.find("highland_crossing")
+	ui.preset_opt.item_selected.emit(index)
+	check_eq(ui.preset_opt.get_item_text(index), "Highland Crossing", "name in create screen")
+	check(ui.crossing_hint.visible, "route directions visible")
+	var cfg: WorldConfig = ui.get_config()
+	check_near(cfg.data["size_m"], 8192.0, 0.0, "width matches the core")
+	check_near(cfg.data["water_coverage"], 0.0, 0.0, "dry corridor")
+	(ui.density_sliders["vegetation_density"] as HSlider).value = 0.8
+	var back: WorldConfig = WorldConfig.from_share_string(ui.share_edit.text)
+	check_eq(back.data["preset"], "highland_crossing", "editing vegetation preserves the layout")
+	check_near(back.data["vegetation_density"], 0.8, 1e-6, "share retains tuning")
+	ui.size_spin.value = 2048.0
+	check_eq(ui.get_config().data["preset"], "custom", "different size leaves the layout")
+	check(not ui.crossing_hint.visible, "hide directions for a different layout")
+
+
 func test_ui_round_trip() -> void:
 	var ui := WorldCreateScreen.new()
 	add(ui)
