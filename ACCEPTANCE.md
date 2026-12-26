@@ -13,6 +13,22 @@ the slice was played through the real menus (native and IPC) and `tools/test.sh`
 and `tools/run_milestone.sh` (both transports) were re-run. Rows it confirmed or
 contradicted carry a **[V2]** note.
 
+## Targets (from 2026-12-25)
+
+These rows decide the slice now. The "Trees look like the reference(s)" and
+"Ground looks like the references" rows further down are history: scored rows
+replace them (DECISIONS 82). The "reference desktop" 60 FPS target is retired
+(DECISIONS 81). New rows here only come from the one verification per phase
+(DECISIONS 84).
+
+| Check | Status | Evidence |
+|---|---|---|
+| 60 FPS average, p95 < 20 ms at Medium on the M2 (`neighbourhood_walk`, `forest`) | UNVERIFIED (gate not built: TASKS tier 1 item 4) | `tools/perf_gate.sh` |
+| High at least 30 FPS on the M2 | FAIL (13-19 FPS measured) | `docs/reports/perf-high-preset.md` |
+| New players start on Medium | PASS on PR #56 | `test_settings:test_new_players_start_on_medium` |
+| A setting the vegetation does not read leaves vegetation and grass alone | PASS on PR #56 | `test_settings:test_unrelated_setting_does_not_rebuild_vegetation_or_grass` |
+| Oak meets its look thresholds at all three views | UNVERIFIED (harness not built: TASKS tier 1 item 6) | `tools/look_score.sh oak` |
+
 ## Automated tests
 | Test | Status | Evidence |
 |---|---|---|
