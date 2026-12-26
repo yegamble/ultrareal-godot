@@ -221,6 +221,14 @@ class WalkTimings:
 		return total
 
 
+func test_crowd_timing_within_walk_frame() -> void:
+	var counts := {&"crowd_slow_ordinal": 8, &"crowd_slow_hidden": 1, &"crowd_slow_start_us": 3025,
+		&"crowd_slow_drive_us": 500, &"crowd_slow_pose_us": 72, &"crowd_slow_prep_us": 2, &"crowd_slow_write_us": 4}
+	check_eq(PeopleSystem.crowd_timing(counts, 3000), {"ordinal": 8, "was_hidden": true,
+		"start_us": 25, "drive_us": 500, "pose_us": 72, "prep_us": 2, "write_us": 4}, "relative start and phase split")
+	check(PeopleSystem.crowd_timing({}, 4000).is_empty(), "no stale interval")
+
+
 func test_walk_timing_series() -> void:
 	var timings := WalkTimings.new()
 	var total := timings.record({&"people_system.proc": 2400, &"people.near_watch": 90, &"people.rank": 400, &"sim_client.proc": 120})
@@ -368,6 +376,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 				last_wait = wait_ns
 		tail.steps = 0
 		tail.physics_start = 0
+		var frame_start := last
 		last = now
 		frame_ms.append(fms)
 		var e: PackedFloat64Array = route.at(t * speed)
@@ -380,7 +389,13 @@ func _walk(transport: String, preset: String = "High") -> void:
 		# included in near_ms. None of these substeps add to the world sum.
 		var people_us: int = int(fr.get(&"people_system.proc", 0))
 		var parts: Dictionary
+		var resident: Dictionary
 		if not sample.is_empty() or people_us > peak_people_us:
+			# Either record may survive frame de-duplication in the sampler.
+			if trace_slow and cnt.has(&"crowd_slow_start_us"):
+				resident = PeopleSystem.crowd_timing(cnt, frame_start)
+				if not sample.is_empty():
+					sample["crowd_resident"] = resident
 			# Keep substeps tied to this frame, including when the slowest
 			# frame and the peak people update are different.
 			parts = {"steps": int(cnt.get(&"near_steps", 0))}
@@ -421,7 +436,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 				sample["pose"] = parts
 		if people_us > peak_people_us:
 			peak_people_us = people_us
-			peak_start_us = now - roundi(fms * 1000.0)
+			peak_start_us = frame_start
 			peak_end_us = now
 			people_peak = {
 				"pose": parts,
@@ -452,6 +467,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 				outside -= float(people_peak[key])
 			people_peak["outside_ms"] = outside
 			if trace_slow:
+				if not resident.is_empty():
+					people_peak["crowd_resident"] = resident
 				people_peak["unix_ms"] = Time.get_unix_time_from_system() * 1000.0 - (Time.get_ticks_usec() - now) * 0.001
 		var o: float = timings.record(fr)
 		own.append(o)

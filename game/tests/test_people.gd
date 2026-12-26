@@ -683,19 +683,19 @@ func test_candidate_ranking_matches_comparator() -> void:
 # Check both peaks after timing. A stale frame or a mix of independent
 # maxima would place the interval outside its frame or break the sum.
 func _crowd_resident(probes: Dictionary, counts: Dictionary, start: int, end: int, population: int) -> Dictionary:
-	var ordinal := int(counts.get(&"crowd_slow_ordinal", 0))
-	var offset := int(counts.get(&"crowd_slow_start_us", -1)) - start
-	var drive := int(counts.get(&"crowd_slow_drive_us", -1))
-	var pose := int(counts.get(&"crowd_slow_pose_us", -1))
-	var prep := int(counts.get(&"crowd_slow_prep_us", -1))
-	var write := int(counts.get(&"crowd_slow_write_us", -1))
+	var resident := PeopleSystem.crowd_timing(counts, start)
+	var ordinal := int(resident.get("ordinal", 0))
+	var offset := int(resident.get("start_us", -1))
+	var drive := int(resident.get("drive_us", -1))
+	var pose := int(resident.get("pose_us", -1))
+	var prep := int(resident.get("prep_us", -1))
+	var write := int(resident.get("write_us", -1))
 	var elapsed := int(probes.get(&"people.crowd_slowest", 0))
 	check(ordinal > 0 and ordinal <= population, "crowd ordinal in the measured batch")
 	check(offset >= 0 and offset + elapsed <= end - start, "slow resident belongs to this frame")
 	check(drive >= 0 and pose >= 0 and prep >= 0 and write >= 0, "all resident phases present")
 	check_eq(drive + pose + prep + write, elapsed, "split covers exactly one slow resident")
-	return {"ordinal": ordinal, "was_hidden": bool(counts.get(&"crowd_slow_hidden", 0)),
-		"start_us": offset, "drive_us": drive, "pose_us": pose, "prep_us": prep, "write_us": write}
+	return resident
 
 
 func test_cpu_cost_50_and_128_people() -> void:

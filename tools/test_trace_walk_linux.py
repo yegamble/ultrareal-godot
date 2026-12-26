@@ -80,6 +80,19 @@ class WalkTraceTest(TestCase):
         self.assertEqual(gap["resident_window"], {"interior_samples": 0})
         self.assertNotIn("resident_window", self.report(rows))
 
+    def test_walk_preserves_both_callback_and_nested_resident_samples(self):
+        # One resident covers [100, 200), inside the process callback.
+        rows = [(44, 2, 5, "R", "", 2, 0, None), (105, 2, 5, "R", "", 3, 0, None),
+                (175, 2, 5, "S", "futex", 4, 0, None), (245, 2, 6, "S", "other", 4, 0, None),
+                (301, 2, 6, "R", "", 7, 0, None)]
+        resident = dict(start_us=55672, drive_us=60000, pose_us=10000, prep_us=20000, write_us=10000)
+        data = self.report(rows, process_ms=190.672, between_ms=5, physics_callbacks_us=[55000],
+                           after_physics_ms=5, crowd_resident=resident)
+        self.assertEqual([p["samples"] for p in data["phases"]], [2, 0, 1, 0])
+        self.assertEqual([p["samples"] for p in data["resident_phases"]], [1, 0, 1, 0])
+        self.assertEqual(data["resident_window"]["interior_samples"], 2)
+        self.assertEqual(data["resident_window"]["wait_sites"], {"futex": 1})
+
     def test_minute_requires_complete_population_and_window(self):
         row = dict(population=128, submitted_min=128, measured_s=60.003, frames=8000, frame_ms=100)
         self.assertIsNone(trace.check_minute(row, True, True))

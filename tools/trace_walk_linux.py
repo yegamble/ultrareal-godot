@@ -71,24 +71,27 @@ def sample(pid, quota):
     return None
 
 
-def phase_samples(frame, rows):
+RESIDENT_PHASES = ("drive", "pose", "prep", "write")
+
+
+def phase_samples(frame, rows, *, resident_only=False):
     """Correlate sampled waits to callback windows after the walk has finished.
 
     Timestamps are approximate near boundaries. Counts are observations,
     never milliseconds, and unsampled intervals remain visible.
     """
     start = frame["unix_ms"] - frame["frame_ms"]
-    if "crowd_resident" in frame:
-        resident = frame["crowd_resident"]
-        start += resident["start_us"] / 1000
-        spans = [(name, resident[name + "_us"] / 1000) for name in ("drive", "pose", "prep", "write")]
-    elif "physics_callbacks_us" in frame:
+    if "physics_callbacks_us" in frame and not resident_only:
         spans = [("process", frame["process_ms"]), ("between", frame["between_ms"])]
         for index, duration in enumerate(frame["physics_callbacks_us"]):
             if index:
                 spans.append(("gap", frame["physics_gaps_us"][index - 1] / 1000))
             spans.append(("callbacks", duration / 1000))
         spans.append(("after", frame["after_physics_ms"]))
+    elif "crowd_resident" in frame:
+        resident = frame["crowd_resident"]
+        start += resident["start_us"] / 1000
+        spans = [(name, resident[name + "_us"] / 1000) for name in RESIDENT_PHASES]
     else:
         return []
     result = []
@@ -141,8 +144,13 @@ def report(frame, samples, times):
     if "crowd_resident" in frame:
         # Short updates often fit between observations. Never reuse the
         # containing frame's scheduler deltas for an unsampled resident.
-        begin = start + frame["crowd_resident"]["start_us"] / 1000
-        finish = begin + frame["steps_us"]["people.crowd_slowest"] / 1000
+        # Walk records also carry process and physics windows. Keep both
+        # timelines distinct, since the resident is inside the process step.
+        if "physics_callbacks_us" in frame:
+            result["resident_phases"] = phase_samples(frame, inside, resident_only=True)
+        resident = frame["crowd_resident"]
+        begin = start + resident["start_us"] / 1000
+        finish = begin + sum(resident[name + "_us"] for name in RESIDENT_PHASES) / 1000
         i = bisect.bisect_left(times, begin)
         j = bisect.bisect_left(times, finish)
         stats = {"interior_samples": j - i}

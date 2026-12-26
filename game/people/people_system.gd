@@ -454,6 +454,22 @@ func _process_body(delta: float) -> void:
 	stat_update_ms_max = maxf(stat_update_ms_max, stat_update_ms)
 
 
+## Project one captured interval into its containing frame. Only trace
+## readers call this, after the crowd update has completed.
+static func crowd_timing(counts: Dictionary, frame_start_us: int) -> Dictionary:
+	if not counts.has(&"crowd_slow_start_us"):
+		return {}
+	return {
+		"ordinal": int(counts.crowd_slow_ordinal),
+		"was_hidden": bool(counts.crowd_slow_hidden),
+		"start_us": int(counts.crowd_slow_start_us) - frame_start_us,
+		"drive_us": int(counts.crowd_slow_drive_us),
+		"pose_us": int(counts.crowd_slow_pose_us),
+		"prep_us": int(counts.crowd_slow_prep_us),
+		"write_us": int(counts.crowd_slow_write_us),
+	}
+
+
 func _sample_visible(p: Person, cp: Vector3, delta: float) -> bool:
 	if p.hold > 0.0:
 		p.hold -= delta
