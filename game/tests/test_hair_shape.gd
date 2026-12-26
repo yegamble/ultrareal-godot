@@ -124,6 +124,37 @@ func test_lock_flow_across_part() -> void:
 		check(spread > 7.0 and spread < 35.0, "lock flow diverges gently on opposite sides")
 
 
+func test_tied_roots_rise_at_front_and_trail_on_heavy_side() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var p := BodyParams.from_identity(Capture.RESIDENTS[1])
+	# Keep the walker's head and reverse the part with an odd seed.
+	for seed_id: int in [p.seed, 51]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, BodyParams.HAIR_PONYTAIL, HumanMesh.PART_HAIR)
+		# Follow the visible edge at mean strand noise across the two
+		# temples and forehead. Measure height relative to the chin.
+		var heights: Array[float] = []
+		for col: int in [5, 11, 17]:
+			for row: int in range(1, 6):
+				var i := 44 * row + col
+				var a := m._c0[4 * (i - 44) + 3]
+				var b := m._c0[4 * i + 3]
+				if a < 0.5 and b >= 0.5:
+					var y := lerpf(m._v[i - 44].y, m._v[i].y, inverse_lerp(a, b, 0.5))
+					heights.append((y - p.chin_y) / p.head_h)
+					break
+		if not check(heights.size() == 3, "visible roots on both temples and forehead"):
+			continue
+		var heavy := 2 if seed_id & 1 else 0
+		var front := heights[1]
+		print("    tied roots %d temple, front, temple " % seed_id, heights)
+		check(front > 0.79 and front < 0.88, "tied roots lift clear of a loose fringe")
+		check(absf(heights[2 - heavy] - front) < 0.06, "part side stays high")
+		check(front - heights[heavy] > 0.065 and front - heights[heavy] < 0.18, "heavy side trails toward the ear")
+
+
 func test_short_front_and_curly_outline() -> void:
 	var m := HumanMesh.new()
 	m.p = BodyParams.from_identity(BodyParams.canonical("male"))
