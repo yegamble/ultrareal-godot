@@ -309,14 +309,26 @@ func test_midrise_detail_ownership_and_damage() -> void:
 			for key: int in group.keys:
 				owners[key] += 1
 		check(owners[0] == 14 or owners[0] == 23, "slab owns its coping and one or two air handlers")
-		seen[owners[1]] = true
-	check(seen.has(bare) and seen.has(bare + 2), "building IDs produce varied elevations")
-	for state: int in [BuildingSystem.STATE_DETACHED, BuildingSystem.STATE_REMOVED]:
-		var job := BuildingSystem.BuildJob.new()
-		job.buildings.append(b)
-		job.states.append(PackedByteArray([state, state]))
-		BuildingSystem._build_job(job)
-		check_eq(job.instance_count, bare + 1 if state == BuildingSystem.STATE_DETACHED else 0, "no orphaned shades or plant")
+		# Sash divisions vary with the building ID. Compare each window
+		# with its own bare frame, both before and after losing support.
+		var frame_count := BuildingSystem.render_parts(b, 1, b.local_frame(1), false, 0.3).size()
+		var extra: int = owners[1] - frame_count
+		check(extra == 0 or extra == 2, "one complete shade or none on building %d" % id)
+		seen[extra] = true
+		for state: int in [BuildingSystem.STATE_DETACHED, BuildingSystem.STATE_REMOVED]:
+			var damaged := BuildingSystem.BuildJob.new()
+			damaged.buildings.append(b)
+			damaged.states.append(PackedByteArray([state, state]))
+			BuildingSystem._build_job(damaged)
+			var remaining: Array[int] = [0, 0]
+			for group: BuildingSystem.GroupData in damaged.groups:
+				for key: int in group.keys:
+					remaining[key] += 1
+			var detached := state == BuildingSystem.STATE_DETACHED
+			check_eq(remaining[0], 1 if detached else 0, "no orphaned roof plant on building %d" % id)
+			check_eq(remaining[1], frame_count if detached else 0, "no orphaned shade on building %d" % id)
+			check_eq(damaged.instance_count, frame_count + 1 if detached else 0, "no extra instances on building %d" % id)
+	check(seen.has(0) and seen.has(2), "building IDs produce varied elevations")
 
 
 func test_facades_clear_eaves_at_all_texel_phases() -> void:
