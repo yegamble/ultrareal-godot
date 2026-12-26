@@ -253,19 +253,19 @@ by the car door. Clients without traffic rendering can skip this push.
 
 ### Population (NpcBatch 0x8D / NpcIdentity 0x8E / NpcPlace 0x8F)
 
-Residents are generated per house from the world seed (`core/pop`, details in
-`docs/reports/core-pop.md`). People within the viewer's `detail_radius_m`
-(last SetViewer) who are on the map are simulated individually, nearest first,
-up to `max_active_npcs` (config; 0 = core default, Stats `npc_active_cap`).
-Everyone else is evaluated in closed form and never sent. While the client
+Residents are generated per occupied home from the world seed (`core/pop`,
+details in `docs/reports/core-pop.md`). The core simulates pedestrians within
+the viewer's `detail_radius_m` (last SetViewer) individually, nearest first,
+up to `max_active_npcs` (0 = core default, Stats `npc_active_cap`).
+Other residents are evaluated in closed form and omitted from NpcBatch. While the client
 sends Tick, the core pushes, every 0.2 s of real time, in this order: one
 NpcIdentity for people that entered the active set (if any), one NpcPlace for
 entries and changes (if any), then one NpcBatch with **every** active person
 (nearest first as of the last selection, which runs at 2 Hz; selection cost
 scales with the people near the viewer, not the population). An id missing
 from a batch has left the active set; the client drops it (and its identity,
-which is re-sent if it comes back). When the last person leaves, one empty
-NpcBatch is sent; nothing is pushed while nobody is active.
+which is re-sent if it comes back). When the last pedestrian leaves, one
+empty NpcBatch is sent. VehicleBatch updates can continue independently.
 
 NpcBatch fields:
 - `x,y,z` world position in meters: the feet while standing or walking (on the
@@ -295,8 +295,8 @@ NpcBatch fields:
 
 NpcIdentity fields: `household` id shared by everyone in a home; `home_building`
 the BUILDINGS id of their house (0 = none); `appearance_seed` for any further
-procedural variation the client wants (stable per person); `sex` 0 female,
-1 male; `occupation` 0 young child, 1 pupil, 2 commuter (works off the map),
+procedural variation the client wants (stable per person). `sex` is 0 for female
+and 1 for male. `occupation` is 0 young child, 1 pupil, 2 commuter (local or off-map job),
 3 works from home, 4 homemaker / carer, 5 retired, 6 not working, 7 student
 (off the map); `build` 0 slender .. 255 heavy; `skin` 0 lightest .. 255
 darkest tone; `hair_color` 0 black, 1 dark brown, 2 brown, 3 light brown,
@@ -319,8 +319,10 @@ age band, occupation and household size, `max_active`, enum names); it is
 detail radius before the cap), `npc_away`, `npc_displaced` (households),
 `npc_tick_us`, `npc_obstacles` (client obstacles used by the last tick),
 `npc_avoiding` / `npc_waiting` (active people stepping around / waiting for an
-obstacle) and `obstacles_invalid` (dropped Obstacles entries). Config
-`max_active_npcs` (int, 0..4096, optional) is the only new config field.
+obstacle) and `obstacles_invalid` (dropped Obstacles entries). The optional
+config field `max_active_npcs` accepts integers from 0 to 4096.
+`population.activities` includes 7 (driving). Riders leave the pedestrian
+set, so NpcBatch still uses activities 0–6.
 
 The optional `population.building_roles` object maps **decimal string**
 building IDs to `"rental"`, `"vacant"`, `"abandoned"`, `"shop"`, `"cafe"`,
@@ -510,7 +512,8 @@ vehicle footprint at road height. Local +Z points forward after rotation
 about +Y by yaw in radians. The entire footprint fits in the owning chunk
 so a renderer can align the wheels to TERRAIN. These are generated point
 features without prop IDs or saved motion. The settlement summary's
-`features` counts use the same kind indices.
+`features` array now has eight counts indexed by kind. Fixed parking
+can appear in older worlds independently of household traffic.
 
 **7 DEBRIS** - exact resting poses of detached components (state 2) that Godot reported with `DebrisSettled`; sent with the chunk owning the building (the building's origin chunk), whenever BUILDINGS is sent
 ```
@@ -590,6 +593,16 @@ are committed; world changes last for the session only), 2 persistent (sparse
 per-chunk deltas against the generated world), 3 historical (2 plus a
 timestamped log of every applied event and named snapshots: `Save` kind 2 with
 a name; kind 2 is rejected below level 3).
+
+Population state version 1 records `mixed_use`. A stored population record
+without that flag keeps the residential census and any displaced households.
+It has no local clinics or household traffic. If the entire population record
+is absent, the core enables mixed use as it does for a new world. This choice
+is independent of `connected_rooms`.
+
+Generation version 4 predates `connected_rooms`. Avoid opening a connected
+layout with a core that ignores this field. It can apply saved damage and
+door states to different components even though the version matches.
 
 Loading a world created by another `gen_version`: the core migrates it through
 its registered generation steps when every step since that version is
