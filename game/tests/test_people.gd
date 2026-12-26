@@ -684,6 +684,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 		var frame_peak_end := 0
 		var frame_people_ms := 0.0
 		var frame_probes: Dictionary = {}
+		var frame_counts: Dictionary = {}
 		var f := 0
 		var last: int = Time.get_ticks_usec()
 		var start := last
@@ -700,7 +701,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 			await tree.process_frame
 			var now: int = Time.get_ticks_usec()
 			var probes: Dictionary = FrameProbe.take()
-			FrameProbe.take_counts()
+			var counts := FrameProbe.take_counts()
 			if f == 60:
 				start = now
 			if f > 60:
@@ -709,6 +710,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 					frame_peak_end = now
 					frame_people_ms = sys.stat_update_ms
 					frame_probes = probes
+					frame_counts = counts
 				crowd_times.append(sys.stat_crowd_ms)
 				submitted = mini(submitted, sys.stat_near + sys.crowd.count())
 				total += sys.stat_update_ms
@@ -737,6 +739,10 @@ func test_cpu_cost_50_and_128_people() -> void:
 				"population": n, "submitted_min": submitted, "frames": count, "measured_s": (last - start) / 1e6,
 				"unix_ms": unix_ms - (now - frame_peak_end) / 1000.0, "people_ms": frame_people_ms,
 				"frame_ms": frame_peak_us / 1000.0, "steps_us": frame_probes,
+				"physics_steps": frame_counts.get(&"people_physics_steps", 0),
+				"longest_physics_step_us": frame_counts.get(&"people_physics_max_us", 0),
+				"body_targets": frame_counts.get(&"people_body_targets", 0),
+				"body_reused": frame_counts.get(&"people_body_reused", 0),
 			}))
 			print("CROWD_PEAK ", JSON.stringify({
 				"population": n, "unix_ms": unix_ms - (now - peak_end) / 1000.0, "people_ms": worst,
@@ -1560,6 +1566,52 @@ func test_stationary_history_rewind_and_release() -> void:
 	check_eq(person.pos, Vector3.LEFT, "exact oldest time selects the first sample")
 	person.sample(24.1)
 	check_eq(person.pos, Vector3.RIGHT, "stationary suffix wins after tied arrivals")
+
+
+func test_catch_up_capsules_follow_exact_targets() -> void:
+	var sys := _system()
+	sys.set_process(false)
+	sys.set_physics_process(false)
+	sys._on_identity([_ident(1, 1, 30, 1.8)])
+	sys._on_batch(_batch([1] as Array[int], [Vector3.ZERO] as Array[Vector3], 0, 2))
+	sys._process_body(0.016)
+	var p: Person = sys.person(1)
+	sys._physics_process_body(0.016)
+	var before := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	for i: int in 4:
+		sys._physics_process(0.016)
+	var steps := FrameProbe.take_counts()
+	var profile := FrameProbe.take()
+	check_eq(steps.get(&"people_physics_steps", 0), 4, "count each catch-up step")
+	check_eq(steps.get(&"people_body_reused", 0), 4, "identical capsule targets reuse the last write")
+	check(not profile.has(&"people.body_write"), "no redundant physics writes")
+	var longest := int(steps.get(&"people_physics_max_us", -1))
+	check(longest >= 0 and longest <= int(profile.get(&"people_system.phys", 0)), "largest step fits in the measured interval")
+	p.pose.root.origin.x += 0.125
+	sys._physics_process(0.016)
+	check(FrameProbe.take().has(&"people.body_write"), "a moving target still updates")
+	FrameProbe.set_enabled(before)
+	await physics_frames(2)
+	sys._physics_process_body(0.016)
+	await physics_frames(2)
+	var actual: Transform3D = PhysicsServer3D.body_get_state(p.body, PhysicsServer3D.BODY_STATE_TRANSFORM)
+	var velocity: Vector3 = PhysicsServer3D.body_get_state(p.body, PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY)
+	check_near(actual.origin.x, p.pose.root.origin.x, 0.0001, "motion reaches its target")
+	check(velocity.length() < 0.001, "stationary capsule stops after a move")
+	sys.camera.position.z = sys.collision_range + 1.0
+	sys._physics_process_body(0.016)
+	check(not p.body.is_valid(), "a camera move releases unchanged targets")
+	sys.camera.position = Vector3.ZERO
+	sys._physics_process_body(0.016)
+	check(p.body.is_valid() and sys.stat_bodies == 1, "a returning capsule is recreated")
+	for sit: float in [0.25, 0.5, 0.75, 1.0, 0.0]:
+		p.pose.w_sit = sit
+		sys._physics_process_body(0.016)
+		var expected := p.pose.root.origin + Vector3.UP * (p.params.height * 0.5 * (1.0 - 0.3 * sit))
+		if sit > 0.5:
+			expected = p.pose.root * (p.pose.hips_pos + Vector3.UP * (0.25 * p.params.height / 1.75))
+		check_eq(p.body_target, expected, "capsule follows seated transition at %.2f" % sit)
 
 
 func test_recycled_capsule_starts_at_new_owner() -> void:

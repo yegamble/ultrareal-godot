@@ -3,6 +3,7 @@ extends "res://devtools/people_preview.gd"
 ## Append "pan" to "residents Laptop" to check hair stability at walking distance.
 ## Use "shade" to isolate skylight, or "side" for alternate headings in low sun.
 ## Use "stride" to track the centre walker for another 0.4 s.
+## Use "turn" for a profile glance while tracking the second walker.
 ## Use "trees" to compare the same walkers against streamed vegetation.
 ## Run with --fixed-fps 60 --disable-render-loop. Omit preset for the original light.
 
@@ -33,7 +34,7 @@ func _run(mode: String) -> void:
 	BenchUtil.set_render_size(Vector2i(1600, 900))
 	var args := OS.get_cmdline_user_args()
 	var variant: String = args[3] if args.size() > 3 else ""
-	if variant not in ["", "shade", "side", "pan", "stride", "trees"]:
+	if variant not in ["", "shade", "side", "pan", "stride", "trees", "turn"]:
 		push_error("Unknown five-metre variant " + variant)
 		quit(1)
 		return
@@ -52,7 +53,7 @@ func _run(mode: String) -> void:
 				settings.apply_to_sun(node)
 				if variant == "shade":
 					node.visible = false
-				elif variant == "side":
+				elif variant in ["side", "turn"]:
 					node.rotation = Vector3(deg_to_rad(-24.0), deg_to_rad(74.0), 0.0)
 		print("Preset ", settings.PRESET_NAMES[preset], " scale ", root.scaling_3d_scale,
 			" upscaler ", settings.Upscaler.keys()[settings.effective_upscaler()])
@@ -66,7 +67,7 @@ func _run(mode: String) -> void:
 			d = BodyParams.canonical(["male", "female", "male", "female", "elder"][i])
 			d.appearance_seed = [52, 51, 43, 442, 119][i]
 		var yaw: float = [0.76, -0.35, 0.0, 0.33, -1.2][i]
-		if variant == "side":
+		if variant in ["side", "turn"]:
 			yaw = [-1.03, 1.23, 0.78, -0.87, 0.48][i]
 		var end := Vector3((i - 2) * 0.95, 0, 0)
 		var step := Vector3(sin(yaw), 0, cos(yaw)) * 1.28 / 60.0
@@ -92,9 +93,18 @@ func _run(mode: String) -> void:
 	BenchUtil.save_image(image, out_dir.path_join("walk42.png"))
 	# Only the centre walker is frontal. These windows are calibrated to
 	# this frame, cast and preset. Report contrast, never gate a light change.
-	if variant != "side" and args.size() > 2 and image.get_size() == Vector2i(1600, 900):
+	if variant not in ["side", "turn"] and args.size() > 2 and image.get_size() == Vector2i(1600, 900):
 		if mode == "residents" and args[2].capitalize() == "Laptop":
 			_report_lids(image, 792, 807, 298)
+			# Six eyes with a visible cheek below, across the five residents.
+			if variant in ["shade", "pan"]:
+				for centre: Vector2i in [Vector2i(356, 327), Vector2i(572, 333), Vector2i(792, 298),
+						Vector2i(807, 298), Vector2i(1031, 338), Vector2i(1236, 308)]:
+					var shadow := eye_shadow(image, centre)
+					print("Eye at %s: centre/skin %.1f%%, ends/centre %.1f%%" % [
+						centre, 100.0 * shadow.x, 100.0 * shadow.y])
+			var edge := beard_edge(image, Rect2i(788, 315, 6, 8))
+			print("Beard cheek edge, mean steepest step %.2f, mean contrast %.2f" % [edge.x, edge.y])
 		elif mode == "walk" and args[2].capitalize() == "Medium":
 			_report_lids(image, 793, 807, 300)
 	print("draws ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
@@ -105,14 +115,18 @@ func _run(mode: String) -> void:
 			quit(1)
 			return
 		await _pan(image)
-	elif variant == "stride":
-		await _stride(steps)
+	elif variant in ["stride", "turn"]:
+		var subject := 2
+		if variant == "turn":
+			subject = 1
+			poses[subject].look_at_dir = Vector3(0.34, 0, 1)
+		await _stride(steps, subject)
 	quit()
 
 
-# Continue the walk at 60 Hz. The central resident walks straight ahead,
-# so moving the camera with them holds the same five-metre depth.
-func _stride(steps: PackedVector3Array) -> void:
+# Match camera travel to the selected walker at 60 Hz. Their initial
+# five-metre depth stays fixed through the stride and glance.
+func _stride(steps: PackedVector3Array, subject: int) -> void:
 	for frame: int in range(1, 25):
 		await process_frame
 		for i: int in poses.size():
@@ -121,7 +135,7 @@ func _stride(steps: PackedVector3Array) -> void:
 			pose.update(1.0 / 60)
 			rigs[i].global_transform = pose.root
 			rigs[i].apply_pose(pose)
-		cam.position += steps[2]
+		cam.position += steps[subject]
 		RenderingServer.force_draw(false, 1.0 / 60)
 		if frame % 6 == 0:
 			var image := root.get_texture().get_image()
@@ -136,6 +150,9 @@ func _pan(previous: Image) -> void:
 	const TEMPLES := [Vector2i(333, 310), Vector2i(367, 310), Vector2i(581, 326),
 		Vector2i(778, 289), Vector2i(813, 289), Vector2i(1006, 333)]
 	const PATCH_SIZE := Vector2i(9, 13)
+	const BEARD := Rect2i(788, 309, 24, 18)
+	var beard_error := 0.0
+	var beard_peak := 0.0
 	var temple_error := 0.0
 	var peak := 0.0
 	var total := 0.0
@@ -159,10 +176,16 @@ func _pan(previous: Image) -> void:
 			var stats := pan_stats(previous, current, patch)
 			temple_error += stats.x
 			peak = maxf(peak, stats.y)
+		var jaw := BEARD
+		jaw.position.x -= frame
+		var beard := pan_stats(previous, current, jaw)
+		beard_error += beard.x
+		beard_peak = maxf(beard_peak, beard.y)
 		previous = current
 	var samples := 8 * TEMPLES.size() * PATCH_SIZE.x * PATCH_SIZE.y
 	print("Motion-compensated temple luma RMSE ", sqrt(temple_error / samples), " peak ", peak)
 	print("Motion-compensated hair luma RMSE ", sqrt(total / 8.0))
+	print("Motion-compensated beard luma RMSE ", sqrt(beard_error / (8 * BEARD.get_area())), " peak ", beard_peak)
 
 
 static func _luma(c: Color) -> float:
@@ -179,6 +202,47 @@ static func pan_stats(previous: Image, current: Image, patch: Rect2i) -> Vector2
 			error += delta * delta
 			peak = maxf(peak, absf(delta))
 	return Vector2(error, peak)
+
+
+# Scan from the lit cheek into the beard. Track the largest one-pixel
+# drop and total contrast separately so erasing the beard is visible.
+static func beard_edge(image: Image, patch: Rect2i) -> Vector2:
+	var total := Vector2.ZERO
+	for y: int in range(patch.position.y, patch.end.y):
+		var skin := _luma(image.get_pixel(patch.position.x, y))
+		var previous := skin
+		var lowest := skin
+		var step := 0.0
+		for x: int in range(patch.position.x + 1, patch.end.x):
+			var level := _luma(image.get_pixel(x, y))
+			step = maxf(step, previous - level)
+			lowest = minf(lowest, level)
+			previous = level
+		total += Vector2(step, skin - lowest)
+	return total / patch.size.y
+
+
+# Compare the dark centre with the tapered ends. The cheek is a
+# steadier reference than the forehead when a fringe crosses the brow.
+static func eye_shadow(image: Image, centre: Vector2i) -> Vector2:
+	var skin := 0.0
+	for y: int in [centre.y + 4, centre.y + 5]:
+		for x: int in range(centre.x - 3, centre.x + 4):
+			skin += _luma(image.get_pixel(x, y))
+	skin /= 14.0
+	var core := 0.0
+	var ends := 0.0
+	for dx: int in range(-5, 6):
+		var lowest := skin
+		for y: int in range(centre.y - 2, centre.y + 3):
+			lowest = minf(lowest, _luma(image.get_pixel(centre.x + dx, y)))
+		if absi(dx) <= 1:
+			core += skin - lowest
+		elif absi(dx) >= 3:
+			ends += skin - lowest
+	if core == 0.0:
+		return Vector2.ZERO
+	return Vector2(core / (3.0 * skin), ends / (2.0 * core))
 
 
 # Brightest ridge between two darker rows in a 3 by 10 pixel column.

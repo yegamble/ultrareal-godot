@@ -190,6 +190,35 @@ func test_long_hair_edge_coverage() -> void:
 		check(thin > 40 and thin < 160, "sparse edges around a dense centre")
 
 
+func test_loose_lock_tapers_below_the_ear() -> void:
+	# The profile walker and a cut parted on the other side. The two
+	# locks end the shell, each with eight hexagonal rings and a cap.
+	for seed_id: int in [51, 442]:
+		var d := BodyParams.canonical("female")
+		d.appearance_seed = seed_id
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(d)
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		m._hair_shell(20, BodyParams.HAIR_LONG, HumanMesh.PART_HAIR)
+		var first := m._v.size() - 98
+		var loose := first if m._v[first + 48].y < m._v[first + 97].y else first + 49
+		for lock: int in [first, first + 49]:
+			var previous := INF
+			for ring: int in 8:
+				var start := lock + ring * 6
+				var depth := m._v[start + 1].z - m._v[start + 5].z
+				var width := m._v[start].x - m._v[start + 3].x
+				var aspect := depth / width
+				if lock != loose or ring <= 3:
+					check(aspect > 1.5 and aspect < 1.6, "retain the tucked side and upper lock")
+				else:
+					check(aspect < previous, "progressively narrow the profile below the lobe")
+				previous = aspect
+			if lock == loose:
+				check(previous > 0.75 and previous < 1.0, "free end retains breadth without a deep profile")
+
+
 func test_short_locks_stay_below_crest_and_separate() -> void:
 	# Include the short blond cut from the five-metre resident capture.
 	for seed_id: int in [-221004274964534385, 43, 52, 119]:
@@ -248,3 +277,46 @@ func test_temple_contour_and_coverage() -> void:
 				var minimum := coverage - 0.5 * (0.33 + 0.28 * fringe)
 				check(coverage < 0.9 and minimum > 0.5, "soft roots stay above the discard threshold")
 	check(levels.max() - levels.min() > 0.006, "the cut varies in length between residents")
+
+
+func test_hair_contact_at_ear() -> void:
+	# Same head as the profile walker. Compare the exposed ear against
+	# locks falling over it without changing the head or the lighting.
+	var d := BodyParams.canonical("female")
+	d.appearance_seed = 51
+	var p := BodyParams.from_identity(d)
+	for style: int in [BodyParams.HAIR_SHORT, BodyParams.HAIR_LONG]:
+		p.hair_style = style
+		var m := HumanMesh.new()
+		m.p = p
+		m.j = HumanSkeleton.joints(p)
+		m._trunk(52)
+		var start := m._v.size()
+		m._hair_shell(20, style, HumanMesh.PART_HAIR)
+		check_eq(m._ear_roots.size(), 2, "check both ears")
+		for ear: int in m._ear_roots:
+			# On the first visible contour, compare the upper recess
+			# with the exposed lobe. The next contour is the raised rim.
+			var upper := m._c0[4 * (ear + 12 + 3) + 3]
+			var lobe := m._c0[4 * (ear + 12 + 9) + 3]
+			check(lobe > 0.8 and m._c0[4 * (ear + 24 + 3) + 3] == 1.0, "preserve the lobe and rolled rim")
+			if style == BodyParams.HAIR_LONG:
+				check(upper > 0.1 and upper < 0.6 * lobe, "overhanging hair shades the recess")
+			else:
+				check_eq(upper, lobe, "cut above ear leaves the recess clear")
+		for col: int in [1, 21]:
+			var tip := start + 2 * 44 + col
+			var skin := -m._uv[tip].y
+			var coverage := m._c0[4 * tip + 3]
+			if style == BodyParams.HAIR_LONG:
+				check(skin > 0.2 and skin < 0.45, "skin tint remains in the sparse sideburn")
+				check(coverage > 0.12 and coverage < 0.4, "gaps beside the long lock")
+				var transition := m._c0[4 * (tip + 44) + 3]
+				check(transition > coverage and transition < 0.8, "partial coverage blends the tip into the roots")
+			else:
+				check(skin > 0.10 and skin < 0.20, "denser short sideburn")
+				check(coverage > 0.8, "keep the cropped roots dense")
+			check(m._uv[start + col].y < 0.0, "carry the skin tint to the lower edge")
+			var rear := 43 if col == 1 else 23
+			check(m._uv[start + 2 * 44 + rear].y > 0.0, "no skin patch behind the ear")
+			check(m._uv[start + 5 * 44 + col].y > 0.0, "full hair colour above the taper")
