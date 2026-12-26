@@ -6,6 +6,8 @@ Only verified facts go here, newest first.
 
 - [Cheek lighting and pose cost](docs/reports/cheek-light-falloff.md). The shadow below the eye now turns gradually toward the jaw. Two profiles still have a hard edge near the temple. The pose solver reuses arm and breathing measurements.
 
+- [Damaged walls](docs/screenshots/damage/README.md). Bricks drop out and crack along the joints, render falls off its brickwork, boards snap to the studs and concrete spalls to aggregate and bars. On bare timber at 80 % damage the share of wall turning pale fell from 48.4 to 4.8 %. No reference photo of broken timber or concrete yet.
+
 - [Tied hair at five metres](docs/reports/tied-roots.md). The roots now sweep down toward the heavy temple as in the lit street clip. The tail still looks solid and the cheek lighting changes abruptly below the eyes.
 
 - [Gaze at five metres](docs/reports/gaze-contrast.md). With the head still, the dark centre now moves across both eyes. A narrower closed lash hides the gaze. Tied hair still looks sculpted, and in shade the eye sockets are too dark.
