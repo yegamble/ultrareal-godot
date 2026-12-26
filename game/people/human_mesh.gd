@@ -18,7 +18,8 @@ extends RefCounted
 ##   UV      = face coordinates (x, y - eye) / head height on head vertices,
 ##             trunk (x, z) scaled to 1.75 m, bag (kind, width fraction), shoe
 ##             (length fraction, height), near trouser folds (side * 2,
-##             signed relief in metres), else (around, coord)
+##             signed relief in metres), balding scalp (around, -skin fraction),
+##             else (around, coord)
 ##   BONES / WEIGHTS: 4 influences
 ##   CUSTOM1 (crowd templates only) = (segment a, segment b, weight of b, 0)
 
@@ -860,7 +861,11 @@ func _ear(sg: float) -> void:
 	_wreset()
 	_wadd(HumanSkeleton.HEAD, 1.0)
 	_ear_roots.append(_v.size())
-	var lobe_length := 0.029 + 0.00055 * sin(float(p.seed % 997) * 1.7)
+	var phase := float(p.seed % 997) * 1.7
+	var lobe_length := 0.029 + 0.00055 * sin(phase)
+	var rake := 0.22 + 0.075 * sin(phase * 1.8)
+	var width := 0.015 + 0.0014 * cos(phase)
+	var roll := 0.37 + 0.048 * sin(phase * 1.3)
 	for k: int in PROFILE.size():
 		var start: int = _v.size()
 		var profile: Vector3 = PROFILE[k]
@@ -868,8 +873,8 @@ func _ear(sg: float) -> void:
 			var t: float = TAU * float(i) / float(SIDES)
 			var radius := lobe_length if i == 9 else (0.0295 if i == 3 else 0.031)
 			var y: float = sin(t) * radius * profile.x
-			var z: float = cos(t) * 0.015 * profile.x * (1.0 + y * 9.0) - 0.22 * y
-			var x: float = profile.y - 0.37 * z + 0.12 * y
+			var z: float = cos(t) * width * profile.x * (1.0 + y * 9.0) - rake * y
+			var x: float = profile.y - roll * z + 0.12 * y
 			# Let the front edge meet the temple, with the tragus still
 			# projecting above it. Keep the rear edge free of the skull.
 			if k == 1 or k == 2:
@@ -2008,11 +2013,18 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			var mask: float = smoothstep(root - 0.025, root + (0.023 if crowd or bald else 0.035), v)
 			var lift: float = smoothstep(root + 0.014, root + 0.135, v)
 			var flow: float = th
+			var hair_uv := v
 			if bald:
-				v = lerpf(root, 0.574 + 0.167 * maxf(-sz + 0.18, 0.0) + 0.014 * cos(th * 7.0), u)
+				var temple := smoothstep(-0.78, 0.04, sz)
+				var height := 0.574 + 0.167 * maxf(-sz + 0.18, 0.0) + 0.014 * cos(th * 7.0)
+				height += temple * (0.068 + 0.022 * sin(phase + 5.0 * th))
+				v = lerpf(root, height, u)
 				mask = smoothstep(0.0, 0.24, u) * smoothstep(1.0, 0.63, u) * smoothstep(0.19 + 0.16 * u, 0.01, sz)
 				# Thin the greying band above the ear into sparse stubble.
-				mask *= 1.0 - 0.35 * smoothstep(-0.62, 0.14, sz)
+				mask *= 1.0 - (0.53 + 0.040 * sin(th * 15.0 + phase)) * temple
+				# Short temple hairs reveal skin even where the cutout
+				# remains opaque. Blend up toward the bare crown.
+				hair_uv = -minf(0.78, 0.075 + 0.39 * u * u + 0.68 * temple)
 				lift = mask
 			elif not crowd:
 				# Sweep across the part and settle into soft clumps toward the nape.
@@ -2066,7 +2078,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				pos += Vector3(-0.35 * side, 1.0, 0.38) * crest
 			# Blend the lower roots toward skin. Keep dense fibres
 			# above the material's discard threshold even at minimum noise.
-			_vert(pos, Vector2(th / TAU, v), part, v, flow / TAU, minf(mask, 1.0 - fade))
+			_vert(pos, Vector2(th / TAU, hair_uv), part, v, flow / TAU, minf(mask, 1.0 - fade))
 		if prev >= 0:
 			_strip(prev, start, n, head_c, head_c)
 		prev = start

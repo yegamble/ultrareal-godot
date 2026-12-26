@@ -317,7 +317,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				float fringe = part < 5.5 ? 1.0 - smoothstep(0.62, 0.95, ao) : 0.0;
 				alpha += (strands - 0.5) * (part > 6.5 ? 0.075 : 0.33 + 0.28 * fringe);
 				float root = 1.0 - smoothstep(0.40, part < 5.5 ? 0.96 : 0.84, ao);
-				albedo = mix(albedo, L.skin, part > 6.5 ? (0.055 + root * (0.66 - 0.10 * strands)) : root * (0.53 - 0.31 * strands));
+				albedo = mix(albedo, L.skin, part > 6.5 ? (0.055 + root * (0.66 - 0.10 * strands)) : max(-uv.y, root * (0.53 - 0.31 * strands)));
 			}
 			if (part > 6.5) {
 				// Shorter, sparser fibres under the jaw reveal more skin.
