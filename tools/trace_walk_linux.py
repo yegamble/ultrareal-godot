@@ -77,15 +77,20 @@ def phase_samples(frame, rows):
     Timestamps are approximate near boundaries. Counts are observations,
     never milliseconds, and unsampled intervals remain visible.
     """
-    if "physics_callbacks_us" not in frame:
-        return []
-    spans = [("process", frame["process_ms"]), ("between", frame["between_ms"])]
-    for index, duration in enumerate(frame["physics_callbacks_us"]):
-        if index:
-            spans.append(("gap", frame["physics_gaps_us"][index - 1] / 1000))
-        spans.append(("callbacks", duration / 1000))
-    spans.append(("after", frame["after_physics_ms"]))
     start = frame["unix_ms"] - frame["frame_ms"]
+    if "crowd_resident" in frame:
+        resident = frame["crowd_resident"]
+        start += resident["start_us"] / 1000
+        spans = [(name, resident[name + "_us"] / 1000) for name in ("drive", "pose", "prep", "write")]
+    elif "physics_callbacks_us" in frame:
+        spans = [("process", frame["process_ms"]), ("between", frame["between_ms"])]
+        for index, duration in enumerate(frame["physics_callbacks_us"]):
+            if index:
+                spans.append(("gap", frame["physics_gaps_us"][index - 1] / 1000))
+            spans.append(("callbacks", duration / 1000))
+        spans.append(("after", frame["after_physics_ms"]))
+    else:
+        return []
     result = []
     for name, duration in spans:
         end = start + duration
@@ -98,27 +103,20 @@ def phase_samples(frame, rows):
     return result
 
 
-def report(frame, samples, times):
-    end = frame["unix_ms"]
-    first = bisect.bisect_left(times, end - frame["frame_ms"]) - 1
-    last = bisect.bisect_left(times, end)
-    if first < 0 or last >= len(times):
-        return
-    window = samples[first:last + 1]
+def window_stats(window, inside):
+    """Counter deltas include the two bracketing observations."""
     cpus = {row[1] for row in window}
-    inside = [row for row in window if end - frame["frame_ms"] <= row[0] <= end]
-    result = dict(frame, phases=phase_samples(frame, inside), samples=len(window), cpus=sorted(cpus),
+    result = dict(samples=len(window), cpus=sorted(cpus),
                   thread_states=Counter(row[3] for row in inside),
                   wait_sites=Counter(row[4] for row in inside if row[4] and row[4] != "0"),
-                  sample_window_ms=times[last] - times[first],
+                  sample_window_ms=window[-1][0] - window[0][0],
                   max_sample_gap_ms=max(b[0] - a[0] for a, b in zip(window, window[1:])))
-    # Deltas bracket the frame. A throttle can affect any cgroup member.
+    # A throttle can affect any cgroup member.
     for column, name in enumerate(("minor_faults", "major_faults", "cgroup_throttles"), 5):
         start, stop = window[0][column], window[-1][column]
         if start is not None and stop is not None and stop >= start:
             result[name] = stop - start
-    # These include time on either side of the frame in the two bracketing
-    # samples. Keep the bracket width and raw frame duration in the report.
+    # Keep the bracket width and raw frame duration in the report.
     if len(window[0]) >= 10 and len(window[-1]) >= 10:
         for column, name in ((8, "thread_running_ms"), (9, "thread_queued_ms")):
             start, stop = window[0][column], window[-1][column]
@@ -127,6 +125,30 @@ def report(frame, samples, times):
     if len(cpus) == 1:
         ticks = window[-1][2] - window[0][2]
         result["cpu_steal_ms"] = ticks * 1000 / os.sysconf("SC_CLK_TCK")
+    return result
+
+
+def report(frame, samples, times):
+    end = frame["unix_ms"]
+    start = end - frame["frame_ms"]
+    first = bisect.bisect_left(times, start) - 1
+    last = bisect.bisect_left(times, end)
+    if first < 0 or last >= len(times):
+        return
+    window = samples[first:last + 1]
+    inside = [row for row in window if start <= row[0] <= end]
+    result = dict(frame, phases=phase_samples(frame, inside), **window_stats(window, inside))
+    if "crowd_resident" in frame:
+        # Short updates often fit between observations. Never reuse the
+        # containing frame's scheduler deltas for an unsampled resident.
+        begin = start + frame["crowd_resident"]["start_us"] / 1000
+        finish = begin + frame["steps_us"]["people.crowd_slowest"] / 1000
+        i = bisect.bisect_left(times, begin)
+        j = bisect.bisect_left(times, finish)
+        stats = {"interior_samples": j - i}
+        if 0 < i < j < len(times):
+            stats.update(window_stats(samples[i - 1:j + 1], samples[i:j]))
+        result["resident_window"] = stats
     print("WALK_SAMPLE", json.dumps(result))
     return True
 

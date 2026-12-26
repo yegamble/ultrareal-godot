@@ -8,10 +8,10 @@ import trace_walk_linux as trace
 
 
 class WalkTraceTest(TestCase):
-    def report(self, rows):
+    def report(self, rows, **extra):
         result = io.StringIO()
         with redirect_stdout(result):
-            trace.report({"unix_ms": 300, "frame_ms": 255.672}, rows, [r[0] for r in rows])
+            trace.report(dict(unix_ms=300, frame_ms=255.672, **extra), rows, [r[0] for r in rows])
         return json.loads(result.getvalue().removeprefix("WALK_SAMPLE "))
 
     def test_bracketed_deltas_preserve_wall_time(self):
@@ -57,6 +57,28 @@ class WalkTraceTest(TestCase):
                             (302, 2, 9, "R", "", 1, 0, None, 9250000, 121003000)])
         self.assertNotIn("thread_running_ms", data)
         self.assertNotIn("thread_queued_ms", data)
+
+    def test_slowest_resident_has_its_own_bracket(self):
+        # Resident spans [100, 200) within [44.328, 300].
+        extra = dict(crowd_resident=dict(start_us=55672, drive_us=60000, pose_us=10000,
+                                         prep_us=20000, write_us=10000),
+                     steps_us={"people.crowd_slowest": 100000})
+        rows = [(44, 2, 5, "R", "", 2, 0, None), (90, 1, 7, "S", "other", 5, 0, None),
+                (110, 1, 7, "D", "io_schedule", 6, 0, None), (160, 1, 8, "R", "", 6, 0, None),
+                (195, 1, 8, "R", "", 6, 0, None), (200, 1, 8, "S", "other", 6, 0, None),
+                (301, 2, 6, "R", "", 9, 0, None)]
+        data = self.report(rows, **extra)
+        self.assertEqual([p["samples"] for p in data["phases"]], [1, 1, 0, 1])
+        resident = data["resident_window"]
+        self.assertEqual(resident["interior_samples"], 3)
+        self.assertEqual(resident["sample_window_ms"], 110)
+        self.assertEqual(resident["minor_faults"], 1)
+        self.assertEqual(resident["wait_sites"], {"io_schedule": 1})
+        self.assertIn("cpu_steal_ms", resident)
+        self.assertNotIn("cpu_steal_ms", data)
+        gap = self.report(rows[:2] + rows[-2:], **extra)
+        self.assertEqual(gap["resident_window"], {"interior_samples": 0})
+        self.assertNotIn("resident_window", self.report(rows))
 
     def test_minute_requires_complete_population_and_window(self):
         row = dict(population=128, submitted_min=128, measured_s=60.003, frames=8000, frame_ms=100)

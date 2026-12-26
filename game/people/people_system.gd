@@ -305,6 +305,14 @@ func _process_body(delta: float) -> void:
 	var longest_us: int = 0
 	var buffer_us := 0
 	var longest_write_us := 0
+	var pose_end := 0
+	var slow_start := 0
+	var slow_ordinal := 0
+	var slow_hidden := false
+	var slow_drive := 0
+	var slow_pose := 0
+	var slow_prep := 0
+	var slow_write := 0
 	for p: Person in _order:
 		var tp: int = Time.get_ticks_usec()
 		_drive_pose(p)
@@ -374,7 +382,8 @@ func _process_body(delta: float) -> void:
 				p.pose.crowd_root.origin += Vector3(dp.x, p.pose.floor_y - p.root_floor, dp.z)
 			if probe:
 				drive_us += gait_start - tp
-				pose_us += Time.get_ticks_usec() - gait_start
+				pose_end = Time.get_ticks_usec()
+				pose_us += pose_end - gait_start
 			p.root_pos = p.pos
 			p.root_floor = p.pose.floor_y
 			if p.crowd_scale.y == 0.0:
@@ -393,7 +402,16 @@ func _process_body(delta: float) -> void:
 				var write_us := tp + elapsed - write_start
 				buffer_us += write_us
 				longest_write_us = maxi(longest_write_us, write_us)
-				longest_us = maxi(longest_us, elapsed)
+				# Keep one resident's split. The largest write can be someone else's.
+				if elapsed > longest_us:
+					longest_us = elapsed
+					slow_start = tp
+					slow_ordinal = stat_crowd
+					slow_hidden = was_hidden
+					slow_drive = gait_start - tp
+					slow_pose = pose_end - gait_start
+					slow_prep = write_start - pose_end
+					slow_write = write_us
 	if probe:
 		# Partition the CPU loop. The slowest resident is a diagnostic,
 		# already included in the three subtotals. Upload is separate.
@@ -403,7 +421,17 @@ func _process_body(delta: float) -> void:
 		fr[&"people.crowd_pack"] = int(fr.get(&"people.crowd_pack", 0)) + crowd_us - drive_us - pose_us
 		fr[&"people.crowd_buffer"] = int(fr.get(&"people.crowd_buffer", 0)) + buffer_us
 		fr[&"people.crowd_max_write"] = maxi(int(fr.get(&"people.crowd_max_write", 0)), longest_write_us)
-		fr[&"people.crowd_slowest"] = maxi(int(fr.get(&"people.crowd_slowest", 0)), longest_us)
+		var previous := int(fr.get(&"people.crowd_slowest", 0))
+		fr[&"people.crowd_slowest"] = maxi(previous, longest_us)
+		if longest_us > previous:
+			var counts := FrameProbe.counts
+			counts[&"crowd_slow_start_us"] = slow_start
+			counts[&"crowd_slow_ordinal"] = slow_ordinal
+			counts[&"crowd_slow_hidden"] = int(slow_hidden)
+			counts[&"crowd_slow_drive_us"] = slow_drive
+			counts[&"crowd_slow_pose_us"] = slow_pose
+			counts[&"crowd_slow_prep_us"] = slow_prep
+			counts[&"crowd_slow_write_us"] = slow_write
 		# Include setup, loop overhead and time between individual updates.
 		var overhead := Time.get_ticks_usec() - batch_start - near_us - crowd_us
 		FrameProbe.count(&"people_batch_overhead_us", overhead)

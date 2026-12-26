@@ -484,6 +484,7 @@ var _jaw_angle: float
 var _cheek_height: float
 var _mouth_scale: float
 var _mouth_lift: float
+var _corner_lift: float
 var _nose_drop: float
 var _bridge_depth: float
 var _cheek_plane: float
@@ -660,6 +661,16 @@ func _mouth_shift(v: float, x: float) -> float:
 	return _mouth_lift * band * smoothstep(0.154, 0.104, absf(x) / p.head_h)
 
 
+# Bend the lip rows together at the corners, leaving the central bow
+# and the hollow below it alone. Match the width of the rest mouth.
+func _corner_shift(v: float, x: float) -> float:
+	var u := absf(x) / (p.head_h * _mouth_scale)
+	if u <= 0.030 or u >= 0.18:
+		return 0.0
+	var bend := smoothstep(0.030, 0.098, u) * smoothstep(0.18, 0.115, u)
+	return _corner_lift * bend * smoothstep(0.10, 0.166, v) * smoothstep(0.278, 0.22, v)
+
+
 func _trunk(n: int) -> void:
 	# Keep these traits independent of clothing choices and their random stream.
 	var face_rng := RandomNumberGenerator.new()
@@ -693,6 +704,7 @@ func _trunk(n: int) -> void:
 	if not crowd:
 		var lift := face_rng.randf_range(-0.010, 0.010) - _nose_drop / 3.0
 		_mouth_lift = clampf(lift, -0.014, 0.014) * p.head_h * maturity
+		_corner_lift = face_rng.randf_range(-0.010, 0.010) * p.head_h * maturity
 	var keys: Array[PackedFloat32Array] = _trunk_keys()
 	var s: float = p.height / 1.75
 	var ys := PackedFloat32Array()
@@ -821,7 +833,7 @@ func _trunk(n: int) -> void:
 				var r := radii[mini(i, n - i)]
 				pos = ring_c + Vector3(cx * r, 0.0, sz * r)
 				if not crowd and sz > 0.0 and v > 0.081 and v < 0.30:
-					pos.y += _mouth_shift(v, pos.x)
+					pos.y += _mouth_shift(v, pos.x) + _corner_shift(v, pos.x)
 				# Move the nasal rings as a unit. Keep the lips, eyes and
 				# side planes fixed, with room for the philtrum in between.
 				if sz > 0.0 and v > 0.234 and v < 0.486:
@@ -2633,10 +2645,14 @@ func _beard(rings: int) -> void:
 			var depth: float = lerpf(thick * m * m + 0.00045 * hs,
 					thick * smoothstep(0.50, 1.0, m) - 0.0011 * hs, smoothstep(0.027, 0.048, x))
 			var pos: Vector3 = _shell(c + Vector3(cx * r, 0.0, sz * r), depth)
+			var rest_y := pos.y
 			if sz > 0.0 and v > 0.081 and v < 0.30:
 				pos.y += _mouth_shift(v, cx * r)
+				# Sample the same lip pad for rounded vowels as before the bend.
+				rest_y = pos.y
+				pos.y += _corner_shift(v, cx * r)
 			_face_weights(pos, v, sz)
-			_vert(pos, Vector2(pos.x / p.head_h, (pos.y - p.eye_y) / p.head_h), PART_BEARD, v, fposmod(th / TAU, 1.0), m)
+			_vert(pos, Vector2(pos.x / p.head_h, (rest_y - p.eye_y) / p.head_h), PART_BEARD, v, fposmod(th / TAU, 1.0), m)
 		if prev >= 0:
 			_strip(prev, start, n, prev_c, c)
 		prev = start

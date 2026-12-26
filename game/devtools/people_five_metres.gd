@@ -117,6 +117,8 @@ func _run(mode: String) -> void:
 			var edge := beard_edge(image, Rect2i(788, 315, 6, 8))
 			print("Beard cheek edge, mean steepest step %.2f, mean contrast %.2f" % [edge.x, edge.y])
 		elif mode == "curls" and args[2].capitalize() == "Medium" and variant == "":
+			for centre: Vector2i in [Vector2i(571, 343), Vector2i(799, 317)]:
+				print("Lip crease at ", centre, " left / centre / right luma dip ", lip_crease(image, centre))
 			for centre: Vector2i in [Vector2i(571, 336), Vector2i(800, 310)]:
 				print("Nose at %s, central separation %.1f%% of tip" % [
 					centre, 100.0 * nose_separation(image, centre)])
@@ -212,6 +214,22 @@ func _pan(previous: Image) -> void:
 	print("Motion-compensated temple luma RMSE ", sqrt(temple_error / samples), " peak ", peak)
 	print("Motion-compensated hair luma RMSE ", sqrt(total / 8.0))
 	print("Motion-compensated beard luma RMSE ", sqrt(beard_error / (8 * BEARD.get_area())), " peak ", beard_peak)
+
+
+# A tilted mouth can cross rows. Find the strongest local dip in
+# each three-column strip separately. Keep centre and both ends
+# so fading the entire mouth cannot be mistaken for taper.
+static func lip_crease(image: Image, centre: Vector2i) -> Vector3:
+	var dips := Vector3.ZERO
+	for i: int in 3:
+		var x := centre.x + (i - 1) * 4
+		for y: int in range(centre.y - 2, centre.y + 3):
+			var dip := 0.0
+			for col: int in range(x - 1, x + 2):
+				dip += _luma(image.get_pixel(col, y - 2)) + _luma(image.get_pixel(col, y + 2))
+				dip -= 2.0 * _luma(image.get_pixel(col, y))
+			dips[i] = maxf(dips[i], dip / 6.0)
+	return dips
 
 
 # Signed blue cast and brightness of a 3 by 3 patch in the display image.

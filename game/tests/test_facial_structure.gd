@@ -79,6 +79,48 @@ func test_nasal_profile_and_landmark_alignment() -> void:
 	check(low.z > 41.8 and high.z < 48.4 and high.z - low.z > 4.0, "varied mouth height on a fixed skull")
 
 
+func test_lip_corner_bend_and_beard_alignment() -> void:
+	var low := INF
+	var high := -INF
+	var strongest: HumanMesh
+	var peak := 0.0
+	for seed_id: int in range(1, 17):
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical("male"))
+		m.p.seed = seed_id
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var n := m._jaw_columns
+		var seam := m._jaw_start + n * HumanMesh.HEAD_LEVELS.find(0.196) + n / 2
+		check_near(m._v[seam].y, m.p.chin_y + 0.196 * m.p.head_h + m._mouth_lift, 0.000001, "centre stays put")
+		for side: int in [-1, 1]:
+			var corner := seam + side * 4
+			var bend := (m._v[corner].y - m._v[seam].y) / m.p.head_h
+			low = minf(low, bend)
+			high = maxf(high, bend)
+			check(m._v[corner - n].y < m._v[corner].y and m._v[corner].y < m._v[corner + n].y, "lips stay ordered")
+			if absf(bend) > absf(peak):
+				strongest = m
+				peak = bend
+	print("    lip corner heights relative to centre in mm ", low * 230.0, " to ", high * 230.0)
+	if not check(low < -0.004 and high > 0.004 and high - low > 0.011, "both raised and lowered corners"):
+		return
+	check(maxf(-low, high) < 0.0101, "at most 2.3 mm on a 230 mm head")
+	# Columns 3 of 40 and 4 of 52 are within half a degree of each
+	# other. Remove just the bend and compare motion at the moustache.
+	var first := strongest._v.size()
+	strongest._beard(23)
+	var count := strongest._v.size() - first
+	var columns := count / 23
+	strongest._corner_lift = 0.0
+	strongest._beard(23)
+	for side: int in [-1, 1]:
+		var corner := first + 11 * columns + columns / 2 + side * 3
+		var travel := (strongest._v[corner].y - strongest._v[corner + count].y) / strongest.p.head_h
+		check_near(travel, peak, 0.0015, "moustache follows the skin at the corner")
+		check_eq(strongest._uv[corner], strongest._uv[corner + count], "rounded vowel samples the same lip pad")
+
+
 func test_beard_follows_mouth_height() -> void:
 	var m := HumanMesh.new()
 	m.p = BodyParams.from_identity(BodyParams.canonical("male"))
@@ -147,6 +189,21 @@ func test_ear_lobe_shades_only_the_attachment() -> void:
 			check(m._c0[(nearest - 3 * m._jaw_columns) * 4 + 3] > 0.95, "lower jaw stays clear")
 			for offset: int in [-2, 2]:
 				check(m._c0[(nearest + offset) * 4 + 3] > 0.95, "cheek and nape stay clear")
+
+
+func test_lip_crease_tracks_each_corner() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(11, 9, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(5, 4)
+	patch.fill(Color8(160, 160, 160))
+	check_eq(Capture.lip_crease(patch, centre), Vector3.ZERO, "no crease")
+	patch.fill_rect(Rect2i(0, 4, 11, 1), Color8(100, 100, 100))
+	check_eq(Capture.lip_crease(patch, centre), Vector3(60, 60, 60), "uniform bar")
+	patch.fill(Color8(160, 160, 160))
+	patch.fill_rect(Rect2i(0, 2, 3, 1), Color8(120, 120, 120))
+	patch.fill_rect(Rect2i(4, 4, 3, 1), Color8(100, 100, 100))
+	patch.set_pixel(10, 6, Color8(130, 130, 130))
+	check_eq(Capture.lip_crease(patch, centre), Vector3(40, 60, 10), "independent rows and partial coverage")
 
 
 func test_hair_sample_separates_brightness_from_blue_cast() -> void:
