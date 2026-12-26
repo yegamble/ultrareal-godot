@@ -240,19 +240,25 @@ func _tri(a: int, b: int, c: int, outward: Vector3) -> void:
 	# Reuse the winding cross product as the area-weighted normal.
 	# Vertices stay fixed once emitted, including at the thumb web.
 	var face := (_v[c] - pa).cross(_v[b] - pa)
-	if face.dot(outward) < 0.0:
-		_idx.append(a); _idx.append(c); _idx.append(b)
-		face = -face
-	else:
-		_idx.append(a); _idx.append(b); _idx.append(c)
+	face = _emit_face(a, b, c, face, outward)
 	_normal_sum[a] += face
 	_normal_sum[b] += face
 	_normal_sum[c] += face
 
 
+func _emit_face(a: int, b: int, c: int, face: Vector3, outward: Vector3) -> Vector3:
+	if face.dot(outward) < 0.0:
+		_idx.append(a); _idx.append(c); _idx.append(b)
+		face = -face
+	else:
+		_idx.append(a); _idx.append(b); _idx.append(c)
+	return face
+
+
 ## Connects ring r (start index s0) to ring r+1 (start s1), n points each,
 ## closed around; [param centers] gives the axis points for the outward test.
 func _strip(s0: int, s1: int, n: int, c0: Vector3, c1: Vector3, opening: int = -1) -> void:
+	var axis := (c0 + c1) * 0.5
 	for i: int in n:
 		if i == opening:
 			continue
@@ -261,10 +267,20 @@ func _strip(s0: int, s1: int, n: int, c0: Vector3, c1: Vector3, opening: int = -
 		var b: int = s0 + i2
 		var c: int = s1 + i2
 		var d: int = s1 + i
-		var mid: Vector3 = (_v[a] + _v[b] + _v[c] + _v[d]) * 0.25
-		var out: Vector3 = mid - (c0 + c1) * 0.5
-		_tri(a, b, c, out)
-		_tri(a, c, d, out)
+		var pa := _v[a]
+		var pb := _v[b]
+		var pc := _v[c]
+		var pd := _v[d]
+		var outward := (pa + pb + pc + pd) * 0.25 - axis
+		# Both faces share the diagonal. Wind each independently, then
+		# accumulate in triangle order, including the previous rings.
+		var diag := pc - pa
+		var first := _emit_face(a, b, c, diag.cross(pb - pa), outward)
+		var second := _emit_face(a, c, d, (pd - pa).cross(diag), outward)
+		_normal_sum[a] = _normal_sum[a] + first + second
+		_normal_sum[b] += first
+		_normal_sum[c] = _normal_sum[c] + first + second
+		_normal_sum[d] += second
 
 
 ## Closes a ring with a fan to [param center_idx]; [param outward] is the cap normal.

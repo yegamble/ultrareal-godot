@@ -2160,6 +2160,37 @@ func test_trouser_knee_shape() -> void:
 	check(widths.x > 0.095 and widths.y - widths.x > 0.004, "side seam narrows around the knee")
 
 
+func test_strip_matches_individual_triangles() -> void:
+	var strip := HumanMesh.new()
+	var separate := HumanMesh.new()
+	# Three rings share the middle normals. Twist the last ring far
+	# enough for the two triangles of a quad to wind independently.
+	for m: HumanMesh in [strip, separate]:
+		for row: int in 3:
+			for col: int in 5:
+				var angle := col * TAU / 5.0
+				if row == 2:
+					angle += 0.4 if col == 1 else 2.1
+				var point := Vector3(cos(angle), row * 0.17, sin(angle))
+				m._vert(point, Vector2.ZERO, HumanMesh.PART_HEAD, 0.0, 0.0)
+	for row: int in 2:
+		var opening := 2 if row == 1 else -1
+		var lo := Vector3.UP * (row * 0.17)
+		var hi := Vector3.UP * ((row + 1) * 0.17)
+		strip._strip(5 * row, 5 * row + 5, 5, lo, hi, opening)
+		for col: int in 5:
+			if col == opening:
+				continue
+			var a := 5 * row + col
+			var b := 5 * row + (col + 1) % 5
+			var points := separate._v
+			var out := (points[a] + points[b] + points[b + 5] + points[a + 5]) * 0.25 - (lo + hi) * 0.5
+			separate._tri(a, b, b + 5, out)
+			separate._tri(a, b + 5, a + 5, out)
+	check_eq(strip._idx, separate._idx, "wrap around the seam and omit the opening")
+	check_eq(strip._normal_sum, separate._normal_sum, "same order and area weighting")
+
+
 func test_surface_winding_and_weights() -> void:
 	var m := HumanMesh.new()
 	m.p = BodyParams.from_identity(BodyParams.canonical("male"))
