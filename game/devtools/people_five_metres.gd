@@ -96,6 +96,12 @@ func _run(mode: String) -> void:
 	BenchUtil.save_image(image, out_dir.path_join("walk42.png"))
 	# Only the centre walker is frontal. These windows are calibrated to
 	# this frame, cast and preset. Report contrast, never gate a light change.
+	if mode == "curls" and variant in ["", "side"] and args.size() > 2 and args[2].capitalize() == "Medium":
+		var side := variant == "side"
+		var lit := hair_sample(image, Vector2i(1263, 287) if side else Vector2i(1244, 286))
+		var shade := hair_sample(image, Vector2i(1230, 302) if side else Vector2i(1267, 306))
+		print("White hair, sheltered minus lit %.1f pp, luma %.1f to %.1f" % [
+			100.0 * (shade.x - lit.x), lit.y, shade.y])
 	if variant not in ["side", "turn"] and args.size() > 2 and image.get_size() == Vector2i(1600, 900):
 		if mode == "residents" and args[2].capitalize() == "Laptop":
 			_report_lids(image, 792, 807, 298)
@@ -206,6 +212,19 @@ func _pan(previous: Image) -> void:
 	print("Motion-compensated temple luma RMSE ", sqrt(temple_error / samples), " peak ", peak)
 	print("Motion-compensated hair luma RMSE ", sqrt(total / 8.0))
 	print("Motion-compensated beard luma RMSE ", sqrt(beard_error / (8 * BEARD.get_area())), " peak ", beard_peak)
+
+
+# Signed blue cast and brightness of a 3 by 3 patch in the display image.
+# Read both so a flat or overexposed crown cannot pass for a softer shadow.
+static func hair_sample(image: Image, centre: Vector2i) -> Vector2:
+	var sum := Vector3i.ZERO
+	for y: int in range(centre.y - 1, centre.y + 2):
+		for x: int in range(centre.x - 1, centre.x + 2):
+			var c := image.get_pixel(x, y)
+			sum += Vector3i(c.r8, c.g8, c.b8)
+	var total := sum.x + sum.y + sum.z
+	var luma := Vector3(sum).dot(Vector3(0.299, 0.587, 0.114)) / 9.0
+	return Vector2(float(sum.z - sum.x) / maxi(1, total), luma)
 
 
 static func _luma(c: Color) -> float:

@@ -117,6 +117,56 @@ func test_hairline_shade_tracks_cut() -> void:
 	check_eq(shades[2], 1.0, "unshaded bald forehead")
 
 
+func test_ear_lobe_shades_only_the_attachment() -> void:
+	for kind: String in ["child", "female", "male", "elder"]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var row := m._jaw_start + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.320)
+		check_eq(m._ear_roots.size(), 2, "both ears present")
+		# The near shader uses the separate ear chart for transmission.
+		if m._ear_roots.size() != 2:
+			continue
+		var correct_chart := true
+		for i: int in m._v.size():
+			if m._c0[4 * i] == HumanMesh.PART_HEAD:
+				var ear_chart := m._c0[4 * i + 2] > 0.5
+				correct_chart = correct_chart and ear_chart == (i >= m._ear_roots[0])
+		check(correct_chart, "only ears transmit through the rim")
+		for ear: int in m._ear_roots:
+			# Find the skin sample just below the lowest point of the rim.
+			var lobe := m._v[ear + 12 + 9]
+			var nearest := row
+			for i: int in range(row + 1, row + m._jaw_columns):
+				if m._v[i].distance_squared_to(lobe) < m._v[nearest].distance_squared_to(lobe):
+					nearest = i
+			var contact := m._c0[nearest * 4 + 3]
+			check(contact > 0.45 and contact < 0.80, "soft contact under lobe")
+			check(m._c0[(nearest - m._jaw_columns) * 4 + 3] > contact, "shadow fades below ear")
+			check(m._c0[(nearest - 3 * m._jaw_columns) * 4 + 3] > 0.95, "lower jaw stays clear")
+			for offset: int in [-2, 2]:
+				check(m._c0[(nearest + offset) * 4 + 3] > 0.95, "cheek and nape stay clear")
+
+
+func test_hair_sample_separates_brightness_from_blue_cast() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(5, 5, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(2, 2)
+	patch.fill(Color.BLACK)
+	check_eq(Capture.hair_sample(patch, centre), Vector2.ZERO, "unlit control")
+	patch.fill(Color.RED)
+	patch.fill_rect(Rect2i(1, 1, 3, 3), Color8(80, 80, 80))
+	check(Capture.hair_sample(patch, centre).is_equal_approx(Vector2(0, 80)), "neutral shade")
+	for level: int in [40, 80]:
+		patch.fill_rect(Rect2i(1, 1, 3, 3), Color8(level, level * 2, level * 3))
+		var sample := Capture.hair_sample(patch, centre)
+		check_near(sample.x, 1.0 / 3, 0.001, "same cast at either exposure")
+		check_near(sample.y, 1.815 * level, 0.01, "retain luma")
+	patch.set_pixel(1, 1, Color8(240, 160, 80))
+	check_near(Capture.hair_sample(patch, centre).x, 7.0 / 27, 0.001, "include the corner")
+
+
 func test_lid_contrast_rejects_merged_shadows() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var strip := Image.create(3, 10, false, Image.FORMAT_RGB8)

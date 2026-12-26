@@ -72,6 +72,14 @@ func test_pale_hair_stays_neutral() -> void:
 			d.appearance_seed = k
 			var p := BodyParams.from_identity(d)
 			var c := p.hair_color
+			# The near hair shader uses linear blue to preserve blonde detail.
+			var scatter := smoothstep(0.11, 0.40, c.srgb_to_linear().b)
+			if index == 7:
+				check(is_equal_approx(scatter, 1.0), "white receives full scatter")
+			elif index == 6:
+				check(scatter > 0.0 and scatter < 1.0, "grey retains pigment")
+			else:
+				check(is_zero_approx(scatter), "pigmented strands retain detail")
 			if index >= 6:
 				check(maxf(c.r, maxf(c.g, c.b)) - minf(c.r, minf(c.g, c.b)) < 0.105, "grey and white stay near neutral")
 			else:
