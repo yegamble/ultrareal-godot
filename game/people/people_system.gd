@@ -14,7 +14,7 @@ extends Node3D
 ## the pelvis on the reported seat surface, sleeping lies the body on the
 ## reported mattress top, head toward the bed's wall end.
 ## Tiers (per frame, by camera distance): near = pooled HumanRig (skinned mesh,
-## 21-bone Skeleton3D, full procedural animation) for the closest
+## 43-bone Skeleton3D, full procedural animation) for the closest
 ## [member near_count] within [member near_range]; crowd = one MultiMesh per
 ## body template with shader-animated limbs up to [member far_range]; beyond,
 ## or indoors beyond [member interior_range], culled. Meshes are built on
@@ -27,7 +27,8 @@ extends Node3D
 signal occupancy_changed(building_id: int)
 
 const LAYER_PEOPLE: int = 16
-const PURPOSE_NAMES: PackedStringArray = ["at home", "sleeping", "commuting", "working", "school", "errand", "leisure", "visiting", "displaced", "away"]
+const PURPOSE_NAMES: PackedStringArray = ["at home", "sleeping", "commuting", "working", "school", "errand", "leisure", "visiting", "displaced", "away", "appointment"]
+const WORKPLACES: Dictionary = {"office": "office worker", "shop": "shop assistant", "clinic": "clinic staff", "cafe": "cafe staff", "school": "school staff"}
 const OCCUPATION_NAMES: PackedStringArray = ["young child", "pupil", "commuter", "works from home", "homemaker / carer", "retired", "not working", "student"]
 const ROOM_NAMES: PackedStringArray = ["hall", "living room", "kitchen", "dining room", "bedroom", "master bedroom", "bathroom", "WC", "utility room", "study", "family room", "garage"]
 ## Per Settings preset (Low, Medium, High, Ultra, Experimental): near rigs,
@@ -50,6 +51,8 @@ var camera: Node3D
 
 var people: Dictionary = {}       # id -> Person
 var crowd: CrowdRenderer
+var contacts := SoleContacts.new()
+var _use_contacts: bool = false
 var stat_near: int = 0
 var stat_crowd: int = 0
 var stat_hidden: int = 0
@@ -75,6 +78,8 @@ var _occ_dirty: Dictionary = {}    # building id -> true
 var _occ: Dictionary = {}          # building id -> Array of occupant dicts
 var _t_occ: float = 0.0
 var _now: float = 0.0
+var _talk_clock: float = 0.0
+var _sight_ray := PhysicsRayQueryParameters3D.create(Vector3.ZERO, Vector3.FORWARD, 1)
 var _frame: int = 0
 var _settings: Node
 var _order: Array[Person] = []
@@ -124,6 +129,9 @@ func _exit_tree() -> void:
 
 
 func _apply_settings() -> void:
+	_use_contacts = _settings != null and not bool(_settings.get_value("ssao", true))
+	if _use_contacts and contacts.spots.is_empty():
+		contacts.setup(self)
 	var preset: int = 1
 	if _settings != null:
 		preset = int(_settings.get_value("preset", 1))
@@ -235,101 +243,171 @@ func _process(delta: float) -> void:
 func _process_body(delta: float) -> void:
 	var t0: int = Time.get_ticks_usec()
 	_now = float(t0) * 1e-6
+	_talk_clock += delta
 	_frame += 1
 	var tc: int = FrameProbe.begin()
 	_collect_meshes()
 	FrameProbe.end(&"people.collect", tc)
 	var cam: Node3D = camera if camera != null else (get_viewport().get_camera_3d() if is_inside_tree() else null)
 	var cp: Vector3 = cam.global_position if cam != null else Vector3.ZERO
-	# Interpolate everyone, then rank by distance for the near slots.
-	_order.clear()
+	# Partition while sampling. Release hidden and out-of-range rigs
+	# before any new assignment, including when the camera moves abruptly.
+	var ts: int = FrameProbe.begin()
+	var lim: float = near_range + 3.0
+	_cand.clear()
+	_rest.clear()
+	stat_hidden = 0
 	for id: int in people:
 		var p: Person = people[id]
-		if p.n == 0 or p.params == null:
-			p.visible = false
+		p.wants_rig = false
+		p.visible = p.n > 0 and p.params != null and _sample_visible(p, cp, delta)
+		if p.visible and p.dist < lim:
+			_cand.append(p)
 			continue
-		if p.hold > 0.0:
-			p.hold -= delta
-			p.extra_delay = minf(p.extra_delay + delta, 1.6)
-		elif p.extra_delay > 0.0:
-			p.extra_delay = maxf(0.0, p.extra_delay - delta * 0.5)
-		p.sample(_now - interp_delay - p.extra_delay)
-		p.dist = p.pos.distance_to(cp)
-		var vis: bool = p.dist < far_range and not (p.indoors and p.dist > interior_range)
-		vis = vis and int(p.place.get("purpose", 0)) != 9
-		p.visible = vis
-		if vis:
-			_order.append(p)
-	# Only the near candidates need ranking (a lambda sort of everyone costs
-	# ~1 ms of GDScript per frame at 100 people): move them to the front.
-	var cand: Array[Person] = _cand
-	cand.clear()
-	var rest: Array[Person] = _rest
-	rest.clear()
-	var lim: float = near_range + 3.0
-	for p: Person in _order:
-		if p.dist < lim:
-			cand.append(p)
+		if p.tier == 2:
+			var release_start := FrameProbe.begin()
+			_rig_release(p)
+			FrameProbe.end(&"people.visibility_release", release_start)
+		if p.visible:
+			_rest.append(p)
 		else:
-			rest.append(p)
-	if cand.size() > 1:
-		cand.sort_custom(_closer)
+			p.tier = 0
+			stat_hidden += 1
+	FrameProbe.end(&"people.visibility", ts)
+	# A closer resident can displace a visible talker. Resolve every
+	# slot first so the incoming person can reuse that rig this frame.
+	var tr: int = FrameProbe.begin()
+	if _cand.size() > 1:
+		_cand.sort_custom(_closer)
+	var slots: int = near_count
+	for p: Person in _cand:
+		if slots > 0 and (p.tier == 2 or p.dist < near_range) and _ensure_mesh(p):
+			p.wants_rig = true
+			slots -= 1
+		elif p.tier == 2:
+			_rig_release(p)
 	_order.clear()
-	_order.append_array(cand)
-	_order.append_array(rest)
+	_order.append_array(_cand)
+	_order.append_array(_rest)
+	FrameProbe.end(&"people.rank", tr)
+	var batch_start := FrameProbe.begin()
+	contacts.begin()
 	crowd.begin()
-	var near_used: int = 0
 	stat_near = 0
 	stat_crowd = 0
-	stat_hidden = 0
 	var near_us: int = 0
 	var crowd_us: int = 0
+	var probe: bool = FrameProbe.enabled
+	var drive_us: int = 0
+	var pose_us: int = 0
+	var longest_us: int = 0
+	var buffer_us := 0
+	var longest_write_us := 0
 	for p: Person in _order:
 		var tp: int = Time.get_ticks_usec()
-		var want_near: bool = near_used < near_count and p.dist < (near_range + (3.0 if p.tier == 2 else 0.0))
-		if want_near and not _ensure_mesh(p):
-			want_near = false
 		_drive_pose(p)
-		if want_near:
-			near_used += 1
+		var was_hidden: bool = p.tier == 0
+		if was_hidden:
+			# No recent motion or contact sample. Start at today's floor
+			# and force a fresh crowd root even on a decimated frame.
+			p.pose.snap(p.pose.pos, p.pose.heading)
+			p.crowd_dt = 0.0
+		if p.wants_rig:
+			if probe:
+				FrameProbe.end(&"people.near_drive", tp)
+			p.pose.look_at_dir = Vector3.ZERO
+			p.pose.talk_phase = -1.0
+			if p.activity == HumanPose.ACT_TALK:
+				p.watch_until = 0.0
+				var face_start: int = FrameProbe.begin()
+				_face_partner(p)
+				FrameProbe.end(&"people.near_partner", face_start)
+			elif p.activity == HumanPose.ACT_IDLE:
+				var watch_start: int = FrameProbe.begin()
+				_watch_passing(p, world.traffic if world != null else null)
+				FrameProbe.end(&"people.near_watch", watch_start)
+			else:
+				p.watch_until = 0.0
 			var tn: int = FrameProbe.begin()
 			_to_near(p)
 			FrameProbe.end(&"people.to_near", tn)
-			p.pose.update(delta)
+			# A distant crowd update may have been decimated. Account for
+			# unprocessed travel once, including its elapsed time.
+			var solver_start: int = FrameProbe.begin()
+			p.pose.update(delta + p.crowd_dt, probe)
+			FrameProbe.end(&"people.near_pose", solver_start)
+			var rig_start: int = FrameProbe.begin()
+			p.crowd_dt = 0.0
 			p.rig.global_transform = p.pose.root
+			if probe:
+				FrameProbe.end(&"people.rig_transform", rig_start)
 			p.rig.apply_pose(p.pose)
+			var outdoors_start := Time.get_ticks_usec() if probe else 0
 			p.rig.set_outdoors(not p.indoors)
+			if probe:
+				FrameProbe.end(&"people.rig_outdoors", outdoors_start)
+			FrameProbe.end(&"people.near_rig", rig_start)
+			if _use_contacts:
+				var contact_start: int = FrameProbe.begin()
+				contacts.add(p.pose, p.dist)
+				FrameProbe.end(&"people.near_contacts", contact_start)
 			if p.pose.steps != p.heard_steps:
 				p.heard_steps = p.pose.steps
+				var step_start: int = FrameProbe.begin()
 				_footstep(p)
+				FrameProbe.end(&"people.near_audio", step_start)
 			stat_near += 1
 			near_us += Time.get_ticks_usec() - tp
 		else:
-			_to_crowd(p)
+			p.tier = 1
+			var gait_start: int = Time.get_ticks_usec() if probe else 0
 			# Far crowd: gait at 1/2 or 1/3 rate (travel accumulates), root every frame.
 			var every: int = 1 if p.dist < 40.0 else (2 if p.dist < 80.0 else 3)
 			p.crowd_dt += delta
-			if every == 1 or (_frame + p.id) % every == 0:
+			if was_hidden or every == 1 or (_frame + p.id) % every == 0:
 				p.pose.update_crowd(p.crowd_dt)
 				p.crowd_dt = 0.0
 			else:
 				var dp: Vector3 = p.pos - p.root_pos
 				p.pose.crowd_root.origin += Vector3(dp.x, p.pose.floor_y - p.root_floor, dp.z)
+			if probe:
+				drive_us += gait_start - tp
+				pose_us += Time.get_ticks_usec() - gait_start
 			p.root_pos = p.pos
 			p.root_floor = p.pose.floor_y
-			var sc: float = p.params.height / crowd.templates[p.template].height
-			var g: float = clampf(sqrt(p.params.girth / crowd.templates[p.template].girth), 0.9, 1.15)
-			var xf := Transform3D(p.pose.crowd_root.basis * Basis.from_scale(Vector3(sc * g, sc, sc * g)), p.pose.crowd_root.origin)
-			crowd.add(p.template, xf, p.look, not p.indoors, p.pose.crowd_arm, p.pose.crowd_hip_l, p.pose.crowd_knee_l, p.pose.crowd_hip_r, p.pose.crowd_knee_r)
+			if p.crowd_scale.y == 0.0:
+				var template: BodyParams = crowd.templates[p.template]
+				var sc: float = p.params.height / template.height
+				var g: float = clampf(sqrt(p.params.girth / template.girth), 0.9, 1.15)
+				p.crowd_scale = Vector3(sc * g, sc, sc * g)
+			var pose: HumanPose = p.pose
+			var write_start := Time.get_ticks_usec() if probe else 0
+			crowd.add(p.template, pose.crowd_root, p.look, not p.indoors, pose.crowd_arm, pose.crowd_hip_l, pose.crowd_knee_l, pose.crowd_hip_r, pose.crowd_knee_r, pose.crowd_load, pose.crowd_yaw, pose.attention.x, p.crowd_scale)
 			stat_crowd += 1
-			crowd_us += Time.get_ticks_usec() - tp
-	for id: int in people:
-		var p: Person = people[id]
-		if not p.visible:
-			if p.tier == 2:
-				_rig_release(p)
-			p.tier = 0
-			stat_hidden += 1
+			var elapsed: int = Time.get_ticks_usec() - tp
+			crowd_us += elapsed
+			if probe:
+				# Subset of crowd_pack including cached basis scaling.
+				var write_us := tp + elapsed - write_start
+				buffer_us += write_us
+				longest_write_us = maxi(longest_write_us, write_us)
+				longest_us = maxi(longest_us, elapsed)
+	if probe:
+		# Partition the CPU loop. The slowest resident is a diagnostic,
+		# already included in the three subtotals. Upload is separate.
+		var fr: Dictionary = FrameProbe.frame
+		fr[&"people.crowd_drive"] = int(fr.get(&"people.crowd_drive", 0)) + drive_us
+		fr[&"people.crowd_pose"] = int(fr.get(&"people.crowd_pose", 0)) + pose_us
+		fr[&"people.crowd_pack"] = int(fr.get(&"people.crowd_pack", 0)) + crowd_us - drive_us - pose_us
+		fr[&"people.crowd_buffer"] = int(fr.get(&"people.crowd_buffer", 0)) + buffer_us
+		fr[&"people.crowd_max_write"] = maxi(int(fr.get(&"people.crowd_max_write", 0)), longest_write_us)
+		fr[&"people.crowd_slowest"] = maxi(int(fr.get(&"people.crowd_slowest", 0)), longest_us)
+		# Include setup, loop overhead and time between individual updates.
+		var overhead := Time.get_ticks_usec() - batch_start - near_us - crowd_us
+		FrameProbe.count(&"people_batch_overhead_us", overhead)
+	var finish_start := FrameProbe.begin()
+	contacts.finish()
+	FrameProbe.end(&"people.contact_finish", finish_start)
 	var tcc: int = FrameProbe.begin()
 	crowd.commit()
 	FrameProbe.end(&"people.crowd_commit", tcc)
@@ -345,6 +423,17 @@ func _process_body(delta: float) -> void:
 	stat_update_ms_max = maxf(stat_update_ms_max, stat_update_ms)
 
 
+func _sample_visible(p: Person, cp: Vector3, delta: float) -> bool:
+	if p.hold > 0.0:
+		p.hold -= delta
+		p.extra_delay = minf(p.extra_delay + delta, 1.6)
+	elif p.extra_delay > 0.0:
+		p.extra_delay = maxf(0.0, p.extra_delay - delta * 0.5)
+	p.sample(_now - interp_delay - p.extra_delay)
+	p.dist = p.pos.distance_to(cp)
+	return p.dist < far_range and not (p.indoors and p.dist > interior_range) and int(p.place.get("purpose", 0)) != 9
+
+
 func _physics_process(delta: float) -> void:
 	var t0: int = FrameProbe.begin()
 	_physics_process_body(delta)
@@ -352,6 +441,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _physics_process_body(_delta: float) -> void:
+	var probe := FrameProbe.enabled
 	var space: RID = get_world_3d().space
 	var cam: Node3D = camera if camera != null else (get_viewport().get_camera_3d() if is_inside_tree() else null)
 	var cp: Vector3 = cam.global_position if cam != null else Vector3.ZERO
@@ -359,16 +449,27 @@ func _physics_process_body(_delta: float) -> void:
 	for id: int in people:
 		var p: Person = people[id]
 		var want: bool = p.visible and p.pos.distance_to(cp) < collision_range and p.pose != null and p.pose.w_lie < 0.5
-		if want and not p.body.is_valid():
-			p.body = _body_acquire(p, space)
-		elif not want and p.body.is_valid():
-			_body_release(p)
-		if p.body.is_valid():
-			n += 1
-			var c: Vector3 = p.pose.root.origin + Vector3(0.0, p.params.height * 0.5 * (1.0 - 0.3 * p.pose.w_sit), 0.0)
-			if p.pose.w_sit > 0.5:
-				c = p.pose.root * (p.pose.hips_pos + Vector3(0.0, 0.25 * p.params.height / 1.75, 0.0))
-			PhysicsServer3D.body_set_state(p.body, PhysicsServer3D.BODY_STATE_TRANSFORM, Transform3D(Basis.IDENTITY, c))
+		if not want:
+			if p.body.is_valid():
+				var release_start := Time.get_ticks_usec() if probe else 0
+				_body_release(p)
+				if probe:
+					FrameProbe.end(&"people.body_release", release_start)
+			continue
+		n += 1
+		var c: Vector3 = p.pose.root.origin + Vector3(0.0, p.params.height * 0.5 * (1.0 - 0.3 * p.pose.w_sit), 0.0)
+		if p.pose.w_sit > 0.5:
+			c = p.pose.root * (p.pose.hips_pos + Vector3(0.0, 0.25 * p.params.height / 1.75, 0.0))
+		var target := Transform3D(Basis.IDENTITY, c)
+		var body_start := Time.get_ticks_usec() if probe else 0
+		if not p.body.is_valid():
+			p.body = _body_acquire(p, space, target)
+			if probe:
+				FrameProbe.end(&"people.body_acquire", body_start)
+		else:
+			PhysicsServer3D.body_set_state(p.body, PhysicsServer3D.BODY_STATE_TRANSFORM, target)
+			if probe:
+				FrameProbe.end(&"people.body_write", body_start)
 	stat_bodies = n
 
 
@@ -391,7 +492,11 @@ func floor_at(p: Person, x: float, z: float, hint: float) -> float:
 					var steps: int = maxi(bf.stair_steps[si], 1)
 					var k: int = clampi(int(floor((sl.x + 0.5) * float(steps))), 0, steps - 1)
 					var top_local := Vector3(sl.x, -0.5 + float(k + 1) / float(steps), sl.z)
-					return (bf.stairs[si] * top_local).y + float(b.oy - world.origin.y)
+					var tread_y: float = (bf.stairs[si] * top_local).y + float(b.oy - world.origin.y)
+					# A hall route can also go underneath this flight. Never
+					# pull feet onto a tread several metres above the walker.
+					if absf(tread_y - hint) < 0.55:
+						return tread_y
 			var best: float = -INF
 			for lv: float in bf.levels:
 				if lv <= lp.y + 0.3 and lv > best:
@@ -442,9 +547,161 @@ func _drive_pose(p: Person) -> void:
 	pose.pos = p.pos
 	pose.heading = p.heading
 	pose.activity = p.activity
+	pose.reported_speed = p.speed
+	pose.outdoors = not p.indoors
 	_ground_person(p)
 	if p.activity == HumanPose.ACT_SLEEP and not p.lie_resolved:
 		_resolve_lie(p)
+
+
+# Match only visible nearby speakers, using the existing camera shortlist.
+# Neither the body heading nor the core activity is changed.
+func _face_partner(p: Person) -> void:
+	var partner: Person
+	var best: float = 3.0 * 3.0
+	var facing := Vector3(sin(p.heading), 0.0, cos(p.heading))
+	for other: Person in _cand:
+		if other == p or other.activity != HumanPose.ACT_TALK or other.indoors != p.indoors:
+			continue
+		var d: Vector3 = other.pos - p.pos
+		var dist: float = d.length_squared()
+		if dist >= best or dist < 0.09 or facing.dot(d) < -0.05:
+			continue
+		if p.indoors and (other.place.get("building") != p.place.get("building")
+				or other.place.get("storey") != p.place.get("storey")
+				or other.place.get("room") != p.place.get("room")):
+			continue
+		partner = other
+		best = dist
+	if partner == null:
+		return
+	var line: Vector3 = partner.pos - p.pos
+	line.y += _eye_offset(partner) - _eye_offset(p)
+	p.pose.look_at_dir = line
+	# Shared clock avoids both participants gesturing after a tier change.
+	var offset: float = float(posmod(p.id ^ partner.id, 127)) / 127.0
+	p.pose.talk_phase = fposmod(_talk_clock / (6.5 + 3.0 * offset) + offset + (0.5 if p.id > partner.id else 0.0), 1.0)
+
+
+# Briefly follow one approaching passer. Search only on staggered ticks,
+# then track the interpolated subject without rescanning the street.
+func _watch_passing(p: Person, traffic: VehicleTraffic) -> void:
+	if p.indoors or p.speed > 0.12 or p.pose.seated_by_height or p.pose.reaction != HumanPose.REACT_NONE:
+		p.watch_until = 0.0
+		return
+	if _talk_clock >= p.watch_until and _talk_clock < p.watch_next:
+		p.watch_car = null
+		return
+	var forward := Vector3(sin(p.heading), 0.0, cos(p.heading))
+	if _talk_clock < p.watch_until:
+		if not _track_passer(p, forward, false):
+			p.watch_until = 0.0
+			p.watch_car = null
+		return
+	var interest: float = float(posmod(p.params.seed, 101)) / 100.0
+	p.watch_next = _talk_clock + 0.14 + 0.08 * interest
+	# A screened neighbour must not monopolize every scan. Try one
+	# alternative on acquisition only, never switch during a glance.
+	if not _choose_passer(p, traffic, forward):
+		p.watch_car = null
+		p.watch_id = 0
+		return
+	p.watch_until = _talk_clock + (0.66 if p.watch_car != null else 0.91) + 0.47 * interest
+	p.watch_next = p.watch_until + 1.35 + 1.1 * interest
+
+
+func _choose_passer(p: Person, traffic: VehicleTraffic, forward: Vector3) -> bool:
+	# Keep the two nearest during one scan. Test no more than two
+	# sightlines in total, with walkers ahead of vehicles.
+	p.watch_car = null
+	p.watch_id = 0
+	var alternate := 0
+	var best := 5.76
+	var second := best
+	for other: Person in _cand:
+		if other == p or other.indoors or other.activity != HumanPose.ACT_WALK or other.speed < 0.35:
+			continue
+		var d: Vector3 = other.pos - p.pos
+		var r: float = d.length_squared()
+		if r >= second or absf(d.y) > 0.7 or forward.dot(d) < 0.45:
+			continue
+		if d.x * sin(other.heading) + d.z * cos(other.heading) >= 0.0:
+			continue
+		if r < best:
+			second = best
+			alternate = p.watch_id
+			best = r
+			p.watch_id = other.id
+		else:
+			second = r
+			alternate = other.id
+	var tried_walker := p.watch_id != 0
+	if tried_walker:
+		if _track_passer(p, forward, true):
+			return true
+		p.watch_id = alternate
+		if alternate != 0:
+			return _track_passer(p, forward, true)
+	if traffic == null:
+		return false
+	best = 42.25
+	second = best
+	var next_car: VehicleTraffic.Car
+	for car: VehicleTraffic.Car in traffic._moving:
+		if car.slot < 0 or absf(car.speed) < 1.0:
+			continue
+		var d: Vector3 = car.pose.origin - p.pos
+		var r: float = d.length_squared()
+		if r >= second or absf(d.y) >= 1.5 or forward.dot(d) <= 0.9 or d.dot(car.target - car.source) >= 0.0:
+			continue
+		if r < best:
+			second = best
+			next_car = p.watch_car
+			best = r
+			p.watch_car = car
+		else:
+			second = r
+			next_car = car
+	if p.watch_car != null and _track_passer(p, forward, true):
+		return true
+	if tried_walker or next_car == null:
+		return false
+	p.watch_car = next_car
+	return _track_passer(p, forward, true)
+
+
+func _track_passer(p: Person, forward: Vector3, acquiring: bool) -> bool:
+	var line := Vector3.ZERO
+	if p.watch_car != null:
+		var car := p.watch_car
+		if car.slot >= 0 and absf(car.speed) >= 1.0 and (car.phase == 1 or car.phase == 3):
+			line = car.pose.origin - p.pos
+			line.y += 1.1 - p.params.eye_y
+	elif p.watch_id != 0:
+		var other: Person = people.get(p.watch_id)
+		if other != null and other.visible and not other.indoors and other.activity == HumanPose.ACT_WALK and other.speed > 0.1:
+			line = other.pos - p.pos
+			line.y += other.params.eye_y - p.params.eye_y
+	if forward.dot(line) <= 0.12 or line.length_squared() > (64.0 if p.watch_car != null else 12.25):
+		return false
+	# Only test the chosen subject. World solids are layer 1, including
+	# the target car itself. A hit on its own cabin counts as visible.
+	if is_inside_tree() and (acquiring or _talk_clock >= p.sight_check):
+		_sight_ray.from = p.pos + Vector3.UP * p.params.eye_y
+		_sight_ray.to = _sight_ray.from + line
+		var hit := get_world_3d().direct_space_state.intersect_ray(_sight_ray)
+		if not hit.is_empty() and (p.watch_car == null or hit["rid"] != p.watch_car.body):
+			return false
+		p.sight_check = _talk_clock + 0.10
+	p.pose.look_at_dir = line
+	return true
+
+
+static func _eye_offset(p: Person) -> float:
+	var y: float = p.params.eye_y
+	if p.pose.seated_by_height:
+		y -= p.params.hip_y - 0.095 * p.params.height / 1.75
+	return y
 
 
 static func _closer(a: Person, b: Person) -> bool:
@@ -526,6 +783,10 @@ func _to_near(p: Person) -> void:
 	var rig: HumanRig = _free_rigs.pop_back() if not _free_rigs.is_empty() else null
 	if rig == null:
 		rig = HumanRig.new()
+		# The pose already samples our interpolation clock every render frame.
+		rig.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		# Keep the body out of the contact projection on the ground layer.
+		rig.mesh_instance.layers = 2
 		rig.name = "Rig%d" % _rig_count
 		_rig_count += 1
 		add_child(rig)
@@ -536,14 +797,15 @@ func _to_near(p: Person) -> void:
 	p.tier = 2
 
 
-func _to_crowd(p: Person) -> void:
-	if p.tier == 2:
-		_rig_release(p)
-	p.tier = 1
-
-
 func _rig_release(p: Person) -> void:
 	if p.rig != null:
+		# Leave the paired clock behind. The crowd animates from pose time.
+		p.pose.talk_phase = -1.0
+		p.watch_until = 0.0
+		p.watch_car = null
+		p.pose.rest_face()
+		p.pose.rest_hands()
+		p.pose.look_at_dir = Vector3.ZERO
 		p.rig.visible = false
 		p.rig.mesh_instance.mesh = null
 		p.rig.person_id = 0
@@ -626,7 +888,7 @@ func _capsule_radius(p: Person) -> float:
 	return clampf(p.params.shoulder_half * 0.95 * sqrt(p.params.girth), 0.12, 0.34)
 
 
-func _body_acquire(p: Person, space: RID) -> RID:
+func _body_acquire(p: Person, space: RID, target: Transform3D) -> RID:
 	var b: RID
 	if not _free_bodies.is_empty():
 		b = _free_bodies.pop_back()
@@ -641,6 +903,9 @@ func _body_acquire(p: Person, space: RID) -> RID:
 	var r: float = _capsule_radius(p)
 	var h: float = p.params.height * (0.62 if p.pose.w_sit > 0.5 else 1.0)
 	PhysicsServer3D.shape_set_data(PhysicsServer3D.body_get_shape(b, 0), {"radius": r, "height": maxf(h, 2.0 * r + 0.01)})
+	# In space, Jolt treats a transform change as a kinematic move.
+	# Spawn at the new owner instead of moving from the pooled location.
+	PhysicsServer3D.body_set_state(b, PhysicsServer3D.BODY_STATE_TRANSFORM, target)
 	PhysicsServer3D.body_set_space(b, space)
 	_body_person[b] = p
 	return b
@@ -806,17 +1071,26 @@ func describe(id: int) -> Dictionary:
 	var occ: int = int(d.get("occupation", -1))
 	var purpose: int = int(p.place.get("purpose", -1))
 	var room: int = int(p.place.get("room", 255))
+	var bld: int = int(p.place.get("building", 0))
+	var role: String = world.buildings.building_role(bld) if bld != 0 and world != null and world.buildings != null else ""
+	var occupation: String = OCCUPATION_NAMES[occ] if occ >= 0 and occ < OCCUPATION_NAMES.size() else "unknown"
+	var location: String = ROOM_NAMES[room] if room < ROOM_NAMES.size() else "outdoors"
+	if WORKPLACES.has(role):
+		# The converted rooms keep their original residential floor plan.
+		location = role
+		if purpose == 3 and occ == 2:
+			occupation = str(WORKPLACES[role])
 	return {
 		"id": id,
 		"name": str(d.get("name", "")),
 		"age": int(d.get("age_years", 0)),
 		"sex": "female" if int(d.get("sex", 0)) == 0 else "male",
-		"occupation": OCCUPATION_NAMES[occ] if occ >= 0 and occ < OCCUPATION_NAMES.size() else "unknown",
+		"occupation": occupation,
 		"activity": HumanPose.ACTIVITY_NAMES[p.activity] if p.activity < HumanPose.ACTIVITY_NAMES.size() else "unknown",
 		"purpose": PURPOSE_NAMES[purpose] if purpose >= 0 and purpose < PURPOSE_NAMES.size() else "unknown",
-		"room": ROOM_NAMES[room] if room < ROOM_NAMES.size() else "outdoors",
+		"room": location,
 		"storey": int(p.place.get("storey", 0)),
-		"building": int(p.place.get("building", 0)),
+		"building": bld,
 		"home_building": int(d.get("home_building", 0)),
 		"indoors": p.indoors,
 	}

@@ -26,6 +26,12 @@ fi
 # temporary ULTRAREAL_SAVE_ROOT unless the caller set one.
 tmp_root="$(mktemp -d "${TMPDIR:-/tmp}/ultrareal-test.XXXXXX")"
 trap 'rm -rf "$tmp_root"; rm -f "${log:-}"' EXIT
+# The save-isolation regression deliberately probes user:// itself. Keep
+# that writable on Linux CI even when the account's home is read-only.
+if [ "$(uname -s)" = Linux ]; then
+	export XDG_DATA_HOME="$tmp_root/data"
+	mkdir -p "$XDG_DATA_HOME"
+fi
 godot_log=(--log-file "$tmp_root/godot.log")
 if [ -z "${ULTRAREAL_SAVE_ROOT:-}" ]; then
 	export ULTRAREAL_SAVE_ROOT="$tmp_root/saves"

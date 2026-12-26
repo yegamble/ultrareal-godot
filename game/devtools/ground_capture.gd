@@ -13,7 +13,9 @@ extends SceneTree
 ## trees), snow (the meadow view in January snow), dry (the meadow view at
 ## dormant-season grass, only when asked for), veg_aerial and
 ## veg_broadleaf_close (devtools/veg_capture.gd's aerial and broadleaf_close
-## cameras, VegShots; only when asked for).
+## cameras, VegShots; only when asked for). Explicit street or parked
+## views frame the nearest vehicle from the sidewalk, including on Laptop.
+## street_overcast and street_dusk repeat that camera in different light.
 ## World "highland_crossing": map, suburb, town, forest, woodland, city,
 ## avenue, foothills, pass, desert and dunes. Extra views along the road:
 ## town_entry, gardens, skyline, crosswalk, climb, ridge, basin and sandstone.
@@ -53,7 +55,7 @@ func _initialize() -> void:
 		filters = args[2].split(",")
 	var preset: int = 2
 	if args.size() > 3:
-		preset = ["low", "medium", "high", "ultra"].find(args[3])
+		preset = root.get_node("Settings").PRESET_NAMES.find(args[3].capitalize())
 	for a: String in args:
 		if a.begins_with("then="):
 			then_spec = a.substr(5)
@@ -330,6 +332,8 @@ func _suburb_shots(sp: Vector3) -> void:
 	if st is Dictionary and (st as Dictionary).get("center") is Array:
 		var c: Array = (st as Dictionary)["center"]
 		town = w.world_to_local(float(c[0]), w.spawn_world[1], float(c[1]))
+	if filters.has("street") or filters.has("parked") or filters.has("street_overcast") or filters.has("street_dusk"):
+		await _curb_views(sp)
 	if _want("lawn"):
 		var lawn: Array = _lawn_view(town, 220.0)
 		if not lawn.is_empty():
@@ -344,6 +348,48 @@ func _suburb_shots(sp: Vector3) -> void:
 		var at: Vector3 = town
 		at.y = _ground(town)
 		await _shot("aerial", eye, at)
+
+
+## Anchor both shots to one physical vehicle. Break distance ties by
+## position so streaming order cannot change the camera.
+func _curb_views(sp: Vector3) -> void:
+	var best: float = INF
+	var centre := Vector3.ZERO
+	var forward := Vector3.BACK
+	for key: Vector2i in w.furniture._chunks:
+		var chunk: StreetFurniture.PChunk = w.furniture._chunks[key]
+		var base := Vector3(key.x * 64.0, 0, key.y * 64.0) - w.origin
+		for i: int in chunk.kinds.size():
+			if not ParkedCar.is_car(chunk.kinds[i]):
+				continue
+			var p: Vector3 = base + chunk.pos[i]
+			var d: float = sp.distance_squared_to(p)
+			if d < best or (d == best and p < centre):
+				best = d
+				centre = p
+				forward = Basis(Vector3.UP, chunk.yaw[i]).z
+	if best == INF:
+		print("No parked vehicles near spawn")
+		return
+	var curb: Vector3 = forward.cross(Vector3.UP)
+	var original_fov: float = cam.fov
+	cam.fov = 59.0
+	var eye: Vector3 = centre + curb * 3.1 + forward * 6.0
+	eye.y = _ground(eye) + 1.65
+	var target: Vector3 = centre + curb * 1.5 - forward * 12.0 + Vector3.UP
+	await _shot("street", eye, target)
+	if filters.has("street_overcast"):
+		await _env({"weather": "overcast", "set_time_of_day_h": 10.5})
+		await _shot("street_overcast", eye, target)
+	if filters.has("street_dusk"):
+		await _env({"weather": "clear", "set_time_of_day_h": 19.75})
+		await _shot("street_dusk", eye, target)
+	if filters.has("street_overcast") or filters.has("street_dusk"):
+		await _env({"weather": "clear", "set_time_of_day_h": 10.5})
+	eye = centre + curb * 3.9 + forward * 4.1
+	eye.y = _ground(eye) + 1.65
+	await _shot("parked", eye, centre + Vector3.UP * 0.93)
+	cam.fov = original_fov
 
 
 ## Tree positions (local) of every tree-sized instance, in a fixed order.

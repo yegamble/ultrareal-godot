@@ -195,14 +195,17 @@ type memberSpots struct {
 
 // indoor is the lazily computed interior model of one building.
 type indoor struct {
-	spots   []spot
-	routes  []route
-	members []memberSpots // per household member
-	guests  []int16       // spots offered to visitors
+	adjacent map[[2]int16]*route // (spot, adjoining room) -> approach to shared door
+	consult  int16               // first of two face-to-face positions, or -1
+	spots    []spot
+	routes   []route
+	members  []memberSpots // per household member
+	guests   []int16       // spots offered to visitors
 }
 
 // interiorCache computes indoor models on first use.
 type interiorCache struct {
+	roles []string
 	blds  []*settle.Building
 	doorP []vec3 // outdoor door node position per building
 	once  []sync.Once
@@ -224,7 +227,7 @@ func newInteriorCache(blds []*settle.Building, g *Graph, occ func(int) (int, boo
 func (c *interiorCache) get(bi int) *indoor {
 	c.once[bi].Do(func() {
 		n, couple := c.occ(bi)
-		c.data[bi] = buildIndoor(c.blds[bi], c.doorP[bi], n, couple)
+		c.data[bi] = buildIndoor(c.blds[bi], c.doorP[bi], n, couple, c.roles[bi] == clinic)
 	})
 	return c.data[bi]
 }
@@ -234,7 +237,7 @@ type transition struct {
 	inChild, in [3]float64 // local points in the child room and in the parent room
 }
 
-func buildIndoor(b *settle.Building, doorOut vec3, nMembers int, couple bool) *indoor {
+func buildIndoor(b *settle.Building, doorOut vec3, nMembers int, couple, isClinic bool) *indoor {
 	e, ok := entranceOf(b)
 	if !ok {
 		return nil
@@ -263,13 +266,16 @@ func buildIndoor(b *settle.Building, doorOut vec3, nMembers int, couple bool) *i
 		// A flight connects exactly two adjacent levels. Switchbacks
 		// reverse direction on alternate storeys.
 		z0, z1 := st.Pos[2]-st.Size[0]/2, st.Pos[2]+st.Size[0]/2
-		foot := [3]float64{st.Pos[0], 0, z1 + 0.4}
-		top := [3]float64{st.Pos[0], 0, z0 - 0.4}
+		foot := [3]float64{st.Pos[0], 0, z1}
+		landing := 0.4
+		top := [3]float64{st.Pos[0], 0, z0}
 		if st.Yaw < 0 {
 			foot, top = top, foot
+			landing = -landing
 		}
-		fr := roomAt(b, st.Storey, foot[0], foot[2])
-		tr := roomAt(b, st.Storey+1, top[0], top[2])
+		// Probe beyond each flight but keep the incline on the stair mesh.
+		fr := roomAt(b, st.Storey, foot[0], foot[2]+landing)
+		tr := roomAt(b, st.Storey+1, top[0], top[2]-landing)
 		if fr < 0 || tr < 0 {
 			continue
 		}
@@ -297,7 +303,7 @@ func buildIndoor(b *settle.Building, doorOut vec3, nMembers int, couple bool) *i
 			}
 		}
 	}
-	in := &indoor{}
+	in := &indoor{consult: -1}
 	addSpot := func(local [3]float64, h float64, k spotKind, room int) {
 		if room < 0 || !seen[room] {
 			return
@@ -377,6 +383,14 @@ func buildIndoor(b *settle.Building, doorOut vec3, nMembers int, couple bool) *i
 	if len(in.spots) == 0 {
 		return nil
 	}
+	if isClinic {
+		if room, p, q, ok := consultRoom(b, interior, e.room, seen, par); ok {
+			a, _ := heading(p, q)
+			in.consult = int16(len(in.spots))
+			addSpot(p, a, spotStand, room)
+			addSpot(q, a+math.Pi, spotStand, room)
+		}
+	}
 	// Routes from every spot to the outside of the entrance.
 	in.routes = make([]route, len(in.spots))
 	for si := range in.spots {
@@ -412,8 +426,18 @@ func buildIndoor(b *settle.Building, doorOut vec3, nMembers int, couple bool) *i
 		aisle(e.room, e.inside)
 		pts = append(pts, w(e.inside), doorOut)
 		rooms = append(rooms, int16(e.room), -1)
+		// A seat/bed anchor is the furniture top. Finish standing up
+		// within one step instead of gliding down across the entire room.
+		const step = 0.45
+		if d := sp.pos.distXZ(pts[1]); sp.kind != spotStand && d > step {
+			p := sp.pos.lerp(pts[1], step/d)
+			p[1] = b.Origin[1] + b.Rooms[sp.room].Floor
+			pts = slices.Insert(pts, 1, p)
+			rooms = slices.Insert(rooms, 1, sp.room)
+		}
 		in.routes[si] = newRoute(pts, rooms)
 	}
+	in.adjoining(b, interior, par)
 	// Assignments.
 	pick := func(list []int16, k int) int16 {
 		if len(list) == 0 {
@@ -526,7 +550,19 @@ func (in *indoor) leg(sa, sb int16) indoorLeg {
 	for iA+1 < len(ra.room) && ra.room[iA+1] == ra.room[iA] {
 		iA++
 	}
-	return indoorLeg{a: ra, b: rb, iA: iA, iB: iB, conn: ra.pl.pts[iA].dist(rb.pl.pts[iB])}
+	via := indoorLeg{a: ra, b: rb, iA: iA, iB: iB, conn: ra.pl.pts[iA].dist(rb.pl.pts[iB])}
+	if in.adjacent != nil {
+		a := in.adjacent[[2]int16{sa, rb.room[0]}]
+		b := in.adjacent[[2]int16{sb, ra.room[0]}]
+		if a != nil && b != nil {
+			i, j := len(a.room)-1, len(b.room)-1
+			direct := indoorLeg{a: a, b: b, iA: i, iB: j, conn: a.pl.pts[i].dist(b.pl.pts[j])}
+			if direct.length() < via.length() {
+				return direct
+			}
+		}
+	}
+	return via
 }
 
 func (l *indoorLeg) length() float64 { return l.a.pl.cum[l.iA] + l.conn + l.b.pl.cum[l.iB] }

@@ -62,6 +62,7 @@ const (
 	TypeNpcPlace         Type = 0x8F
 	TypeChunkData        Type = 0x90
 	TypeChunkDrop        Type = 0x91
+	TypeVehicleBatch     Type = 0x94
 )
 
 // DiagFirst..DiagLast is the message type range reserved for diagnostics
@@ -81,7 +82,7 @@ var typeNames = map[Type]string{
 	TypeHelloAck: "HelloAck", TypeWorldInfo: "WorldInfo", TypeStructuralUpdate: "StructuralUpdate",
 	TypeSaveResult: "SaveResult", TypeStats: "Stats", TypeEnvState: "EnvState",
 	TypeResetResult: "ResetResult", TypeBye: "Bye", TypeSnapshotResult: "SnapshotResult",
-	TypeNpcBatch: "NpcBatch", TypeNpcIdentity: "NpcIdentity", TypeNpcPlace: "NpcPlace", TypeChunkData: "ChunkData", TypeChunkDrop: "ChunkDrop",
+	TypeNpcBatch: "NpcBatch", TypeNpcIdentity: "NpcIdentity", TypeNpcPlace: "NpcPlace", TypeVehicleBatch: "VehicleBatch", TypeChunkData: "ChunkData", TypeChunkDrop: "ChunkDrop",
 	TypeGetOverview: "GetOverview", TypeOverview: "Overview",
 	TypeObstacles: "Obstacles", TypeGetRoute: "GetRoute", TypeRoute: "Route",
 	TypeSaveRequest: "SaveRequest",
@@ -274,6 +275,8 @@ func NewMessage(t Type) Message {
 		return &NpcBatch{}
 	case TypeNpcIdentity:
 		return &NpcIdentity{}
+	case TypeVehicleBatch:
+		return &VehicleBatch{}
 	case TypeNpcPlace:
 		return &NpcPlace{}
 	case TypeChunkData:

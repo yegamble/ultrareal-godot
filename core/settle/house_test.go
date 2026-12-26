@@ -29,10 +29,15 @@ var (
 	stylePlans     []*Plan
 )
 
-// styleTestPlans returns one plan (seed 7) per non-default architecture
+// styleTestPlans covers the new floor plans and each non-default architecture
 // profile, so every house check also covers their forms and materials.
 func styleTestPlans() []*Plan {
 	stylePlansOnce.Do(func() {
+		for _, s := range []uint64{7, 42, 1234} {
+			cfg := testConfig(s)
+			cfg.ConnectedRooms = true
+			stylePlans = append(stylePlans, NewPlan(cfg, hills(s)))
+		}
 		for _, prof := range archProfiles[1:] {
 			stylePlans = append(stylePlans, stylePlan(7, prof.name, "modern"))
 		}
@@ -370,5 +375,55 @@ func BenchmarkInterior(b *testing.B) {
 	for b.Loop() {
 		bs[i%len(bs)].Interior()
 		i++
+	}
+}
+
+func TestConnectedPlans(t *testing.T) {
+	var compact, entries, halls, kitchens int
+	for _, pl := range styleTestPlans() {
+		if !pl.cfg.ConnectedRooms {
+			continue
+		}
+		for _, b := range pl.Buildings() {
+			var direct, living, lobby bool
+			for _, door := range b.Doors {
+				a := b.Rooms[door.RoomA].Type
+				if door.Kind == DoorFront {
+					if a == RoomLiving {
+						entries++
+						living = true
+					}
+					if a == RoomHall {
+						halls++
+					}
+				}
+				if door.RoomB >= 0 {
+					btype := b.Rooms[door.RoomB].Type
+					if a == RoomKitchen && btype == RoomLiving || a == RoomLiving && btype == RoomKitchen {
+						if door.B-door.A < 0.89 {
+							t.Fatal("narrow kitchen opening")
+						}
+						direct = true
+					}
+				}
+			}
+			if direct {
+				kitchens++
+			}
+			for _, r := range b.Rooms {
+				if r.Type == RoomHall && r.Storey == 0 && r.Z1-r.Z0 < 3 {
+					lobby = true
+				}
+			}
+			if lobby {
+				compact++
+				if !living || !direct {
+					t.Fatalf("lot %d missing bungalow entrance or kitchen connection", b.Lot)
+				}
+			}
+		}
+	}
+	if compact == 0 || entries == 0 || halls == 0 || kitchens == 0 {
+		t.Fatalf("compact %d, living entry %d, hall entry %d, direct %d", compact, entries, halls, kitchens)
 	}
 }

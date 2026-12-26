@@ -362,8 +362,9 @@ func TestPointFeaturesAndPropsOnGround(t *testing.T) {
 		if h := p.Height(f.Pos[0], f.Pos[2], base(f.Pos[0], f.Pos[2])); math.Abs(h-f.Pos[1]) > 1e-9 {
 			t.Fatalf("feature %+v not on the ground (%.3f)", f, h)
 		}
-		if s := p.Surface(f.Pos[0], f.Pos[2]); f.Kind != FeatureMailbox && s == SurfaceAsphalt {
-			t.Errorf("feature kind %d stands on the carriageway", f.Kind)
+		asphalt := p.Surface(f.Pos[0], f.Pos[2]) == SurfaceAsphalt
+		if f.Kind != FeatureMailbox && asphalt != (f.Kind >= FeatureSedan) {
+			t.Errorf("feature kind %d on wrong surface (asphalt=%v)", f.Kind, asphalt)
 		}
 		c := world.ChunkOf(f.Pos[0], f.Pos[2])
 		found := false

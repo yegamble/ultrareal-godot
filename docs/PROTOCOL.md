@@ -172,6 +172,7 @@ new event kinds to a core whose HelloAck version supports them.
 | 0x90 | ChunkData | below |
 | 0x91 | ChunkDrop | `i32 cx, i32 cz` |
 | 0x92 | Route | `u8 ok, str error, f32 length_m, u32 n`, n x (`f64 x,y,z, u8 kind`) (see Routes) |
+| 0x94 | VehicleBatch | `f64 calendar, u32 n`, n × (`u64 id, u64 driver, u64 building, f64 x, f64 y, f64 z, f32 heading, f32 speed, u8 kind, u8 phase, u8 purpose`) |
 | 0x93 | SaveRequest | `u8 kind` (1 auto), pushed with `req` 0 (version 2; a barrier): the core wants to commit while debris may be in flight; see Persistence |
 
 ### Regional layout (OpenWorld 0x02)
@@ -238,6 +239,18 @@ EnvState fields:
 - `wetness` 0..1 surface water film (0.8 mm interception); `snow_depth_m` snow pack depth in meters.
 - `lightning`: 0 = no strike since the previous EnvState; otherwise the distance in km (0.2..15) of the nearest strike since then. A strike also triggers an immediate push. Clients flash and delay thunder by distance / 0.343 s.
 
+### Household vehicles (VehicleBatch 0x94)
+
+Optional version 2 push. Each changed set replaces the previous one, including
+an empty set on exit. Calendar is the plan clock in seconds at the sample.
+ID is the household. Driver and destination building identify the outing
+(zero at home). Coordinates are absolute metres at ground level. Heading
+in radians turns +Z toward +X. Negative m/s means reversing. Kind uses
+the POINTS car codes. Phases 0–3 are parked at home, outbound, parked at
+the destination and returning. Purpose uses NpcPlace codes for the visit.
+While riding, the occupants leave NpcBatch. They re-enter as pedestrians
+by the car door. Clients without traffic rendering can skip this push.
+
 ### Population (NpcBatch 0x8D / NpcIdentity 0x8E / NpcPlace 0x8F)
 
 Residents are generated per house from the world seed (`core/pop`, details in
@@ -273,8 +286,9 @@ NpcBatch fields:
 - `speed` m/s along the path (0 when not walking); clients drive the walk cycle
   from it and may interpolate positions between batches.
 - `activity`: 0 idle (standing), 1 walking, 2 sitting, 3 sleeping (lying on a
-  bed or sofa), 4 working (desk), 5 talking (visiting), 6 distressed (standing
-  outside a destroyed home).
+  bed or sofa), 4 working (desk), 5 talking (visiting or consulting), 6 distressed (standing
+  outside a destroyed home). A clinician keeps work purpose 3 and uses
+  pose 0 or 5 at a standing consultation station.
 - `flags`: 1 indoors (inside `building` of the last NpcPlace; clients that do
   not render interiors hide the person), 2 entered (first batch after entering
   the active set: place without interpolation). Other bits are 0.
@@ -292,7 +306,8 @@ height; `top_rgb` / `bottom_rgb` clothing colours (sRGB); `name` display name.
 
 NpcPlace fields: `building` the BUILDINGS id the person is inside (0 =
 outdoors); `purpose` 0 at home, 1 sleeping, 2 commuting, 3 working, 4 school,
-5 errand, 6 leisure, 7 visiting, 8 displaced (home uninhabitable), 9 away;
+5 errand, 6 leisure, 7 visiting, 8 displaced (home uninhabitable), 9 away,
+10 clinic appointment;
 `storey` 0 = ground floor; `room` the room type (settle `RoomType`: 0 hall,
 1 living, 2 kitchen, 3 dining, 4 bedroom, 5 master bedroom, 6 bathroom, 7 wc,
 8 utility, 9 study, 10 family, 11 garage), 255 outdoors.
@@ -306,6 +321,18 @@ detail radius before the cap), `npc_away`, `npc_displaced` (households),
 `npc_avoiding` / `npc_waiting` (active people stepping around / waiting for an
 obstacle) and `obstacles_invalid` (dropped Obstacles entries). Config
 `max_active_npcs` (int, 0..4096, optional) is the only new config field.
+
+The optional `population.building_roles` object maps **decimal string**
+building IDs to `"rental"`, `"vacant"`, `"abandoned"`, `"shop"`, `"cafe"`,
+`"clinic"`, `"office"` or `"school"`. A missing entry uses the ordinary
+owner-occupied residential presentation. Renters have a home and household
+like owners. `vacant_houses` counts unoccupied dwellings, including abandoned
+and unreachable homes, and excludes businesses and schools. Roles describe
+intended use. Actual occupants arrive and leave through NpcPlace and NpcBatch.
+Commuters and pupils can attend a local job or school. People without a local
+place still walk to the map exit. A shop visit uses purpose 5, a cafe visit
+uses 6, and an appointment uses 10. Clients unaware of the new purpose may
+show it as unknown. No binary field sizes or earlier enum values changed.
 
 **Obstacles (0x0E)**: the client reports the player's body (kind 0) and other
 large bodies (kind 1: vehicles, crates, debris piles) as upright cylinders:
@@ -415,6 +442,12 @@ Exterior and structural components always come first in the list, interior
 components (flag 2) last. At `detail = 0` the interior tail is omitted
 (`ncomponents` is just the exterior count, links only reference sent
 components), so component indices are identical at both detail levels.
+
+The `connected_rooms` boolean in the generation config selects the newer
+entry, kitchen and compact bungalow plans. New presets enable it. A saved
+or shared versioned config without this field selects the original plans
+so its door, wall and furnishing indices still match persistent edits.
+
 Since gen_version 4 the top ceiling of each house block (kind 4) and its
 gable roof (kind 15, roof material) come in consecutive sections of about
 3.2 m (ceiling strips side by side across the joists, roof prisms along the
@@ -469,8 +502,15 @@ each: u64 id, u16 kind, u16 flags (1 moved_from_origin, 2 player_placed), f64 x,
 **6 STREETLIGHTS / POINT FEATURES**
 ```
 u32 n
-each: u16 kind (0 streetlight, 1 utility_pole, 2 hydrant, 3 mailbox, 4 sign), f32 x,y,z (chunk-local), f32 yaw
+each: u16 kind (0 streetlight, 1 utility_pole, 2 hydrant, 3 mailbox, 4 sign, 5 sedan, 6 hatchback, 7 crossover), f32 x,y,z (chunk-local), f32 yaw
 ```
+
+Kinds 5–7 are fixed parked vehicles. The position is the centre of the
+vehicle footprint at road height. Local +Z points forward after rotation
+about +Y by yaw in radians. The entire footprint fits in the owning chunk
+so a renderer can align the wheels to TERRAIN. These are generated point
+features without prop IDs or saved motion. The settlement summary's
+`features` counts use the same kind indices.
 
 **7 DEBRIS** - exact resting poses of detached components (state 2) that Godot reported with `DebrisSettled`; sent with the chunk owning the building (the building's origin chunk), whenever BUILDINGS is sent
 ```

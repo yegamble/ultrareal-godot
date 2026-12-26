@@ -47,6 +47,7 @@ func DefaultConfig(preset string, seed uint64) Config {
 		GeologicalAge:         0.5,
 		VegetationDensity:     0.5,
 		InfrastructureDensity: 0.3,
+		ConnectedRooms:        true,
 		ArchStyle:             "contemporary",
 		TechEra:               "modern",
 		EnvComplexity:         2,

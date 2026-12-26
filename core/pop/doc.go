@@ -7,7 +7,7 @@
 // the calendar/weather (Sky) and a short list of persisted deviations
 // (households displaced from a destroyed home):
 //
-//   - Census: one household of 1-5 people per house, generated from
+//   - Census: one household of 1-5 people per occupied dwelling, generated from
 //     (seed, building id); identities (appearance, name) are regenerated on
 //     demand and never stored.
 //   - Graph: sidewalks of every street (both sides), crossings at junctions
@@ -17,7 +17,7 @@
 //   - Buildings: indoor spots (beds, seats, desks) and door-to-door routes
 //     through rooms and stairs, so nobody walks through a wall.
 //   - Plans: a day plan per person and day (sleep, home, commute, work or
-//     school off the map, errands, leisure walks, visits), weather- and
+//     school locally or off the map, shopping, appointments, leisure walks, visits), weather- and
 //     daylight-aware. A person's activity and position at any sim time is
 //     evaluated in closed form from the plan (the "far" tier: nothing is
 //     stepped).

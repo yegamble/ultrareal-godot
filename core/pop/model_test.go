@@ -113,7 +113,16 @@ func TestCensusPlausibleAndDeterministic(t *testing.T) {
 	for _, s := range testSeeds {
 		m := testModel(t, s)
 		c := m.Census()
-		if c.Residents() == 0 || c.Households() != len(m.plan.Buildings())-c.unreached {
+		homes := 0
+		for bi, role := range c.roles {
+			if residential(role) {
+				homes++
+			}
+			if (c.byBuilding[bi] >= 0) != residential(role) {
+				t.Fatalf("seed %d: building %d (%q) occupancy mismatch", s, bi, role)
+			}
+		}
+		if c.Residents() == 0 || c.Households() != homes {
 			t.Fatalf("seed %d: %d residents in %d households for %d houses", s, c.Residents(), c.Households(), len(m.plan.Buildings()))
 		}
 		if c.unreached != 0 {
@@ -171,7 +180,7 @@ func TestCensusPlausibleAndDeterministic(t *testing.T) {
 		}
 		// Rebuilding from scratch gives the same people and identities.
 		m2 := newTestModel(s, testSky)
-		if !reflect.DeepEqual(c.people, m2.census.people) || !reflect.DeepEqual(c.households, m2.census.households) {
+		if !reflect.DeepEqual(c.roles, m2.census.roles) || !reflect.DeepEqual(c.people, m2.census.people) || !reflect.DeepEqual(c.households, m2.census.households) {
 			t.Fatalf("seed %d: census differs between builds", s)
 		}
 		for i := range c.people {
@@ -264,14 +273,18 @@ func TestWeekPlausibility(t *testing.T) {
 			ground := groundOf(m, s)
 			off := m.sky.CalendarOffset()
 			c := m.census
-			var weekdayCommuterDays, commuterAwayDays, pupilDays, pupilAwayDays, visits, leisure, errands int
+			var weekdayCommuterDays, commuterWorkDays, pupilDays, pupilSchoolDays, visits, leisure, errands int
 			for i := range c.people {
 				p := c.people[i]
 				sleepByNight := map[int]float64{}
 				for d := range days {
 					day := dayOf(off) + int64(d)
 					t0 := float64(day)*daySeconds + dayStartH*3600 - off // sim time of the day start
-					var awayDay float64
+					var plan Plan
+					if err := m.planDay(i, day, &plan); err != nil {
+						t.Fatal(err)
+					}
+					var attending float64
 					var prev State
 					for k := 0; float64(k)*step < daySeconds; k++ {
 						tt := t0 + float64(k)*step
@@ -282,8 +295,25 @@ func TestWeekPlausibility(t *testing.T) {
 						if err := checkPosition(m, ground, st); err != nil {
 							t.Fatalf("resident %d (age %d %s) day %d %.2f h: %v", i, p.Age, OccupationNames[p.Occ], d, dayStartH+float64(k)*step/3600, err)
 						}
-						if st.Away != (st.Purpose == PurWork || st.Purpose == PurSchool || st.Purpose == PurErrand || st.Purpose == PurDisplaced || st.Purpose == PurAway) && !st.Away && st.Activity != ActWalking && st.Purpose != PurDisplaced && st.Purpose != PurWork {
-							t.Fatalf("away flag %v with purpose %s", st.Away, PurposeNames[st.Purpose])
+						if st.Away && st.Purpose != PurWork && st.Purpose != PurSchool && st.Purpose != PurErrand && st.Purpose != PurDisplaced && st.Purpose != PurAway {
+							t.Fatalf("away flag with purpose %s", PurposeNames[st.Purpose])
+						}
+						if !st.Away && st.Activity != ActWalking {
+							switch st.Purpose {
+							case PurSchool, PurErrand, PurAppointment:
+								want := school
+								if st.Purpose == PurErrand {
+									want = shop
+								}
+								if st.Purpose == PurAppointment {
+									want = clinic
+								}
+								if st.Building < 0 || c.roles[st.Building] != want {
+									t.Fatalf("purpose %s outside %s", PurposeNames[st.Purpose], want)
+								}
+							case PurAway:
+								t.Fatal("away purpose on the map")
+							}
 						}
 						if st.Activity == ActSleeping {
 							night := int(math.Floor((tt + off - 16*3600) / daySeconds))
@@ -293,11 +323,20 @@ func TestWeekPlausibility(t *testing.T) {
 							}
 						}
 						h := dayStartH + float64(k)*step/3600
-						if st.Away && h >= 9 && h < 15 {
-							awayDay += step
+						// Local desks and classrooms now count toward attendance.
+						if (st.Away || (st.Building >= 0 && st.Building == p.destination.bld && p.destination.kind == anSpot)) && (st.Purpose == PurSchool || st.Purpose == PurWork) && h >= 9 && h < 15 {
+							attending += step
 						}
 						if k > 0 {
 							lim := 1.75*step + 0.6
+							// Only seconds actually spent in a moving car have a higher limit.
+							for j := prev.Index; j <= st.Index; j++ {
+								s := &plan.segs[j]
+								if s.ride != nil {
+									seconds := math.Min(tt+off, s.t1-boardTime) - math.Max(tt+off-step, s.t0+boardTime)
+									lim += math.Max(0, seconds) * (cruise - 1.75)
+								}
+							}
 							if d := vec3(st.Pos).dist(vec3(prev.Pos)); d > lim {
 								t.Fatalf("resident %d moved %.1f m in %.0f s (%+v -> %+v)", i, d, step, prev, st)
 							}
@@ -318,13 +357,13 @@ func TestWeekPlausibility(t *testing.T) {
 						switch p.Occ {
 						case OccCommuter:
 							weekdayCommuterDays++
-							if awayDay >= 5*3600 {
-								commuterAwayDays++
+							if attending >= 5*3600 {
+								commuterWorkDays++
 							}
 						case OccPupil:
 							pupilDays++
-							if awayDay >= 5*3600 {
-								pupilAwayDays++
+							if attending >= 5*3600 {
+								pupilSchoolDays++
 							}
 						}
 					}
@@ -337,13 +376,13 @@ func TestWeekPlausibility(t *testing.T) {
 					}
 				}
 			}
-			t.Logf("commuters away on %d/%d weekdays, pupils at school on %d/%d; visits %d leisure %d errands %d",
-				commuterAwayDays, weekdayCommuterDays, pupilAwayDays, pupilDays, visits, leisure, errands)
-			if weekdayCommuterDays > 0 && float64(commuterAwayDays) < 0.8*float64(weekdayCommuterDays) {
-				t.Errorf("only %d of %d commuter weekdays spent at work", commuterAwayDays, weekdayCommuterDays)
+			t.Logf("commuters working on %d/%d weekdays, pupils at school on %d/%d; visits %d leisure %d errands %d",
+				commuterWorkDays, weekdayCommuterDays, pupilSchoolDays, pupilDays, visits, leisure, errands)
+			if weekdayCommuterDays > 0 && float64(commuterWorkDays) < 0.8*float64(weekdayCommuterDays) {
+				t.Errorf("only %d of %d commuter weekdays spent at work", commuterWorkDays, weekdayCommuterDays)
 			}
-			if pupilDays > 0 && float64(pupilAwayDays) < 0.85*float64(pupilDays) {
-				t.Errorf("only %d of %d pupil weekdays spent at school", pupilAwayDays, pupilDays)
+			if pupilDays > 0 && float64(pupilSchoolDays) < 0.85*float64(pupilDays) {
+				t.Errorf("only %d of %d pupil weekdays spent at school", pupilSchoolDays, pupilDays)
 			}
 			if days == 7 && (visits == 0 || leisure == 0 || errands == 0) {
 				t.Errorf("no variety: visits %d leisure %d errands %d", visits, leisure, errands)

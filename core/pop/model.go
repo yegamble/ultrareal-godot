@@ -23,10 +23,11 @@ const (
 	ActWorking
 	ActTalking
 	ActDistressed
+	ActDriving
 )
 
 // ActivityNames lists the wire names of Activity values.
-var ActivityNames = []string{"idle", "walking", "sitting", "sleeping", "working", "talking", "distressed"}
+var ActivityNames = []string{"idle", "walking", "sitting", "sleeping", "working", "talking", "distressed", "driving"}
 
 // Purpose is why a person is where they are (NpcPlace.purpose wire values).
 type Purpose uint8
@@ -42,10 +43,11 @@ const (
 	PurVisit
 	PurDisplaced
 	PurAway
+	PurAppointment
 )
 
 // PurposeNames lists the wire names of Purpose values.
-var PurposeNames = []string{"home", "sleep", "commute", "work", "school", "errand", "leisure", "visit", "displaced", "away"}
+var PurposeNames = []string{"home", "sleep", "commute", "work", "school", "errand", "leisure", "visit", "displaced", "away", "appointment"}
 
 // Calendar constants.
 const (
@@ -87,18 +89,22 @@ func (s FixedSky) SunUp(t float64) float64 {
 // methods are safe for concurrent use; results never depend on call order,
 // caches or goroutines.
 type Model struct {
-	cfg    world.Config
-	plan   *settle.Plan
-	graph  *Graph
-	bix    *buildingIndex
-	census *Census
-	rooms  *interiorCache
-	sky    Sky
-	dow0   int64 // weekday of calendar day 0 (0 = Monday)
+	cfg                   world.Config
+	plan                  *settle.Plan
+	graph                 *Graph
+	bix                   *buildingIndex
+	census                *Census
+	rooms                 *interiorCache
+	venues                []venue
+	shops, cafes, clinics []anchor
+	closed                []bool // guarded by devMu
+	sky                   Sky
+	dow0                  int64 // weekday of calendar day 0 (0 = Monday)
 
 	devMu sync.RWMutex
 	devs  []Displacement // sorted by (household, since)
 
+	cars     *motorPool
 	planPool sync.Pool // *Plan scratch for StateAt
 }
 
@@ -113,19 +119,28 @@ type Displacement struct {
 // NewModel builds the population model of plan. ground returns the final
 // ground height (graded settlement terrain) at a world position.
 func NewModel(cfg world.Config, plan *settle.Plan, ground func(x, z float64) float64, sky Sky) *Model {
+	return newModel(cfg, plan, ground, sky, true)
+}
+
+func newModel(cfg world.Config, plan *settle.Plan, ground func(x, z float64) float64, sky Sky, mixed bool) *Model {
 	if sky == nil {
 		sky = FixedSky{}
 	}
 	m := &Model{cfg: cfg, plan: plan, sky: sky}
 	m.bix = newBuildingIndex(plan.Buildings())
 	m.graph = buildGraph(plan, ground, m.bix)
-	m.census = newCensus(cfg, plan, m.graph)
+	m.census = newCensus(cfg, plan, m.graph, mixed)
 	m.rooms = newInteriorCache(plan.Buildings(), m.graph, func(bi int) (int, bool) {
 		if h := m.census.byBuilding[bi]; h >= 0 {
 			return int(m.census.households[h].N), m.census.households[h].Couple
 		}
 		return 0, false
 	})
+	m.rooms.roles = m.census.roles
+	m.venues = make([]venue, len(m.census.blds))
+	m.closed = make([]bool, len(m.census.blds))
+	m.assignPlaces()
+	m.initTraffic(ground)
 	m.dow0 = int64(seed.Derive(cfg.Seed, seed.Characters, -1) % 7)
 	return m
 }
@@ -137,7 +152,7 @@ func (m *Model) Census() *Census { return m.census }
 func (m *Model) Graph() *Graph { return m.graph }
 
 // SetSky replaces the calendar / weather source (plans change with it).
-func (m *Model) SetSky(s Sky) { m.sky = s }
+func (m *Model) SetSky(s Sky) { m.sky = s; m.resetTraffic() }
 
 // Weekday returns the weekday (0 Monday .. 6 Sunday) of plan day d.
 func (m *Model) Weekday(day int64) int {
@@ -160,6 +175,7 @@ const (
 	anNode                   // outdoor graph node
 	anPark                   // park spot (bench)
 	anAway                   // off the map (at the portal)
+	anBay                    // driver door at a driveway
 )
 
 // anchor is a place a person stays at.
@@ -171,7 +187,7 @@ type anchor struct {
 
 func (m *Model) nodeOf(a anchor) int32 {
 	switch a.kind {
-	case anSpot:
+	case anSpot, anBay:
 		return m.graph.door[a.bld]
 	case anNode:
 		return a.idx
@@ -212,6 +228,8 @@ func (m *Model) makeLeg(a, b anchor) (leg, error) {
 	if a.kind == anSpot {
 		lg.ra = &m.rooms.get(int(a.bld)).routes[a.idx]
 		lg.l1 = lg.ra.pl.length()
+	} else if a.kind == anBay {
+		lg.l1 = m.cars.net.bays[a.bld].access.length()
 	} else if a.kind == anPark {
 		ps := m.graph.parks[a.idx]
 		lg.tailA, lg.hasTailA = [2]vec3{ps.pos, m.graph.pos[ps.node]}, true
@@ -228,6 +246,8 @@ func (m *Model) makeLeg(a, b anchor) (leg, error) {
 	if b.kind == anSpot {
 		lg.rb = &m.rooms.get(int(b.bld)).routes[b.idx]
 		lg.total += lg.rb.pl.length()
+	} else if b.kind == anBay {
+		lg.total += m.cars.net.bays[b.bld].access.length()
 	} else if b.kind == anPark {
 		ps := m.graph.parks[b.idx]
 		lg.tailB, lg.hasTailB = [2]vec3{m.graph.pos[ps.node], ps.pos}, true
@@ -255,6 +275,12 @@ func (m *Model) legAt(lg *leg, s float64) (pos vec3, h float64, hok bool, bld in
 			}
 			return p, h, ok, lg.a.bld, r
 		}
+		if lg.a.kind == anBay {
+			path := &m.cars.net.bays[lg.a.bld].access
+			p, i := path.at(lg.l1 - s)
+			h, ok := path.headingAt(i, true)
+			return p, h, ok, -1, -1
+		}
 		t := s / lg.l1
 		h, ok := heading(lg.tailA[0], lg.tailA[1])
 		return lg.tailA[0].lerp(lg.tailA[1], t), h, ok, -1, -1
@@ -271,6 +297,12 @@ func (m *Model) legAt(lg *leg, s float64) (pos vec3, h float64, hok bool, bld in
 				return p, h, ok, -1, -1
 			}
 			return p, h, ok, lg.b.bld, r
+		}
+		if lg.b.kind == anBay {
+			path := &m.cars.net.bays[lg.b.bld].access
+			p, i := path.at(s - lg.l2)
+			h, ok := path.headingAt(i, false)
+			return p, h, ok, -1, -1
 		}
 		l := lg.total - lg.l2
 		t := 1.0
@@ -290,11 +322,12 @@ func (m *Model) legLength(a, b anchor) (float64, error) {
 
 // ---------------------------------------------------------------- plans
 
-const maxSegs = 40
+const maxSegs = 52
 
-// seg is one interval of a day plan: a stay at an anchor or a walk.
+// seg is one interval of a day plan: a stay, a walk or a ride.
 type seg struct {
-	t0, t1  float64 // calendar seconds
+	ride    *motorRoute // occupied car, nil for stays and walks
+	t0, t1  float64     // calendar seconds
 	walk    bool
 	purpose Purpose
 	act     Activity // stays
@@ -533,12 +566,12 @@ type outing struct {
 	returnWalk Purpose
 }
 
-// planDay builds the plan of resident pi for plan day day into pl.
-func (m *Model) planDay(pi int, day int64, pl *Plan) error {
+// walkDay builds the plan of resident pi for plan day day into pl.
+func (m *Model) walkDay(pi int, day int64, pl *Plan) error {
 	p := &m.census.people[pi]
 	if p.Carer >= 0 { // young children go everywhere with their carer
 		h := &m.census.households[p.Household]
-		return m.planDay(int(h.First)+int(p.Carer), day, pl)
+		return m.walkDay(int(h.First)+int(p.Carer), day, pl)
 	}
 	*pl = Plan{day: day}
 	dayStart := float64(day)*daySeconds + dayStartH*3600
@@ -590,8 +623,32 @@ func (m *Model) planDay(pi int, day int64, pl *Plan) error {
 	// Daylight: the sun at least ~3 degrees below the horizon (civil dusk).
 	daylight := func(cal float64) bool { return m.sky.SunUp(cal-m.sky.CalendarOffset()) > -0.05 }
 	hourOf := func(cal float64) float64 { return (cal - midnight) / 3600 }
+	dst := p.destination
+	if dst.kind == anSpot && !m.usable(dst.bld) {
+		dst = away
+	}
+	// Appointments take precedence over optional errands. Service staff
+	// cannot also be patients while responsible for opening a venue.
+	appt, hasAppt := b.serviceVisit(pi, wd, midnight, PurAppointment)
+	if hasAppt && (dst.kind != anSpot || m.census.roles[dst.bld] == office) {
+		addOut(appt)
+	} else {
+		hasAppt = false
+	}
 	switch p.Occ {
 	case OccCommuter, OccStudent:
+		if hasAppt {
+			break
+		}
+		if dst.kind == anSpot {
+			if m.onShift(p, wd) {
+				dep := midnight + (7.65+0.6*r.Float64())*3600
+				end := midnight + (16.5+0.85*r.Float64())*3600
+				b.wake = math.Min(b.wake, dep-2700)
+				addOut(outing{depart: dep, dst: dst, wp: PurCommute, sp: PurWork, act: ActWorking, fixedEnd: end, returnWalk: PurCommute})
+			}
+			break
+		}
 		if b.weekday && r.Bool(0.93) {
 			dep := b.wake + (0.8+0.5*r.Float64())*3600
 			end := dep + (8.5+1.2*r.Float64())*3600
@@ -605,12 +662,20 @@ func (m *Model) planDay(pi int, day int64, pl *Plan) error {
 			dep := midnight + (7.55+0.4*r.Float64())*3600
 			end := midnight + (15+0.75*r.Float64())*3600
 			b.wake = math.Min(b.wake, dep-2700)
-			addOut(outing{depart: dep, dst: away, wp: PurSchool, sp: PurSchool, act: ActIdle, fixedEnd: end, returnWalk: PurSchool})
+			pose := ActIdle
+			if dst.kind == anSpot {
+				if m.openAt(dst.bld, wd, dep, end) {
+					pose = ActSitting
+				} else {
+					dst = away
+				}
+			}
+			addOut(outing{depart: dep, dst: dst, wp: PurSchool, sp: PurSchool, act: pose, fixedEnd: end, returnWalk: PurSchool})
 		}
 	case OccRemote:
 		b.remoteDay = b.weekday
 	}
-	// Errands (shops off the map), more on Saturdays.
+	// Prefer real shops. Overflow goes to the regional centre beyond the portal.
 	pe := 0.15
 	switch {
 	case p.Occ == OccHomemaker || p.Occ == OccRetired || p.Occ == OccNotWorking || p.Occ == OccRemote:
@@ -630,8 +695,12 @@ func (m *Model) planDay(pi int, day int64, pl *Plan) error {
 		if rainAt(dep) > 0.35 {
 			f = 0.5
 		}
-		if r.Bool(pe * f) {
-			addOut(outing{depart: dep, dst: away, wp: PurErrand, sp: PurErrand, act: ActIdle, dur: dur, returnWalk: PurErrand})
+		if !hasAppt && r.Bool(pe*f) {
+			if visit, ok := b.serviceVisit(pi, wd, midnight, PurErrand); ok {
+				addOut(visit)
+			} else {
+				addOut(outing{depart: dep, dst: away, wp: PurErrand, sp: PurErrand, act: ActIdle, dur: dur, returnWalk: PurErrand})
+			}
 		}
 	}
 	// Leisure walk (park or around the neighbourhood): daylight, not in heavy rain.
@@ -652,7 +721,9 @@ func (m *Model) planDay(pi int, day int64, pl *Plan) error {
 		dur := (10 + 30*r.Float64()) * 60
 		u := r.Float64()
 		if h := hourOf(dep); u < pl && h >= 7.5 && h <= 20.5 && daylight(dep) && daylight(dep+dur+1800) && rainAt(dep) < 0.35 {
-			if dst, ok := m.leisureTarget(p, bld, r); ok {
+			if visit, ok := b.serviceVisit(pi, wd, midnight, PurLeisure); ok && p.Age >= 12 && r.Bool(0.55) && daylight(visit.depart) && daylight(visit.fixedEnd) && rainAt(visit.depart) < 0.35 {
+				addOut(visit)
+			} else if dst, ok := m.leisureTarget(p, bld, r); ok {
 				act := ActIdle
 				if dst.kind == anPark && m.graph.parks[dst.idx].sit {
 					act = ActSitting
@@ -794,6 +865,7 @@ func (m *Model) guestSpot(fr int32, p *Person, t0, t1 float64) (anchor, bool) {
 
 // State is what a person is doing at one instant.
 type State struct {
+	InCar    bool // visible as a vehicle, excluded from pedestrian batches
 	Activity Activity
 	Purpose  Purpose
 	Away     bool // off the map (not visible)
@@ -837,6 +909,9 @@ func (m *Model) stateIn(pi int, pl *Plan, cal float64) (State, error) {
 	i := segAt(pl, cal)
 	s := &pl.segs[i]
 	st := State{Purpose: s.purpose, Building: -1, Room: -1, RoomType: 255, Seg: -1, Index: i, Day: pl.day}
+	if s.ride != nil {
+		return m.seated(s, cal, st), nil
+	}
 	if !s.walk {
 		st.Activity = s.act
 		switch s.a.kind {
@@ -855,6 +930,9 @@ func (m *Model) stateIn(pi int, pl *Plan, cal float64) (State, error) {
 		case anPark:
 			ps := &m.graph.parks[s.a.idx]
 			st.Pos, st.Heading = ps.pos, ps.heading
+		case anBay:
+			path := m.cars.net.bays[s.a.bld].access
+			st.Pos = path.pts[len(path.pts)-1]
 		case anNode:
 			st.Pos, st.Heading = m.graph.pos[s.a.idx], s.heading
 		}
@@ -899,10 +977,10 @@ func childFade(lg *leg, s float64) float64 {
 		return 0
 	}
 	fa, fb := 1.0, 1.0
-	if lg.ra != nil {
+	if lg.ra != nil || lg.a.kind == anBay {
 		fa = math.Max(0, math.Min(1, (s-lg.l1)/lateralFadeIn))
 	}
-	if lg.rb != nil {
+	if lg.rb != nil || lg.b.kind == anBay {
 		fb = math.Max(0, math.Min(1, (lg.l2-s)/lateralFadeIn))
 	}
 	return math.Min(fa, fb)

@@ -67,6 +67,7 @@ var _flash_strength: float = 0.0
 var _flash_value: float = 0.0
 var _has_state: bool = false
 var _settings: Node
+var _filtered_shadows: bool = false
 
 
 func _ready() -> void:
@@ -261,7 +262,19 @@ func _on_settings_changed() -> void:
 	_settings.apply_to_camera_attributes(camera_attributes)
 	_settings.apply_to_sun(sun)
 	_tree_ranges = Vector2(_settings.get_f("veg_lod0"), _settings.get_f("veg_lod1"))
-	sky_material.set_shader_parameter("cloud_steps", int(_settings.get_i("cloud_steps")))
+	# At the two lowest tap counts PCSS breaks the shade of a tree
+	# into isolated bright pixels. Use regular filtered depth comparisons
+	# on those settings, also avoiding the PCSS blocker search.
+	_filtered_shadows = _settings.get_i("shadow_filter") <= 1
+	moon.light_angular_distance = 0.0 if _filtered_shadows else 0.52
+	var steps: int = _settings.get_i("cloud_steps")
+	sky_material.set_shader_parameter("cloud_steps", steps)
+	var up: int = _settings.effective_upscaler()
+	var temporal: bool = up in [_settings.Upscaler.NATIVE_TAA, _settings.Upscaler.FSR2, _settings.Upscaler.METALFX_TEMPORAL]
+	sky_material.set_shader_parameter("temporal_clouds", temporal)
+	# Limit variance on long steps. A spatial upscaler has no history to
+	# combine the samples that straddle a thin cloud.
+	sky_material.set_shader_parameter("cloud_jitter_span", minf(1.0, steps / 16.0) if temporal else 0.04)
 	var n: int = int(_settings.get_i("precip_particles"))
 	if rain.amount != n:
 		rain.amount = n
@@ -321,7 +334,8 @@ func _apply_visuals(delta: float) -> void:
 	# around the disc, so the effective source widens and shadows soften
 	# (penumbra ~ source angle) as the direct beam fades out.
 	var soft: float = smoothstep(0.2, 0.9, s.cloud_cover)
-	sun.light_angular_distance = lerpf(SUN_ANGULAR_DEG, OVERCAST_ANGULAR_DEG, soft)
+	sun.light_angular_distance = 0.0 if _filtered_shadows else lerpf(SUN_ANGULAR_DEG, OVERCAST_ANGULAR_DEG, soft)
+	sun.shadow_blur = lerpf(1.0, 2.5, soft) if _filtered_shadows else 1.0
 	moon.light_color = light["moon_color"]
 	moon.light_energy = light["moon_energy"]
 	moon.visible = light["moon_visible"]

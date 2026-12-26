@@ -32,6 +32,7 @@ signal reset_result(msg: Dictionary)
 signal snapshot_result(msg: Dictionary)
 ## Population (rendering is a follow-up; the client tolerates and exposes them):
 ## NpcBatch {ids, pos (f64 xyz), heading, speed, activity, flags}.
+signal vehicle_batch(calendar: float, vehicles: PackedByteArray)
 signal npc_batch(msg: Dictionary)
 ## NpcIdentity: people entering the active set ([{id, household, ..., name}]).
 signal npc_identity(people: Array)
@@ -130,6 +131,7 @@ var _viewer_sent: bool = false
 var _viewer_last := PackedFloat64Array([0.0, 0.0, 0.0, 0.0, 0.0])
 var _viewer_t: int = 0
 var _t_tick_us: int = 0
+var _tick_frame := SimProto.encode_tick(0, 0.0)
 
 
 func _ready() -> void:
@@ -380,7 +382,10 @@ func _process(delta: float) -> void:
 func _process_body(delta: float) -> void:
 	if transport == null:
 		return
+	var update_start := FrameProbe.begin()
 	transport.update()
+	if update_start:
+		FrameProbe.count(&"client_update_us", Time.get_ticks_usec() - update_start)
 	match state:
 		State.CONNECTING:
 			if transport.status == SimTransport.Status.OPEN:
@@ -400,17 +405,29 @@ func _process_body(delta: float) -> void:
 				_set_failed("no HelloAck from the core", false)
 				return
 	if transport.status == SimTransport.Status.FAILED and state != State.FAILED and state != State.CLOSING:
-		_pump(drain_budget_ms)   # deliver what arrived before the failure
+		_pump(drain_budget_ms, FrameProbe.enabled)   # deliver what arrived before the failure
 		_set_failed(transport.error, state == State.READY)
 		return
-	_pump(drain_budget_ms)
+	_pump(drain_budget_ms, FrameProbe.enabled)
 	# Tick carries real elapsed time (the core applies time_scale itself);
 	# `delta` would be scaled by Engine.time_scale during slow motion.
 	var now_us: int = Time.get_ticks_usec()
 	var real_dt: float = float(now_us - _t_tick_us) / 1e6 if _t_tick_us > 0 else delta
 	_t_tick_us = now_us
 	if state == State.READY and tick_enabled and not get_tree().paused:
-		send_frame(SimProto.encode_tick(0, clampf(real_dt, 0.0, 1.0)))
+		var tick_start := FrameProbe.begin()
+		_encode_elapsed(real_dt)
+		var send_start := FrameProbe.begin()
+		send_frame(_tick_frame)
+		if tick_start:
+			FrameProbe.count(&"client_tick_send_us", Time.get_ticks_usec() - send_start)
+			FrameProbe.count(&"client_tick_encode_us", send_start - tick_start)
+
+
+# Tick request zero always has the same header. Both live transports
+# consume bytes before send returns. Keep this buffer private per client.
+func _encode_elapsed(real_dt: float) -> void:
+	_tick_frame.encode_double(12, clampf(real_dt, 0.0, 1.0))
 
 
 func _physics_process(delta: float) -> void:
@@ -428,19 +445,30 @@ func pump(budget_ms: float) -> int:
 	return _pump(budget_ms)
 
 
-func _pump(budget_ms: float) -> int:
+func _pump(budget_ms: float, trace: bool = false) -> int:
 	var t0: int = Time.get_ticks_usec()
 	if _inbox.size() < max_inbox:
 		_raw.clear()
+		var poll_start := Time.get_ticks_usec() if trace else 0
 		transport.poll(_raw, max_poll_bytes)
+		if trace:
+			FrameProbe.count(&"client_poll_us", Time.get_ticks_usec() - poll_start)
+			FrameProbe.count(&"client_frames", _raw.size())
+			if transport is SimNativeTransport:
+				FrameProbe.count(&"client_native_us", (transport as SimNativeTransport).last_native_us)
 		for f: PackedByteArray in _raw:
 			var it := InboxItem.new()
 			it.frame = f
 			stat_frames += 1
 			stat_bytes += f.size()
 			if f.size() >= worker_decode_bytes and SimProto.frame_type(f) == SimProto.CHUNK_DATA:
+				var submit_start := Time.get_ticks_usec() if trace else 0
 				it.task = ThreadGuard.task(SimClient._decode_task.bind(it), "chunk decode")
+				if trace:
+					FrameProbe.count(&"client_submit_us", Time.get_ticks_usec() - submit_start)
 			_inbox.append(it)
+	var received_at := Time.get_ticks_usec() if trace else 0
+	var dispatch_us := 0
 	var n: int = 0
 	while not _inbox.is_empty():
 		var it: InboxItem = _inbox[0]
@@ -455,7 +483,10 @@ func _pump(budget_ms: float) -> int:
 		_inbox.pop_front()
 		var td: int = Time.get_ticks_usec()
 		_dispatch(it.msg)
-		var dms: float = float(Time.get_ticks_usec() - td) * 0.001
+		var duration := Time.get_ticks_usec() - td
+		if trace:
+			dispatch_us += duration
+		var dms: float = float(duration) * 0.001
 		var tn: String = SimProto.type_name(int(it.msg.get("type", -1)))
 		if dms > float(stat_dispatch_max_ms.get(tn, 0.0)):
 			stat_dispatch_max_ms[tn] = dms
@@ -464,6 +495,10 @@ func _pump(budget_ms: float) -> int:
 			break
 	stat_inbox = _inbox.size()
 	stat_pump_ms = float(Time.get_ticks_usec() - t0) * 0.001
+	if trace:
+		FrameProbe.count(&"client_receive_us", received_at - t0)
+		FrameProbe.count(&"client_dispatch_us", dispatch_us)
+		FrameProbe.count(&"client_inbox_us", roundi(stat_pump_ms * 1000.0) - (received_at - t0) - dispatch_us)
 	stat_pump_ms_max = maxf(stat_pump_ms_max, stat_pump_ms)
 	return n
 
@@ -517,6 +552,8 @@ func _dispatch(m: Dictionary) -> void:
 			reset_result.emit(m)
 		SimProto.SNAPSHOT_RESULT:
 			snapshot_result.emit(m)
+		SimProto.VEHICLE_BATCH:
+			vehicle_batch.emit(m["calendar"], m["vehicles"])
 		SimProto.NPC_BATCH:
 			npc_batch.emit(m)
 		SimProto.NPC_IDENTITY:

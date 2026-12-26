@@ -27,6 +27,7 @@ var held: RigidBody3D
 var _props: Dictionary = {}       # id -> SimBody
 var _owner: Dictionary = {}       # id -> Vector2i (chunk whose PROPS last listed it)
 var _pool: Array[SimBody] = []
+var _waiting_ground: Dictionary = {}   # id -> frozen SimBody until terrain streams in
 var _awake: Dictionary = {}       # id -> true
 var _shapes: Dictionary = {}      # kind -> Shape3D
 var _meshes: Dictionary = {}      # shape name -> Mesh
@@ -144,6 +145,7 @@ func _spawn(id: int, kind: int, xf: Transform3D) -> SimBody:
 	b.last_report_pos = xf.origin
 	b.sleeping = true
 	if not world.has_ground_collision(xf.origin):
+		_waiting_ground[id] = b
 		b.waiting_for_ground = true
 		b.freeze = true
 	_props[id] = b
@@ -159,6 +161,7 @@ func _release(id: int) -> void:
 	var b: SimBody = _props.get(id)
 	if b == null:
 		return
+	_waiting_ground.erase(id)
 	_props.erase(id)
 	_owner.erase(id)
 	_sent.erase(id)
@@ -203,12 +206,16 @@ func _physics_process(delta: float) -> void:
 
 func _physics_process_body(_delta: float) -> void:
 	var now: int = Time.get_ticks_msec()
-	for id: int in _props:
-		var b: SimBody = _props[id]
-		if b.waiting_for_ground and world.has_ground_collision(b.global_position):
-			b.waiting_for_ground = false
-			b.freeze = false
-			b.sleeping = true
+	# Only streamed bodies awaiting collision need polling. Keep testing
+	# their current positions across chunk corrections and origin shifts.
+	if not _waiting_ground.is_empty():
+		for id: int in _waiting_ground.keys():
+			var pending: SimBody = _waiting_ground[id]
+			if world.has_ground_collision(pending.global_position):
+				_waiting_ground.erase(id)
+				pending.waiting_for_ground = false
+				pending.freeze = false
+				pending.sleeping = true
 	for id: int in _awake.keys():
 		var b: SimBody = _props.get(id)
 		if b == null:
@@ -228,6 +235,7 @@ func spawn_new(kind: int, xf: Transform3D) -> int:
 	while _props.has(id):
 		id += 1
 	var b: SimBody = _spawn(id, kind, xf)
+	_waiting_ground.erase(id)
 	b.sleeping = false
 	b.waiting_for_ground = false
 	b.freeze = false

@@ -111,7 +111,7 @@ func (pl *planner) placeProps() {
 			if l.Building >= 0 && pl.buildings[l.Building].footprint().Dist(q) < r+0.4 {
 				return false
 			}
-			if l.Driveway >= 0 && pl.drives[l.Driveway].box.Dist(q) < r+0.2 {
+			if l.Driveway >= 0 && (pl.drives[l.Driveway].box.Dist(q) < r+0.2 || pl.drives[l.Driveway].walk.contains(q, r+0.05)) {
 				return false
 			}
 			for _, o := range placed {

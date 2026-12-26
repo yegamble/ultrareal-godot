@@ -44,3 +44,34 @@ func test_ipc_suburb_streams_into_all_systems() -> void:
 
 func test_native_suburb_streams_into_all_systems() -> void:
 	await _stream_suburb("native")
+
+
+class GroundFixture extends SimWorld:
+	var ready_x: float = 0.0
+
+	func has_ground_collision(local_p: Vector3) -> bool:
+		return local_p.x <= ready_x
+
+
+func test_pending_ground_bodies() -> void:
+	var w := GroundFixture.new()
+	var props := PropSystem.new()
+	props.world = w
+	add(props)
+	var solid := props._spawn(1, 0, Transform3D.IDENTITY)
+	var a := props._spawn(2, 0, Transform3D(Basis.IDENTITY, Vector3.RIGHT))
+	var b := props._spawn(3, 0, Transform3D(Basis.IDENTITY, Vector3.RIGHT * 2.0))
+	check(not solid.freeze and a.freeze and b.freeze, "only bodies over missing ground freeze")
+	check_eq(props._waiting_ground.size(), 2, "settled bodies skipped")
+	w.ready_x = 1.0
+	props._physics_process_body(0.0)
+	check(not a.freeze and not a.waiting_for_ground and b.freeze, "release only the ready body")
+	props._release(3)
+	check(props._waiting_ground.is_empty(), "unloaded body leaves pending set")
+	var reused := props._spawn(4, 0, Transform3D.IDENTITY)
+	check(reused == b and not reused.waiting_for_ground, "pooled prop has no stale ground wait")
+	props._spawn(5, 0, Transform3D(Basis.IDENTITY, Vector3.RIGHT * 3.0))
+	props.clear()
+	check(props._waiting_ground.is_empty(), "clear releases pending bodies")
+	props.world = null
+	w.free()

@@ -157,6 +157,15 @@ func (h *house) exteriorIntervals(r Room, s side) [][2]float64 {
 // (and possibly a back) door, wings and the garage connect through the
 // party wall to the best adjoining room, the garage gets its vehicle door.
 func (h *house) connect() {
+	if h.compact {
+		h.bungalowDoors()
+	} else {
+		h.hallDoors()
+	}
+	h.wingDoors()
+}
+
+func (h *house) hallDoors() {
 	b := h.b
 	st := b.stair
 	for k, hi := range h.hall {
@@ -204,12 +213,42 @@ func (h *house) connect() {
 			h.addDoor(ri, s, a, a+w, hi.room, DoorInterior, 2.05)
 		}
 	}
+	// A kitchen sharing a partition with the living room gets a direct
+	// serving route. Preserve independent access from the sleeping rooms.
+	livingEntry := false
+	if h.connected {
+		for ri, r := range b.Rooms {
+			if r.Type != RoomLiving || r.Storey != 0 {
+				continue
+			}
+			for j, q := range b.Rooms {
+				if q.Type != RoomKitchen || q.Storey != 0 || math.Abs(r.Z0-q.Z1-partT) > 1e-6 {
+					continue
+				}
+				x0, x1 := math.Max(r.X0, q.X0), math.Min(r.X1, q.X1)
+				if x1-x0 < 1.85 {
+					continue
+				}
+				a := snap((x0 + x1 - 0.9) * 0.5)
+				h.addDoor(ri, sideBack, a, a+0.9, j, DoorInterior, 2.05)
+			}
+			if st == nil && h.rng.Chance(0.62) {
+				// Offset the door toward the passage, leaving a usable window bay.
+				x := r.X0 + 0.5
+				if r.X1 <= h.hall[0].x0 {
+					x = r.X1 - 1.45
+				}
+				livingEntry = h.addDoor(ri, sideFront, x, x+0.95, -1, DoorFront, 2.1)
+			}
+			break
+		}
+	}
 	// Front door into the hall (or into any room facing the street).
 	hall := b.Rooms[h.hall[0].room]
 	hw := hall.X1 - hall.X0
 	fw := math.Min(1.0, hw-0.3)
 	a := snap(hall.X0 + (hw-fw)/2)
-	if !h.addDoor(h.hall[0].room, sideFront, a, a+fw, -1, DoorFront, 2.1) && !h.placeOnExterior(h.hall[0].room, sideFront, fw, DoorFront, 2.1) {
+	if !livingEntry && !h.addDoor(h.hall[0].room, sideFront, a, a+fw, -1, DoorFront, 2.1) && !h.placeOnExterior(h.hall[0].room, sideFront, fw, DoorFront, 2.1) {
 		for ri, r := range b.Rooms {
 			if r.Storey != 0 || r.Type == RoomGarage || r.Type == RoomHall {
 				continue
@@ -229,7 +268,10 @@ func (h *house) connect() {
 			}
 		}
 	}
-	// Wings and garage.
+}
+
+func (h *house) wingDoors() {
+	b := h.b
 	for ri, r := range b.Rooms {
 		if r.Mass == 0 {
 			continue
@@ -288,6 +330,14 @@ func (h *house) placeOnExterior(ri int, s side, w float64, kind DoorKind, head f
 		lo, hi := iv[0]+0.35, iv[1]-0.35
 		if hi-lo < w {
 			continue
+		}
+		// A rear service door at one end can share a short exterior
+		// wall with the kitchen window, unlike a centred opening.
+		if h.connected && r.Type == RoomKitchen && kind == DoorBack && hi-lo >= w+1.15 {
+			a := snap(lo + 0.12)
+			if h.addDoor(ri, s, a, a+w, -1, kind, head) {
+				return true
+			}
 		}
 		a := snap((lo + hi - w) / 2)
 		if h.addDoor(ri, s, a, a+w, -1, kind, head) {
@@ -433,4 +483,49 @@ func (h *house) addWindow(ri int, s side, a, b, sill, head float64) bool {
 	h.b.Windows = append(h.b.Windows, Window{Storey: r.Storey, Room: ri, Axis: w.axis, Line: w.mid(), A: a, B: b, Sill: sill, Head: head})
 	w.open = append(w.open, opening{a: a, b: b, v0: sill, v1: head, door: -1, window: idx})
 	return true
+}
+
+// daylight fits a smaller off-centre light when a service door, party
+// wall or short return ruled out the normal centered window. Never punch
+// through the adjoining wing or relax the 450 mm masonry pier requirement.
+func (h *house) daylight() {
+	lit := make([]bool, len(h.b.Rooms))
+	for _, win := range h.b.Windows {
+		lit[win.Room] = true
+	}
+	for i, r := range h.b.Rooms {
+		if lit[i] {
+			continue
+		}
+		switch r.Type {
+		case RoomKitchen, RoomBedroom, RoomMaster, RoomLiving, RoomHall:
+		default:
+			continue
+		}
+		_, _, sill, head := windowSpec(r.Type)
+		h.fitLight(i, r, sill, head)
+	}
+}
+
+func (h *house) fitLight(i int, r Room, sill, head float64) {
+	for _, width := range []float64{1.05, 0.8, 0.6} {
+		for s := sideBack; s <= sideLeft; s++ {
+			if r.Type == RoomHall && s != sideFront {
+				continue
+			}
+			for _, iv := range h.exteriorIntervals(r, s) {
+				lo, hi := iv[0]+0.1, iv[1]-width-0.1
+				for step := 0; step <= int(math.Ceil((hi-lo)*20)); step++ {
+					delta := float64((step+1)/2) * 0.05
+					if step%2 == 1 {
+						delta = -delta
+					}
+					a := snap((lo+hi)*0.5 + delta)
+					if a >= lo && a <= hi && h.addWindow(i, s, a, a+width, sill, head) {
+						return
+					}
+				}
+			}
+		}
+	}
 }

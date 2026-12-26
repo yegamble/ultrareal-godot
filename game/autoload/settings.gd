@@ -9,8 +9,8 @@ extends Node
 
 signal changed
 
-enum Preset { LOW, MEDIUM, HIGH, ULTRA, EXPERIMENTAL, CUSTOM }
-const PRESET_NAMES: PackedStringArray = ["Low", "Medium", "High", "Ultra", "Experimental", "Custom"]
+enum Preset { LOW, MEDIUM, HIGH, ULTRA, EXPERIMENTAL, CUSTOM, LAPTOP }
+const PRESET_NAMES: PackedStringArray = ["Low", "Medium", "High", "Ultra", "Experimental", "Custom", "Laptop"]
 
 ## Global illumination: OFF = sky ambient only; SSIL = screen-space indirect
 ## light only (cheap); SDFGI = signed-distance-field GI (expensive, dynamic).
@@ -77,6 +77,16 @@ const PRESETS: Array[Dictionary] = [
 	},
 ]
 
+## Custom keeps its saved ID (5). Laptop starts with Low's two shadow splits
+## and avoids volumetric fog and screen-space effects. Spend the savings on
+## temporal reconstruction, nearby foliage, and a denser mid-distance band.
+const LAPTOP_OVERRIDES: Dictionary = {
+	"render_scale": 0.75, "upscaler": Upscaler.METALFX_TEMPORAL,
+	"lod_threshold": 2.5, "veg_crown": 0.5, "veg_density": 0.65,
+	"veg_lod0": 40.0, "veg_lod1": 120.0, "veg_far": 550.0, "grass_radius": 35.0,
+	"shadow_distance": 110.0, "cloud_steps": 8, "mesh_budget_ms": 2.5,
+}
+
 const GAMEPLAY_DEFAULTS: Dictionary = {
 	"preset": Preset.HIGH,
 	"fov": 75.0,
@@ -106,8 +116,30 @@ func _init() -> void:
 
 func _ready() -> void:
 	InputSetup.register()
-	load_from_disk()
+	if load_from_disk() == ERR_FILE_NOT_FOUND and OS.get_name() == "macOS":
+		apply_preset(first_run_preset(RenderingServer.get_video_adapter_name()), false)
+	get_tree().root.size_changed.connect(_resize_laptop)
 	apply()
+
+
+## Restrict automatic selection to known base Apple chips and the Neo.
+## Other laptops can select the same preset from the graphics menu.
+static func first_run_preset(adapter: String) -> int:
+	if adapter.strip_edges().to_lower() in ["apple m1", "apple m2", "apple a18 pro"]:
+		return Preset.LAPTOP
+	return Preset.HIGH
+
+
+## Bound the 3D pixel budget on large displays. The UI still renders at its
+## normal resolution. Temporal upscalers need at least half resolution.
+static func laptop_scale(size: Vector2i) -> float:
+	var pixels: int = maxi(1, size.x * size.y)
+	return clampf(sqrt(1280.0 * 720.0 / pixels), 0.5, float(LAPTOP_OVERRIDES.render_scale))
+
+
+func _resize_laptop() -> void:
+	if get_i("preset") == Preset.LAPTOP:
+		apply_to_viewport(get_tree().root)
 
 
 # --- access ------------------------------------------------------------------
@@ -138,14 +170,20 @@ func set_value(key: String, value: Variant, apply_now: bool = true) -> void:
 
 
 func apply_preset(preset: int, apply_now: bool = true) -> void:
-	assert(preset >= 0 and preset < PRESETS.size(), "invalid preset")
-	values.merge(PRESETS[preset], true)
+	assert(is_preset(preset), "invalid preset")
+	values.merge(preset_values(preset), true)
 	values["preset"] = preset
 	if apply_now:
 		apply()
 
 
+static func is_preset(preset: int) -> bool:
+	return preset == Preset.LAPTOP or (preset >= 0 and preset < PRESETS.size())
+
+
 func preset_values(preset: int) -> Dictionary:
+	if preset == Preset.LAPTOP:
+		return PRESETS[Preset.LOW].merged(LAPTOP_OVERRIDES, true)
 	return PRESETS[preset]
 
 
@@ -194,6 +232,8 @@ func effective_upscaler() -> int:
 func apply_to_viewport(vp: Viewport) -> void:
 	var up: int = effective_upscaler()
 	var scale: float = get_f("render_scale")
+	if get_i("preset") == Preset.LAPTOP:
+		scale = minf(scale, laptop_scale(Vector2i(vp.get_visible_rect().size)))
 	vp.use_taa = false
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	match up:
@@ -251,8 +291,8 @@ func load_from_disk() -> Error:
 	if err != OK:
 		return err
 	var preset: int = int(cfg.get_value("settings", "preset", Preset.HIGH))
-	if preset >= 0 and preset < PRESETS.size():
-		values.merge(PRESETS[preset], true)
+	if is_preset(preset):
+		values.merge(preset_values(preset), true)
 	for key: String in cfg.get_section_keys("settings"):
 		if values.has(key) and typeof(cfg.get_value("settings", key)) == typeof(values[key]):
 			values[key] = cfg.get_value("settings", key)

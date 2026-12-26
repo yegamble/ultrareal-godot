@@ -225,10 +225,12 @@ func (b *Building) flight(k int) stairSpec {
 
 // house is the construction state of one building.
 type house struct {
-	rng   *rng
-	b     *Building
-	st    wallStyle
-	walls []wallLine // all wall lines (exterior, party, bearing, partitions)
+	compact   bool
+	connected bool
+	rng       *rng
+	b         *Building
+	st        wallStyle
+	walls     []wallLine // all wall lines (exterior, party, bearing, partitions)
 	// per storey: zone layout of the main block
 	hall []hallInfo
 	fitW float64
@@ -250,7 +252,7 @@ type houseFit struct {
 // house that fits in fit, or nil if nothing sensible fits.
 func newHouse(seed uint64, lotIndex int, p params, fit houseFit) *Building {
 	rng := newRand(derive(seed, domBuilding, int64(lotIndex)))
-	h := &house{rng: rng, b: &Building{Lot: lotIndex, seed: seed}, fitW: fit.maxW}
+	h := &house{connected: p.connected, rng: rng, b: &Building{Lot: lotIndex, seed: seed}, fitW: fit.maxW}
 	u := rng.Float64() * (p.style.timber + p.style.brick + p.style.stone)
 	si := 0
 	switch {
@@ -275,6 +277,9 @@ func newHouse(seed uint64, lotIndex int, p params, fit houseFit) *Building {
 	h.floorPlan()
 	h.connect()
 	h.fenestrate()
+	if h.connected {
+		h.daylight()
+	}
 	h.emit()
 	return h.b
 }
@@ -639,7 +644,17 @@ func (h *house) floorPlan() {
 	for k := range main.Floors {
 		ix0, iz0, ix1, iz1 := h.interior(0, k)
 		Wn := ix1 - ix0
+		if h.connected && !twoStorey && Wn >= 7.75-1e-6 && iz1-iz0 >= 7.2-1e-6 && iz1-iz0 < 7.85 {
+			// A one-bedroom bungalow can give the street frontage to the
+			// living room. The short private lobby fits behind it.
+			h.bungalow(ix0, iz0, ix1, iz1)
+			continue
+		}
 		hallW := 1.25
+		if h.connected && !twoStorey {
+			// Keep a clear metre for the passage and give the balance to the rooms.
+			hallW = snap(h.rng.Range(1.15, 1.26))
+		}
 		if twoStorey {
 			hallW = 2.1
 		}
@@ -768,6 +783,10 @@ func (h *house) floorPlan() {
 func (h *house) slice(k int, x0, x1, z0, z1 float64, prog []roomSpec) {
 	prog = slices.Clone(prog)
 	for i := range prog {
+		if h.connected && prog[i].t == RoomBathroom {
+			// Compact wet room. Keep the existing minimum floor area.
+			prog[i].min, prog[i].weight = 1.8, 0.15
+		}
 		prog[i].min = math.Max(prog[i].min, prog[i].area/(x1-x0))
 	}
 	for len(prog) > 1 {

@@ -5,16 +5,21 @@ extends TestCase
 ## data, lit windows from occupancy.
 
 const ALL_DETAIL: Array[int] = [
-	DetailMeshes.DOOR, DetailMeshes.GARAGE_DOOR, DetailMeshes.BED, DetailMeshes.TABLE, DetailMeshes.COFFEE_TABLE,
+	DetailMeshes.DOOR, DetailMeshes.DOOR_PAIR, DetailMeshes.DOOR_HORIZONTAL, DetailMeshes.GARAGE_DOOR, DetailMeshes.BED, DetailMeshes.TABLE, DetailMeshes.COFFEE_TABLE,
 	DetailMeshes.CHAIR, DetailMeshes.SOFA, DetailMeshes.ARMCHAIR, DetailMeshes.LOW_CABINET, DetailMeshes.COUNTER,
 	DetailMeshes.WARDROBE, DetailMeshes.BOOKSHELF, DetailMeshes.SHELVING, DetailMeshes.NIGHTSTAND, DetailMeshes.TOILET,
 	DetailMeshes.BASIN, DetailMeshes.BATHTUB, DetailMeshes.SHOWER, DetailMeshes.FRIDGE, DetailMeshes.SINK_UNIT,
-	DetailMeshes.STOVE, DetailMeshes.WASHER,
+	DetailMeshes.STOVE, DetailMeshes.WASHER, DetailMeshes.CLINIC_DRAWERS, DetailMeshes.CLINIC_SUPPLIES,
+	DetailMeshes.WORKSTATION, DetailMeshes.PLACE_SETTINGS, DetailMeshes.READING,
 ]
 
 
 func _all_variants() -> Array[int]:
 	var out: Array[int] = ALL_DETAIL.duplicate()
+	for i: int in range(BuildingArchitecture.PORTICO, BuildingArchitecture.GRASSES + 1):
+		out.append(i)
+	for i: int in range(BuildingFrontage.CONDITIONER, BuildingFrontage.SIGN_BASE + BuildingFrontage.USES.size()):
+		out.append(i)
 	for k: int in DetailMeshes.PROP_NAMES.size():
 		out.append(DetailMeshes.PROP_BASE + k)
 	return out
@@ -152,6 +157,28 @@ func _synthetic_building() -> SimBuilding:
 	return b
 
 
+func test_entry_layouts_and_geometry_cost() -> void:
+	var b: SimBuilding = _synthetic_building()
+	var seen := {}
+	for id: int in range(1, 49):
+		b.id = id
+		var door: Array = BuildingSystem.render_parts(b, 3, b.local_frame(3), false, 0.3)
+		seen[int(door[0][0]) % 1024] = true
+	check_eq(seen.size(), 3, "three exterior layouts across the block")
+	for shape: int in [DetailMeshes.DOOR, DetailMeshes.DOOR_PAIR, DetailMeshes.DOOR_HORIZONTAL]:
+		check(seen.has(shape), "exterior layout %d used" % shape)
+		var mesh: ArrayMesh = BuildingShapes.mesh(shape)
+		check_eq(mesh.get_surface_count(), 1, "one surface per leaf")
+		check(mesh.surface_get_array_index_len(0) <= 180 * 3, "within the original four-panel budget")
+		var normals: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
+		for side: float in [-1.0, 1.0]:
+			var slopes: int = 0
+			for n: Vector3 in normals:
+				if n.z * side > 0.01 and absf(n.z) < 0.99:
+					slopes += 1
+			check(slopes >= 32, "at least two bevelled panels per face")
+
+
 func test_render_parts_windows_doors_roofs() -> void:
 	var b: SimBuilding = _synthetic_building()
 	var frame: Transform3D = b.local_frame(1)
@@ -165,10 +192,10 @@ func test_render_parts_windows_doors_roofs() -> void:
 			sill_out = true
 	check(sill_out, "the sill projects outside the facade")
 	var door: Array = BuildingSystem.render_parts(b, 3, b.local_frame(3), false, 0.3)
-	check_eq(int(door[0][0]) % 1024, DetailMeshes.DOOR, "door leaf is the panel door mesh")
 	check(door.size() >= 10, "door: leaf, handles, linings, architraves (%d)" % door.size())
 	var leaf_closed: Transform3D = door[0][1]
 	var door_open: Array = BuildingSystem.render_parts(b, 3, b.local_frame(3), true, 0.3)
+	check_eq(door[0][0], door_open[0][0], "swing preserves panel layout")
 	var leaf_open: Transform3D = door_open[0][1]
 	check(leaf_open.origin.distance_to(leaf_closed.origin) > 0.3, "open leaf swings about its hinge")
 	check_vec_near((door_open[door_open.size() - 1][1] as Transform3D).origin, (door[door.size() - 1][1] as Transform3D).origin, 1e-5, "casing stays put")
@@ -500,3 +527,288 @@ func test_seat_and_bed_heights_match_core_spots() -> void:
 	check_near(_top_at_front(DetailMeshes.ARMCHAIR, 0.9, 0.2), 0.45, 0.01, "armchair seat top")
 	check_near(_top_at_front(DetailMeshes.CHAIR, 0.9, 0.1), 0.46, 0.015, "chair seat top")
 	check_near(_top_at_front(DetailMeshes.BED, 0.55, 0.1), 0.55, 0.005, "bed top = box top")
+
+
+func test_verge_trim_only_at_real_gable_ends() -> void:
+	var b: SimBuilding = _synthetic_building()
+	var raw: PackedByteArray = b.comp_bytes.slice(4 * SimProto.COMPONENT_BYTES, 5 * SimProto.COMPONENT_BYTES)
+	var sections := PackedByteArray()
+	for i: int in 3:
+		sections.append_array(raw)
+	for axis: int in [0, 1]:
+		for i: int in 3:
+			var offset: int = i * SimProto.COMPONENT_BYTES
+			sections.encode_float(offset + 4, (i - 1) * 3.2 if axis == 0 else 0.0)
+			sections.encode_float(offset + 12, (i - 1) * 3.2 if axis == 1 else 0.0)
+			sections.encode_float(offset + 16, axis * PI * 0.5)
+			sections.encode_float(offset + 20, 3.2)
+		b.set_components(sections)
+		for i: int in 3:
+			var parts: Array = BuildingSystem.render_parts(b, i, b.local_frame(i), false, 0.3)
+			check_eq(parts.size(), 3 if i == 1 else 5, "two barge boards at each exposed end only")
+			for k: int in range(3, parts.size()):
+				var pos: Vector3 = (parts[k][1] as Transform3D).origin
+				check_near(pos.x if axis == 0 else pos.z, (i - 1) * (4.8 - 0.015), 0.001, "boards lie at gable, not section joint")
+	sections.encode_float(SimProto.COMPONENT_BYTES + 8, 4.25)
+	b.set_components(sections)
+	check_eq(BuildingSystem.roof_ends(b, 1), 3, "an adjacent but higher roof has two exposed ends")
+
+
+func test_property_finish_survives_damage_rebuild_and_rebase() -> void:
+	var w := SimWorld.new()
+	w.info = {"population": {"building_roles": {"77": "abandoned"}}}
+	var bs := BuildingSystem.new()
+	bs.world = w
+	add(bs)
+	var ch := SimChunkData.new()
+	ch.has_buildings = true
+	var b: SimBuilding = _synthetic_building()
+	ch.buildings = [b]
+	bs.set_chunk(ch)
+	bs.flush()
+	var finish: float = BuildingSystem.facade_finish(77, "abandoned")
+	check(finish >= 3.0 and finish < 4.0, "abandoned finish range")
+	check_near((bs.instance_custom(b.id, 0) as Color).g, finish, 0.00001, "wall finish from role")
+	check_near((bs.instance_custom(b.id, 4) as Color).g, finish, 0.00001, "roof shares paint seed")
+	check_eq((bs.instance_custom(b.id, 2) as Color).g, 0.0, "glass reserves y for indoor lights")
+	check_eq((bs.instance_custom(b.id, 5) as Color).g, 0.0, "furniture is not weathered as an exterior")
+	bs.set_origin(Vector3(-4096, 0, 4096))
+	bs.apply_structural(b.id, PackedInt32Array([0]), PackedByteArray([1]))
+	check_near((bs.instance_custom(b.id, 0) as Color).g, finish, 0.00001, "damage does not change paint")
+	bs.flush()
+	check_near((bs.instance_custom(b.id, 0) as Color).g, finish, 0.00001, "rebuild preserves finish")
+	check(BuildingSystem.facade_finish(78, "") != BuildingSystem.facade_finish(77, ""), "distinct property seed")
+	for mat: int in [MaterialLibrary.Mat.BRICK_MASONRY, MaterialLibrary.ROOF_TILE]:
+		var shader: ShaderMaterial = MaterialLibrary.render_material(mat)
+		check(shader.get_shader_parameter("base_color") is Color, "source_color gets an sRGB Color")
+	w.free()
+
+
+func test_domestic_drapes_follow_window_use() -> void:
+	var w := SimWorld.new()
+	var bs := BuildingSystem.new()
+	bs.world = w
+	add(bs)
+	var ch := SimChunkData.new()
+	ch.has_buildings = true
+	ch.buildings = [_synthetic_building()]
+	var roles: Array[String] = ["", "rental", "vacant", "abandoned", "shop", "office"]
+	for i: int in roles.size():
+		w.info = {"population": {"building_roles": {"77": roles[i]}}}
+		bs.set_chunk(ch)
+		bs.flush()
+		var pane: Color = bs.instance_custom(77, 2)
+		check_eq(pane.a, float(i + 1), "glazing selector for " + roles[i])
+		check_eq(pane.a < 1.5, i == 0, "only domestic windows can gather fabric")
+	w.free()
+
+
+func test_frontage_tracks_use_detail_and_destruction() -> void:
+	var w := SimWorld.new()
+	var bs := BuildingSystem.new()
+	bs.world = w
+	add(bs)
+	var ch := SimChunkData.new()
+	ch.has_buildings = true
+	var b: SimBuilding = _synthetic_building()
+	ch.buildings = [b]
+	check_eq(bs.building_role(b.id), "", "older WorldInfo defaults to a home")
+	w.info = {"population": {"building_roles": {"77": "cafe"}}}
+	var sides: Array = []
+	BuildingFrontage.append(sides, b, 3, b.local_frame(3), 0.3, "cafe", true)
+	check(sides.is_empty(), "side door gets no street sign")
+	# Turn the narrow entrance toward the street.
+	var off: int = SimProto.COMPONENT_FLOATS * 3
+	b.comp_f[off + 1] = 0.0
+	b.comp_f[off + 3] = 4.0
+	b.comp_f[off + 5] = 0.9
+	b.comp_f[off + 7] = 0.05
+	var sign: int = BuildingFrontage.TRIM + BuildingFrontage.SIGN_BASE + BuildingFrontage.USES.find("cafe")
+	var planter: int = BuildingFrontage.TRIM + BuildingFrontage.PLANTER
+	bs.set_chunk(ch)
+	bs.flush()
+	check(not bs.instance_groups(77, 3).has(sign), "no text mesh outside detail range")
+	check(not bs.instance_groups(77, 1).has(planter), "no flowers outside detail range")
+	ch.detail = 1
+	bs.set_chunk(ch)
+	bs.flush()
+	check(bs.instance_groups(77, 3).has(sign), "café sign over the pedestrian entrance")
+	check(bs.instance_groups(77, 1).has(planter), "window box is attached to its frame")
+	check_eq((bs.instance_custom(77, 2) as Color).a, 5.0, "clear shopfront")
+	bs.set_occupancy(77, [{"storey": 0, "room": 1, "awake": true}])
+	check((bs.instance_custom(77, 2) as Color).g > 0.0, "shop occupancy lights the room")
+	check_eq((bs.instance_custom(77, 2) as Color).a, 5.0, "light updates retain glazing style")
+	bs.apply_structural(77, PackedInt32Array([1, 3]), PackedByteArray([3, 3]))
+	check_eq(bs.visible_instances(77, 1), 0, "destroyed frame loses window box immediately")
+	check_eq(bs.visible_instances(77, 3), 0, "destroyed entrance loses sign immediately")
+	bs.flush()
+	check(not bs.instance_groups(77, 3).has(sign), "rebuild does not resurrect awning")
+	w.free()
+
+
+func test_frontage_joins_and_abandonment() -> void:
+	var b: SimBuilding = _synthetic_building()
+	var planks: Array = []
+	BuildingFrontage.append(planks, b, 1, b.local_frame(1), 0.3, "abandoned", true)
+	check(planks.size() >= 2 and planks.size() <= 4, "boarded lower-storey opening")
+	for plank: Array in planks:
+		check_eq(plank[0], BuildingFrontage.WOOD, "timber plank")
+		var t: Transform3D = plank[1]
+		check(t.origin.z > b.pos(1).z + 0.15, "outside wall")
+		check(t.basis.x.x > b.size(1).x, "plank bridges both jambs")
+	var gutters: Array = []
+	BuildingFrontage.append(gutters, b, 4, b.local_frame(4), 0.3, "", true)
+	var elbows: int = 0
+	for item: Array in gutters:
+		var xf: Transform3D = item[1]
+		if absf(xf.basis.z.y) < 0.1:
+			continue
+		elbows += 1
+		var end: Vector3 = Vector3.BACK * 0.5 * signf(xf.origin.z)
+		var top: Vector3 = xf * end
+		var foot: Vector3 = xf * -end
+		check_near(top.y, 3.0 - 0.047, 0.04, "elbow connects to gutter")
+		check_near(absf(foot.z), 4.0 + 0.041, 0.015, "return reaches downpipe against wall")
+	check_eq(elbows, 2, "one downpipe per eave")
+
+
+func test_venue_lettering() -> void:
+	for k: int in BuildingFrontage.USES.size():
+		var m: ArrayMesh = BuildingShapes.mesh(BuildingFrontage.SIGN_BASE + k)
+		var vertices: PackedVector3Array = m.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var ink: int = 0
+		for v: Vector3 in vertices:
+			if v.z > 0.545 / 1.12 and v.y > -0.4:
+				ink += 1
+		check(ink > 18, "%s has raised lettering on its face" % BuildingFrontage.USES[k])
+
+
+func test_tabletop_selection_and_quality() -> void:
+	var w := SimWorld.new()
+	add(w)
+	var bs: BuildingSystem = w.buildings
+	var settings: Node = w.get_node("/root/Settings")
+	var saved: Dictionary = settings.values.duplicate(true)
+	settings.apply_preset(2)   # High
+	var ch := SimChunkData.new()
+	ch.has_buildings = true
+	ch.detail = 1
+	var b: SimBuilding = _synthetic_building()
+	# Desk from settle/interior.go with a chair at the local +Z edge.
+	var table: PackedByteArray = b.comp_bytes.slice(5 * SimProto.COMPONENT_BYTES, 6 * SimProto.COMPONENT_BYTES)
+	table[0] = SimBuilding.KIND_TABLE
+	table[1] = MaterialLibrary.Mat.TIMBER
+	table.encode_float(20, 1.2)
+	table.encode_float(24, 0.75)
+	table.encode_float(28, 0.6)
+	b.set_components(table)
+	ch.buildings = [b]
+	w.info = {"population": {"building_roles": {"77": "office"}}}
+	bs.set_chunk(ch)
+	bs.flush()
+	var station: int = BuildingSystem.INTERIOR_BIT + MaterialLibrary.FURNITURE_WOOD * 1024 + DetailMeshes.WORKSTATION
+	check(bs.instance_groups(77, 0).has(station), "office desk gets computer")
+	var c: BuildingSystem.BChunk = bs._chunks[ch.key()]
+	if c.group_keys.has(station):
+		var buf: PackedFloat32Array = c.group_data[c.group_keys.find(station)].buf
+		check_near(buf[7] - buf[5] * 0.5, b.pos(0).y + 0.375, 0.0001, "monitor sits on desktop")
+	settings.apply_preset(0)   # Low
+	bs.flush()
+	check_eq(bs.visible_instances(77, 0), 1, "lower detail preserves real desk only")
+	settings.apply_preset(2)   # High
+	bs.flush()
+	check_eq(bs.visible_instances(77, 0), 2, "restoring detail schedules near rebuild")
+	bs.apply_structural(b.id, PackedInt32Array([0]), PackedByteArray([3]))
+	check_eq(bs.visible_instances(77, 0), 0, "destroyed desk leaves no screen floating")
+	var dining := Vector3(1.6, 0.75, 0.9)
+	check_eq(DetailMeshes.tabletop_for(Vector3(1.1, 0.45, 0.6), "cafe", 3), DetailMeshes.PLACE_SETTINGS, "compact café table")
+	check_eq(DetailMeshes.tabletop_for(dining, "cafe", 3), DetailMeshes.PLACE_SETTINGS, "set café table")
+	check_eq(DetailMeshes.tabletop_for(dining, "clinic", 3), DetailMeshes.READING, "reading material at clinic")
+	check_eq(DetailMeshes.tabletop_for(Vector3(1.8, 0.9, 0.7), "office", 0), -1, "leave workbench free")
+	for role: String in ["vacant", "abandoned"]:
+		check_eq(DetailMeshes.tabletop_for(b.size(0), role, 0), -1, "no workstation if empty")
+		check_eq(DetailMeshes.tabletop_for(dining, role, 0), -1, "no place settings if empty")
+	settings.values = saved
+	settings.apply()
+
+
+func test_indexed_quads_preserve_hard_edges_and_winding() -> void:
+	var box: ArrayMesh = BuildingShapes.mesh(BuildingShapes.SHAPE_BOX)
+	check_eq(box.surface_get_array_len(0), 24, "four vertices per box face")
+	check_eq(box.surface_get_array_index_len(0), 36, "twelve triangles per box")
+	var a := Vector3(-1, 0, 1)
+	var b := Vector3(1, 0, 1)
+	var c := Vector3(0.4, 1, -1)
+	var d := Vector3(-0.3, 1, -1)
+	for side: float in [-1.0, 1.0]:
+		var direct := BuildingShapes.Builder.new()
+		var indexed := BuildingShapes.Builder.new()
+		for builder: BuildingShapes.Builder in [direct, indexed]:
+			builder.set_metric(Vector3(2, 1, 3))
+			builder.col = Color(0.2, 0.4, 0.5, 0.75)
+		var normal: Vector3 = Vector3(0, 2, 1).normalized() * side
+		direct.tri(a, b, c, normal)
+		direct.tri(a, c, d, normal)
+		indexed.quad(a, b, c, d, normal)
+		check_eq(indexed.v.size(), 4, "single shared diagonal")
+		for k: int in 6:
+			var j: int = indexed.idx[k]
+			check_eq(indexed.v[j], direct.v[k], "same wound triangle position")
+			check_eq(indexed.n[j], direct.n[k], "same face normal")
+			check_eq(indexed.c[j], direct.c[k], "same surface colour")
+
+
+func test_clinic_casework() -> void:
+	var d := DetailMeshes
+	check_eq(d.fixture_for(d.STOVE, "clinic", 0.6), d.CLINIC_DRAWERS, "replace hob with clinical drawers")
+	check_eq(d.fixture_for(d.FRIDGE, "clinic", 1.075), d.CLINIC_SUPPLIES, "supply shelves in former appliance footprint")
+	for shape: int in [d.FRIDGE, d.STOVE, d.SINK_UNIT]:
+		check_eq(d.fixture_for(shape, "rental", 0.6), shape, "working domestic kitchen")
+		check_eq(d.fixture_for(shape, "clinic", 3.65), shape, "preserve upstairs")
+	check_eq(d.fixture_for(d.SINK_UNIT, "clinic", 0.6), d.SINK_UNIT, "keep sink")
+
+
+# Hold a worker until the streaming thread can retire its key. The timeout
+# prevents a regression that synchronously joins it from hanging the suite.
+static func _hold_build(release: Semaphore) -> void:
+	var deadline: int = Time.get_ticks_msec() + 1000
+	while not release.try_wait() and Time.get_ticks_msec() < deadline:
+		OS.delay_msec(1)
+
+
+func test_unload_during_build_and_same_key_reload() -> void:
+	var bs := BuildingSystem.new()
+	add(bs)
+	bs.max_jobs = 1
+	var ch := SimChunkData.new()
+	ch.has_buildings = true
+	ch.buildings = [_synthetic_building()]
+	bs.set_chunk(ch)
+	var old: BuildingSystem.BChunk = bs._chunks[ch.key()]
+	var release := Semaphore.new()
+	old.task = ThreadGuard.task(_hold_build.bind(release), "held building snapshot")
+	old.dirty = false
+	bs.drop_chunk(ch.key())
+	check(bs.get_building(77) == null and bs.chunk_count() == 0, "dropped key disappears immediately")
+	check_eq(bs.pending_count(), 1, "unfinished worker remains accounted for")
+	var replacement: SimBuilding = _synthetic_building()
+	replacement.id = 78
+	ch.buildings = [replacement]
+	bs.set_chunk(ch)
+	bs.pump(10.0)
+	var current: BuildingSystem.BChunk = bs._chunks[ch.key()]
+	check(current.task < 0 and current.dirty, "worker cap includes a retired job")
+	release.post()
+	bs.flush()
+	check_eq(bs.pending_count(), 0, "explicit flush drains both jobs")
+	check_eq(bs.stat_builds, 1, "only the replacement committed")
+	check(bs.get_building(78) == replacement and bs.visible_instances(78, 3) > 0, "replacement retained its door")
+	# Exercise ordinary frame collection with an actual snapshot as well.
+	bs.set_chunk(ch)
+	bs.pump(10.0)
+	bs.drop_chunk(ch.key())
+	var deadline: int = Time.get_ticks_msec() + 3000
+	while bs.pending_count() > 0 and Time.get_ticks_msec() < deadline:
+		await frames(1)
+	check_eq(bs.pending_count(), 0, "background result collected by normal frame pump")
+	check_eq(bs.stat_builds, 1, "no late commit after dropping the second snapshot")

@@ -1,0 +1,93 @@
+extends TestCase
+
+
+func test_open_shirt_and_button_down() -> void:
+	# The same two walkers appear in people_five_metres.gd.
+	for open: bool in [false, true]:
+		var d := BodyParams.canonical("female" if open else "male")
+		d.appearance_seed = 442 if open else 43
+		var p := BodyParams.from_identity(d)
+		var cut := BodyParams.Top.JACKET if open else BodyParams.Top.SHIRT
+		check_eq(p.top, cut, "looser shirt has an exposed tee")
+		var words := CrowdRenderer.pack_look(p, 0.5)
+		check_eq((words.z >> 18) & 7, cut, "open shirt persists in crowd")
+		check_eq(words.x & 65535, CrowdRenderer.pack565(p.top_color), "preserve derived shirt colour in both tiers")
+		var pose := HumanPose.new(p)
+		var mesh := HumanMesh.build(p)
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
+		var spread := 1.0
+		var opening := 0.0
+		for i: int in uv.size():
+			if tags[i * 4] == HumanMesh.PART_COLLAR:
+				spread = minf(spread, tags[i * 4 + 2] * TAU)
+			var y := tags[i * 4 + 1] * p.height
+			if tags[i * 4] == HumanMesh.PART_TRUNK and uv[i].y > 0.0 and y > p.shirt_y and y < p.neck_y:
+				opening = maxf(opening, 1.0 - tags[i * 4 + 3])
+		print("    open %s collar angle %.2f rad, panel %.1f mm" % [open, spread, 1000.0 * opening])
+		check(spread > 0.6 if open else spread < 0.4, "points stay to the sides of the opening")
+		check(opening > 0.055 if open else opening == 0.0, "only split the open shirt")
+		var rig := HumanRig.new()
+		rig.assign(p.id, p, HumanMesh.to_mesh(mesh), HumanSkeleton.make_skin(pose.joints), pose.joints)
+		pose.rot[HumanSkeleton.L_UPPER_LEG] = Quaternion(Vector3.RIGHT, -1.1)
+		rig.apply_pose(pose)
+		pose.rot[HumanSkeleton.L_UPPER_LEG] = Quaternion(Vector3.RIGHT, 0.3)
+		pose.t += 1.0 / 60.0
+		rig.apply_pose(pose)
+		check(rig._hem_hold.x > 0.8 if open else rig._hem_hold.x == 0.0, "open front follows hip release")
+		rig.free()
+
+
+func test_knit_border_varies_by_fit() -> void:
+	var d := BodyParams.canonical("female")
+	d.appearance_seed = 51
+	var p := BodyParams.from_identity(d)
+	check_eq(p.top, BodyParams.Top.KNIT, "knit preview fixture")
+	for loose: bool in [false, true]:
+		p.ease = 0.017 if loose else 0.009
+		var mesh := HumanMesh.build(p)
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var border := 1.0
+		for i: int in (tags.size() / 4):
+			if tags[i * 4] == HumanMesh.PART_TRUNK and tags[i * 4 + 1] > p.shirt_y / p.height and tags[i * 4 + 1] < p.neck_y / p.height:
+				border = minf(border, tags[i * 4 + 3])
+		check(border > 0.9 and (border < 0.97) == loose, "vary knitted trim without occlusion")
+
+
+func test_jacket_collar_separation() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.ease = 0.029
+	for cut: int in [BodyParams.Top.JACKET, BodyParams.Top.OVERSHIRT]:
+		p.top = cut
+		var mesh := HumanMesh.build(p)
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var v: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+		var opening := INF
+		for i: int in v.size():
+			if tags[i * 4] == HumanMesh.PART_COLLAR and is_equal_approx(tags[i * 4 + 1], 2.0 / 3.0) and v[i].z > 0:
+				opening = minf(opening, absf(v[i].x))
+		print("    cut %d collar tip gap %.1f mm" % [cut, opening * 2000.0])
+		check(opening > 0.055 and opening < 0.090, "collar points frame the exposed tee")
+
+
+func test_fabric_tone_survives_crowd_packing() -> void:
+	var d := BodyParams.canonical("male")
+	d.top_rgb = Color8(60, 120, 190)
+	d.bottom_rgb = Color8(90, 80, 70)
+	var tops := {}
+	var bottoms := {}
+	for i: int in range(-32, 32):
+		d.appearance_seed = i
+		var p := BodyParams.from_identity(d)
+		var repeat := BodyParams.from_identity(d)
+		check_eq(repeat.top_color, p.top_color, "same identity keeps its dye")
+		check_eq(repeat.bottom_color, p.bottom_color, "same identity keeps its wear")
+		check(p.top_color.b > p.top_color.g and p.top_color.g > p.top_color.r, "preserve blue shirt")
+		var words := CrowdRenderer.pack_look(p, 0.5)
+		check_eq(words.x & 65535, CrowdRenderer.pack565(p.top_color), "shirt matches across tiers")
+		check_eq(words.y & 65535, CrowdRenderer.pack565(p.bottom_color), "trousers match across tiers")
+		tops[words.x & 65535] = true
+		bottoms[words.y & 65535] = true
+	check(tops.size() >= 6 and bottoms.size() >= 6, "dye variation survives RGB565")
+	check_eq(d.top_rgb, Color8(60, 120, 190), "preserve source shirt")
+	check_eq(d.bottom_rgb, Color8(90, 80, 70), "preserve source trousers")

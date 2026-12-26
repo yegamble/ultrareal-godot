@@ -17,7 +17,7 @@ type Summary struct {
 	Components  int        `json:"components"` // exterior/structural components of all buildings
 	Rooms       int        `json:"rooms"`
 	Props       int        `json:"props"`
-	Features    [5]int     `json:"features"` // by FeatureKind
+	Features    [8]int     `json:"features"` // by FeatureKind
 	Population  int        `json:"population"`
 	Spawn       [3]float64 `json:"spawn"` // a sidewalk position near the centre
 }

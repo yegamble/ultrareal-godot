@@ -1,0 +1,93 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2880 1120" width="1440" height="560" role="img" aria-labelledby="title desc">
+  <title id="title">One-bedroom plans at the same scale</title>
+  <desc id="desc">At left, a measured Coronado bungalow has a full-width living space connected directly to the bedroom and kitchen. In the centre, the original generated home on lot 41 has a central corridor and a windowless kitchen. At right, the revised plan has a full-width living room, two kitchen windows and a private lobby leading to the bedroom and bath. All front doors face down.</desc>
+  <style>
+    text { fill: #17303c; font-family: "DejaVu Sans", sans-serif; font-size: 34px; text-anchor: middle }
+    .title { text-anchor: start; font-size: 41px; font-weight: bold }
+    .area { fill: #455c65; font-size: 29px }
+    .wall { fill: #233f4a }
+    .room { fill: #f5f3ec }
+    .living { fill: #daece5 }
+    .hall { fill: #ffe7b4 }
+    .storage { fill: #e2e8eb }
+    .door { fill: none; stroke: #fff; stroke-width: 24 }
+    .opening { fill: none; stroke: #bc4220; stroke-width: 6 }
+    .window { fill: none; stroke: #39b5dc; stroke-width: 17 }
+  </style>
+  <rect width="2880" height="1120" fill="#fff"/>
+  <text class="title" x="80" y="80">718 Orange Avenue</text>
+  <text class="title" x="930" y="80">Lot 41 before changes</text>
+  <text class="title" x="1910" y="80">Lot 41 with connected rooms</text>
+  <!-- Plan units are centimetres. Rooms run between wall faces. -->
+  <g transform="translate(80 238)">
+    <rect class="wall" width="735" height="677"/>
+    <rect class="room" x="14" y="14" width="267" height="317"/>
+    <rect class="room" x="291" y="14" width="177" height="224"/>
+    <rect class="storage" x="291" y="249" width="104" height="82"/>
+    <rect class="storage" x="404" y="249" width="64" height="82"/>
+    <rect class="room" x="479" y="14" width="240" height="317"/>
+    <rect class="living" x="14" y="343" width="705" height="318"/>
+    <defs><path id="c-doors" d="M327 669h92 M525 7h77 M170 337h72 M498 337h62 M286 174v58 M473 170v64 M286 251v47 M473 260v45"/></defs>
+    <use xlink:href="#c-doors" class="door"/>
+    <use xlink:href="#c-doors" class="opening"/>
+    <path class="window" d="M169 7h76 M350 7h63 M7 189v89 M727 159v90 M7 360v31 M7 608v30 M727 420v160 M117 669h90 M532 669h89"/>
+    <text x="147" y="143">Bedroom</text>
+    <text x="379" y="119">Bath</text>
+    <text x="598" y="143">Kitchen</text>
+    <text x="367" y="489">Living room</text>
+    <text class="area" x="367" y="536">22.5 m²</text>
+  </g>
+  <g transform="translate(930 140)">
+    <rect class="wall" width="820" height="775"/>
+    <rect class="room" x="20" y="20" width="312.5" height="247.5"/>
+    <rect class="room" x="20" y="277.5" width="312.5" height="477.5"/>
+    <rect class="hall" x="342.5" y="20" width="125" height="735"/>
+    <rect class="room" x="477.5" y="20" width="322.5" height="307.5"/>
+    <rect class="living" x="477.5" y="337.5" width="322.5" height="417.5"/>
+    <rect class="storage" x="820" y="150" width="81" height="625"/>
+    <defs><path id="lot-doors" d="M355 765h95 M595 10h90 M337.5 152.5v75 M337.5 567.5v85 M472.5 172.5v85 M472.5 547.5v85 M810 202.5v90"/></defs>
+    <use xlink:href="#lot-doors" class="door"/>
+    <use xlink:href="#lot-doors" class="opening"/>
+    <path class="window" d="M145 10h66 M10 108v68 M10 358v128 M10 548v128 M105 765h144 M560 765h160"/>
+    <text x="176" y="156">Bath</text>
+    <text x="176" y="532">Bedroom</text>
+    <text x="640" y="187">Kitchen</text>
+    <text x="640" y="527">Living room</text>
+    <text class="area" x="640" y="574">13.5 m²</text>
+    <text x="405" y="372">Hall</text>
+    <text class="area" x="405" y="417">9.2 m²</text>
+    <text transform="translate(872 463) rotate(-90)">Garage</text>
+  </g>
+  <g transform="translate(1910 140)">
+    <rect class="wall" width="820" height="775"/>
+    <rect class="room" x="20" y="20" width="260" height="422.5"/>
+    <rect class="room" x="290" y="20" width="210" height="187.5"/>
+    <rect class="hall" x="290" y="217.5" width="210" height="225"/>
+    <rect class="room" x="510" y="20" width="290" height="422.5"/>
+    <rect class="living" x="20" y="452.5" width="780" height="302.5"/>
+    <rect class="storage" x="820" y="150" width="81" height="625"/>
+    <defs><path id="new-doors" d="M360 765h95 M105 10h90 M350 447.5h90 M355 212.5h80 M505 262.5v85 M135 447.5h90 M810 557.5v90"/></defs>
+    <use xlink:href="#new-doors" class="door"/>
+    <use xlink:href="#new-doors" class="opening"/>
+    <path class="window" d="M100 765h167 M555 765h167 M10 532.5v142.5 M10 97.5v101 M10 262.5v101 M590 10h130 M370 10h50"/>
+    <text x="150" y="244">Kitchen</text>
+    <text x="395" y="125">Bath</text>
+    <text x="395" y="318">Lobby</text>
+    <text class="area" x="395" y="363">4.7 m²</text>
+    <text x="655" y="244">Bedroom</text>
+    <text x="410" y="593">Living room</text>
+    <text class="area" x="410" y="640">23.6 m²</text>
+    <text transform="translate(872 463) rotate(-90)">Garage</text>
+  </g>
+  <path d="M453 990v-49m-14 16 14-16 14 16 M1332 990v-49m-14 16 14-16 14 16 M2318 990v-49m-14 16 14-16 14 16" stroke-width="6" stroke="#bc4220" fill="none"/>
+  <path d="M80 1050v20h200v-20 M180 1060v10" stroke-width="6" stroke="#233f4a" fill="none"/>
+  <text x="345" y="1074">2 m</text>
+  <g transform="translate(162 0)">
+    <path class="window" d="M835 1060h82"/>
+    <text x="1010" y="1072">Window</text>
+    <path class="opening" d="M1215 1060h82"/>
+    <text x="1396" y="1072">Doorway</text>
+    <path class="opening" d="M1610 1080v-43m-14 16 14-16 14 16"/>
+    <text x="1755" y="1072">Front entry</text>
+  </g>
+</svg>

@@ -219,7 +219,8 @@ func overview(plan *settle.Plan, base settle.HeightFunc, x0, z0, ext, ppm float6
 			}
 		}
 	}
-	fcol := []color.RGBA{{255, 255, 0, 255}, {120, 70, 20, 255}, {255, 0, 0, 255}, {0, 80, 255, 255}, {255, 255, 255, 255}}
+	fcol := []color.RGBA{{255, 255, 0, 255}, {120, 70, 20, 255}, {255, 0, 0, 255}, {0, 80, 255, 255}, {255, 255, 255, 255},
+		{70, 175, 205, 255}, {212, 100, 70, 255}, {65, 55, 80, 255}}
 	for _, f := range plan.PointFeatures() {
 		c.dot(settle.Vec2{X: f.Pos[0], Z: f.Pos[2]}, 0.6, fcol[f.Kind])
 	}

@@ -24,6 +24,7 @@ const RANGES: Dictionary = {
 
 var _settings: Node
 var _grid: GridContainer
+var _last_preset: int = 2
 var _preset_opt: OptionButton
 var _rebuilding: bool = false
 
@@ -57,8 +58,10 @@ func _ready() -> void:
 	scroll.add_child(_grid)
 	var buttons := UIKit.hbox(v)
 	UIKit.button(buttons, "Save & close", _on_close, 160)
-	UIKit.button(buttons, "Revert to preset", func() -> void: _on_preset(mini(_settings.get_i("preset"), 4)), 160)
+	UIKit.button(buttons, "Revert to preset", _revert_preset, 160)
 	if _settings != null:
+		if _settings.is_preset(_settings.get_i("preset")):
+			_last_preset = _settings.get_i("preset")
 		_settings.changed.connect(_sync_preset)
 	_rebuild()
 
@@ -68,9 +71,16 @@ func _sync_preset() -> void:
 		_preset_opt.select(_settings.get_i("preset"))
 
 
+func _revert_preset() -> void:
+	var i: int = _settings.get_i("preset")
+	_on_preset(i if _settings.is_preset(i) else _last_preset)
+
+
 func _on_preset(i: int) -> void:
-	if i >= 5:
+	if not _settings.is_preset(i):
+		_sync_preset()
 		return
+	_last_preset = i
 	_settings.apply_preset(i)
 	_rebuild()
 

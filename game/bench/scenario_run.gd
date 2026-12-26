@@ -5,7 +5,7 @@ extends SceneTree
 ##
 ## Usage (normally through tools/bench.sh):
 ##   Godot --path game --windowed --resolution 800x450 -s res://bench/scenario_run.gd -- \
-##     scenario=<name> preset=<low|medium|high|ultra> out=<file.json> \
+##     scenario=<name> preset=<low|medium|high|ultra|laptop> out=<file.json> \
 ##     [warmup=10] [measure=35] [run=a] [pprof=127.0.0.1:6060 pprof_out=<dir>] \
 ##     [--sim-transport=ipc|native] [window=full|WxH]  </dev/null
 ## Renders at 1600x900 whatever the window size (BenchUtil.set_render_size).
@@ -16,7 +16,7 @@ extends SceneTree
 ## (player, SimWorld, SimClient) like milestone_run.gd does.
 
 const SCENARIOS: PackedStringArray = ["suburb_flythrough", "neighbourhood_walk", "forest", "destruction_stress", "weather_night", "unbounded_flythrough"]
-const PRESETS: PackedStringArray = ["low", "medium", "high", "ultra"]
+const PRESETS: PackedStringArray = ["low", "medium", "high", "ultra", "laptop"]
 const SEED: String = "7"
 ## Buildings collapsed by destruction_stress.
 const DESTROY_BUILDINGS: int = 6
@@ -129,7 +129,7 @@ func _run() -> void:
 		return
 	settings = root.get_node("Settings")
 	settings.save_path = "user://bench_settings.cfg"   # never touch the player's settings
-	settings.apply_preset(PRESETS.find(preset_name), false)
+	settings.apply_preset(settings.PRESET_NAMES.find(preset_name.capitalize()), false)
 	settings.values["vsync"] = false
 	settings.values["max_fps"] = 0
 	settings.values["show_diagnostics"] = false

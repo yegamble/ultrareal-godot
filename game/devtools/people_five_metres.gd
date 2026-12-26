@@ -1,0 +1,58 @@
+extends "res://devtools/people_preview.gd"
+## Paused five-metre walk. Use --disable-render-loop and pass an output directory.
+
+# Append "residents" to replay appearance fields from the native suburb
+# seed 7 at 08:15. Use local slots in place of world IDs. Three of the
+# five share a trouser colour. This also exercises curly and tied hair.
+const RESIDENTS: Array[Dictionary] = [
+	{"id": 24, "appearance_seed": 2701165020404226016, "sex": 0, "age_years": 38, "occupation": 2,
+		"height_m": 1.6065884, "build": 122, "skin": 32, "hair_style": 5, "hair_color": 5, "flags": 0,
+		"top_rgb": Color8(150, 40, 50), "bottom_rgb": Color8(150, 130, 100)},
+	{"id": 5, "appearance_seed": -4267738453944991564, "sex": 0, "age_years": 22, "occupation": 2,
+		"height_m": 1.6265987, "build": 77, "skin": 162, "hair_style": 4, "hair_color": 0, "flags": 0,
+		"top_rgb": Color8(40, 40, 44), "bottom_rgb": Color8(90, 80, 70)},
+	{"id": 19, "appearance_seed": -221004274964534385, "sex": 1, "age_years": 36, "occupation": 2,
+		"height_m": 1.7780534, "build": 96, "skin": 97, "hair_style": 0, "hair_color": 3, "flags": 2,
+		"top_rgb": Color8(60, 60, 66), "bottom_rgb": Color8(90, 80, 70)},
+	{"id": 3, "appearance_seed": 8754299810890903505, "sex": 0, "age_years": 42, "occupation": 2,
+		"height_m": 1.5637444, "build": 195, "skin": 78, "hair_style": 2, "hair_color": 4, "flags": 0,
+		"top_rgb": Color8(230, 230, 226), "bottom_rgb": Color8(90, 80, 70)},
+	{"id": 1, "appearance_seed": -4971822072499945712, "sex": 1, "age_years": 35, "occupation": 6,
+		"height_m": 1.7179351, "build": 93, "skin": 130, "hair_style": 3, "hair_color": 1, "flags": 0,
+		"top_rgb": Color8(60, 120, 190), "bottom_rgb": Color8(150, 130, 100)},
+]
+
+
+func _run(mode: String) -> void:
+	_env()
+	BenchUtil.set_render_size(Vector2i(1600, 900))
+	RenderingServer.render_loop_enabled = false
+	for i: int in 5:
+		var d: Dictionary
+		if mode == "residents":
+			d = RESIDENTS[i]
+		else:
+			d = BodyParams.canonical(["male", "female", "male", "female", "elder"][i])
+			d.appearance_seed = [52, 51, 43, 442, 119][i]
+		var yaw: float = [0.76, -0.35, 0.0, 0.33, -1.2][i]
+		var end := Vector3((i - 2) * 0.95, 0, 0)
+		var step := Vector3(sin(yaw), 0, cos(yaw)) * 1.28 / 60.0
+		var ticks := 56 + i * 9
+		_person(d, end - step * ticks, yaw)
+		var pose := poses[i]
+		pose.activity = HumanPose.ACT_WALK
+		for t: int in ticks:
+			pose.pos += step
+			pose.update(1.0 / 60)
+		rigs[i].global_transform = pose.root
+		rigs[i].apply_pose(pose)
+	cam.position = Vector3(0, 1.55, 5)
+	cam.fov = 42
+	cam.look_at(Vector3(0, 0.94, 0))
+	for i: int in 8:
+		await process_frame
+		RenderingServer.force_draw(false, 1.0 / 60)
+	BenchUtil.save_image(root.get_texture().get_image(), out_dir.path_join("walk42.png"))
+	print("draws ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+		" primitives ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	quit()

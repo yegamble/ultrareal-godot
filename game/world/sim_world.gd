@@ -24,45 +24,6 @@ extends Node3D
 ## chunks and every system / body shifts back (signal origin_shifted).
 
 signal origin_shifted(shift: Vector3)
-
-const HORIZON_SHADER: String = """shader_type spatial;
-render_mode cull_disabled, diffuse_lambert, specular_disabled;
-// Land beyond the loaded range: forest canopy and open grass mixed by the
-// loaded land's mean tree cover (CanopyMap), so a forested world does not
-// end in a bare plain (set by SimWorld, linear colour).
-uniform vec3 land_color = vec3(0.13, 0.17, 0.09);
-// x: full floating origin (ur_origin wraps every 4096 m), y: Crossing enabled.
-uniform vec2 crossing_origin = vec2(0.0);
-// Canopy mottle: crown-sized light / dark patches (value noise in world
-// metres) so the land beyond the loaded forest continues its texture instead
-// of a flat band; faded out where the patches get smaller than a pixel.
-uniform float mottle = 0.0;
-global uniform vec3 ur_origin;   // world = render position + ur_origin (no jump on rebase)
-float h21(vec2 p) {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	vec2 u = f * f * (3.0 - 2.0 * f);
-	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x), u.y);
-}
-void fragment() {
-	vec2 local_xz = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xz;
-	vec2 wp = local_xz + ur_origin.xz;
-	vec2 q = wp / 9.0;
-	float fine = 1.0 - smoothstep(0.25, 0.8, length(fwidth(q)));
-	float coarse = 1.0 - smoothstep(0.25, 0.8, length(fwidth(q / 4.0)));
-	float n = (vnoise(q) - 0.5) * 0.65 * fine + (vnoise(q / 4.0 + 7.3) - 0.5) * 0.5 * coarse;
-	// Extend the dry basin beyond the eastern boundary. This fallback is
-	// present even while the generated height overview is in flight.
-	float east = crossing_origin.y * smoothstep(1550.0, 2650.0, local_xz.x + crossing_origin.x);
-	vec3 ground = mix(land_color, vec3(0.51, 0.44, 0.315), east);
-	ALBEDO = ground * (1.0 + mix(mottle, 0.0, east) * n * 1.4);
-	ROUGHNESS = 1.0;
-	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-}
-"""
 signal chunk_applied(key: Vector2i)
 signal env_received(state: EnvState)
 
@@ -94,6 +55,7 @@ var buildings: BuildingSystem
 var debris: DebrisSystem
 var props: PropSystem
 var furniture: StreetFurniture
+var traffic: VehicleTraffic
 var water: WaterSystem
 var audio: AudioSystem
 ## The viewer is under a building component (interior check, every 200 ms).
@@ -120,6 +82,7 @@ var _phys: Dictionary = {}         # material id -> PhysicsMaterial
 var _t_stats: int = 0
 var _settings: Node
 var _species_ready: bool = false
+var distant_terrain: DistantTerrain
 var _horizon: MeshInstance3D
 var _horizon_ring: MeshInstance3D
 var _horizon_mat: ShaderMaterial
@@ -192,6 +155,11 @@ func _ready() -> void:
 	furniture.name = "StreetFurniture"
 	furniture.env = env
 	add_child(furniture)
+	traffic = VehicleTraffic.new()
+	traffic.name = "VehicleTraffic"
+	traffic.world = self
+	add_child(traffic)
+	terrain.chunk_built.connect(traffic.terrain_changed)
 	people = PeopleSystem.new()
 	people.name = "People"
 	add_child(people)
@@ -226,10 +194,8 @@ func _build_horizon() -> void:
 	_horizon.mesh = pm
 	# Plane and ring share one look: canopy colour, lit as level ground (the
 	# ring's normals face up too), fog does the aerial perspective.
-	var sh := Shader.new()
-	sh.code = HORIZON_SHADER
 	var m := ShaderMaterial.new()
-	m.shader = sh
+	m.shader = preload("res://terrain/horizon.gdshader")
 	_horizon_mat = m
 	_horizon.material_override = m
 	_horizon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -251,6 +217,7 @@ func _build_horizon() -> void:
 	_horizon_ring.mesh = cm
 	# The ring wall has no mottle (it would streak vertically).
 	_horizon_ring_mat = m.duplicate()
+	_horizon_ring_mat.set_shader_parameter("ring", true)
 	_horizon_ring.material_override = _horizon_ring_mat
 	_horizon_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_horizon_ring.extra_cull_margin = 1.0e6
@@ -280,6 +247,24 @@ func set_crossing_landscape(built: Dictionary) -> void:
 	_place_horizon()
 
 
+## Start the background landscape independently of the map. Only bounded
+## worlds have a horizon plane to extend into the distance.
+func start_distant_terrain() -> void:
+	# Highland Crossing builds its own overview with terrain and roads.
+	if _horizon == null or distant_terrain != null or CrossingLandscape.enabled(config):
+		return
+	distant_terrain = DistantTerrain.new()
+	distant_terrain.name = "DistantTerrain"
+	add_child(distant_terrain)
+	distant_terrain.height_range_changed.connect(_on_distant_height)
+	distant_terrain.setup(client, terrain, _horizon_mat)
+
+
+func _on_distant_height(low: float) -> void:
+	_min_height = minf(_min_height, low)
+	_place_horizon()
+
+
 ## Horizon land colour (linear) for a mean tree cover: the terrain's far
 ## meadow colour and far forest-carpet colour (terrain.gdshader) mixed.
 static func horizon_land_color(cover: float) -> Color:
@@ -293,9 +278,13 @@ func _update_horizon_ring() -> void:
 		_horizon_canopy_built = canopy.stat_built
 		var c: Color = horizon_land_color(canopy.mean_cover())
 		_horizon_mat.set_shader_parameter("land_color", Vector3(c.r, c.g, c.b))
-		_horizon_mat.set_shader_parameter("mottle", clampf(canopy.mean_cover() * 1.5, 0.0, 1.0))
+		var mottle: float = clampf(canopy.mean_cover() * 1.5, 0.0, 1.0)
+		_horizon_mat.set_shader_parameter("mottle", mottle)
+		if distant_terrain != null:
+			distant_terrain.set_land_color(c, mottle)
 		if _horizon_ring_mat != null:
 			_horizon_ring_mat.set_shader_parameter("land_color", Vector3(c.r, c.g, c.b))
+			_horizon_ring_mat.set_shader_parameter("mottle", mottle)
 	if _horizon_ring == null:
 		return
 	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
@@ -333,6 +322,8 @@ func _place_horizon() -> void:
 	if _crossing_landscape != null:
 		_crossing_landscape.position = -origin
 		_crossing_landscape.reset_physics_interpolation()
+	if distant_terrain != null:
+		distant_terrain.set_floor_height(h)
 
 
 func _apply_settings() -> void:
@@ -340,6 +331,7 @@ func _apply_settings() -> void:
 		return
 	terrain.budget_ms = _settings.get_f("mesh_budget_ms")
 	buildings.budget_ms = _settings.get_f("mesh_budget_ms")
+	buildings.small_details = _settings.get_f("lod_threshold") <= 1.0
 	buildings.spawn_budget_ms = _settings.get_f("mesh_budget_ms")
 	apply_budget_ms = maxf(1.0, _settings.get_f("mesh_budget_ms"))
 	load_radius = _settings.get_f("terrain_radius")
@@ -416,6 +408,7 @@ func setup(p_client: SimClient, world_info_json: Dictionary, config_json: Dictio
 	var start: PackedFloat64Array = start_position()
 	set_origin_world(start[0], start[2])
 	client.chunk_data.connect(_on_chunk)
+	client.vehicle_batch.connect(traffic.receive)
 	client.chunk_drop.connect(_on_drop)
 	client.env_state.connect(_on_env)
 	client.structural_update.connect(_on_structural)
@@ -499,11 +492,14 @@ func _shift_origin(shift: Vector3) -> void:
 		return
 	origin += shift
 	terrain.set_origin(origin)
+	if distant_terrain != null:
+		distant_terrain.rebase()
 	vegetation.set_origin(origin)
 	grass.clear()
 	roads.set_origin(origin)
 	buildings.set_origin(origin)
 	furniture.set_origin(origin)
+	traffic.rebase(shift)
 	water.set_origin(origin)
 	shelter.rebase()
 	debris.rebase(shift)
@@ -719,7 +715,8 @@ func _apply(ch: SimChunkData) -> void:
 		buildings.set_chunk(ch)
 		t = _section_time("buildings", t)
 	if ch.has_points:
-		furniture.set_chunk(key, ch.point_kinds, ch.point_pos, ch.point_yaw)
+		var ground: TerrainChunkData = ch.terrain if ch.has_terrain else terrain.get_chunk_data(key.x, key.y)
+		furniture.set_chunk(key, ch.point_kinds, ch.point_pos, ch.point_yaw, ground)
 		t = _section_time("points", t)
 	if ch.has_water:
 		water.set_chunk(key, ch.water_n, ch.water_levels)
@@ -774,6 +771,7 @@ func _on_drop(cx: int, cz: int) -> void:
 	roads.drop_chunk(key)
 	buildings.drop_chunk(key)
 	furniture.drop_chunk(key)
+	traffic.terrain_changed(key)
 	water.drop_chunk(key)
 	props.drop_chunk(key)
 	stat_drops += 1
@@ -812,6 +810,7 @@ func _on_terrain_built(key: Vector2i) -> void:
 	var td: TerrainChunkData = terrain.get_chunk_data(key.x, key.y)
 	if td != null:
 		canopy.set_terrain(td)
+		furniture.refresh_terrain(key, td)
 	# An edited chunk replaced its collision: keep the player and props on top.
 	if viewer is CharacterBody3D:
 		var p: Vector3 = viewer.global_position

@@ -16,6 +16,49 @@ extends TestCase
 ##   The old check (any frame > 250 ms) failed whenever the shared machine
 ##   descheduled the process, which says nothing about the game.
 
+# Sample the boundaries as well as the timed world sections. A pause
+# outside a system callback otherwise has no attribution in the log.
+class FrameTail extends Node:
+	var process_end: int = 0
+	var physics_start: int = 0
+	var physics_end: int = 0
+	var steps: int = 0
+	var step_start: int = 0
+	var callbacks_us := PackedInt64Array()
+	var gaps_us := PackedInt64Array()
+	var systems: Array[Dictionary] = []
+	var previous: Dictionary = {}
+
+	func _process(_delta: float) -> void:
+		process_end = Time.get_ticks_usec()
+
+	func physics_begin() -> void:
+		step_start = Time.get_ticks_usec()
+		if steps == 0:
+			physics_start = step_start
+			callbacks_us.clear()
+			gaps_us.clear()
+			systems.clear()
+			previous.clear()
+		else:
+			gaps_us.append(step_start - physics_end)
+		steps += 1
+
+	func _physics_process(_delta: float) -> void:
+		physics_end = Time.get_ticks_usec()
+		callbacks_us.append(physics_end - step_start)
+		# FrameProbe accumulates until the next process frame. Difference
+		# successive totals to isolate each catch-up tick without draining it.
+		var tick: Dictionary = {}
+		for label: StringName in FrameProbe.frame:
+			if not String(label).ends_with(".phys"):
+				continue
+			var total: int = FrameProbe.frame[label]
+			tick[label] = total - int(previous.get(label, 0))
+			previous[label] = total
+		systems.append(tick)
+
+
 const STALL_MS: float = 250.0
 
 
@@ -137,6 +180,10 @@ func test_native_frametime_walk_people() -> void:
 	await _walk("native")
 
 
+func test_native_frametime_walk_laptop() -> void:
+	await _walk("native", "Laptop")
+
+
 ## Budgets of the walk guard (ms, headless main thread).
 const WALK_OWN_P99_MS: float = 40.0
 const WALK_SYSTEM_P99_MS: Dictionary = {&"people_system.proc": 12.0, &"grass_field.proc": 6.0, &"vegetation_system.proc": 25.0, &"building_system.proc": 25.0}
@@ -144,7 +191,7 @@ const WALK_SYSTEM_P99_MS: Dictionary = {&"people_system.proc": 12.0, &"grass_fie
 const WALK_PEOPLE_MAX_MS: float = 60.0
 
 
-func _walk(transport: String) -> void:
+func _walk(transport: String, preset: String = "High") -> void:
 	var why: String = SimHarness.unavailable(transport)
 	if why != "" and skip(why):
 		return
@@ -152,10 +199,10 @@ func _walk(transport: String) -> void:
 	var saved_preset: int = -1
 	if settings != null:
 		saved_preset = settings.get_i("preset")
-		settings.apply_preset(2)   # High
+		settings.apply_preset(settings.PRESET_NAMES.find(preset))
+		check_eq(settings.PRESET_NAMES[settings.get_i("preset")], preset, "walk uses the requested graphics preset")
 	var h := SimWorldHarness.new(self)
-	# The load radius stays at 384 m (not High's 896 m) to bound CI time; the
-	# walk's own systems run at High.
+	# Use Laptop's 384 m load radius for both walks to bound CI time.
 	if not await h.start(transport, SimProto.MODE_CREATE, "", SimHarness.config_json("suburb", "7"), 384.0):
 		_restore(settings, saved_preset)
 		return
@@ -173,15 +220,44 @@ func _walk(transport: String) -> void:
 	var frame_ms := PackedFloat32Array()
 	var own := PackedFloat32Array()
 	var per: Dictionary = {}   # label -> PackedFloat32Array
+	var peak_people_us: int = 0
+	var people_peak: Dictionary = {}
+	var peak_end_us: int = 0
+	var peak_start_us: int = 0
 	var visible_max: int = 0
 	var props_max: int = 0
 	var uploads_max: int = 0
+	var dropped_busy: int = 0
+	var tail := FrameTail.new()
+	tail.process_priority = 100000
+	tail.process_physics_priority = 100000
+	add(tail)
+	tree.physics_frame.connect(tail.physics_begin)
+	# The heartbeat samples another thread. On Linux also measure how long
+	# this thread was runnable but waiting for a CPU during the same frame.
+	const SCHED := "/proc/thread-self/schedstat"
+	var trace_cpu: bool = OS.get_name() == "Linux" and FileAccess.file_exists(SCHED)
+	var last_cpu: int = 0
+	var last_wait: int = 0
+	# Optional correlation with an external scheduler trace. Limit storage
+	# on long routes and always keep the peak separately.
+	var trace_slow: bool = OS.get_environment("ULTRAREAL_WALK_TRACE") == "1"
+	var slow_frames: Array[Dictionary] = []
+	var slow_count: int = 0
+	var longest: Dictionary = {}
+	var receive_peak: Dictionary = {}
+	var client_peak: Dictionary = {}
+	var peak_client_us := -1
+	var peak_receive_us := -1
+	var peak_us: int = 0
 	var stalls: Array = []
 	var hb := StallDetector.new()
 	hb.start()
 	FrameProbe.set_enabled(true)
 	var t_start: int = Time.get_ticks_usec()
 	var last: int = t_start
+	# The previous signal handler runs inside the interval starting at last.
+	var bookkeeping_us := 0
 	while true:
 		await tree.process_frame
 		var now: int = Time.get_ticks_usec()
@@ -189,6 +265,58 @@ func _walk(transport: String) -> void:
 		if t > dur_s:
 			break
 		var fms: float = float(now - last) * 0.001
+		var fr: Dictionary = FrameProbe.take()
+		var cnt: Dictionary = FrameProbe.take_counts()
+		var received := int(cnt.get(&"client_receive_us", 0))
+		var client_time := int(fr.get(&"sim_client.proc", 0))
+		var is_client_peak := client_time > peak_client_us
+		var is_receive_peak := received > peak_receive_us
+		var is_peak: bool = now - last > peak_us
+		var slow: bool = trace_slow and fms >= 30.0
+		var sample: Dictionary = {}
+		if (is_peak or slow or is_receive_peak or is_client_peak) and tail.process_end >= last:
+			peak_us = maxi(peak_us, now - last)
+			var has_physics: bool = tail.physics_start >= tail.process_end and tail.physics_end >= tail.physics_start
+			var start: int = tail.physics_start if has_physics else now
+			var end: int = tail.physics_end if has_physics else now
+			sample = {"frame": frame_ms.size() + 1, "elapsed_s": t, "frame_ms": fms,
+				"process_ms": (tail.process_end - last) * 0.001,
+				"walk_bookkeeping_us": bookkeeping_us,
+				"between_ms": (start - tail.process_end) * 0.001,
+				"physics_ms": (end - start) * 0.001, "after_physics_ms": (now - end) * 0.001,
+				"has_physics": has_physics, "physics_steps": tail.steps if has_physics else 0,
+				"physics_systems_us": tail.systems.duplicate() if has_physics else [],
+				"physics_callbacks_us": tail.callbacks_us.duplicate() if has_physics else PackedInt64Array(),
+				"physics_gaps_us": tail.gaps_us.duplicate() if has_physics else PackedInt64Array()}
+			if is_peak:
+				longest = sample
+			if is_client_peak:
+				peak_client_us = client_time
+				client_peak = sample
+			if is_receive_peak:
+				peak_receive_us = received
+				receive_peak = sample
+			if trace_slow:
+				sample["unix_ms"] = Time.get_unix_time_from_system() * 1000.0
+				sample["end_us"] = now
+			if slow:
+				slow_count += 1
+				if slow_frames.size() < 128:
+					slow_frames.append(sample)
+		if trace_cpu:
+			# Reopen to avoid reading the previous buffered procfs line.
+			var sched := FileAccess.open(SCHED, FileAccess.READ)
+			var counters: PackedStringArray = sched.get_line().split(" ", false) if sched else PackedStringArray()
+			if counters.size() >= 2:
+				var cpu: int = counters[0].to_int()
+				var wait_ns: int = counters[1].to_int()
+				if not sample.is_empty() and last_cpu > 0:
+					sample["cpu_ms"] = (cpu - last_cpu) * 0.000001
+					sample["runnable_wait_ms"] = (wait_ns - last_wait) * 0.000001
+				last_cpu = cpu
+				last_wait = wait_ns
+		tail.steps = 0
+		tail.physics_start = 0
 		last = now
 		frame_ms.append(fms)
 		var e: PackedFloat64Array = route.at(t * speed)
@@ -197,35 +325,223 @@ func _walk(transport: String) -> void:
 		var look: Vector3 = w.world_to_local(ah[0], ah[1] + 1.55, ah[2])
 		if look.distance_to(h.viewer.global_position) > 0.1:
 			h.viewer.look_at(look)
-		var fr: Dictionary = FrameProbe.take()
-		var cnt: Dictionary = FrameProbe.take_counts()
+		# Keep all measurements from the same slow update. to_near is
+		# included in near_ms. None of these substeps add to the world sum.
+		var people_us: int = int(fr.get(&"people_system.proc", 0))
+		var parts: Dictionary
+		if not sample.is_empty() or people_us > peak_people_us:
+			# Keep substeps tied to this frame, including when the slowest
+			# frame and the peak people update are different.
+			parts = {"steps": int(cnt.get(&"near_steps", 0))}
+			var measured: int = 0
+			for key: StringName in [&"people.pose_gait", &"people.pose_balance", &"people.pose_upper", &"people.pose_legs"]:
+				var us: int = int(fr.get(key, 0))
+				parts[key] = us * 0.001
+				measured += us
+			var pose_us: int = int(fr.get(&"people.near_pose", 0))
+			parts["other_ms"] = (pose_us - measured) * 0.001
+			parts["total_ms"] = pose_us * 0.001
+			# These overlap pose_upper and must stay out of the total.
+			for key: StringName in [&"people.upper_targets", &"people.upper_gaze_spine", &"people.upper_arms", &"people.upper_hair"]:
+				parts[key] = int(fr.get(key, 0)) * 0.001
+			# Nested in pose_legs, excluding satchel and lap adjustments.
+			parts["leg_pairs_ms"] = int(cnt.get(&"leg_pair_us", 0)) * 0.001
+			parts["slowest_leg_pair_ms"] = int(cnt.get(&"slowest_leg_pair_us", 0)) * 0.001
+			var remainder: float = parts["people.pose_legs"] - parts.leg_pairs_ms
+			for key: StringName in [&"people.pose_webbing", &"people.pose_lap", &"people.pose_guide"]:
+				parts[key] = int(fr.get(key, 0)) * 0.001
+				remainder -= parts[key]
+			parts["leg_probe_gap_ms"] = remainder
+			# Keep previously unmeasured near work separate from animation.
+			var near: Dictionary = {}
+			var accounted: int = 0
+			for key: StringName in [&"people.near_drive", &"people.near_partner", &"people.near_watch", &"people.to_near", &"people.near_pose", &"people.near_rig", &"people.near_contacts", &"people.near_audio"]:
+				var us: int = int(fr.get(key, 0))
+				near[key] = us * 0.001
+				accounted += us
+			near["other_ms"] = w.people.stat_near_ms - accounted * 0.001
+			parts["near_breakdown"] = near
+			# These four phases share the near_rig interval with probe overhead.
+			parts["rig_transform_ms"] = int(fr.get(&"people.rig_transform", 0)) * 0.001
+			parts["rig_outdoors_ms"] = int(fr.get(&"people.rig_outdoors", 0)) * 0.001
+			parts["rig_bones_ms"] = int(fr.get(&"people.rig_bones", 0)) * 0.001
+			parts["rig_materials_ms"] = int(fr.get(&"people.rig_materials", 0)) * 0.001
+			if not sample.is_empty():
+				sample["pose"] = parts
+		if people_us > peak_people_us:
+			peak_people_us = people_us
+			peak_start_us = now - roundi(fms * 1000.0)
+			peak_end_us = now
+			people_peak = {
+				"pose": parts,
+				"frame": frame_ms.size(), "elapsed_s": t, "frame_ms": fms, "total_ms": people_us * 0.001,
+				"near": w.people.stat_near, "crowd": w.people.stat_crowd,
+				"near_ms": w.people.stat_near_ms, "crowd_ms": w.people.stat_crowd_ms,
+				"crowd_drive_ms": int(fr.get(&"people.crowd_drive", 0)) * 0.001,
+				"crowd_pose_ms": int(fr.get(&"people.crowd_pose", 0)) * 0.001,
+				"crowd_buffer_ms": int(fr.get(&"people.crowd_buffer", 0)) * 0.001,
+				"crowd_max_write_ms": int(fr.get(&"people.crowd_max_write", 0)) * 0.001,
+				"crowd_pack_ms": int(fr.get(&"people.crowd_pack", 0)) * 0.001,
+				"crowd_slowest_ms": int(fr.get(&"people.crowd_slowest", 0)) * 0.001,
+				"collect_ms": int(fr.get(&"people.collect", 0)) * 0.001,
+				"visibility_release_ms": int(fr.get(&"people.visibility_release", 0)) * 0.001,
+				"visibility_ms": int(fr.get(&"people.visibility", 0)) * 0.001,
+				"rank_ms": int(fr.get(&"people.rank", 0)) * 0.001,
+				"mesh_jobs": w.people._jobs.size(),
+				"near_pose_ms": int(fr.get(&"people.near_pose", 0)) * 0.001,
+				"near_rig_ms": int(fr.get(&"people.near_rig", 0)) * 0.001,
+				"to_near_ms": int(fr.get(&"people.to_near", 0)) * 0.001,
+				"batch_overhead_ms": int(cnt.get(&"people_batch_overhead_us", 0)) * 0.001,
+				"contact_finish_ms": int(fr.get(&"people.contact_finish", 0)) * 0.001,
+				"crowd_commit_ms": int(fr.get(&"people.crowd_commit", 0)) * 0.001,
+				"occupancy_ms": int(fr.get(&"people.occupancy", 0)) * 0.001,
+			}
+			var outside := people_us * 0.001
+			for key: String in ["collect_ms", "visibility_ms", "rank_ms", "near_ms", "crowd_ms", "batch_overhead_ms", "contact_finish_ms", "crowd_commit_ms", "occupancy_ms"]:
+				outside -= float(people_peak[key])
+			people_peak["outside_ms"] = outside
+			if trace_slow:
+				people_peak["unix_ms"] = Time.get_unix_time_from_system() * 1000.0 - (Time.get_ticks_usec() - now) * 0.001
 		var o: float = 0.0
 		for k: Variant in fr:
 			var ms: float = float(fr[k]) * 0.001
-			if not str(k).begins_with("people."):   # sub-steps of people_system.proc
+			if not str(k).begins_with("people."):   # nested people timings
 				o += ms
-			if WALK_SYSTEM_P99_MS.has(k):
+			if WALK_SYSTEM_P99_MS.has(k) or k == &"traffic.proc" or k == &"people.near_watch":
 				var a: PackedFloat32Array = per.get(k, PackedFloat32Array())
 				a.append(ms)
 				per[k] = a
 		own.append(o)
+		if not sample.is_empty():
+			# Preserve every contributor on this frame. Per-system maxima
+			# can be from unrelated frames and omit infrequent callbacks.
+			var world_us := {}
+			for key: Variant in fr:
+				if not str(key).begins_with("people."):
+					world_us[key] = fr[key]
+			sample["world_systems_us"] = world_us
+			# Aggregate over the same physics ticks as people_system.phys.
+			# Residual includes scanning, transform setup and probe overhead.
+			var collision := {}
+			var remaining := int(fr.get(&"people_system.phys", 0))
+			for label: StringName in [&"people.body_acquire", &"people.body_release", &"people.body_write"]:
+				var elapsed := int(fr.get(label, 0))
+				collision[label] = elapsed
+				remaining -= elapsed
+			collision["scan_and_other"] = remaining
+			sample["collision_us"] = collision
+			var client := {}
+			var other_us := int(fr.get(&"sim_client.proc", 0))
+			for label: StringName in [&"client_update_us", &"client_receive_us", &"client_dispatch_us", &"client_inbox_us",
+					&"client_tick_encode_us", &"client_tick_send_us"]:
+				var duration := int(cnt.get(label, 0))
+				client[label] = duration
+				other_us -= duration
+			client["other_us"] = other_us
+			sample["client_us"] = client
+			# Nested in receive. Keep these out of the process total.
+			var poll_us := int(cnt.get(&"client_poll_us", 0))
+			var native_us := int(cnt.get(&"client_native_us", 0))
+			var submit_us := int(cnt.get(&"client_submit_us", 0))
+			sample["received_frames"] = int(cnt.get(&"client_frames", 0))
+			sample["receive_us"] = {
+				"native_call": native_us, "poll_other": poll_us - native_us,
+				"decode_submit": submit_us, "queue_other": int(client.client_receive_us) - poll_us - submit_us,
+			}
+			sample["world_ms"] = o
+			sample["people_ms"] = people_us * 0.001
+			sample["traffic_ms"] = int(fr.get(&"traffic.proc", 0)) * 0.001
+		dropped_busy += int(cnt.get(&"building_dropped_busy", 0))
 		uploads_max = maxi(uploads_max, int(cnt.get(&"building_group_uploads", 0)))
 		visible_max = maxi(visible_max, w.people.stat_near + w.people.stat_crowd)
 		props_max = maxi(props_max, w.props.count())
 		if fms > STALL_MS:
 			stalls.append([snappedf(fms, 0.1), snappedf(o, 0.1), snappedf(hb.max_late_ms(now - int(fms * 1000.0), now), 0.1)])
+		bookkeeping_us = Time.get_ticks_usec() - now
 	FrameProbe.set_enabled(false)
 	hb.stop()
+	# A heartbeat may still be asleep when the main thread resumes.
+	# Record completed sleeps for diagnosis without changing the stall gate.
+	for sample: Dictionary in slow_frames:
+		var end_us: int = sample["end_us"]
+		sample["heartbeat_late_ms"] = hb.max_late_ms(end_us - roundi(sample["frame_ms"] * 1000.0), end_us)
+	if not people_peak.is_empty():
+		people_peak["heartbeat_late_ms"] = hb.max_late_ms(peak_start_us, peak_end_us)
 	var sys: Dictionary = {}
 	for k: Variant in per:
 		sys[str(k)] = FrameStats.summarize(per[k])
 	var res: Dictionary = {
-		"preset": "High", "transport": transport, "duration_s": dur_s, "frames": frame_ms.size(), "route_m": route.length_m,
+		"preset": preset, "transport": transport, "duration_s": dur_s, "frames": frame_ms.size(), "route_m": route.length_m,
+		"pacing": {"max_fps": Engine.max_fps, "physics_hz": Engine.physics_ticks_per_second,
+			"low_processor_mode": OS.low_processor_usage_mode, "low_processor_sleep_us": OS.low_processor_usage_mode_sleep_usec},
 		"frame_ms": FrameStats.summarize(frame_ms), "own_main_thread_ms": FrameStats.summarize(own), "systems_ms": sys,
-		"people_visible_max": visible_max, "props_max": props_max, "group_uploads_max_per_frame": uploads_max,
+		"building_dropped_busy": dropped_busy,
+		"slow_count": slow_count, "slow_frames": slow_frames, "longest": longest, "client_peak": client_peak, "receive_peak": receive_peak, "people_peak": people_peak, "people_visible_max": visible_max, "props_max": props_max, "group_uploads_max_per_frame": uploads_max,
 		"stalls": stalls, "load_avg": _load_avg(), "world": w.summary(),
 	}
 	print("WALK " + JSON.stringify(res))
+	if not people_peak.is_empty():
+		var rig_ms: float = people_peak.pose.rig_bones_ms + people_peak.pose.rig_materials_ms
+		rig_ms += people_peak.pose.rig_transform_ms + people_peak.pose.rig_outdoors_ms
+		check(rig_ms <= people_peak.near_rig_ms + 0.001, "transform, bone, material and outdoor timings fit inside rig update")
+		check(people_peak.outside_ms >= -0.001 and people_peak.batch_overhead_ms >= 0, "people phases fit inside update")
+		check(people_peak.visibility_release_ms <= people_peak.visibility_ms + 0.001, "rig release fits within visibility")
+		check(people_peak.pose.leg_probe_gap_ms >= -0.001, "all leg adjustments fit inside leg phase")
+		check(people_peak.pose.near_breakdown.other_ms >= -0.001, "all near timings fit inside near update")
+		check(people_peak.pose.other_ms >= 0.0 and people_peak.pose.steps >= people_peak.near, "solver substeps fit inside near poses")
+		check(people_peak.near_pose_ms + people_peak.near_rig_ms + people_peak.to_near_ms <= people_peak.near_ms + 0.001, "near phases fit inside the measured update")
+	check(not receive_peak.is_empty() and int(receive_peak.client_us.client_receive_us) == peak_receive_us, "preserve peak receive timing")
+	check(not longest.is_empty(), "longest frame has phase timings")
+	var recorded: Array[Dictionary] = slow_frames.duplicate()
+	if not longest.is_empty():
+		recorded.append(longest)
+	check(not client_peak.is_empty() and int(client_peak.world_systems_us.get(&"sim_client.proc", 0)) == peak_client_us, "preserve peak client timing")
+	if not client_peak.is_empty():
+		recorded.append(client_peak)
+	if not receive_peak.is_empty():
+		recorded.append(receive_peak)
+	for sample: Dictionary in recorded:
+		check(sample.walk_bookkeeping_us >= 0 and sample.walk_bookkeeping_us <= roundi(sample.process_ms * 1000.0), "walk bookkeeping fits inside process")
+		var total_us := 0
+		for duration: int in sample.world_systems_us.values():
+			total_us += duration
+		check_eq(total_us, roundi(sample.world_ms * 1000.0), "same-frame system timings cover the world total")
+		var client_us := 0
+		for duration: int in sample.client_us.values():
+			check(duration >= 0, "client phases fit inside process")
+			client_us += duration
+		check_eq(client_us, int(sample.world_systems_us.get(&"sim_client.proc", 0)), "client phases cover process")
+		var receive_us := 0
+		for duration: int in sample.receive_us.values():
+			check(duration >= 0, "receive phases fit inside poll and queue")
+			receive_us += duration
+		check_eq(receive_us, int(sample.client_us.client_receive_us), "receive phases cover receive")
+		var collision_us := 0
+		for duration: int in sample.collision_us.values():
+			check(duration >= 0, "collision phases fit inside people physics")
+			collision_us += duration
+		check_eq(collision_us, int(sample.world_systems_us.get(&"people_system.phys", 0)), "collision timings cover people physics")
+		var steps: int = sample.physics_steps
+		check_eq(sample.physics_systems_us.size(), steps, "one system breakdown per physics tick")
+		for i: int in steps:
+			var measured_us: int = 0
+			for duration: int in sample.physics_systems_us[i].values():
+				check(duration >= 0, "physics system delta is nonnegative")
+				measured_us += duration
+			check(measured_us <= sample.physics_callbacks_us[i], "physics systems fit inside their own tick")
+		check_eq(sample.physics_callbacks_us.size(), steps, "one callback interval per physics tick")
+		check_eq(sample.physics_gaps_us.size(), maxi(steps - 1, 0), "only gaps between ticks")
+		var accounted: int = 0
+		for span: int in sample.physics_callbacks_us:
+			accounted += span
+		for span: int in sample.physics_gaps_us:
+			accounted += span
+		check_eq(accounted, roundi(sample.physics_ms * 1000.0), "callbacks and gaps cover physics")
+	if trace_slow:
+		check_eq(slow_frames.size(), mini(128, slow_count), "bounded trace includes slow frames")
+		for sample: Dictionary in slow_frames:
+			var total: float = sample.process_ms + sample.between_ms + sample.physics_ms + sample.after_physics_ms
+			check_near(total, sample.frame_ms, 0.01, "phase timings account for the frame")
 	check(visible_max > 0, "residents rendered on the walk (near + crowd max %d)" % visible_max)
 	check(props_max > 0, "props loaded on the walk (%d)" % props_max)
 	var own_p99: float = float((res["own_main_thread_ms"] as Dictionary).get("p99_ms", 0.0))
