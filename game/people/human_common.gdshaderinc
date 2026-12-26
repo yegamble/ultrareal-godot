@@ -407,10 +407,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					float quiet = 1.0 - smoothstep(0.0, 0.38, max(L.speech.x, abs(L.speech.y)));
 					float smile = smoothstep(0.22, 0.92, rest.x) * quiet;
 					float side = sign(uv.x) * rest.z;
-					// Thin skin over the orbit is darker and cooler. Retain the
-					// rim of the eyelid when diffusion is enabled.
-					float face_weight = smoothstep(0.06, 0.12, around);
-					sss *= 1.0 - (0.38 + 0.34 * small) * face_weight;
+					// Let light spread over the cheek, easing in below the
+					// lower lid and outside the sides of the nose and lips.
+					float cheek = smoothstep(0.078, 0.158, min(q.x, -0.13 - 2.0 * q.y));
+					sss *= 1.0 - (0.38 + 0.34 * small) * (1.0 - cheek);
 					float wall = hh_ellipse(q, vec2(0.057 - 0.12 * (q.y + 0.13), -0.101), vec2(0.024, 0.085), 0.85);
 					albedo *= 1.0 - small * 0.15 * wall;
 					float hollow = hh_ellipse(q, vec2(0.127, 0.013), vec2(0.094, 0.075), 0.58);
@@ -468,7 +468,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float lips = 1.0 - smoothstep(-0.004, 0.009, edge_y - height);
 						lips *= 1.0 - smoothstep(0.82, 1.1, mx);
 						float jaw = smoothstep(0.185, 0.3, -q.y) * (1.0 - lips);
-						jaw *= (0.64 + 0.84 * grain) * face_weight;
+						jaw *= (0.64 + 0.84 * grain) * smoothstep(0.06, 0.12, around);
 						albedo *= 1.0 - jaw * L.stubble * vec3(0.25, 0.21, 0.15);
 						float lower = smoothstep(-0.032, -0.013, dy + gap);
 						// Vary the reflected band across the curved lower lip.

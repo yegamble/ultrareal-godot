@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
+- [Softer light on the cheeks](docs/reports/cheek-light.md). The largest two-pixel step fell from 27–34% to 20–24% in four paused views. The real street examples ranged from 5–12%. Inspect the pointed dark gaps between curls next.
+
 - [The satchel swings clear of the thigh](docs/reports/satchel-arm.md). The moving sleeve and bag no longer intersect in the sampled stride. Next inspect the hard cheek shadow in profile and the unassigned time in nearby pose updates.
 
 - [Crown shape and mouth height](docs/reports/crown-silhouette.md) lowered the near-level width of the turning haircut from 61–64% to 29–38%. Lip height now varies with the face, and the beard follows. Next inspect shaded eyes and the straight arm beside the satchel through a stride.

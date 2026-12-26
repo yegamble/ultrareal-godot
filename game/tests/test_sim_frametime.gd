@@ -385,7 +385,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 			# frame and the peak people update are different.
 			parts = {"steps": int(cnt.get(&"near_steps", 0))}
 			var measured: int = 0
-			for key: StringName in [&"people.pose_gait", &"people.pose_balance", &"people.pose_upper", &"people.pose_legs"]:
+			for key: StringName in [&"people.pose_prepare", &"people.pose_gait", &"people.pose_balance", &"people.pose_upper", &"people.pose_legs", &"people.pose_validate"]:
 				var us: int = int(fr.get(key, 0))
 				parts[key] = us * 0.001
 				measured += us

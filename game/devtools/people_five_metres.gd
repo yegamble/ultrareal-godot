@@ -114,6 +114,10 @@ func _run(mode: String) -> void:
 			for centre: Vector2i in [Vector2i(571, 336), Vector2i(800, 310)]:
 				print("Nose at %s, central separation %.1f%% of tip" % [
 					centre, 100.0 * nose_separation(image, centre)])
+			for start: Vector2i in [Vector2i(576, 334), Vector2i(805, 310)]:
+				var falloff := cheek_transition(image, start, 10)
+				print("Cheek at %s, steepest two pixels %.1f%%, total drop %.1f%%" % [
+					start, 100.0 * falloff.x, 100.0 * falloff.y])
 		elif mode == "walk" and args[2].capitalize() == "Medium":
 			_report_lids(image, 793, 807, 300)
 	print("draws ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
@@ -206,6 +210,23 @@ func _pan(previous: Image) -> void:
 
 static func _luma(c: Color) -> float:
 	return roundf(0.299 * c.r8 + 0.587 * c.g8 + 0.114 * c.b8)
+
+
+# Cross the cheek from light to shade. Report the largest two-pixel
+# drop alongside the full contrast so a flat cheek is easy to spot.
+static func cheek_transition(image: Image, start: Vector2i, span: int) -> Vector2:
+	var levels := PackedFloat32Array()
+	for x: int in range(start.x, start.x + span):
+		var column := 0.0
+		for y: int in range(start.y - 1, start.y + 2):
+			column += _luma(image.get_pixel(x, y))
+		levels.append(column / 3.0)
+	var light := 0.5 * (levels[0] + levels[1])
+	var shade := 0.5 * (levels[-1] + levels[-2])
+	var peak := 0.0
+	for i: int in range(2, span):
+		peak = maxf(peak, levels[i - 2] - levels[i])
+	return Vector2(peak, light - shade) / light if light > 0.0 else Vector2.ZERO
 
 
 # On a frontal view, require two darker wings beside the septum. A

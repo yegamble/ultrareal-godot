@@ -356,11 +356,17 @@ func _rebase_late_walk(dt: float) -> void:
 # --- near tier ------------------------------------------------------------------------------
 
 func update(dt: float, trace_near: bool = false) -> void:
+	# Time the two guards once per update, outside any catch-up steps.
+	var guard_start := Time.get_ticks_usec() if trace_near else 0
 	if not _sanitize_inputs():
+		if trace_near:
+			FrameProbe.end(&"people.pose_prepare", guard_start)
 		return
 	dt = clampf(dt, 0.0, 0.5) if is_finite(dt) else 0.0
 	if activity == ACT_WALK and _has_last and not airborne:
 		_rebase_late_walk(dt)
+	if trace_near:
+		FrameProbe.end(&"people.pose_prepare", guard_start)
 	# Integrate the complete displacement and its matching elapsed time.
 	# A long frame can otherwise skip lift-off and leave the rear foot fixed
 	# a whole stride behind. Cap work and let the teleport path handle jumps.
@@ -374,6 +380,8 @@ func update(dt: float, trace_near: bool = false) -> void:
 		pos = end
 	else:
 		_update(minf(dt, 0.1), trace_near)
+	if trace_near:
+		guard_start = Time.get_ticks_usec()
 	# Recovery guard: the pose carries state from frame to frame (feet,
 	# pelvis height, smoothed angles, last position), so one non-finite value
 	# would stay forever. Anything non-finite after an update resets it.
@@ -384,6 +392,8 @@ func update(dt: float, trace_near: bool = false) -> void:
 		_reset_state()
 	_good_pos = pos
 	_has_good = true
+	if trace_near:
+		FrameProbe.end(&"people.pose_validate", guard_start)
 
 
 ## Replaces non-finite inputs by the last good values (a non-finite position

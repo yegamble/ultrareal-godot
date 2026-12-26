@@ -127,6 +127,25 @@ func test_lid_contrast_rejects_merged_shadows() -> void:
 	check(is_equal_approx(Capture.lid_contrast(strip, 1, 8), 15.0), "lit lid between lash and brow")
 
 
+func test_cheek_transition_separates_soft_light_from_flat_skin() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var strip := Image.create(8, 3, false, Image.FORMAT_RGB8)
+	var start := Vector2i(0, 1)
+	strip.fill(Color.BLACK)
+	check_eq(Capture.cheek_transition(strip, start, 8), Vector2.ZERO, "black control")
+	for value: int in [80, 200]:
+		strip.fill(Color8(value, value, value))
+		check_eq(Capture.cheek_transition(strip, start, 8), Vector2.ZERO, "no contrast")
+		var half := value >> 1
+		strip.fill_rect(Rect2i(4, 0, 4, 3), Color8(half, half, half))
+		check_eq(Capture.cheek_transition(strip, start, 8), Vector2(0.5, 0.5), "hard edge")
+		for x: int in range(2, 6):
+			var level := value - (x - 1) * value / 10
+			strip.fill_rect(Rect2i(x, 0, 1, 3), Color8(level, level, level))
+		var soft := Capture.cheek_transition(strip, start, 8)
+		check(soft.is_equal_approx(Vector2(0.2, 0.5)), "a soft edge retains the same overall contrast")
+
+
 func test_nose_separation_requires_two_shadows() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var image := Image.create(6, 7, false, Image.FORMAT_RGB8)

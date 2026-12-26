@@ -1705,7 +1705,10 @@ func test_near_pose_trace_covers_recovery() -> void:
 	FrameProbe.set_enabled(true)
 	plain.update(0.255672)
 	check(not FrameProbe.counts.has(&"near_steps"), "ordinary update leaves trace empty")
+	check(not FrameProbe.frame.has(&"people.pose_prepare") and not FrameProbe.frame.has(&"people.pose_validate"), "untraced guards stay silent")
+	var start := Time.get_ticks_usec()
 	traced.update(0.255672, true)
+	var elapsed := Time.get_ticks_usec() - start
 	var times: Dictionary = FrameProbe.take()
 	var counts: Dictionary = FrameProbe.take_counts()
 	FrameProbe.set_enabled(was_enabled)
@@ -1717,8 +1720,11 @@ func test_near_pose_trace_covers_recovery() -> void:
 		check(times.has(key), "timed %s" % key)
 		measured += int(times.get(key, 0))
 	check(slowest > 0 and slowest <= total and measured <= int(times.get(&"people.pose_legs", 0)), "leg pair and adjustments nested within leg phase")
-	for key: StringName in [&"people.pose_gait", &"people.pose_balance", &"people.pose_upper", &"people.pose_legs"]:
+	measured = 0
+	for key: StringName in [&"people.pose_prepare", &"people.pose_gait", &"people.pose_balance", &"people.pose_upper", &"people.pose_legs", &"people.pose_validate"]:
 		check(times.has(key), "timed %s" % key)
+		measured += int(times.get(key, 0))
+	check(measured <= elapsed, "guards do not overlap the catch-up phases")
 	var upper_us := 0
 	for key: StringName in [&"people.upper_targets", &"people.upper_gaze_spine", &"people.upper_arms", &"people.upper_hair"]:
 		check(times.has(key), "timed %s" % key)
