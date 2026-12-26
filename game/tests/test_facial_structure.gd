@@ -333,6 +333,22 @@ func test_beard_edge_distinguishes_a_taper_from_missing_hair() -> void:
 		check_eq(Capture.beard_edge(image, patch), Vector2(60 - 20 * y, 60), "mean step falls at fixed contrast")
 
 
+func test_gaze_contrast_needs_a_distinct_pair() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(6, 5, false, Image.FORMAT_RGB8)
+	patch.fill(Color.BLACK)
+	patch.fill_rect(Rect2i(0, 0, 6, 1), Color8(80, 80, 80))
+	patch.fill_rect(Rect2i(1, 0, 2, 1), Color.BLACK)
+	check_eq(Capture.gaze_contrast(patch, Vector2i.ZERO), 0.0, "unlit cheek")
+	patch.fill_rect(Rect2i(0, 4, 6, 1), Color8(160, 160, 160))
+	check_eq(Capture.gaze_contrast(patch, Vector2i.ZERO), 0.5, "off-centre pupil")
+	patch.fill_rect(Rect2i(0, 0, 6, 1), Color8(80, 80, 80))
+	check_eq(Capture.gaze_contrast(patch, Vector2i.ZERO), 0.0, "flat dark bar")
+	patch.set_pixel(0, 0, Color.BLACK)
+	patch.set_pixel(5, 0, Color.BLACK)
+	check_eq(Capture.gaze_contrast(patch, Vector2i.ZERO), 0.125, "separate corners cannot form the pair")
+
+
 func test_eye_shadow_distinguishes_taper_from_pupil_fade() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var patch := Image.create(11, 8, false, Image.FORMAT_RGB8)
