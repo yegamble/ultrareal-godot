@@ -355,6 +355,21 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 		spec = 0.6;
 	} else if (part < 9.5) {
 		skin = true;
+	} else if (L.detail > 0.5) {
+		// Follow the tied length in the rest pose. The same broad locks
+		// catch the light and shelter the darker fibres between them.
+		float flow = around * 13.0 + coord * (2.8 - 1.9 * coord);
+		float locks = hh_noise(vec2(flow, coord * 2.0));
+		// Average at grazing angles and on the strip that wraps from
+		// column 9 to 0. Its angular coordinate runs nine times faster.
+		float limit = clamp(5.0 * fwidth(coord), 0.001, 0.056);
+		float resolved = 1.0 - smoothstep(0.5 * limit, limit, fwidth(around));
+		resolved *= smoothstep(0.0, 0.12, min(coord, 1.0 - coord));
+		float crest = mix(0.5, smoothstep(0.22, 0.78, locks), resolved);
+		float dark = 1.0 - smoothstep(0.018, 0.14, L.hair.r);
+		albedo = L.hair * mix(0.65, 1.37, crest);
+		rough = mix(0.74, 0.61, crest);
+		spec = mix(0.08, 0.42, crest) + 0.19 * dark * crest * crest;
 	} else {
 		float strands = hh_noise(vec2(around * 60.0, coord * 9.0));
 		albedo = L.hair * mix(0.68, 1.25, strands);

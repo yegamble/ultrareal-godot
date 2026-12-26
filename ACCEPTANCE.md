@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for [tied hair](docs/reports/tied-hair-flow.md). Two new shape and attachment regressions failed on the old mesh. All 101 focused tests passed on the revision. Five distant meshes were byte-identical. The ends still move together and the pan shows more variation. Tier 2 Characters remains open.
+
 Linux PASS for [cheek lighting](docs/reports/cheek-light-falloff.md). In the Laptop sun view, two of ten columns darken by over 20% at the same step, down from nine. Medium fell from eight to two. The new regression failed on 986249e. All 105 focused checks passed after the profile correction. The shadow remains steeper than in the reference clips. Tier 2 Characters stays open.
 
 Linux PASS for the [tied hairline](docs/reports/tied-roots.md). Across a 12 px strip, the edge now falls 6 px toward the heavy temple on both presets. Previously it rose 1–2 px. The new geometry regression failed on 49439f6 and passed with the sweep. All 94 focused checks passed. Tier 2 Characters remains open.
