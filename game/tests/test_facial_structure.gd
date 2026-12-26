@@ -87,3 +87,13 @@ func test_hairline_shade_tracks_cut() -> void:
 	print("    forehead occlusion factors ", shades)
 	check(shades[0] < shades[1] and shades[1] < shades[2], "shade follows hairline height")
 	check_eq(shades[2], 1.0, "unshaded bald forehead")
+
+
+func test_lid_contrast_rejects_merged_shadows() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var strip := Image.create(3, 10, false, Image.FORMAT_RGB8)
+	strip.fill(Color8(180, 180, 180))
+	strip.fill_rect(Rect2i(0, 2, 3, 6), Color8(80, 80, 80))
+	check(is_zero_approx(Capture.lid_contrast(strip, 1, 8)), "one shadow has no ridge")
+	strip.fill_rect(Rect2i(0, 4, 3, 2), Color8(95, 95, 95))
+	check(is_equal_approx(Capture.lid_contrast(strip, 1, 8), 15.0), "lit lid between lash and brow")

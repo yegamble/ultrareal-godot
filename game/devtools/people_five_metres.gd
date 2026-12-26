@@ -69,7 +69,34 @@ func _run(mode: String) -> void:
 	for i: int in 8:
 		await process_frame
 		RenderingServer.force_draw(false, 1.0 / 60)
-	BenchUtil.save_image(root.get_texture().get_image(), out_dir.path_join("walk42.png"))
+	var image := root.get_texture().get_image()
+	BenchUtil.save_image(image, out_dir.path_join("walk42.png"))
+	# Only the centre walker is frontal. These windows are calibrated to
+	# this frame, cast and preset. Report contrast, never gate a light change.
+	if args.size() > 2 and image.get_size() == Vector2i(1600, 900):
+		if mode == "residents" and args[2].capitalize() == "Laptop":
+			print("Lid contrast ", lid_contrast(image, 792, 298), ", ", lid_contrast(image, 807, 298))
+		elif mode == "walk" and args[2].capitalize() == "Medium":
+			print("Lid contrast ", lid_contrast(image, 793, 300), ", ", lid_contrast(image, 807, 300))
 	print("draws ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		" primitives ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
 	quit()
+
+
+# Brightest ridge between two darker rows in a 3 by 10 pixel column.
+# Use display luma so PNG captures and decoded street frames are comparable.
+static func lid_contrast(image: Image, x: int, y: int) -> float:
+	var rows: Array[float] = []
+	for j: int in range(y - 8, y + 2):
+		var total := 0.0
+		for i: int in range(x - 1, x + 2):
+			var c := image.get_pixel(i, j)
+			total += roundf(0.299 * c.r8 + 0.587 * c.g8 + 0.114 * c.b8)
+		rows.append(total / 3.0)
+	var peak := 0.0
+	var above := rows[0]
+	for i: int in range(1, rows.size() - 1):
+		var below: float = rows.slice(i + 1).min()
+		peak = maxf(peak, rows[i] - maxf(above, below))
+		above = minf(above, rows[i])
+	return peak
