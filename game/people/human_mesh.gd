@@ -732,9 +732,11 @@ func _trunk(n: int) -> void:
 			var ao: float = 1.0 - panel_edge
 			if knit_border and not is_head:
 				ao = 0.94
-			if is_head and v < 0.12 and sz > 0.0:
-				var chin := 0.18 if crowd else 0.43
-				ao = 1.0 - chin * smoothstep(0.0, 0.48, sz) * (1.0 - smoothstep(-0.01, 0.11, v))
+			if is_head and v < 0.16 and sz > 0.0:
+				# Spread the stronger near shadow over the full chin so no
+				# single ring creates a dark line as the head inclines.
+				var shade := 0.18 * (1.0 - smoothstep(-0.01, 0.11, v)) if crowd else 0.43 * (1.0 - smoothstep(-0.06, 0.16, v))
+				ao = 1.0 - shade * smoothstep(0.0, 0.48, sz)
 			# Above the jaw the skin shader reads age in centuries.
 			# Keep height through the collar and neck transition.
 			var coord: float = float(p.age) * 0.01 if is_head and v > 0.08 else yy / p.height

@@ -82,3 +82,58 @@ func test_free_elbow_lead() -> void:
 		check(absf(lead) > 0.035 and absf(lead) < 0.13, "one relaxed wrist falls farther forward")
 		check(lead * delta > 0.0 and absf(delta) >= 0.08, "same side leads in both tiers")
 		check((lead > 0.0) == (seed_id == 173), "vary the leading side")
+
+
+func test_head_can_incline_independently_of_the_shoulders() -> void:
+	var low := 1.0
+	var high := -1.0
+	var aligned := 0
+	var opposed := 0
+	for seed_id: int in 24:
+		var p := BodyParams.from_identity(BodyParams.canonical("female"))
+		p.seed = seed_id
+		p.bag = BodyParams.Bag.NONE
+		var pose := HumanPose.new(p)
+		pose.snap(Vector3.ZERO, 0.0)
+		pose.activity = HumanPose.ACT_WALK
+		for step: int in 60:
+			pose.pos.z += 1.28 / 60.0
+			pose.update(1.0 / 60.0)
+		var tilt := (pose.head_rotation() * Vector3.RIGHT).y
+		var slope := _sockets(pose).x
+		low = minf(low, tilt)
+		high = maxf(high, tilt)
+		if absf(tilt) > 0.02 and absf(slope) > 0.003:
+			if tilt * slope > 0.0:
+				aligned += 1
+			else:
+				opposed += 1
+	print("    eye line %.2f to %.2f degrees, aligned %d opposed %d" % [rad_to_deg(asin(low)), rad_to_deg(asin(high)), aligned, opposed])
+	check(low < -0.035 and high > 0.035, "both inclinations visible at the same step")
+	check(maxf(-low, high) < 0.115, "level horizon remains comfortable")
+	check(aligned >= 2 and opposed >= 2, "head and shoulder slope need not coincide")
+
+
+func test_inclining_preserves_line_of_sight_during_a_glance() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	var level := HumanPose.new(p)
+	var inclined := HumanPose.new(p)
+	level._head_incline = 0.0
+	inclined._head_incline = 0.075
+	for pose: HumanPose in [level, inclined]:
+		pose.snap(Vector3.ZERO, 0.0)
+		pose.outdoors = true
+		pose.activity = HumanPose.ACT_IDLE
+	var max_error := 0.0
+	for step: int in 90:
+		var target := Vector3(0.8 if step < 45 else -0.7, 0.1, 1.0)
+		for pose: HumanPose in [level, inclined]:
+			pose.look_at_dir = target
+			pose.update(1.0 / 60.0)
+		var a := level.head_rotation() * Vector3.BACK
+		var b := inclined.head_rotation() * Vector3.BACK
+		max_error = maxf(max_error, a.angle_to(b))
+	check(absf(inclined._look_yaw) > 0.4, "head turned toward the second target")
+	check(inclined.head_rotation().angle_to(level.head_rotation()) > 0.03, "inclination active")
+	print("    peak forward deviation %.6f degrees" % rad_to_deg(max_error))
+	check(max_error < 0.00001, "roll does not redirect the forward axis")

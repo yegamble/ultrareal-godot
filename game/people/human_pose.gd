@@ -158,6 +158,7 @@ var _bias: float = 0.0
 var _shoulder_rise: float
 var _shoulder_slant: float
 var _neck_flex: float
+var _head_incline: float
 var _elbow_ease: Vector2
 enum Carriage { FREE, LOW, LEFT, RIGHT }
 var _carriage: int = Carriage.FREE
@@ -222,6 +223,8 @@ func _init(params: BodyParams) -> void:
 	_shoulder_rise = 0.018 + 0.11 * float(posmod(p.seed, 101) * 37 % 101) / 100.0
 	_shoulder_slant = 0.085 * (float(posmod(p.seed, 83) * 23 % 83) / 41.0 - 1.0)
 	_neck_flex = 0.065 + 0.09 * float(posmod(p.seed, 97) * 29 % 97) / 96.0
+	# A triangular distribution keeps most resting inclinations near level.
+	_head_incline = 0.079 * (float(posmod(p.seed, 89) * 31 % 89) / 88.0 - float(posmod(p.seed, 79) * 17 % 79) / 78.0)
 	var bend := 0.04 + 0.30 * float(posmod(p.seed, 103) * 47 % 103) / 102.0
 	_elbow_ease = Vector2(bend, 0.0) if _bias > 0.0 else Vector2(0.0, bend)
 	_look_timer = 0.35 + 2.5 * _seed_f
@@ -1406,6 +1409,10 @@ func _upper_body(dt: float, trace_near: bool = false) -> void:
 	var neck := _neck_flex * upright
 	rot[HumanSkeleton.NECK] = Quaternion(Vector3.UP, _look_yaw * 0.3) * Quaternion(Vector3.RIGHT, -(_s[S.SPINE_P] + _s[S.CHEST_P]) * 0.4 + _s[S.HEAD_P] * 0.4 + neck)
 	rot[HumanSkeleton.HEAD] = Quaternion(Vector3.RIGHT, -neck) * Quaternion(Vector3.UP, _look_yaw * 0.5) * Quaternion(Vector3.RIGHT, -(_s[S.SPINE_P] + _s[S.CHEST_P]) * 0.5 + _s[S.HEAD_P] * 0.6)
+	# Roll about the final line of sight, leaving its direction unchanged.
+	# Settle closer to level at speed and as a glance becomes a full turn.
+	var incline := _head_incline * upright * (1.0 - 0.65 * w_run) * (1.0 - 0.42 * absf(_look_yaw))
+	rot[HumanSkeleton.HEAD] *= Quaternion(Vector3.BACK, incline)
 	if turn >= 0.0 and reaction == REACT_NONE and look_at_dir.length_squared() > 0.01:
 		_follow_partner(turn, dt)
 	elif tracking:
