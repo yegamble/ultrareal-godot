@@ -1970,10 +1970,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				# Vary the cut around the helix and let the paired
 				# sideburn roots travel together in front of the ear.
 				var tip := _g(depth - 0.16, 0.11)
-				cut.x = edge * lerpf(0.039 * wisp, 0.029 * curl - 0.016, tip)
+				cut.x = edge * lerpf(0.027 * wisp, 0.029 * curl - 0.016, tip)
 				if absf(depth) < 0.01:
 					cut.x = maxf(cut.x, 0.0)
-				cut.y = edge * (0.214 + 0.016 * wisp) * (1.0 if cropped else 0.70)
+				cut.y = edge * (0.175 + 0.018 * wisp) * (1.0 if cropped else 0.70)
 				# Curve forward at the tip and back into the temple.
 				if depth > 0.04:
 					cut.z = signf(cos(th)) * edge * (0.058 * tip - 0.084 * _g(depth - 0.41, 0.15))
@@ -1995,7 +1995,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		# Ease out near the crown where the columns converge.
 		var sweep := smoothstep(0.08, 0.76, u)
 		var bow := sweep * (1.0 - sweep)
-		var rim := 1.0 - smoothstep(2.0, 5.0, ri) if not crowd and not bald else 0.0
+		var rim := 1.0 - smoothstep(1.0, 5.0, ri) if not crowd and not bald else 0.0
 		var start: int = _v.size()
 		for i: int in n:
 			var th: float = angles[i]
@@ -2007,7 +2007,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				root += cut.x
 				v += cut.x
 				fade = cut.y
-				th += cut.z
+				th += cut.z * (1.0 - smoothstep(0.0, 2.0, ri))
 			var cx: float = cos(th)
 			var sz: float = sin(th)
 			var mask: float = smoothstep(root - 0.025, root + (0.023 if crowd or bald else 0.035), v)

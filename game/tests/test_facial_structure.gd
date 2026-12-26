@@ -141,9 +141,10 @@ func test_pan_tracks_a_moving_edge() -> void:
 	previous.fill_rect(Rect2i(3, 0, 2, 2), Color.WHITE)
 	current.fill_rect(Rect2i(2, 0, 3, 2), Color.WHITE)
 	var patch := Rect2i(0, 0, 4, 2)
-	check(is_zero_approx(Capture.pan_error(previous, current, patch)), "one pixel of travel cancels")
+	check(Capture.pan_stats(previous, current, patch) == Vector2.ZERO, "one pixel of travel cancels")
 	current.set_pixel(2, 1, Color8(252, 252, 252))
-	check(is_equal_approx(Capture.pan_error(previous, current, patch), 9.0), "a three-level change adds nine")
+	current.set_pixel(1, 0, Color8(4, 4, 4))
+	check_eq(Capture.pan_stats(previous, current, patch), Vector2(25, 4), "peak and sum of squares stay distinct")
 
 
 func test_lid_contrast_normalizes_for_exposure() -> void:
