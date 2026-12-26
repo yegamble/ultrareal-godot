@@ -210,7 +210,17 @@ const (
 )
 
 type stairSpec struct {
-	x0, x1, z0, z1 float64 // footprint; rises from z1 (bottom) toward z0
+	x0, x1, z0, z1 float64 // footprint of the first flight
+}
+
+// Consecutive flights double back on opposite sides of the hall. A flight
+// cannot sit directly above the previous one: its collision hull is solid.
+func (b *Building) flight(k int) stairSpec {
+	st := *b.stair
+	if k%2 != 0 {
+		st.x0, st.x1 = -st.x1, -st.x0
+	}
+	return st
 }
 
 // house is the construction state of one building.
@@ -252,6 +262,11 @@ func newHouse(seed uint64, lotIndex int, p params, fit houseFit) *Building {
 		si = 2
 	}
 	h.st = styles[si]
+	if p.midRise >= 3 {
+		// Concrete shear walls and insulated precast facade panels.
+		h.st = wallStyle{ext: material.ReinforcedConcrete, bearing: material.ReinforcedConcrete,
+			tExt: .3, tBearing: .2, fillExt: .65, fillBear: 1, sfExt: .65, sfBear: 1, finish: uint16(si)}
+	}
 	h.b.style = h.st
 	if !h.massing(p, fit) {
 		return nil
@@ -269,6 +284,20 @@ func snap(x float64) float64 { return math.Round(x*20) / 20 }
 // massing chooses the archetype and block dimensions.
 func (h *house) massing(p params, fit houseFit) bool {
 	r := h.rng
+	if p.midRise >= 3 {
+		if fit.maxW < 10.5 || fit.maxD < 10 {
+			return false
+		}
+		// Keep the clear span from the hall to the facade below 3.8 m.
+		w := math.Floor(20*r.Range(10.5, math.Min(11.5, fit.maxW))) / 20
+		d := math.Floor(20*r.Range(10, math.Min(14, fit.maxD))) / 20
+		b := h.b
+		b.HalfW, b.HalfD = w/2, d/2
+		b.Floors, b.Archetype = uint8(p.midRise), "midrise"
+		b.Style = h.st.finish | uint16(archCode(b.Archetype))<<8
+		b.Masses = []Mass{{X0: -w / 2, X1: w / 2, Z0: -d / 2, Z1: d / 2, Floors: p.midRise, Role: roleMain}}
+		return true
+	}
 	floors := 1
 	if r.Chance(p.twoStorey) {
 		floors = 2
@@ -390,7 +419,7 @@ func (h *house) massing(p params, fit houseFit) bool {
 }
 
 func archCode(a string) int {
-	return slices.Index([]string{"rect", "L", "T", "front_gable", "rect+garage", "L+garage", "T+garage"}, a) + 1
+	return slices.Index([]string{"rect", "L", "T", "front_gable", "rect+garage", "L+garage", "T+garage", "midrise"}, a) + 1
 }
 
 func wingFloors(r *rng, main int) int {
@@ -614,9 +643,12 @@ func (h *house) floorPlan() {
 		if twoStorey {
 			hallW = 2.1
 		}
+		if main.Floors > 2 {
+			hallW = 2*stairW + 1.3
+		}
 		tb := partT
 		kind := wallPartition
-		if twoStorey && k == 0 {
+		if main.Floors > 2 || twoStorey && k == 0 {
 			tb, kind = h.st.tBearing, wallBearing
 		}
 		var hi hallInfo
@@ -632,7 +664,10 @@ func (h *house) floorPlan() {
 		if k == 0 && Wn >= hallW+2*2.7+2*tb || k > 0 && len(h.hall[0].wallX) == 2 {
 			// centre hall
 			var xc float64
-			if k == 0 {
+			if main.Floors > 2 {
+				// Stack the bearing lines and leave a walkable central aisle.
+				xc = 0
+			} else if k == 0 {
 				lo, hiX := ix0+2.7+tb+hallW/2, ix1-2.7-tb-hallW/2
 				xc = snap(lerp(lo, hiX, h.rng.Range(0.3, 0.7)))
 			} else {
@@ -643,6 +678,10 @@ func (h *house) floorPlan() {
 			a := zone{x0: ix0, x1: hx0 - tb, sideA: true}
 			bz := zone{x0: hx1 + tb, x1: ix1}
 			switch {
+			case main.Floors > 2:
+				// Room entrances are on the two landings, never on a flight.
+				a.prog = []roomSpec{rsLiving, rsKitchen}
+				bz.prog = []roomSpec{rsBedroom, rsBathroom}
 			case k == 0 && twoStorey:
 				a.prog = []roomSpec{rsLiving, rsKitchen}
 				bz.prog = []roomSpec{rsDining, rsWC, rsUtility}
@@ -690,6 +729,9 @@ func (h *house) floorPlan() {
 				sx0 = hi.x1 - stairW
 			}
 			zs := iz1 - entryLen
+			if main.Floors > 2 {
+				zs = stairRun / 2
+			}
 			b.stair = &stairSpec{x0: sx0, x1: sx0 + stairW, z0: zs - stairRun, z1: zs}
 		}
 		hi.room = len(b.Rooms)

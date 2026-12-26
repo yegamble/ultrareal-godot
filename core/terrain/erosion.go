@@ -197,6 +197,15 @@ func (g *Generator) computeRegion(rx, rz int64) *region {
 			fill = 0
 		}
 		h := e.h[k] + p.infill*fill
+		if p.crossing {
+			// The mountain catchments cut deep gullies. Restore the
+			// alluvial floor after erosion on the same regional grid,
+			// feathering the deposit into the surrounding foothills.
+			x, z := x0+float64(k%n)*cell, z0+float64(k/n)*cell
+			if _, low := p.profile(x, z); low > 0 {
+				h += low * (p.valleyFloor(x, z) - p.seaOffset - h)
+			}
+		}
 		r.height[k] = float32(h)
 		r.flow[k] = float32(math.Log2(e.area[k]))
 		r.fill[k] = float32((1 - p.infill) * fill)

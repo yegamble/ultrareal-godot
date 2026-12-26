@@ -45,7 +45,13 @@ func _destroy_and_detach(w: SimWorld) -> Array:
 	var f0: int = w.debris.fragment_count()
 	w.buildings.destroy_component(b.id, walls[0])
 	var frags: int = w.debris.fragment_count() - f0
+	var waited: int = w.buildings.stat_detach_waited
 	w.buildings.apply_structural(b.id, PackedInt32Array([walls[1]]), PackedByteArray([BuildingSystem.STATE_DETACHED]))
+	# Making the fragments can spend this frame's entire spawn budget.
+	# A queued wall stays solid until the next BuildingSystem process.
+	# process_frame fires before _process, so observe it on the next signal.
+	if w.buildings.stat_detach_waited > waited:
+		await frames(2)
 	return [frags, w.debris.has_debris(b.id, walls[1]), b.states[walls[1]]]
 
 
@@ -60,7 +66,7 @@ func test_ipc_lowest_fidelity() -> void:
 	check(not w.debris.ccd_debris, "no CCD at level 0")
 	check(not w.buildings.debris_bodies, "destruction level 0: no debris bodies")
 	check(not w.buildings.damaged_visuals, "destruction level 0: damage not drawn")
-	var r: Array = _destroy_and_detach(w)
+	var r: Array = await _destroy_and_detach(w)
 	check_eq(r[0], 0, "destruction level 0: a destroyed wall leaves no fragments")
 	check(not r[1], "destruction level 0: a detached wall does not become a body")
 	check_eq(r[2], BuildingSystem.STATE_REMOVED, "it vanished (reported destroyed)")
@@ -81,7 +87,7 @@ func test_ipc_highest_fidelity() -> void:
 	check(w.buildings.damaged_visuals, "damage drawn at level 4")
 	check_eq(w.debris.fragments_per_component, 16, "16 fragments per component")
 	check_eq(w.debris.fragment_rest_ms, 30000, "fragments kept 30 s after resting")
-	var r: Array = _destroy_and_detach(w)
+	var r: Array = await _destroy_and_detach(w)
 	check(int(r[0]) >= 16, "destruction level 4: a destroyed wall breaks into >= 16 fragments (%d)" % int(r[0]))
 	check(r[1], "a detached wall becomes a debris body")
 	await h.stop()

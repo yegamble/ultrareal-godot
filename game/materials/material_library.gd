@@ -107,6 +107,7 @@ const PSEUDO_PARAMS: Dictionary = {
 	PROP_PAINT: {"pattern": PATTERN_PLAIN, "base_color": Color(0.8, 0.8, 0.8), "roughness": 0.5, "porosity": 0.1, "moss_affinity": 0.1, "crack_amount": 0.0, "dirt_amount": 0.35},
 }
 
+const KIND_FLOOR_SLAB: int = 4
 const KIND_DOOR: int = 7
 const KIND_WINDOW_FRAME: int = 20
 const KIND_FIXTURE: int = 17
@@ -116,6 +117,10 @@ const KIND_FIXTURE: int = 17
 ## sanitary ceramic, enamelled appliances, furniture wood, painted frames and
 ## interior doors).
 static func component_material_id(kind: int, mat_id: int, interior: bool = false) -> int:
+	# Mid-rise composite decks use steel for structural loads. The exposed
+	# concrete topping also lets the shader finish sheltered floors and ceilings.
+	if kind == KIND_FLOOR_SLAB and mat_id == Mat.STEEL:
+		return Mat.CONCRETE
 	if mat_id == Mat.CERAMIC:
 		if kind == 5 or kind == 15 or kind == 22:
 			return ROOF_TILE

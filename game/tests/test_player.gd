@@ -117,11 +117,15 @@ func test_camera_modes() -> void:
 	check(player.global_position.y > p0.y + 3.0, "flies up")
 	player.set_mode(PlayerController.CameraMode.SPECTATOR)
 	var body_pos: Vector3 = player.global_position
+	var camera_start: Vector3 = player.camera.global_position
 	Input.action_press("move_forward")
-	await frames(40)
+	# Spectator smoothing integrates process delta. Forty uncapped headless
+	# frames can finish before the camera has travelled a metre.
+	await tree.create_timer(0.5).timeout
 	_release_all()
 	check(player.global_position.distance_to(body_pos) < 0.01, "spectator leaves the body in place")
 	check(player.camera.global_position.distance_to(player.eye_position()) > 1.0, "spectator camera moved (smoothed)")
+	check(camera_start.z - player.camera.global_position.z > 1.0, "camera advances along the view independently of vertical interpolation")
 	player.set_mode(PlayerController.CameraMode.FIRST_PERSON)
 	check(not player.shape.disabled, "collision back on")
 	check_eq(modes, [1, 2, 3, 0] as Array[int], "mode change signals")
