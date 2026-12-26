@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for the [five-metre turn and temple comparison](docs/reports/eye-lighting.md), 91 distinct focused tests, the level-head blink preview and four speech captures. The matched no-lift control failed both late closure checks as intended. Tier 2 Characters remains open.
+
 Linux PASS for [the fringe and first detailed stride](docs/reports/curly-fringe.md), 79 distinct focused tests and 15 identical crowd mesh comparisons. The grey curls and ear edge still stand out. Tier 2 Characters remains open.
 
 Linux PASS for the [authored brow and cheek comparison](docs/reports/authored-orbit.md), 76 focused checks, both speech sequences at two timings and 15 byte-identical crowd mesh comparisons. The eyes in shade and hair silhouettes still look artificial.
