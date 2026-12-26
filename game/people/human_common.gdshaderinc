@@ -442,7 +442,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					float fold = q.x - (0.093 - (q.y + 0.21) * 0.34);
 					float brow_fold = abs(q.y - 0.157 + q.x * q.x * 0.5);
 					albedo *= 1.0 - 0.12 * age * (1.0 - smoothstep(0.0, 0.006, brow_fold)) * (1.0 - smoothstep(0.115, 0.19, q.x));
-					albedo *= 1.0 - (0.05 + 0.15 * age) * hh_ellipse(vec2(fold, q.y), vec2(0.0, -0.252), vec2(0.009, 0.078), 0.8);
+					// Carry cheek compression along the nasolabial fold.
+					float nasolabial = hh_ellipse(vec2(fold, q.y), vec2(0.0, -0.252),
+							vec2(0.009 + 0.014 * small, 0.078 + 0.007 * small), 0.8);
+					albedo *= 1.0 - (0.05 + 0.15 * age + small * (0.14 + 0.13 * smile)) * nasolabial;
 					if (q.y < -0.075 && q.y > -0.235 && q.x < 0.105) {
 						// Separate the two nostrils with a narrow strip of skin.
 						float nostril = hh_ellipse(vec2(q.x, q.y + 0.22 * (q.x - 0.044)),
@@ -460,12 +463,19 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float mx = q.x / (mix(0.094, 0.119, trait) * (1.0 - 0.24 * L.speech.y + 0.09 * smile));
 						float width = max(0.0, 1.0 - mx * mx);
 						float seam = -0.305 + mx * mx * (trait - 0.33) * 0.019 + uv.x * (0.04 - trait * 0.08);
-						seam += smoothstep(0.12, 1.0, mx) * (quiet * (0.012 * rest.x + 0.006 * side) + 0.018 * smile);
+						// Lift the outer third with the cheek. Let the two
+						// corners engage unevenly, releasing during speech.
+						float still = small * quiet;
+						// Keep the close profile for speech. At five metres a
+						// one-sided lift would otherwise disappear into one pixel.
+						vec3 weights = mix(vec3(0.012, 0.006, 0.018), vec3(0.013, 0.019, 0.012), small);
+						float lift = quiet * (weights.x * rest.x + weights.y * side) + weights.z * smile;
+						seam += smoothstep(0.12 - 0.06 * small, 1.0 - 0.18 * small, mx) * lift;
 						seam -= quiet * mx * mx * (trait - 0.33) * 0.013;
 						float bow = 1.0 - smoothstep(0.0, 0.28, abs(mx - 0.26));
 						// Central upper-lip fullness dips into the contact line.
 						// Fade to the existing corner positions during speech.
-						seam += (0.005 * bow - 0.0035) * width;
+						seam += (0.005 * bow - 0.0035 + still * 0.0025 * (bow - 0.5)) * width;
 						// The jaw bone already stretches the strip between the lips.
 						// Open a narrow gap in rest UVs, keeping the corners sealed.
 						float gap = L.speech.x * width * width * (0.012 + 0.002 * L.speech.y);
@@ -488,15 +498,24 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// The wet lower lip catches light, the upper lip
 						// faces down, and the corners sink into the cheeks.
 						float highlight = width * (1.0 - smoothstep(0.0, 0.017, abs(dy + gap + 0.019)));
-						tint *= vec3(1.13, 0.88, 0.93) + 0.31 * highlight;
+						tint *= vec3(1.13, 0.88, 0.93) + (0.31 + 0.52 * still) * highlight;
+						// A closed lower lip casts a short soft shadow in
+						// the hollow above the chin. Leave its edge lit.
+						float shade = 1.0 - smoothstep(0.0, 0.029, abs(dy + 0.055 * fullness));
+						albedo *= 1.0 - 0.48 * still * shade * width * width;
+						// Taper the contact line into the cheek, preserving
+						// the centre when a corner turns away from view.
+						float taper = still * smoothstep(0.48, 1.05, mx);
+						lips *= 1.0 - 0.30 * taper;
 						albedo = mix(albedo, tint, lips);
 						float corner = hh_ellipse(vec2(mx, dy), vec2(0.91, -0.003), vec2(0.22, 0.017), 0.73);
 						// Light falls off into the corners as the lips part.
 						// Reuse the lip and crease masks to keep the centre roll lit.
 						float recess = (1.0 - small) * (1.0 - quiet) * max(lips, corner) * (1.0 - width);
 						occl *= 1.0 - 0.86 * recess;
-						albedo *= 1.0 - 0.38 * corner - 0.30 * recess;
+						albedo *= 1.0 - 0.38 * corner * (1.0 - taper) - 0.30 * recess;
 						float mouth = (1.0 - smoothstep(0.0008 - feather, 0.009 + 0.006 * small + feather, edge_y)) * (1.0 - smoothstep(0.9, 1.08, mx));
+						mouth *= 1.0 - 0.6 * taper;
 						albedo *= 1.0 - (0.42 + 0.34 * width) * mouth;
 						sss *= 1.0 - 0.58 * mouth;
 						rough = mix(rough, 0.38, lips);
