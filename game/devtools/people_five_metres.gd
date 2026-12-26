@@ -4,6 +4,7 @@ extends "res://devtools/people_preview.gd"
 ## Append "pan" to "residents Laptop" to check hair stability at walking distance.
 ## Use "shade" to isolate skylight, or "side" for alternate headings in low sun.
 ## Append "check-temple" to "residents Medium side" for the lighting regression.
+## Append "check-jaw" to "residents Medium side" for the jaw shadow.
 ## Use "residents Medium check-lid" for the lower eyelid regression.
 ## Use "stride" to track the centre walker for another 0.4 s.
 ## Use "turn" for a profile glance while tracking the second walker.
@@ -44,6 +45,11 @@ func _run(mode: String) -> void:
 		valid = mode == "residents" and args[2].capitalize() == "Medium"
 	if mode == "gaze":
 		valid = variant in ["left", "centre", "right", "closed-left", "closed-right"]
+	var verify_jaw := args.has("check-jaw")
+	if verify_jaw and (mode != "residents" or variant != "side" or args[2].capitalize() != "Medium"):
+		push_error("Jaw regression needs residents Medium side")
+		quit(1)
+		return
 	if not valid:
 		push_error("Unknown five-metre variant " + variant)
 		quit(1)
@@ -127,6 +133,18 @@ func _run(mode: String) -> void:
 		push_error("Temple regression needs residents Medium side at 1600×900")
 		quit(1)
 		return
+	if verify_jaw:
+		if image.get_size() != Vector2i(1600, 900):
+			push_error("Jaw regression needs residents Medium side at 1600×900")
+			quit(1)
+			return
+		var profile := jaw_dip(image, Vector2i(349, 348), Vector2i(5, 5))
+		var tied := jaw_dip(image, Vector2i(575, 354), Vector2i(-4, 5))
+		print("Jaw shadow in profile %.1f%% and on tied walker %.1f%%" % [profile * 100.0, tied * 100.0])
+		if profile < 0.09 or profile > 0.24 or tied < 0.16 or tied > 0.35:
+			push_error("Jaw shadow missing or too strong")
+			quit(1)
+			return
 	if variant == "check-lid":
 		if image.get_size() != Vector2i(1600, 900):
 			push_error("Lid regression needs a 1600×900 capture")
@@ -317,6 +335,13 @@ static func lip_crease(image: Image, centre: Vector2i) -> Vector3:
 				dip -= 2.0 * _luma(image.get_pixel(col, y))
 			dips[i] = maxf(dips[i], dip / 6.0)
 	return dips
+
+
+# Three 3×3 patches on an oblique line across cheek, jaw and neck.
+# A linear lighting gradient alone should register no hollow.
+static func jaw_dip(image: Image, centre: Vector2i, axis: Vector2i) -> float:
+	var ends := hair_sample(image, centre - axis).y + hair_sample(image, centre + axis).y
+	return 1.0 - 2.0 * hair_sample(image, centre).y / ends if ends > 0.0 else 0.0
 
 
 # Signed blue cast and brightness of a 3 by 3 patch in the display image.

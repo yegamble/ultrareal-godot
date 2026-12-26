@@ -49,7 +49,11 @@ var mesh_cache_size: int = 24
 ## Camera override (tests); else the viewport camera.
 var camera: Node3D
 
-var people: Dictionary = {}       # id -> Person
+## ID to Person. Treat as read-only outside the protocol handlers.
+var people: Dictionary = {}
+# In insertion order for visibility and capsule scans. The dictionary
+# remains the lookup by network ID. Only membership changes update this.
+var _residents: Array[Person] = []
 var crowd: CrowdRenderer
 var contacts := SoleContacts.new()
 var _use_contacts: bool = false
@@ -119,6 +123,7 @@ func _exit_tree() -> void:
 	for id: int in people.keys():
 		_release(people[id])
 	people.clear()
+	_residents.clear()
 	for b: RID in _free_bodies:
 		var sh: RID = PhysicsServer3D.body_get_shape(b, 0)
 		PhysicsServer3D.free_rid(b)
@@ -157,6 +162,15 @@ func setup(p_world: SimWorld, p_client: SimClient) -> void:
 
 # --- protocol in ---------------------------------------------------------------------------
 
+func _add_resident(id: int) -> Person:
+	var p := Person.new()
+	p.id = id
+	p.system = self
+	people[id] = p
+	_residents.append(p)
+	return p
+
+
 func _on_identity(list: Array) -> void:
 	for d: Variant in list:
 		if not (d is Dictionary):
@@ -164,10 +178,7 @@ func _on_identity(list: Array) -> void:
 		var id: int = int((d as Dictionary).get("id", 0))
 		var p: Person = people.get(id)
 		if p == null:
-			p = Person.new()
-			p.id = id
-			p.system = self
-			people[id] = p
+			p = _add_resident(id)
 		p.set_identity(d)
 
 
@@ -178,10 +189,7 @@ func _on_place(list: Array) -> void:
 		var id: int = int((d as Dictionary).get("id", 0))
 		var p: Person = people.get(id)
 		if p == null:
-			p = Person.new()
-			p.id = id
-			p.system = self
-			people[id] = p
+			p = _add_resident(id)
 		var old_b: int = int(p.place.get("building", 0))
 		p.place = d
 		p.lie_resolved = false
@@ -204,10 +212,7 @@ func _on_batch(m: Dictionary) -> void:
 		seen[id] = true
 		var p: Person = people.get(id)
 		if p == null:
-			p = Person.new()
-			p.id = id
-			p.system = self
-			people[id] = p
+			p = _add_resident(id)
 		if p.params == null:
 			p.set_identity({"id": id, "appearance_seed": id})
 		var lp: Vector3 = world.world_to_local(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]) if world != null else Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2])
@@ -226,12 +231,19 @@ func _on_batch(m: Dictionary) -> void:
 			_mark_occ(int(p.place.get("building", 0)))
 			if act[i] == HumanPose.ACT_SLEEP:
 				p.lie_resolved = false
-	for id: int in people.keys():
-		if not seen.has(id):
-			var p: Person = people[id]
+	# Each seen ID is now in people, even if the batch repeated an ID.
+	if seen.size() == people.size():
+		return
+	var kept := 0
+	for p: Person in _residents:
+		if seen.has(p.id):
+			_residents[kept] = p
+			kept += 1
+		else:
 			_mark_occ(int(p.place.get("building", 0)))
 			_release(p)
-			people.erase(id)
+			people.erase(p.id)
+	_residents.resize(kept)
 
 
 # --- frame ----------------------------------------------------------------------------------
@@ -259,8 +271,7 @@ func _process_body(delta: float) -> void:
 	_cand.clear()
 	_rest.clear()
 	stat_hidden = 0
-	for id: int in people:
-		var p: Person = people[id]
+	for p: Person in _residents:
 		p.wants_rig = false
 		p.visible = p.n > 0 and p.params != null and _sample_visible(p, cp, delta)
 		if p.visible and p.dist < lim:
@@ -493,13 +504,12 @@ func _physics_process(delta: float) -> void:
 
 func _physics_process_body(_delta: float) -> void:
 	var probe := FrameProbe.enabled
-	var space: RID = get_world_3d().space
+	var space: RID
 	var cam: Node3D = camera if camera != null else (get_viewport().get_camera_3d() if is_inside_tree() else null)
 	var cp: Vector3 = cam.global_position if cam != null else Vector3.ZERO
 	var n: int = 0
 	var reused := 0
-	for id: int in people:
-		var p: Person = people[id]
+	for p: Person in _residents:
 		var pose: HumanPose = p.pose
 		var want: bool = p.visible and p.pos.distance_to(cp) < collision_range and pose != null and pose.w_lie < 0.5
 		if not want:
@@ -528,6 +538,8 @@ func _physics_process_body(_delta: float) -> void:
 		var target := Transform3D(Basis.IDENTITY, c)
 		var body_start := Time.get_ticks_usec() if probe else 0
 		if not active:
+			if not space.is_valid():
+				space = get_world_3d().space
 			p.body = _body_acquire(p, space, target)
 			if probe:
 				FrameProbe.end(&"people.body_acquire", body_start)

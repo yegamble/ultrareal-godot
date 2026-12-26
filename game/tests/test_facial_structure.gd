@@ -565,3 +565,18 @@ func test_brow_and_cheek_relief() -> void:
 	check(mean.x > 1.5 and mean.x < 6.0, "shallow crease below a distinct brow")
 	check(mean.y > 2.0 and mean.y < 5.0, "cheek rises below the lower lid")
 	check(high.x - low.x > 0.5 and high.y - low.y > 0.5, "both contours vary across residents")
+
+
+func test_jaw_shadow_separates_shelter_from_light_gradient() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(17, 17, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(8, 8)
+	var axis := Vector2i(5, 5)
+	check_eq(Capture.jaw_dip(image, centre, axis), 0.0, "no light")
+	for y: int in 17:
+		var value := 64 + 8 * y
+		image.fill_rect(Rect2i(0, y, 17, 1), Color8(value, value, value))
+	check_near(Capture.jaw_dip(image, centre, axis), 0.0, 0.001, "sloping light alone")
+	image.fill_rect(Rect2i(7, 7, 3, 3), Color8(112, 112, 112))
+	check_near(Capture.jaw_dip(image, centre, axis), 0.125, 0.001, "shadow relative to both flanks")
+	check_near(Capture.jaw_dip(image, centre, -axis), 0.125, 0.001, "opposite direction")
