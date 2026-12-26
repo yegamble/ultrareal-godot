@@ -464,6 +464,47 @@ func _face_depth_mm(m: HumanMesh, x_mm: float, y_mm: float) -> float:
 	return NAN
 
 
+func test_forward_cheek_normals() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var raw_peak := 0.0
+	var peak := 0.0
+	var across_peak := 0.0
+	var start_row := HumanMesh.HEAD_LEVELS.find(0.286)
+	var end_row := HumanMesh.HEAD_LEVELS.find(0.380)
+	for identity: Dictionary in Capture.RESIDENTS:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(identity)
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var raw := m._normal_sum.duplicate()
+		var normals := m._normals()
+		var stride := m._jaw_columns
+		var front := m._jaw_start + stride / 2
+		for side: int in [-1, 1]:
+			# The two-row change in slope under the outer eye catches the
+			# abrupt dark band cast by adjacent rings in overhead light.
+			for col: int in range(5, 8):
+				for row: int in range(start_row, end_row + 1):
+					var i := front + row * stride + side * col
+					raw_peak = maxf(raw_peak, absf(raw[i + stride].normalized().y - raw[i - stride].normalized().y))
+					peak = maxf(peak, absf(normals[i + stride].y - normals[i - stride].y))
+			# A second ridge can run down the side of the cheek. Compare
+			# each normal with the midpoint of its two neighbours.
+			for row: int in range(start_row, end_row + 2):
+				for col: int in range(6, 12):
+					var i := front + row * stride + side * col
+					var deviation := normals[i].angle_to(normals[i - 1] + normals[i + 1])
+					across_peak = maxf(across_peak, rad_to_deg(deviation))
+			# Keep the crisp planes on the lip, projecting tip and eyelid.
+			for sample: Vector2i in [Vector2i(11, 3), Vector2i(20, 2), Vector2i(27, 5)]:
+				var i := front + sample.x * stride + side * sample.y
+				check(normals[i].is_equal_approx(raw[i].normalized()), "feature normal unchanged")
+	print("    forward cheek peak change in normal Y, raw %.3f, shaded %.3f" % [raw_peak, peak])
+	print("    across cheek peak deviation %.3f degrees" % across_peak)
+	check(across_peak < 1.0, "no vertical ridge in side light")
+	check(peak < 0.80 * raw_peak and peak > 0.05, "cheek light rolls over the bone without flattening it")
+
+
 func test_brow_and_cheek_relief() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var cast: Array[Dictionary] = Capture.RESIDENTS.duplicate()
