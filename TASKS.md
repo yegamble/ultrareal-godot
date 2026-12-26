@@ -18,9 +18,8 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
 
 1. TODO **[owner] Land the open stack.** `main` has not moved since 2 Dec. PR #47
    (`fix/veg-crown-shading`, green CI) holds #48 (Highland Crossing). A further 41 commits
-   on the local `feat/world-highland-crossing` exist only on the owner's Mac (GitHub
-   deleted the branch when #48 merged). Push that branch, merge #47, then open and
-   merge the Highland PR. No new PR may target a branch other than `main` (DECISIONS 85).
+   on `feat/world-highland-crossing` were pushed again on 2026-12-25 (GitHub had
+   deleted the branch when #48 merged) and are in PR #58. Merge #47, then #58. No new PR may target a branch other than `main` (DECISIONS 85).
 2. TODO **[owner] Triage the other open PRs.** #49/#50/#52 form a second stack (region
    sites, roads, atlas), #51 region geography, #55 orphan check, #53/#54 dependabot.
    Land, rebase onto `main` or close each one.
