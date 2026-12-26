@@ -449,6 +449,56 @@ func TestRoadMeshes(t *testing.T) {
 	}
 }
 
+func TestRoadSurfaceWinding(t *testing.T) {
+	// An 8% grade exposes stop lines laid level instead of following the road.
+	r := &Road{Pts: []Vec2{{0, 0}, {10, 0}}, S: []float64{0, 10}, H: []float64{0, 0.8}, spec: specOf(Collector), BulbR: 8}
+	p := Plan{roads: []*Road{r}}
+	for _, tc := range []struct {
+		name string
+		pc   meshPiece
+	}{
+		{"centre", meshPiece{kind: pieceMarking, s0: 6, s1: 9}},
+		{"stop", meshPiece{kind: pieceStopLine, side: -1, s0: 4, s1: 4.4}},
+		{"left", meshPiece{kind: pieceKerb, side: -1, s0: 0, s1: 8}},
+		{"right", meshPiece{kind: pieceKerb, side: 1, s0: 0, s1: 8}},
+		{"turning circle", meshPiece{kind: pieceBulbKerb, s0: 0, s1: math.Pi}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mb meshBuilder
+			switch tc.pc.kind {
+			case pieceKerb:
+				p.kerbStrip(&mb, tc.pc)
+			case pieceBulbKerb:
+				p.bulbKerb(&mb, tc.pc)
+			default:
+				p.markStrip(&mb, tc.pc, [4]uint8{})
+				for i := 0; i < len(mb.m.Pos); i += 3 {
+					if lift := mb.m.Pos[i+1] - 0.08*mb.m.Pos[i]; math.Abs(float64(lift)-0.01) > 1e-5 {
+						t.Errorf("paint offset %.4f m, want 1 cm", lift)
+					}
+				}
+			}
+			m := mb.m
+			var tops int
+			for i := 0; i < len(m.Idx); i += 3 {
+				a, b, c := 3*m.Idx[i], 3*m.Idx[i+1], 3*m.Idx[i+2]
+				if m.Nrm[a+1] == 0 { // vertical kerb wall
+					continue
+				}
+				// Godot front faces wind clockwise as seen from above.
+				area := (m.Pos[b]-m.Pos[a])*(m.Pos[c+2]-m.Pos[a+2]) - (m.Pos[b+2]-m.Pos[a+2])*(m.Pos[c]-m.Pos[a])
+				if area <= 0 || m.Nrm[a+1] < 0.99 {
+					t.Fatalf("triangle %d faces down, projected area %f normal Y %f", i/3, area, m.Nrm[a+1])
+				}
+				tops++
+			}
+			if tops == 0 {
+				t.Fatal("no top surface")
+			}
+		})
+	}
+}
+
 func TestDegenerateConfigs(t *testing.T) {
 	cases := []struct {
 		name string

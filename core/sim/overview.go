@@ -189,6 +189,9 @@ func (w *worldState) buildOverview(ctx context.Context, k overviewKey) (*proto.O
 		if w.gen.Wet(samples[i]) {
 			f |= 4
 		}
+		// Sample.Aridity is zero outside Highland Crossing. Keep the
+		// original low three surface and water bits exact on every map.
+		f |= uint8(samples[i].Aridity*31+0.5) << 3
 		ov.Flags[i] = f
 	}
 	if p, ok := w.settle.(OverviewProvider); ok {

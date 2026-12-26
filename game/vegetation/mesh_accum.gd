@@ -160,7 +160,8 @@ func add_bark_tube(points: PackedVector3Array, radii: PackedFloat32Array, sides:
 ## up]), scaled to [param length] metres. Vertex normals blend the crown
 ## normal (from the crown centre/radii) with the card normal
 ## ([param crown_w] of the crown). UV2 = (1, [param rnd]).
-func add_sprite_card(sprite: Dictionary, base: Vector3, up: Vector3, face: Vector3, length: float, crown_c: Vector3, crown_r: Vector3, crown_w: float, col: Color, rnd: float, mirror: bool = false) -> void:
+## [param centre_fan] adds a vertex at the mean of the outline for bending.
+func add_sprite_card(sprite: Dictionary, base: Vector3, up: Vector3, face: Vector3, length: float, crown_c: Vector3, crown_r: Vector3, crown_w: float, col: Color, rnd: float, mirror: bool = false, centre_fan: bool = false) -> void:
 	var y: Vector3 = up.normalized()
 	var f: Vector3 = face - y * y.dot(face)
 	if f.length_squared() < 1e-6:
@@ -181,7 +182,22 @@ func add_sprite_card(sprite: Dictionary, base: Vector3, up: Vector3, face: Vecto
 		cn = (cn + Vector3.UP * 0.3).normalized()
 		var n: Vector3 = (cn * crown_w + f * (1.0 - crown_w)).normalized()
 		add_vertex_t(p, n, x * sx, sx, pu[k], Vector2(1.0, rnd), col)
-	# Fan triangulation; winding faces +f (clockwise seen from the front).
+	if centre_fan:
+		var centre := Vector3.ZERO
+		var uv := Vector2.ZERO
+		for k: int in pm.size():
+			centre += verts[first + k]
+			uv += pu[k]
+		var hub: int = add_vertex_t(centre / pm.size(), f, x * sx, sx, uv / pm.size(), Vector2(1.0, rnd), col)
+		for k: int in pm.size():
+			var a: int = first + k
+			var b: int = first + (k + 1) % pm.size()
+			if mirror:
+				add_tri(hub, a, b)
+			else:
+				add_tri(hub, b, a)
+		return
+	# Fan from the first rim vertex, with the same winding in either orientation.
 	for k: int in range(1, pm.size() - 1):
 		if mirror:
 			add_tri(first, first + k, first + k + 1)

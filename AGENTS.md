@@ -79,6 +79,27 @@ never fight for the screen. `test_unattended.gd` guards the forbidden calls.
 - Player/gameplay code depends on the sim client API, never the reverse.
 - Tests run headless (`godot --headless`) and exit non-zero on failure.
 
+## Finish conditions
+
+Rules above make the work honest; these make it finish.
+
+- Every task or wave brief states: the `TASKS.md` item it closes, a time budget
+  (default 3 hours of agent time), the acceptance row or score that decides it,
+  and what to drop first if the budget runs out.
+- **Done** means the named acceptance row passes, or the named score beats its
+  threshold, the before/after captures are attached to the PR, `tools/test.sh`
+  is green, and the PR targets `main` and is mergeable. Anything less is
+  reported as partial, with the remaining gap as one tier-ranked `TASKS.md` row.
+- **Scope shedding.** At half the budget, if the decisive check is not yet
+  measurable, cut scope to the smallest change that moves it and say so in the PR.
+  Never extend the budget by opening a follow-up branch on top of the PR.
+- **Look work** is build → capture → score → fix the worst metric, never build →
+  describe. No new look row without a screenshot. Every look PR runs
+  `tools/perf_gate.sh` (once it exists) and reports the Medium result.
+- No stacked PRs: base every branch on `main` (DECISIONS 85).
+- Pick work from `TASKS.md` top down (tiers, DECISIONS 83). Do not add rows to
+  `ACCEPTANCE.md` outside the one verification per phase (DECISIONS 84).
+
 ## Verification
 
 `tools/test.sh` runs everything CI runs. A task is done when its tests pass

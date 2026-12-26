@@ -2,6 +2,7 @@ package settle
 
 import (
 	"math"
+	"sort"
 
 	"ultrareal/core/world"
 )
@@ -67,17 +68,22 @@ func (pl *planner) subdivide() {
 				end = L - r.BulbR - r.spec.Verge - r.spec.Sidewalk - 2
 			}
 			for s < end {
-				f := rng.Range(pl.p.lotFrontMin, pl.p.lotFrontMax)
+				p := &pl.p
+				if len(pl.districts) > 0 {
+					q, _, _, _ := r.frame(s)
+					p = &pl.nearestDistrict(q).p
+				}
+				f := rng.Range(p.lotFrontMin, p.lotFrontMax)
 				if s+f > end {
 					break
 				}
-				depth := rng.Range(pl.p.lotDepthMin, pl.p.lotDepthMax)
+				depth := rng.Range(p.lotDepthMin, p.lotDepthMax)
 				if lot, ok := pl.tryLot(r, side, s, f, depth); ok {
 					pl.lots = append(pl.lots, lot)
 					s += f
 					continue
 				}
-				if lot, ok := pl.tryLot(r, side, s, f, pl.p.lotDepthMin*0.85); ok {
+				if lot, ok := pl.tryLot(r, side, s, f, p.lotDepthMin*0.85); ok {
 					pl.lots = append(pl.lots, lot)
 					s += f
 					continue
@@ -90,11 +96,21 @@ func (pl *planner) subdivide() {
 		l.Index = i
 		l.ID = world.EntityID(derive(pl.seed, domLotID, int64(i))) &^ world.RuntimeIDBit
 	}
-	// Park: the residential lot closest to the centre plus its frontage neighbours.
+	if len(pl.districts) > 0 {
+		for _, d := range pl.districts {
+			pl.parkNear(d.center)
+		}
+	} else {
+		pl.parkNear(pl.center)
+	}
+}
+
+// parkNear reserves the lot closest to the centre and its frontage neighbours.
+func (pl *planner) parkNear(center Vec2) {
 	if len(pl.lots) >= 8 {
 		best := 0
 		for i, l := range pl.lots {
-			if l.Box.C.Dist(pl.center) < pl.lots[best].Box.C.Dist(pl.center) {
+			if l.Box.C.Dist(center) < pl.lots[best].Box.C.Dist(center) {
 				best = i
 			}
 		}
@@ -185,12 +201,17 @@ func (pl *planner) placeBuildings() {
 			continue
 		}
 		rng := newRand(derive(pl.seed, domLot, int64(l.Index), 1))
-		if !rng.Chance(pl.p.occupancy) {
+		p := pl.p
+		frontMin, frontMax := frontSetbackMin, frontSetbackMax
+		if len(pl.districts) > 0 {
+			p, frontMin, frontMax = pl.nearestDistrict(l.Box.C).housing(l, pl.seed)
+		}
+		if !rng.Chance(p.occupancy) {
 			continue
 		}
-		front := rng.Range(frontSetbackMin, frontSetbackMax)
+		front := rng.Range(frontMin, frontMax)
 		fit := houseFit{maxW: 2*l.Box.HU - 2*sideSetback, maxD: 2*l.Box.HV - front - rearSetback}
-		b := newHouse(pl.seed, l.Index, pl.p, fit)
+		b := newHouse(pl.seed, l.Index, p, fit)
 		if b == nil {
 			continue
 		}
@@ -230,6 +251,17 @@ func (pl *planner) addDriveway(l *Lot, b *Building) {
 	// Walk from the house toward the street until the carriageway edge.
 	toLine := end.Sub(l.Front).Dot(l.Inward)
 	kerb := end.Sub(l.Inward.Scale(toLine + r.HalfCorridor() - r.HalfAsphalt()))
+	// The pass road goes east without doubling back for almost 6 km.
+	// Test the frontage and its immediate neighbours instead of scanning
+	// the whole pass for every 5 cm step across the verge. Keep the
+	// original S values so the kerb opening still lands on the full road.
+	if len(pl.districts) > 0 && r.Class == Collector {
+		i := max(0, sort.SearchFloat64s(r.S, l.S0-16)-1)
+		j := min(len(r.S), sort.SearchFloat64s(r.S, l.S1+16)+1)
+		section := *r
+		section.Pts, section.S, section.H = r.Pts[i:j], r.S[i:j], r.H[i:j]
+		r = &section
+	}
 	for t := math.Max(0, toLine-2); t < toLine+r.HalfCorridor()+4; t += 0.05 {
 		q := end.Sub(l.Inward.Scale(t))
 		if _, d := r.project(q); d <= r.HalfAsphalt() {

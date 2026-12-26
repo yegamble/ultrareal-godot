@@ -13,14 +13,15 @@ type HeightFunc func(x, z float64) float64
 // many slope / grade queries.
 type terrainGrid struct {
 	x0, z0, cell float64
-	n            int
+	n, nz        int
 	h            []float64
 }
 
-func newTerrainGrid(base HeightFunc, half, cell float64) *terrainGrid {
-	n := int(math.Ceil(2*half/cell)) + 1
-	g := &terrainGrid{x0: -half, z0: -half, cell: cell, n: n, h: make([]float64, n*n)}
-	for j := range n {
+func newTerrainGrid(base HeightFunc, halfX, halfZ, cell float64) *terrainGrid {
+	n := int(math.Ceil(2*halfX/cell)) + 1
+	nz := int(math.Ceil(2*halfZ/cell)) + 1
+	g := &terrainGrid{x0: -halfX, z0: -halfZ, cell: cell, n: n, nz: nz, h: make([]float64, n*nz)}
+	for j := range nz {
 		for i := range n {
 			g.h[j*n+i] = base(g.x0+float64(i)*cell, g.z0+float64(j)*cell)
 		}
@@ -31,7 +32,7 @@ func newTerrainGrid(base HeightFunc, half, cell float64) *terrainGrid {
 // at returns the bilinearly interpolated height.
 func (g *terrainGrid) at(p Vec2) float64 {
 	fx := clamp((p.X-g.x0)/g.cell, 0, float64(g.n-1)-1e-9)
-	fz := clamp((p.Z-g.z0)/g.cell, 0, float64(g.n-1)-1e-9)
+	fz := clamp((p.Z-g.z0)/g.cell, 0, float64(g.nz-1)-1e-9)
 	i, j := int(fx), int(fz)
 	tx, tz := fx-float64(i), fz-float64(j)
 	h00, h10 := g.h[j*g.n+i], g.h[j*g.n+i+1]

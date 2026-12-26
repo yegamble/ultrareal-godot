@@ -12,9 +12,13 @@ extends SceneTree
 ##   lodcmp / lodcmp_hi  LOD1 and the impostor of every species, the same
 ##             place and camera (eye level / 35 degrees up, 180 m): prints the
 ##             mean colour and pixel coverage of each (LODCMP lines), saves both
+##   lodcheck  both comparisons, exits nonzero on missing frames or a crown
+##             outside the 0.85–1.20 luma or 0.85 minimum coverage targets
 ##   atlas     the impostor atlas (as baked, and its mip 3 as the alpha test sees it)
 ##   <view>@winter / @summer  switches the season before that view
 ##   <view>@high / @full  LOD0 crown density of the High preset (veg_crown 0.5) / all cards
+##   <view>@fill<v>  the crown sky fill (ur_foliage_fill) for that view (default SPECIMEN_FILL;
+##             lodcmp always runs with the game's default, as the far trees are seen in game)
 ## Usage (unattended, AGENTS.md): Godot --path game --windowed --resolution 800x450
 ##   -s res://devtools/veg_specimen.gd -- <out_dir> [views,...] [summer|autumn|winter] [width] </dev/null
 
@@ -28,7 +32,12 @@ var stand_at: Dictionary = {}   # form -> centre of its stand
 var width: int = 1600
 var cmp_lod1: Array[Node3D] = []   # lodcmp: LOD1 of every species (x + 4000)
 var cmp_imp: Array[Node3D] = []    # lodcmp: the impostor at the same place
-var cmp_slot: Array = []           # [name, x, half width, height]
+var cmp_slot: Array = []           # [name, x, half width, height, crown-shaded]
+## Crown sky fill here (global ur_foliage_fill): this scene's plain
+## ProceduralSky gives far less sky ambient than the game's sky, so the shaded
+## side of a lone crown needs more fill than in game (project default) to read
+## as it does there.
+const SPECIMEN_FILL: float = 0.2
 
 
 func _initialize() -> void:
@@ -41,6 +50,7 @@ func _initialize() -> void:
 		width = int(args[3])
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	BenchUtil.keep_window_drawable()
+	RenderingServer.global_shader_parameter_set("ur_foliage_fill", SPECIMEN_FILL)
 	match season:
 		"autumn":
 			RenderingServer.global_shader_parameter_set("ur_autumn", 1.0)
@@ -123,7 +133,7 @@ func _build_scene() -> void:
 		im.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		im.visible = false
 		cmp_imp.append(im)
-		cmp_slot.append([s.name, x + 4000.0, s.crown_radius, s.height])
+		cmp_slot.append([s.name, x + 4000.0, s.crown_radius, s.height, s.impostor_crown])
 		x += w * 0.5 + 1.5
 		# Variant row (far away from the line-up).
 		var form: String = _form_of(s)
@@ -222,17 +232,25 @@ func _run(views: PackedStringArray) -> void:
 		# "<view>@winter" / "@summer": switch the season for that view.
 		var v: String = vv.get_slice("@", 0)
 		var tag: String = vv.replace("@", "_")
-		if vv.ends_with("@winter"):
+		var mods: PackedStringArray = vv.split("@").slice(1)
+		if mods.has("winter"):
 			RenderingServer.global_shader_parameter_set("ur_leaf", 0.0)
 			RenderingServer.global_shader_parameter_set("ur_autumn", 0.0)
-		elif vv.ends_with("@summer"):
+		elif mods.has("summer"):
 			RenderingServer.global_shader_parameter_set("ur_leaf", 1.0)
 		# "@high" / "@full": the LOD0 crown density of the High preset
 		# (Settings veg_crown 0.5) or every card (Ultra).
-		if vv.ends_with("@high") or vv.ends_with("@full"):
+		if mods.has("high") or mods.has("full"):
 			for s: VegetationSpecies in lib:
 				if s.leaf_material != null and s.kind != VegetationMeshGen.KIND_GRASS:
-					s.leaf_material.set_shader_parameter("crown_keep", 0.5 if vv.ends_with("@high") else 1.0)
+					s.leaf_material.set_shader_parameter("crown_keep", 0.5 if mods.has("high") else 1.0)
+		var fill: float = SPECIMEN_FILL
+		for m: String in mods:
+			if m.begins_with("fill"):
+				fill = float(m.substr(4))
+		if v.begins_with("lodcmp") or v == "lodcheck":
+			fill = float(ProjectSettings.get_setting("shader_globals/ur_foliage_fill")["value"])
+		RenderingServer.global_shader_parameter_set("ur_foliage_fill", fill)
 		if v == "front":
 			cam.position = Vector3(mid, 8, line_w * 0.66)
 			cam.look_at(Vector3(mid, 12, 0))
@@ -244,6 +262,15 @@ func _run(views: PackedStringArray) -> void:
 			cam.look_at(Vector3(mid + 2000.0, 9, -25))
 		elif v == "atlas":
 			_save_atlas()
+			continue
+		elif v == "lodcheck":
+			var side_ok: bool = await _lodcmp("lodcmp", mid + 4000.0, tag)
+			var high_ok: bool = await _lodcmp("lodcmp_hi", mid + 4000.0, tag + "_hi")
+			if not side_ok or not high_ok:
+				push_error("Crown LOD comparison failed or was incomplete")
+				quit(1)
+				return
+			print("LODCHECK PASS")
 			continue
 		elif v.begins_with("lodcmp"):
 			await _lodcmp(v, mid + 4000.0, tag)
@@ -296,7 +323,7 @@ func _run(views: PackedStringArray) -> void:
 ## LOD1 vs impostor at the same place and camera: per species, the mean
 ## colour (sRGB 0-255) and the pixel count of what each draws (pixels that
 ## differ from the empty scene).
-func _lodcmp(v: String, cx: float, tag: String) -> void:
+func _lodcmp(v: String, cx: float, tag: String) -> bool:
 	var d: float = 180.0
 	var elev: float = deg_to_rad(35.0) if v.ends_with("_hi") else deg_to_rad(1.0)
 	cam.position = Vector3(cx, 2.0 + sin(elev) * d, cos(elev) * d)
@@ -334,7 +361,7 @@ func _lodcmp(v: String, cx: float, tag: String) -> void:
 		else:
 			img = await BenchUtil.capture(self)
 		if img == null:
-			return
+			break
 		img.convert(Image.FORMAT_RGB8)
 		if img.get_size() != Vector2i(1600, 900):
 			img.resize(1600, 900)
@@ -344,6 +371,10 @@ func _lodcmp(v: String, cx: float, tag: String) -> void:
 	for n: Node3D in cmp_imp:
 		n.visible = false
 	(root.get_node("WorldEnvironment") as WorldEnvironment).environment.ssao_enabled = true
+	if shots.size() != 3:
+		return false
+	var matched: int = 0
+	var crowns: int = 0
 	var w: int = shots[0].get_width()
 	var h: int = shots[0].get_height()
 	var e: PackedByteArray = shots[0].get_data()
@@ -365,10 +396,16 @@ func _lodcmp(v: String, cx: float, tag: String) -> void:
 			res.append(n)
 		var a: Vector3 = res[0]
 		var b: Vector3 = res[2]
-		print("LODCMP %s %-12s lod1 %5.1f %5.1f %5.1f n %6d | imp %5.1f %5.1f %5.1f n %6d | luma x%.2f cover x%.2f" % [v, sl[0], a.x, a.y, a.z, res[1], b.x, b.y, b.z, res[3],
-			(b.x * 0.3 + b.y * 0.6 + b.z * 0.1) / maxf(a.x * 0.3 + a.y * 0.6 + a.z * 0.1, 1.0), float(res[3]) / maxf(float(res[1]), 1.0)])
+		var luma: float = (b.x * 0.3 + b.y * 0.6 + b.z * 0.1) / maxf(a.x * 0.3 + a.y * 0.6 + a.z * 0.1, 1.0)
+		var cover: float = float(res[3]) / maxf(float(res[1]), 1.0)
+		print("LODCMP %s %-12s lod1 %5.1f %5.1f %5.1f n %6d | imp %5.1f %5.1f %5.1f n %6d | luma x%.2f cover x%.2f" % [v, sl[0], a.x, a.y, a.z, res[1], b.x, b.y, b.z, res[3], luma, cover])
+		if sl[4]:
+			crowns += 1
+			if res[1] > 0 and luma >= 0.85 and luma <= 1.2 and cover >= 0.85:
+				matched += 1
 	BenchUtil.save_image(shots[1], out_dir.path_join("specimen_%s_lod1.jpg" % tag), width)
 	BenchUtil.save_image(shots[2], out_dir.path_join("specimen_%s_imp.jpg" % tag), width)
+	return crowns > 0 and matched == crowns
 
 
 ## The impostor atlas as baked (PNG) and its mip 3 as the alpha test sees it
