@@ -535,9 +535,14 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// Shade the exposed curve and inner corner when looking aside.
 						vec3 color = mix(vec3(0.11, 0.061, 0.05), vec3(0.28, 0.255, 0.23), arc * smoothstep(-1.0, -0.57, x));
 						color *= 0.63 + 0.37 * smoothstep(0.0, 0.012, q.y - lower);
+						// At distance the lid casts a continuous shadow across
+						// the narrow ends of the eye, beyond the edge of the iris.
+						color *= 1.0 - 0.48 * small * (1.0 - arc);
 						vec3 iris = mix(L.iris, vec3(dot(L.iris, vec3(0.3, 0.6, 0.1))), 0.23);
-						color = mix(color, iris * mix(0.83, 0.38, smoothstep(0.015, 0.025, radius)), 1.0 - smoothstep(0.024, 0.028, radius));
-						color = mix(vec3(0.006 + 0.010 * small), color, smoothstep(0.009, 0.013, radius));
+						// Filter the limbus over the same footprint as the lids.
+						float rim = smoothstep(0.026 - pixel, 0.026 + pixel, radius);
+						color = mix(iris * mix(0.83, 0.38, smoothstep(0.015, 0.025, radius)), color, rim);
+						color = mix(vec3(0.006 + 0.025 * small), color, smoothstep(0.011 - pixel, 0.011 + pixel, radius));
 						color *= 0.52 + 0.48 * smoothstep(0.0, 0.022, upper - q.y);
 						// Preserve catchlight energy as its footprint shrinks
 						// below one pixel, avoiding isolated white flashes.
