@@ -16,7 +16,10 @@ func TestKerbAtSharpBend(t *testing.T) {
 	for _, s := range r.S {
 		r.H = append(r.H, 0.045*s)
 	}
-	pl := &planner{Plan: &Plan{p: params{half: 64}, roads: []*Road{r}}}
+	// As in NewPlan, the terrain grid provides the grading index bounds.
+	flat := func(x, z float64) float64 { return 0 }
+	pl := &planner{Plan: &Plan{p: params{half: 64}, roads: []*Road{r}, base: flat}}
+	pl.tg = newTerrainGrid(flat, pl.p.half, pl.p.half, 8)
 	pl.buildGradeIndex()
 	car := OBB{C: Vec2{-2.26, -1.6}, U: yawLocalToWorld(0.0365, 0, 1), HU: 2.4, HV: 1.08}
 	for _, side := range []float64{1, -1} {
