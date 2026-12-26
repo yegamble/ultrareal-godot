@@ -16,14 +16,14 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
 
 ## Tier 1: blocks the slice
 
-1. WIP **Land the open stack.** #47 (with #48) merged to `main` on 2026-12-25. PR #58
-   brings the 41 Highland follow-up commits. No new PR may target a branch other than
+1. DONE **Land the open stack.** #47 (with #48) merged to `main` on 2026-12-25; PR #58
+   (the 41 Highland follow-up commits) merged with green CI. No new PR may target a branch other than
    `main` (DECISIONS 85).
 2. TODO **[owner] Triage the other open PRs.** #49/#50/#52 form a second stack (region
    sites, roads, atlas), #51 region geography, #55 orphan check, #53/#54 dependabot.
    Land, rebase onto `main` or close each one.
-3. WIP **Default preset Medium; settings changes rebuild only what they affect.** PR #56.
-4. TODO **Performance gate on the M2 (`tools/perf_gate.sh`).** Assert a per-preset
+3. DONE **Default preset Medium; settings changes rebuild only what they affect.** PR #56 merged.
+4. WIP **Performance gate on the M2 (`tools/perf_gate.sh`).** PR #61. Assert a per-preset
    floor instead of printing it: Medium 60 FPS average with p95 under 20 ms on
    `neighbourhood_walk` and `forest`; Low 60 FPS; High 30 FPS until the retune lands.
    Reuse `tools/bench.sh` JSON, `--repeat=3`. Exit non-zero on a miss, report

@@ -5,6 +5,12 @@ This is a laptop SoC, not the eventual "reference desktop"; desktop numbers are 
 
 Numbers are added only from executed runs, with the command that produced them.
 
+## Performance gate (`tools/perf_gate.sh`)
+
+Floors in `tools/perf_gate.json` (TASKS tier 1 #4): Medium 60 FPS average and p95 <= 20 ms, Low 60 FPS, High 30 FPS, on `neighbourhood_walk` and `forest`; value = median over at least 2 uncontended runs of 3. Exit 0 PASS, 1 FAIL, 3 UNVERIFIED.
+
+2026-12-26 · `c41b039` · M2 · `tools/perf_gate.sh --keep --wait-quiet=120` · IPC: **UNVERIFIED** (exit 3). 17 of 18 runs were contended: load 8-163 from another agent's core process and desktop apps. The only uncontended run, Medium `neighbourhood_walk` c, measured 27.9 FPS with p95 44.3 ms (load 11 to 8), far below the Medium floor. The contended medians are indicative only. Medium walk/forest ran at 28/25 FPS, Low walk/forest at 60/50 FPS, and High walk/forest at 22/18 FPS. A quiet rerun is expected to FAIL Medium and High.
+
 ## R1 site selection
 
 2026-12-13 · `998b763` · Linux amd64 · Intel Xeon Platinum 8573C · four CPUs of cgroup quota, 16 GiB memory · Go 1.26.12 · `GOMAXPROCS=4`. Astra and the reviewer ran the [same benchmark commands](docs/region/astra-01.md#verification) in separate windows with the local test and rendering workloads idle. Timings exclude the race detector. These are planner measurements on seed 7, independent of game frame times.

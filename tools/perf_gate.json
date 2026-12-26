@@ -1,0 +1,13 @@
+{
+  "comment": "Per-preset floors for tools/perf_gate.sh on the Apple M2 dev machine (TASKS tier 1 #4). Cell value = median over uncontended runs of tools/bench.sh. High is 30 FPS until the High retune (TASKS tier 1 #5) lands.",
+  "repeat": 3,
+  "min_quiet_runs": 2,
+  "floors": [
+    {"scenario": "neighbourhood_walk", "preset": "low", "min_avg_fps": 60},
+    {"scenario": "forest", "preset": "low", "min_avg_fps": 60},
+    {"scenario": "neighbourhood_walk", "preset": "medium", "min_avg_fps": 60, "max_p95_ms": 20},
+    {"scenario": "forest", "preset": "medium", "min_avg_fps": 60, "max_p95_ms": 20},
+    {"scenario": "neighbourhood_walk", "preset": "high", "min_avg_fps": 30},
+    {"scenario": "forest", "preset": "high", "min_avg_fps": 30}
+  ]
+}
