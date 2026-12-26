@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
+- [Tied hair at five metres](docs/reports/tied-roots.md). The roots now sweep down toward the heavy temple as in the lit street clip. The tail still looks solid and the cheek lighting changes abruptly below the eyes.
+
 - [Gaze at five metres](docs/reports/gaze-contrast.md). With the head still, the dark centre now moves across both eyes. A narrower closed lash hides the gaze. Tied hair still looks sculpted, and in shade the eye sockets are too dark.
 
 - [Mouth shape in motion](docs/reports/lip-crease.md). Lip corners now rise or fall independently of the centre and the beard follows. On Medium the centre of the blue shirt’s lip crease gained contrast while both ends softened. Eye shadows still form a matching pair of bars, especially on the second walker.
