@@ -319,7 +319,8 @@ func _normals() -> PackedVector3Array:
 		var stride := _jaw_columns
 		var source := n.slice(_jaw_start, _jaw_start + 30 * stride)
 		for column: int in stride:
-			var front := smoothstep(-0.1, 0.32, sin(_theta(column, stride)))
+			var depth := sin(_theta(column, stride))
+			var front := smoothstep(-0.1, 0.32, depth)
 			if front <= 0.0:
 				continue
 			for row: int in range(2, 8):
@@ -329,17 +330,45 @@ func _normals() -> PackedVector3Array:
 				n[_jaw_start + j] = source[j].lerp(blend, front).normalized()
 			# Uneven ring spacing leaves horizontal ridges on the broad side
 			# planes. Taper the filter before the lips, orbit and chin.
-			var side := front * (1.0 - smoothstep(0.68, 0.91, sin(_theta(column, stride))))
-			if side <= 0.0:
-				continue
-			for row: int in range(8, 27):
-				var j := row * stride + column
-				var h := HEAD_LEVELS[row]
-				var weight := side * smoothstep(0.12, 0.18, h) * (1.0 - smoothstep(0.40, 0.48, h))
-				var blend := (source[j - 3 * stride] + source[j + 3 * stride]) * 0.07
-				blend += (source[j - 2 * stride] + source[j + 2 * stride]) * 0.13
-				blend += (source[j - stride] + source[j + stride]) * 0.19 + source[j] * 0.22
-				n[_jaw_start + j] = source[j].lerp(blend, weight).normalized()
+			var side := front * (1.0 - smoothstep(0.68, 0.91, depth))
+			if side > 0.0:
+				for row: int in range(8, 27):
+					var j := row * stride + column
+					var h := HEAD_LEVELS[row]
+					var weight := side * smoothstep(0.12, 0.18, h) * (1.0 - smoothstep(0.40, 0.48, h))
+					var blend := (source[j - 3 * stride] + source[j + 3 * stride]) * 0.07
+					blend += (source[j - 2 * stride] + source[j + 2 * stride]) * 0.13
+					blend += (source[j - stride] + source[j + stride]) * 0.19 + source[j] * 0.22
+					n[_jaw_start + j] = source[j].lerp(blend, weight).normalized()
+			# The cheek turns from the lower pad into the bone over a
+			# much longer arc than the nose. Interpolate by height across
+			# the dense nose rings, leaving the central four columns on
+			# either side and the eyelids untouched.
+			const PAD := 13  # HEAD_LEVELS 0.234
+			const CREST := 23  # 0.420
+			var cheek := smoothstep(0.64, 0.83, depth) * (1.0 - smoothstep(0.93, 0.96, depth))
+			if cheek > 0.0:
+				var lower := n[_jaw_start + PAD * stride + column]
+				var upper := n[_jaw_start + CREST * stride + column]
+				for row: int in range(PAD + 1, CREST):
+					var t := inverse_lerp(HEAD_LEVELS[PAD], HEAD_LEVELS[CREST], HEAD_LEVELS[row])
+					var i := _jaw_start + row * stride + column
+					n[i] = n[i].lerp(lower.lerp(upper, t), 0.94 * cheek).normalized()
+		# A purely vertical blend leaves a ledge in side light. Carry the
+		# curve from below the eye towards the temple on the 52-point ring.
+		const INNER := 5
+		const OUTER := 12
+		for row: int in range(12, 26):
+			var h := HEAD_LEVELS[row]
+			var weight := 0.94 * smoothstep(0.196, 0.286, h) * (1.0 - smoothstep(0.402, 0.486, h))
+			var centre := _jaw_start + row * stride + stride / 2
+			for side: int in [-1, 1]:
+				var inner := n[centre + side * INNER]
+				var outer := n[centre + side * OUTER]
+				for col: int in range(INNER + 1, OUTER):
+					var at := centre + side * col
+					var u := inverse_lerp(INNER, OUTER, col)
+					n[at] = n[at].lerp(inner.lerp(outer, u), weight).normalized()
 	# The steep underside of the nose has only a few samples. Blend its
 	# downward normals towards the adjacent skin, retaining the side planes.
 	for i: int in _nose_base:
