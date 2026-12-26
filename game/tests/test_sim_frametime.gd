@@ -191,6 +191,47 @@ const WALK_SYSTEM_P99_MS: Dictionary = {&"people_system.proc": 12.0, &"grass_fie
 const WALK_PEOPLE_MAX_MS: float = 60.0
 
 
+# Discover labels on first use. Nested people timings still get recorded
+# when requested, but never contribute twice to the world total.
+class WalkTimings:
+	const WORLD := 1
+	const HISTORY := 2
+	var labels: Dictionary[StringName, int] = {}
+	var per: Dictionary[StringName, PackedFloat32Array] = {}
+
+	func record(fr: Dictionary) -> float:
+		var total := 0.0
+		for k: StringName in fr:
+			var flags: int = labels.get(k, -1)
+			if flags == -1:
+				flags = 0 if String(k).begins_with("people.") else WORLD
+				if WALK_SYSTEM_P99_MS.has(k) or k == &"traffic.proc" or k == &"people.near_watch":
+					flags |= HISTORY
+					per[k] = PackedFloat32Array()
+				labels[k] = flags
+			if flags == 0:
+				continue
+			var ms: float = float(fr[k]) * 0.001
+			if flags & WORLD:
+				total += ms
+			if flags & HISTORY:
+				per[k].append(ms)
+		return total
+
+
+func test_walk_timing_series() -> void:
+	var timings := WalkTimings.new()
+	var total := timings.record({&"people_system.proc": 2400, &"people.near_watch": 90, &"people.rank": 400, &"sim_client.proc": 120})
+	check_near(total, 2.52, 0.000001, "count world systems once, excluding nested phases")
+	check_eq(timings.record({}), 0.0, "empty frame has no world work")
+	total = timings.record({&"traffic.proc": 150, &"people_system.proc": 0, &"people.near_watch": 50})
+	check_near(total, 0.15, 0.000001, "discover labels appearing later")
+	check_eq(timings.per.size(), 3, "store only requested series")
+	check_eq(timings.per[&"people_system.proc"], PackedFloat32Array([2.4, 0.0]), "keep measured zeros and omit absent frames")
+	check_eq(timings.per[&"people.near_watch"], PackedFloat32Array([0.09, 0.05]), "keep nested samples in order")
+	check_eq(timings.per[&"traffic.proc"], PackedFloat32Array([0.15]), "late system starts at its first sample")
+
+
 func _walk(transport: String, preset: String = "High") -> void:
 	var why: String = SimHarness.unavailable(transport)
 	if why != "" and skip(why):
@@ -219,7 +260,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 	var speed: float = 5.5
 	var frame_ms := PackedFloat32Array()
 	var own := PackedFloat32Array()
-	var per: Dictionary = {}   # label -> PackedFloat32Array
+	var timings := WalkTimings.new()
 	var peak_people_us: int = 0
 	var people_peak: Dictionary = {}
 	var peak_end_us: int = 0
@@ -402,22 +443,14 @@ func _walk(transport: String, preset: String = "High") -> void:
 			people_peak["outside_ms"] = outside
 			if trace_slow:
 				people_peak["unix_ms"] = Time.get_unix_time_from_system() * 1000.0 - (Time.get_ticks_usec() - now) * 0.001
-		var o: float = 0.0
-		for k: Variant in fr:
-			var ms: float = float(fr[k]) * 0.001
-			if not str(k).begins_with("people."):   # nested people timings
-				o += ms
-			if WALK_SYSTEM_P99_MS.has(k) or k == &"traffic.proc" or k == &"people.near_watch":
-				var a: PackedFloat32Array = per.get(k, PackedFloat32Array())
-				a.append(ms)
-				per[k] = a
+		var o: float = timings.record(fr)
 		own.append(o)
 		if not sample.is_empty():
 			# Preserve every contributor on this frame. Per-system maxima
 			# can be from unrelated frames and omit infrequent callbacks.
 			var world_us := {}
-			for key: Variant in fr:
-				if not str(key).begins_with("people."):
+			for key: StringName in fr:
+				if timings.labels[key] & WalkTimings.WORLD:
 					world_us[key] = fr[key]
 			sample["world_systems_us"] = world_us
 			# Aggregate over the same physics ticks as people_system.phys.
@@ -468,8 +501,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 	if not people_peak.is_empty():
 		people_peak["heartbeat_late_ms"] = hb.max_late_ms(peak_start_us, peak_end_us)
 	var sys: Dictionary = {}
-	for k: Variant in per:
-		sys[str(k)] = FrameStats.summarize(per[k])
+	for k: StringName in timings.per:
+		sys[str(k)] = FrameStats.summarize(timings.per[k])
 	var res: Dictionary = {
 		"preset": preset, "transport": transport, "duration_s": dur_s, "frames": frame_ms.size(), "route_m": route.length_m,
 		"pacing": {"max_fps": Engine.max_fps, "physics_hz": Engine.physics_ticks_per_second,
