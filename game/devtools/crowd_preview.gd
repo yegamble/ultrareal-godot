@@ -82,7 +82,7 @@ func _run(out_dir: String) -> void:
 				rigs[k].apply_pose(near_poses[k])
 				var tp: BodyParams = crowd.templates[CrowdRenderer.template_for(crowd_ps[k])]
 				var sc: float = crowd_ps[k].height / tp.height
-				crowd.add(CrowdRenderer.template_for(crowd_ps[k]), Transform3D(crowd_poses[k].crowd_root.basis * Basis.from_scale(Vector3(sc, sc, sc)), crowd_poses[k].crowd_root.origin), CrowdRenderer.pack_look(crowd_ps[k], 0.4), true, crowd_poses[k].crowd_arm, crowd_poses[k].crowd_hip_l, crowd_poses[k].crowd_knee_l, crowd_poses[k].crowd_hip_r, crowd_poses[k].crowd_knee_r)
+				crowd.add(CrowdRenderer.template_for(crowd_ps[k]), Transform3D(crowd_poses[k].crowd_root.basis * Basis.from_scale(Vector3(sc, sc, sc)), crowd_poses[k].crowd_root.origin), CrowdRenderer.pack_look(crowd_ps[k], 0.4), true, crowd_poses[k].crowd_arm, crowd_poses[k].crowd_hip_l, crowd_poses[k].crowd_knee_l, crowd_poses[k].crowd_hip_r, crowd_poses[k].crowd_knee_r, crowd_poses[k].crowd_load, crowd_poses[k].crowd_yaw, crowd_poses[k].attention.x)
 			crowd.commit()
 			var zc: float = crowd_poses[0].pos.z
 			cam.global_position = Vector3(-1.0, 3.2, zc + 9.0)

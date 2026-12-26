@@ -2,6 +2,184 @@
 
 Only verified facts go here, newest first.
 
+## 2026-12-26
+
+- [Five-metre posture](docs/reports/five-metres-posture.md) separates head inclination from shoulder height, varies facial landmarks and follows cut-specific hair roots. Both paused casts retained their draw and primitive counts. The hair mass and forward expressions still look stylized.
+- [Five-metre variation](docs/reports/five-metre-variation.md) adds tapered hair, resting expressions and layered outfits. Reusing triangle normals and skin weights preserved all 48 sampled meshes byte for byte. Check side-lit curls, shared head carriage and crowd transitions next.
+- [Five-metre models](docs/reports/five-metres.md) changed orbital and nose relief, jaw, hair, shoulders and trouser cut. Next check stiff hair edges and similar expressions.
+- [Walking gaze](docs/reports/crowd-eyes.md) now leads spontaneous head turns in both tiers. The crowd eye still lacks a distinct lid. The peak client frame caught a 22.047 ms tick send with nine futex wait samples. Trace native lock timing next.
+
+## 2026-12-25
+
+- [Crowd shoulders](docs/reports/crowd-follow.md) now turn with larger glances. Check independent eye movement and shoulder settling on release.
+- [Crowd glances](docs/reports/crowd-glance.md) added independent head turns and staggered their onset. The eyes still travel with the head. Check how the shoulders follow a longer glance.
+- [Crowd faces](docs/reports/crowd-face.md) restored nose and mouth contrast during a walk. Fixed gaze and similarity within each body template still stand out.
+- [Crowd transfer](docs/reports/crowd-transfer.md) added mid-stance weight shifts without moving the crowd root. Check rigid shoulders and blank faces next.
+- [Beard shadow](docs/reports/beard-shadow.md) restored variation beneath the chin. Check the jaw silhouette in profile and across beard colours next.
+- [Speech teeth](docs/reports/speech-teeth.md) reduced the grey band during spread vowels. Check the dark jaw and the lip silhouette at oblique angles next.
+- [Beard edge](docs/reports/beard-edge.md) reduced the largest upper edge jump from 7 px to 3 px. Check dark jaw shading and teeth next.
+- [Beard speech](docs/reports/beard-speech.md) kept the moustache attached through rounding. Check serrated beard edges and grey teeth next.
+- [Mouth stability](docs/reports/mouth-stability.md) halved the largest one-pixel dip in profile speech. Check frontal teeth and beard coverage.
+- [Speech rounding](docs/reports/speech-rounding.md) moves both lips with the head. Check temporal speckling around the opening and beard overlap next.
+- [Lower lip turn](docs/reports/lower-lip-turn.md) reduced the median peak turn from 47° to 36° across 64 profiles. Check speech next.
+- [Chin profile](docs/reports/chin-profile.md) distributes the sharp 55° corner across existing mesh rings. The lower lip still looks pointed.
+- [Ear attachment](docs/reports/ear-lobe.md) rounds the lower rim and softens its shadow. Walking poses skip the unused seated pelvis blend at zero sitting weight.
+- [Cheek profile](docs/reports/cheek-profile.md) reduced fine horizontal shading variation by 17% over ten profile frames. The lower ear still has a sharp outline.
+- [Sleeve checks](docs/reports/sleeve-checks.md) follow the arm to the cuff. Two previously missing bands land within 3 px of chest bands in profile.
+- [Jacket release](docs/reports/jacket-settle.md) retains 47.7% of a full release after 100 ms at 30, 60 and 120 Hz.
+
+- [Jacket motion](docs/reports/jacket-motion.md) moves each lower panel with its own hip. Full isolated flex opened that side by 6–7 pixels and left the opposite edge fixed.
+
+- [Open jackets](docs/reports/jacket-walk.md) taper at the waist and flare toward the hem. The sampled waist opening dropped from 52 to 22 pixels on seed 11.
+
+- [Neckline](docs/reports/neckline.md) now wraps continuously at the side. The near contact shadow measured 20–21 red-channel levels across four views.
+
+- [Jaw shading](docs/reports/jaw-light.md) softened the under-chin band. The largest adjacent normal change fell from 66.39° to 26.05° across four rigs.
+
+- [Short crown](docs/reports/short-crown.md) varies the top of the haircut by 5.10–6.64 mm across three sampled residents with unchanged mesh counts.
+
+- [Short hair](docs/reports/sideburn.md) now tapers across two root columns by each ear. The maximum sampled height difference fell from 10.87% to 1.55% of head height.
+
+- [Cheek shading](docs/reports/cheek-seam.md) removed the angular wrap from 62 near and 10 crowd triangles. The largest brightness step in the sampled cheek patch fell from 9 to 4.
+
+- [Shoulder curve](docs/reports/strap-curve.md) reduced the largest sampled backpack bend from 59.55° to 33.14° with unchanged mesh counts.
+
+- [Backpack straps](docs/reports/strap-rest.md) follow the shirt with hands down. Maximum sampled depth fell from 61.79 to 16.80 mm.
+
+- [Turn reach](docs/reports/turn-reach.md) eliminated 37 unreachable leg solves across 240 sharp turns on the tested adult rig. Lowest pelvis rose from 0.119 to 0.676 m.
+
+- [Turn approach](docs/reports/turn-approach.md) reduced peak horizontal ankle speed entering contact from 3.40 to 1.47 m/s in a five-speed sweep. The trailing leg still reaches its limit on some sharp turns.
+
+## 2026-12-24
+
+- [Turning heel](docs/reports/turn-contact.md) stays within 0.023 mm of first contact across 38 flat-ground test strikes. Crowd traces now separate CPU buffer writes from transform preparation.
+
+- [Heel contact](docs/reports/heel-contact.md) now precedes flat plant during walking. The walk trace separates bone and material work within near rig updates.
+
+- [Forefoot release](docs/reports/toe-release.md) removes the level toe during early swing. The walk trace now separates solving both legs from later hand and bag adjustments.
+
+- [Trouser hems](docs/reports/trouser-cuffs.md) retain their cut through the last ankle ring. The wide cut sits 31 mm lower behind the heel at reference height.
+
+- [Footwear](docs/reports/footwear.md) now distinguishes low leather shoes from trainers. Both brown shades share a crowd colour. The 60-second walk passed.
+
+- [Blink trails](docs/reports/blink-trails.md) fell 42% by peak isolated contrast. Residual speckling remains. A 71.860 ms people physics interval coincided with a 74.751 ms sampler gap.
+
+- [Lid motion](docs/reports/lid-motion.md) raises the lower lid during closure and softens the upper fold. A new render check measures the lash line. Speckling during rapid closure remains visible.
+
+- [Turn blink](docs/reports/turn-blink.md) closes the eyes briefly on a large gaze release. The first Linux walk failed the people guard, the repeat passed and the historical hitch remains open.
+
+- [Lip profiles](docs/reports/lip-profile.md) vary by seed. The closed mouth softens at the corners during the turn. Independent corner motion remains open.
+
+- [Stationary sampling](BENCHMARKS.md#stationary-samples--2026-12-24) reduced median visibility cost in three crowd mixes. All-moving p95 increased. The 255.672 ms hitch remains open.
+
+- [Shoulder hair](docs/reports/shoulder-hair.md) has a narrower edge above the shirt with matching draw counts. The ends can still intersect clothing.
+
+- [Loose hair ends](docs/reports/hair-ends.md) now taper diagonally across the shoulder. All 44 draw and primitive counts matched. The 65.145 ms peak frame spent 34.176 ms in visibility. The historical hitch remains open.
+
+- [Hair against the cheek](docs/reports/cheek-fall.md) removed the background wedge in the last 11 glance frames. Physics traces now name the systems in each tick. Settled props no longer participate in terrain readiness scans. The historical hitch remains open.
+
+- [Cheek contours](docs/reports/cheek-contour.md) vary with age and appearance seed. The opening profile has a softer shadow under the cheekbone at the same geometry budget.
+
+- [Jaw seam](docs/reports/jaw-locks.md) dropped from 3,695 measured edge crossings to zero in 704 poses. Linux traces now group wait sites by callback interval. The original 255.672 ms stall has no phase samples.
+
+- [Ear folds](docs/reports/ear-folds.md) use existing vertices to shape the exposed inner ear. The walk benchmark now records individual physics callback intervals and the gaps between them.
+
+- [Ear clearance](docs/reports/ear-clearance.md) reduced long-hair intersections with the ear rims from 118 to zero across 16 seeds. A walk overlapping software rendering recorded physics-heavy stalls above 250 ms.
+
+- [Long hair](docs/reports/fringe.md) now varies from a full fringe to an open forehead. The median hairline brightness step dropped from 47 to 28 in the matched glance.
+
+- [Temple locks](docs/reports/temple-locks.md) move with the lower hair as a waiting pedestrian turns. The longer end moved 19.92 mm relative to the head and the tucked end 3.90 mm.
+
+- [Looking away](docs/reports/glance-release.md) now lets the eyes lead when an outdoor passer disappears. The 60 Hz close-up reduced the first return step from 8.31° to 0.23°.
+
+- [Corner glances](docs/reports/corner-glances.md) let a waiting pedestrian notice a second passer when the nearest is hidden. Both render versions submitted the same draw and primitive counts in 28 pairs.
+
+- [Passing sightlines](docs/reports/sightlines.md) prevented all 13 sampled through-wall looks and allowed a glance when the walker emerged.
+
+- [Passing glances](docs/reports/passby.md) track approaching pedestrians and cars during outdoor waits. Terrain changes away from the fleet now skip vehicle refits. The 255.672 ms pause remains open.
+
+- [Longer waits](docs/reports/waiting-variation.md) allow a free elbow to relax during a sustained lean. The two test poses varied by 20–22° within one hold.
+
+- [Waiting arms](docs/reports/waiting-arms.md) now bend independently as weight settles. The two free wrists moved 68–79 mm in depth relative to the chest.
+
+- [Waiting pedestrians](docs/reports/idle-stance.md) shift onto one leg and pause. In two matched poses the hips shifted 53–55 mm over 1.13 seconds with planted shoes.
+
+- [Residential entrances](docs/reports/postboxes.md) use three deterministic household postboxes and a stacked rental unit. All twelve matched views retained draw counts.
+
+## 2026-12-23
+
+- [Window daylight](docs/reports/window-daylight.md) now falls off near the recessed frame. The rental shade edge measured 19% darker than its center. Shop and zero-daylight control images matched exactly.
+
+- [Satchel timing](docs/reports/satchel-timing.md) now allows the hand to reach the panel before lift. The previous 103–127 mm of lift at 100 ms is now zero across three adult fixtures.
+
+- [A hand steadies the satchel](docs/reports/satchel-guide.md) during seated entry. Nine sampled hand gaps were 1.29–1.65 mm. The first lift still precedes the reach.
+
+- [Seated satchels](docs/reports/seated-satchel.md) clear sampled arm and leg surfaces in all 180 poses across three adult fixtures. The bag still moves without a guiding hand.
+
+- [Seated elbow width](docs/reports/seated-elbows.md) now retains at least 86% of rest diameter across the sampled poses, up from 65%. The inside bend next to the bag remains sharp.
+
+- [Seated hands](docs/reports/seated-hands.md) reach the lap independently. All eight sampled palms came within 7.4 mm of the thigh. Added about 9 µs per nearby seated pose in the Linux microbenchmark.
+
+- [Linux walk tracing](BENCHMARKS.md#hitch-investigation--2026-12-23) now counts main-thread faults and cgroup throttles. Near timings cover movement setup, partner search, contacts and audio. The historical 255.672 ms stall did not recur.
+
+- [Pose-driven trouser folds](docs/reports/fabric-motion.md) respond separately to each leg during walking, bending and sitting. All 49 matched frames retained their draw and geometry counts.
+
+- [Trouser folds](docs/reports/trouser-folds.md) now concentrate at the thigh, knee and ankle. The 25 matched frames retained their geometry and draw counts.
+
+- [Thumb webs](docs/reports/thumb-web.md) connect all ten tips to the wrists on five body types. Walker 88 uses 14 fewer vertices and 10 fewer triangles.
+
+- [Long sleeves](docs/reports/sleeve-edge.md) now gather above a turned edge using the existing geometry. Knit cuffs fit closer than the outer sleeve in the walking replay.
+
+- [Wrist skin and cuffs](docs/reports/wrist-skin.md) now meet along matching weighted edges. The near walker uses 56 fewer triangles.
+
+- [Continuous skin at the knuckles](docs/reports/knuckles.md) removed the overlapping finger bases and saved 38 vertices per near walker.
+
+- [Rounded fingertips](docs/reports/fingertips.md) on both hands. The walking close-up retains 7,041 vertices and 13,890 triangles.
+
+- [Independent inner fingers](docs/reports/inner-fingers.md) on both hands. The skinned middle and ring fingertips travel 13.92 and 14.47 mm at 60 Hz in the walking replay.
+
+- Building unload now retires pending work without blocking. [Worker stress and extended walks](BENCHMARKS.md#building-unload--2026-12-23) separate this fix from the unresolved 255.672 ms frame. The two-minute walk had no busy unloads.
+
+- [Walking fingers](docs/reports/walking-fingers.md) curl 12–18 mm in palm space while supported hands stay steady. [Five traced walks](BENCHMARKS.md#walking-fingers--2026-12-23) passed. The historical 255.7 ms stall remains open.
+
+- [Walking wrists](docs/reports/walking-wrist.md) follow free arm swings while supported hands keep the original bend. [Linux trace](BENCHMARKS.md#walking-wrists--2026-12-23) separates nearby pose updates from rig writes.
+
+- [Domestic curtains](docs/reports/drapes.md) now gather around offset ties. The front opening widens by 30 pixels toward the ties at unchanged draw counts. Crowd processing reached 42.539 ms during the Linux Laptop walk.
+
+- [Six entrance comparisons](docs/reports/entrances.md) show three panel layouts and clearer relief at unchanged draw counts. The Linux Laptop walk peaked at 63.692 ms with 2.524 ms of crowd work in that frame.
+
+- [Matched backpack views](docs/reports/pack-pocket.md) show a raised zip pocket and closer strap fit. The widest strip of background visible through the free strap fell from 13 to 5 pixels. The near pack gains 98 vertices.
+
+- [Hair replay](docs/reports/hair-motion.md) shows ponytail and loose ends moving through strides, a glance and a stop. [Linux traces](BENCHMARKS.md#hair-and-frame-tracing--2026-12-23) found host scheduling delays near some short pauses. Seven walks passed without reproducing the historical 255.7 ms frame.
+
+- [Collar clearance](docs/reports/strap-grip.md#collar-clearance) eliminated the pink wedges in the reverse replay. The outer curtain crossed the collar rim in 80 of 80 poses before and none afterward. The ends of the hair still move together.
+
+- [Matched backpack views](docs/reports/strap-grip.md#following-the-jacket) show a smoother shoulder and chest. The peak lower bend fell from 57° to 19° over eight seconds. The raised collar still intersects the hair.
+
+- [Backpack close-up](docs/reports/strap-grip.md) shows the webbing following the supporting hand. A reused collision capsule now starts on its owner, fixing a reproduced 10 m position error. [Frame traces](BENCHMARKS.md#strap-grip-and-frame-timing--2026-12-23) separate whole-frame and crowd peaks. The historical 255.7 ms stall remains open.
+
+- [The speaker opens a hand as the listener reaches for a pack](docs/reports/hand-motion.md). The original index finger crossed the shirt by 15 mm. The revised hand stayed 6 mm clear in the matched replay. Four crowd captures still match byte for byte.
+- [The standing pair](docs/reports/crowd-stance.md) shifts about 4% of body height in 1.13 seconds, keeps both feet planted and varies hand motion by speaking turn and luggage. All 128 walkers stayed present in [stress tests](BENCHMARKS.md#crowd-and-stance--2026-12-23). The long profile's median crowd time fell from 2.09 to 1.70 ms. Occasional long updates remain under investigation.
+- [Matched views of a conversation](docs/reports/attention.md) show the eyes moving ahead of the head and the listener lifting their brows before nodding. Both native and IPC clinic arrivals verified that the patient and clinician target each other. A one-slot test now keeps one skeleton when the nearer speaker changes. Both revised [Laptop walks](BENCHMARKS.md#conversation-gaze--2026-12-23) passed on Linux. Dense crowds still hitch.
+- [The earlier conversation replay](docs/reports/conversation.md) compares matched close-ups with two street recordings. The jaw, lips and beard move with speaking turns. In 300 paired frames neither character opened their mouth over the other. The gap along the beard disappeared in the checked profile.
+- [CPU checks](BENCHMARKS.md#conversation--2026-12-23) put two talking rigs at 0.062 ms per update at the median, up from 0.059 ms. Reading recent positions first cut the isolated median lookup for 37 people from 0.055 to 0.024 ms. Long updates still occur on the full route.
+- [Four matched portrait views and two street recordings](docs/reports/facial-profiles.md) show why the lower face looked stiff. In two sunlit faces the ratio of nose to mouth brightness changed from 0.50 and 0.58 to 1.00 and 1.20. Four video frames spanned 0.86–1.80. The six nearby characters still use 86,746 triangles in this check. This earlier pass still left the mouth fixed during speech.
+- In the [sharp-turn check](docs/reports/pedestrians-and-homes.md#turning-away-from-the-car), a raised heel can now pivot around the ball after load transfers. At 60 Hz, large mismatches between shoe angle and body heading fell from 48 to 29 across 543 sampled positions. Some sharp turns still look awkward.
+- [Clinic contact shadows](docs/reports/pedestrians-and-homes.md#why-the-walker-looked-like-he-was-floating) darkened the pavement under the leading shoe by 11% and under the front tyre by 23% in a matched pair, with 581 draw calls in both views. The native and IPC arrivals still pass.
+- [Street footage and matching views](docs/reports/pedestrians-and-homes.md) compare the people with two MOT17 sequences and show the same three houses in suburb 7. The [walk comparison](docs/screenshots/realism/walk-comparison.mp4) shows the change in arm motion, clothing silhouettes and carried bags. Near characters now use 14.8% fewer triangles in the six-person check.
+- Two residents talking nearby turn to one another and take turns gesturing. Walking poses recover planted feet on large late updates. The game still uses the latest reported position, so a jump in world space remains possible.
+- Across 45 occupied home and rental plans, six major features give 38 combinations, up from 35. Including four smaller façade details gives 44. The building sample uses fewer instances and triangles, with 41 additional groups. All five isolated frame-time checks passed. [CPU costs](BENCHMARKS.md) include 2.268 ms at p99 for people on Laptop, up from 1.965 ms. The slowest people update was 29.869 ms.
+
+- [Street life](docs/reports/street-life.md) follows a resident from the road to a parked car, through the front entrance and into a private conversation. The sample week in suburb 7 included 15 driving trips to work, 49 to shops, six to the clinic and five to the café. Each count represents a round trip.
+- [Measured houses](docs/reports/house-plans.md) and the [clinic comparison](docs/reports/venue-plan.md) show the revised layouts. The patient now walks 5.28 m from the waiting seat to the consultation spot, down from 11.60 m. The clinical route was checked in both directions. Existing worlds keep their original floor plans.
+- The [benchmarks](BENCHMARKS.md) include the geometry costs of the new roofs, glazing, porches, branch sprays and car bodies, plus a headless Laptop walk with 37 visible people at peak. Mac performance remains unverified.
+
+## 2026-12-22
+- [Neighbourhood review](docs/reports/neighbourhood-realism.md) on `feat/render-reality-checks`. Suburb 7 contains 34 owner homes, 11 rentals, two vacant and two abandoned properties, three offices, two shops, a café, a school and a clinic. Staff and visitors follow schedules and use real doors, seats and standing positions. New legs include local shopping, leisure and clinic visits. Buildings show use-specific finishes, entries, furnishings and disrepair.
+- Parked cars are generated by the settlement core, with curb clearance, vehicle-specific paint, wheels, glass, trim, lights and two collision boxes each. Physical contact is fitted to the terrain and refreshed on edits. The 30 cars in suburb 7 share three models.
+- Broadleaf crowns taper through their forks and use staggered sprays with varied orientation. The compact rendering path preserves the visible faces at Low through High. A coarse overview supplies terrain relief outside the live chunks. Laptop is selectable in Settings and the walk benchmark. The Apple Silicon IPC executable cross-compiled on Linux. Metal performance remains unverified.
+- The full Go suites ran with and without the race detector. Later road, population and terrain changes received focused checks in both modes. The broad Godot run had 274 passes, one failure and no skips. The failed pause test passed after correcting terrain cancellation. A new High walk run failed under concurrent load, then passed alongside Laptop in isolation. The broad run and focused reruns together cover all 278 current Godot tests with a pass for each. The full suite was not repeated on the final revision. See [acceptance](ACCEPTANCE.md) for the rechecks and remaining device coverage.
+
 ## 2026-12-13
 - [R1 site selection](docs/reports/region-sites.md) on `998b763` returned eight alternatives each for seeds 7, 42, 73, 2026 and a held-back unsigned seed. Independent enumeration matched all 1,490 integer fields. The reviewer measured 14.13 s cold and 84.325 ms warm medians on four CPUs. The existing suburb launched and rendered over native and IPC. [CI](https://github.com/yegamble/ultrareal-godot/actions/runs/49156011155) passed on Go 1.26.12. A separate water check flagged seeds 7 and 73 for future harbour review. The selector has no gameplay entry point.
 - [Regional design survey](docs/region/survey.md) on `13ceae0`: sampled four seeds with production terrain. Three hand-picked seed 7 sites lie in the same connected dry component at 16 m spacing. The 14 listed existing Go tests passed. This survey preceded site selection. Road feasibility and regional renders remain UNVERIFIED.

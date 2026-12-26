@@ -13,6 +13,8 @@ extends RefCounted
 
 const DOOR: int = 300
 const GARAGE_DOOR: int = 301
+const DOOR_PAIR: int = 302
+const DOOR_HORIZONTAL: int = 303
 const BED: int = 310
 const TABLE: int = 311
 const COFFEE_TABLE: int = 312
@@ -33,6 +35,12 @@ const FRIDGE: int = 334
 const SINK_UNIT: int = 335
 const STOVE: int = 336
 const WASHER: int = 337
+const WORKSTATION: int = 338
+const PLACE_SETTINGS: int = 339
+const READING: int = 340
+const CLINIC_DRAWERS: int = 341
+const CLINIC_SUPPLIES: int = 342
+const TABLETOP_SIZES: Array[Vector3] = [Vector3(0.95, 0.44, 0.48), Vector3(0.57, 0.1, 0.58), Vector3(0.56, 0.1, 0.32)]
 const PROP_BASE: int = 400
 
 ## Prop kinds with their own mesh (WorldInfo prop_kinds names, core/settle/props.go).
@@ -123,6 +131,27 @@ static func variant_for(kind: int, size: Vector3, mat: int, mass_kg: float) -> i
 	return -1
 
 
+## Only known table sizes from settle/interior.go. The desk faces its
+## chair at +Z. A garage workbench, or any ambiguous table, stays clear.
+static func tabletop_for(size: Vector3, role: String, seed: int) -> int:
+	if role in ["vacant", "abandoned"]:
+		return -1
+	if size.is_equal_approx(Vector3(1.2, 0.75, 0.6)):
+		if role in ["office", "school", "clinic"] or seed % 4 != 0:
+			return WORKSTATION
+		return READING
+	if size.is_equal_approx(Vector3(1.1, 0.45, 0.6)):
+		if role == "cafe":
+			return PLACE_SETTINGS
+		return READING if seed % 3 == 0 else -1
+	if size.is_equal_approx(Vector3(1.2, 0.75, 0.8)) or size.is_equal_approx(Vector3(1.6, 0.75, 0.9)):
+		if role == "cafe" or (role in ["", "rental"] and seed % 4 == 0):
+			return PLACE_SETTINGS
+		if role in ["school", "clinic", "office"]:
+			return READING
+	return -1
+
+
 ## Mesh variant id of prop kind name [param prop_name], or -1.
 static func prop_variant(prop_name: String) -> int:
 	var i: int = PROP_NAMES.find(prop_name)
@@ -131,7 +160,7 @@ static func prop_variant(prop_name: String) -> int:
 
 static func build(shape: int, b: BuildingShapes.Builder) -> void:
 	match shape:
-		DOOR: _door(b)
+		DOOR, DOOR_PAIR, DOOR_HORIZONTAL: _door(b, shape)
 		GARAGE_DOOR: _garage_door(b)
 		BED: _bed(b)
 		TABLE: _table(b, Vector3(1.2, 0.75, 0.8), false)
@@ -152,7 +181,10 @@ static func build(shape: int, b: BuildingShapes.Builder) -> void:
 		SHOWER: _shower(b)
 		FRIDGE: _fridge(b)
 		STOVE: _stove(b)
+		CLINIC_DRAWERS, CLINIC_SUPPLIES: _clinic_casework(b, shape == CLINIC_SUPPLIES)
 		WASHER: _washer(b)
+		WORKSTATION: _workstation(b)
+		PLACE_SETTINGS, READING: _tableware(b, shape)
 		_:
 			if shape >= PROP_BASE and shape < PROP_BASE + PROP_NAMES.size():
 				_prop(shape - PROP_BASE, b)
@@ -162,38 +194,55 @@ static func build(shape: int, b: BuildingShapes.Builder) -> void:
 
 # --- doors ---------------------------------------------------------------------------
 
-## Four-panel door leaf (0.9 x 2.1 x 0.045 nominal): stiles and rails at
-## full thickness, recessed panels, small gaps to the opening. Handles are
-## separate instances (they stick out of the component box).
-static func _door(b: BuildingShapes.Builder) -> void:
-	var W: float = 0.9
-	var H: float = 2.1
-	var T: float = 0.045
-	b.set_metric(Vector3(W, H, T))
+## Stiles and rails share one leaf envelope with the hinge and handle.
+static func _door(b: BuildingShapes.Builder, shape: int) -> void:
+	b.set_metric(Vector3(0.9, 2.1, 0.045))
 	b.col = C_BASE
-	var x0: float = -0.435
-	var x1: float = 0.435
-	var y0: float = 0.008
-	var y1: float = 2.075
-	var t: float = T * 0.5
-	var tp: float = T * 0.3   # recessed panel half thickness
-	var st: float = 0.11       # stile width
-	# stiles and rails (full thickness)
-	b.bx(x0, y0, -t, x0 + st, y1, t)
-	b.bx(x1 - st, y0, -t, x1, y1, t)
-	b.bx(x0 + st, y1 - 0.11, -t, x1 - st, y1, t)
-	b.bx(x0 + st, 0.95, -t, x1 - st, 1.08, t)
-	b.bx(x0 + st, y0, -t, x1 - st, 0.2, t)
-	b.bx(-0.035, 0.2, -t, 0.035, 0.95, t)
-	b.bx(-0.035, 1.08, -t, 0.035, y1 - 0.11, t)
-	# recessed panels
-	for xs: Array in [[x0 + st, -0.035], [0.035, x1 - st]]:
-		for ys: Array in [[0.2, 0.95], [1.08, y1 - 0.11]]:
-			b.bx(float(xs[0]), float(ys[0]), -tp, float(xs[1]), float(ys[1]), tp)
-			# bevel strips around the panel (raised field)
-			b.col = Color(0.93, 0.93, 0.93, 1.0)
-			b.bx(float(xs[0]) + 0.025, float(ys[0]) + 0.025, -tp - 0.004, float(xs[1]) - 0.025, float(ys[1]) - 0.025, tp + 0.004)
-			b.col = C_BASE
+	var t: float = 0.0225
+	b.bx(-0.435, 0.008, -t, -0.325, 2.075, t)
+	b.bx(0.325, 0.008, -t, 0.435, 2.075, t)
+	b.bx(-0.325, 1.965, -t, 0.325, 2.075, t)
+	b.bx(-0.325, 0.008, -t, 0.325, 0.2, t)
+	var rails: Array[float] = [0.95]
+	if shape == DOOR_HORIZONTAL:
+		rails = [0.7, 1.33]
+	elif shape == DOOR_PAIR:
+		rails = [0.78]
+	var bottom: float = 0.2
+	for top: float in rails + [1.965]:
+		if shape == DOOR:
+			b.bx(-0.035, bottom, -t, 0.035, top, t)
+			_door_panel(b, -0.325, bottom, -0.035, top)
+			_door_panel(b, 0.035, bottom, 0.325, top)
+		else:
+			_door_panel(b, -0.325, bottom, 0.325, top)
+		if top < 1.965:
+			b.bx(-0.325, top, -t, 0.325, top + 0.13, t)
+		bottom = top + 0.13
+
+
+## Mitred slopes catch light on both faces. The rails close the edges,
+## so the inset needs no hidden box faces. Tint simulates cavity occlusion.
+static func _door_panel(b: BuildingShapes.Builder, left: float, low: float, right: float, high: float) -> void:
+	for side: float in [-1.0, 1.0]:
+		var z: float = side * 0.01
+		var dz: float = side * 0.011
+		var a := Vector3(left, low, z)
+		var c := Vector3(right, high, z)
+		var d := Vector3(left, high, z)
+		var e := Vector3(right, low, z)
+		var w: float = 0.032
+		var ai := a + Vector3(w, w, dz)
+		var ci := c + Vector3(-w, -w, dz)
+		var di := d + Vector3(w, -w, dz)
+		var ei := e + Vector3(-w, w, dz)
+		b.col = Color(0.32, 0.32, 0.32)
+		b.quad(a, e, ei, ai, Vector3(0, -absf(dz), side * w))
+		b.quad(e, c, ci, ei, Vector3(absf(dz), 0, side * w))
+		b.quad(c, d, di, ci, Vector3(0, absf(dz), side * w))
+		b.quad(d, a, ai, di, Vector3(-absf(dz), 0, side * w))
+		b.col = C_BASE
+		b.quad(ai, ei, ci, di, Vector3(0, 0, side))
 
 
 ## Sectional garage door (2.4 x 2.1 nominal): horizontal sections with
@@ -549,6 +598,64 @@ static func _shower(b: BuildingShapes.Builder) -> void:
 	b.bx(h - 0.012, 0.07, -h + p, h - 0.008, 1.93, h - p)
 
 
+## Conversions keep the same footprint, mass, damage and collision. Only
+## clinic fit-outs replace kitchen appliances in the public ground floor.
+static func fixture_for(shape: int, role: String, height: float) -> int:
+	if role == "clinic" and height < 2.5:
+		if shape == FRIDGE:
+			return CLINIC_SUPPLIES
+		if shape == STOVE:
+			return CLINIC_DRAWERS
+	return shape
+
+
+static func _clinic_casework(b: BuildingShapes.Builder, tall: bool) -> void:
+	var h: float = 1.85 if tall else 0.9
+	var r: float = 0.35 if tall else 0.3
+	b.set_metric(Vector3(r * 2.0, h, r * 2.0))
+	var teal := Color(0.055, 0.32, 0.34, 0.5)
+	var shell := Color(0.74, 0.81, 0.82, 0.5)
+	b.col = C_SHADOW
+	b.bx(-r + 0.02, 0, -r, r - 0.02, 0.08, r - 0.06)
+	b.col = shell
+	b.bx(-r, 0.08, -r, r, 0.86, r - 0.05)
+	# Four drawers with inset label holders and raised metal pulls.
+	for i: int in 4:
+		var y: float = 0.085 + 0.193 * i
+		b.col = shell if i < 3 else teal
+		b.bx(-r + 0.005, y, r - 0.05, r - 0.005, y + 0.185, r - 0.028)
+		b.col = C_STEEL
+		b.bx(-0.09, y + 0.117, r - 0.03, 0.09, y + 0.13, r)
+		b.bx(-r + 0.03, y + 0.095, r - 0.028, -r + 0.121, y + 0.145, r - 0.02)
+		b.col = C_SHEET
+		b.bx(-r + 0.036, y + 0.101, r - 0.02, -r + 0.115, y + 0.139, r - 0.018)
+	b.col = C_WORKTOP
+	b.bx(-r, 0.86, -r, r, 0.9, r)
+	if not tall:
+		return
+	# Open upper shelves. Cartons and binders share the cabinet's surface.
+	b.col = shell
+	b.bx(-r, 0.9, -r, r, h, -r + 0.025)
+	b.bx(-r, 0.9, -r, -r + 0.025, h, r - 0.03)
+	b.bx(r - 0.025, 0.9, -r, r, h, r - 0.03)
+	for y: float in [1.25, 1.56, h]:
+		b.bx(-r, y - 0.025, -r, r, y, r - 0.03)
+	for i: int in 6:
+		var x: float = -0.3 + i * 0.07
+		var z: float = 0.285 - 0.011 * (i % 3)
+		b.col = teal if i < 4 else C_DARK_METAL
+		b.bx(x, 0.9, 0, x + 0.064, 1.218, z)
+		b.col = C_SHEET
+		b.bx(x + 0.006, 1.02, z, x + 0.058, 1.19, z + 0.003)
+	for i: int in 5:
+		var y: float = 1.25 if i < 3 else 1.56
+		var x: float = -0.31 + (i % 3) * 0.21
+		b.col = C_SHEET
+		b.bx(x, y, -0.06, x + 0.193, y + 0.145, 0.255)
+		b.col = teal if i % 2 else Color(0.15, 0.32, 0.59, 0.5)
+		b.bx(x, y + 0.022, 0.255, x + 0.193, y + 0.053, 0.258)
+
+
 static func _fridge(b: BuildingShapes.Builder) -> void:
 	var N := Vector3(0.7, 1.85, 0.7)
 	b.set_metric(N)
@@ -878,3 +985,91 @@ static func _ellipsoid(b: BuildingShapes.Builder, ctr: Vector3, radii: Vector3, 
 			var face: Vector3 = (u00 + u10 + u11 + u01).normalized()
 			b._tri_n(ctr + u00 * radii, ctr + u10 * radii, ctr + u11 * radii, face / radii, u00 / radii, u10 / radii, u11 / radii)
 			b._tri_n(ctr + u00 * radii, ctr + u11 * radii, ctr + u01 * radii, face / radii, u00 / radii, u11 / radii, u01 / radii)
+
+
+# --- tabletop assemblies --------------------------------------------------------------
+
+## Monitor facing the desk chair, raised keyboard rows, mouse and a file.
+static func _workstation(b: BuildingShapes.Builder) -> void:
+	b.set_metric(TABLETOP_SIZES[0])
+	b.col = C_DARK_METAL
+	b.bx(-0.12, 0, -0.227, 0.12, 0.018, -0.064)
+	b.bx(-0.034, 0.01, -0.19, 0.034, 0.24, -0.15)
+	b.col = C_RUBBER
+	b.bx(-0.27, 0.115, -0.153, 0.27, 0.44, -0.115)
+	b.bx(-0.213, 0, 0.06, 0.21, 0.018, 0.209)
+	b.bx(0.274, 0, 0.115, 0.34, 0.027, 0.16)
+	for z: float in [0.115, 0.16]:
+		b.cyl(Vector3(0.307, 0, z), 1, 0, 0.026, 0.033, 0.031, 10)
+	b.col = C_GLOSS
+	b.bx(-0.258, 0.136, -0.116, 0.258, 0.428, -0.111)
+	b.col = C_SHADOW
+	for k: int in 5:
+		var z: float = 0.066 + k * 0.028
+		b.bx(-0.202, 0.017, z, 0.102, 0.024, z + 0.023)
+		b.bx(0.116, 0.017, z, 0.2, 0.024, z + 0.023)
+	# Narrow dark gaps divide the keys with two triangles per column.
+	b.col = C_GLOSS
+	for i: int in range(1, 19):
+		var x: float = -0.2 + i * 0.021
+		var end: float = 0.173 if absf(x + 0.043) < 0.066 else 0.201
+		b.quad(Vector3(x, 0.0245, 0.066), Vector3(x + 0.003, 0.0245, 0.066), Vector3(x + 0.003, 0.0245, end), Vector3(x, 0.0245, end), Vector3.UP)
+	b.col = Color(0.12, 0.21, 0.28, 0.75)
+	b.bx(-0.47, 0, -0.095, -0.238, 0.007, 0.224)
+	b.col = C_SHEET
+	b.bx(-0.455, 0.007, -0.078, -0.245, 0.016, 0.219)
+	b.col = C_CHROME
+	b.bx(-0.39, 0.016, -0.086, -0.31, 0.021, -0.063)
+	b.col = C_WORKTOP
+	for k: int in 8:
+		var z: float = -0.052 + k * 0.015
+		var x: float = -0.28 - (k * 7 % 5) * 0.013
+		b.quad(Vector3(-0.44, 0.0165, z), Vector3(x, 0.0165, z), Vector3(x, 0.0165, z + 0.005), Vector3(-0.44, 0.0165, z + 0.005), Vector3.UP)
+	_mug(b, Vector3(0.392, 0, -0.1), 1.0)
+
+
+## Two place settings opposite one another, or books and a mug.
+static func _tableware(b: BuildingShapes.Builder, shape: int) -> void:
+	b.set_metric(TABLETOP_SIZES[shape - WORKSTATION])
+	if shape == READING:
+		for i: int in 2:
+			var x: float = -0.28 + i * 0.028
+			var y: float = i * 0.031
+			b.col = C_WOOD_DARK if i == 0 else Color(0.033, 0.12, 0.15, 0.75)
+			b.bx(x, y, -0.14, x + 0.22, y + 0.031, 0.144)
+			b.col = C_SHEET
+			b.bx(x + 0.006, y + 0.004, -0.14, x + 0.221, y + 0.027, 0.145)
+	for side: float in [-1.0, 1.0]:
+		if shape == READING and side < 0.0:
+			continue
+		if shape == PLACE_SETTINGS:
+			var plate := Vector3(-0.06 * side, 0, 0.166 * side)
+			b.col = C_WHITE
+			b.cyl(plate, 1, 0, 0.022, 0.084, 0.118, 24, false)
+			_dish(b, plate, 0.118, 0.084, 0.022, 0.008, C_CREAM)
+			b.col = C_STEEL
+			b.bx(0.08 * side, 0, plate.z - 0.075, 0.09 * side, 0.006, plate.z + 0.075)
+			b.cyl(Vector3(0.085 * side, 0, plate.z - 0.074 * side), 1, 0.002, 0.009, 0.01, 0.017, 10)
+		_mug(b, Vector3(0.196 * side, 0, 0.066 * side), side)
+
+
+## Inside of the rim down to the plate well or coffee surface.
+static func _dish(b: BuildingShapes.Builder, centre: Vector3, radius: float, inner: float, lip: float, base: float, fill: Color) -> void:
+	for k: int in 24:
+		var a: float = TAU * k / 24.0
+		var p := Vector3(cos(a), 0, sin(a))
+		var q := Vector3(cos(a + TAU / 24.0), 0, sin(a + TAU / 24.0))
+		var normal: Vector3 = (Vector3.UP * (radius - inner) - (p + q) * (0.5 * (lip - base))).normalized()
+		var top: Vector3 = centre + Vector3.UP * lip
+		var bottom: Vector3 = centre + Vector3.UP * base
+		b.quad(top + p * radius, top + q * radius, bottom + q * inner, bottom + p * inner, normal)
+		b.col = fill
+		b.tri(bottom, bottom + q * inner, bottom + p * inner, Vector3.UP)
+		b.col = C_WHITE
+
+
+static func _mug(b: BuildingShapes.Builder, cup: Vector3, side: float) -> void:
+	b.col = C_WHITE
+	b.cyl(cup, 1, 0, 0.097, 0.036, 0.043, 24, false)
+	b.ring(cup + Vector3(side * 0.045, 0.055, 0), 2, 0.026, 0.0055, 10, 4)
+	_dish(b, cup, 0.043, 0.038, 0.097, 0.086, Color(0.052, 0.022, 0.01, 0.75))

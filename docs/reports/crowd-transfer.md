@@ -1,0 +1,9 @@
+# Crowd weight transfer
+
+[Before and after at 0.6×](../screenshots/realism/crowd-transfer.mp4). Left is 26bbaf9. Watch the centre walker's shoulders relative to the supporting shoe. Both use three crowd templates (female, male, male), seeds 51–53, speed 1.35 m/s, 9 m tracking distance, 14° vertical field of view at 800×450. Frames 60–123 sampled every third tick at 60 Hz. This deliberately magnifies the crowd tier for inspection.
+
+In [MOT17-09 at 12–13.2 s](https://motchallenge.net/sequenceVideos/MOT17-09-DPM-raw.mp4#t=12,13.2) the grey-shirted shopper shifts over each supporting shoe while carrying bags. In [MOT17-02 at 2–3.2 s](https://motchallenge.net/sequenceVideos/MOT17-02-DPM-raw.mp4#t=2,3.2) the approaching pedestrian in red transfers weight even with arms held close. Camera angle and changes in distance limit the comparison to timing and direction.
+
+The old crowd root only moved vertically on a straight path. The new shader shifts the upper body with the same mid-stance timing as the near rig, fading to zero near the ankle. The amplitude of 1.9% of hip height follows the near rig's 18 mm adult target. It fades out during stops, sitting and running. The existing knee word carries 63 signed load levels without growing the instance buffer.
+
+Across 22 matched pairs the horizontal span of the centre head's dark pixels (centroid, RGB mean below 105, x 361–439, y 45–93) rose from 1.98 to 7.00 px. The change correlated 0.998 with the intended support phase. Mean absolute centroid changes in the two shoe regions (x 350–399 and 400–449, y 390–424) were 0.55 and 0.10 px. This includes shadows and temporal reconstruction. It does not establish zero foot slip. The shoulders still move together and the crowd faces lack detail. [Linux timing](../../BENCHMARKS.md#crowd-transfer--2026-12-25).

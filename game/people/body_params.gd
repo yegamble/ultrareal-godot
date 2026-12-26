@@ -26,7 +26,7 @@ const FLAG_BEARD: int = 2
 ## Protocol hair colours (0 black .. 7 white) as linear-ish sRGB albedo.
 const HAIR_COLORS: Array[Color] = [
 	Color(0.035, 0.03, 0.028), Color(0.09, 0.055, 0.035), Color(0.2, 0.12, 0.06), Color(0.36, 0.25, 0.14),
-	Color(0.62, 0.5, 0.3), Color(0.45, 0.16, 0.06), Color(0.5, 0.49, 0.47), Color(0.82, 0.81, 0.78),
+	Color(0.57, 0.45, 0.31), Color(0.39, 0.205, 0.125), Color(0.5, 0.49, 0.47), Color(0.82, 0.81, 0.78),
 ]
 
 # --- identity --------------------------------------------------------------------------
@@ -56,6 +56,16 @@ var sleeve: float = 1.0
 var hem: float = 1.0
 ## Neckline drop below the neck base (m).
 var neckline: float = 0.02
+## Order is shared with human_common.gdshaderinc and the crowd colour word.
+enum Top { TEE, STRIPE, SHIRT, KNIT, JACKET, HOODIE, OVERSHIRT, VEST }
+enum Bag { NONE, PACK, SATCHEL }
+# A stooped chest rotates the hip bag toward the standing thigh.
+const SATCHEL_STANDOFF: float = 0.045
+var top: Top = Top.TEE
+var bag: Bag = Bag.NONE
+var ease: float = 0.0  # extra cloth radius, metres at 1.75 m
+var cuff: float = 0.0  # trouser half width at the ankle, same scale
+var shirt_y: float = 0.0
 
 # --- proportions -------------------------------------------------------------------------
 var head_h: float = 0.23      # vertex to chin
@@ -112,10 +122,22 @@ static func from_identity(d: Dictionary) -> BodyParams:
 	p.beard = (fl & FLAG_BEARD) != 0 and p.sex == SEX_MALE and p.age >= 16.0
 	p.seed = int(d.get("appearance_seed", p.id))
 	var skin_v: float = clampf(float(d.get("skin", 100)) / 255.0, 0.0, 1.0)
-	p.top_color = _lin(d.get("top_rgb", Color(0.3, 0.35, 0.5)))
-	p.bottom_color = _lin(d.get("bottom_rgb", Color(0.15, 0.17, 0.22)))
+	p.top_color = _fabric_tone(_lin(d.get("top_rgb", Color(0.3, 0.35, 0.5))), p.seed ^ 0x7354)
+	p.bottom_color = _fabric_tone(_lin(d.get("bottom_rgb", Color(0.15, 0.17, 0.22))), p.seed ^ 0x4a4e)
 	p._derive(skin_v)
 	return p
+
+
+# Vary dye depth and fading within the supplied colour. Both tiers
+# consume this once per identity, independent of the garment RNG.
+static func _fabric_tone(base: Color, key: int) -> Color:
+	var bits := hash(key)
+	var depth := lerpf(0.81, 1.07, float(bits & 255) / 255.0)
+	var wear := float((bits >> 8) & 255) / 255.0
+	var warmth := float((bits >> 16) & 255) / 255.0
+	var fibre := Color(0.67, 0.72, 0.76).lerp(Color(0.84, 0.74, 0.60), warmth)
+	var dyed := Color(base.r * depth, base.g * depth, base.b * depth)
+	return _lin(dyed.lerp(fibre, 0.14 * wear * wear))
 
 
 ## Converts an sRGB clothing colour to the albedo the shader expects
@@ -200,7 +222,12 @@ func _derive(skin_v: float) -> void:
 	# --- colours ---
 	skin_color = skin_tone(skin_v, rng.randf_range(-1.0, 1.0))
 	var hc: Color = HAIR_COLORS[hair_color_index]
-	hair_color = Color(hc.r * rng.randf_range(0.9, 1.1), hc.g * rng.randf_range(0.9, 1.1), hc.b * rng.randf_range(0.9, 1.1))
+	# Vary depth as a whole. Independent channel jitter made pale hair
+	# turn green or violet. Preserve the three draws for later traits.
+	var value := rng.randf_range(0.90, 1.10)
+	var warmth := rng.randf_range(-0.035, 0.035)
+	var tint := rng.randf_range(-0.015, 0.015)
+	hair_color = Color(hc.r * (value + warmth), hc.g * (value + tint), hc.b * (value - warmth))
 	if hair_style == HAIR_BALD:
 		beard = beard and true
 	lip_tint = skin_color.lerp(Color(0.55, 0.22, 0.22), 0.28 if not female else 0.42)
@@ -211,6 +238,29 @@ func _derive(skin_v: float) -> void:
 	sleeve = 1.0 if rng.randf() < 0.62 else 0.42
 	hem = 1.0 if rng.randf() < (0.86 if adult > 0.5 else 0.7) else 0.45
 	neckline = rng.randf_range(0.0, 0.025) * s
+	# Consume only the tail of this stream. Changing a coat must never change
+	# the person's face, limb lengths or stride.
+	if sleeve < 0.9:
+		top = [Top.TEE, Top.TEE, Top.STRIPE, Top.SHIRT][rng.randi_range(0, 3)]
+	else:
+		top = [Top.KNIT, Top.SHIRT, Top.JACKET, Top.HOODIE, Top.OVERSHIRT, Top.VEST][rng.randi_range(0, 5)]
+	var outer: bool = top >= Top.JACKET
+	ease = rng.randf_range(0.007, 0.019) + (0.016 if outer else 0.0)
+	cuff = rng.randf_range(0.044, 0.072)
+	shirt_y = hip_y + (rng.randf_range(-0.05, -0.012) if outer else rng.randf_range(-0.035, 0.04)) * s
+	# A loose button-down worn open has the two fronts of a light
+	# jacket. Share that cut in both tiers but retain its thinner fit.
+	if top == Top.SHIRT and sleeve > 0.9 and ease >= 0.013:
+		top = Top.JACKET
+		shirt_y = minf(shirt_y, hip_y - 0.015 * s)
+	var carry: float = rng.randf()
+	if age >= 5.0:
+		if occupation == 1 or occupation == 7:
+			bag = Bag.PACK if carry < 0.68 else Bag.NONE
+		elif carry < 0.16:
+			bag = Bag.PACK
+		elif carry < 0.39:
+			bag = Bag.SATCHEL
 
 
 ## Skin albedo for the protocol tone (0 lightest .. 1 darkest) with a small
@@ -235,6 +285,15 @@ func thigh_length() -> float:
 
 func shin_length() -> float:
 	return knee_y - ankle_y
+
+
+func strap_center(side: float) -> Vector3:
+	var s: float = height / 1.75
+	# Unloaded webbing rests on the jacket. The grip solver pulls
+	# from this same point when the thumb slips underneath.
+	var depth := chest_d * 0.39 + (ease - 0.026) * s + 0.09 * bust
+	depth += 0.004 * s * (1.0 - smoothstep(1.3, 1.6, height))
+	return Vector3(side * shoulder_half * 0.69, shoulder_y - 0.025 * s, depth)
 
 
 ## Shoulder joint (upper-arm pivot) of side [param side] (+1 left/+X, -1 right).

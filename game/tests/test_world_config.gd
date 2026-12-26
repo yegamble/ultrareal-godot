@@ -102,6 +102,8 @@ func test_ui_round_trip() -> void:
 	(ui.density_sliders["vegetation_density"] as HSlider).value = 0.83
 	ui.arch_opt.select(2)
 	ui.arch_opt.item_selected.emit(2)
+	ui.floor_plan_opt.select(1)
+	ui.floor_plan_opt.item_selected.emit(1)
 	(ui.fidelity_opts["destruction_fidelity"] as OptionButton).item_selected.emit(4)
 	ui.persist_opt.item_selected.emit(3)
 	ui.npc_spin.value = 300
@@ -110,6 +112,7 @@ func test_ui_round_trip() -> void:
 	check_near(float(c.data["gravity"]), 3.71, 1e-6, "gravity from spinbox")
 	check_near(float(c.data["vegetation_density"]), 0.83, 1e-6, "density from slider")
 	check_eq(str(c.data["arch_style"]), WorldConfig.ARCH_STYLES[2], "arch style")
+	check_eq(c.data["connected_rooms"], false, "classic hall selected")
 	check_eq(int(c.data["destruction_fidelity"]), 4, "fidelity")
 	check_eq(int(c.data["persistence"]), 3, "persistence")
 	check_eq(int(c.data["max_active_npcs"]), 300, "max active people from spinbox")
@@ -136,8 +139,10 @@ func test_ui_round_trip() -> void:
 	await frames(1)
 	ui2._apply_share(share)
 	check_eq(ui2.get_config().to_json(), json, "paste into a new form")
+	check_eq(ui2.floor_plan_opt.text, "Classic hall", "share restores the selected floor plan")
 	ui2.set_config(WorldConfig.from_preset("forest", "7"))
 	check_eq(ui2.seed_edit.text, "7", "set_config updates the seed field")
+	check_eq(ui2.floor_plan_opt.text, "Connected rooms", "preset restores the default floor plan")
 
 
 func test_preset_values_and_validation() -> void:
@@ -284,3 +289,13 @@ func test_older_generator_load_text() -> void:
 	check(t.contains("v3") and t.contains("v%d" % WorldConfig.GEN_VERSION), "names both generator versions: " + t)
 	check(t.contains("upgrades"), "says the core upgrades it")
 	check(not t.contains("refused"), "no longer claims every changed save is refused")
+
+
+func test_legacy_floor_plan_round_trip() -> void:
+	var c := WorldConfig.from_preset("suburb", "7")
+	check(c.to_dict()["connected_rooms"] == true, "new floor plans")
+	var legacy: Dictionary = c.to_dict()
+	legacy.erase("connected_rooms")
+	var loaded := WorldConfig.from_json(JSON.stringify(legacy))
+	check(loaded.to_dict()["connected_rooms"] == false, "old shares keep wall indices")
+	check(WorldConfig.from_share_string(loaded.to_share_string()).to_dict()["connected_rooms"] == false, "legacy share remains explicit")

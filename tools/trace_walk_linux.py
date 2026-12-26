@@ -1,0 +1,186 @@
+"""Run the headless Laptop walk with external Linux CPU sampling.
+
+Pass --crowd to profile the 50 and 128 walker stress test instead.
+Run tools/test_godot.sh once first to import the game. Set GODOT to the
+editor path. Steal time is per virtual CPU, not per process. It can be
+accounted late, so never subtract it from a frame or waive a failing test.
+"""
+import argparse
+import bisect
+from collections import Counter
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def quota_counter():
+    # The child inherits our cgroup. Never substitute host-wide counters.
+    try:
+        for line in Path("/proc/self/cgroup").read_text().splitlines():
+            if line.startswith("0::/") and ".." not in line.split("/"):
+                path = Path("/sys/fs/cgroup") / line[4:] / "cpu.stat"
+                if path.is_file():
+                    return path
+    except OSError:
+        pass
+    return None
+
+
+def throttles(path):
+    if path is not None:
+        try:
+            for line in path.read_text().splitlines():
+                if line.startswith("nr_throttled "):
+                    return int(line.split()[1])
+        except OSError:
+            pass
+    return None
+
+
+def sample(pid, quota):
+    # Field 39 is the last CPU. The comm field can contain spaces.
+    fields = Path(f"/proc/{pid}/task/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    cpu = int(fields[36])
+    state = fields[0]
+    # Only query the kernel wait site if the main thread is asleep. Some
+    # hosts hide it (0). State and wait site are sampled, not durations.
+    wait = ""
+    if state in ("S", "D"):
+        try:
+            wait = Path(f"/proc/{pid}/wchan").read_text().strip()
+        except OSError:
+            pass
+    # Task-local minor/major faults (fields 10 and 12), excluding workers.
+    faults = int(fields[7]), int(fields[9])
+    # schedstat is task-local. Other game threads and unrelated processes
+    # are excluded, even if the main thread migrated between CPUs.
+    try:
+        running, queued, _ = map(int, Path(f"/proc/{pid}/schedstat").read_text().split())
+    except (OSError, ValueError):
+        running = queued = None
+    limited = throttles(quota)
+    with open("/proc/stat") as stats:
+        for line in stats:
+            if line.startswith(f"cpu{cpu} "):
+                return time.time_ns() / 1e6, cpu, int(line.split()[8]), state, wait, *faults, limited, running, queued
+    return None
+
+
+def phase_samples(frame, rows):
+    """Correlate sampled waits to callback windows after the walk has finished.
+
+    Timestamps are approximate near boundaries. Counts are observations,
+    never milliseconds, and unsampled intervals remain visible.
+    """
+    if "physics_callbacks_us" not in frame:
+        return []
+    spans = [("process", frame["process_ms"]), ("between", frame["between_ms"])]
+    for index, duration in enumerate(frame["physics_callbacks_us"]):
+        if index:
+            spans.append(("gap", frame["physics_gaps_us"][index - 1] / 1000))
+        spans.append(("callbacks", duration / 1000))
+    spans.append(("after", frame["after_physics_ms"]))
+    start = frame["unix_ms"] - frame["frame_ms"]
+    result = []
+    for name, duration in spans:
+        end = start + duration
+        if duration > 0:
+            window = [row for row in rows if start <= row[0] < end]
+            result.append(dict(phase=name, ms=duration, samples=len(window),
+                               states=Counter(row[3] for row in window),
+                               waits=Counter(row[4] for row in window if row[4] not in ("", "0"))))
+        start = end
+    return result
+
+
+def report(frame, samples, times):
+    end = frame["unix_ms"]
+    first = bisect.bisect_left(times, end - frame["frame_ms"]) - 1
+    last = bisect.bisect_left(times, end)
+    if first < 0 or last >= len(times):
+        return
+    window = samples[first:last + 1]
+    cpus = {row[1] for row in window}
+    inside = [row for row in window if end - frame["frame_ms"] <= row[0] <= end]
+    result = dict(frame, phases=phase_samples(frame, inside), samples=len(window), cpus=sorted(cpus),
+                  thread_states=Counter(row[3] for row in inside),
+                  wait_sites=Counter(row[4] for row in inside if row[4] and row[4] != "0"),
+                  sample_window_ms=times[last] - times[first],
+                  max_sample_gap_ms=max(b[0] - a[0] for a, b in zip(window, window[1:])))
+    # Deltas bracket the frame. A throttle can affect any cgroup member.
+    for column, name in enumerate(("minor_faults", "major_faults", "cgroup_throttles"), 5):
+        start, stop = window[0][column], window[-1][column]
+        if start is not None and stop is not None and stop >= start:
+            result[name] = stop - start
+    # These include time on either side of the frame in the two bracketing
+    # samples. Keep the bracket width and raw frame duration in the report.
+    if len(window[0]) >= 10 and len(window[-1]) >= 10:
+        for column, name in ((8, "thread_running_ms"), (9, "thread_queued_ms")):
+            start, stop = window[0][column], window[-1][column]
+            if start is not None and stop is not None and stop >= start:
+                result[name] = (stop - start) / 1e6
+    if len(cpus) == 1:
+        ticks = window[-1][2] - window[0][2]
+        result["cpu_steal_ms"] = ticks * 1000 / os.sysconf("SC_CLK_TCK")
+    print("WALK_SAMPLE", json.dumps(result))
+
+
+def main():
+    if sys.platform != "linux":
+        sys.exit("Linux procfs required")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--crowd", action="store_true", help="sample both crowd test populations")
+    args = parser.parse_args()
+    test = "test_cpu_cost_50_and_128_people" if args.crowd else "frametime_walk_laptop"
+    game = Path(__file__).resolve().parents[1] / "game"
+    with tempfile.TemporaryDirectory() as tmp:
+        env = dict(os.environ, XDG_DATA_HOME=tmp, ULTRAREAL_SAVE_ROOT=tmp + "/saves",
+                   ULTRAREAL_UNATTENDED="1", ULTRAREAL_WALK_TRACE="1", ULTRAREAL_NO_SKIP="1")
+        os.mkdir(env["ULTRAREAL_SAVE_ROOT"])
+        cmd = [env.get("GODOT", "godot"), "--headless", "--log-file", tmp + "/godot.log",
+               "--path", str(game), "-s", "res://tests/run_tests.gd", "--", test]
+        samples = []
+        quota = quota_counter()
+        with tempfile.TemporaryFile(mode="w+") as log:
+            with subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log,
+                                  stderr=subprocess.STDOUT, env=env) as proc:
+                try:
+                    while proc.poll() is None:
+                        row = sample(proc.pid, quota)
+                        if row:
+                            samples.append(row)
+                        time.sleep(0.002)
+                except (FileNotFoundError, ProcessLookupError):
+                    # A process can finish between poll and the procfs read.
+                    proc.wait(timeout=2)
+                finally:
+                    if proc.poll() is None:
+                        proc.terminate()
+            log.seek(0)
+            output = log.read()
+        print(output, end="")
+        times = [s[0] for s in samples]
+        for line in output.splitlines():
+            if line.startswith("CROWD_PEAK "):
+                report(json.loads(line.removeprefix("CROWD_PEAK ")), samples, times)
+            elif line.startswith("WALK "):
+                walk = json.loads(line[5:])
+                # Keep all peaks even if the frame was under 30 ms or
+                # the bounded list of slow frames had already filled.
+                frames = {f["frame"]: f for f in walk["slow_frames"]}
+                for peak in (walk["longest"], walk["client_peak"], walk["receive_peak"], walk["people_peak"]):
+                    if "unix_ms" in peak:
+                        frames.setdefault(peak["frame"], peak)
+                for frame in frames.values():
+                    report(frame, samples, times)
+        if "SCRIPT ERROR" in output or "1 passed, 0 failed" not in output:
+            return 1
+        return proc.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

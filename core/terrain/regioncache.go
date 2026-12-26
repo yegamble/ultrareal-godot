@@ -66,6 +66,13 @@ func (c *regionCache) get(ctx context.Context, rx, rz int64) (*region, error) {
 		}
 		return e.r, nil
 	}
+	// Don't start another erosion run for an overview or tile that has
+	// been cancelled. Any shared computation already in flight still
+	// completes, and a ready cache hit stays cheap.
+	if err := ctx.Err(); err != nil {
+		c.mu.Unlock()
+		return nil, err
+	}
 	e = &regionEntry{key: k, ready: make(chan struct{})}
 	c.m[k] = e
 	c.mu.Unlock()

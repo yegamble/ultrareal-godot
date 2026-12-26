@@ -76,9 +76,15 @@ func _interiors_doors_glass(transport: String) -> void:
 	if check(glass >= 0, "a window"):
 		var gh: Dictionary = w.buildings.hit_for(b.id, glass)
 		var gp: Vector3 = gh["position"]
-		var gn: Vector3 = (b.basis() * Basis(Vector3.UP, b.cyaw(glass))) * Vector3(0, 0, 1)
+		# The first pane may face the rear or side. Throw from outside, so
+		# the new bathroom partition cannot redirect the crate indoors.
+		var frame: Transform3D = BuildingShapes.canonical(b.local_frame(glass), b.size(glass), b.pos(glass))[0]
+		var gn: Vector3 = b.basis() * frame.basis.z
+		var start: Vector3 = gp + gn * 2.5
+		var ray: Dictionary = h.ray(start, gp - gn * 0.1)
+		check(ray.get("rid") == gh["rid"] and ray.get("shape") == gh["shape"], "clear throw to the selected pane")
 		var crate_kind: int = 1
-		var id: int = w.props.spawn_new(crate_kind, Transform3D(Basis.IDENTITY, gp + gn * 2.5))
+		var id: int = w.props.spawn_new(crate_kind, Transform3D(Basis.IDENTITY, start))
 		var crate: SimBody = w.props.get_prop(id)
 		crate.gravity_scale = 0.0
 		crate.linear_velocity = -gn * 9.0

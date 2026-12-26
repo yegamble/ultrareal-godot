@@ -388,6 +388,11 @@ func (p *Plan) Cleared(x, z float64) bool {
 			return true
 		}
 	}
+	for _, i := range c.lots {
+		if di := p.lots[i].Driveway; di >= 0 && p.drives[di].walk.contains(q, 0.22) {
+			return true
+		}
+	}
 	for _, i := range c.pads {
 		if p.grade.footprints[i].Contains(q, 1.5) {
 			return true

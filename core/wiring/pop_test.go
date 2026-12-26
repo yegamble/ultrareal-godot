@@ -141,7 +141,7 @@ func TestPopulationThroughEngine(t *testing.T) {
 	if err := json.Unmarshal([]byte(wi.InfoJSON), &info); err != nil {
 		t.Fatal(err)
 	}
-	if info.Population == nil || info.Population.Residents == 0 || info.Population.MaxActive != 128 || len(info.Population.Activities) != 7 {
+	if info.Population == nil || info.Population.Residents == 0 || info.Population.MaxActive != 128 || len(info.Population.Activities) != 8 || info.Population.Activities[7] != "driving" {
 		t.Fatalf("WorldInfo population: %+v", info.Population)
 	}
 	t.Logf("population: %d residents in %d households", info.Population.Residents, info.Population.Households)

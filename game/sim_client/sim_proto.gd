@@ -42,6 +42,8 @@ const SNAPSHOT_RESULT: int = 0x8C
 const OVERVIEW: int = 0x8B
 const NPC_BATCH: int = 0x8D
 const NPC_IDENTITY: int = 0x8E
+const VEHICLE_BATCH: int = 0x94
+const VEHICLE_BYTES: int = 59
 const NPC_PLACE: int = 0x8F
 const CHUNK_DATA: int = 0x90
 const CHUNK_DROP: int = 0x91
@@ -140,6 +142,7 @@ static func type_name(t: int) -> String:
 		SNAPSHOT_RESULT: return "SnapshotResult"
 		NPC_BATCH: return "NpcBatch"
 		NPC_IDENTITY: return "NpcIdentity"
+		VEHICLE_BATCH: return "VehicleBatch"
 		NPC_PLACE: return "NpcPlace"
 		CHUNK_DATA: return "ChunkData"
 		CHUNK_DROP: return "ChunkDrop"
@@ -595,6 +598,11 @@ static func decode(f: PackedByteArray) -> Dictionary:
 			if people.size() == 1 and people[0] == null:
 				return _err(out, "bad NpcIdentity")
 			out["people"] = people
+		VEHICLE_BATCH:
+			if f.size() < o + 12 or f.size() != o + 12 + f.decode_u32(o + 8) * VEHICLE_BYTES:
+				return _err(out, "bad VehicleBatch")
+			out["calendar"] = f.decode_double(o)
+			out["vehicles"] = f.slice(o + 12)
 		NPC_PLACE:
 			if f.size() < o + 4:
 				return _err(out, "short NpcPlace")

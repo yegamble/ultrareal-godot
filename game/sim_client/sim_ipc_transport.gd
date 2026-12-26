@@ -149,12 +149,17 @@ func send(frame: PackedByteArray) -> void:
 
 
 func poll(out: Array[PackedByteArray], max_bytes: int) -> int:
+	if status == Status.OPEN:
+		_tcp.poll()
+		# The core can exit between update() and this poll, particularly
+		# just after Bye. Never ask a closed socket for its byte count.
+		if _tcp.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+			_fail("connection to the core closed")
 	if status != Status.OPEN:
 		# After a failure, whole frames already received are still delivered.
 		var k: int = _asm.drain(out) if status == Status.FAILED else 0
 		frames_received += k
 		return k
-	_tcp.poll()
 	var avail: int = _tcp.get_available_bytes()
 	var n: int = 0
 	if avail > 0:

@@ -75,7 +75,8 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
 
 - TODO Characters from the asset pipeline: MPFB-class generated humans (CC0 /
   AGPL-exempt output), hair cards, CC0 mocap clips for walk / idle / sit. Procedural
-  rigs stay as the far tier.
+  rigs stay as the far tier. [Procedural comparison](docs/reports/five-metres-posture.md)
+  shows where side-lit hair and faces still need work at five metres.
 - TODO Forest interior still light: moss and understory layer, darker lower crowns;
   bright patches visible from the forest floor (report C10).
 - TODO Far forest beyond the loaded terrain is a flat mottled plane: distant relief

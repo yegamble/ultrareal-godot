@@ -3,10 +3,10 @@
 // angles per instance (two-segment skinning about template joint pivots);
 // arms swing opposite to the legs. Per-instance data:
 //   COLOR  = (top rgb565 | flags << 16, bottom rgb565 | skin << 16,
-//             hair rgb565 | shoe << 16, arm flexion bias (rad))
+//             hair rgb565 | shoe << 16 | top << 18 | bag << 21, four 6-bit arm angles)
 //            flags: 1 long sleeves, 2 long trousers, 4..8 hair class
-//            (0 short cap, 1 long, 2 ponytail, 3 bald), 16 outdoors
-//   CUSTOM = (left thigh angle, left knee flexion, right thigh, right knee) rad
+//            (0 short cap, 1 long, 2 ponytail, 3 bald), 16 outdoors, upper 3 bits signed eye shift
+//   CUSTOM = (left thigh angle, left knee + 4 * signed yaw step, right thigh, right knee + 4 * signed load) rad
 // The template mesh carries CUSTOM1 = (segment a, segment b, weight b).
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
@@ -24,12 +24,13 @@ uniform float waist = 0.58;
 
 varying vec4 v_c0;
 varying flat float v_part;
+varying flat float v_eye_x;
 varying flat vec3 v_top;
 varying flat vec3 v_bottom;
 varying flat vec3 v_skin;
 varying flat vec3 v_hair;
 varying flat vec3 v_shoe;
-varying flat vec2 v_cloth;
+varying flat vec4 v_cloth;
 varying flat float v_outdoors;
 
 vec3 rotx(vec3 v, float a) {
@@ -47,7 +48,7 @@ vec3 rgb565(uint v) {
 	return lin(vec3(float((v >> 11u) & 31u) / 31.0, float((v >> 5u) & 63u) / 63.0, float(v & 31u) / 31.0));
 }
 
-void seg_xf(int id, vec3 p, vec3 n, vec4 ang, float arm, out vec3 po, out vec3 no) {
+void seg_xf(int id, vec3 p, vec3 n, vec4 ang, vec4 arms, out vec3 po, out vec3 no) {
 	po = p;
 	no = n;
 	if (id == 0) {
@@ -79,50 +80,102 @@ void seg_xf(int id, vec3 p, vec3 n, vec4 ang, float arm, out vec3 po, out vec3 n
 	vec3 m = left ? vec3(1.0) : vec3(-1.0, 1.0, 1.0);
 	vec3 S = shoulder_l * m;
 	vec3 EL = elbow_l * m;
-	float sw = 0.5 * (left ? (ang.z - ang.x) : (ang.x - ang.z));
-	float sh = arm + sw;
-	float el = 0.2 + 0.35 * max(sh, 0.0) + arm * 1.1;
+	float sh = left ? arms.x : arms.z;
+	float el = left ? arms.y : arms.w;
 	if (id == 7 || id == 9) {
 		po = rotx(p - S, -sh) + S;
 		no = rotx(n, -sh);
 	} else {
 		vec3 e1 = rotx(EL - S, -sh) + S;
-		po = rotx(p - EL, -(sh + el)) + e1;
+		po = rotx(p - EL, -(sh + el));
 		no = rotx(n, -(sh + el));
+		// A folded forearm reaches across the chest, toward a strap.
+		if (el > 2.0 && sh < 0.3) {
+			float s = 0.66 * m.x;
+			mat2 inward = mat2(vec2(0.7513, s), vec2(-s, 0.7513));
+			po.xz = inward * po.xz;
+			no.xz = inward * no.xz;
+		}
+		po += e1;
 	}
 }
 
 void vertex() {
 	v_c0 = CUSTOM0;
 	v_part = CUSTOM0.x;
-	uint c0 = uint(COLOR.r + 0.5);
-	uint c1 = uint(COLOR.g + 0.5);
-	uint c2 = uint(COLOR.b + 0.5);
+	// Exact integers. Adding 0.5 rounds odd shirt and trouser colours up above 2^23.
+	uint c0 = uint(COLOR.r);
+	int eyes = int(c0 >> 21u);
+	v_eye_x = float(eyes >= 4 ? eyes - 8 : eyes) / 128.0;
+	uint c1 = uint(COLOR.g);
+	uint c2 = uint(COLOR.b);
 	uint flags = c0 >> 16u;
 	v_top = rgb565(c0 & 65535u);
 	v_bottom = rgb565(c1 & 65535u);
 	v_skin = lin(hh_skin_tone(float(c1 >> 16u) / 255.0));
 	v_hair = rgb565(c2 & 65535u);
-	uint shoe = c2 >> 16u;
+	uint shoe = (c2 >> 16u) & 3u;
 	v_shoe = lin(shoe == 0u ? vec3(0.06, 0.055, 0.05) : (shoe == 1u ? vec3(0.16, 0.1, 0.06) : (shoe == 2u ? vec3(0.8, 0.8, 0.78) : vec3(0.22, 0.22, 0.24))));
-	v_cloth = vec2((flags & 1u) != 0u ? 1.0 : 0.42, (flags & 2u) != 0u ? 1.0 : 0.45);
+	v_cloth.xy = vec2((flags & 1u) != 0u ? 1.0 : 0.42, (flags & 2u) != 0u ? 1.0 : 0.45);
 	v_outdoors = (flags & 16u) != 0u ? 1.0 : 0.0;
+	v_cloth.zw = vec2(float((c2 >> 18u) & 7u), float(c2 >> 21u) * v_outdoors);
 	uint hair_cls = (flags >> 2u) & 3u;
 	vec4 ang = INSTANCE_CUSTOM;
-	float arm = COLOR.a;
+	float turn_step = floor(ang.y * 0.25);
+	ang.y -= 4.0 * turn_step;
+	float load_step = floor(ang.w * 0.25);
+	ang.w -= 4.0 * load_step;
+	// Apply the same lateral shift to the torso, arms and clothing.
+	// Weight by rest height so a planted shoe never follows the pelvis.
+	float transfer = smoothstep(ankle_l.y * 1.6, hip_l.y, VERTEX.y);
+	float shift = load_step * (0.019 / 31.0) * hip_l.y * transfer;
+	// HumanPose._pack_arms: left shoulder, elbow, right shoulder, elbow.
+	uvec4 bits = uvec4(uint(COLOR.a)) >> uvec4(0u, 6u, 12u, 18u);
+	vec4 arms = vec4(bits & uvec4(63u)) / 24.0 - vec4(1.0, 0.0, 1.0, 0.0);
 	int sa = int(CUSTOM1.x + 0.5);
 	int sb = int(CUSTOM1.y + 0.5);
 	vec3 pa;
 	vec3 na;
 	vec3 pb;
 	vec3 nb;
-	seg_xf(sa, VERTEX, NORMAL, ang, arm, pa, na);
-	seg_xf(sb, VERTEX, NORMAL, ang, arm, pb, nb);
+	seg_xf(sa, VERTEX, NORMAL, ang, arms, pa, na);
+	seg_xf(sb, VERTEX, NORMAL, ang, arms, pb, nb);
 	VERTEX = mix(pa, pb, CUSTOM1.z);
+	VERTEX.x += shift;
 	NORMAL = normalize(mix(na, nb, CUSTOM1.z));
+	// Turn the face and hair about the neck together. Let the ends of
+	// long hair stay closer to the shoulders as the head turns.
+	// Small looks stay in the neck. Recruit the shoulders progressively
+	// beyond 4.5 degrees, reaching about one fifth of a full glance.
+	float follow = sign(turn_step) * max(abs(turn_step) - 5.0, 0.0) / 256.0;
+	if (turn_step != 0.0 && v_part >= 5.0 && v_part <= 10.0) {
+		float yaw = turn_step * (1.0 / 64.0);
+		if (v_part == 6.0 || v_part == 10.0) {
+			yaw = mix(follow, yaw, smoothstep(-0.23, -0.055, VERTEX.y - head_c.y));
+		}
+		float c = cos(yaw);
+		float s = sin(yaw);
+		mat2 turn = mat2(vec2(c, -s), vec2(s, c));
+		vec2 pivot = head_c.xz + vec2(shift, 0.0);
+		VERTEX.xz = pivot + turn * (VERTEX.xz - pivot);
+		NORMAL.xz = turn * NORMAL.xz;
+	} else if (follow != 0.0 && (v_part < 1.5 || v_part == 3.0 || v_part > 10.5)) {
+		// Twist the shirt and straps together. Arms and hands inherit the
+		// shoulder rotation even when the wrists swing below the waist.
+		float yaw = follow;
+		if (v_part == 0.0 || v_part > 10.5) {
+			yaw *= smoothstep(hip_l.y, shoulder_l.y, VERTEX.y);
+		}
+		// At most 0.102 radians. Small-angle error below 0.1 mm at 0.5 m.
+		float c = 1.0 - 0.5 * yaw * yaw;
+		mat2 twist = mat2(vec2(c, -yaw), vec2(yaw, c));
+		vec2 pivot = vec2(shift, 0.0);
+		VERTEX.xz = pivot + twist * (VERTEX.xz - pivot);
+		NORMAL.xz = twist * NORMAL.xz;
+	}
 	// Hair parts not worn by this instance collapse into the head.
 	float part = CUSTOM0.x;
-	bool drop = (part > 5.5 && part < 6.5 && hair_cls != 1u) || (part > 9.5 && hair_cls != 2u) || (part > 4.5 && part < 5.5 && hair_cls == 3u);
+	bool drop = (part > 5.5 && part < 6.5 && hair_cls != 1u) || (part == 10.0 && hair_cls != 2u) || (part == 11.0 && UV.x != v_cloth.w) || (part > 4.5 && part < 5.5 && hair_cls == 3u);
 	if (drop) {
 		VERTEX = head_c;
 	}
@@ -138,6 +191,9 @@ void fragment() {
 	L.lip = mix(v_skin, lin(vec3(0.55, 0.22, 0.22)), 0.35);
 	L.iris = vec3(0.15, 0.1, 0.06);
 	L.frame = vec3(0.05);
+	L.cut = v_cloth.z;
+	L.bag = v_cloth.w;
+	L.satchel_travel = 0.0;
 	L.sleeve = v_cloth.x;
 	L.hem = v_cloth.y;
 	L.collar = collar;
@@ -145,6 +201,9 @@ void fragment() {
 	L.stubble = 0.0;
 	L.outdoors = v_outdoors;
 	L.detail = 0.0;
+	L.speech = vec2(0.0);
+	L.turn_blink = 0.0;
+	L.attention = vec4(v_eye_x, 0.0, 0.0, 0.0);
 	vec3 alb;
 	float rough;
 	float spec;

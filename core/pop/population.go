@@ -99,6 +99,7 @@ type Population struct {
 	idMsg    proto.NpcIdentity
 	placeMsg proto.NpcPlace
 	batch    proto.NpcBatch
+	vehicles proto.VehicleBatch
 
 	statsMu sync.Mutex
 	stats   sim.PopulationStats
@@ -139,6 +140,9 @@ func New(m *Model, src StructureSource, maxActive int) *Population {
 	p.idMsg.People = make([]proto.NpcPerson, 0, p.cap)
 	p.placeMsg.Places = make([]proto.NpcPlaceEntry, 0, p.cap)
 	p.batch.Npcs = make([]proto.Npc, 0, p.cap)
+	if m.cars != nil {
+		p.vehicles.Vehicles = make([]proto.Vehicle, 0, len(m.cars.homes))
+	}
 	p.stats = sim.PopulationStats{Residents: n, Households: m.census.Households(), ActiveCap: p.cap}
 	return p
 }
@@ -166,7 +170,19 @@ func Factory(ctx context.Context, w sim.WorldContext) (sim.Population, error) {
 	if em, ok := w.Environment.(*env.Model); ok {
 		sky = EnvSky{M: em}
 	}
-	m := NewModel(w.Config, plan, ground, sky)
+	// Existing households, including any displaced by structural damage,
+	// retain their homes when loading a save created before mixed land use.
+	mixed := true
+	if len(w.PopulationState) > 0 {
+		var header struct {
+			Mixed bool `json:"mixed_use"`
+		}
+		if err := json.Unmarshal(w.PopulationState, &header); err != nil {
+			return nil, fmt.Errorf("population header: %w", err)
+		}
+		mixed = header.Mixed
+	}
+	m := newModel(w.Config, plan, ground, sky, mixed)
 	if gerr != nil {
 		return nil, fmt.Errorf("population ground: %w", gerr)
 	}
@@ -197,7 +213,7 @@ func (s EnvSky) SunUp(t float64) float64 { return s.M.SunDirection(t)[1] }
 func (p *Population) Model() *Model { return p.m }
 
 // EnvChanged implements sim.Population.
-func (p *Population) EnvChanged() { p.epoch++ }
+func (p *Population) EnvChanged() { p.epoch++; p.m.resetTraffic() }
 
 // stateCached evaluates resident res at sim time t from its cached plan.
 func (p *Population) stateCached(res int, t float64) (State, error) {
@@ -283,6 +299,7 @@ func (p *Population) Advance(simTime, simDT, realDT float64, v sim.ViewerState, 
 			emit(&p.batch)
 			p.sentNonEmpty = false
 		}
+		p.clearVehicles(emit)
 		p.publish(start)
 		return changed
 	}
@@ -290,6 +307,7 @@ func (p *Population) Advance(simTime, simDT, realDT float64, v sim.ViewerState, 
 	if !p.selected || p.sinceSelect >= selectInterval || moved || p.epoch != p.selEpoch {
 		p.selectActive(simTime, v)
 	}
+	kept := 0
 	for i := range p.active {
 		n := &p.active[i]
 		st, err := p.stateCached(int(n.res), simTime)
@@ -297,16 +315,29 @@ func (p *Population) Advance(simTime, simDT, realDT float64, v sim.ViewerState, 
 			p.planErrs++
 			st = State{Away: true, Building: -1, Room: -1, Seg: -1}
 		}
+		// The door closes between selections. Retire the pedestrian
+		// immediately, before avoidance or a clock-jump transition.
+		if st.InCar {
+			p.slot[n.res] = -1
+			continue
+		}
 		n.far = st
 		if n.tr.on {
 			p.stepTransition(n, simTime)
 		}
+		if i != kept {
+			p.active[kept] = *n
+			p.slot[n.res] = int32(kept)
+		}
+		kept++
 	}
+	p.active = p.active[:kept]
 	p.updateNear(simDT, v.Obstacles)
 	p.nObstacles = len(v.Obstacles)
 	if p.sincePush >= pushInterval {
 		p.sincePush = math.Mod(p.sincePush, pushInterval)
 		p.push(emit)
+		p.pushVehicles(simTime, v, emit)
 	}
 	p.publish(start)
 	return changed
@@ -353,6 +384,9 @@ func (p *Population) selectPos(i int, t float64) (pos [3]float64, visible, ok bo
 		p.planErrs++
 		return pos, false, false
 	}
+	if st.InCar {
+		return st.Pos, false, true
+	}
 	if s := p.slot[i]; s >= 0 && p.active[s].tr.on {
 		return p.active[s].pos, true, true
 	}
@@ -395,6 +429,9 @@ func (p *Population) bruteCandidates(simTime float64, v sim.ViewerState) (cs []c
 		}
 		if st.Away {
 			away++
+		}
+		if st.InCar {
+			continue
 		}
 		pos, visible := st.Pos, !st.Away
 		if s := p.slot[i]; s >= 0 && p.active[s].tr.on {
@@ -460,8 +497,24 @@ func (p *Population) push(emit func(proto.Message)) {
 			flags |= 2
 		}
 		n.entered = false
+		// Working is the schedule. The desk pose only fits a seat.
+		// Stand between appointments and converse with a patient in the room.
+		pose := n.act
+		if pose == ActWorking && n.bld >= 0 && p.m.census.roles[n.bld] == clinic {
+			in := p.m.rooms.get(int(n.bld))
+			if in.consult >= 0 && p.m.census.people[n.res].destination.idx == int32(in.consult) {
+				pose = ActIdle
+				for j := range p.active {
+					visitor := &p.active[j]
+					if visitor.bld == n.bld && visitor.far.Purpose == PurAppointment && visitor.act == ActTalking && visitor.far.Room == n.far.Room {
+						pose = ActTalking
+						break
+					}
+				}
+			}
+		}
 		p.batch.Npcs = append(p.batch.Npcs, proto.Npc{ID: id, Pos: n.pos, Heading: float32(n.heading), Speed: float32(n.speed),
-			Activity: uint8(n.act), Flags: flags})
+			Activity: uint8(pose), Flags: flags})
 	}
 	if len(p.idMsg.People) > 0 {
 		emit(&p.idMsg)
@@ -534,12 +587,23 @@ func (p *Population) Info(info map[string]any) {
 // habitable again) since the last check. It reports whether the
 // persistent deviations changed.
 func (p *Population) checkStructures(cal float64) bool {
+	oldEpoch := p.epoch
 	m := p.m
 	changed := false
 	if p.src != nil {
 		if v := p.src.StructureVersion(); v != p.structVer {
 			p.structVer = v
 			m.devMu.Lock()
+			for bi, v := range m.venues {
+				if len(v.staff) == 0 {
+					continue
+				}
+				closed := p.src.BuildingIntegrity(m.census.blds[bi].ID) < Uninhabitable
+				if closed != m.closed[bi] {
+					m.closed[bi] = closed
+					p.epoch++
+				}
+			}
 			for hi := range m.census.households {
 				h := &m.census.households[hi]
 				integrity := p.src.BuildingIntegrity(m.census.blds[h.Building].ID)
@@ -581,6 +645,9 @@ func (p *Population) checkStructures(cal float64) bool {
 	if changed {
 		p.epoch++
 	}
+	if oldEpoch != p.epoch {
+		m.resetTraffic()
+	}
 	return changed
 }
 
@@ -596,6 +663,7 @@ func (m *Model) SetDisplacements(ds []Displacement) {
 	m.devs = append(m.devs[:0], ds...)
 	m.sortDevs()
 	m.devMu.Unlock()
+	m.resetTraffic()
 }
 
 // Displacements returns a copy of the deviation list.
@@ -606,6 +674,7 @@ func (m *Model) Displacements() []Displacement {
 }
 
 type persisted struct {
+	Mixed     bool           `json:"mixed_use,omitempty"`
 	Version   int            `json:"v"`
 	Displaced []persistedDev `json:"displaced"`
 }
@@ -621,6 +690,7 @@ type persistedDev struct {
 func (p *Population) MarshalState() ([]byte, error) {
 	out := persisted{Version: 1, Displaced: []persistedDev{}}
 	if p.m != nil {
+		out.Mixed = p.m.census.mixed
 		for _, d := range p.m.Displacements() {
 			pd := persistedDev{Building: strconv.FormatUint(uint64(p.m.census.blds[p.m.census.households[d.Household].Building].ID), 10), Since: d.Since}
 			if !math.IsInf(d.Until, 1) {

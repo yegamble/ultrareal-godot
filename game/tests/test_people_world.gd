@@ -18,7 +18,13 @@ func _ready_world(transport: String) -> SimWorldHarness:
 
 ## Sets the clock and waits until the batches reflect it (people re-planned).
 func _clock(h: SimWorldHarness, hour: float) -> void:
-	h.client.env_control({"set_time_of_day_h": hour, "time_scale": 1.0})
+	# A clock jump makes active residents walk to their new destination.
+	# Allow half a simulated hour for the commute before sampling the
+	# requested hour. Keep normal speed for the poses and footing checks.
+	h.client.env_control({"set_time_of_day_h": hour - 0.5, "time_scale": 750.0})
+	for i: int in 120:
+		h.client.send_frame(SimProto.encode_tick(0, 0.02))
+	h.client.env_control({"time_scale": 1.0})
 	var until: int = Time.get_ticks_msec() + 2500
 	await SimHarness.wait_until(self, func() -> bool: return Time.get_ticks_msec() > until, 4000)
 

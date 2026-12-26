@@ -458,6 +458,25 @@ func test_crown_coverage() -> void:
 		check(float(c["fill_top"]) >= fill_min and float(c["fill_side"]) >= fill_min, "%s crown fill top %.2f side %.2f" % [form, c["fill_top"], c["fill_side"]])
 
 
+## No detached pine tufts at the LOD1 switch or in the baked silhouette.
+func test_pine_whorls_keep_their_branches() -> void:
+	var f: Dictionary = VegetationMeshGen.form("pine")
+	for v: int in VegetationMeshGen.VARIANTS:
+		var sk: Dictionary = VegetationMeshGen.skeleton(f, VegetationSpecies.variant_seed(int(_spec_of("pine")[3]), v), v)
+		var g: Dictionary = VegetationMeshGen.build_from(sk, f, 1)
+		var tips: Dictionary = {}
+		for p: Vector3 in (g["bark"] as MeshAccum).verts:
+			tips[p] = true
+		var branches: int = 0
+		for limb: Array in sk["limbs"]:
+			if int(limb[4]) == 1:
+				var pts: PackedVector3Array = limb[0]
+				check(tips.has(pts[-1]), "pine v%d LOD1 support reaches its branch tip" % v)
+				branches += 1
+		check_eq(int(g["cards"]), branches * 2, "pine v%d a branch spray and one leading tuft per primary" % v)
+		check((g["core"] as MeshAccum).tri_count() <= 48, "pine v%d LOD1 spends geometry on branch tips" % v)
+
+
 ## Crown AO is the depth in the crown: the shell is lit, the interior dark.
 func test_crown_ao_from_depth() -> void:
 	var f: Dictionary = VegetationMeshGen.form("oak")
@@ -476,6 +495,7 @@ func test_crown_ao_from_depth() -> void:
 ## the leaves fall), and the skeletons have many secondary twigs.
 func test_winter_twigs_present() -> void:
 	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
+	check(inc.contains("v_cq > 0.5 && ur_leaf < v_rnd * 0.98 + 0.01"), "fallen cluster cards leave only their connected mesh twigs")
 	check(inc.contains("float stem = step(tex.g, tex.r * 1.04 + 0.01);") and inc.contains("alpha *= max(step(v_rnd * 0.98 + 0.01, ur_leaf), stem);"), "leafless sprays keep their stems")
 	for atlas: String in ["oak_leaves", "birch_leaves", "beech_leaves", "palm_fronds", "leaf_clusters"]:
 		var img: Image = VegetationAssets.atlas_albedo(atlas).get_image().duplicate()
@@ -621,6 +641,7 @@ func test_impostor_frames_cells_and_framing() -> void:
 	# roughness 0.7 on the impostor): matte, crown AO also dims the sun.
 	var inc: String = FileAccess.get_file_as_string("res://materials/foliage_inc.gdshaderinc")
 	var imp: String = inc.substr(inc.find("// Impostor: the two baked frames"))
+	check(inc.contains("mirrored ? 1.0 - UV.x : UV.x") and inc.contains("mirrored ? -bx : bx"), "mirrored impostors also reflect their horizontal normal axis")
 	check(imp.contains("rough = 0.8;") and imp.contains("spec = 0.2;") and imp.contains("AO_LIGHT_AFFECT = 0.6;"), "impostor shading matches the cards")
 	# The headless renderer has no canopy texture. Guard both GPU paths
 	# against falling back to the local cover from the tree's own trunk.
@@ -777,6 +798,103 @@ func test_impostor_cache_round_trip() -> void:
 # --- clustered crowns (veg-leafy) -----------------------------------------------------
 
 const CLUSTERED: Array = ["oak", "beech", "birch", "alder", "tropical"]
+
+
+## Check the shipped tree variants, including small forks and bare winter twigs.
+func test_clustered_taper_and_orientation() -> void:
+	for form: String in CLUSTERED:
+		var f: Dictionary = VegetationMeshGen.form(form)
+		for v: int in VegetationMeshGen.VARIANTS:
+			var sk: Dictionary = VegetationMeshGen.skeleton(f, VegetationSpecies.variant_seed(int(_spec_of(form)[3]), v), v)
+			var reversed: int = 0
+			for limb: Array in sk["limbs"]:
+				if int(limb[4]) == 0:
+					continue
+				var radii: PackedFloat32Array = limb[1]
+				if radii[-1] <= 0.0 or radii[-1] >= radii[0]:
+					reversed += 1
+			check_eq(reversed, 0, "%s v%d branches taper towards their tips" % [form, v])
+			var isolated: int = 0
+			var masses: Array = sk["clumps"]
+			for mass: Array in masses:
+				var connected: bool = false
+				for other: Array in masses:
+					if mass[0] == other[0]:
+						continue
+					if (mass[0] as Vector3).distance_to(other[0]) < float(mass[1]) + float(other[1]):
+						connected = true
+						break
+				if not connected:
+					isolated += 1
+			check(isolated < masses.size() * 0.18, "%s v%d sparse foliage masses %d/%d" % [form, v, isolated, masses.size()])
+			var aligned: int = 0
+			var total: int = 0
+			for card: Array in sk["cards"]:
+				if int(card[12]) >= 3:
+					continue
+				var y: float = absf((card[2] as Vector3).y)
+				if y > cos(deg_to_rad(15.0)) or y < sin(deg_to_rad(15.0)):
+					aligned += 1
+				total += 1
+			check(aligned < total * 0.5, "%s v%d majority of leaf planes tilted by over 15 degrees" % [form, v])
+
+
+## At the Laptop preset the three retained sprays must spread down their
+## branch. Concentric intersecting planes read as detached round balls.
+func test_crown_sprays_and_mid_distance_branches() -> void:
+	for form: String in CLUSTERED:
+		var f: Dictionary = VegetationMeshGen.form(form)
+		for v: int in VegetationMeshGen.VARIANTS:
+			var sk: Dictionary = VegetationMeshGen.skeleton(f, VegetationSpecies.variant_seed(int(_spec_of(form)[3]), v), v)
+			var directions: Dictionary = {}
+			for group: Array in sk["clumps"]:
+				if group.size() > 4:
+					directions[group[0]] = group[5]
+			var total: int = 0
+			var spread: int = 0
+			var rooted: int = 0
+			for card: Array in sk["cards"]:
+				if int(card[12]) >= 3 or bool(card[13]):
+					continue   # Ultra diagonals or extra cover on long bare limbs
+				var centre: Vector3 = card[0] + card[1] * (0.5 * float(card[3]))
+				if centre.distance_to(card[9]) > 0.6 * float(card[10]):
+					spread += 1
+				var to_tip: Vector3 = card[9] - centre
+				if int(card[12]) == 1 and to_tip.dot(directions[card[9]]) > 0.35 * float(card[10]):
+					rooted += 1
+				total += 1
+			check(rooted > directions.size() * 0.90, "%s v%d inner leaves follow their branch" % [form, v])
+			check(spread > total * 0.35, "%s v%d side shoots spread from tip (%d/%d)" % [form, v, spread, total])
+			var g: Dictionary = VegetationMeshGen.build_from(sk, f, 1)
+			var bark: MeshAccum = g["bark"]
+			var tips: Dictionary = {}
+			for p: Vector3 in bark.verts:
+				tips[p] = true
+			var connected: int = 0
+			for limb: Array in sk["limbs"]:
+				var pts: PackedVector3Array = limb[0]
+				if int(limb[4]) in [1, 2] and tips.has(pts[-1]):
+					connected += 1
+			check_eq(connected, directions.size(), "%s v%d LOD1 bark reaches each spray group" % [form, v])
+			var leaves: MeshAccum = g["leaves"]
+			var max_dot: float = 0.0
+			var cull_cards: int = 0
+			var cull_axis: Vector3
+			# LOD1 has six vertices per card. Crown-shaded one-sided
+			# cards store a shared culling axis in TANGENT and recover
+			# the normal map's basis from derivatives in the shader.
+			for i: int in leaves.vcount():
+				var t := Vector3(leaves.tangents[i * 4], leaves.tangents[i * 4 + 1], leaves.tangents[i * 4 + 2])
+				check(t.is_normalized() and leaves.normals[i].is_normalized(), "unit leaf axes")
+				if leaves.uv2s[i].y >= 28.0:
+					if i % 6 == 0:
+						cull_axis = t
+						cull_cards += 1
+					check_eq(t, cull_axis, "all vertices use the same culling direction")
+					continue
+				max_dot = maxf(max_dot, absf(t.dot(leaves.normals[i])))
+			check(cull_cards > 0 and cull_cards * 6 < leaves.vcount(), "exercise both leaf axes")
+			check(max_dot < 1e-3, "%s v%d normal maps remain tangent on curved sprays" % [form, v])
 
 
 ## A broadleaf crown is built from foliage masses: at least 30 per tree, of
@@ -993,8 +1111,8 @@ func test_crown_fans_fold_on_the_branch() -> void:
 
 
 ## The quads per mass the presets draw: High (veg_crown 0.5) and Medium / Low
-## keep 3 (two vertical at right angles, one horizontal), Ultra all 5; LOD1
-## draws the same 3 of the crown's masses (nothing thinnable); the outward
+## keep 3 perpendicular planes, Ultra all 5. LOD1 keeps the same 3 on
+## outer branches, omitting the interior at that distance. The outward
 ## quad is one-sided (the crown's far half is culled per view) and every quad
 ## dissolves edge-on (foliage_inc).
 func test_quads_per_preset_one_sided_and_dissolve() -> void:

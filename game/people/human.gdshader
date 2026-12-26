@@ -3,22 +3,29 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
-#include "res://people/human_common.gdshaderinc"
-
 instance uniform vec4 skin_col : source_color = vec4(0.7, 0.52, 0.42, 1.0);
 instance uniform vec4 hair_col : source_color = vec4(0.1, 0.06, 0.04, 1.0);
 instance uniform vec4 top_col : source_color = vec4(0.3, 0.35, 0.5, 1.0);
 instance uniform vec4 bottom_col : source_color = vec4(0.15, 0.17, 0.22, 1.0);
 instance uniform vec4 shoe_col : source_color = vec4(0.08, 0.07, 0.07, 1.0);
-instance uniform vec4 lip_col : source_color = vec4(0.62, 0.32, 0.3, 1.0);
-instance uniform vec4 iris_col : source_color = vec4(0.25, 0.15, 0.08, 1.0);
-instance uniform vec4 frame_col : source_color = vec4(0.05, 0.05, 0.05, 1.0);
+instance uniform vec4 lip_col : source_color = vec4(0.62, 0.32, 0.3, 0.5);
+instance uniform vec4 iris_col : source_color = vec4(0.25, 0.15, 0.08, 0.5);
+instance uniform vec4 frame_col : source_color = vec4(0.05, 0.05, 0.05, 0.5);
 // sleeve, hem, collar (y/H), waist (y/H)
 instance uniform vec4 cloth = vec4(1.0, 1.0, 0.82, 0.58);
-// stubble, outdoors, fade (0 = visible), unused
+// stubble, outdoors, top style, bag
 instance uniform vec4 misc = vec4(0.0, 1.0, 0.0, 0.0);
+instance uniform vec3 speech = vec3(0.0); // jaw, rounding, turn blink
+instance uniform vec3 lip_travel = vec3(0.0);
+instance uniform vec4 folds = vec4(0.0); // left hip/knee, right hip/knee
+instance uniform vec2 hem_hold = vec2(0.0);
+instance uniform float satchel_travel = 0.0;
+instance uniform vec4 attention = vec4(0.0);
 
 uniform float sss_scale = 1.0;
+
+#define HH_RESTING_FACE
+#include "res://people/human_common.gdshaderinc"
 
 varying vec4 v_c0;
 varying flat float v_part;
@@ -26,6 +33,41 @@ varying flat float v_part;
 void vertex() {
 	v_c0 = CUSTOM0;
 	v_part = CUSTOM0.x;
+	// The jaw opens independently. Push the lip pad along the head
+	// axis for rounded sounds and draw it back slightly when spread.
+	// The front arc excludes ears and the matching UVs on the nape.
+	// Keep the moustache attached as the underlying skin moves.
+	if (speech.y != 0.0 && (v_part == 9.0 || v_part == 7.0) && CUSTOM0.z > 0.10) {
+		float pad = 1.0 - smoothstep(0.018, 0.075, abs(UV.y + 0.304));
+		pad *= 1.0 - smoothstep(0.024, 0.112, abs(UV.x));
+		VERTEX += lip_travel * pad;
+	}
+	// A rising thigh pushes its own front panel out. Fade at the waist
+	// and side seam. The opening and relief follow the same hip load.
+	if (v_part == 0.0 && (misc.z == 4.0 || misc.z == 6.0) && UV.y > 0.0) {
+		float height = (CUSTOM0.y - cloth.w) / (cloth.z - cloth.w);
+		float hem = smoothstep(-0.007, 0.004, height) * (1.0 - smoothstep(0.035, 0.34, height));
+		float load = UV.x > 0.0 ? folds.x + hem_hold.x : folds.z + hem_hold.y;
+		float swing = load * hem * smoothstep(0.0, 0.085, UV.y);
+		float edge = abs(UV.x) - (1.0 - CUSTOM0.w);
+		VERTEX += NORMAL * (0.009 * swing * smoothstep(-0.012, 0.022, edge));
+		v_c0.w -= 0.016 * swing;
+	}
+	// Scale the skinned folds and their shadow together. Keep the front
+	// of a bent knee taut while the fabric behind it gathers.
+	if (v_part == 2.0 && abs(UV.x) > 1.5) {
+		vec2 flex = UV.x > 0.0 ? folds.xy : folds.zw;
+		float amount = mix(0.24, 1.28, flex.x);
+		if (CUSTOM0.y > 0.75) {
+			amount = mix(1.0, 0.60, flex.y);
+		} else if (CUSTOM0.y > 0.32) {
+			float front = 1.0 - smoothstep(0.0, 0.25, abs(CUSTOM0.z - 0.25));
+			amount = mix(0.45, 1.32, flex.y) * (1.0 - front * flex.y);
+		}
+		VERTEX += NORMAL * (UV.y * (amount - 1.0));
+		v_c0.w = 1.0 - (1.0 - CUSTOM0.w) * amount;
+	}
+	if (v_part == 11.0 && misc.y < 0.5) { VERTEX = vec3(0.0); }
 }
 
 void fragment() {
@@ -38,6 +80,9 @@ void fragment() {
 	L.lip = lip_col.rgb;
 	L.iris = iris_col.rgb;
 	L.frame = frame_col.rgb;
+	L.cut = misc.z;
+	L.bag = misc.w * misc.y;
+	L.satchel_travel = satchel_travel;
 	L.sleeve = cloth.x;
 	L.hem = cloth.y;
 	L.collar = cloth.z;
@@ -45,6 +90,9 @@ void fragment() {
 	L.stubble = misc.x;
 	L.outdoors = misc.y;
 	L.detail = 1.0;
+	L.speech = speech.xy;
+	L.turn_blink = speech.z;
+	L.attention = attention;
 	vec3 alb;
 	float rough;
 	float spec;

@@ -92,6 +92,10 @@ func goldenCases() []goldenCase {
 			{ID: 1001, Building: 0, Purpose: 2, Storey: 0, Room: 255},
 			{ID: 1002, Building: 77, Purpose: 0, Storey: 1, Room: 4},
 		}}},
+		{"vehicle_batch", 0, &VehicleBatch{Calendar: 10368000.5, Vehicles: []Vehicle{
+			{ID: 77001, Driver: 1001, Building: 77, Pos: [3]float64{50003.25, 12.75, -567890.125}, Heading: -0.4, Speed: -1.5, Kind: 5, Phase: 1, Purpose: 10},
+			{ID: 77002, Pos: [3]float64{50004, 12, -567894}, Kind: 7},
+		}}},
 		{"chunk_data", 0, &ChunkData{CX: -2, CZ: 3, LOD: 3, Detail: 1, Version: 5,
 			Terrain: terrainSample(3, 1.5),
 			Meshes: []Mesh{
@@ -268,7 +272,7 @@ func allTypes() []Type {
 	return []Type{TypeHello, TypeOpenWorld, TypeSetViewer, TypeReportEvents, TypeSave, TypeGetStats,
 		TypeEnvControl, TypeReset, TypeShutdown, TypeTick, TypeSnapshotOp, TypeHelloAck, TypeWorldInfo,
 		TypeStructuralUpdate, TypeSaveResult, TypeStats, TypeEnvState, TypeResetResult, TypeBye,
-		TypeSnapshotResult, TypeNpcBatch, TypeNpcIdentity, TypeNpcPlace, TypeChunkData, TypeChunkDrop,
+		TypeSnapshotResult, TypeNpcBatch, TypeNpcIdentity, TypeNpcPlace, TypeVehicleBatch, TypeChunkData, TypeChunkDrop,
 		TypeGetOverview, TypeOverview, TypeObstacles, TypeGetRoute, TypeRoute}
 }
 

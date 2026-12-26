@@ -169,6 +169,16 @@ func test_frames_before_failure_are_delivered() -> void:
 	check_eq(t.poll(out, 1 << 20), 1, "buffered frame delivered after the failure")
 
 
+func test_ipc_socket_closed_between_update_and_poll() -> void:
+	var t := SimIpcTransport.new()
+	t._asm.feed(SimProto.encode_shutdown(9).slice(0, 12))
+	t.status = SimTransport.Status.OPEN  # last known state, socket now disconnected
+	var out: Array[PackedByteArray] = []
+	check_eq(t.poll(out, 1 << 20), 1, "poll keeps the last complete frame")
+	check_eq(t.status, SimTransport.Status.FAILED, "close detected immediately")
+	check_eq(t.poll(out, 1 << 20), 0, "last frame delivered only once")
+
+
 ## Exported packages load the native library at runtime (not from Godot's
 ## startup extension list, where a missing library aborts the process). A
 ## runtime config whose library is missing is refused before Godot is asked

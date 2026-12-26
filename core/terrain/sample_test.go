@@ -15,6 +15,27 @@ func sameSample(a, b Sample) bool {
 		math.Float64bits(a.Moisture) == math.Float64bits(b.Moisture)
 }
 
+func TestCancelledOverviewStopsStartingRegions(t *testing.T) {
+	// A cold overview can need nine erosion runs in a single block.
+	// Cancel during the first. Its result must remain usable by other
+	// clients, but shutdown should not wait on any further cold regions.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var g Generator
+	g.regions = newRegionCache(16, func(rx, rz int64) *region {
+		cancel()
+		return &region{rx: rx, rz: rz}
+	})
+	var rs regionSet
+	err := g.acquire(ctx, 0, 0, RegionSize, RegionSize, &rs)
+	if n := g.RegionStats().Computed; n != 1 || err != context.Canceled {
+		t.Fatalf("computed %d regions, err %v, want 1 and context.Canceled", n, err)
+	}
+	if r, err := g.regions.get(context.Background(), -1, -1); err != nil || r == nil || g.RegionStats().Computed != 1 {
+		t.Fatalf("first region was lost after cancellation: %v", err)
+	}
+}
+
 func TestSampleRectMatchesSample(t *testing.T) {
 	ctx := context.Background()
 	rects := []Rect{
