@@ -453,15 +453,15 @@ func TestRoadMeshes(t *testing.T) {
 func TestRoadSurfaceWinding(t *testing.T) {
 	// An 8% grade exposes stop lines laid level instead of following the road.
 	r := &Road{Pts: []Vec2{{0, 0}, {10, 0}}, S: []float64{0, 10}, H: []float64{0, 0.8}, spec: specOf(Collector), BulbR: 8}
-	p := Plan{roads: []*Road{r}}
+	p := testRoadPlan(r)
 	for _, tc := range []struct {
 		name string
 		pc   meshPiece
 	}{
 		{"centre", meshPiece{kind: pieceMarking, s0: 6, s1: 9}},
 		{"stop", meshPiece{kind: pieceStopLine, side: -1, s0: 4, s1: 4.4}},
-		{"left", meshPiece{kind: pieceKerb, side: -1, s0: 0, s1: 8}},
-		{"right", meshPiece{kind: pieceKerb, side: 1, s0: 0, s1: 8}},
+		{"left", meshPiece{kind: pieceKerb, side: -1, edge: r.kerbEdge(-1), s0: 0, s1: 8}},
+		{"right", meshPiece{kind: pieceKerb, side: 1, edge: r.kerbEdge(1), s0: 0, s1: 8}},
 		{"turning circle", meshPiece{kind: pieceBulbKerb, s0: 0, s1: math.Pi}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -474,7 +474,12 @@ func TestRoadSurfaceWinding(t *testing.T) {
 			default:
 				p.markStrip(&mb, tc.pc, [4]uint8{})
 				for i := 0; i < len(mb.m.Pos); i += 3 {
-					if lift := mb.m.Pos[i+1] - 0.08*mb.m.Pos[i]; math.Abs(float64(lift)-0.01) > 1e-5 {
+					// At the stop line's outer end (|z| = 3.2), the 1 m
+					// terrain triangles interpolate between asphalt at 3 m
+					// and the 120 mm verge at 4 m. Keep the analytic 8%
+					// slope and test the 10 mm lift above that surface.
+					verge := kerbHeight * max(0, math.Abs(float64(mb.m.Pos[i+2]))-3)
+					if lift := float64(mb.m.Pos[i+1]-0.08*mb.m.Pos[i]) - verge; math.Abs(lift-0.01) > 1e-5 {
 						t.Errorf("paint offset %.4f m, want 1 cm", lift)
 					}
 				}
