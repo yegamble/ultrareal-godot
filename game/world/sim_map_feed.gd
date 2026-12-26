@@ -83,7 +83,7 @@ func setup(p_world: SimWorld, p_view: MapView) -> void:
 	if region.get("version") == 1:
 		for site: Dictionary in region.sites:
 			var c: Array = site.center_xz_m
-			view.add_marker(site.name, Vector2(c[0], c[1]), BUILDING)
+			view.add_marker(site.name, Vector2(c[0], c[1]), BUILDING, true)
 
 
 func _exit_tree() -> void:

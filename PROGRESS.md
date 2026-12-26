@@ -186,6 +186,16 @@ Only verified facts go here, newest first.
 - Broadleaf crowns taper through their forks and use staggered sprays with varied orientation. The compact rendering path preserves the visible faces at Low through High. A coarse overview supplies terrain relief outside the live chunks. Laptop is selectable in Settings and the walk benchmark. The Apple Silicon IPC executable cross-compiled on Linux. Metal performance remains unverified.
 - The full Go suites ran with and without the race detector. Later road, population and terrain changes received focused checks in both modes. The broad Godot run had 274 passes, one failure and no skips. The failed pause test passed after correcting terrain cancellation. A new High walk run failed under concurrent load, then passed alongside Laptop in isolation. The broad run and focused reruns together cover all 278 current Godot tests with a pass for each. The full suite was not repeated on the final revision. See [acceptance](ACCEPTANCE.md) for the rechecks and remaining device coverage.
 
+## 2026-12-18
+
+- The [Tern Coast country map](docs/reports/region-atlas.md) showed three
+  built sites, six road lines and two countries over IPC and native. On seed 7
+  the Merefield–Highfold link crossed a planned border. All three sites fell
+  in Normark on seed 42. The three seed 7 Godot views matched byte for byte.
+- A truncated geography trailer previously left the client waiting for an
+  overview. The client now returns the decode error to the map immediately
+  and discards the partial terrain and road data.
+
 ## 2026-12-17
 
 - [Phase 8.4 country map](docs/reports/geography.md) on `feat/region-geography`.

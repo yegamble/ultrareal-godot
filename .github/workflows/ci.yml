@@ -194,6 +194,9 @@ jobs:
       - name: exact regional walks (isolated IPC and native builds)
         run: GODOT="${{ steps.godot.outputs.godot }}" tools/region_trial.sh --routes-only
 
+      - name: built roads and country map (isolated IPC and native builds)
+        run: GODOT="${{ steps.godot.outputs.godot }}" tools/region_trial.sh --map-only seed=7
+
       # A shortest path can be valid while its physical crossing is blocked.
       # This holdout exercises the Ternwick lamp and Highfold kerb regressions.
       - name: grounded regional round trip (seed 42, Jolt, both transports)

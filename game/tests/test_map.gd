@@ -524,6 +524,23 @@ func test_regional_paving_overview_worker() -> void:
 	print("    regional overview 2000 points: worker wait %.3f ms, texture setup %.3f ms, %d bytes" % [elapsed / 1000.0, commit / 1000.0, nbytes])
 
 
+func test_overview_layers_are_independent() -> void:
+	var collector := {"class": 0, "width_m": 7.0, "pts": PackedFloat32Array([0, 1, 2, 1])}
+	var heights := PackedFloat32Array([0, 0, 0, 0])
+	var flags := PackedByteArray([4, 0, 0, 0])
+	var data := {"n": 2, "cell_m": 2.0, "heights": heights, "flags": flags}
+	var expected: PackedByteArray = SimMapFeed.rasterize_overview(2, 2.0, heights, flags, PackedFloat32Array())
+	for paving: bool in [false, true]:
+		for countries: bool in [false, true]:
+			var out: Array = [null, {}, PackedByteArray(), {}]
+			if countries:
+				out[2].resize(8)
+			SimMapFeed._overview_job(out, data, PackedFloat32Array(), false, PackedVector2Array(), [collector] if paving else [])
+			check_eq(out[0], expected, "optional layers preserve the terrain map")
+			check_eq(not (out[3] as Dictionary).is_empty(), paving, "only trial roads need paving")
+			check_eq((out[2] as PackedByteArray).size(), 8 if countries else 0, "only country maps need a water mask")
+
+
 func test_regional_grass_clears_diagonal_paving_after_rebase() -> void:
 	# Deliberately use a coarsely sampled lawn across the whole chunk.
 	# This fails if pavement exclusion only looks at the nearest AUX.

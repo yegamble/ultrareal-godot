@@ -458,6 +458,16 @@ requires separate [implementation evidence](docs/region/review.md).
 | R4 | UNVERIFIED | Travel time, capacity, deliveries and unmet demand respond to the actual network |
 | R5 | UNVERIFIED | Opt-in creation, migrations, cross-transport reload, visual and performance gates pass |
 
+## Combined regional map
+
+| Check | Result | Evidence |
+|---|---|---|
+| Road and country layers share one overview | PASS | `test_overview_layers_are_independent` covers plain terrain, paving only, countries only and both layers. The worker test runs a full 2,000-point road through the same job. |
+| Built sites and projected boundaries | PASS | [Tagged IPC and native trials](docs/reports/region-atlas.md) on seeds 7 and 42 checked every road point, both road classes, grass exclusion, texture alignment, jurisdiction at each built site and the return to local view. |
+| Legibility and zoom | PASS | `test_built_sites_have_priority_and_local_roads_survive_toggle` checks 800 × 450 and 1600 × 900 layouts. All three seed 7 captures matched across transports. |
+| Malformed map | PASS | `test_malformed_geography_completes_overview_request` reproduced the missing failure reply and confirms the map receives an error without partial grids. |
+| Public three-site world creation and border enforcement | UNVERIFIED | Only the isolated, memory-only road trial builds the three sites. Border policy remains a proposal. |
+
 ## Phase 8.4 country map
 
 | Check | Result | Evidence |

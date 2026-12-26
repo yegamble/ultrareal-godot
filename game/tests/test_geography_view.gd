@@ -119,3 +119,52 @@ func test_pending_plan_and_wet_pixel_inside_a_province() -> void:
 	check(not view.geography_visible and view.geography == null and button.disabled, "resurvey clears old layer")
 	view.set_geography({})
 	check(not button.visible, "unavailable survey restores plain map")
+
+
+func test_built_sites_have_priority_and_local_roads_survive_toggle() -> void:
+	# Actual centres from the seed 7 and 42 surveys. Put the player at
+	# the coastal site, with a planned capital in the same screen space.
+	var surveys: Array[PackedVector2Array] = [
+		PackedVector2Array([Vector2(192, 1600), Vector2(-448, 832), Vector2(-576, 64)]),
+		PackedVector2Array([Vector2(64, 1792), Vector2(1216, 1344), Vector2(1536, 448)])]
+	var names: Array[String] = ["Ternwick", "Merefield", "Highfold"]
+	for sites: PackedVector2Array in surveys:
+		var view := MapView.new()
+		add(view)
+		view.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		view.add_marker("Ordinary", Vector2.ZERO, Color.WHITE)
+		check(not view.has_built_sites(), "ordinary marker does not enable built network")
+		for i: int in sites.size():
+			view.add_marker(names[i], sites[i], SimMapFeed.BUILDING, true)
+		view.set_roads([sites], PackedFloat32Array([7.0]))
+		view.set_player(sites[0], 0.0)
+		var plan: Dictionary = _plan()
+		plan["size_m"] = 4096.0
+		plan["places"][2]["cell"] = 60
+		view.set_geography(plan)
+		check(view.has_built_sites(), "built sites enable network")
+		var layer: GeographyLayer = view.geography
+		for screen: Vector2 in [Vector2(1600, 900), Vector2(800, 450)]:
+			view.size = screen
+			view.set_geography_visible(true)
+			var bounds: Rect2 = layer.layout_sites(view)
+			check(layer._key_bottom(view) < screen.y - 68, "key clears scale bar")
+			check_eq(layer.built_labels.size(), 3, "every built name and no ordinary marker at %s" % screen)
+			var occupied: Array[Rect2] = []
+			for label: String in names:
+				if not check(layer.built_labels.has(label), "built label for %s" % label):
+					continue
+				var box: Rect2 = layer.built_labels[label]
+				check(bounds.encloses(box), "%s label fully visible" % label)
+				check(box.position.x > GeographyLayer.KEY_WIDTH + 16, "%s clears key" % label)
+				for prior: Rect2 in occupied:
+					check(not prior.intersects(box), "%s clear of other labels" % label)
+				for site: Vector2 in sites:
+					check(not box.grow(11).has_point(view.world_to_screen(site)), "%s clears built symbols" % label)
+				occupied.append(box)
+			await frames(2)
+			view.set_geography_visible(false)
+			check_eq(view.center, sites[0], "follow at coast restored")
+			check_eq(view.roads[0], sites, "world-space points preserved")
+			check_eq(view.road_widths[0], 7.0, "carriageway width preserved")
+			check_eq(view.markers.size(), 4, "no repeated marks after changing views")
