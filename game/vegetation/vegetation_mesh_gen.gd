@@ -726,7 +726,8 @@ static func _tree_clustered(f: Dictionary, v: Dictionary, r: RandomNumberGenerat
 			# Size shared paths only once every fork is known.
 			rs = float(f["r0"]) * rc / sqrt(total)
 		var to_c: Vector3 = c - start
-		var end: Vector3 = c - to_c.normalized() * rc * 0.3
+		# A short shoot rooted inside the mass must still grow outward.
+		var end: Vector3 = c - to_c.normalized() * minf(rc * 0.3, to_c.length() * 0.6)
 		var bow: float = float(f["lat_bow"]) * to_c.length()
 		var tip_radius: float = maxf(rs * 0.4, 0.025)
 		if clustered:
@@ -1648,11 +1649,11 @@ static func _far_fork(mesh: MeshAccum, limb: Array, tag: float, minimum: float) 
 	var start: Vector3 = limb[5]
 	var axis: Vector3 = path[-1] - start
 	var length: float = axis.length()
-	if length < 0.05:
+	if length < 1e-5:
 		return
 	axis /= length
 	var across: Vector3 = axis.cross(Vector3.UP if absf(axis.y) < 0.95 else Vector3.RIGHT).normalized()
-	var radius: float = maxf(minimum, radii[0])
+	var radius: float = minf(maxf(minimum, radii[0]), length * 0.5)
 	var base := Color(sway[0], 0.0, limb[3], 0.48)
 	var tip := Color(sway[-1], 0.0, limb[3], 0.62)
 	for k: int in 2:
@@ -1776,9 +1777,8 @@ static func build_from(sk: Dictionary, f: Dictionary, lod: int) -> Dictionary:
 		var length: float = c[3]
 		var type: int = c[6]
 		if type == CARD_CLUSTER:
-			# LOD1 keeps the same three outer sprays as High. Omit the
-			# inner side shoot and small limb cover to pay for branch
-			# connections. The shadow caster only needs the outward spray.
+			# LOD1 keeps the same three outer sprays as High. Omit
+			# extra covers there to pay for crossed branch supports.
 			var qi: int = c[12]
 			var cover: bool = c.size() > 13 and bool(c[13])
 			# Both crossed cards hide a limb at LOD0. Only inner crown

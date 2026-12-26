@@ -1111,7 +1111,7 @@ func test_crown_fans_fold_on_the_branch() -> void:
 
 ## The quads per mass the presets draw: High (veg_crown 0.5) and Medium / Low
 ## keep 3 perpendicular planes, Ultra all 5. LOD1 keeps the same 3 on
-## outer branches and 2 inside the crown (nothing thinnable). The outward
+## outer branches, omitting the interior at that distance. The outward
 ## quad is one-sided (the crown's far half is culled per view) and every quad
 ## dissolves edge-on (foliage_inc).
 func test_quads_per_preset_one_sided_and_dissolve() -> void:
