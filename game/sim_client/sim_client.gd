@@ -25,6 +25,9 @@ signal env_state(state: EnvState)
 signal structural_update(building: int, components: PackedInt32Array, states: PackedByteArray)
 signal save_result(msg: Dictionary)
 signal stats_received(json_text: String)
+## A background map request can finish after its caller stopped waiting.
+## The reply is available via wait_reply just like any other response.
+signal overview_available(req: int)
 signal reset_result(msg: Dictionary)
 signal snapshot_result(msg: Dictionary)
 ## Population (rendering is a follow-up; the client tolerates and exposes them):
@@ -508,6 +511,8 @@ func _dispatch(m: Dictionary) -> void:
 			save_result.emit(m)
 		SimProto.STATS:
 			stats_received.emit(str(m["json"]))
+		SimProto.OVERVIEW:
+			overview_available.emit(req)
 		SimProto.RESET_RESULT:
 			reset_result.emit(m)
 		SimProto.SNAPSHOT_RESULT:

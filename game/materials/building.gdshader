@@ -2,19 +2,21 @@
 //
 // Designed for box/prism components rendered through MultiMesh with a unit
 // mesh scaled by the instance transform: patterns are laid out in the
-// component's own (rotated, metric) frame, so bricks / boards / shingles align
-// with component edges and keep real-world size regardless of scale.
+// component's own (rotated, metric) frame. Exterior courses share an origin
+// along each elevation, even across independently destructible components.
 // Weathering (dirt streaks, ground grime, stains, cracks, moss in damp and
-// north-facing places) is driven by a hash of the instance's world position,
-// so identical components differ. Bump detail uses surface-gradient bump
+// north-facing places) follows the building finish or a hash of the world
+// position for individual props. Bump detail uses surface-gradient bump
 // mapping from the analytic pattern height (no textures besides shared noise).
 //
 // Per-instance data (BuildingSystem MultiMesh custom data, INSTANCE_CUSTOM):
 //   x = damage 0..1 (1 - health, at least 0.35 for state 1): cracks,
 //       darkening, spalled render / broken bricks
-//   y = window light (glass only, read by glass.gdshader)
+//   y = height of panel base above the ground floor / 1.2 m, clamped.
+//       Glass has a separate shader and uses this channel for lighting.
 //   z = 1 for interior components (no weather: wetness, moss, streaks, snow),
 //       0.5 for floor / ceiling slabs (their undersides are always ceilings),
+//       negative for facade finish and metric offset (BuildingSystem.facade_z),
 //       0 for other exterior components
 //   w = 1 marks MultiMesh instances (their unit meshes are scaled per
 //       instance; normals are corrected here). Ordinary MeshInstance3D
@@ -87,6 +89,19 @@ void vertex() {
 	v_lp = VERTEX * sc;
 	v_ln = NORMAL * sc;
 	v_hash = hash13(floor(MODEL_MATRIX[3].xyz + ur_origin + 0.5));
+	if (INSTANCE_CUSTOM.z < 0.0) {
+		// Decode before interpolation. Keep the wall's local height for
+		// weathering. Gable sections are cut along their local X axis.
+		float finish = floor(-INSTANCE_CUSTOM.z) - 1.0;
+		v_hash = (mod(finish, 128.0) + 0.5) / 128.0;
+		v_custom.z = finish >= 128.0 ? -2.0 : -1.0;
+		float along = (fract(-INSTANCE_CUSTOM.z) - 0.5) * 128.0;
+		if (sc.x >= sc.z || pattern == 3 || pattern == 4) {
+			v_lp.x += along;
+		} else {
+			v_lp.z += along;
+		}
+	}
 	v_wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz + ur_origin;
 	v_wn = normalize(mat3(MODEL_MATRIX) * NORMAL);
 	v_col = COLOR;
@@ -114,6 +129,18 @@ void fragment() {
 	vec3 lp = v_lp;
 	vec3 ln = normalize(v_ln);
 	vec2 uv = face_uv(lp, ln);
+	bool facade = v_custom.z < -0.5;
+	bool joinery = v_custom.z < -1.5;
+	if (facade && abs(ln.y) < 0.5) {
+		uv.y = v_wpos.y;
+	}
+	if (pattern == 3 && ln.y > 0.1) {
+		// Courses start at the eave. Measure the run up the pitch,
+		// including the two end slopes of a hip roof.
+		uv = abs(ln.x) > abs(ln.z)
+			? vec2(lp.z, (v_size.x * 0.5 - abs(lp.x)) / ln.y)
+			: vec2(lp.x, (v_size.z * 0.5 - abs(lp.z)) / ln.y);
+	}
 	vec2 tuv = uv + v_hash * 17.0;
 	vec4 n1 = texture(detail_tex, tuv * 0.45);
 	vec4 n2 = texture(detail_tex, tuv * 2.3);
@@ -123,6 +150,7 @@ void fragment() {
 	float metal = metallic;
 	float spec = 0.5;
 	float part = v_col.a;
+	float stock = fract(v_hash * 11.0);
 	float outdoor = 1.0 - step(0.75, v_custom.z);
 	bool slab = abs(v_custom.z - 0.5) < 0.25;
 	float dmg = clamp(v_custom.x, 0.0, 1.0);
@@ -157,15 +185,38 @@ void fragment() {
 		vec2 f = fract(cell);
 		vec2 jw = vec2(0.01) / m;
 		float mortar = 1.0 - (smoothstep(0.0, jw.x, f.x) * smoothstep(0.0, jw.x, 1.0 - f.x) * smoothstep(0.0, jw.y, f.y) * smoothstep(0.0, jw.y, 1.0 - f.y));
+		// Integrate sub-pixel mortar lines instead of shimmering individual
+		// joints. Exclude the half-brick running-bond jump from derivatives.
+		vec2 pixel = fwidth(uv) / m;
+		float mortar_fade = smoothstep(0.12, 0.95, max(pixel.x, pixel.y));
+		mortar = mix(mortar, jw.x + jw.y - jw.x * jw.y, mortar_fade);
 		float bh = hash12(id + v_hash * 31.0);
 		vec3 brick = mix(base_color, alt_color, bh) * mix(0.85, 1.12, n2.a);
 		brick *= 1.0 - smoothstep(0.75, 0.95, hash12(id * 1.7 + 3.0)) * 0.3; // a few dark bricks
+		if (facade) {
+			// Fired clay varies from deep red to buff. Give dressed stone
+			// a separate range of cool slate to honey-coloured limestone.
+			vec3 clay = mix(vec3(0.64, 0.70, 0.75), vec3(1.25, 2.05, 1.6), stock);
+			clay = mix(clay, vec3(1.68, 4.8, 4.35), smoothstep(0.66, 0.92, stock));
+			vec3 stone = mix(vec3(0.47, 0.56, 0.68), vec3(1.40, 1.22, 1.08), stock);
+			brick *= module.x < 0.4 ? clay : stone;
+		}
 		// Damage: broken / missing bricks (dark voids) in damaged areas.
 		float gone = step(1.0 - dmg * 0.3, hash12(id * 2.3 + v_hash * 5.0)) * step(0.2, dmg) * step(0.65, dregion);
 		brick = mix(brick, vec3(0.13, 0.12, 0.11) * mix(0.6, 1.2, n2.r), gone);
 		col = mix(brick, joint_color * mix(0.9, 1.05, n2.r), mortar * (1.0 - gone));
 		h = (1.0 - mortar) * 0.008 * (1.0 - gone) - gone * 0.03 + n2.a * 0.0015;
 		rough = mix(roughness, 0.95, mortar);
+	} else if (pattern == 2 && joinery) {
+		// Painted wooden shutter. The raised rails frame recessed louvers.
+		vec2 edge = v_size.xy * 0.5 - abs(lp.xy);
+		float inset = smoothstep(0.022, 0.030, edge.x) * smoothstep(0.045, 0.055, min(edge.y, abs(lp.y)));
+		float slat = uv.y / 0.044;
+		float blade = mix(fract(slat), 0.5, smoothstep(0.2, 0.9, fwidth(slat)));
+		col = mix(vec3(0.026, 0.058, 0.051), vec3(0.042, 0.065, 0.095), stock);
+		col *= mix(0.88, 1.12, n2.a) * mix(1.0, 0.38 + 0.68 * blade, inset);
+		h = (blade * 0.008 - 0.011) * inset;
+		rough = 0.52;
 	} else if (pattern == 2) {
 		// Horizontal boards / lap siding: shadow line at each lap.
 		float b = uv.y / module.y;
@@ -175,6 +226,11 @@ void fragment() {
 		float bh = hash12(vec2(id, v_hash * 13.0));
 		vec4 grain = texture(detail_tex, vec2(uv.x * 0.08, uv.y * 3.0 + id * 0.37));
 		col = mix(base_color, alt_color, bh * 0.6 + grain.r * 0.4);
+		if (facade && stock > 0.25) {
+			vec3 paint = mix(vec3(0.09, 0.15, 0.18), vec3(0.26, 0.31, 0.23), smoothstep(0.25, 0.65, stock));
+			paint = mix(paint, vec3(0.59, 0.52, 0.39), smoothstep(0.66, 0.97, stock));
+			col = paint * mix(0.88, 1.08, bh * 0.6 + grain.r * 0.4);
+		}
 		col *= mix(0.88, 1.06, grain.b);
 		col *= mix(0.55, 1.0, smoothstep(0.0, 0.06, f));
 		h = lap * 0.012 + grain.r * 0.001;
@@ -188,6 +244,9 @@ void fragment() {
 		vec2 f = fract(cell);
 		float th = hash12(id + v_hash * 7.0);
 		col = mix(base_color, alt_color, th) * mix(0.75, 1.15, n2.a);
+		if (facade) {
+			col *= mix(vec3(0.51, 0.60, 0.71), vec3(1.22, 1.12, 0.97), fract(v_hash * 7.0));
+		}
 		float gap = smoothstep(0.0, 0.02, f.x) * smoothstep(0.0, 0.02, 1.0 - f.x);
 		col *= mix(0.45, 1.0, gap);
 		col *= mix(0.6, 1.0, smoothstep(0.0, 0.15, f.y));
@@ -238,6 +297,9 @@ void fragment() {
 	} else {
 		// Plain (steel, gypsum, fabric, soil, asphalt...): subtle variation only.
 		col = base_color * mix(0.9, 1.06, n1.r * 0.5 + n2.a * 0.5);
+		if (facade && metallic < 0.1 && stock < 0.24) {
+			col *= vec3(0.115, 0.142, 0.16); // graphite enamel
+		}
 		h = n2.a * 0.0008;
 	}
 	if (part >= 0.875) {
@@ -252,12 +314,14 @@ void fragment() {
 	// edge from the eave beyond its wall (docs/reports/ceiling-gaps.md).
 	// CPU mirror for tests: BuildingSystem.face_reads_interior.
 	vec3 wn0 = normalize(v_wn);
-	if (outdoor > 0.5 && part >= 0.875 && (pattern == 1 || pattern == 2 || pattern == 4 || pattern == 6 || pattern == 7)) {
+	if (!joinery && outdoor > 0.5 && part >= 0.875 && (pattern == 1 || pattern == 2 || pattern == 4 || pattern == 6 || pattern == 7)) {
 		float inner = 0.0;
 		if (slab && wn0.y < -0.5) {
 			inner = 1.0;
 		} else if (abs(wn0.y) < 0.5) {
-			inner = ur_sheltered(v_wpos + wn0 * 0.6 + vec3(0.0, 0.2, 0.0));
+			// Clear the 450 mm overhang and the half diagonal of a shelter
+			// texel. Otherwise whole strips of exterior wall become plaster.
+			inner = ur_sheltered(v_wpos + wn0 * 1.1 + vec3(0.0, 0.2, 0.0));
 		} else {
 			// floors / ceilings: covered all around (not just under an eave)
 			vec3 q = v_wpos + vec3(0.0, wn0.y > 0.0 ? 0.3 : -0.3, 0.0);
@@ -288,7 +352,7 @@ void fragment() {
 	// --- weathering (outdoors only) ---
 	vec3 wn = normalize(v_wn);
 	float top = v_size.y * 0.5 - lp.y;            // distance below the component top
-	float bottom = lp.y + v_size.y * 0.5;         // height above the component bottom
+	float bottom = lp.y + v_size.y * 0.5 + 1.2 * v_custom.y;
 	vec4 streak_n = texture(detail_tex, vec2(uv.x * 0.9 + v_hash * 5.0, uv.y * 0.04));
 	float vertical = 1.0 - abs(wn.y);
 	float streaks = smoothstep(0.45, 0.8, streak_n.r) * exp(-clamp(top, 0.0, 40.0) * 0.25) * vertical;
