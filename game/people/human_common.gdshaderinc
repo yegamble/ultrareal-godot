@@ -280,22 +280,31 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 		}
 		if (L.detail > 0.5) {
 			bool hanging = part > 5.5 && part < 6.5;
+			// The shaft can occupy a fraction of a pixel. Retain the broader
+			// flow of a lock as individual fibres become unresolved.
+			float span = fwidth(around);
 			float locks = hh_noise(vec2(around * 48.0, coord * (hanging ? 2.6 : 7.0)));
 			// Short facial hairs break up the colour more than the cutout.
 			vec2 frequency = part > 6.5 ? vec2(580.0, 64.0) : vec2(320.0, 17.0);
 			float strands = hh_noise(vec2(around, coord) * frequency + vec2(3.0 * locks, 0.0));
+			if (part < 6.5) {
+				float fine = 1.0 - 0.82 * smoothstep(0.45, 1.8, span * frequency.x);
+				float broad = 1.0 - smoothstep(0.74, 2.5, span * 48.0);
+				locks = mix(0.5, locks, broad);
+				strands = mix(0.5, strands, fine);
+			}
 			float fibers = 0.42 * locks + 0.58 * strands;
 			if (part < 6.5) {
 				// Wider groups survive downsampling. Vary the sheen along
 				// their direction instead of a uniform highlight on the shell.
 				float contrast = 1.0 - smoothstep(0.04, 0.42, L.hair.r);
-				fibers = mix(fibers, locks, 0.19 + 0.19 * contrast);
+				fibers = mix(fibers, locks, 0.27 + 0.19 * contrast);
 				// A band of lighter fibres curves over each lock. Break it
 				// at the valleys and keep recessed roots out of the sheen.
 				float crest = smoothstep(0.38, 0.86, locks);
 				float rim = smoothstep(0.50, 0.93, ao);
 				spec = (0.05 + 0.12 * strands + 0.17 * crest) * rim;
-				albedo *= 0.84 + 0.20 * rim + (locks - 0.5) * (0.43 + 0.38 * contrast);
+				albedo *= 0.84 + 0.20 * rim + (locks - 0.5) * (0.41 + 0.38 * contrast);
 			}
 			albedo *= mix(0.54, 1.56, fibers) * mix(0.72, 1.0, smoothstep(0.5, 0.93, ao));
 			rough = part < 6.5 ? mix(0.77, 0.61, fibers) : mix(0.71, 0.54, fibers);
@@ -415,11 +424,14 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					if (q.y < -0.075 && q.y > -0.235 && q.x < 0.105) {
 						// Separate the two nostrils with a narrow strip of skin.
 						float nostril = hh_ellipse(vec2(q.x, q.y + 0.22 * (q.x - 0.044)),
-								vec2(0.044, -0.171), vec2(0.014, 0.008 + 0.004 * small), 0.76);
+								vec2(0.041, -0.169), vec2(0.013, 0.008 + 0.004 * small), 0.76);
 						float tip = hh_ellipse(q, vec2(0.0, -0.144), vec2(0.068, 0.054), 0.52);
 						albedo *= vec3(1.0) + vec3(0.09, -0.036, -0.055) * tip;
-						float base = hh_ellipse(q, vec2(0.018, -0.175 + 0.07 * q.x), vec2(0.054, 0.021), 0.72);
-						albedo *= (1.0 - 0.82 * nostril) * (1.0 - 0.35 * small * base);
+						// The septum rounds into the lip. Concentrate occlusion under
+						// each nostril, leaving a break in the middle.
+						float base = hh_ellipse(q, vec2(0.039, -0.173 + 0.085 * q.x), vec2(0.022, 0.017), 0.82);
+						albedo *= 1.0 + 0.17 * tip * small;
+						albedo *= (1.0 - 0.85 * nostril) * (1.0 - 0.32 * small * base);
 						sss *= 1.0 - 0.53 * nostril;
 					}
 					if (q.y < -0.185) {
@@ -440,7 +452,8 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// the lip seam. Filter its coverage in rest UV space.
 						float feather = min(0.5 * fwidth(dy), 0.010) * smoothstep(0.0, 0.003, gap);
 						float edge_y = abs(dy) - gap;
-						float height = (dy > 0.0 ? 0.025 + 0.006 * bow : 0.029 + 0.006 * bow) * width - gap * 0.72;
+						float fullness = 0.85 + 0.42 * trait - 0.10 * age;
+						float height = (dy > 0.0 ? 0.025 + 0.008 * bow : 0.034 + 0.005 * bow) * fullness * width - gap * 0.72;
 						float lips = 1.0 - smoothstep(-0.004, 0.009, edge_y - height);
 						lips *= 1.0 - smoothstep(0.82, 1.1, mx);
 						float jaw = smoothstep(0.185, 0.3, -q.y) * (1.0 - lips);
@@ -449,16 +462,16 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float lower = smoothstep(-0.032, -0.013, dy + gap);
 						// Vary the reflected band across the curved lower lip.
 						float roll = lower * (0.50 + 0.50 * width);
-						vec3 tint = L.lip * (dy > 0.0 ? 0.48 + 0.12 * width : 0.51 + 0.58 * roll);
+						vec3 tint = L.lip * (dy > 0.0 ? 0.59 + 0.12 * width : 0.62 + 0.51 * roll);
 						// The wet lower lip catches light, the upper lip
 						// faces down, and the corners sink into the cheeks.
 						float highlight = width * (1.0 - smoothstep(0.0, 0.017, abs(dy + gap + 0.019)));
-						tint *= vec3(1.06, 0.92, 0.96) + 0.27 * highlight;
+						tint *= vec3(1.13, 0.88, 0.93) + 0.31 * highlight;
 						albedo = mix(albedo, tint, lips);
 						float corner = hh_ellipse(vec2(mx, dy), vec2(0.91, -0.003), vec2(0.22, 0.017), 0.73);
 						albedo *= 1.0 - 0.38 * corner;
-						float mouth = (1.0 - smoothstep(0.0008 - feather, 0.009 + 0.013 * small + feather, edge_y)) * (1.0 - smoothstep(0.9, 1.08, mx));
-						albedo *= 1.0 - (0.46 + 0.33 * width) * mouth;
+						float mouth = (1.0 - smoothstep(0.0008 - feather, 0.009 + 0.006 * small + feather, edge_y)) * (1.0 - smoothstep(0.9, 1.08, mx));
+						albedo *= 1.0 - (0.42 + 0.34 * width) * mouth;
 						sss *= 1.0 - 0.58 * mouth;
 						rough = mix(rough, 0.38, lips);
 						if (gap > 0.0 && mouth > 0.0) {

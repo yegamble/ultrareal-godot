@@ -132,3 +132,15 @@ func test_nose_wing_and_lip_contours() -> void:
 	check(low.x > 6.0 and high.x < 13.0, "both wings sit behind the rounded tip")
 	check(low.y > 0.1 and high.y < 1.0, "upper lip curves out between the philtrum ridges")
 	check(low.z < -2.0 and high.z > 1.0, "chin can lead or trail the lower lip")
+
+
+func test_pan_tracks_a_moving_edge() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var previous := Image.create(5, 2, false, Image.FORMAT_RGB8)
+	var current := Image.create(5, 2, false, Image.FORMAT_RGB8)
+	previous.fill_rect(Rect2i(3, 0, 2, 2), Color.WHITE)
+	current.fill_rect(Rect2i(2, 0, 3, 2), Color.WHITE)
+	var patch := Rect2i(0, 0, 4, 2)
+	check(is_zero_approx(Capture.pan_error(previous, current, patch)), "one pixel of travel cancels")
+	current.set_pixel(2, 1, Color8(252, 252, 252))
+	check(is_equal_approx(Capture.pan_error(previous, current, patch), 9.0), "a three-level change adds nine")

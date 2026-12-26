@@ -1,6 +1,7 @@
 extends "res://devtools/people_preview.gd"
 ## Paused five-metre walk. Pass <directory> [walk|residents] [Laptop|Medium]
-## with --fixed-fps 60 --disable-render-loop. Omit preset for the original light.
+## Append "pan" to "residents Laptop" to check hair stability at walking distance.
+## Run with --fixed-fps 60 --disable-render-loop. Omit preset for the original light.
 
 # Append "residents" to replay appearance fields from the native suburb
 # seed 7 at 08:15. Use local slots in place of world IDs. Three of the
@@ -80,7 +81,50 @@ func _run(mode: String) -> void:
 			print("Lid contrast ", lid_contrast(image, 793, 300), ", ", lid_contrast(image, 807, 300))
 	print("draws ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		" primitives ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	if args.size() > 3 and args[3] == "pan":
+		if mode != "residents" or args[2].capitalize() != "Laptop" or image.get_size() != Vector2i(1600, 900):
+			push_error("Pan measurement needs residents Laptop at 1600×900")
+			quit(1)
+			return
+		await _pan(image)
 	quit()
+
+
+# A one-pixel lateral step in the depth plane of the walkers. Keep the
+# pose fixed. Parallax and FSR2 reconstruction both contribute to change.
+func _pan(previous: Image) -> void:
+	var pitch := 10.0 * tan(deg_to_rad(cam.fov * 0.5)) / previous.get_height()
+	var total := 0.0
+	for frame: int in range(1, 9):
+		cam.position.x = pitch * frame
+		await process_frame
+		RenderingServer.force_draw(false, 1.0 / 60)
+		var current := root.get_texture().get_image()
+		BenchUtil.save_image(current, out_dir.path_join("pan%d.png" % frame))
+		# Red curls, dark ponytail, short fringe and blonde crown.
+		var error := 0.0
+		var pixels := 0
+		for patch: Rect2i in [Rect2i(341, 299, 30, 9), Rect2i(560, 312, 19, 6),
+				Rect2i(791, 274, 16, 7), Rect2i(1017, 310, 21, 12)]:
+			patch.position.x -= frame
+			error += pan_error(previous, current, patch)
+			pixels += patch.get_area()
+		total += error / pixels
+		previous = current
+	print("Motion-compensated hair luma RMSE ", sqrt(total / 8.0))
+
+
+static func _luma(c: Color) -> float:
+	return roundf(0.299 * c.r8 + 0.587 * c.g8 + 0.114 * c.b8)
+
+
+static func pan_error(previous: Image, current: Image, patch: Rect2i) -> float:
+	var error := 0.0
+	for y: int in range(patch.position.y, patch.end.y):
+		for x: int in range(patch.position.x, patch.end.x):
+			var delta := _luma(previous.get_pixel(x + 1, y)) - _luma(current.get_pixel(x, y))
+			error += delta * delta
+	return error
 
 
 # Brightest ridge between two darker rows in a 3 by 10 pixel column.
@@ -90,8 +134,7 @@ static func lid_contrast(image: Image, x: int, y: int) -> float:
 	for j: int in range(y - 8, y + 2):
 		var total := 0.0
 		for i: int in range(x - 1, x + 2):
-			var c := image.get_pixel(i, j)
-			total += roundf(0.299 * c.r8 + 0.587 * c.g8 + 0.114 * c.b8)
+			total += _luma(image.get_pixel(i, j))
 		rows.append(total / 3.0)
 	var peak := 0.0
 	var above := rows[0]
