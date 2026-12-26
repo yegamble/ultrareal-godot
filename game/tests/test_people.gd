@@ -391,6 +391,29 @@ func _batch(ids: Array[int], positions: Array[Vector3], activity: int, flags: in
 	return {"ids": pid, "pos": pp, "heading": hd, "speed": spd, "activity": act, "flags": fl}
 
 
+func test_crowd_cadence_keeps_root_and_elapsed_time() -> void:
+	var sys: PeopleSystem = _system()
+	sys.set_process(false)
+	sys.near_count = 0
+	sys._on_identity([_ident(77, 1, 30, 1.75)])
+	var p: Person = sys.people[77]
+	# Frame + id starts at 78. Cross both cadence thresholds while
+	# accumulating time, using binary fractions for exact comparisons.
+	var distances: Array[float] = [80.0, 80.0, 80.0, 80.0, 80.0, 39.5, 40.0, 40.0, 39.5]
+	var pending: Array[int] = [0, 1, 2, 0, 1, 0, 0, 1, 0]
+	var step := Vector3(0, 0.03125, 0.0625)
+	for tick: int in distances.size():
+		var pos := step * tick
+		sys.camera.position = pos + Vector3.RIGHT * distances[tick]
+		p.push(0.0, pos, 0.0, 2.0, HumanPose.ACT_WALK, 2)
+		var previous := p.pose.crowd_root.origin
+		sys._process_body(0.03125)
+		check_eq(p.crowd_dt, pending[tick] * 0.03125, "pending time on tick %d" % tick)
+		check_eq(p.pose.t + p.crowd_dt, (tick + 1) * 0.03125, "elapsed time counted exactly once")
+		if pending[tick] > 0:
+			check_eq(p.pose.crowd_root.origin, previous + step, "root follows travel and floor on skipped ticks")
+
+
 func test_near_rig_accounts_for_skipped_crowd_frames() -> void:
 	var sys: PeopleSystem = _system()
 	sys.set_process(false)
@@ -660,19 +683,19 @@ func test_candidate_ranking_matches_comparator() -> void:
 # Check both peaks after timing. A stale frame or a mix of independent
 # maxima would place the interval outside its frame or break the sum.
 func _crowd_resident(probes: Dictionary, counts: Dictionary, start: int, end: int, population: int) -> Dictionary:
-	var ordinal := int(counts.get(&"crowd_slow_ordinal", 0))
-	var offset := int(counts.get(&"crowd_slow_start_us", -1)) - start
-	var drive := int(counts.get(&"crowd_slow_drive_us", -1))
-	var pose := int(counts.get(&"crowd_slow_pose_us", -1))
-	var prep := int(counts.get(&"crowd_slow_prep_us", -1))
-	var write := int(counts.get(&"crowd_slow_write_us", -1))
+	var resident := PeopleSystem.crowd_timing(counts, start)
+	var ordinal := int(resident.get("ordinal", 0))
+	var offset := int(resident.get("start_us", -1))
+	var drive := int(resident.get("drive_us", -1))
+	var pose := int(resident.get("pose_us", -1))
+	var prep := int(resident.get("prep_us", -1))
+	var write := int(resident.get("write_us", -1))
 	var elapsed := int(probes.get(&"people.crowd_slowest", 0))
 	check(ordinal > 0 and ordinal <= population, "crowd ordinal in the measured batch")
 	check(offset >= 0 and offset + elapsed <= end - start, "slow resident belongs to this frame")
 	check(drive >= 0 and pose >= 0 and prep >= 0 and write >= 0, "all resident phases present")
 	check_eq(drive + pose + prep + write, elapsed, "split covers exactly one slow resident")
-	return {"ordinal": ordinal, "was_hidden": bool(counts.get(&"crowd_slow_hidden", 0)),
-		"start_us": offset, "drive_us": drive, "pose_us": pose, "prep_us": prep, "write_us": write}
+	return resident
 
 
 func test_cpu_cost_50_and_128_people() -> void:

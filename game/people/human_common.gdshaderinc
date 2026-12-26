@@ -582,7 +582,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						color *= 0.63 + 0.37 * smoothstep(0.0, 0.012, q.y - lower);
 						// At distance the lid casts a continuous shadow across
 						// the narrow ends of the eye, beyond the edge of the iris.
-						color *= 1.0 - 0.48 * small * (1.0 - arc);
+						color *= 1.0 - 0.18 * small * (1.0 - arc);
 						vec3 iris = mix(L.iris, vec3(dot(L.iris, vec3(0.3, 0.6, 0.1))), 0.23);
 						// Filter the limbus over the same footprint as the lids.
 						float rim = smoothstep(0.026 - pixel, 0.026 + pixel, radius);
@@ -594,7 +594,9 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float spread = 1.0 + 1.9 * small;
 						color += vec3(0.39 / (spread * spread)) * hh_ellipse(uv, pupil + vec2(-0.007, 0.007), vec2(0.005 * spread), 0.52);
 						float edge = 1.0 - smoothstep(0.83, 1.15, abs(x));
-						float lash = 1.0 - smoothstep(0.0025, 0.010 + (0.026 + 0.006 * abs(x)) * small, abs(q.y - upper));
+						// A closed lash should narrow to a line at street scale.
+						float lash_width = 0.010 + (0.026 + 0.006 * abs(x)) * small * (1.0 - 0.53 * blink);
+						float lash = 1.0 - smoothstep(0.0025, lash_width, abs(q.y - upper));
 						// The fold unfolds above the moving lash line.
 						float fold_y = upper + 0.012 + 0.012 * trait + 0.021 * closing;
 						float crease = (1.0 - 0.78 * blink) * (1.0 - smoothstep(0.001, 0.009, abs(q.y - fold_y)));
@@ -615,13 +617,23 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// with the exposed iris. They shade both skin and eye.
 						float lash_shadow = small * edge * lash;
 						albedo *= 1.0 - lash_shadow * (0.39 + 0.30 * eye);
-						albedo *= 1.0 - 0.55 * small * edge * corner;
+						// An open eye exposes a taper of sclera. At a distance
+						// the lashes merge into it before they reach the corners.
+						float taper = small * edge * (1.0 - blink) * rim;
+						albedo *= 1.0 - 0.55 * small * edge * corner * (1.0 - 0.56 * taper);
+						albedo *= 1.0 + 0.56 * taper * lash;
 						rough = mix(rough, 0.23 + 0.61 * small, eye);
 						sss *= (1.0 - eye) * (1.0 - edge * lash);
 						// The unresolved lid shares the eye's skylight. Reduce
 						// lash glare and spread the corneal reflection across the pixel.
 						occl = mix(occl, 1.0, edge * max(eye, small * lash));
-						spec = mix(spec * (1.0 - 0.64 * lash_shadow), 0.162 + 0.70 * small, eye);
+						// At street distance reflected light across the cornea
+						// can wash out the two pixels carrying the gaze. Hold
+						// the iris dark under the lids, leaving the corners lit.
+						float core = small * (1.0 - rim);
+						// Retain a little diffuse light in the shaded iris.
+						albedo += vec3(0.005) * core * eye;
+						spec = mix(spec * (1.0 - 0.64 * lash_shadow), 0.162 + 0.70 * small - 0.77 * core, eye);
 					}
 				}
 			}

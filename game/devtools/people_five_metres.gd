@@ -6,6 +6,8 @@ extends "res://devtools/people_preview.gd"
 ## Use "stride" to track the centre walker for another 0.4 s.
 ## Use "turn" for a profile glance while tracking the second walker.
 ## Use "trees" to compare the same walkers against streamed vegetation.
+## For a fixed head run "gaze Medium" once per direction, appending
+## left, centre, right, closed-left or closed-right in separate launches.
 ## Run with --fixed-fps 60 --disable-render-loop. Omit preset for the original light.
 
 # Append "residents" to replay appearance fields from the native suburb
@@ -35,7 +37,10 @@ func _run(mode: String) -> void:
 	BenchUtil.set_render_size(Vector2i(1600, 900))
 	var args := OS.get_cmdline_user_args()
 	var variant: String = args[3] if args.size() > 3 else ""
-	if variant not in ["", "shade", "side", "pan", "stride", "trees", "turn"]:
+	var valid := variant in ["", "shade", "side", "pan", "stride", "trees", "turn"]
+	if mode == "gaze":
+		valid = variant in ["left", "centre", "right", "closed-left", "closed-right"]
+	if not valid:
 		push_error("Unknown five-metre variant " + variant)
 		quit(1)
 		return
@@ -59,6 +64,10 @@ func _run(mode: String) -> void:
 		print("Preset ", settings.PRESET_NAMES[preset], " scale ", root.scaling_3d_scale,
 			" upscaler ", settings.Upscaler.keys()[settings.effective_upscaler()])
 	RenderingServer.render_loop_enabled = false
+	if mode == "gaze":
+		await _gaze(variant)
+		quit()
+		return
 	var steps := PackedVector3Array()
 	for i: int in 5:
 		var d: Dictionary
@@ -105,6 +114,9 @@ func _run(mode: String) -> void:
 	if variant not in ["side", "turn"] and args.size() > 2 and image.get_size() == Vector2i(1600, 900):
 		if mode == "residents" and args[2].capitalize() == "Laptop":
 			_report_lids(image, 792, 807, 298)
+			if variant in ["", "pan", "shade"]:
+				var start := Vector2i(569, 332)
+				print("Gaze contrast at %s, %.1f%% of cheek luma" % [start, 100.0 * gaze_contrast(image, start)])
 			# Six eyes with a visible cheek below, across the five residents.
 			if variant in ["shade", "pan"]:
 				for centre: Vector2i in [Vector2i(356, 327), Vector2i(572, 333), Vector2i(792, 298),
@@ -144,6 +156,44 @@ func _run(mode: String) -> void:
 		var calibrated := mode == "curls" and args[2].capitalize() == "Medium" and variant == "turn"
 		await _stride(steps, subject, calibrated)
 	quit()
+
+
+# Start each gaze with the same pose, shader clock and empty upscaler history.
+func _gaze(direction: String) -> void:
+	const SPEED := 1.42518746852875
+	const DT := 1.0 / 60.0
+	cam.position = Vector3(0, 1.55, 5)
+	cam.fov = 42
+	cam.look_at(Vector3(0, 0.94, 0))
+	var p := BodyParams.from_identity(RESIDENTS[0])
+	var pose := HumanPose.new(p)
+	pose.activity = HumanPose.ACT_WALK
+	pose.outdoors = true
+	pose.reported_speed = SPEED
+	pose.snap(Vector3.ZERO, 0.0)
+	# Replay the resident's approach and the same stride after promotion.
+	for tick: int in 150:
+		pose.pos.z += SPEED * DT
+		pose.update_crowd(DT)
+	pose.phase = 0.125
+	var rig := HumanRig.new()
+	root.add_child(rig)
+	var joints := HumanSkeleton.joints(p)
+	rig.assign(p.id, p, HumanMesh.to_mesh(HumanMesh.build(p)), HumanSkeleton.make_skin(joints), joints)
+	for tick: int in 87:
+		pose.pos.z += SPEED * DT
+		pose.update(DT)
+	var staged := pose.root
+	staged.origin.z -= pose.pos.z
+	rig.global_transform = staged
+	var offset := 0.0 if direction == "centre" else (-0.025 if direction.ends_with("left") else 0.025)
+	pose.attention = Vector4(offset, 0.0, 0.0, 1.0)
+	pose.turn_blink = float(direction.begins_with("closed-"))
+	rig.apply_pose(pose)
+	for draw: int in 9:
+		await process_frame
+		RenderingServer.force_draw(false, DT)
+	BenchUtil.save_image(root.get_texture().get_image(), out_dir.path_join("gaze-" + direction + ".png"))
 
 
 # Match camera travel to the selected walker at 60 Hz. Their initial
@@ -321,6 +371,23 @@ static func _cheek_luma(image: Image, centre: Vector2i) -> float:
 		for x: int in range(centre.x - 3, centre.x + 4):
 			skin += _luma(image.get_pixel(x, y))
 	return skin / 14.0
+
+
+# The darkest adjacent pair can move across the six-pixel eye.
+# Compare it with the remaining four pixels and normalize by the cheek.
+static func gaze_contrast(image: Image, start: Vector2i) -> float:
+	var eye := 0.0
+	var skin := 0.0
+	var previous := INF
+	var pair := INF
+	for x: int in range(start.x, start.x + 6):
+		var level := _luma(image.get_pixel(x, start.y))
+		pair = minf(pair, previous + level)
+		previous = level
+		eye += level
+		skin += _luma(image.get_pixel(x, start.y + 4))
+	var rest := (eye - pair) / 4.0
+	return (rest - pair / 2.0) / (skin / 6.0) if skin > 0.0 else 0.0
 
 
 # Compare the dark centre with the tapered ends. The cheek is a
