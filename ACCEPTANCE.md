@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for [walking satchel contact](docs/reports/satchel-arm.md) on the sampled builds, 61 focused tests. The old pose failed on all four sampled frames in the new regression. Tier 2 Characters remains open.
+
 Linux PASS for [curly crowns and lip placement](docs/reports/crown-silhouette.md), 94 distinct focused tests, four speech captures and the blink preview. The 128-person trace missed the optional 100 ms target. Tier 2 Characters remains open.
 
 Linux PASS for the [five-metre turn and temple comparison](docs/reports/eye-lighting.md), 91 distinct focused tests, the level-head blink preview and four speech captures. The matched no-lift control failed both late closure checks as intended. Tier 2 Characters remains open.
