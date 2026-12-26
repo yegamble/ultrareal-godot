@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
+- [Pale hair and ear light](docs/reports/nape-light.md). The blue shift behind the ear dropped from 14.0 to 2.8 points in sunlight. Side light still looks cool. Examine the dark bars across the eyes and flat mouth in the front view.
+
 - [Light between curls](docs/reports/curl-light.md). At five metres the strongest narrow dark gap dropped from 75% to 28% on the Laptop group and from 65% to 27% on the turning walker. Two profiles remain at 44% and 48%. Inspect the sharp blue edge on white hair behind the ear.
 
 - [Softer light on the cheeks](docs/reports/cheek-light.md). The largest two-pixel step fell from 27–34% to 20–24% in four paused views. The real street examples ranged from 5–12%. Inspect the pointed dark gaps between curls next.
