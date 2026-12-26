@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for [curly roots and fringe](docs/reports/curl-light.md) and 87 focused checks. The old mesh failed on both part directions. Profiles still have deep grooves and an abrupt transition into shade. Tier 2 Characters remains open.
+
 Linux PASS for [cheek and lid checks](docs/reports/cheek-light.md), 76 focused tests, blink and four speech captures. Direct light remains too harsh in profile. Tier 2 Characters remains open.
 
 Linux PASS for [walking satchel contact](docs/reports/satchel-arm.md) on the sampled builds, 61 focused tests. The old pose failed on all four sampled frames in the new regression. Tier 2 Characters remains open.

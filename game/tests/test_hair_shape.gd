@@ -231,6 +231,35 @@ func test_curly_fringe_contour() -> void:
 		check(rms > 1.0 and rms < 5.5 and span > 20.0, "soft irregular roots retain the swept fringe")
 
 
+func test_curly_fringe_normals_face_outward() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var p := BodyParams.from_identity(Capture.RESIDENTS[0])
+	var centre := Vector3(0.0, p.chin_y + 0.5 * p.head_h, -0.012 * p.height / 1.75)
+	# The red curls and a reversed part. Steep ribbon ends used to read
+	# as dark holes above the brow. Keep some tilt for individual curls.
+	for seed_id: int in [p.seed, 51]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, BodyParams.HAIR_CURLY, HumanMesh.PART_HAIR)
+		var normals := m._normals()
+		var first := m._v.size() - 15 * 7
+		var worst := 1.0
+		for i: int in range(first, first + 8 * 7):
+			var radial := (m._v[i] - centre).normalized()
+			worst = minf(worst, normals[i].dot(radial))
+		print("    curly fringe %d minimum outward cosine %.3f" % [seed_id, worst])
+		check(worst > 0.74 and worst < 0.999, "fringe follows the scalp without flattening every curl")
+		var shell := 1.0
+		for row: int in 5:
+			for col: int in range(6, 17):
+				var index := row * 44 + col
+				var radial := (m._v[index] - centre).normalized()
+				shell = minf(shell, normals[index].dot(radial))
+		print("    curly roots minimum outward cosine %.3f" % shell)
+		check(shell > 0.80 and shell < 0.999, "light spreads across raised roots while retaining relief")
+
+
 func test_curly_temple_tapers_ahead_of_the_ear() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("female"))
 	p.hair_style = BodyParams.HAIR_CURLY
