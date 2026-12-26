@@ -660,6 +660,18 @@ func _trunk(n: int) -> void:
 	var fit_phase := float(posmod(p.seed, 997)) * 2.4
 	var waist_gap := 0.033 - 0.012 * sin(fit_phase)
 	var bias := 0.007 * cos(fit_phase * 1.7)
+	# The trunk and head share one angular grid. Keep double precision
+	# through the radial solve before storing the final mesh vertices.
+	var angles := PackedFloat64Array()
+	var cosines := PackedFloat64Array()
+	var sines := PackedFloat64Array()
+	for column: int in n:
+		var angle := _theta(column, n)
+		angles.append(angle)
+		cosines.append(cos(angle))
+		sines.append(sin(angle))
+	var radii := PackedFloat64Array()
+	radii.resize(n / 2 + 1)
 	for ri: int in total:
 		var start: int = _v.size()
 		var is_head: bool = ri >= ys.size()
@@ -711,15 +723,20 @@ func _trunk(n: int) -> void:
 				opening *= 0.79
 			drift = bias * (1.0 - smoothstep(0.3, 0.72, h)) * (1.0 - 1.6 * flare)
 		for i: int in n:
-			var th: float = _theta(i, n)
-			var cx: float = cos(th)
-			var sz: float = sin(th)
+			var th := angles[i]
+			var cx := cosines[i]
+			var sz := sines[i]
 			var pos: Vector3
 			var raised := 0.0
 			var around: float = fposmod(th / TAU, 1.0)
 			var panel_edge := opening + signf(cx) * drift if panels else 0.0
 			if is_head:
-				var r: float = _face_r(cx, sz, v)
+				# The neutral skull uses abs(x) and signed depth. Opposite
+				# columns have the same radius. Weights, UVs and expression
+				# offsets still evaluate separately on each side.
+				if i <= n / 2:
+					radii[i] = _face_r(cx, sz, v)
+				var r := radii[mini(i, n - i)]
 				pos = ring_c + Vector3(cx * r, 0.0, sz * r)
 				# Move the nasal rings as a unit. Keep the lips, eyes and
 				# side planes fixed, with room for the philtrum in between.
