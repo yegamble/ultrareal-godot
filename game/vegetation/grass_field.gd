@@ -68,7 +68,16 @@ func _ready() -> void:
 		GroundCover.set_radius(radius)
 
 
+var _applied_settings: Array = []
+
+
+## Clears the tiles only when a key the grass reads changed: an audio or FOV
+## change must not rebuild the grass.
 func _apply_settings() -> void:
+	var sig: Array = [_settings.get_value("grass_radius"), _settings.get_value("veg_density")]
+	if sig == _applied_settings:
+		return
+	_applied_settings = sig
 	radius = _settings.get_f("grass_radius")
 	density = _settings.get_f("veg_density")
 	GroundCover.set_radius(radius)
