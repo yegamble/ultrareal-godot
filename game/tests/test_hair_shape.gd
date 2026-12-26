@@ -25,6 +25,8 @@ func test_hair_bundles_follow_scalp() -> void:
 		check_eq(locks.size(), 15 * 7, "tapered fringe and crown bundles")
 		if locks.size() != 105:
 			continue
+		var spread: Array[float] = []
+		var centre_z := -0.012 * p.height / 1.75
 		for k: int in 15:
 			var a := locks[k * 7]
 			var anchor := points[a].lerp(points[a + 1], 0.5)
@@ -40,6 +42,12 @@ func test_hair_bundles_follow_scalp() -> void:
 				check(tip.y > p.eye_y + p.head_h * 0.10, "fringe clears the brow")
 			else:
 				check(tip_gap < 0.002 * 0.002, "swept tip returns within 2 mm of the crown")
+				var root_dir := Vector2(anchor.x, anchor.z - centre_z)
+				var tip_dir := Vector2(tip.x, tip.z - centre_z)
+				spread.append(rad_to_deg(absf(root_dir.angle_to(tip_dir))))
+				check(anchor.y - tip.y > 0.035 * p.head_h, "crown lock descends toward the temple")
+		check(spread.min() > 12.0 and spread.max() < 55.0, "locks sweep gently across the scalp")
+		check(spread.max() - spread.min() > 10.0, "vary the angular span of overlapping locks")
 
 
 func test_crowd_hair_budget() -> void:
@@ -51,6 +59,42 @@ func test_crowd_hair_budget() -> void:
 		if tags[i] == HumanMesh.PART_HAIR:
 			count += 1
 	check_eq(count, 14 * 8 + 1, "no extra scalp vertices on the crowd template")
+
+
+func test_partial_parting_and_wisp_width() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	for seed_id: int in [51, 52, 442, 445]:
+		p.seed = seed_id
+		var mesh := HumanMesh.build(p)
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+		var first := -1
+		for i: int in points.size():
+			if tags[4 * i] == HumanMesh.PART_HAIR:
+				first = i
+				break
+		if not check(first >= 0, "scalp present"):
+			return
+		# Skip the feathered hairline. A narrow part reveals a few
+		# softer roots on one side without exposing the entire scalp.
+		var soft := 0
+		for row: int in range(5, 12):
+			for col: int in 44:
+				var opacity := tags[4 * (first + row * 44 + col) + 3]
+				if opacity < 0.94:
+					soft += 1
+					check(opacity > 0.4 and col >= 6 and col <= 16, "roots confined to the front parting")
+		check(soft >= 2 and soft < 24, "a narrow, visible parting")
+		# At five metres and 42 degrees vertical FOV, one 900p pixel
+		# covers 4.3 mm. Keep a readable root as the end tapers.
+		var start := first + 44 * 20 + 1
+		var visible := 0
+		for k: int in 15:
+			var i := start + 7 * k
+			if points[i].distance_to(points[i + 1]) > 0.0086:
+				visible += 1
+		print("    seed %d soft part samples %d, bundles over 8.6 mm %d/15" % [seed_id, soft, visible])
+		check(visible >= 9, "most bundles span two source pixels before projection")
 
 
 func test_lock_flow_across_part() -> void:
