@@ -23,7 +23,7 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
    sites, roads, atlas), #51 region geography, #55 orphan check, #53/#54 dependabot.
    Land, rebase onto `main` or close each one.
 3. DONE **Default preset Medium; settings changes rebuild only what they affect.** PR #56 merged.
-4. WIP **Performance gate on the M2 (`tools/perf_gate.sh`).** PR: loop wave 2026-12-26 (`feat/perf-gate`). Assert a per-preset
+4. WIP **Performance gate on the M2 (`tools/perf_gate.sh`).** PR #61. Assert a per-preset
    floor instead of printing it: Medium 60 FPS average with p95 under 20 ms on
    `neighbourhood_walk` and `forest`; Low 60 FPS; High 30 FPS until the retune lands.
    Reuse `tools/bench.sh` JSON, `--repeat=3`. Exit non-zero on a miss, report
