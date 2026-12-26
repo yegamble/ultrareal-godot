@@ -13,7 +13,7 @@ Rows one and two show the Laptop residents before and after. Rows three and four
 
 ![Paused head and shoulder comparisons at original resolution](../screenshots/realism/five-metres-daylight.png)
 
-The same heads enlarged three times with nearest-neighbour sampling show where the eyes still read as flat and the blonde fringe develops grooves.
+The same heads enlarged three times with nearest-neighbour sampling show where the eyes still read as flat and the short blond cut has a strong diagonal ridge.
 
 ![Matched head crops enlarged for inspection](../screenshots/realism/five-metres-faces.png)
 
@@ -28,11 +28,19 @@ The baseline merged brow and lash into one dark band. Measure the brightest inte
 
 For context, the visible eye in the 960×540 MOT17-09 frames at 14.4, 14.9 and 15.2 seconds gave 9.7, 17.3 and 17.3 levels at (343,145), (232,127) and (136,111). These three samples from one person cannot define a target for every face. The second Laptop eye still exceeds this range.
 
-Both lid edges are filtered separately so the opening closes fully during a blink. A thinner brow leaves more visible skin. The first adjustment made some eyes look startled. The final version reduces upper-lid brightness. Across 16 seeds on the same 230 mm skull the nose tip now sits 29.45–35.97 mm below the eyes, previously 31.51 mm throughout. The short cuts now have broader, tapered roots with a narrow part. Across sampled heads the median count of bundles wider than 8.6 mm at the root rose from zero to ten out of fifteen. All changes reuse the existing meshes and draw calls.
+Both lid edges are filtered separately so the opening closes fully during a blink. A thinner brow leaves more visible skin. The first adjustment made some eyes look startled. The final version reduces upper-lid brightness. Across 16 seeds on the same 230 mm skull the nose tip now sits 29.45–35.97 mm below the eyes, previously 31.51 mm throughout. The short cuts now have broader, tapered roots with a narrow part. Nine to eleven of the fifteen locks per head span more than 8.6 mm at the root for seeds 51, 52, 442 and 445. The earlier median was zero. The vertex and primitive budgets are unchanged.
+
+## Second pass
+
+The first pass still had a straight shadow under the nose. In the [oblique street view at 4.8 s](https://motchallenge.net/sequenceVideos/MOT17-09-DPM-raw.mp4#t=4.8) the shadow is local to the nostrils. Recessing the nasal wings and separating the two shaded areas shortened the band. Along y=310 on the centre Medium face, 10 pixels were at least half as dark as the peak shadow. The first pass gave 9, the final pass 5. This uses x=791 through 809 and subtracts luma from a straight line between the means of the outer three pixels on each side. Upper lip roll now varies by seed, with the centre 0.26–0.71 mm forward of adjacent samples on the fixed skull.
+
+The light cuts looked combed into vertical channels. Seven overlapping locks now curve out from the part toward the temples. At (792,272) and (1020,315) on Laptop, the ratio of mean absolute horizontal to vertical luma differences in 19×7 patches fell from 3.45 and 2.61 to 1.17 and 1.03. The ratio detects vertical striping but cannot distinguish good hair from noise.
+
+To check shimmer, pan eight steps of one output pixel each with the people frozen. Compare 748 hair pixels per step after compensating for that shift. RMS luma change fell from 1.892 to 1.680 levels (11%). The first filter over-smoothed the brown fringe. Restoring the lock scale retained contrast. The intermediate geometry alone measured 1.805, then 1.528 with the chosen filter, before the new sweep. The actual combined result includes geometry, parallax and temporal reconstruction. Individual patches can regress, particularly red curls.
 
 ## Reproduction
 
-Use Godot 4.5.2 with a scratch home, save root and log. Run the capture again with a different output directory and `walk Medium`. The script prints lid contrast for the centre walker. The headless profile alternates the old and new distance sorts on identical inputs and checks every resulting order. See [Linux costs](../../BENCHMARKS.md#five-metre-variation--2026-12-26).
+Use Godot 4.5.2 with a scratch home, save root and log. Run the capture again with a different output directory and `walk Medium`. The script prints lid contrast for the centre walker. Append `pan` after `residents Laptop` for the nine-frame check. Use the same capture script on the baseline models. The headless profile alternates the old and new distance sorts on identical inputs and checks every resulting order. See [Linux costs](../../BENCHMARKS.md#five-metre-variation--2026-12-26).
 
 ```sh
 export HOME="$(mktemp -d)"
@@ -43,4 +51,4 @@ godot --fixed-fps 60 --disable-render-loop --windowed --resolution 800x450 \
 godot --headless --log-file "$HOME/profile.log" --path game -s res://devtools/people_profile.gd
 ```
 
-Next compare the broad shadow under the nose and repeating crown grooves against oblique, side-lit street views. Try staggered overlapping locks and more localized shading around the nostrils. Check the result in motion for shimmer.
+Next check the bright eye and soft lips in oblique light. The short blond cut still has a high diagonal ridge and the tied cut has a hard outer edge. Check the curls against a moving street background.
