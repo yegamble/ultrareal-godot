@@ -1,6 +1,7 @@
 extends "res://devtools/people_preview.gd"
 ## Paused five-metre walk. Pass <directory> [walk|residents] [Laptop|Medium]
 ## Append "pan" to "residents Laptop" to check hair stability at walking distance.
+## Use "shade" to isolate skylight, or "side" for alternate headings in low sun.
 ## Run with --fixed-fps 60 --disable-render-loop. Omit preset for the original light.
 
 # Append "residents" to replay appearance fields from the native suburb
@@ -29,6 +30,11 @@ func _run(mode: String) -> void:
 	_env()
 	BenchUtil.set_render_size(Vector2i(1600, 900))
 	var args := OS.get_cmdline_user_args()
+	var variant: String = args[3] if args.size() > 3 else ""
+	if variant not in ["", "shade", "side", "pan"]:
+		push_error("Unknown five-metre variant " + variant)
+		quit(1)
+		return
 	if args.size() > 2:
 		var settings: Node = root.get_node("Settings")
 		var preset: int = settings.PRESET_NAMES.find(args[2].capitalize())
@@ -42,6 +48,10 @@ func _run(mode: String) -> void:
 				settings.apply_to_environment(node.environment)
 			elif node is DirectionalLight3D:
 				settings.apply_to_sun(node)
+				if variant == "shade":
+					node.visible = false
+				elif variant == "side":
+					node.rotation = Vector3(deg_to_rad(-24.0), deg_to_rad(74.0), 0.0)
 		print("Preset ", settings.PRESET_NAMES[preset], " scale ", root.scaling_3d_scale,
 			" upscaler ", settings.Upscaler.keys()[settings.effective_upscaler()])
 	RenderingServer.render_loop_enabled = false
@@ -53,6 +63,8 @@ func _run(mode: String) -> void:
 			d = BodyParams.canonical(["male", "female", "male", "female", "elder"][i])
 			d.appearance_seed = [52, 51, 43, 442, 119][i]
 		var yaw: float = [0.76, -0.35, 0.0, 0.33, -1.2][i]
+		if variant == "side":
+			yaw = [-1.03, 1.23, 0.78, -0.87, 0.48][i]
 		var end := Vector3((i - 2) * 0.95, 0, 0)
 		var step := Vector3(sin(yaw), 0, cos(yaw)) * 1.28 / 60.0
 		var ticks := 56 + i * 9
@@ -74,14 +86,14 @@ func _run(mode: String) -> void:
 	BenchUtil.save_image(image, out_dir.path_join("walk42.png"))
 	# Only the centre walker is frontal. These windows are calibrated to
 	# this frame, cast and preset. Report contrast, never gate a light change.
-	if args.size() > 2 and image.get_size() == Vector2i(1600, 900):
+	if variant != "side" and args.size() > 2 and image.get_size() == Vector2i(1600, 900):
 		if mode == "residents" and args[2].capitalize() == "Laptop":
-			print("Lid contrast ", lid_contrast(image, 792, 298), ", ", lid_contrast(image, 807, 298))
+			_report_lids(image, 792, 807, 298)
 		elif mode == "walk" and args[2].capitalize() == "Medium":
-			print("Lid contrast ", lid_contrast(image, 793, 300), ", ", lid_contrast(image, 807, 300))
+			_report_lids(image, 793, 807, 300)
 	print("draws ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		" primitives ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
-	if args.size() > 3 and args[3] == "pan":
+	if variant == "pan":
 		if mode != "residents" or args[2].capitalize() != "Laptop" or image.get_size() != Vector2i(1600, 900):
 			push_error("Pan measurement needs residents Laptop at 1600×900")
 			quit(1)
@@ -143,3 +155,19 @@ static func lid_contrast(image: Image, x: int, y: int) -> float:
 		peak = maxf(peak, rows[i] - maxf(above, below))
 		above = minf(above, rows[i])
 	return peak
+
+
+# Normalize against the nearby forehead and cheek. A ten-level ridge on
+# shaded skin is far more conspicuous than the same difference in sunlight.
+static func relative_lid_contrast(image: Image, x: int, y: int) -> float:
+	var total := 0.0
+	for dy: int in [-10, -9, 4, 5]:
+		for i: int in range(x - 3, x + 4):
+			total += _luma(image.get_pixel(i, y + dy))
+	return lid_contrast(image, x, y) * 28.0 / total if total > 0.0 else 0.0
+
+
+func _report_lids(image: Image, left: int, right: int, y: int) -> void:
+	print("Lid contrast ", lid_contrast(image, left, y), ", ", lid_contrast(image, right, y))
+	print("Lid contrast / skin %.1f%%, %.1f%%" % [
+		100.0 * relative_lid_contrast(image, left, y), 100.0 * relative_lid_contrast(image, right, y)])

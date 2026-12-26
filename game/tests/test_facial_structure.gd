@@ -144,3 +144,17 @@ func test_pan_tracks_a_moving_edge() -> void:
 	check(is_zero_approx(Capture.pan_error(previous, current, patch)), "one pixel of travel cancels")
 	current.set_pixel(2, 1, Color8(252, 252, 252))
 	check(is_equal_approx(Capture.pan_error(previous, current, patch), 9.0), "a three-level change adds nine")
+
+
+func test_lid_contrast_normalizes_for_exposure() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(7, 16, false, Image.FORMAT_RGB8)
+	patch.fill(Color.BLACK)
+	check(is_zero_approx(Capture.relative_lid_contrast(patch, 3, 10)), "black surround is safe")
+	for scale: int in [1, 2]:
+		var skin := 100 * scale
+		var lid := 70 * scale
+		patch.fill(Color8(skin, skin, skin))
+		patch.fill_rect(Rect2i(2, 2, 3, 10), Color8(60 * scale, 60 * scale, 60 * scale))
+		patch.fill_rect(Rect2i(2, 5, 3, 1), Color8(lid, lid, lid))
+		check(is_equal_approx(Capture.relative_lid_contrast(patch, 3, 10), 0.1), "ridge stays 10% of skin")
