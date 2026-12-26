@@ -41,6 +41,35 @@ func test_landmark_variation_on_fixed_skull() -> void:
 	check_eq(_landmarks(p), before, "clothing changes preserve the resident's face")
 
 
+func test_nasal_profile_and_landmark_alignment() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	var scale := 230.0 / p.head_h
+	var low := Vector2.INF
+	var high := -Vector2.INF
+	for id: int in range(1, 17):
+		p.seed = id
+		var m := HumanMesh.new()
+		m.p = p
+		m.j = HumanSkeleton.joints(p)
+		m._trunk(52)
+		var front := m._jaw_start + m._jaw_columns / 2
+		var lip := front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.215)
+		var tip := lip
+		for row: int in range(HumanMesh.HEAD_LEVELS.find(0.26), HumanMesh.HEAD_LEVELS.find(0.486)):
+			var i := front + row * m._jaw_columns
+			var prev := i - m._jaw_columns
+			check(m._v[i].y > m._v[prev].y, "nasal rings stay ordered")
+			check_near(m._uv[i].y, HumanMesh.HEAD_LEVELS[row] - 0.5, 0.00001, "nose shading follows the mesh")
+			if m._v[i].z > m._v[tip].z:
+				tip = i
+		var profile := Vector2(p.eye_y - m._v[tip].y, m._v[tip].z - m._v[lip].z) * scale
+		low = low.min(profile)
+		high = high.max(profile)
+	print("    nose tip below eyes and ahead of upper lip in mm ", low, " to ", high)
+	check(low.x > 25.0 and high.x < 41.0 and high.x - low.x > 5.0, "varied nose length on a fixed skull")
+	check(low.y > 8.0 and high.y < 21.0 and high.y - low.y > 4.0, "bounded variation of tip projection")
+
+
 func test_hairline_shade_tracks_cut() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("female"))
 	var shades := PackedFloat32Array()
