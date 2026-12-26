@@ -4,6 +4,7 @@ extends "res://devtools/people_preview.gd"
 ## Append "pan" to "residents Laptop" to check hair stability at walking distance.
 ## Use "shade" to isolate skylight, or "side" for alternate headings in low sun.
 ## Append "check-temple" to "residents Medium side" for the lighting regression.
+## Use "residents Medium check-lid" for the lower eyelid regression.
 ## Use "stride" to track the centre walker for another 0.4 s.
 ## Use "turn" for a profile glance while tracking the second walker.
 ## Use "trees" to compare the same walkers against streamed vegetation.
@@ -39,6 +40,8 @@ func _run(mode: String) -> void:
 	var args := OS.get_cmdline_user_args()
 	var variant: String = args[3] if args.size() > 3 else ""
 	var valid := variant in ["", "shade", "side", "pan", "stride", "trees", "turn"]
+	if variant == "check-lid":
+		valid = mode == "residents" and args[2].capitalize() == "Medium"
 	if mode == "gaze":
 		valid = variant in ["left", "centre", "right", "closed-left", "closed-right"]
 	if not valid:
@@ -124,6 +127,21 @@ func _run(mode: String) -> void:
 		push_error("Temple regression needs residents Medium side at 1600×900")
 		quit(1)
 		return
+	if variant == "check-lid":
+		if image.get_size() != Vector2i(1600, 900):
+			push_error("Lid regression needs a 1600×900 capture")
+			quit(1)
+			return
+		# The near eye of the red-haired walker. Require a curved falloff
+		# without letting a faded iris or a thin line pass the same check.
+		var centre := Vector2i(356, 326)
+		var step := lower_lid_step(image, centre)
+		var band := eye_band(image, centre)
+		print("Lower lid step %.1f%%, centre contrast %.1f%%, width %d px" % [100.0 * step, 100.0 * band.x, band.y])
+		if step > 0.31 or band.x < 0.50 or band.y < 5:
+			push_error("Lower lid step too steep or eye too faint in the Medium walk")
+			quit(1)
+			return
 	if mode == "curls" and variant in ["", "side"] and args.size() > 2 and args[2].capitalize() == "Medium":
 		var side := variant == "side"
 		var lit := hair_sample(image, Vector2i(1263, 287) if side else Vector2i(1244, 286))
@@ -442,6 +460,24 @@ static func eye_shadow(image: Image, centre: Vector2i) -> Vector2:
 	if core == 0.0:
 		return Vector2.ZERO
 	return Vector2(core / (3.0 * skin), ends / (2.0 * core))
+
+
+# From the iris down to the cheek, find the steepest rise in brightness.
+# Average five columns before differencing so the moving pupil stays inside.
+static func lower_lid_step(image: Image, centre: Vector2i) -> float:
+	var skin := _cheek_luma(image, centre)
+	if skin == 0.0:
+		return 0.0
+	var peak := 0.0
+	var previous := 0.0
+	for y: int in range(centre.y, centre.y + 5):
+		var row := 0.0
+		for x: int in range(centre.x - 2, centre.x + 3):
+			row += _luma(image.get_pixel(x, y))
+		if y > centre.y:
+			peak = maxf(peak, row - previous)
+		previous = row
+	return peak / (5.0 * skin)
 
 
 # A single dark sample can survive even when a moving eye disappears.
