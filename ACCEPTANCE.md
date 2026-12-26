@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for [the temple seam](docs/reports/temple-light.md). The Medium side render check failed against the previous shader. Both temples passed after the fade. The six focused groups passed 108 tests. Mesh arrays matched byte for byte across 20 comparisons. The front view still has a straight edge towards the ear. Tier 2 Characters remains open.
+
 Linux PASS for [tied hair](docs/reports/tied-hair-flow.md). Two new shape and attachment regressions failed on the old mesh. All 101 focused tests passed on the revision. Five distant meshes were byte-identical. The ends still move together and the pan shows more variation. Tier 2 Characters remains open.
 
 Linux PASS for [cheek lighting](docs/reports/cheek-light-falloff.md). In the Laptop sun view, two of ten columns darken by over 20% at the same step, down from nine. Medium fell from eight to two. The new regression failed on 986249e. All 105 focused checks passed after the profile correction. The shadow remains steeper than in the reference clips. Tier 2 Characters stays open.
