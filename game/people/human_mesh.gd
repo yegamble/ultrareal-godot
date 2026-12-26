@@ -449,6 +449,8 @@ const HEAD_LEVELS: Array[float] = [
 	0.933, 0.960, 0.981, 0.992,
 ]
 
+const Orbit = preload("res://assets/people/orbit.gd")
+
 var _jaw: float
 var _upper_lip: float
 var _lower_lip: float
@@ -460,6 +462,7 @@ var _brow_depth: float
 var _alar_width: float
 var _orbit_depth: float
 var _eye_offset: float
+var _orbit_fit: float
 var _chin_width: float
 var _jaw_angle: float
 var _cheek_height: float
@@ -586,7 +589,30 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 		# into the hollow before reaching the lip.
 		chin += _chin_projection * smoothstep(0.182, 0.107, v)
 		bump += chin * _g(x, _chin_width)
-	return r + hs * bump * smoothstep(0.25, 0.72, sz)
+	r += hs * bump * smoothstep(0.25, 0.72, sz)
+	if crowd or _orbit_fit <= 0.0 or sz < 0.60 or v <= 0.27 or v >= 0.68:
+		return r
+	# Register the authored patch to the same eye as the rest UV. The
+	# table is in mm for a 230 mm head. Keep the bridge and temples free.
+	var lateral := 1000.0 * (absf(cx * r) / hs - _eye_offset)
+	var up := (v - 0.5) * 230.0
+	if lateral <= 12.0 or lateral >= 64.0 or up <= -52.0 or up >= 40.0:
+		return r
+	var u := (lateral - 12.0) * 0.25
+	var h := (up + 52.0) * 0.25
+	var i := int(h) * 14 + int(u)
+	var a := lerpf(Orbit.DEPTH[i], Orbit.DEPTH[i + 1], u - int(u))
+	var b := lerpf(Orbit.DEPTH[i + 14], Orbit.DEPTH[i + 15], u - int(u))
+	# Place the reference eye centres at 36.2% of head depth forward
+	# of the skull origin (71 mm on a 196 mm skull).
+	var z := 0.362 * p.head_d + 0.001 * hs * lerpf(a, b, h - int(h))
+	# Project onto the radial grid. Fade out before the forehead, lower
+	# cheek and hairline so glasses, beard and locks share the same skin.
+	var blend := smoothstep(12.0, 23.0, lateral) * smoothstep(64.0, 52.0, lateral)
+	blend *= smoothstep(-52.0, -29.0, up) * smoothstep(40.0, 24.0, up)
+	# Keep the identity-specific eyelid contour inside the opening.
+	blend *= lerpf(0.64, 1.0, smoothstep(0.0, 9.0, absf(up)))
+	return r + _orbit_fit * blend * sz * clampf(z - r * sz, -0.006 * hs, 0.006 * hs)
 
 
 func _neck_r(cx: float, sz: float) -> float:
@@ -628,6 +654,7 @@ func _trunk(n: int) -> void:
 	_alar_width = face_rng.randf_range(0.0125, 0.017)
 	_jaw_taper = maturity * (0.065 if p.sex == BodyParams.SEX_MALE else 0.12) * (1.3 - 0.65 * p.build)
 	_eye_offset = face_rng.randf_range(-0.003, 0.0028)
+	_orbit_fit = 0.60 * smoothstep(18.0, 22.0, p.age)
 	_chin_width = face_rng.randf_range(0.019, 0.033)
 	_jaw_angle = face_rng.randf_range(-0.33, 0.23) * maturity
 	_cheek_height = face_rng.randf_range(0.384, 0.427)

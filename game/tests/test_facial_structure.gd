@@ -233,3 +233,54 @@ func test_bald_temple_and_ear_profile() -> void:
 		widths.append(width)
 	check(widths.min() > 27.0 and widths.max() < 33.0, "plausible ear width on a 230 mm head")
 	check(widths.max() - widths.min() > 2.5, "ear outline varies on a fixed skull")
+
+
+# Cross each face ring at a fixed lateral distance, then interpolate
+# between those crossings using their actual heights on a 230 mm head.
+func _face_depth_mm(m: HumanMesh, x_mm: float, y_mm: float) -> float:
+	var scale := 230.0 / m.p.head_h
+	var x := x_mm / scale
+	var y := m.p.eye_y + y_mm / scale
+	var previous := Vector3.INF
+	for row: int in HumanMesh.HEAD_LEVELS.size():
+		var start := m._jaw_start + row * m._jaw_columns
+		for i: int in range(start + m._jaw_columns / 2, start, -1):
+			var a := m._v[i]
+			var b := m._v[i - 1]
+			if a.x <= x and x < b.x:
+				var point := a.lerp(b, inverse_lerp(a.x, b.x, x))
+				if previous.y <= y and y < point.y:
+					return scale * lerpf(previous.z, point.z, inverse_lerp(previous.y, point.y, y))
+				previous = point
+				break
+	return NAN
+
+
+func test_brow_and_cheek_relief() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var cast: Array[Dictionary] = Capture.RESIDENTS.duplicate()
+	for i: int in 5:
+		var d := BodyParams.canonical(["male", "female", "male", "female", "elder"][i])
+		d.appearance_seed = [52, 51, 43, 442, 119][i]
+		cast.append(d)
+	var total := Vector2.ZERO
+	var low := Vector2.INF
+	var high := -Vector2.INF
+	for identity: Dictionary in cast:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(identity)
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var relief := Vector2(
+			_face_depth_mm(m, 32, 20) - _face_depth_mm(m, 32, 9),
+			_face_depth_mm(m, 44, -24) - _face_depth_mm(m, 44, -10))
+		if not check(relief.is_finite(), "mesh spans the brow and cheek samples"):
+			return
+		total += relief
+		low = low.min(relief)
+		high = high.max(relief)
+	var mean := total / cast.size()
+	print("    brow and cheek relief in mm, mean ", mean, ", range ", low, " to ", high)
+	check(mean.x > 1.5 and mean.x < 6.0, "shallow crease below a distinct brow")
+	check(mean.y > 2.0 and mean.y < 5.0, "cheek rises below the lower lid")
+	check(high.x - low.x > 0.5 and high.y - low.y > 0.5, "both contours vary across residents")

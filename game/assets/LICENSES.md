@@ -1,12 +1,28 @@
 # Third-party assets
 
-Only CC0 (public domain dedication) assets are shipped. Every file below is
-*derived* from the listed sources by `tools/veg_textures/build.py` (crops,
-composites, coverage-preserving mips, DXT compression); the tool downloads the
-sources from these URLs, checks their SHA-256 and rebuilds the files
-byte-for-byte reproducibly from them. Raw downloads are not in the repository.
+Only CC0 (public domain dedication) third-party assets are shipped. Raw downloads stay outside the repository.
+
+## Adult brow and cheek contour (`assets/people/orbit.gd`)
+
+The [MakeHuman hm08 base mesh](https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/3dobjs/base.obj)
+declares its September 2020 CC0 release in the OBJ header. Checked on 2026-12-26
+against [MPFB sections C and D](https://github.com/makehumancommunity/mpfb2/blob/30c159e4632ce72a6c0c6ec9650987cf432608cc/LICENSE.md).
+The game uses 336 depth samples derived from the mesh. The build uses Blender alone.
+
+Download the linked file outside the project. From the repository root run
+
+```sh
+blender -b --factory-startup -t 2 --python-exit-code 1 --python tools/people/build.py -- /path/to/base.obj game/assets/people/orbit.gd
+```
+
+The tool requires source SHA-256 `8e761e6624b8f54536409135d1636da63b32486a90d4897f84e121d144f6fb4c`.
+Blender 4.3.2 on Linux produced SHA-256 `1b73661e2aa18aa9164dae22a214401354842f63da199aec708d8f57c0c2ecde`.
 
 ## Vegetation textures (`assets/vegetation/`)
+
+`tools/veg_textures/build.py` downloads the vegetation sources below, checks
+their SHA-256 and rebuilds the crops, composites, coverage-preserving mips
+and DXT compression byte for byte.
 
 Licence checked on each source page on 2026-12-01 (Leaf Set 001 and Island Tree 01 on 2026-12-02): Poly Haven asset pages state
 "CC0 1.0 Universal - public domain dedication, no attribution required"
