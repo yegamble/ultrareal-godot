@@ -735,7 +735,7 @@ func _update(dt: float, trace_near: bool = false) -> void:
 		FrameProbe.end(&"people.pose_balance", phase_start)
 		phase_start = Time.get_ticks_usec()
 	# --- upper body ---
-	_upper_body(dt, trace_near)
+	_upper_body(dt, trace_near, recover)
 	if p.hair_style == BodyParams.HAIR_LONG or p.hair_style == BodyParams.HAIR_PONYTAIL:
 		var hair_start := Time.get_ticks_usec() if trace_near else 0
 		_hair_motion(dt)
@@ -1072,7 +1072,7 @@ func _walk_eyes(target: float, dt: float) -> void:
 	attention = Vector4(move_toward(attention.x, offset, 0.36 * dt), 0, 0, 1)
 
 
-func _upper_body(dt: float, trace_near: bool = false) -> void:
+func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> void:
 	var upper_start := Time.get_ticks_usec() if trace_near else 0
 	var walk: float = w_walk * (1.0 - w_sit)
 	var c: float = cos(TAU * phase)
@@ -1106,6 +1106,10 @@ func _upper_body(dt: float, trace_near: bool = false) -> void:
 	var carriage: int = _street_carriage if outdoors else _carriage
 	if outdoors and p.bag == BodyParams.Bag.SATCHEL:
 		roll_l += 0.145  # swing outside the bag
+		# The crowd stores arm pitch and elbow bend only. On recovery
+		# the bag is already at the hip, so start with its clearance.
+		if recover and activity == ACT_WALK:
+			_s[S.ARM_L_R] = maxf(_s[S.ARM_L_R], roll_l)
 	# Some walkers lead slightly with one forearm. Let the elbow clear
 	# the ribs and the hand turn inward. Exclude all supported poses.
 	if carriage == Carriage.FREE and activity == ACT_WALK and not airborne and (not outdoors or p.bag == BodyParams.Bag.NONE):

@@ -159,6 +159,44 @@ func test_short_front_and_curly_outline() -> void:
 	check(false, "curly scalp present")
 
 
+func test_curly_fringe_contour() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.hair_style = BodyParams.HAIR_CURLY
+	p.age = 38
+	# Include the red curls in the five-metre view and both part directions.
+	for seed_id: int in [2701165020404226016, 43, 119, 442, 445]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		check_eq(m._v.size(), 44 * 20 + 1 + 15 * 7, "same shell and fifteen tapered locks")
+		# Follow the cutout boundary at mean strand noise. Interpolate
+		# rest height along each lock, in mm on a 230 mm head.
+		var heights: Array[float] = []
+		for col: int in range(7, 16):
+			for row: int in range(1, 6):
+				var i := 4 * (44 * row + col)
+				var prev := i - 4 * 44
+				var a := m._c0[prev + 3]
+				var b := m._c0[i + 3]
+				if a < 0.5 and b >= 0.5:
+					var t := inverse_lerp(a, b, 0.5)
+					heights.append(230.0 * lerpf(m._c0[prev + 1], m._c0[i + 1], t))
+					break
+		if not check(heights.size() == 9, "fringe grows from sparse to opaque across the forehead"):
+			continue
+		# Compare each root with its neighbours so a broad sweep
+		# survives while single-column spikes count against the cut.
+		var error := 0.0
+		for col: int in range(1, 8):
+			var delta := heights[col] - 0.5 * (heights[col - 1] + heights[col + 1])
+			error += delta * delta
+		var rms := sqrt(error / 7.0)
+		var span: float = heights.max() - heights.min()
+		print("    curly fringe %d local RMS %.1f mm, span %.1f mm" % [seed_id, rms, span])
+		check(rms > 1.0 and rms < 5.5 and span > 20.0, "soft irregular roots retain the swept fringe")
+
+
 func test_long_hair_edge_coverage() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("female"))
 	p.hair_style = BodyParams.HAIR_LONG

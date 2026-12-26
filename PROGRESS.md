@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
+- [Curls and satchel clearance](docs/reports/curly-fringe.md) softened the forehead edge from 1.44 to 2.39 pixels. The hand crossed the trousers in 60 of 336 sampled poses before and none after. The sleeve still clips the bag.
+
 - [Authored facial relief](docs/reports/authored-orbit.md) reduced average brow projection from 10.05 to 5.51 mm across ten faces. The lit eye remains distinct in the tracking pan. The live street replay exposes blunt curls, stiff shoulders and possible hand contact with the thigh.
 
 - [Shaded eyes and loose hair](docs/reports/lid-shadows.md) broaden the eye shadow and taper loose ends through a glance. The side-view speech replay again retains the lip shadow. Next check the soft lit iris, especially during walking, and the smooth cheeks.

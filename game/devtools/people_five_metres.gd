@@ -1,5 +1,6 @@
 extends "res://devtools/people_preview.gd"
-## Paused five-metre walk. Pass <directory> [walk|residents] [Laptop|Medium]
+## Paused five-metre walk. Pass <directory> [walk|residents|curls] [Laptop|Medium]
+## Use "curls" for the five walk identities with the same curly cut.
 ## Append "pan" to "residents Laptop" to check hair stability at walking distance.
 ## Use "shade" to isolate skylight, or "side" for alternate headings in low sun.
 ## Use "stride" to track the centre walker for another 0.4 s.
@@ -66,6 +67,8 @@ func _run(mode: String) -> void:
 		else:
 			d = BodyParams.canonical(["male", "female", "male", "female", "elder"][i])
 			d.appearance_seed = [52, 51, 43, 442, 119][i]
+			if mode == "curls":
+				d.hair_style = BodyParams.HAIR_CURLY
 		var yaw: float = [0.76, -0.35, 0.0, 0.33, -1.2][i]
 		if variant in ["side", "turn"]:
 			yaw = [-1.03, 1.23, 0.78, -0.87, 0.48][i]

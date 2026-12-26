@@ -113,6 +113,12 @@ from the project. Earlier runs used a 1600x900 always-on-top window.
 
 ## Five-metre variation · 2026-12-26
 
+[Curly hair and first detailed pose](docs/reports/curly-fringe.md), 42f9b1a to ec156de, Godot 4.5.2 on Linux x86-64 with four CPUs of quota. Software Vulkan at 1600×900 retained Laptop daylight 23 draws / 217,926 primitives and shade 11 / 72,642. With all five cuts set to curly for the Medium comparison both builds gave 35 / 353,675 and 19 / 141,474 during the turn. M2, MacBook Neo and hardware GPU timings remain unverified.
+
+Three headless trials each alternated 60 pairs after six warm-ups, five walk body types, seeds 301–366 and curly hair. Median near mesh build times in ms were 38.00 / 40.01 / 39.70 before and 38.18 / 41.02 / 40.30 after. The added cost merits watching. All near vertex counts matched. Fifteen crowd pairs using default hair with seeds 301–315 retained byte-identical mesh arrays.
+
+Both [strict Linux minutes](#complete-walk-intervals) passed on ec156de. Laptop recorded 8,670 frames with 37 visible at peak, people p99 2.602 ms. Its 57.986 ms maximum included a single leg pair at 53.795 ms. Linux reported 60 ms of steal on CPU 1 over the enclosing 60.99 ms window. The crowd run submitted 128 in every one of 8,507 frames and averaged 4.80 ms per update. Its 91.792 ms maximum included 81.631 ms in people with two mesh jobs, 28.667 ms in near pose, 20.181 ms in near rig and 18.98 ms in crowd. Five physics steps reused 512 of 640 targets. No steal or throttling was recorded in that sample, but the sampling gap reached 30.68 ms. The historical 255.7 ms hitch remains unresolved.
+
 [Authored brow and cheek relief](docs/reports/authored-orbit.md), 1258ae2 to 831aa5b, Godot 4.5.2 Linux x86-64, four CPUs of quota. Software Vulkan (llvmpipe) at 1600×900 retained 23 draws / 217,926 primitives for Laptop daylight, 11 / 72,642 in shade, 35 / 368,875 on Medium and 19 / 147,554 during the Medium turn. No hardware GPU timing or Mac measurements.
 
 In three headless trials alternating the two builders, each with six warm-up and 60 timed pairs, median near mesh construction took 42.25 / 38.76 / 40.97 ms before and 39.87 / 40.50 / 41.74 ms after. Individual builds remain costly. Use the five portrait body types, seeds 301–366 and repeating hair indices 0,2,5,4,3. All pairs retained the same vertex count. Fifteen separate crowd builds with the default hairstyles and seeds 301–315 retained byte-identical surface arrays.
