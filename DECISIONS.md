@@ -1,8 +1,8 @@
 # Decisions
 
-The [regional generation proposal](docs/region/README.md) has a standalone
-site selector. Proposed configuration, wire additions and migration stay
-under review. The existing runtime contracts still apply.
+The [regional trial](docs/reports/region-roads.md) extends the site selector
+only in isolated test builds. Public world creation and saves retain the
+existing contracts.
 
 | # | Date | Decision | Why |
 |---|---|---|---|
@@ -215,3 +215,5 @@ under review. The existing runtime contracts still apply.
 | 202c | 2026-12-26 | [Soften the curly fringe](docs/reports/curly-fringe.md) with existing scalp coverage and restore satchel arm roll on pose recovery. | Geometry alone sharpened the edge. Without the missing arm angle the detailed hand briefly crossed the thigh. Neither correction needs an extra surface or a per-frame contact solver. |
 | 203 | 2026-12-26 | Reuse opposite neutral skull radii per ring and evaluate weights and expressions independently. Check the same walker in shade and through a stride. | The neutral profile is symmetric. A daylight still can hide overly bright lids and unstable hair. |
 | 204 | 2026-12-26 | Measure temple motion independently of the crown. Pack up to two crowd bone influences directly and combine larger sets by limb. | A stable crown hid a bright pixel at the temple. Rigid vertices and pairs can preserve the same tie and normalization rules without a segment search. |
+| 205 | 2026-12-14 | [R2](docs/region/astra-02.md) builds one Go plan with a shared grade and two inter-site links. Only the `regiontrial` wiring can open the fixture. Trial clients check the core version marker first. | A dry site may be unreachable after grading. Reject the combination and retry within one search budget. The trial has no store and checks the exact fixture before opening it. Protocol 2, generation 4, normal region and suburb saves remain unchanged. |
+| 206 | 2026-12-14 | Use the same [regional crossings](core/settle/region_crossings.go) to place verge posts and drop both kerbs. Reconstruct trial pavement from overview polylines on a worker. | A shortest path can intersect a lamp or a raised kerb. Jolt reproduced both on seed 42. A one-metre grid also leaves jagged edges on diagonal streets. The cropped two-channel distance field is presentation only. It preserves the core's terrain and collision and follows the floating origin. |

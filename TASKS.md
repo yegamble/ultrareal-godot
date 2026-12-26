@@ -101,8 +101,8 @@ Not worked while tiers 1-2 have open, unblocked items.
 
 - Skyline cities (towers to ~100 storeys) and dense urban: no generator yet; phase 8.
 - Phase 8 regional proposal ([Tern Coast](docs/region/README.md)): R1 site selection
-  merged (#49, [astra-01](docs/region/astra-01.md)). R2 roads (#50, draft), country map
-  (#51) and the atlas (#52, stacked on #50) still have to be rebased onto `main`.
+  merged (#49, [astra-01](docs/region/astra-01.md)). Country map merged (#51). R2 roads
+  rebased onto `main` as a draft that replaces #50. The atlas (#52) still has to be rebased.
 - Planetary: `planet_radius_m` is validated but unused; cube-sphere terrain; phase 9.
 - Tectonics and biome map (`seed.Biomes` unused).
 - Destruction breadth (barn, concrete, glass-and-steel, cars, neighbour shake,
