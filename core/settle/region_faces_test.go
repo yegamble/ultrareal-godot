@@ -7,10 +7,14 @@ import "testing"
 // normals pointing into the kerb. Probe an eastbound straight and a stop bar.
 func TestRegionRoadFaces(t *testing.T) {
 	r := &Road{Class: Collector, spec: specOf(Collector), Pts: []Vec2{{0, 0}, {18, 0}}, S: []float64{0, 18}, H: []float64{2, 2}}
-	p := Plan{region: &RegionInfo{}, roads: []*Road{r}}
+	p := testRoadPlan(r)
+	p.region = &RegionInfo{}
 	for _, kind := range []pieceKind{pieceMarking, pieceStopLine, pieceKerb} {
 		for _, side := range []float64{-1, 1} {
 			pc := meshPiece{kind: kind, side: side, s0: 8, s1: 8.4}
+			if kind == pieceKerb {
+				pc.edge = r.kerbEdge(side)
+			}
 			var mb meshBuilder
 			if kind == pieceKerb {
 				p.kerbStrip(&mb, pc)

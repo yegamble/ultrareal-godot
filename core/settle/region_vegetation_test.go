@@ -23,6 +23,12 @@ func TestRegionSightlines(t *testing.T) {
 			pl.roads = append(pl.roads, r)
 		}
 		pl.buildings = []*Building{{Origin: [3]float64{96, 1, 96}, HalfW: 5, HalfD: 4}}
+		if pl.base == nil {
+			pl.base = func(x, z float64) float64 { return 0 }
+		}
+		if pl.tg == nil {
+			pl.tg = newTerrainGrid(pl.base, pl.p.half, pl.p.half, 8)
+		}
 		pl.buildGradeIndex()
 		return pl.Plan
 	}

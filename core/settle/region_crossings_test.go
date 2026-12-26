@@ -29,6 +29,9 @@ func TestRegionTernwickCrossing(t *testing.T) {
 		}
 		pl.roads = append(pl.roads, r)
 	}
+	if pl.tg == nil {
+		pl.tg = newTerrainGrid(pl.base, pl.p.half, pl.p.half, 8)
+	}
 	pl.buildGradeIndex()
 	pl.placeFeatures()
 	before := slices.Clone(pl.features)
@@ -82,6 +85,9 @@ func TestRegionHighfoldDroppedKerbs(t *testing.T) {
 				r.H[j] = 44.5
 			}
 			pl.roads = append(pl.roads, r)
+		}
+		if pl.tg == nil {
+			pl.tg = newTerrainGrid(pl.base, pl.p.half, pl.p.half, 8)
 		}
 		pl.buildGradeIndex()
 		pl.buildRoadMeshes()
