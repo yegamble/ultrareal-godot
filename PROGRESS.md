@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
+- [Hair contact](docs/reports/temple-contact.md) softened the seam in front of the ear and filtered short beard fibres. The profile brightness drop fell from 64.51% to 14.75%. Next check dark eye shapes in shade and loss of detail during glances.
+
 - [Complete walk intervals](BENCHMARKS.md#complete-walk-intervals) include the last frame and separate the longest crowd frame from the peak people update. Five full-density stress runs and five Laptop walks covered 86,012 frames. Two runs exceeded 100 ms. Sharing viewer distances cut the cost of a 100-chunk range check by 35%.
 
 - [Temples and pupils](docs/reports/temples.md) soften sideburn roots and the eye corners. Direct packing preserved crowd template data. Next check long hair crossing the ear and the regular outline of beards.

@@ -85,6 +85,10 @@ from the project. Earlier runs used a 1600x900 always-on-top window.
 
 ## Five-metre variation · 2026-12-26
 
+[Hair contact](docs/reports/temple-contact.md), f436b89 to 8d593f6. On Linux with a four-CPU quota and Godot 4.5.2 Forward+ via llvmpipe, 1600×900 Laptop retained 23 draws and 217,926 primitives. Medium retained 35 and 368,875 in daylight and 19 and 147,554 in the side view. No added textures, passes or topology. Across eight one-pixel Laptop camera steps, motion-compensated luma RMSE fell from 1.714 to 1.528 on the jaw (peak 13 → 12) and 2.003 to 1.900 at the temples (31 → 30). The crown stayed at 1.620.
+
+The isolated 128-person update averaged 3.75 ms with a peak of 8.73 ms. A headless Laptop minute covered 8,654 frames, with 37 visible at peak, a longest interval of 63.003 ms and 2.341 ms p99 for the people system. These are CPU observations on a shared Linux host. GPU time and performance on Apple hardware remain unverified.
+
 [Temple follow-up](docs/reports/temples.md), f772c54 to 55855da. On Linux with a four-CPU quota and Godot 4.5.2, 60 alternating mesh build pairs after six warm-ups measured 7.66 → 6.12 ms median and 12.86 → 9.29 ms p95 for crowd templates. Every returned crowd array matched. Near builds went from 39.99 to 40.61 ms median and 61.17 to 55.88 ms p95. These are construction times. The separate headless `tools/trace_walk_linux.py --crowd` run kept 128 walkers, averaging 3.93 ms and peaking at 7.74 ms for the update. The 50-person pass averaged 2.89 ms and peaked at 15.65 ms. At 1600×900 llvmpipe retained 23 draws and 217,926 primitives on Laptop, 35 and 368,875 on Medium. Physical GPU and Mac timings remain unknown.
 
 [Resident portraits](docs/reports/resident-portraits.md), 3dfc056 to b5ac54d. Godot 4.5.2 on Linux with a four-CPU quota and llvmpipe. At 1600×900, FSR2 Laptop 75% retained 23 draws and 217,926 primitives. Medium 80% retained 35 and 368,875. No Mac or physical GPU measurements.

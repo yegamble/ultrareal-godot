@@ -196,6 +196,7 @@ under review. The existing runtime contracts still apply.
 | 188 | 2026-12-25 | Use shorter noise patterns on facial hair and vary root colour more than cutout coverage to avoid deep notches. |
 | 189 | 2026-12-25 | Shade the incisor edge separately from the upper lip and require a visible highlight between shadows in the spread vowel replay. |
 | 190 | 2026-12-25 | Vary the skin visible through short beard fibres under the jaw and scale subsurface scattering by the same fraction. |
+| 190a | 2026-12-26 | [Filter fine beard fibres and thin the sideburn in front of the ear](docs/reports/temple-contact.md). Keep root height in CUSTOM0.y while UV.y carries skin exposure. |
 | 191 | 2026-12-25 | Carry lateral load in the crowd knee word and fade displacement at the ankles to preserve shoe placement and the 20-float instance layout. |
 | 192 | 2026-12-26 | Fade crowd brow, iris and nose shading by projected face size. Keep broad socket and lip shadows at distance. |
 | 193 | 2026-12-26 | Share glance timing across pedestrian tiers and encode crowd head yaw in the left knee word at 1/64 radian per step. |
