@@ -158,3 +158,29 @@ func test_outer_lid_light_follows_lash_and_side() -> void:
 	patch.fill_rect(Rect2i(0, 3, 2, 1), Color8(80, 80, 80))
 	check_near(Capture.outer_lid_light(patch, centre, 1), 0.2, 0.001, "shifted lash")
 	check_near(Capture.outer_lid_light(patch, centre, -1), -0.2, 0.001, "other temple")
+
+
+func test_eye_spread_tracks_lash_beyond_a_shifted_iris() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(7, 13, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(3, 4)
+	patch.fill(Color8(100, 100, 100))
+	check_eq(Capture.eye_spread(patch, centre), 0.0, "flat skin")
+	patch.fill_rect(Rect2i(0, 4, 7, 3), Color8(80, 80, 80))
+	patch.set_pixel(4, 5, Color.BLACK)
+	check_eq(Capture.eye_spread(patch, centre), 0.0, "pin against broad shadow")
+	patch.set_pixel(2, 5, Color.BLACK)
+	check_near(Capture.eye_spread(patch, centre), 1.0, 0.001, "two dark columns")
+
+
+func test_diagonal_temple_seam_follows_the_darker_flank() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(17, 9, false, Image.FORMAT_RGB8)
+	var start := Vector2i(11, 0)
+	patch.fill(Color8(140, 140, 140))
+	for row: int in 9:
+		var x := start.x - roundi(0.6 * row)
+		patch.fill_rect(Rect2i(0, row, x, 1), Color8(100, 100, 100))
+		if row >= 4:
+			patch.fill_rect(Rect2i(x, row, 2, 1), Color8(75, 75, 75))
+	check_near(Capture.temple_seam(patch, start), 0.25, 0.001, "five coherent rows")
