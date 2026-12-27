@@ -311,6 +311,9 @@ func test_nasal_planes_ignore_gradients() -> void:
 	var ridge := Vector2i(8, 0)
 	image.fill(Color.BLACK)
 	check_eq(Capture.nasal_planes(image, ridge), Vector2.ZERO, "unlit face")
+	image.fill(Color8(122, 122, 122))
+	image.fill_rect(Rect2i(4, 0, 10, 4), Color8(100, 100, 100))
+	check_eq(Capture.nasal_planes(image, ridge), Vector2.ZERO, "a single shadow lacks a ridge")
 	for i: int in 5:
 		var n := 100 + 10 * i
 		image.fill_rect(Rect2i(i * 4, 0, 2, 4), Color8(n, n, n))

@@ -601,6 +601,10 @@ static func nasal_planes(image: Image, ridge: Vector2i) -> Vector2:
 		strips.append(light)
 	var left := strips[0] + strips[2]
 	var right := strips[4] + strips[2]
+	# A single broad shadow also dips against both cheeks. Require
+	# the central ridge to rise above the two side planes.
+	if strips[1] + strips[3] >= 1.96 * strips[2]:
+		return Vector2.ZERO
 	if minf(left, right) <= 0.0:
 		return Vector2.ZERO
 	return Vector2(1.0 - 2.0 * strips[1] / left, 1.0 - 2.0 * strips[3] / right)
