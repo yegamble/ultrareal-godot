@@ -4,6 +4,52 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
+- [Curly temples and ear light](docs/reports/curly-temple.md). Paused street profiles have shorter curls in front of the ear. All 128 walkers kept identical pose and colour data in paired submission tests.
+
+- [Jaw shadow and resident scans](docs/reports/jaw-shadow.md). The outer jaw now separates from the neck in profile. Visibility and capsule scans traverse residents directly in arrival order.
+
+- [Lower eyelids and late frames](docs/reports/lower-lid-light.md). A walking glance leaves a softer shadow on skin. The trace retains timing thread delays for peaks outside the detailed frame list.
+
+- [Temple shadows and mesh cost](docs/reports/temple-light.md). The square patch between the outer eye and ear now fades into skin. Check a side-lit face with `residents Medium side check-temple`. The head builder reserves triangle indices once per strip.
+
+- [Tied hair in profile and from behind](docs/reports/tied-hair-flow.md). Two tapered locks break up the outline below the tie. The highlight follows the curve through a turn. The main tip still looks blunt.
+
+- [Cheek lighting and pose cost](docs/reports/cheek-light-falloff.md). The shadow below the eye now turns gradually toward the jaw. Two profiles still have a hard edge near the temple. The pose solver reuses arm and breathing measurements.
+
+- [Tied hair at five metres](docs/reports/tied-roots.md). The roots now sweep down toward the heavy temple as in the lit street clip. The tail still looks solid and the cheek lighting changes abruptly below the eyes.
+
+- [Gaze at five metres](docs/reports/gaze-contrast.md). With the head still, the dark centre now moves across both eyes. A narrower closed lash hides the gaze. Tied hair still looks sculpted, and in shade the eye sockets are too dark.
+
+- [Mouth shape in motion](docs/reports/lip-crease.md). Lip corners now rise or fall independently of the centre and the beard follows. On Medium the centre of the blue shirt’s lip crease gained contrast while both ends softened. Eye shadows still form a matching pair of bars, especially on the second walker.
+
+- [Pale hair and ear light](docs/reports/nape-light.md). The blue shift behind the ear dropped from 14.0 to 2.8 points in sunlight. Side light still looks cool. Examine the dark bars across the eyes and flat mouth in the front view.
+
+- [Light between curls](docs/reports/curl-light.md). At five metres the strongest narrow dark gap dropped from 75% to 28% on the Laptop group and from 65% to 27% on the turning walker. Two profiles remain at 44% and 48%. Inspect the sharp blue edge on white hair behind the ear.
+
+- [Softer light on the cheeks](docs/reports/cheek-light.md). The largest two-pixel step fell from 27–34% to 20–24% in four paused views. The real street examples ranged from 5–12%. Inspect the pointed dark gaps between curls next.
+
+- [The satchel swings clear of the thigh](docs/reports/satchel-arm.md). The moving sleeve and bag no longer intersect in the sampled stride. Next inspect the hard cheek shadow in profile and the unassigned time in nearby pose updates.
+
+- [Crown shape and mouth height](docs/reports/crown-silhouette.md) lowered the near-level width of the turning haircut from 61–64% to 29–38%. Lip height now varies with the face, and the beard follows. Next inspect shaded eyes and the straight arm beside the satchel through a stride.
+
+- [Eyes in motion and short curls](docs/reports/eye-lighting.md) retained three to five pixels of dark eye detail through four sampled turn frames and removed the white stripe across the silver temple. Shaded sockets still look too dark, and the mouths look similar at rest.
+
+- [Curls and satchel clearance](docs/reports/curly-fringe.md) softened the forehead edge from 1.44 to 2.39 pixels. The hand crossed the trousers in 60 of 336 sampled poses before and none after. The sleeve still clips the bag.
+
+- [Authored facial relief](docs/reports/authored-orbit.md) reduced average brow projection from 10.05 to 5.51 mm across ten faces. The lit eye remains distinct in the tracking pan. The live street replay exposes blunt curls, stiff shoulders and possible hand contact with the thigh.
+
+- [Shaded eyes and loose hair](docs/reports/lid-shadows.md) broaden the eye shadow and taper loose ends through a glance. The side-view speech replay again retains the lip shadow. Next check the soft lit iris, especially during walking, and the smooth cheeks.
+
+- [Hair contact](docs/reports/temple-contact.md) softened the seam in front of the ear and filtered short beard fibres. The profile brightness drop fell from 64.51% to 14.75%. Next check dark eye shapes in shade and loss of detail during glances.
+
+- [Complete walk intervals](BENCHMARKS.md#complete-walk-intervals) include the last frame and separate the longest crowd frame from the peak people update. Five full-density stress runs and five Laptop walks covered 86,012 frames. Two runs exceeded 100 ms. Sharing viewer distances cut the cost of a 100-chunk range check by 35%.
+
+- [Temples and pupils](docs/reports/temples.md) soften sideburn roots and the eye corners. Direct packing preserved crowd template data. Next check long hair crossing the ear and the regular outline of beards.
+
+- [Resident portraits](docs/reports/resident-portraits.md) round the short crown, separate fringe tips, shade the upper lid and fit the neck binding. Reusing neutral head radii preserved the sampled meshes. Next check the temple outline and the bearded walker’s pupils during turns.
+
+- [Paused faces](docs/reports/five-metres-faces.md) separate the lids from the brows and vary nose length and hair roots. Native distance sorting preserved candidate order. A follow-up narrowed the nose shadow, staggered the swept locks and reduced motion-compensated luma change by 11%. Next check the bright Laptop eye, hard crown edges and soft mouths.
+
 - [Five-metre posture](docs/reports/five-metres-posture.md) separates head inclination from shoulder height, varies facial landmarks and follows cut-specific hair roots. Both paused casts retained their draw and primitive counts. The hair mass and forward expressions still look stylized.
 - [Five-metre variation](docs/reports/five-metre-variation.md) adds tapered hair, resting expressions and layered outfits. Reusing triangle normals and skin weights preserved all 48 sampled meshes byte for byte. Check side-lit curls, shared head carriage and crowd transitions next.
 - [Five-metre models](docs/reports/five-metres.md) changed orbital and nose relief, jaw, hair, shoulders and trouser cut. Next check stiff hair edges and similar expressions.
@@ -179,6 +225,20 @@ Only verified facts go here, newest first.
 - Parked cars are generated by the settlement core, with curb clearance, vehicle-specific paint, wheels, glass, trim, lights and two collision boxes each. Physical contact is fitted to the terrain and refreshed on edits. The 30 cars in suburb 7 share three models.
 - Broadleaf crowns taper through their forks and use staggered sprays with varied orientation. The compact rendering path preserves the visible faces at Low through High. A coarse overview supplies terrain relief outside the live chunks. Laptop is selectable in Settings and the walk benchmark. The Apple Silicon IPC executable cross-compiled on Linux. Metal performance remains unverified.
 - The full Go suites ran with and without the race detector. Later road, population and terrain changes received focused checks in both modes. The broad Godot run had 274 passes, one failure and no skips. The failed pause test passed after correcting terrain cancellation. A new High walk run failed under concurrent load, then passed alongside Laptop in isolation. The broad run and focused reruns together cover all 278 current Godot tests with a pass for each. The full suite was not repeated on the final revision. See [acceptance](ACCEPTANCE.md) for the rechecks and remaining device coverage.
+
+## 2026-12-17
+
+- [Phase 8.4 country map](docs/reports/geography.md) on `feat/region-geography`.
+  On Small City seed 7 the native Godot map displayed two countries, six provinces
+  and 20 planned sites. The 32 km Region map on seed 42 displayed four countries,
+  twelve provinces and 60 sites over IPC. A separate 2048 m fixture regenerated the same grid,
+  profiles and IDs when the native core reopened the IPC save.
+- Wide terrain surveys now visit strips that fit the erosion cache. The 32 km
+  regression fixture rebuilt 360 regions, down from 864, with the same 32-entry
+  cache. Sampled seam and edge columns matched scalar queries bit for bit.
+
+## 2026-12-14
+- [R2 road trial](docs/reports/region-roads.md) connected three occupied frontages and an outside approach on seeds 7 and 42. Independent checks verified each road profile and six directed sidewalk walks per seed. The Jolt player completed 4.051 km and 8.926 km return trips over both IPC and native after corrections to a lamp and two kerbs. [CI](https://github.com/yegamble/ultrareal-godot/actions/runs/49191858249) passed on `d3966b2`. Forward+ captures show all three junctions and two seam crossings on seed 7. The trial is memory-only. Matched High frame times remain unverified on this software renderer.
 
 ## 2026-12-13
 - [R1 site selection](docs/reports/region-sites.md) on `998b763` returned eight alternatives each for seeds 7, 42, 73, 2026 and a held-back unsigned seed. Independent enumeration matched all 1,490 integer fields. The reviewer measured 14.13 s cold and 84.325 ms warm medians on four CPUs. The existing suburb launched and rendered over native and IPC. [CI](https://github.com/yegamble/ultrareal-godot/actions/runs/49156011155) passed on Go 1.26.12. A separate water check flagged seeds 7 and 73 for future harbour review. The selector has no gameplay entry point.

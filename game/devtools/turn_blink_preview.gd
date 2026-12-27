@@ -10,6 +10,11 @@ func _run(_filter: String) -> void:
 	d.appearance_seed = 442
 	_person(d, Vector3.ZERO, 0.0)
 	var pose := poses[0]
+	# The absolute lid rows below use the original level head. Keep
+	# the moving target and the full turn, isolating the blink from
+	# the seeded neck pitch and head roll added after calibration.
+	pose._neck_flex = 0.0
+	pose._head_incline = 0.0
 	pose.outdoors = true
 	cam.fov = 21
 	cam.position = Vector3(-0.25, 1.56, 0.89)

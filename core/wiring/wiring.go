@@ -1,3 +1,5 @@
+//go:build !regiontrial
+
 // Package wiring assembles the production engine: it plugs the concrete
 // components (core/store persistence, the settlement layer, and later
 // vegetation and environment) into sim.Options. Both transports

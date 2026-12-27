@@ -143,6 +143,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, base sim.
 	if *memLimit > 0 {
 		debug.SetMemoryLimit(*memLimit << 20)
 	}
+	base.CoreVersion = coreVersion()
 	opts := wiring.Options(base, store.Options{})
 	if opts.AutosaveInterval == 0 {
 		opts.AutosaveInterval = *autosave
@@ -150,7 +151,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, base sim.
 			opts.AutosaveInterval = -1
 		}
 	}
-	opts.CoreVersion = coreVersion()
 	if *workers > 0 {
 		opts.Workers = *workers
 	}

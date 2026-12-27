@@ -52,7 +52,7 @@ func _initialize() -> void:
 	var rig := HumanRig.new()
 	root.add_child(rig)
 	var j := HumanSkeleton.joints(p)
-	HumanSkeleton.apply_rest(rig, j)
+	rig.assign(1, p, HumanMesh.to_mesh(HumanMesh.build(p)), HumanSkeleton.make_skin(j), j)
 	t0 = Time.get_ticks_usec()
 	for i: int in n:
 		rig.apply_pose(pose)
@@ -70,4 +70,54 @@ func _initialize() -> void:
 		pose._stance_pose(pose.feet[0], Vector3(0, 0.9, 0.0))
 	_us("_stance_pose", n, t0)
 	cr.free_rids()
-	quit()
+	for count: int in [128, 50, 18]:
+		if not _rank_profile(count, false):
+			quit(1)
+			return
+	quit(0 if _rank_profile(128, true) else 1)
+
+
+# Alternate which implementation runs first. Copying inputs, computing
+# distances and verifying the exact slot order stay outside the timer.
+func _rank_profile(count: int, symmetric: bool) -> bool:
+	var system := PeopleSystem.new()
+	var people: Array[Person] = []
+	for i: int in count:
+		var walker := Person.new()
+		walker.pos = Vector3((i % 12) * 3 - 18, 0, floori(i / 12.0) * 3 - 15)
+		people.append(walker)
+	var expected: Array[Person] = []
+	var original := PackedInt32Array()
+	var ranked := PackedInt32Array()
+	for frame: int in 1200:
+		var x := 0.0 if symmetric else sin(frame * 0.01) + 0.0027
+		var camera := Vector3(x, 1.5, 1.77 * cos(frame * 0.03))
+		for walker: Person in people:
+			walker.dist = walker.pos.distance_to(camera)
+		for run: int in 2:
+			system._cand.assign(people)
+			var control := (frame + run) % 2 == 0
+			var start := Time.get_ticks_usec()
+			if control:
+				system._cand.sort_custom(PeopleSystem._closer)
+			else:
+				system._rank_candidates()
+			var elapsed := Time.get_ticks_usec() - start
+			if run == 0:
+				expected.assign(system._cand)
+			elif expected != system._cand:
+				printerr("Candidate order changed at frame ", frame)
+				system.free()
+				return false
+			if frame >= 100:
+				if control:
+					original.append(elapsed)
+				else:
+					ranked.append(elapsed)
+	system.free()
+	original.sort()
+	ranked.sort()
+	print(count, " candidates", " with ties" if symmetric else "",
+		" median us ", original[550], " -> ", ranked[550],
+		", p95 us ", original[1045], " -> ", ranked[1045])
+	return true

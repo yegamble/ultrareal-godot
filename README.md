@@ -18,6 +18,9 @@ measured numbers are in [`BENCHMARKS.md`](BENCHMARKS.md). In short:
   digging, environment (time, weather), save / quit / relaunch / load with
   everything restored, on both transports.
 - The core simulates residents. Godot shows nearby people in the world and on the map.
+- For a [country map](docs/reports/geography.md), choose the `small_city`,
+  `metropolis` or `region` preset. Press **M** and choose **Countries** after the survey finishes.
+  The map marks planned sites. Only the existing settlement is built in the world.
 - Packaged builds run on macOS (verified locally and in CI), Windows and Linux
   (verified in CI by the release workflow's smoke test; see ACCEPTANCE.md for
   exactly which platform ran what).

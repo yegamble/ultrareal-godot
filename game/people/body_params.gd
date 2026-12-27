@@ -287,6 +287,13 @@ func shin_length() -> float:
 	return knee_y - ankle_y
 
 
+## Centre of a cross-section from the bottom (0) to the strap (1).
+func satchel_center(t: float) -> Vector3:
+	var s := height / 1.75
+	return Vector3(hip_half_w * (0.83 - t * 0.13), hip_y + (t * 0.213 - 0.046) * s,
+			0.43 * hip_d + (0.046 - t * 0.006) * s + belly * 0.6)
+
+
 func strap_center(side: float) -> Vector3:
 	var s: float = height / 1.75
 	# Unloaded webbing rests on the jacket. The grip solver pulls

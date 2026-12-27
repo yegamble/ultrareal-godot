@@ -8,10 +8,10 @@ import trace_walk_linux as trace
 
 
 class WalkTraceTest(TestCase):
-    def report(self, rows):
+    def report(self, rows, **extra):
         result = io.StringIO()
         with redirect_stdout(result):
-            trace.report({"unix_ms": 300, "frame_ms": 255.672}, rows, [r[0] for r in rows])
+            trace.report(dict(unix_ms=300, frame_ms=255.672, **extra), rows, [r[0] for r in rows])
         return json.loads(result.getvalue().removeprefix("WALK_SAMPLE "))
 
     def test_bracketed_deltas_preserve_wall_time(self):
@@ -57,3 +57,58 @@ class WalkTraceTest(TestCase):
                             (302, 2, 9, "R", "", 1, 0, None, 9250000, 121003000)])
         self.assertNotIn("thread_running_ms", data)
         self.assertNotIn("thread_queued_ms", data)
+
+    def test_slowest_resident_has_its_own_bracket(self):
+        # Resident spans [100, 200) within [44.328, 300].
+        extra = dict(crowd_resident=dict(start_us=55672, drive_us=60000, pose_us=10000,
+                                         prep_us=20000, write_us=10000),
+                     steps_us={"people.crowd_slowest": 100000})
+        rows = [(44, 2, 5, "R", "", 2, 0, None), (90, 1, 7, "S", "other", 5, 0, None),
+                (110, 1, 7, "D", "io_schedule", 6, 0, None), (160, 1, 8, "R", "", 6, 0, None),
+                (195, 1, 8, "R", "", 6, 0, None), (200, 1, 8, "S", "other", 6, 0, None),
+                (301, 2, 6, "R", "", 9, 0, None)]
+        data = self.report(rows, **extra)
+        self.assertEqual([p["samples"] for p in data["phases"]], [1, 1, 0, 1])
+        resident = data["resident_window"]
+        self.assertEqual(resident["interior_samples"], 3)
+        self.assertEqual(resident["sample_window_ms"], 110)
+        self.assertEqual(resident["minor_faults"], 1)
+        self.assertEqual(resident["wait_sites"], {"io_schedule": 1})
+        self.assertIn("cpu_steal_ms", resident)
+        self.assertNotIn("cpu_steal_ms", data)
+        gap = self.report(rows[:2] + rows[-2:], **extra)
+        self.assertEqual(gap["resident_window"], {"interior_samples": 0})
+        self.assertNotIn("resident_window", self.report(rows))
+
+    def test_walk_preserves_both_callback_and_nested_resident_samples(self):
+        # One resident covers [100, 200), inside the process callback.
+        rows = [(44, 2, 5, "R", "", 2, 0, None), (105, 2, 5, "R", "", 3, 0, None),
+                (175, 2, 5, "S", "futex", 4, 0, None), (245, 2, 6, "S", "other", 4, 0, None),
+                (301, 2, 6, "R", "", 7, 0, None)]
+        resident = dict(start_us=55672, drive_us=60000, pose_us=10000, prep_us=20000, write_us=10000)
+        data = self.report(rows, process_ms=190.672, between_ms=5, physics_callbacks_us=[55000],
+                           after_physics_ms=5, crowd_resident=resident)
+        self.assertEqual([p["samples"] for p in data["phases"]], [2, 0, 1, 0])
+        self.assertEqual([p["samples"] for p in data["resident_phases"]], [1, 0, 1, 0])
+        self.assertEqual(data["resident_window"]["interior_samples"], 2)
+        self.assertEqual(data["resident_window"]["wait_sites"], {"futex": 1})
+
+    def test_minute_requires_complete_population_and_window(self):
+        row = dict(population=128, submitted_min=128, measured_s=60.003, frames=8000, frame_ms=100)
+        self.assertIsNone(trace.check_minute(row, True, True))
+        for changes in (dict(submitted_min=127), dict(measured_s=59.999), dict(frame_ms=100.001)):
+            self.assertTrue(trace.check_minute(dict(row, **changes), True, True))
+        self.assertTrue(trace.check_minute(row, True, False))
+        self.assertTrue(trace.check_minute(None, True, False))
+
+    def test_minute_uses_full_wall_peak_even_if_heartbeat_late(self):
+        row = dict(measured_s=60.2, frames=8000, transport="native", preset="Laptop", people_visible_max=37,
+                   frame_ms=dict(max_ms=255.671997), longest=dict(frame_ms=255.672, heartbeat_late_ms=252))
+        self.assertIn("255.672", trace.check_minute(row, False, True))
+        row["longest"]["frame_ms"] = 37.75
+        self.assertIn("maximum", trace.check_minute(row, False, True))
+        row["frame_ms"]["max_ms"] = 37.75
+        self.assertIsNone(trace.check_minute(row, False, True))
+        row["longest"]["frame_ms"] = 100
+        row["frame_ms"]["max_ms"] = 100.00099945
+        self.assertTrue(trace.check_minute(row, False, True))

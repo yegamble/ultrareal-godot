@@ -1,0 +1,41 @@
+{
+ "name": "overview_geography",
+ "type": 139,
+ "type_name": "Overview",
+ "flags": 0,
+ "req": 14,
+ "size": 448,
+ "message": {
+  "ok": true,
+  "error": "",
+  "x0": -1024,
+  "z0": -1024,
+  "cell_m": 1024,
+  "n": 3,
+  "heights": [
+   0,
+   3,
+   0,
+   0,
+   4,
+   0,
+   0,
+   5,
+   0
+  ],
+  "flags": [
+   4,
+   0,
+   4,
+   4,
+   0,
+   4,
+   4,
+   0,
+   4
+  ],
+  "roads": [],
+  "buildings": [],
+  "geography_json": "{\"n\":8,\"size_m\":2048,\"cells\":\"AAEBAQEBAQAAAQEBAQEBAAABAQEBAQEAAAEBAQEBAQAAAQEBAQEBAAABAQEBAQEAAAEBAQEBAQAAAQEBAQEBAA==\",\"countries\":[{\"id\":\"9223372036854775807\",\"name\":\"Linden\",\"capital\":\"Dell\",\"works\":\"Granite\",\"delay_s\":90}],\"provinces\":[{\"id\":\"42\",\"name\":\"Dale\",\"country\":1}],\"places\":[{\"id\":\"99\",\"name\":\"Dell\",\"kind\":\"capital\",\"cell\":28,\"province\":1}]}"
+ }
+}

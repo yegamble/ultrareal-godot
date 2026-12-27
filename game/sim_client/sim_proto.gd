@@ -1,15 +1,16 @@
 class_name SimProto
 extends RefCounted
-## Wire protocol v1 codec (docs/PROTOCOL.md): frame header, encoders for every
+## Wire protocol v2 codec (docs/PROTOCOL.md): frame header, encoders for every
 ## client -> core message (byte-exact with core/proto golden vectors) and
 ## decoders for every core -> client message.
 ##
 ## Bulk data is never decoded per element with decode_float: sections are
 ## sliced and reinterpreted with to_float32_array / to_vector3_array /
-## to_int32_array (docs/reports/native-bridge.md §3.4). Big ChunkData frames
+## to_int32_array (docs/reports/native-bridge.md §3.4). Large ChunkData and Overview frames
 ## are decoded on WorkerThreadPool threads by SimClient; nothing here touches
 ## the scene tree, so every decoder is thread-safe.
 
+const GeographyDecoder = preload("res://sim_client/geography_decoder.gd")
 const VERSION: int = 2
 const HEADER: int = 12
 const MAX_FRAME: int = 64 << 20
@@ -686,6 +687,14 @@ static func _decode_overview(f: PackedByteArray, o: int, out: Dictionary) -> Dic
 			"yaw": f.decode_float(o + 16), "half": Vector2(f.decode_float(o + 20), f.decode_float(o + 24)), "floors": f[o + 28]})
 		o += 29
 	out["buildings"] = bs
+	if o < f.size():
+		var layer: Array = read_str(f, o)
+		if not out["ok"] or layer.is_empty() or layer[1] != f.size():
+			return _err(out, "bad Overview geography length")
+		var geography: Dictionary = GeographyDecoder.decode(layer[0], out["x0"], out["z0"], float(out["cell_m"]) * (n - 1))
+		if geography.is_empty():
+			return _err(out, "invalid Overview geography")
+		out["geography"] = geography
 	return out
 
 

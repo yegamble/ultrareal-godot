@@ -203,7 +203,7 @@ func test_long_hair_fringe_range() -> void:
 		# Lowest opaque ring sample across the central 72 degrees of forehead.
 		for i: int in uv.size():
 			if tags[i * 4] == HumanMesh.PART_HAIR and tags[i * 4 + 3] >= 0.5 and absf(uv[i].x - 0.25) <= 0.1:
-				low = minf(low, uv[i].y)
+				low = minf(low, tags[4 * i + 1])
 		check(low > 0.60 and low < 0.84, "fringe between brow and crown")
 		if low < 0.69:
 			full += 1
@@ -428,6 +428,7 @@ func test_face_profile_and_lip_clearance() -> void:
 		var mesh: Array = HumanMesh.build(p)
 		var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
 		var attrs: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
 		var normals: PackedVector3Array = mesh[Mesh.ARRAY_NORMAL]
 		var jaw: float = 0.0
 		var cheek: float = 0.0
@@ -449,15 +450,18 @@ func test_face_profile_and_lip_clearance() -> void:
 				cheek = maxf(cheek, absf(v.x))
 			if absf(v.x) > 0.001:
 				continue
+			# The lip rows travel with the mouth. Read their rest levels
+			# from the shader coordinates and measure depth on the mesh.
+			var level := uv[i].y + 0.5
 			if h >= 0.30 and h < 0.40:
 				tip = maxf(tip, v.z)
 				section_count += 1
 				check(normals[i].z > 0.50, "no dark shelf under the nose")
-			elif h >= 0.19 and h < 0.24:
+			elif level >= 0.19 and level < 0.24:
 				lip = maxf(lip, v.z)
-			elif absf(h - 0.177) < 0.001:
+			elif absf(level - 0.177) < 0.001:
 				lower_lip = maxf(lower_lip, v.z)
-			elif absf(h - 0.139) < 0.001:
+			elif absf(level - 0.139) < 0.001:
 				hollow = maxf(hollow, v.z)
 			elif absf(h - 0.085) < 0.001:
 				chin = maxf(chin, v.z)
@@ -481,6 +485,7 @@ func test_jaw_skinning_and_speech_transitions() -> void:
 	var bones: PackedInt32Array = mesh[Mesh.ARRAY_BONES]
 	var weights: PackedFloat32Array = mesh[Mesh.ARRAY_WEIGHTS]
 	var attrs: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+	var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
 	var lip: int = -1
 	var lip_weight: float = 0.0
 	var beard_weight: float = 0.0
@@ -492,9 +497,14 @@ func test_jaw_skinning_and_speech_transitions() -> void:
 			if bones[k] != HumanSkeleton.JAW or weights[k] == 0.0:
 				continue
 			var part: float = attrs[4 * i]
-			if h > 0.28 or v.z < -0.013 or (h >= 0.2145 and absf(v.x) < 0.024):
+			var level := h
+			if part == HumanMesh.PART_HEAD:
+				level = uv[i].y + 0.5
+			elif part == HumanMesh.PART_BEARD:
+				level = attrs[4 * i + 1]
+			if h > 0.28 or v.z < -0.013 or (level >= 0.2145 and absf(v.x) < 0.024):
 				stray += 1
-			if part == HumanMesh.PART_HEAD and absf(v.x) < 0.001 and absf(h - 0.177) < 0.002:
+			if part == HumanMesh.PART_HEAD and absf(v.x) < 0.001 and absf(level - 0.177) < 0.002:
 				lip = i
 				lip_weight = weights[k]
 			if part == HumanMesh.PART_BEARD:
@@ -1300,6 +1310,107 @@ func test_seated_elbow_width() -> void:
 		check(minimum > 0.75, "preserve elbow width through seated reach")
 
 
+# Replay a promotion followed by opposite points in the same stride.
+func test_satchel_swing_clears_sleeve_and_thigh() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	const SPEED := 1.42518746852875
+	const DT := 1.0 / 60.0
+	const BAG := HumanSkeleton.WEBBING
+	var p := BodyParams.from_identity(Cast.RESIDENTS[0])
+	check_eq(p.bag, BodyParams.Bag.SATCHEL, "cross-body bag")
+	var pose := HumanPose.new(p)
+	pose.activity = HumanPose.ACT_WALK
+	pose.outdoors = true
+	pose.reported_speed = SPEED
+	pose.snap(Vector3.ZERO, 0.0)
+	for tick: int in 150:
+		pose.pos.z += SPEED * DT
+		pose.update_crowd(DT)
+	pose.phase = 0.125
+	var mesh := HumanMesh.build(p)
+	var rig := HumanRig.new()
+	rig.assign(1, p, HumanMesh.to_mesh(mesh), HumanSkeleton.make_skin(pose.joints), pose.joints)
+	var low := INF
+	var high := 0.0
+	for tick: int in range(1, 94):
+		pose.pos.z += SPEED * DT
+		pose.update(DT)
+		rig.apply_pose(pose)
+		var arm := pose.rot[HumanSkeleton.L_LOWER_ARM]
+		var neutral := Quaternion(Vector3.RIGHT, -pose._s[HumanPose.S.ELB_L]) * Quaternion(Vector3.UP, -0.4)
+		var wrist := pose.off[HumanSkeleton.L_HAND]
+		check((arm * wrist).distance_to(neutral * wrist) < 0.00001, "forearm twist keeps wrist on its arc")
+		var twist := arm.angle_to(neutral)
+		low = minf(low, twist)
+		high = maxf(high, twist)
+		if tick in [1, 14, 74, 93]:
+			_check_walking_bag(mesh, pose, tick)
+			check(rig.get_bone_pose_rotation(BAG).is_equal_approx(pose.rot[BAG]), "rendered bag follows thigh")
+			check(rig.get_bone_pose_position(BAG).is_equal_approx(pose.off[BAG]), "rendered strap anchor")
+		if tick == 74:
+			check(pose.rot[BAG].is_equal_approx(Quaternion.IDENTITY), "bag hangs as leg trails")
+	print("    satchel free forearm twist %.1f to %.1f degrees" % [rad_to_deg(low), rad_to_deg(high)])
+	check(high - low > 0.05 and high < 0.3, "subtle change of palm angle through the stride")
+	check(pose.rot[BAG].x < -0.08, "rising thigh pushes lower edge forward")
+	pose.snap(Vector3.ZERO, 0.0)
+	rig.apply_pose(pose)
+	check(rig.get_bone_pose_rotation(BAG) == Quaternion.IDENTITY, "release bag rotation on snap")
+	check(rig.get_bone_pose_position(BAG) == Vector3.ZERO, "release strap lift on snap")
+	rig.free()
+
+
+func _check_walking_bag(mesh: Array, pose: HumanPose, tick: int) -> void:
+	var g := pose.fk()
+	var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+	var idx: PackedInt32Array = mesh[Mesh.ARRAY_INDEX]
+	var skin := PackedVector3Array()
+	skin.resize(tags.size() >> 2)
+	var bounds := _skin_satchel(mesh, pose.joints, g, skin)
+	var bag := PackedInt32Array()
+	for i: int in range(0, idx.size(), 3):
+		if tags[4 * idx[i]] == HumanMesh.PART_BAG:
+			bag.append(i)
+	check(not bag.is_empty(), "sample bag surface")
+	for i: int in range(0, idx.size(), 3):
+		var part := tags[4 * idx[i]]
+		if part != HumanMesh.PART_ARM and part != HumanMesh.PART_LEG:
+			continue
+		var a := skin[idx[i]]
+		var b := skin[idx[i + 1]]
+		var c := skin[idx[i + 2]]
+		if not bounds.intersects(AABB(a, Vector3.ZERO).expand(b).expand(c)):
+			continue
+		if _bag_pierces(a, b, c, idx, bag, skin):
+			check(false, "satchel cuts limb %d on tick %d" % [part, tick])
+			return
+
+
+static func _skin_satchel(mesh: Array, joints: PackedVector3Array, g: Array[Transform3D], skin: PackedVector3Array) -> AABB:
+	var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+	var box := AABB()
+	var first := true
+	for i: int in skin.size():
+		var part := tags[4 * i]
+		if part in [HumanMesh.PART_ARM, HumanMesh.PART_LEG, HumanMesh.PART_BAG, HumanMesh.PART_HAND]:
+			skin[i] = _skin_point(mesh, i, joints, g)
+		if part == HumanMesh.PART_BAG:
+			box = AABB(skin[i], Vector3.ZERO) if first else box.expand(skin[i])
+			first = false
+	return box
+
+
+static func _bag_pierces(a: Vector3, b: Vector3, c: Vector3, idx: PackedInt32Array, bag: PackedInt32Array, skin: PackedVector3Array) -> bool:
+	for j: int in bag:
+		var u := skin[idx[j]]
+		var v := skin[idx[j + 1]]
+		var w := skin[idx[j + 2]]
+		if (Geometry3D.segment_intersects_triangle(u, v, a, b, c) != null
+				or Geometry3D.segment_intersects_triangle(v, w, a, b, c) != null
+				or Geometry3D.segment_intersects_triangle(w, u, a, b, c) != null):
+			return true
+	return false
+
+
 func test_seated_satchel_clearance() -> void:
 	for kind: String in ["male", "female", "elder"]:
 		_check_satchel(kind)
@@ -1339,15 +1450,7 @@ func _check_satchel(kind: String) -> void:
 	for tick: int in 120:
 		pose.update(1.0 / 60.0)
 		var g := pose.fk()
-		var box := AABB()
-		var first := true
-		for i: int in skin.size():
-			var part := tags[4 * i]
-			if part in [HumanMesh.PART_ARM, HumanMesh.PART_LEG, HumanMesh.PART_BAG, HumanMesh.PART_HAND]:
-				skin[i] = _skin_point(mesh, i, pose.joints, g)
-			if part == HumanMesh.PART_BAG:
-				box = AABB(skin[i], Vector3.ZERO) if first else box.expand(skin[i])
-				first = false
+		var box := _skin_satchel(mesh, pose.joints, g, skin)
 		if tick == 5 or tick == 14:
 			var lift := pose.off[HumanSkeleton.WEBBING].y
 			print("    ", kind, " tick ", tick, " lift %.2f mm" % (lift * 1000.0))
@@ -1379,15 +1482,8 @@ func _check_satchel(kind: String) -> void:
 							gap = minf(gap, skin[k].y - hit.y)
 			if not box.intersects(AABB(a, Vector3.ZERO).expand(b).expand(c)):
 				continue
-			for j: int in bag:
-				var u := skin[idx[j]]
-				var v := skin[idx[j + 1]]
-				var w := skin[idx[j + 2]]
-				if (Geometry3D.segment_intersects_triangle(u, v, a, b, c) != null
-						or Geometry3D.segment_intersects_triangle(v, w, a, b, c) != null
-						or Geometry3D.segment_intersects_triangle(w, u, a, b, c) != null):
-					crossings += 1
-					break
+			if _bag_pierces(a, b, c, idx, bag, skin):
+				crossings += 1
 		if tick == 119:
 			print("    satchel ", kind, " gap %.2f mm" % (gap * 1000.0))
 			check(gap >= 0.0 and gap < 0.03, "satchel settles close to lap")
@@ -1776,11 +1872,12 @@ func test_short_sideburn() -> void:
 		p.hair_style = BodyParams.HAIR_SHORT
 		var mesh := HumanMesh.build(p)
 		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
-		var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
+		# CUSTOM0.y carries the original height. UV.y now also encodes
+		# how much skin shows through the sideburn.
 		var roots := PackedFloat32Array()
-		for i: int in uv.size():
-			if tags[4 * i] == HumanMesh.PART_HAIR:
-				roots.append(uv[i].y)
+		for i: int in range(0, tags.size(), 4):
+			if tags[i] == HumanMesh.PART_HAIR:
+				roots.append(tags[i + 1])
 				if roots.size() == 44:
 					break
 		check_eq(roots.size(), 44, "retain the short cut column budget")
@@ -2007,18 +2104,22 @@ func test_ear_lobe_attachment() -> void:
 
 
 func test_chin_profile_turn() -> void:
-	for kind: String in ["male", "female", "child", "elder"]:
+	# Include a low mouth on an older face, where the hollow can pinch.
+	for index: int in 5:
+		var kind: String = ["male", "female", "child", "elder", "elder"][index]
 		var d := BodyParams.canonical(kind)
-		d.appearance_seed = 11
+		d.appearance_seed = 46 if index == 4 else 11
 		var p := BodyParams.from_identity(d)
 		var mesh := HumanMesh.build(p)
 		var v: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
 		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		# Select anatomical rows in rest UVs, then measure the displaced profile.
+		var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
 		var profile := PackedVector3Array()
 		for i: int in v.size():
 			if tags[i * 4] != HumanMesh.PART_HEAD or tags[i * 4 + 2] != 0.25:
 				continue
-			var h := (v[i].y - p.chin_y) / p.head_h
+			var h := uv[i].y + 0.5
 			if h > 0.01 and h < 0.14:
 				profile.append(v[i])
 		check_eq(profile.size(), 6, "chin through the hollow below the lower lip")
@@ -2034,19 +2135,23 @@ func test_chin_profile_turn() -> void:
 func test_lower_lip_roundness() -> void:
 	# Seed 1 has a shallow lower lip. Include it to catch a seam that
 	# projects past the lip even when the curvature looks smooth.
-	for index: int in 8:
+	# Seed 26 places the seam low, compressing the chin below it.
+	const SEEDS := [11, 1, 26]
+	for index: int in 4 * SEEDS.size():
 		var kind: String = ["male", "female", "child", "elder"][index % 4]
 		var d := BodyParams.canonical(kind)
-		d.appearance_seed = 11 if index < 4 else 1
+		d.appearance_seed = SEEDS[index / 4]
 		var p := BodyParams.from_identity(d)
 		var mesh := HumanMesh.build(p)
 		var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
 		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		# Select anatomical rows in rest UVs, then measure the displaced profile.
+		var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
 		var profile := PackedVector3Array()
 		for i: int in points.size():
 			if tags[i * 4] != HumanMesh.PART_HEAD or tags[i * 4 + 2] != 0.25:
 				continue
-			var h := (points[i].y - p.chin_y) / p.head_h
+			var h := uv[i].y + 0.5
 			if h > 0.11 and h < 0.22:
 				profile.append(points[i])
 		check_eq(profile.size(), 6, "upper chin through upper lip")
@@ -2113,7 +2218,10 @@ func test_orbital_rim_relief() -> void:
 				rim[side] = points[i].z
 		var depth := (rim - lid) * 1000.0
 		print("    ", kind, " brow to upper lid depth in mm ", depth)
-		check(depth.x > 7.0 and depth.x < 13.0, "defined brow without an excessive overhang")
+		# The old 7..13 mm overhang joined brow and lash in side light.
+		# The authored contour alone is shallower still (about 1.2 mm
+		# at x = 32 mm). Retain some of each resident's original relief.
+		check(depth.x > 2.0 and depth.x < 7.0, "defined brow without an excessive overhang")
 		check_near(depth.x, depth.y, 0.01, "both orbital rims follow the same profile")
 
 
@@ -2154,6 +2262,59 @@ func test_trouser_knee_shape() -> void:
 			widths[i] += (bounds.y - bounds.x) / bands[i].size()
 	print("    knee and calf widths mm ", widths * 1000)
 	check(widths.x > 0.095 and widths.y - widths.x > 0.004, "side seam narrows around the knee")
+
+
+func test_upper_head_follows_one_bone() -> void:
+	for kind: String in ["toddler", "child", "female", "male", "elder"]:
+		for crowd: bool in [false, true]:
+			var m := HumanMesh.new()
+			m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+			m.j = HumanSkeleton.joints(m.p)
+			m.crowd = crowd
+			m.detail = HumanMesh.DETAIL_CROWD if crowd else HumanMesh.DETAIL_NEAR
+			m._trunk(14 if crowd else 52)
+			var sampled := 0
+			for i: int in m._v.size():
+				if m._c0[4 * i] != HumanMesh.PART_HEAD or m._uv[i].y < -0.23:
+					continue
+				sampled += 1
+				var base := 4 * i
+				if not check(m._bones[base] == HumanSkeleton.HEAD and m._w[base] == 1.0, kind + " rigid skull"):
+					break
+				if not check(m._w[base + 1] + m._w[base + 2] + m._w[base + 3] == 0.0, kind + " no jaw or neck bleed"):
+					break
+			check(sampled > 14, kind + " upper head sampled")
+
+
+func test_strip_matches_individual_triangles() -> void:
+	var strip := HumanMesh.new()
+	var separate := HumanMesh.new()
+	# Three rings share the middle normals. Twist the last ring far
+	# enough for the two triangles of a quad to wind independently.
+	for m: HumanMesh in [strip, separate]:
+		for row: int in 3:
+			for col: int in 5:
+				var angle := col * TAU / 5.0
+				if row == 2:
+					angle += 0.4 if col == 1 else 2.1
+				var point := Vector3(cos(angle), row * 0.17, sin(angle))
+				m._vert(point, Vector2.ZERO, HumanMesh.PART_HEAD, 0.0, 0.0)
+	for row: int in 2:
+		var opening := 2 if row == 1 else -1
+		var lo := Vector3.UP * (row * 0.17)
+		var hi := Vector3.UP * ((row + 1) * 0.17)
+		strip._strip(5 * row, 5 * row + 5, 5, lo, hi, opening)
+		for col: int in 5:
+			if col == opening:
+				continue
+			var a := 5 * row + col
+			var b := 5 * row + (col + 1) % 5
+			var points := separate._v
+			var out := (points[a] + points[b] + points[b + 5] + points[a + 5]) * 0.25 - (lo + hi) * 0.5
+			separate._tri(a, b, b + 5, out)
+			separate._tri(a, b + 5, a + 5, out)
+	check_eq(strip._idx, separate._idx, "wrap around the seam and omit the opening")
+	check_eq(strip._normal_sum, separate._normal_sum, "same order and area weighting")
 
 
 func test_surface_winding_and_weights() -> void:

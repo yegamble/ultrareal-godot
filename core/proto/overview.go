@@ -1,5 +1,11 @@
 package proto
 
+import (
+	"bytes"
+	"encoding/json"
+	"unicode/utf8"
+)
+
 // Overview messages (docs/PROTOCOL.md, "Overview"): a coarse picture of a
 // square region of the world for the client's map and distant view.
 
@@ -58,6 +64,8 @@ type Overview struct {
 	Flags     U8s                `json:"flags"`   // N*N, bits 0-1 surface, 2 water, 3-7 regional aridity
 	Roads     []OverviewRoad     `json:"roads"`
 	Buildings []OverviewBuilding `json:"buildings"`
+	// GeographyJSON is an optional world-map layer, absent on older cores.
+	GeographyJSON string `json:"geography_json,omitempty"`
 }
 
 func (*GetOverview) MsgType() Type { return TypeGetOverview }
@@ -112,6 +120,9 @@ func (m *Overview) AppendPayload(d []byte) []byte {
 		d = appendF32(d, b.Half[1])
 		d = appendU8(d, b.Floors)
 	}
+	if m.GeographyJSON != "" {
+		d = appendStr(d, m.GeographyJSON)
+	}
 	return d
 }
 
@@ -140,6 +151,18 @@ func (m *Overview) DecodePayload(p []byte) error {
 		b.Half = [2]float32{r.f32(), r.f32()}
 		b.Floors = r.u8()
 		m.Buildings = append(m.Buildings, b)
+	}
+	m.GeographyJSON = ""
+	if r.err == nil && len(r.b) != 0 {
+		s := r.str()
+		if r.err != nil {
+			return r.err
+		}
+		raw := []byte(s)
+		if !m.OK || len(r.b) != 0 || !utf8.Valid(raw) || !json.Valid(raw) || bytes.TrimSpace(raw)[0] != '{' {
+			return ErrMalformed
+		}
+		m.GeographyJSON = s
 	}
 	return r.err
 }

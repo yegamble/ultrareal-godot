@@ -12,7 +12,63 @@ func sameSample(a, b Sample) bool {
 		math.Float64bits(a.Channel) == math.Float64bits(b.Channel) &&
 		math.Float64bits(a.FlowLog2) == math.Float64bits(b.FlowLog2) &&
 		math.Float64bits(a.Lake) == math.Float64bits(b.Lake) &&
-		math.Float64bits(a.Moisture) == math.Float64bits(b.Moisture)
+		math.Float64bits(a.Moisture) == math.Float64bits(b.Moisture) &&
+		math.Float64bits(a.Water) == math.Float64bits(b.Water) &&
+		a.WaterKind == b.WaterKind && a.Sea == b.Sea
+}
+
+// Retain the normal 32 km footprint and 32-region cache. Only the cost of
+// a miss is reduced, using test erosion. The cache key grid is unchanged.
+func regionalGrid(t testing.TB, n int) (*Generator, Rect) {
+	t.Helper()
+	g := newGen(t, "region", 42, Options{RegionCellM: 256, ErosionIterations: 1})
+	size := g.Config().SizeM
+	return g, Rect{X0: -size / 2, Z0: -size / 2, Step: size / float64(n-1), NX: n, NZ: n}
+}
+
+func TestSampleRectRegional(t *testing.T) {
+	n := 1024
+	if raceEnabled {
+		n = 128 // same region footprint, fewer samples under instrumentation
+	}
+	g, r := regionalGrid(t, n)
+	got, err := g.SampleRect(t.Context(), r, make([]Sample, r.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 18 x 18 blend nodes, with at most two columns rebuilt at the
+	// strip boundary. Row-wise traversal used to build 864 regions.
+	if s := g.RegionStats(); s.Computed > 18*20 || s.Resident > 32 {
+		t.Errorf("regional overview exceeded its working set: %+v", s)
+	}
+	// Compare scalar probes on both sides of the strip seam and at the
+	// four edges. These queries happen after the cold cache measurement.
+	seam := 8 * int(blockM/r.Step)
+	for _, i := range []int{0, seam - 1, seam, n - 1} {
+		for j := range n {
+			want, err := g.Sample(t.Context(), r.X0+float64(i)*r.Step, r.Z0+float64(j)*r.Step)
+			if err != nil || !sameSample(got[j*n+i], want) {
+				t.Fatalf("regional overview mismatch at (%d,%d): got %+v, want %+v, err %v", i, j, got[j*n+i], want, err)
+			}
+		}
+	}
+}
+
+func BenchmarkSampleRectRegional(b *testing.B) {
+	_, r := regionalGrid(b, 1024)
+	dst := make([]Sample, r.Len())
+	b.ReportAllocs()
+	var builds int64
+	c0 := processCPU()
+	for b.Loop() {
+		g, _ := regionalGrid(b, 1024)
+		if _, err := g.SampleRect(b.Context(), r, dst); err != nil {
+			b.Fatal(err)
+		}
+		builds += g.RegionStats().Computed
+	}
+	b.ReportMetric(float64(processCPU()-c0)/float64(b.N), "cpu-ns/op")
+	b.ReportMetric(float64(builds)/float64(b.N), "regions/op")
 }
 
 func TestCancelledOverviewStopsStartingRegions(t *testing.T) {

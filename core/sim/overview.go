@@ -2,11 +2,13 @@ package sim
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"sync"
 
 	"ultrareal/core/proto"
+	"ultrareal/core/region/geography"
 	"ultrareal/core/terrain"
 )
 
@@ -196,6 +198,23 @@ func (w *worldState) buildOverview(ctx context.Context, k overviewKey) (*proto.O
 	}
 	if p, ok := w.settle.(OverviewProvider); ok {
 		ov.Roads, ov.Buildings = p.OverviewFeatures(k.x0, k.z0, k.size)
+	}
+	// Only the canonical whole-world request owns a planning layer. Reuse
+	// the natural samples still in this background job, never graded heights.
+	if geography.Supported(w.cfg) && k.n == geography.OverviewN &&
+		k.size == w.cfg.SizeM && k.x0 == -k.size/2 && k.z0 == -k.size/2 {
+		atlas, err := geography.FromOverview(ctx, w.gen, samples)
+		if err != nil {
+			return nil, fmt.Errorf("overview: %w", err)
+		}
+		data, err := json.Marshal(atlas)
+		if err != nil {
+			return nil, fmt.Errorf("overview geography: %w", err)
+		}
+		ov.GeographyJSON = string(data)
+		if !proto.FitsStr(ov.GeographyJSON) {
+			return nil, fmt.Errorf("overview geography exceeds wire limit (%d bytes)", len(data))
+		}
 	}
 	return ov, ctx.Err()
 }

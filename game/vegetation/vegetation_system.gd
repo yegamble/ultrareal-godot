@@ -247,9 +247,10 @@ func set_chunk(cx: int, cz: int, inst: Dictionary) -> void:
 	c.positions = inst["positions"]
 	c.yaw = inst["yaw"]
 	c.scale = inst["scale"]
-	c.near = _chunk_distance(c) < near_tier_radius
+	var distance := _chunk_distance(c)
+	c.near = distance < near_tier_radius
 	_build_chunk(c)
-	_update_collision(c)
+	_update_collision(c, distance)
 
 
 func drop_chunk(cx: int, cz: int) -> void:
@@ -269,7 +270,7 @@ func destroy_instance(cx: int, cz: int, index: int) -> void:
 	c.state[index] = 1
 	_clear_collision(c)
 	_build_chunk(c)
-	_update_collision(c)
+	_update_collision(c, _chunk_distance(c))
 	instance_destroyed.emit(cx, cz, index)
 
 
@@ -309,9 +310,10 @@ func rebuild_all() -> void:
 	for key: Vector2i in _chunks:
 		var c: ChunkVeg = _chunks[key]
 		_clear_collision(c)
-		c.near = _chunk_distance(c) < near_tier_radius
+		var distance := _chunk_distance(c)
+		c.near = distance < near_tier_radius
 		_build_chunk(c)
-		_update_collision(c)
+		_update_collision(c, distance)
 
 
 ## Call every frame (or when the viewer moves) with the viewer's local position.
@@ -323,11 +325,12 @@ func update_viewer(pos: Vector3) -> void:
 	_last_viewer_chunk = vc
 	for key: Vector2i in _chunks:
 		var c: ChunkVeg = _chunks[key]
-		var want_near: bool = _chunk_distance(c) < near_tier_radius
+		var distance := _chunk_distance(c)
+		var want_near: bool = distance < near_tier_radius
 		if want_near != c.near:
 			c.near = want_near
 			_build_chunk(c)
-		_update_collision(c)
+		_update_collision(c, distance)
 
 
 func _process(delta: float) -> void:
@@ -337,10 +340,19 @@ func _process(delta: float) -> void:
 
 
 func _process_body(_delta: float) -> void:
+	var start := FrameProbe.begin()
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam != null:
 		update_viewer(cam.global_position)
-	_collect()
+	# Keep substeps out of the frame total, which already includes
+	# vegetation_system.proc. An empty queue needs no key snapshot.
+	if start > 0:
+		FrameProbe.count(&"vegetation_viewer_us", Time.get_ticks_usec() - start)
+	if not (_running.is_empty() and _dirty.is_empty() and _orphans.is_empty()):
+		var collect_start := FrameProbe.begin()
+		_collect()
+		if collect_start > 0:
+			FrameProbe.count(&"vegetation_collect_us", Time.get_ticks_usec() - collect_start)
 
 
 ## Commits finished worker builds and starts new ones (main thread).
@@ -717,8 +729,8 @@ func _clear_collision(c: ChunkVeg) -> void:
 	c.body_index = PackedInt32Array()
 
 
-func _update_collision(c: ChunkVeg) -> void:
-	var want: bool = _chunk_distance(c) < collision_radius
+func _update_collision(c: ChunkVeg, distance: float) -> void:
+	var want: bool = distance < collision_radius
 	if not want:
 		if c.body.is_valid():
 			_clear_collision(c)

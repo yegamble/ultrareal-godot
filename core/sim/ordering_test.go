@@ -86,9 +86,17 @@ func TestStructuralUpdateNeverOvertakesOlderChunkData(t *testing.T) {
 	await[*proto.Stats](c)
 	idle := func(events int) {
 		deadline := time.Now().Add(20 * time.Second)
-		for fs.count() < events || !e.stats.streamer.Load().Idle() {
+		// ApplyEvent publishes the count before the engine invalidates
+		// the chunk. Idle can still describe the previous generation.
+		// This fixture queues one update and one re-issued chunk per
+		// event. Both stay unread, regardless of their outbox lanes.
+		for {
+			control, bulk := e.out.Depth()
+			if control+bulk >= 2*events && fs.count() >= events && e.stats.streamer.Load().Idle() {
+				return
+			}
 			if time.Now().After(deadline) {
-				t.Fatal("engine not idle")
+				t.Fatalf("waiting for %d events, queued %d control and %d bulk frames", events, control, bulk)
 			}
 			time.Sleep(time.Millisecond)
 		}

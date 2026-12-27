@@ -53,26 +53,36 @@ func (g *Generator) SampleRect(ctx context.Context, r Rect, dst []Sample) ([]Sam
 	if f := blockM / r.Step; f < float64(per) {
 		per = max(1, int(f))
 	}
+	// Traverse wide grids in vertical strips. For Step <= blockM a row of
+	// k blocks touches at most 3*(k+2) nodes. Keep these in the LRU for
+	// the next row. Widely separated samples have little overlap to reuse.
+	width := r.NX
+	if blocks := max(1, g.regions.cap/3-2); r.Step <= blockM && blocks <= r.NX/per {
+		width = blocks * per
+	}
 	var rs regionSet
-	for bj := 0; bj < r.NZ; bj += per {
-		if err := ctx.Err(); err != nil {
-			return dst, err
-		}
-		nj := min(per, r.NZ-bj)
-		for bi := 0; bi < r.NX; bi += per {
-			ni := min(per, r.NX-bi)
-			x0 := r.X0 + float64(bi)*r.Step
-			z0 := r.Z0 + float64(bj)*r.Step
-			x1 := r.X0 + float64(bi+ni-1)*r.Step
-			z1 := r.Z0 + float64(bj+nj-1)*r.Step
-			if err := g.acquire(ctx, x0, z0, x1, z1, &rs); err != nil {
+	for start := 0; start < r.NX; start += width {
+		end := min(start+width, r.NX)
+		for bj := 0; bj < r.NZ; bj += per {
+			if err := ctx.Err(); err != nil {
 				return dst, err
 			}
-			for j := bj; j < bj+nj; j++ {
-				z := r.Z0 + float64(j)*r.Step
-				row := dst[j*r.NX : (j+1)*r.NX]
-				for i := bi; i < bi+ni; i++ {
-					row[i] = g.sampleWith(&rs, r.X0+float64(i)*r.Step, z)
+			nj := min(per, r.NZ-bj)
+			for bi := start; bi < end; bi += per {
+				ni := min(per, end-bi)
+				x0 := r.X0 + float64(bi)*r.Step
+				z0 := r.Z0 + float64(bj)*r.Step
+				x1 := r.X0 + float64(bi+ni-1)*r.Step
+				z1 := r.Z0 + float64(bj+nj-1)*r.Step
+				if err := g.acquire(ctx, x0, z0, x1, z1, &rs); err != nil {
+					return dst, err
+				}
+				for j := bj; j < bj+nj; j++ {
+					z := r.Z0 + float64(j)*r.Step
+					row := dst[j*r.NX : (j+1)*r.NX]
+					for i := bi; i < bi+ni; i++ {
+						row[i] = g.sampleWith(&rs, r.X0+float64(i)*r.Step, z)
+					}
 				}
 			}
 		}

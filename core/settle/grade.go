@@ -50,10 +50,18 @@ type gradeIndex struct {
 	cells        []gradeCell
 	pads         []padFeature
 	footprints   []OBB
+	// Sparse vegetation-only entries. Legacy plans leave this nil.
+	sightlines map[*gradeCell][]Vec2
 }
 
 func (pl *planner) buildGradeIndex() {
-	g := &gradeIndex{x0: pl.tg.x0, z0: pl.tg.z0, cell: 16}
+	// The index is centred on the origin. A regional plan swaps pl.tg for
+	// a small lot-fitting window, but its roads span the whole world.
+	x0, z0 := pl.tg.x0, pl.tg.z0
+	if pl.region != nil {
+		x0, z0 = -pl.p.half, -pl.p.half
+	}
+	g := &gradeIndex{x0: x0, z0: z0, cell: 16}
 	g.n = int(math.Ceil(-2*g.x0/g.cell)) + 1
 	g.nz = int(math.Ceil(-2*g.z0/g.cell)) + 1
 	g.cells = make([]gradeCell, g.n*g.nz)
@@ -67,6 +75,9 @@ func (pl *planner) buildGradeIndex() {
 				fn(&g.cells[j*g.n+i])
 			}
 		}
+	}
+	if pl.region != nil {
+		pl.indexSightlines(g, each)
 	}
 	for _, b := range pl.buildings {
 		fp := b.footprint()
@@ -362,7 +373,11 @@ func (p *Plan) finishSurface(c *gradeCell, q Vec2, sa *surfAcc) SurfaceKind {
 
 // Cleared reports whether vegetation must not grow at (x, z): road
 // reserves, turning circles, driveways and building footprints (+1.5 m).
+// Regional plans also clear shoulders, sightlines and extra pad space.
 func (p *Plan) Cleared(x, z float64) bool {
+	if p.region != nil {
+		return p.regionVegetationFactor(x, z) == 0
+	}
 	c := p.grade.cellAt(x, z)
 	if c == nil {
 		return false
@@ -403,8 +418,12 @@ func (p *Plan) Cleared(x, z float64) bool {
 
 // VegetationFactor scales natural vegetation density at (x, z): 0 where
 // cleared, sparse garden trees in built yards (0.12), parkland (0.3),
-// overgrown vacant lots (0.8), natural ground 1.
+// overgrown vacant lots (0.8), natural ground 1. Regional trials also
+// keep shoulders, junction sightlines and mature crowns clear of homes.
 func (p *Plan) VegetationFactor(x, z float64) float64 {
+	if p.region != nil {
+		return p.regionVegetationFactor(x, z)
+	}
 	if p.Cleared(x, z) {
 		return 0
 	}

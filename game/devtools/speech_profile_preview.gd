@@ -78,10 +78,14 @@ func _motion(beard: bool = false) -> void:
 		pose.t = float(tick + 30) / 60.0
 		pose._articulate(0.1, 1.0 / 60.0)
 		rigs[0].apply_pose(pose)
-		if tick < 18 or tick % 2 != 0:
+		# Submit the rig before the first sample. With a fixed time
+		# step the initial draw can contain only the environment.
+		if tick < 16 or tick % 2 != 0:
 			continue
 		await process_frame
 		RenderingServer.force_draw(false, 0.05)
+		if tick == 16:
+			continue
 		var frame := root.get_texture().get_image()
 		BenchUtil.save_image(frame, out_dir.path_join("pack%d.png" % tick))
 		if beard:
