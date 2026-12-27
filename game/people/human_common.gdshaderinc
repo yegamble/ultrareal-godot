@@ -287,6 +287,9 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 #ifdef HH_RESTING_FACE
 			// Short locks catch light in broken sections along the sweep.
 			if (part < 5.5 && hair_col.a < 0.5) {
+				// Lower rear locks carry their shelter above the height
+				// in UV.y. Keep direct lighting on the exposed fibres.
+				occl = 1.0 - 2.75 * max(0.0, min(uv.y, 0.70) - coord);
 				lock_y += (coord - 0.77) * 17.0;
 			}
 #endif
@@ -560,11 +563,15 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float highlight = width * (1.0 - smoothstep(0.0, 0.017, abs(dy + gap + 0.019)));
 						tint *= vec3(1.13, 0.88, 0.93) + (0.31 + 0.52 * still) * highlight;
 						float row = max(face_pixel.y, 0.02);
+						float parted = 0.0;
 #ifdef HH_RESTING_FACE
 						// On a small closed mouth the vermilion and neighbouring
 						// skin share pixels. Fade before the stubble rim takes
 						// over or a single sample can flash during a camera pan.
 						float front_lip = still * (1.0 - smoothstep(0.96 * row, 1.37 * row, face_pixel.x));
+						// The same pixel covers more lip as the head turns.
+						// Narrow the shadow of a relaxed opening in that view.
+						parted = mix(still, front_lip, 0.45) * smoothstep(0.41, 0.81, -rest.x) * width * width;
 						tint *= vec3(1.0) + front_lip * vec3(-0.16, 0.08, 0.065);
 						// Break up the lit shelf between the nose and Cupid's bow.
 						float groove = hh_ellipse(vec2(mx, dy), vec2(0.0, 0.065), vec2(0.47, 0.057), 0.82);
@@ -585,7 +592,12 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float recess = (1.0 - small) * (1.0 - quiet) * max(lips, corner) * (1.0 - width);
 						occl *= 1.0 - 0.86 * recess;
 						albedo *= 1.0 - 0.38 * corner * (1.0 - taper) - 0.30 * recess;
-						float mouth = (1.0 - smoothstep(0.0008 - feather, 0.009 + 0.006 * small + feather, edge_y)) * (1.0 - smoothstep(0.9, 1.08, mx));
+						// Let the lower lip drop more than the upper. Only
+						// speech can expose the teeth or open the jaw.
+						float contact = abs(dy + 0.006 * parted) - gap - 0.010 * parted;
+						float edge = 0.009 + 0.006 * small + feather + 0.005 * parted;
+						float mouth = 1.0 - smoothstep(0.0008 - feather, edge, contact);
+						mouth *= 1.0 - smoothstep(0.9, 1.08, mx);
 						mouth *= 1.0 - 0.6 * taper;
 						albedo *= 1.0 - (0.42 + 0.34 * width) * mouth;
 						sss *= 1.0 - 0.58 * mouth;

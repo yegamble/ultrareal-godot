@@ -2076,8 +2076,13 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 	# The heavy side of the part carries more volume over the forehead.
 	var sweep_height := (0.005 + 0.012 * (0.5 + 0.5 * cos(phase * 3.0))) * hs
 	var brushed := 0.0
+	var shelter := 0.0
 	if style == BodyParams.HAIR_SHORT:
 		sweep_height *= 0.67
+		# Dark dyes already approach black in shade. Use the palette
+		# colour before the shader converts it to linear light.
+		if not crowd:
+			shelter = 0.24 * smoothstep(0.16, 0.40, p.hair_color.get_luminance())
 	elif style == BodyParams.HAIR_LONG:
 		# Weight of longer hair pulls the crest back toward the scalp.
 		sweep_height *= 0.57
@@ -2328,6 +2333,11 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 						lift *= 1.0 - 0.34 * front * (1.0 - smoothstep(0.70, 0.92, v))
 					if style == BodyParams.HAIR_SHORT:
 						crest -= 0.45 * smoothstep(0.78, 0.47, v)
+						# The skull and collar shelter the lower rear locks from
+						# skylight. Store the excess over height only at the back,
+						# away from the exposed tips and the angular UV seam.
+						if v < 0.70 and sz < 0.0 and shelter > 0.0:
+							hair_uv += shelter * smoothstep(0.0, 0.66, -sz) * smoothstep(0.70, 0.37, v)
 						# Vary the sampled fibres independently of volume.
 						# Short locks diverge around the larger wave.
 						flow += phase + front * 0.072 * ripple

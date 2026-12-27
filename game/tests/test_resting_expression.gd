@@ -25,20 +25,51 @@ func test_resting_expression_range() -> void:
 	var high := Vector3.ZERO
 	var raised := 0
 	var relaxed := 0
+	var parted := 0
 	for person: int in 100:
 		var face := HumanRig.resting_expression(person)
 		low = low.min(face)
 		high = high.max(face)
 		# Strong lift begins halfway up the near shader's smile curve.
-		if face.x * 2.0 - 1.0 > 0.57:
+		var mouth := face.x * 2.0 - 1.0
+		if mouth > 0.57:
 			raised += 1
-		if absf(face.x * 2.0 - 1.0) < 0.4:
+		if absf(mouth) < 0.4:
 			relaxed += 1
-	print("    100 residents, strong lift ", raised, ", relaxed ", relaxed)
+		# Halfway up the resting shadow curve for lowered corners.
+		if mouth < -0.61:
+			parted += 1
+	print("    100 residents, strong lift ", raised, ", relaxed ", relaxed, ", parted ", parted)
 	for axis: int in 3:
 		check(low[axis] >= 0.0 and high[axis] <= 1.0, "bounded controls")
 		check(high[axis] - low[axis] > 0.75, "varied mouth, brow and left/right bias")
 	check(raised >= 3 and raised < 25 and relaxed >= 40, "most passing faces avoid a strong smile")
+	check(parted >= 3 and parted < 25, "only a minority get a pronounced central lip shadow")
+
+
+func test_resting_lips_after_speech() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var rig := HumanRig.new()
+	add(rig)
+	var p := BodyParams.from_identity(Capture.RESIDENTS[2])
+	var joints := HumanSkeleton.joints(p)
+	var mesh := HumanMesh.to_mesh(HumanMesh.build(p))
+	var skin := HumanSkeleton.make_skin(joints)
+	# The frontal walker has lower corners. The redhead keeps a seal.
+	for slot: int in [2, 0, 2]:
+		p.seed = Capture.RESIDENTS[slot].appearance_seed
+		rig.assign(slot + 1, p, mesh, skin, joints)
+		var pose := HumanPose.new(p)
+		pose.speech = Vector2(0.8, 0.5)
+		rig.apply_pose(pose)
+		var speech: Vector4 = rig.mesh_instance.get_instance_shader_parameter(&"speech")
+		check_eq(speech, Vector4(0.8, 0.5, 0.0, 0.0), "mouth shape leaves speech intact")
+		pose.speech = Vector2.ZERO
+		rig.apply_pose(pose)
+		var lip: Color = rig.mesh_instance.get_instance_shader_parameter(&"lip_col")
+		var control := lip.a * 2.0 - 1.0
+		check(control < -0.61 if slot == 2 else control > 0.0, "resting mouth follows the wearer")
+		check_eq(rig.mesh_instance.get_instance_shader_parameter(&"speech"), Vector4.ZERO, "no lingering speech")
 
 
 func test_reused_rig_releases_cheek_and_preserves_blink() -> void:

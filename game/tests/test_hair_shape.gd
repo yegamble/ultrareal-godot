@@ -620,6 +620,56 @@ func test_short_locks_stay_below_crest_and_separate() -> void:
 		check(gap > p.head_h * 0.015, "short fringe tips stay distinct in front view")
 
 
+func test_short_nape_shelter() -> void:
+	for seed_id: int in [3228521558039840543, 119, 442]:
+		var d := BodyParams.canonical("male")
+		d.appearance_seed = seed_id
+		d.hair_color = 6
+		var p := BodyParams.from_identity(d)
+		p.hair_style = BodyParams.HAIR_SHORT
+		for far: bool in [false, true]:
+			var m := HumanMesh.new()
+			m.p = p
+			m.crowd = far
+			m._hair_shell(8 if far else 20, p.hair_style, HumanMesh.PART_HAIR)
+			var lower := 0
+			var upper := 0
+			var spill := 0.0
+			for i: int in m._v.size():
+				var height := m._c0[4 * i + 1]
+				var shelter := m._uv[i].y - height
+				var rear := -sin(m._uv[i].x * TAU)
+				if far or i >= 44 * 20 or rear < 0.001 or height >= 0.70:
+					spill = maxf(spill, shelter)
+				elif rear > 0.66 and m._c0[4 * i + 3] > 0.95:
+					# Compare dense visible hair, clear of the cutout at the roots.
+					if height >= 0.36 and height <= 0.49:
+						check(shelter > 0.15 and shelter < 0.25, "lower nape remains partly lit")
+						lower += 1
+					elif height >= 0.57 and height <= 0.65:
+						check(shelter > 0.0 and shelter < 0.10, "shelter eases towards the crown")
+						upper += 1
+			check(spill < 0.00001, "no shelter on crowd, front, ears, crown or wisps")
+			if not far:
+				check(lower > 10 and upper > 10, "sample both levels across the nape")
+
+
+func test_short_nape_preserves_dark_fibres() -> void:
+	var d := BodyParams.canonical("male")
+	var peaks: Array[float] = []
+	for shade: int in [0, 1, 2, 5, 6]:
+		d.hair_color = shade
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(d)
+		m._hair_shell(20, BodyParams.HAIR_SHORT, HumanMesh.PART_HAIR)
+		var peak := 0.0
+		for i: int in m._v.size():
+			peak = maxf(peak, m._uv[i].y - m._c0[4 * i + 1])
+		peaks.append(peak)
+	check(peaks[0] < 0.00001 and peaks[1] < 0.00001 and peaks[2] < 0.00001, "avoid clipping dark hair in shade")
+	check(peaks[3] > 0.0 and peaks[3] < peaks[4], "red retains some shelter, less than silver")
+
+
 func test_temple_contour_and_coverage() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("male"))
 	p.hair_style = BodyParams.HAIR_SHORT

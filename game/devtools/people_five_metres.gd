@@ -7,11 +7,13 @@ extends "res://devtools/people_preview.gd"
 ## Append "check-jaw" to "residents Medium side" for the jaw shadow.
 ## Append "check-mouth" to "curls Medium side" or "curls Laptop side" to pan across a profile.
 ## Use "residents Medium check-lid" for the lower eyelid regression.
+## Append "check-rest" to "residents Medium check-lid" for two resting mouths.
 ## Use "residents Laptop shade check-socket" for the return to skin in shade.
 ## Use "age Medium check-age" for the cheek. Insert "side" before
 ## "check-age" for the temple and nape pan on Medium or Laptop.
 ## Use "age Medium bridge" or "age Laptop bridge" for a frontal nose and open eyes in diffuse light.
 ## Use "age Laptop forelock" or "age Medium forelock" for the cropped hairline in a frontal pan.
+## Use "age Laptop nape" or "age Medium nape" for the same pan in profile.
 ## Use "age Medium glance" or "age Laptop glance" to check the lip and follow a spontaneous look.
 ## Use "stride" to track the centre walker for another 0.4 s.
 ## Use "turn" for a profile glance while tracking the second walker.
@@ -69,10 +71,15 @@ func _run(mode: String) -> void:
 	var args := OS.get_cmdline_user_args()
 	var variant: String = args[3] if args.size() > 3 else ""
 	var valid := variant in ["", "shade", "side", "pan", "stride", "trees", "turn"]
-	if variant in ["bridge", "glance", "forelock"]:
+	if variant in ["bridge", "glance", "forelock", "nape"]:
 		valid = mode == "age" and args[2].capitalize() in ["Laptop", "Medium"]
 	if variant == "check-lid":
 		valid = mode == "residents" and args[2].capitalize() == "Medium"
+	var verify_rest := args.has("check-rest")
+	if verify_rest and (variant != "check-lid" or not valid):
+		push_error("Resting mouths need residents Medium check-lid")
+		quit(1)
+		return
 	var verify_socket := args.has("check-socket")
 	if verify_socket and (mode != "residents" or variant != "shade" or args[2].capitalize() != "Laptop"):
 		push_error("Socket regression needs residents Laptop shade")
@@ -114,23 +121,23 @@ func _run(mode: String) -> void:
 		for node in root.get_children():
 			if node is WorldEnvironment:
 				settings.apply_to_environment(node.environment)
-				if variant in ["bridge", "forelock"]:
+				if variant in ["bridge", "forelock", "nape"]:
 					# Fill from the street around the subject, without direct sun.
 					node.environment.ambient_light_sky_contribution = 0.35
 					node.environment.ambient_light_color = Color.WHITE
 			elif node is DirectionalLight3D:
 				settings.apply_to_sun(node)
-				if variant in ["shade", "bridge", "forelock"]:
+				if variant in ["shade", "bridge", "forelock", "nape"]:
 					node.visible = false
 				elif variant in ["side", "turn"]:
 					node.rotation = Vector3(deg_to_rad(-24.0), deg_to_rad(74.0), 0.0)
 		print("Preset ", settings.PRESET_NAMES[preset], " scale ", root.scaling_3d_scale,
 			" upscaler ", settings.Upscaler.keys()[settings.effective_upscaler()])
 	RenderingServer.render_loop_enabled = false
-	if variant == "forelock":
-		var passed := await _forelock()
+	if variant in ["forelock", "nape"]:
+		var passed := await _short_pan(variant)
 		if not passed:
-			push_error("Missing or abrupt hairline in the short cut")
+			push_error("Short haircut failed the %s pan" % variant)
 		quit(0 if passed else 1)
 		return
 	if mode == "gaze":
@@ -258,6 +265,16 @@ func _run(mode: String) -> void:
 			push_error("Lower lid step too steep or eye too faint in the Medium walk")
 			quit(1)
 			return
+		if verify_rest:
+			# Two relaxed mouths in the same light. Keep the central opening
+			# readable without turning the oblique lip into a dark stripe.
+			var front := lip_crease(image, Vector2i(799, 315)).y
+			var oblique := lip_crease(image, Vector2i(564, 348)).y
+			print("Resting lip dip, front %.1f and oblique %.1f" % [front, oblique])
+			if front < 33.0 or front > 53.0 or oblique < 36.0 or oblique > 58.0:
+				push_error("Resting lip contrast outside the Medium range")
+				quit(1)
+				return
 	if mode == "curls" and variant in ["", "side"] and args.size() > 2 and args[2].capitalize() == "Medium":
 		var side := variant == "side"
 		var lit := hair_sample(image, Vector2i(1263, 287) if side else Vector2i(1244, 286))
@@ -365,7 +382,7 @@ func _run(mode: String) -> void:
 
 # Replay the street walker's glance with the short cut, holding the head
 # still while the camera moves sideways one output pixel at a time.
-func _forelock() -> bool:
+func _short_pan(variant: String) -> bool:
 	const DT := 1.0 / 60.0
 	var ident := AGE_CAST[0].duplicate()
 	ident.hair_style = BodyParams.HAIR_SHORT
@@ -384,10 +401,12 @@ func _forelock() -> bool:
 	rig.apply_pose(pose)
 	var pivot := Vector3.UP * rig.params.eye_y
 	cam.fov = 42.0
-	cam.position = pivot + Vector3.BACK.rotated(Vector3.UP, pose._look_yaw) * 5.0
+	var yaw := pose._look_yaw - (1.5 if variant == "nape" else 0.0)
+	cam.position = pivot + Vector3.BACK.rotated(Vector3.UP, yaw) * 5.0
 	cam.look_at(pivot)
 	var pitch := 10.0 * tan(deg_to_rad(cam.fov * 0.5)) / 900.0
 	var peak := 0
+	var shade: Array[float] = []
 	for frame: int in range(-9, 9):
 		if frame > 0:
 			cam.translate_object_local(Vector3.RIGHT * pitch)
@@ -398,11 +417,45 @@ func _forelock() -> bool:
 		var image := root.get_texture().get_image()
 		if image.get_size() != Vector2i(1600, 900):
 			return false
-		BenchUtil.save_image(image, out_dir.path_join("forelock%d.png" % frame))
-		var patch := Rect2i(787 - frame, 438, 30, 25)
-		peak = maxi(peak, forelock_step(image, patch))
+		BenchUtil.save_image(image, out_dir.path_join("%s%d.png" % [variant, frame]))
+		if variant == "nape":
+			shade.append(nape_shadow(image, Vector2i(782 - frame, 470)))
+		else:
+			var patch := Rect2i(787 - frame, 438, 30, 25)
+			peak = maxi(peak, forelock_step(image, patch))
+	if variant == "nape":
+		print("Nape below crown %.1f%% to %.1f%%" % [100.0 * shade.min(), 100.0 * shade.max()])
+		return shade.min() >= 0.18 and shade.max() <= 0.47 and shade.max() - shade.min() < 0.04
 	print("Largest hairline step %d pixels" % peak)
 	return peak > 0 and peak <= 6
+
+
+static func _lock_luma(image: Image, centre: Vector2i) -> float:
+	var sum := 0.0
+	for y: int in range(-2, 2):
+		for x: int in range(-2, 2):
+			sum += _luma(image.get_pixelv(centre + Vector2i(x, y)))
+	return sum / 16.0
+
+
+# Compare three 4×4 patches inside each region, away from ear and sky.
+# Use the median over one-pixel shifts to limit the effect of a bright
+# strand passing through the corner of a patch.
+static func nape_shadow(image: Image, origin: Vector2i) -> float:
+	const LOWER := [Vector2i.ZERO, Vector2i(3, 3), Vector2i(1, 7)]
+	const UPPER := [Vector2i(11, -19), Vector2i(16, -22), Vector2i(21, -19)]
+	var values: Array[float] = []
+	for dy: int in range(-1, 2):
+		for dx: int in range(-1, 2):
+			var at := origin + Vector2i(dx, dy)
+			var lower := 0.0
+			var upper := 0.0
+			for i: int in 3:
+				lower += _lock_luma(image, at + LOWER[i])
+				upper += _lock_luma(image, at + UPPER[i])
+			values.append(1.0 - lower / upper if upper > 0.0 else 0.0)
+	values.sort()
+	return values[4]
 
 
 # Only for silver hair over warm skin. A missing crossing fails the check.

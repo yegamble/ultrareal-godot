@@ -111,6 +111,23 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Nape light and resting lips · 2026-12-27
+
+[Profile and expression comparisons](docs/reports/nape-rest.md) from 32db525 on the four-CPU Linux EPYC 9V74 VM. Godot 4.5.2 with Forward+ software Vulkan and FSR2 at 1600×900. The five residents kept 35 draws and 363,610 primitives on Medium in sun, 11 and 72,722 on Laptop in shade, and 23 and 218,166 in the Laptop pan. In 20 comparisons over ten fixtures, including a short-cut override, the crowd arrays were identical and near models matched outside UVs. Only the existing hair coordinate carries the new shelter. Mouth shading uses the existing expression controls. Neither change adds texture samples, passes or frame-by-frame rig updates. Laptop GPU timings, M2 and MacBook Neo hardware remain unverified.
+
+For short silver hair, time the same 986-vertex shell across five seeds in the headless engine. Alternate the original and revised build within each pair, with 100 measured pairs after 20 warmups. Median times per launch were 5,640 → 5,450, 4,606 → 4,533 and 5,041 → 5,179 µs. Median paired differences were −149, −123 and −56 µs. The first p95 increased from 8,205 to 9,528 µs. The results vary too much to claim a speedup.
+
+In `tools/trace_walk_linux.py --minute`, the first Laptop walk passed the game test but **failed** the extra 100 ms wall limit. Frame 132 lasted 139.003 ms. Its 131.757 ms process phase contained 45.097 ms of prior walk bookkeeping, 78.623 ms in world process callbacks (36.869 ms buildings and 12.727 ms people) and 8.037 ms outside those measurements. The first 128-person peak also spread time over visibility (28.404 ms), ranking (15.887 ms) and pose. The separate Linux sampler itself spent 65.10 ms reading during the surrounding window. Multiple threads slowed down around the same time. This does not prove a host cause. Keep all wall times and distinguish this from the historical 255.7 ms event, which lacks a phase trace.
+
+| 60 s headless run | Frames | Residents | Longest frame | Peak people | People p99 |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Laptop | 8,608 | 37 visible max | 139.00 ms | 16.32 ms | 2.51 ms |
+| Laptop repeat | 8,671 | 37 visible max | 59.50 ms | 12.44 ms | 2.05 ms |
+| Stress | 8,564 | 128 submitted min | 96.15 ms | 80.49 ms | — |
+| Stress repeat | 8,470 | 128 submitted min | 82.92 ms | 74.86 ms | — |
+
+All repeats used the same code and strict limits. Both stress runs (`--minute --crowd`) drew on the full 128-person simulation. Headless main-thread updates averaged 4.27 and 4.68 ms. The long tail is unresolved.
+
 ## Forelock and lower eyelids · 2026-12-27
 
 [Five-metre comparisons](docs/reports/forelock-lids.md) from 9e47995 on a Linux EPYC 9V74 VM with four CPUs of quota. Godot 4.5.2 Forward+ Vulkan, llvmpipe software rendering, 1600×900 with FSR2. The shaded Laptop cast stayed at 11 draws and 72,722 primitives, sunlit Medium at 35 and 363,610. Ten crowd mesh arrays matched the originals exactly. The near models kept the same vertex and index counts, bone indices and weights. The lower lid adds arithmetic in the existing eye area. No new texture lookups or draw passes. GPU cost on M2 and MacBook Neo remains unverified.
