@@ -44,6 +44,12 @@ void vertex() {
 		UV.x = 0.39 * roll * smoothstep(0.11, 0.15, hair_col.b);
 		// Break up parallel bands without moving the silhouette.
 		v_c0.z += 0.043 * UV.x * (hh_hash(CUSTOM0.zy) - 0.5);
+		// Below the roll, negative UV.x carries skin coverage at the
+		// nape. Leave the crown ribbons and the front taper alone.
+		if (CUSTOM0.y < 0.46) {
+			float taper = 1.0 - smoothstep(0.106, 0.164, radial);
+			UV.x -= 0.94 * taper * (1.0 - smoothstep(0.765, 1.0, CUSTOM0.w));
+		}
 	}
 	// The jaw opens independently. Push the lip pad along the head
 	// axis for rounded sounds and draw it back slightly when spread.

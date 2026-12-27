@@ -846,3 +846,21 @@ func test_jaw_shadow_separates_shelter_from_light_gradient() -> void:
 	image.fill_rect(Rect2i(7, 7, 3, 3), Color8(112, 112, 112))
 	check_near(Capture.jaw_dip(image, centre, axis), 0.125, 0.001, "shadow relative to both flanks")
 	check_near(Capture.jaw_dip(image, centre, -axis), 0.125, 0.001, "opposite direction")
+
+
+func test_neck_curves_forward_below_the_chin() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for d: Dictionary in Capture.AGE_CAST + Capture.RESIDENTS:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(d)
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var i := m._jaw_start + m._jaw_columns / 2
+		var segment := m._v[i + m._jaw_columns] - m._v[i]
+		var advance := segment.z * 230.0 / m.p.head_h
+		check(advance > 1.0 and advance < 5.0, "the throat turns forward into the chin")
+		for row: int in range(2, 5):
+			i += m._jaw_columns
+			var next := m._v[i + m._jaw_columns] - m._v[i]
+			check(rad_to_deg(segment.angle_to(next)) < 60.0, "no sharp turn under the jaw")
+			segment = next
