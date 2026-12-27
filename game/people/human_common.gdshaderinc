@@ -318,7 +318,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					crown *= 0.64;
 					lock_count = 72.0;
 					bend = 1.65;
-					lock_y += (coord - 0.77) * 10.0;
+					// Silver locks catch light intermittently above the ear.
+					// Vary along existing fibres, keeping the nape sheltered.
+					float temple = smoothstep(0.64, 0.82, coord);
+					lock_y += (coord - 0.77) * 10.0 + (coord - 0.79) * 16.0 * temple;
 				} else {
 					lock_y += (coord - 0.77) * 17.0;
 				}
@@ -691,6 +694,15 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// Carry the shelter under the moving brow into the inner
 						// socket, leaving the centre of the upper lid exposed.
 						occl *= 1.0 - 0.34 * medial * taper * (1.0 - smoothstep(0.0, 0.054, abs(dy + 0.022)));
+					}
+					// At a grazing angle the canthus and the lash merge into
+					// one sample. Carry the skin fold a little farther toward
+					// the temple and lift the outer end with the cheek.
+					if (q.x > 0.171 && q.x < 0.294 && abs(q.y) < 0.047) {
+						float slant = smoothstep(0.80 * face_pixel.y, 1.28 * face_pixel.y + 0.001, face_pixel.x);
+						float line = 0.002 + 0.09 * (q.x - 0.232) + 0.006 * smile;
+						float canthus = hh_ellipse(q, vec2(0.232, line), vec2(0.034, 0.016), 0.78);
+						albedo *= 1.0 - 0.68 * mature * slant * canthus;
 					}
 					if (abs(q.y) < 0.08 && abs(q.x - socket.x) < 0.073) {
 						// Partners share a turn clock but still blink independently.
