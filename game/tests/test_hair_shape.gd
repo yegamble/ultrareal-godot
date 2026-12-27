@@ -723,6 +723,29 @@ func test_short_locks_stay_below_crest_and_separate() -> void:
 		check(gap > p.head_h * 0.015, "short fringe tips stay distinct in front view")
 
 
+func test_short_crown_profile_span() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	# At five metres the upper 1.8% of an adult head is about one
+	# output pixel. Include the loose locks in the profile silhouette.
+	for identity: Dictionary in Capture.AGE_CAST:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(identity)
+		m.p.hair_style = BodyParams.HAIR_SHORT
+		m._hair_shell(20, m.p.hair_style, HumanMesh.PART_HAIR)
+		var peak := -INF
+		for point: Vector3 in m._v:
+			peak = maxf(peak, point.y)
+		var rear := INF
+		var front := -INF
+		for point: Vector3 in m._v:
+			if point.y >= peak - 0.018 * m.p.head_h:
+				rear = minf(rear, point.z)
+				front = maxf(front, point.z)
+		var span := (front - rear) / m.p.head_h
+		print("    age %d short crown profile span %.3f head heights" % [m.p.age, span])
+		check(span > 0.14 and span < 0.30, "round the crown without a spike or a flat shelf")
+
+
 func test_short_nape_root_coverage() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	# Rear resident, older street walker and one square-cut control.
