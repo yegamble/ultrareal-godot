@@ -14,6 +14,7 @@ extends "res://devtools/people_preview.gd"
 ## Use "age Medium bridge" or "age Laptop bridge" for a frontal nose and open eyes in diffuse light.
 ## Use "age Laptop forelock" or "age Medium forelock" for the cropped hairline in a frontal pan.
 ## Use "age Laptop nape" or "age Medium nape" for the same pan in profile.
+## Replace "nape" with "crown" for the rear three-quarter pan.
 ## Use "age Medium glance" or "age Laptop glance" to check the lip and follow a spontaneous look.
 ## Use "residents Medium trim" in side light or "residents Laptop trim" in shade
 ## for five cropped styles. Track the centre neckline across a nine-frame pan.
@@ -73,7 +74,7 @@ func _run(mode: String) -> void:
 	var args := OS.get_cmdline_user_args()
 	var variant: String = args[3] if args.size() > 3 else ""
 	var valid := variant in ["", "shade", "side", "pan", "stride", "trees", "turn"]
-	if variant in ["bridge", "glance", "forelock", "nape"]:
+	if variant in ["bridge", "glance", "forelock", "nape", "crown"]:
 		valid = mode == "age" and args[2].capitalize() in ["Laptop", "Medium"]
 	if variant == "trim":
 		valid = mode == "residents" and args[2].capitalize() in ["Laptop", "Medium"]
@@ -125,20 +126,20 @@ func _run(mode: String) -> void:
 		for node in root.get_children():
 			if node is WorldEnvironment:
 				settings.apply_to_environment(node.environment)
-				if variant in ["bridge", "forelock", "nape"]:
+				if variant in ["bridge", "forelock", "nape", "crown"]:
 					# Fill from the street around the subject, without direct sun.
 					node.environment.ambient_light_sky_contribution = 0.35
 					node.environment.ambient_light_color = Color.WHITE
 			elif node is DirectionalLight3D:
 				settings.apply_to_sun(node)
-				if variant in ["shade", "bridge", "forelock", "nape"] or (variant == "trim" and args[2].capitalize() == "Laptop"):
+				if variant in ["shade", "bridge", "forelock", "nape", "crown"] or (variant == "trim" and args[2].capitalize() == "Laptop"):
 					node.visible = false
 				elif variant in ["side", "turn", "trim"]:
 					node.rotation = Vector3(deg_to_rad(-24.0), deg_to_rad(74.0), 0.0)
 		print("Preset ", settings.PRESET_NAMES[preset], " scale ", root.scaling_3d_scale,
 			" upscaler ", settings.Upscaler.keys()[settings.effective_upscaler()])
 	RenderingServer.render_loop_enabled = false
-	if variant in ["forelock", "nape"]:
+	if variant in ["forelock", "nape", "crown"]:
 		var passed := await _short_pan(variant)
 		if not passed:
 			push_error("Short haircut failed the %s pan" % variant)
@@ -308,11 +309,13 @@ func _run(mode: String) -> void:
 				const EYES := [Vector2i(356, 327), Vector2i(572, 333), Vector2i(792, 298),
 					Vector2i(807, 298), Vector2i(1031, 338), Vector2i(1236, 308)]
 				var remaining := 0.0
+				var deepest := 0.0
 				var weakest := 1.0
 				for centre: Vector2i in EYES:
 					var lid := lower_lid_shadow(image, centre)
 					remaining += lid.x
 					weakest = minf(weakest, lid.y)
+					deepest = maxf(deepest, lid.x)
 					var shadow := eye_shadow(image, centre)
 					var band := eye_band(image, centre)
 					print("Eye at %s: centre/skin %.1f%%, ends/centre %.1f%%" % [
@@ -320,6 +323,12 @@ func _run(mode: String) -> void:
 					print("    two-row contrast %.1f%%, width %d px" % [100.0 * band.x, band.y])
 				remaining /= EYES.size()
 				print("Lower lid shadow %.1f%%, weakest eye contrast %.1f%%" % [100.0 * remaining, 100.0 * weakest])
+				# The mean can hide a pooled shadow on just one eye.
+				print("Deepest lower lid shadow %.1f%%" % (100.0 * deepest))
+				if verify_socket and deepest > 0.62:
+					push_error("A lower lid still merges into the socket in shade")
+					quit(1)
+					return
 				if verify_socket and (remaining < 0.32 or remaining > 0.495 or weakest < 0.55):
 					push_error("Abrupt, pooled or faded eye shadow in shade")
 					quit(1)
@@ -424,12 +433,17 @@ func _short_pan(variant: String) -> bool:
 	rig.apply_pose(pose)
 	var pivot := Vector3.UP * rig.params.eye_y
 	cam.fov = 42.0
-	var yaw := pose._look_yaw - (1.5 if variant == "nape" else 0.0)
+	var yaw := pose._look_yaw
+	if variant == "nape":
+		yaw -= 1.5
+	elif variant == "crown":
+		yaw -= 2.27
 	cam.position = pivot + Vector3.BACK.rotated(Vector3.UP, yaw) * 5.0
 	cam.look_at(pivot)
 	var pitch := 10.0 * tan(deg_to_rad(cam.fov * 0.5)) / 900.0
 	var peak := 0
 	var shade: Array[float] = []
+	var previous: Image
 	for frame: int in range(-9, 9):
 		if frame > 0:
 			cam.translate_object_local(Vector3.RIGHT * pitch)
@@ -441,16 +455,42 @@ func _short_pan(variant: String) -> bool:
 		if image.get_size() != Vector2i(1600, 900):
 			return false
 		BenchUtil.save_image(image, out_dir.path_join("%s%d.png" % [variant, frame]))
-		if variant == "nape":
+		if variant == "crown":
+			var patch := Rect2i(788 - frame, 447, 24, 16)
+			shade.append(crown_contrast(image, patch))
+			if previous != null:
+				peak = maxi(peak, roundi(pan_stats(previous, image, patch).y))
+			previous = image
+		elif variant == "nape":
 			shade.append(nape_shadow(image, Vector2i(782 - frame, 470)))
 		else:
 			var patch := Rect2i(787 - frame, 438, 30, 25)
 			peak = maxi(peak, forelock_step(image, patch))
+	if variant == "crown":
+		shade.sort()
+		print("Crown contrast %.2f%%, peak step %d" % [100.0 * shade[4], peak])
+		return shade[0] > 0.075 and shade[4] < 0.122 and peak <= 15
 	if variant == "nape":
 		print("Nape below crown %.1f%% to %.1f%%" % [100.0 * shade.min(), 100.0 * shade.max()])
 		return shade.min() >= 0.18 and shade.max() <= 0.47 and shade.max() - shade.min() < 0.04
 	print("Largest hairline step %d pixels" % peak)
 	return peak > 0 and peak <= 6
+
+
+# Coarse variation over a nearly evenly lit part of the crown.
+# Average overlapping 2×2 groups first to exclude individual strands.
+static func crown_contrast(image: Image, patch: Rect2i) -> float:
+	var count := 0
+	var total := 0.0
+	var squared := 0.0
+	for y: int in range(patch.position.y, patch.end.y - 1):
+		for x: int in range(patch.position.x, patch.end.x - 1):
+			var level := _luma(image.get_pixel(x, y)) + _luma(image.get_pixel(x + 1, y))
+			level += _luma(image.get_pixel(x, y + 1)) + _luma(image.get_pixel(x + 1, y + 1))
+			total += level
+			squared += level * level
+			count += 1
+	return sqrt(maxf(0.0, count * squared / (total * total) - 1.0)) if total > 0.0 else 0.0
 
 
 static func _lock_luma(image: Image, centre: Vector2i) -> float:

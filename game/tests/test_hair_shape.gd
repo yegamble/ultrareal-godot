@@ -707,6 +707,56 @@ func test_short_nape_shelter() -> void:
 				check(lower > 10 and upper > 10, "sample both levels across the nape")
 
 
+func test_crown_contrast_excludes_single_fibres() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(6, 4, false, Image.FORMAT_RGB8)
+	var patch := Rect2i(1, 1, 4, 2)
+	image.fill(Color.BLACK)
+	check_eq(Capture.crown_contrast(image, patch), 0.0, "black crop")
+	for y: int in range(1, 3):
+		for x: int in range(1, 5):
+			image.set_pixel(x, y, Color.WHITE if x % 2 == 0 else Color.BLACK)
+	check_eq(Capture.crown_contrast(image, patch), 0.0, "alternating strands average out")
+	image.fill_rect(Rect2i(1, 1, 2, 2), Color.BLACK)
+	image.fill_rect(Rect2i(3, 1, 2, 2), Color.WHITE)
+	check_near(Capture.crown_contrast(image, patch), sqrt(2.0 / 3.0), 0.0001, "a broad stripe persists")
+
+
+func test_short_silver_crown() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for style: int in [BodyParams.HAIR_SHORT, BodyParams.HAIR_MEDIUM]:
+		for far: bool in [false, true]:
+			var pair: Array[HumanMesh] = []
+			for shade: int in [1, 6]:
+				var d := Capture.AGE_CAST[0].duplicate()
+				d.hair_color = shade
+				var m := HumanMesh.new()
+				m.p = BodyParams.from_identity(d)
+				m.p.hair_style = style
+				m.crowd = far
+				m._hair_shell(8 if far else 20, style, HumanMesh.PART_HAIR)
+				pair.append(m)
+			var dark := pair[0]
+			var pale := pair[1]
+			check(pale._v == dark._v and pale._c0 == dark._c0, "keep shape, fibre flow and coverage")
+			if far or style != BodyParams.HAIR_SHORT:
+				check(pale._uv == dark._uv, "leave crowd and other cuts alone")
+				continue
+			var samples := 0
+			for i: int in pale._v.size():
+				var height := pale._c0[4 * i + 1]
+				var tint := pale._uv[i].y
+				if i >= 44 * 20 or i % 44 <= 22:
+					check(tint == dark._uv[i].y, "preserve the front, sideburn tint and wisps")
+				elif height < 0.70:
+					check(tint >= height, "the silver nape retains shelter")
+				elif height > 0.84 and absi(i % 44 - 33) <= 4:
+					check(dark._uv[i].y == height, "dark locks retain full contrast")
+					check(tint > 0.38 and height - tint > 0.12 and height - tint < 0.35, "soften only coarse silver locks")
+					samples += 1
+			check(samples > 20, "sample the rear crown across multiple rows")
+
+
 func test_short_nape_preserves_dark_fibres() -> void:
 	var d := BodyParams.canonical("male")
 	var peaks: Array[float] = []

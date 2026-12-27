@@ -284,12 +284,16 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 			// flow of a lock as individual fibres become unresolved.
 			float span = fwidth(around);
 			float lock_y = coord * (hanging ? 2.6 : 7.0);
+			float broad = 1.0 - smoothstep(0.74, 2.5, span * 48.0);
 #ifdef HH_RESTING_FACE
 			// Short locks catch light in broken sections along the sweep.
 			if (part < 5.5 && hair_col.a < 0.5) {
 				// Lower rear locks carry their shelter above the height
 				// in UV.y. Keep direct lighting on the exposed fibres.
 				occl = 1.0 - 2.75 * max(0.0, min(uv.y, 0.70) - coord);
+				// Reduce coarse contrast after sampling the fine strands.
+				// Keep the recessed temples and sparse tips out of the blend.
+				broad *= 1.0 - clamp(3.5 * min(coord - uv.y, uv.y - 0.38), 0.0, 0.52);
 				lock_y += (coord - 0.77) * 17.0;
 			}
 #endif
@@ -297,7 +301,6 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 			// Short facial hairs break up the colour more than the cutout.
 			vec2 frequency = part > 6.5 ? vec2(580.0, 64.0) : vec2(320.0, 17.0);
 			float fine = 1.0 - (part > 6.5 ? 1.0 : 0.82) * smoothstep(0.45, 1.8, span * frequency.x);
-			float broad = 1.0 - smoothstep(0.74, 2.5, span * 48.0);
 			// Fully filtered beard fibres contribute their mean. Skip the
 			// four hash evaluations when the pixel spans many strands.
 			float strands = 0.5;
@@ -726,6 +729,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// as the cheek rises, fading before the tear trough.
 						float roll = 1.0 - smoothstep(0.0, 0.032, abs(q.y - lower + 0.020));
 						float lower_roll = open_lid * arc * roll * (0.94 + 0.15 * x);
+						// The rounded margin of a younger lid catches sky closer
+						// to the opening. Fade before the trough and as it shuts.
+						float margin = open_lid * (1.0 - age) * (1.0 - above_lower);
+						margin *= (0.85 + 0.12 * x) * (1.0 - smoothstep(0.0, 0.026, lower - q.y));
 						float lid = 1.0 - smoothstep(0.008, 0.032, abs(q.y - upper - 0.026));
 						lid *= 1.0 - smoothstep(0.07, 0.08, q.y);
 						// The brow blocks more skylight near the corners. Keep a
@@ -743,6 +750,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						albedo *= 1.0 - edge * ((0.87 - 0.16 * small - 0.14 * outer) * lash
 								+ (0.34 - 0.27 * small) * crease + (0.09 + 0.23 * age + 0.20 * open_lid) * bag
 								- (0.012 + 0.288 * age) * lower_roll);
+						albedo *= 1.0 + 0.30 * edge * margin;
 						// Resolve the reflected lid at subpixel apertures.
 						color = mix(color, L.skin, 0.045 * small * arc);
 						albedo = mix(albedo, color * (1.0 - 0.32 * small), eye);
@@ -760,7 +768,8 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						sss *= (1.0 - eye) * (1.0 - edge * lash);
 						// The unresolved lid shares the eye's skylight. Reduce
 						// lash glare and spread the corneal reflection across the pixel.
-						occl = mix(occl, 1.0, edge * max(max(eye, small * lash), (1.0 - 0.35 * age) * lower_roll));
+						float exposed = mix((1.0 - 0.35 * age) * lower_roll, 1.0, margin);
+						occl = mix(occl, 1.0, edge * max(max(eye, small * lash), exposed));
 						// At street distance reflected light across the cornea
 						// can wash out the two pixels carrying the gaze. Hold
 						// the iris dark under the lids, leaving the corners lit.

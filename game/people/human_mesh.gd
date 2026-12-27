@@ -2368,8 +2368,14 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 						# The skull and collar shelter the lower rear locks from
 						# skylight. Store the excess over height only at the back,
 						# away from the exposed tips and the angular UV seam.
-						if v < 0.70 and sz < 0.0 and shelter > 0.0:
-							hair_uv += shelter * smoothstep(0.0, 0.66, -sz) * smoothstep(0.70, 0.37, v)
+						if sz < 0.0 and shelter > 0.0:
+							var rear := shelter * smoothstep(0.0, 0.66, -sz)
+							if v < 0.70:
+								hair_uv += rear * smoothstep(0.70, 0.37, v)
+							else:
+								# Pale fibres merge into broader tones over the crown.
+								# The deficit here leaves the scalp colour and AO intact.
+								hair_uv -= rear * smoothstep(0.70, 0.79, v)
 						# Dark roots reveal the skin between the shortest fibres.
 						# Pale cuts already use this channel to shelter the nape.
 						if nape > 0.0 and ri < 2:
