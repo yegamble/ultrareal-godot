@@ -2199,7 +2199,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			var cx: float = cosines[i]
 			var sz: float = sines[i]
 			var root: float = minf(roots[i], 0.58) if bald else roots[i]
-			var v: float = lerpf(root - 0.024, 0.994, rise)
+			var v := 0.0 if bald else lerpf(root - 0.024, 0.994, rise)
 			var fade := 0.0
 			if rim > 0.0:
 				var cut := taper[i] * rim
@@ -2210,8 +2210,11 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 					th += cut.z * turn
 					cx = cos(th)
 					sz = sin(th)
-			var mask: float = smoothstep(root - 0.025, root + (0.023 if crowd or bald else 0.035), v)
-			var lift: float = smoothstep(root + 0.014, root + 0.135, v)
+			var mask := 0.0
+			var lift := 0.0
+			if not bald:
+				mask = smoothstep(root - 0.025, root + (0.023 if crowd else 0.035), v)
+				lift = smoothstep(root + 0.014, root + 0.135, v)
 			var flow: float = th
 			var hair_uv := v
 			var density := 1.0
