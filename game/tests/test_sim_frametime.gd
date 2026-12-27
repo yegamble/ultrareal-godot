@@ -273,6 +273,65 @@ func test_walk_timing_series() -> void:
 	check_eq(timings.per[&"traffic.proc"], PackedFloat32Array([0.15]), "late system starts at its first sample")
 
 
+# Only retained samples need the breakdown. The queue's sections are
+# already included in pending, which is itself inside sim_world.proc.
+static func _world_sample(sample: Dictionary, cnt: Dictionary, frame_start: int, total: int) -> void:
+	var phases := {}
+	for label: StringName in [&"world_rebase_us", &"world_viewer_us", &"world_pending_us",
+			&"world_horizon_us", &"world_interior_us", &"world_stats_us"]:
+		var duration := int(cnt.get(label, 0))
+		phases[label] = duration
+		total -= duration
+	phases["other"] = total
+	var sections := {}
+	var pending := int(phases.world_pending_us)
+	for kind: String in SimWorld.APPLY_COUNTERS:
+		var duration := int(cnt.get(SimWorld.APPLY_COUNTERS[kind], 0))
+		sections[kind] = duration
+		pending -= duration
+	sections["sort_and_other"] = pending
+	sample["sim_world_us"] = phases
+	sample["apply_us"] = sections
+	sample["sim_world_start_us"] = int(cnt.get(&"world_start_us", 0)) - frame_start
+	sample["viewer_sent"] = bool(cnt.get(&"world_viewer_sent", 0))
+	sample["chunk_queue"] = {"before": cnt.get(&"world_queue_before", 0), "after": cnt.get(&"world_queue_after", 0),
+		"applied": cnt.get(&"world_applied", 0)}
+
+
+func test_world_viewer_and_pending_trace() -> void:
+	var w := SimWorld.new()
+	add(w)
+	w.client = SimClient.new()
+	add(w.client)
+	w.client.state = SimClient.State.READY
+	w.viewer = Node3D.new()
+	add(w.viewer)
+	w.origin = Vector3(268435456, 0, -268435456)
+	w.viewer.position = Vector3(0.125, 1.75, -3.25)
+	w._t_interior = Time.get_ticks_msec()
+	var ch := SimChunkData.new()
+	ch.has_meshes = true
+	w._on_chunk(ch)
+	FrameProbe.set_enabled(true)
+	# An application outside the frame loop (e.g. structural ordering)
+	# must not contribute to this frame's pending queue timing.
+	w._apply(ch)
+	check(FrameProbe.take_counts().is_empty(), "exclude immediate applications")
+	var start := Time.get_ticks_usec()
+	w._process(0.0)
+	var counts := FrameProbe.take_counts()
+	var fr := FrameProbe.take()
+	FrameProbe.set_enabled(false)
+	var sample := {}
+	_world_sample(sample, counts, start, fr[&"sim_world.proc"])
+	check(sample.viewer_sent, "viewer sent on the first update")
+	check_eq(w.client._viewer_last, PackedFloat64Array([268435456.125, 1.75, -268435459.25, w.load_radius, w.detail_radius]), "float64 viewer position")
+	check_eq(w.terrain.focus, w.viewer.global_position, "terrain keeps local coordinates")
+	check_eq(sample.chunk_queue, {"before": 1, "after": 0, "applied": 1}, "budgeted applications only")
+	check(counts.has(&"apply_meshes_us"), "include the queued mesh section even when shorter than a microsecond")
+	check(sample.apply_us.sort_and_other >= 0, "section fits in pending callback")
+
+
 func _walk(transport: String, preset: String = "High") -> void:
 	var why: String = SimHarness.unavailable(transport)
 	if why != "" and skip(why):
@@ -329,6 +388,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 	var longest: Dictionary = {}
 	var receive_peak: Dictionary = {}
 	var client_peak: Dictionary = {}
+	var sim_world_peak: Dictionary = {}
+	var peak_sim_world_us := -1
 	var vegetation_peak: Dictionary = {}
 	var peak_vegetation_us := -1
 	var peak_client_us := -1
@@ -358,13 +419,15 @@ func _walk(transport: String, preset: String = "High") -> void:
 		var received := int(cnt.get(&"client_receive_us", 0))
 		var client_time := int(fr.get(&"sim_client.proc", 0))
 		var is_client_peak := client_time > peak_client_us
+		var sim_world_time := int(fr.get(&"sim_world.proc", 0))
+		var is_sim_world_peak := sim_world_time > peak_sim_world_us
 		var vegetation_time := int(fr.get(&"vegetation_system.proc", 0))
 		var is_vegetation_peak := vegetation_time > peak_vegetation_us
 		var is_receive_peak := received > peak_receive_us
 		var is_peak: bool = now - last > peak_us
 		var slow: bool = trace_slow and fms >= 30.0
 		var sample: Dictionary = {}
-		if (is_peak or slow or is_receive_peak or is_client_peak or is_vegetation_peak) and tail.process_end >= last:
+		if (is_peak or slow or is_receive_peak or is_client_peak or is_vegetation_peak or is_sim_world_peak) and tail.process_end >= last:
 			peak_us = maxi(peak_us, now - last)
 			var has_physics: bool = tail.physics_start >= tail.process_end and tail.physics_end >= tail.physics_start
 			var start: int = tail.physics_start if has_physics else now
@@ -388,6 +451,9 @@ func _walk(transport: String, preset: String = "High") -> void:
 			if is_client_peak:
 				peak_client_us = client_time
 				client_peak = sample
+			if is_sim_world_peak:
+				peak_sim_world_us = sim_world_time
+				sim_world_peak = sample
 			if is_receive_peak:
 				peak_receive_us = received
 				receive_peak = sample
@@ -532,6 +598,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 				if timings.labels[key] & WalkTimings.WORLD:
 					world_us[key] = fr[key]
 			sample["world_systems_us"] = world_us
+			_world_sample(sample, cnt, frame_start, sim_world_time)
 			var building := {}
 			var building_other := int(fr.get(&"building_system.proc", 0))
 			for label: StringName in [&"building_upload_us", &"building_spawn_us", &"building_pump_us", &"building_passages_us", &"building_lights_us"]:
@@ -584,7 +651,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 		bookkeeping_us = Time.get_ticks_usec() - now
 	FrameProbe.set_enabled(false)
 	hb.stop()
-	var recorded := _walk_samples(slow_frames, [longest, client_peak, vegetation_peak, receive_peak], hb)
+	var recorded := _walk_samples(slow_frames, [longest, client_peak, vegetation_peak, receive_peak, sim_world_peak], hb)
 	if not people_peak.is_empty():
 		people_peak["heartbeat_late_ms"] = hb.max_late_ms(peak_start_us, peak_end_us)
 	var sys: Dictionary = {}
@@ -597,6 +664,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 		"frame_ms": FrameStats.summarize(frame_ms), "own_main_thread_ms": FrameStats.summarize(own), "systems_ms": sys,
 		"building_dropped_busy": dropped_busy,
 		"slow_count": slow_count, "slow_frames": slow_frames, "longest": longest,
+		"sim_world_peak": sim_world_peak,
 		"vegetation_peak": vegetation_peak, "client_peak": client_peak, "receive_peak": receive_peak, "people_peak": people_peak, "people_visible_max": visible_max, "props_max": props_max, "group_uploads_max_per_frame": uploads_max,
 		"stalls": stalls, "load_avg": _load_avg(), "world": w.summary(),
 	}
@@ -620,6 +688,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 	check(not receive_peak.is_empty() and int(receive_peak.client_us.client_receive_us) == peak_receive_us, "preserve peak receive timing")
 	check(not longest.is_empty(), "longest frame has phase timings")
 	check(not client_peak.is_empty() and int(client_peak.world_systems_us.get(&"sim_client.proc", 0)) == peak_client_us, "preserve peak client timing")
+	check(not sim_world_peak.is_empty() and int(sim_world_peak.world_systems_us.get(&"sim_world.proc", 0)) == peak_sim_world_us, "preserve peak world callback")
 	check(not vegetation_peak.is_empty() and int(vegetation_peak.world_systems_us.get(&"vegetation_system.proc", 0)) == peak_vegetation_us, "preserve peak vegetation timing")
 	for sample: Dictionary in recorded:
 		if trace_slow:
@@ -629,6 +698,17 @@ func _walk(transport: String, preset: String = "High") -> void:
 		for duration: int in sample.world_systems_us.values():
 			total_us += duration
 		check_eq(total_us, roundi(sample.world_ms * 1000.0), "same-frame system timings cover the world total")
+		var sim_us := 0
+		for duration: int in sample.sim_world_us.values():
+			check(duration >= 0, "world callback phases do not overlap")
+			sim_us += duration
+		check_eq(sim_us, int(sample.world_systems_us.get(&"sim_world.proc", 0)), "world phases cover the callback once")
+		check(sample.sim_world_start_us >= 0 and sample.sim_world_start_us + sim_us <= roundi(sample.process_ms * 1000.0), "world callback fits inside process")
+		var applied_us := 0
+		for duration: int in sample.apply_us.values():
+			check(duration >= 0, "chunk sections fit in pending queue")
+			applied_us += duration
+		check_eq(applied_us, sample.sim_world_us.world_pending_us, "sections and overhead cover the queue")
 		var walk_us := 0
 		for duration: int in sample.walk_steps_us.values():
 			check(duration >= 0, "walk phases fit inside previous signal handler")
