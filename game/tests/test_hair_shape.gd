@@ -762,13 +762,20 @@ func test_short_crown_profile_span() -> void:
 			peak = maxf(peak, point.y)
 		var rear := INF
 		var front := -INF
+		var forelock := -INF
 		for point: Vector3 in m._v:
 			if point.y >= peak - 0.018 * m.p.head_h:
 				rear = minf(rear, point.z)
 				front = maxf(front, point.z)
+			if point.z >= 0.18 * m.p.head_h:
+				forelock = maxf(forelock, point.y)
 		var span := (front - rear) / m.p.head_h
 		print("    age %d short crown profile span %.3f head heights" % [m.p.age, span])
 		check(span > 0.14 and span < 0.30, "round the crown without a spike or a flat shelf")
+		# A narrow apex can still sit above a square ledge. At the front
+		# of the sweep leave at least 2.5 output pixels of fall at five metres.
+		var fall := (peak - forelock) / m.p.head_h
+		check(fall > 0.045 and fall < 0.16, "roll the upper locks down toward the brow")
 
 
 func test_short_nape_root_coverage() -> void:
