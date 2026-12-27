@@ -21,6 +21,18 @@ func test_iris_and_socket_use_the_local_cheek() -> void:
 	check_eq(Capture.dark_eye_pixels(patch, centre), 21, "pooled shadow fills the patch")
 
 
+func test_iris_tint_tracks_colour_across_exposures() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(5, 5, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(2, 2)
+	patch.fill(Color.BLACK)
+	check_eq(Capture.iris_tint(patch, centre), 0.0, "unlit iris")
+	for scale: int in [1, 2]:
+		patch.fill_rect(Rect2i(1, 1, 3, 3), Color8(20 * scale, 20 * scale, 25 * scale))
+		patch.set_pixelv(centre, Color.BLACK)
+		check_near(Capture.iris_tint(patch, centre), 1.0 / 9.0, 0.0001, "same cast in a darker iris")
+
+
 func test_pooled_resting_expression() -> void:
 	var rig := HumanRig.new()
 	add(rig)

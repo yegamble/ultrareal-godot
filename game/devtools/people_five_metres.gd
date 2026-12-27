@@ -320,12 +320,14 @@ func _run(mode: String) -> void:
 			if variant in ["shade", "pan"]:
 				var dark: Array[int] = []
 				var blue: Array[float] = []
+				var tints: Array[float] = []
 				var remaining := 0.0
 				var deepest := 0.0
 				var weakest := 1.0
 				for centre: Vector2i in EYES:
 					dark.append(dark_eye_pixels(image, centre))
 					blue.append(iris_patch(image, centre).y)
+					tints.append(iris_tint(image, centre))
 					var lid := lower_lid_shadow(image, centre)
 					remaining += lid.x
 					weakest = minf(weakest, lid.y)
@@ -349,10 +351,13 @@ func _run(mode: String) -> void:
 					return
 				dark.sort()
 				blue.sort()
+				tints.sort()
 				var area := 0.5 * (dark[2] + dark[3])
 				var cast := 0.5 * (blue[2] + blue[3])
 				print("Median dark area %.1f of 21 px, median blue minus red %.1f" % [area, cast])
-				if verify_socket and (area > 10.0 or cast > 5.5):
+				var tint := 0.5 * (tints[2] + tints[3])
+				print("Median relative blue excess %.1f%%" % (100.0 * tint))
+				if verify_socket and (area > 8.0 or cast > 5.5 or tint > 0.04):
 					push_error("The eye shadow pools or turns blue in shade")
 					quit(1)
 					return
@@ -1277,6 +1282,19 @@ static func iris_patch(image: Image, centre: Vector2i) -> Vector2:
 			else:
 				ends += _luma(pixel)
 	return Vector2((ends / 12.0 - core / 9.0) / cheek, blue / 9.0)
+
+
+# In deep shade a small absolute blue excess can dominate the iris.
+# Sum the fixed 3×3 patch before dividing so black samples have no weight.
+static func iris_tint(image: Image, centre: Vector2i) -> float:
+	var red := 0.0
+	var blue := 0.0
+	for dy: int in range(-1, 2):
+		for dx: int in range(-1, 2):
+			var pixel := image.get_pixelv(centre + Vector2i(dx, dy))
+			red += pixel.r8
+			blue += pixel.b8
+	return (blue - red) / (blue + red) if blue + red > 0.0 else 0.0
 
 
 # Align the 7×3 shadow sample to the darkest row near the eye. Use
