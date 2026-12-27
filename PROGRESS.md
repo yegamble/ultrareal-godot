@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
+- [Curly temples and ear light](docs/reports/curly-temple.md). Paused street profiles have shorter curls in front of the ear. All 128 walkers kept identical pose and colour data in paired submission tests.
+
 - [Jaw shadow and resident scans](docs/reports/jaw-shadow.md). The outer jaw now separates from the neck in profile. Visibility and capsule scans traverse residents directly in arrival order.
 
 - [Lower eyelids and late frames](docs/reports/lower-lid-light.md). A walking glance leaves a softer shadow on skin. The trace retains timing thread delays for peaks outside the detailed frame list.
