@@ -79,8 +79,12 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
   shows where side-lit hair and faces still need work at five metres. The
   [first authored patch](docs/reports/authored-orbit.md) covers adult brows and
   cheeks. The rest of the head, hair and body still need authored surfaces.
-- TODO People move within human joint limits, step 2: fix the violations listed in
-  docs/reports/people-joint-limits.md and add measured gait key-point tests.
+- DONE People move within human joint limits, step 2: legs follow measured gait in
+  walk, run and jump, with key-point tests ([report](docs/reports/people-joint-limits.md)).
+- TODO Arms within human joint limits: the elbow bends sideways when folded, also
+  with the hands on the lap, and the shoulder passes its range in distress.
+- TODO Crowd tier legs: hip extension 1 degree past its limit, and the older gait
+  cycle differs from the near rig's in mid-swing. Needs the crowd's angle encoding.
 - TODO Forest interior still light: moss and understory layer, darker lower crowns;
   bright patches visible from the forest floor (report C10).
 - TODO Far forest beyond the loaded terrain is a flat mottled plane: distant relief

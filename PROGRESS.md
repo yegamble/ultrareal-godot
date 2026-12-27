@@ -6,6 +6,8 @@ Only verified facts go here, newest first.
 
 - [Joint limits of people](docs/reports/people-joint-limits.md). A validator now checks poses against measured human joint ranges and speeds. The sweep recorded 57 kinds of error in today's poses, mainly ankles in every gait, folded elbows and the legs in a jump. The animation is unchanged.
 
+- [Legs that follow measured human gait](docs/reports/people-joint-limits.md#step-2-legs-that-walk-like-the-measured-ones). Near people and the player land on the heel, roll over the foot and push off the toes as healthy adults do, and jump with the whole body. The sweep now records 18 kinds of error, down from 57: elbows, the shoulder in distress and the crowd's hip. Checked by headless tests only, not on screen.
+
 - [Looking aside on a walk](docs/reports/glance-cheeks.md). Some walkers briefly relax one cheek. Closed lips have less red contrast, and a new five-metre replay checks the seam on Laptop and Medium.
 
 - [Nose and eye corners at five metres](docs/reports/nasal-bridge.md). Older faces have more depth between the eyes and softer lash shadows in the corners. Checked a moving camera, a walking glance and three views in the suburb.
