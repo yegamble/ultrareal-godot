@@ -42,10 +42,18 @@ def throttles(path):
     return None
 
 
+READ_STAGES = ("task", "schedstat", "cgroup", "cpu_stat")
+
+
+def read_clock():
+    # The CPU clock belongs to this sampling thread, never the game.
+    return time.time_ns() / 1e6, time.thread_time_ns()
+
+
 def sample(pid, quota):
     # Match the wall clock used to bracket the frame. The counters below
     # are read in sequence, so record both ends of that observation.
-    begin_ms = time.time_ns() / 1e6
+    begin = read_clock()
     # Field 39 is the last CPU. The comm field can contain spaces.
     fields = Path(f"/proc/{pid}/task/{pid}/stat").read_text().rsplit(")", 1)[1].split()
     cpu = int(fields[36])
@@ -60,13 +68,16 @@ def sample(pid, quota):
             pass
     # Task-local minor/major faults (fields 10 and 12), excluding workers.
     faults = int(fields[7]), int(fields[9])
+    task = read_clock()
     # schedstat is task-local. Other game threads and unrelated processes
     # are excluded, even if the main thread migrated between CPUs.
     try:
         running, queued, _ = map(int, Path(f"/proc/{pid}/schedstat").read_text().split())
     except (OSError, ValueError):
         running = queued = None
+    scheduler = read_clock()
     limited = throttles(quota)
+    cgroup = read_clock()
     with open("/proc/stat") as stats:
         for line in stats:
             if line.startswith(f"cpu{cpu} "):
@@ -74,7 +85,11 @@ def sample(pid, quota):
                 break
         else:
             return None
-    return time.time_ns() / 1e6, cpu, steal, state, wait, *faults, limited, running, queued, begin_ms
+    end = read_clock()
+    # Retain details for slow observations only. A minute run can have
+    # tens of thousands of ordinary sub-millisecond reads.
+    stages = (begin, task, scheduler, cgroup, end) if end[0] - begin[0] >= 1.0 else None
+    return end[0], cpu, steal, state, wait, *faults, limited, running, queued, begin[0], stages
 
 
 RESIDENT_PHASES = ("drive", "pose", "prep", "write")
@@ -112,9 +127,14 @@ def phase_samples(frame, rows, *, resident_only=False):
         end = start + duration
         if duration > 0:
             window = [row for row in rows if start <= row[0] < end]
+            # State is read near the beginning, not the end. Preserve the
+            # number of completions but do not assign an earlier wait to
+            # the callback in which a long observation finished.
+            local = [row for row in window if len(row) <= 10 or row[10] >= start]
             result.append(dict(phase=name, ms=duration, samples=len(window),
-                               states=Counter(row[3] for row in window),
-                               waits=Counter(row[4] for row in window if row[4] not in ("", "0"))))
+                               crossed_start=len(window) - len(local),
+                               states=Counter(row[3] for row in local),
+                               waits=Counter(row[4] for row in local if row[4] not in ("", "0"))))
         start = end
     return result
 
@@ -134,6 +154,15 @@ def gap_stats(window, begin, end):
             between_reads_ms=read_start - left[0], read_ms=right[0] - read_start,
             between_reads_overlap_ms=max(0, min(end, read_start) - max(begin, left[0])),
             read_overlap_ms=max(0, min(end, right[0]) - max(begin, read_start)))
+        if len(right) > 11 and right[11]:
+            # A read may straddle the entire update. Clip only wall overlap.
+            # There is no basis for apportioning CPU time inside a stage.
+            stages = right[11]
+            result["max_sample_gap"]["sampler_stages"] = {
+                name: dict(wall_ms=b - a, sampler_cpu_ms=(cpu_b - cpu_a) / 1e6,
+                           overlap_ms=max(0, min(end, b) - max(begin, a)))
+                for name, (a, cpu_a), (b, cpu_b) in zip(READ_STAGES, stages, stages[1:])
+            }
     return result
 
 
@@ -187,6 +216,9 @@ def report(frame, samples, times):
         stats = {"interior_samples": j - i}
         if 0 < i < j < len(times):
             stats.update(window_stats(samples[i - 1:j + 1], samples[i:j], begin, finish))
+        elif 0 < i == j < len(times) and finish > begin:
+            # Do not imply that an unsampled resident took the whole gap.
+            result["resident_gap"] = gap_stats(samples[i - 1:j + 1], begin, finish)
         result["resident_window"] = stats
     offset = frame.get("longest_physics_start_us")
     duration = frame.get("longest_physics_step_us")
