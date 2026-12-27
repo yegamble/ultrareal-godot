@@ -585,6 +585,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 				outside -= float(people_peak[key])
 			people_peak["outside_ms"] = outside
 			if trace_slow:
+				people_peak["visibility"] = PeopleSystem.visibility_timing(fr, cnt, frame_start)
 				if not resident.is_empty():
 					people_peak["crowd_resident"] = resident
 				people_peak["unix_ms"] = Time.get_unix_time_from_system() * 1000.0 - (Time.get_ticks_usec() - now) * 0.001
@@ -640,6 +641,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 				"decode_submit": submit_us, "queue_other": int(client.client_receive_us) - poll_us - submit_us,
 			}
 			sample["world_ms"] = o
+			if trace_slow:
+				sample["visibility"] = PeopleSystem.visibility_timing(fr, cnt, frame_start)
 			sample["people_ms"] = people_us * 0.001
 			sample["traffic_ms"] = int(fr.get(&"traffic.proc", 0)) * 0.001
 		dropped_busy += int(cnt.get(&"building_dropped_busy", 0))

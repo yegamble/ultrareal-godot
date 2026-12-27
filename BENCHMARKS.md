@@ -111,6 +111,25 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Hood, temple and nape · 2026-12-27
+
+[Paired game renders](docs/reports/temple-and-shoulder.md) against f91b2d9 on Linux x86-64 EPYC 9V74 with four CPUs of quota, Godot 4.5.2 Forward+, llvmpipe software Vulkan and FSR2 at 1600×900. Laptop 0.75 shade still used 11 draws / 72,722 primitives. Medium 0.80 sun still used 35 / 363,610. The silver walker retained 7,118 vertices and 13,907 triangles. The new hoodie vertex arithmetic uses existing inputs and no extra texture reads. Hardware GPU cost, M2 and MacBook Neo remain unverified.
+
+Three headless launches each used 60 warm-up pairs and 300 alternating pairs for each activity with 118 crowd slots. Skipping the head delay calculation when the eye hold is zero saved median paired times of 31, 29 and −2 µs per walking group. In mixed groups the savings were 13, 26 and 10 µs. Two of twelve median differences were negative and six p95 times rose. Compared roots, gaze, timers, gait, knee and hip outputs, arm, load and activity weights matched. A similar near-rig trial showed little consistent benefit and was excluded.
+
+The 40.826 ms visibility interval in the previous stress trace lacked its own timestamp. Its enclosing 55.42 ms observation window recorded 50 ms of CPU steal on one virtual CPU. Do not subtract that from the frame. We now record the start of a single visibility pass when tracing and bracket it with the Linux sampler. Repeated scans in a frame have no single duration and start pair. An interval shorter than a sampling gap may have no interior observation.
+
+Minute traces with no concurrent game renders, using `python3 -B tools/trace_walk_linux.py --minute` and adding `--crowd` for stress. The supplemental limit is 100 ms per frame.
+
+| Scene | Frames | p99 ms | Longest frame ms | People on that frame ms | Limit |
+|---|---:|---:|---:|---:|---|
+| Walk | 8,692 | 8.880 | 31.157 | 6.294 | PASS |
+| Stress | 8,660 | — | 65.372 | 59.633 | PASS |
+| Stress repeat | 8,656 | — | 46.027 | 44.804 | PASS |
+| Walk repeat | 8,679 | 8.805 | 46.614 | 6.207 | PASS |
+
+Both walks peaked at 37 visible. Both stress runs kept 128 residents on every frame. All 21 retained records had valid visibility intervals. The first stress peak included 13.603 ms of visibility with two interior samples and 14.156 ms of ranking. The repeat peak included 0.250 ms of visibility without an interior sample and 17.062 ms of ranking. Near poses took 10.718 and 12.860 ms respectively. The historical 255.7 ms stall remains unresolved.
+
 ## Short crown at five metres · 2026-12-27
 
 [Paired renders and replay order](docs/reports/short-crown-profile.md) against 66a7966 on Linux x86-64 EPYC 9V74, four CPUs of quota. Godot 4.5.2 Forward+, llvmpipe software Vulkan, 1600×900 FSR2. Laptop 0.75 shade held 11 draws / 72,722 primitives. Medium 0.80 sun held 35 / 363,610. The near walker retained 7,118 vertices and 13,907 triangles. The formula changes only at mesh build. These counts cannot establish GPU performance on an M2 or MacBook Neo.

@@ -815,6 +815,41 @@ func test_short_nape_root_coverage() -> void:
 			check(radius > skin + 0.0003, "visible transition clears the nape")
 
 
+func test_short_nape_contact_shade() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for slot: int in 4:
+		var m := HumanMesh.new()
+		var d := Capture.AGE_CAST[1 if slot == 1 else 0].duplicate()
+		if slot == 3:
+			d.hair_color = 1
+		m.p = BodyParams.from_identity(d)
+		m.p.hair_style = BodyParams.HAIR_MEDIUM if slot == 2 else BodyParams.HAIR_SHORT
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var first := m._v.size()
+		m._hair_shell(20, m.p.hair_style, HumanMesh.PART_HAIR)
+		# Check the centre and both sides across the head's rear seam.
+		# Column zero on the head corresponds to hair column 33.
+		for col: int in [0, 2, m._jaw_columns - 2]:
+			var angle := HumanMesh._theta(col, m._jaw_columns)
+			var u := (angle + TAU if angle < 0.0 else angle) * 44.0 / TAU
+			var left := 4 * (first + int(u)) + 1
+			var root_y := lerpf(m._c0[left], m._c0[left + 4], u - int(u)) + 0.024
+			var near_row := HumanMesh.HEAD_LEVELS.bsearch(root_y - 0.030)
+			var far_row := HumanMesh.HEAD_LEVELS.bsearch(root_y - 0.075)
+			var index := m._jaw_start + col
+			var near_light := m._c0[4 * (index + m._jaw_columns * near_row) + 3]
+			var far_light := m._c0[4 * (index + m._jaw_columns * far_row) + 3]
+			if slot == 0:
+				check(near_light > 0.78 and near_light < 0.90, "skin stays partly lit under the cut")
+				check(far_light > near_light + 0.045 and far_light < 1.0, "shade fades down the neck")
+			elif slot == 3:
+				check(near_light > 0.90 and near_light < 1.0, "dark roots keep their softer gradient")
+			else:
+				check_eq(near_light, 1.0, "leave square trims and longer styles alone")
+			check_eq(m._c0[4 * (index + 4 * m._jaw_columns) + 3], 1.0, "lower neck stays clear")
+
+
 func test_short_nape_shelter() -> void:
 	for seed_id: int in [3228521558039840543, 119, 442]:
 		var d := BodyParams.canonical("male")

@@ -794,6 +794,38 @@ func test_nasal_bridge_relief_into_the_brow() -> void:
 	check(mean.z > mean.y and mean.z < 12.0, "relief increases towards the tip")
 
 
+func test_temporal_hollow_above_the_outer_cheek() -> void:
+	# Measure the actual side vertices relative to the unmodified head
+	# section. The ear and the outer eyelid bracket the sampled ray.
+	for kind: String in ["male", "female", "elder", "child"]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var scale := 230.0 / m.p.head_h
+		for col: int in [8, 12, 15]:
+			var angle := HumanMesh._theta(26 - col, 52)
+			var relief := 0.0
+			for level: float in [0.469, 0.540]:
+				var front := m._jaw_start + 52 * HumanMesh.HEAD_LEVELS.find(level) + 26
+				var x := m._v[front - col].x
+				check_near(x, -m._v[front + col].x, 0.000001, "matching left and right arches")
+				var skull := m._head_r(cos(angle), sin(angle), level, true)
+				var change := scale * (x / cos(angle) - skull)
+				var ao := m._c0[4 * (front - col) + 3]
+				check_near(ao, m._c0[4 * (front + col) + 3], 0.000001, "even shade on the neutral mesh")
+				if kind == "child" or col != 12:
+					check_near(change, 0.0, 0.001, "ear, eye and young cheeks unchanged")
+					check_near(ao, 1.0, 0.000001, "no extra shade outside the recess")
+				elif level < 0.5:
+					check(ao > 0.95, "the raised arch still catches light")
+				else:
+					check(ao > 0.81 and ao < 0.93, "the hollow is slightly sheltered")
+				relief += change if level < 0.5 else -change
+			if col == 12 and kind != "child":
+				check(relief > 0.70 and relief < 2.1, "shallow transition from temple to cheekbone")
+
+
 func test_forward_cheek_normals() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var raw_peak := 0.0
