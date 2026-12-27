@@ -43,6 +43,9 @@ def throttles(path):
 
 
 def sample(pid, quota):
+    # Match the wall clock used to bracket the frame. The counters below
+    # are read in sequence, so record both ends of that observation.
+    begin_ms = time.time_ns() / 1e6
     # Field 39 is the last CPU. The comm field can contain spaces.
     fields = Path(f"/proc/{pid}/task/{pid}/stat").read_text().rsplit(")", 1)[1].split()
     cpu = int(fields[36])
@@ -67,25 +70,43 @@ def sample(pid, quota):
     with open("/proc/stat") as stats:
         for line in stats:
             if line.startswith(f"cpu{cpu} "):
-                return time.time_ns() / 1e6, cpu, int(line.split()[8]), state, wait, *faults, limited, running, queued
-    return None
+                steal = int(line.split()[8])
+                break
+        else:
+            return None
+    return time.time_ns() / 1e6, cpu, steal, state, wait, *faults, limited, running, queued, begin_ms
 
 
-def phase_samples(frame, rows):
+RESIDENT_PHASES = ("drive", "pose", "prep", "write")
+
+
+def phase_samples(frame, rows, *, resident_only=False):
     """Correlate sampled waits to callback windows after the walk has finished.
 
     Timestamps are approximate near boundaries. Counts are observations,
     never milliseconds, and unsampled intervals remain visible.
     """
-    if "physics_callbacks_us" not in frame:
-        return []
-    spans = [("process", frame["process_ms"]), ("between", frame["between_ms"])]
-    for index, duration in enumerate(frame["physics_callbacks_us"]):
-        if index:
-            spans.append(("gap", frame["physics_gaps_us"][index - 1] / 1000))
-        spans.append(("callbacks", duration / 1000))
-    spans.append(("after", frame["after_physics_ms"]))
     start = frame["unix_ms"] - frame["frame_ms"]
+    if "physics_callbacks_us" in frame and not resident_only:
+        # The walk advances the viewer inside the previous signal handler.
+        # Its four steps are the beginning of process, in timestamp order.
+        spans = []
+        if "walk_steps_us" in frame:
+            spans = [("walk_" + key, frame["walk_steps_us"][key] / 1000)
+                     for key in ("capture", "schedstat", "viewer", "record")]
+        remainder = frame["process_ms"] - sum(ms for _, ms in spans)
+        spans.extend([("process", remainder), ("between", frame["between_ms"])])
+        for index, duration in enumerate(frame["physics_callbacks_us"]):
+            if index:
+                spans.append(("gap", frame["physics_gaps_us"][index - 1] / 1000))
+            spans.append(("callbacks", duration / 1000))
+        spans.append(("after", frame["after_physics_ms"]))
+    elif "crowd_resident" in frame:
+        resident = frame["crowd_resident"]
+        start += resident["start_us"] / 1000
+        spans = [(name, resident[name + "_us"] / 1000) for name in RESIDENT_PHASES]
+    else:
+        return []
     result = []
     for name, duration in spans:
         end = start + duration
@@ -98,27 +119,38 @@ def phase_samples(frame, rows):
     return result
 
 
-def report(frame, samples, times):
-    end = frame["unix_ms"]
-    first = bisect.bisect_left(times, end - frame["frame_ms"]) - 1
-    last = bisect.bisect_left(times, end)
-    if first < 0 or last >= len(times):
-        return
-    window = samples[first:last + 1]
+def largest_gap(window):
+    return max(zip(window, window[1:]), key=lambda pair: pair[1][0] - pair[0][0])
+
+
+def gap_stats(window, begin, end):
+    left, right = largest_gap(window)
+    result = dict(max_sample_gap_ms=right[0] - left[0])
+    # Preserve the full gap and show how much of each part overlaps the
+    # frame or resident. The sampler can be descheduled during either part.
+    if len(right) > 10 and left[0] <= right[10] <= right[0]:
+        read_start = right[10]
+        result["max_sample_gap"] = dict(
+            between_reads_ms=read_start - left[0], read_ms=right[0] - read_start,
+            between_reads_overlap_ms=max(0, min(end, read_start) - max(begin, left[0])),
+            read_overlap_ms=max(0, min(end, right[0]) - max(begin, read_start)))
+    return result
+
+
+def window_stats(window, inside, begin, end):
+    """Counter deltas include the two bracketing observations."""
     cpus = {row[1] for row in window}
-    inside = [row for row in window if end - frame["frame_ms"] <= row[0] <= end]
-    result = dict(frame, phases=phase_samples(frame, inside), samples=len(window), cpus=sorted(cpus),
+    result = dict(samples=len(window), cpus=sorted(cpus),
                   thread_states=Counter(row[3] for row in inside),
                   wait_sites=Counter(row[4] for row in inside if row[4] and row[4] != "0"),
-                  sample_window_ms=times[last] - times[first],
-                  max_sample_gap_ms=max(b[0] - a[0] for a, b in zip(window, window[1:])))
-    # Deltas bracket the frame. A throttle can affect any cgroup member.
+                  sample_window_ms=window[-1][0] - window[0][0],
+                  **gap_stats(window, begin, end))
+    # A throttle can affect any cgroup member.
     for column, name in enumerate(("minor_faults", "major_faults", "cgroup_throttles"), 5):
         start, stop = window[0][column], window[-1][column]
         if start is not None and stop is not None and stop >= start:
             result[name] = stop - start
-    # These include time on either side of the frame in the two bracketing
-    # samples. Keep the bracket width and raw frame duration in the report.
+    # Keep the bracket width and raw frame duration in the report.
     if len(window[0]) >= 10 and len(window[-1]) >= 10:
         for column, name in ((8, "thread_running_ms"), (9, "thread_queued_ms")):
             start, stop = window[0][column], window[-1][column]
@@ -127,6 +159,54 @@ def report(frame, samples, times):
     if len(cpus) == 1:
         ticks = window[-1][2] - window[0][2]
         result["cpu_steal_ms"] = ticks * 1000 / os.sysconf("SC_CLK_TCK")
+    return result
+
+
+def report(frame, samples, times):
+    end = frame["unix_ms"]
+    start = end - frame["frame_ms"]
+    first = bisect.bisect_left(times, start) - 1
+    last = bisect.bisect_left(times, end)
+    if first < 0 or last >= len(times):
+        return
+    window = samples[first:last + 1]
+    inside = [row for row in window if start <= row[0] <= end]
+    result = dict(frame, phases=phase_samples(frame, inside), **window_stats(window, inside, start, end))
+    if "crowd_resident" in frame:
+        # Short updates often fit between observations. Never reuse the
+        # containing frame's scheduler deltas for an unsampled resident.
+        # Walk records also carry process and physics windows. Keep both
+        # timelines distinct, since the resident is inside the process step.
+        if "physics_callbacks_us" in frame:
+            result["resident_phases"] = phase_samples(frame, inside, resident_only=True)
+        resident = frame["crowd_resident"]
+        begin = start + resident["start_us"] / 1000
+        finish = begin + sum(resident[name + "_us"] for name in RESIDENT_PHASES) / 1000
+        i = bisect.bisect_left(times, begin)
+        j = bisect.bisect_left(times, finish)
+        stats = {"interior_samples": j - i}
+        if 0 < i < j < len(times):
+            stats.update(window_stats(samples[i - 1:j + 1], samples[i:j], begin, finish))
+        result["resident_window"] = stats
+    offset = frame.get("longest_physics_start_us")
+    duration = frame.get("longest_physics_step_us")
+    if (type(offset) is int and type(duration) is int and offset >= 0 and duration > 0
+            and offset + duration <= round(frame["frame_ms"] * 1000)):
+        begin = start + offset / 1000
+        finish = min(end, start + (offset + duration) / 1000)
+        i = bisect.bisect_left(times, begin)
+        j = bisect.bisect_left(times, finish)
+        bracket = samples[i - 1:j + 1]
+        # A single gap can cover the entire step. Keep its timing even
+        # when there is no interior observation to support scheduler deltas.
+        stats = window_stats(bracket, samples[i:j], begin, finish) if i < j else gap_stats(bracket, begin, finish)
+        stats["interior_samples"] = j - i
+        # The largest gap of the frame can be outside the physics step.
+        left, right = largest_gap(window)
+        stats["frame_max_sample_gap_overlap_ms"] = max(0, min(finish, right[0]) - max(begin, left[0]))
+        stats["max_sample_gap_overlap_ms"] = max(
+            min(finish, b[0]) - max(begin, a[0]) for a, b in zip(bracket, bracket[1:]))
+        result["physics_step_window"] = stats
     print("WALK_SAMPLE", json.dumps(result))
     return True
 

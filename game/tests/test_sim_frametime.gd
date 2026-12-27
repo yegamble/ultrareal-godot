@@ -186,6 +186,37 @@ func test_native_frametime_walk_laptop() -> void:
 	await _walk("native", "Laptop")
 
 
+# A peak can arrive after the 128 detailed frames or below the slow-frame
+# threshold. Attach completed heartbeat sleeps to the same dictionaries
+# that will be printed, without changing the bounded list or stall gate.
+static func _walk_samples(slow: Array[Dictionary], peaks: Array[Dictionary], hb: StallDetector) -> Array[Dictionary]:
+	var recorded := slow.duplicate()
+	for peak: Dictionary in peaks:
+		if not peak.is_empty():
+			recorded.append(peak)
+	for sample: Dictionary in recorded:
+		if sample.has("end_us") and not sample.has("heartbeat_late_ms"):
+			var end_us: int = sample.end_us
+			sample.heartbeat_late_ms = hb.max_late_ms(end_us - roundi(sample.frame_ms * 1000.0), end_us)
+	return recorded
+
+
+func test_walk_heartbeat_after_trace_limit() -> void:
+	var hb := StallDetector.new()
+	# The second delayed wake is after the end of the longest frame.
+	hb._late = PackedInt64Array([70000, 26000, 5300000, 64000])
+	var slow: Array[Dictionary] = []
+	for i: int in 128:
+		slow.append({"end_us": 40000 * (i + 1), "frame_ms": 40.0})
+	var longest := {"end_us": 5280000, "frame_ms": 160.0}
+	var quiet := {"end_us": 5350000, "frame_ms": 14.0}
+	_walk_samples(slow, [longest, quiet, {}, slow[1]], hb)
+	check_eq(slow.size(), 128, "separate peaks do not expand the bounded trace")
+	check_eq(slow[1].get("heartbeat_late_ms"), 26.0, "shared sample sees its own delay")
+	check_eq(longest.get("heartbeat_late_ms"), 64.0, "late wake overlapped the longest frame")
+	check_eq(quiet.get("heartbeat_late_ms"), 0.0, "a separate peak has no overlapping delay")
+
+
 ## Budgets of the walk guard (ms, headless main thread).
 const WALK_OWN_P99_MS: float = 40.0
 const WALK_SYSTEM_P99_MS: Dictionary = {&"people_system.proc": 12.0, &"grass_field.proc": 6.0, &"vegetation_system.proc": 25.0, &"building_system.proc": 25.0}
@@ -219,6 +250,14 @@ class WalkTimings:
 			if flags & HISTORY:
 				per[k].append(ms)
 		return total
+
+
+func test_crowd_timing_within_walk_frame() -> void:
+	var counts := {&"crowd_slow_ordinal": 8, &"crowd_slow_hidden": 1, &"crowd_slow_start_us": 3025,
+		&"crowd_slow_drive_us": 500, &"crowd_slow_pose_us": 72, &"crowd_slow_prep_us": 2, &"crowd_slow_write_us": 4}
+	check_eq(PeopleSystem.crowd_timing(counts, 3000), {"ordinal": 8, "was_hidden": true,
+		"start_us": 25, "drive_us": 500, "pose_us": 72, "prep_us": 2, "write_us": 4}, "relative start and phase split")
+	check(PeopleSystem.crowd_timing({}, 4000).is_empty(), "no stale interval")
 
 
 func test_walk_timing_series() -> void:
@@ -303,6 +342,9 @@ func _walk(transport: String, preset: String = "High") -> void:
 	var last: int = t_start
 	# The previous signal handler runs inside the interval starting at last.
 	var bookkeeping_us := 0
+	var capture_us := 0
+	var schedstat_us := 0
+	var walk_viewer_us := 0
 	# A frame that starts before the deadline belongs to the trace even
 	# when a stall delays the next signal until after the deadline.
 	var deadline := t_start + roundi(dur_s * 1e6)
@@ -330,6 +372,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 			sample = {"frame": frame_ms.size() + 1, "elapsed_s": t, "frame_ms": fms,
 				"process_ms": (tail.process_end - last) * 0.001,
 				"walk_bookkeeping_us": bookkeeping_us,
+				"walk_steps_us": {"capture": capture_us, "schedstat": schedstat_us, "viewer": walk_viewer_us,
+					"record": bookkeeping_us - capture_us - schedstat_us - walk_viewer_us},
 				"between_ms": (start - tail.process_end) * 0.001,
 				"physics_ms": (end - start) * 0.001, "after_physics_ms": (now - end) * 0.001,
 				"has_physics": has_physics, "physics_steps": tail.steps if has_physics else 0,
@@ -354,6 +398,9 @@ func _walk(transport: String, preset: String = "High") -> void:
 				slow_count += 1
 				if slow_frames.size() < 128:
 					slow_frames.append(sample)
+		# Save these boundaries for the next frame. Read counters at the same
+		# point as before, and leave every interval in the wall-clock limit.
+		var captured := Time.get_ticks_usec()
 		if trace_cpu:
 			# Reopen to avoid reading the previous buffered procfs line.
 			var sched := FileAccess.open(SCHED, FileAccess.READ)
@@ -366,8 +413,10 @@ func _walk(transport: String, preset: String = "High") -> void:
 					sample["runnable_wait_ms"] = (wait_ns - last_wait) * 0.000001
 				last_cpu = cpu
 				last_wait = wait_ns
+		var sampled := Time.get_ticks_usec() if trace_cpu else captured
 		tail.steps = 0
 		tail.physics_start = 0
+		var frame_start := last
 		last = now
 		frame_ms.append(fms)
 		var e: PackedFloat64Array = route.at(t * speed)
@@ -376,16 +425,33 @@ func _walk(transport: String, preset: String = "High") -> void:
 		var look: Vector3 = w.world_to_local(ah[0], ah[1] + 1.55, ah[2])
 		if look.distance_to(h.viewer.global_position) > 0.1:
 			h.viewer.look_at(look)
+		capture_us = captured - now
+		schedstat_us = sampled - captured
+		walk_viewer_us = Time.get_ticks_usec() - sampled
 		# Keep all measurements from the same slow update. to_near is
 		# included in near_ms. None of these substeps add to the world sum.
 		var people_us: int = int(fr.get(&"people_system.proc", 0))
 		var parts: Dictionary
+		var resident: Dictionary
+		var batch: Dictionary
 		if not sample.is_empty() or people_us > peak_people_us:
+			batch = {
+				"setup": int(fr.get(&"people.batch_setup", 0)),
+				"between": int(fr.get(&"people.batch_between", 0)),
+				"tail": int(fr.get(&"people.batch_tail", 0)),
+			}
+			if not sample.is_empty():
+				sample["batch_us"] = batch
+			# Either record may survive frame de-duplication in the sampler.
+			if trace_slow and cnt.has(&"crowd_slow_start_us"):
+				resident = PeopleSystem.crowd_timing(cnt, frame_start)
+				if not sample.is_empty():
+					sample["crowd_resident"] = resident
 			# Keep substeps tied to this frame, including when the slowest
 			# frame and the peak people update are different.
 			parts = {"steps": int(cnt.get(&"near_steps", 0))}
 			var measured: int = 0
-			for key: StringName in [&"people.pose_gait", &"people.pose_balance", &"people.pose_upper", &"people.pose_legs"]:
+			for key: StringName in [&"people.pose_prepare", &"people.pose_gait", &"people.pose_balance", &"people.pose_upper", &"people.pose_legs", &"people.pose_validate"]:
 				var us: int = int(fr.get(key, 0))
 				parts[key] = us * 0.001
 				measured += us
@@ -421,7 +487,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 				sample["pose"] = parts
 		if people_us > peak_people_us:
 			peak_people_us = people_us
-			peak_start_us = now - roundi(fms * 1000.0)
+			peak_start_us = frame_start
 			peak_end_us = now
 			people_peak = {
 				"pose": parts,
@@ -443,6 +509,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 				"near_rig_ms": int(fr.get(&"people.near_rig", 0)) * 0.001,
 				"to_near_ms": int(fr.get(&"people.to_near", 0)) * 0.001,
 				"batch_overhead_ms": int(cnt.get(&"people_batch_overhead_us", 0)) * 0.001,
+				"batch_us": batch,
 				"contact_finish_ms": int(fr.get(&"people.contact_finish", 0)) * 0.001,
 				"crowd_commit_ms": int(fr.get(&"people.crowd_commit", 0)) * 0.001,
 				"occupancy_ms": int(fr.get(&"people.occupancy", 0)) * 0.001,
@@ -452,6 +519,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 				outside -= float(people_peak[key])
 			people_peak["outside_ms"] = outside
 			if trace_slow:
+				if not resident.is_empty():
+					people_peak["crowd_resident"] = resident
 				people_peak["unix_ms"] = Time.get_unix_time_from_system() * 1000.0 - (Time.get_ticks_usec() - now) * 0.001
 		var o: float = timings.record(fr)
 		own.append(o)
@@ -463,6 +532,14 @@ func _walk(transport: String, preset: String = "High") -> void:
 				if timings.labels[key] & WalkTimings.WORLD:
 					world_us[key] = fr[key]
 			sample["world_systems_us"] = world_us
+			var building := {}
+			var building_other := int(fr.get(&"building_system.proc", 0))
+			for label: StringName in [&"building_upload_us", &"building_spawn_us", &"building_pump_us", &"building_passages_us", &"building_lights_us"]:
+				var us := int(cnt.get(label, 0))
+				building[label] = us
+				building_other -= us
+			building["other"] = building_other
+			sample["building_us"] = building
 			var viewer_us := int(cnt.get(&"vegetation_viewer_us", 0))
 			var collect_us := int(cnt.get(&"vegetation_collect_us", 0))
 			sample["vegetation_us"] = {"viewer": viewer_us, "collect": collect_us,
@@ -507,11 +584,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 		bookkeeping_us = Time.get_ticks_usec() - now
 	FrameProbe.set_enabled(false)
 	hb.stop()
-	# A heartbeat may still be asleep when the main thread resumes.
-	# Record completed sleeps for diagnosis without changing the stall gate.
-	for sample: Dictionary in slow_frames:
-		var end_us: int = sample["end_us"]
-		sample["heartbeat_late_ms"] = hb.max_late_ms(end_us - roundi(sample["frame_ms"] * 1000.0), end_us)
+	var recorded := _walk_samples(slow_frames, [longest, client_peak, vegetation_peak, receive_peak], hb)
 	if not people_peak.is_empty():
 		people_peak["heartbeat_late_ms"] = hb.max_late_ms(peak_start_us, peak_end_us)
 	var sys: Dictionary = {}
@@ -536,6 +609,9 @@ func _walk(transport: String, preset: String = "High") -> void:
 		rig_ms += people_peak.pose.rig_transform_ms + people_peak.pose.rig_outdoors_ms
 		check(rig_ms <= people_peak.near_rig_ms + 0.001, "transform, bone, material and outdoor timings fit inside rig update")
 		check(people_peak.outside_ms >= -0.001 and people_peak.batch_overhead_ms >= 0, "people phases fit inside update")
+		var batch: Dictionary = people_peak.batch_us
+		check(mini(batch.setup, mini(batch.between, batch.tail)) >= 0, "batch intervals cannot overlap")
+		check_eq(batch.setup + batch.between + batch.tail, roundi(people_peak.batch_overhead_ms * 1000.0), "batch overhead accounted for once")
 		check(people_peak.visibility_release_ms <= people_peak.visibility_ms + 0.001, "rig release fits within visibility")
 		check(people_peak.pose.leg_probe_gap_ms >= -0.001, "all leg adjustments fit inside leg phase")
 		check(people_peak.pose.near_breakdown.other_ms >= -0.001, "all near timings fit inside near update")
@@ -543,23 +619,26 @@ func _walk(transport: String, preset: String = "High") -> void:
 		check(people_peak.near_pose_ms + people_peak.near_rig_ms + people_peak.to_near_ms <= people_peak.near_ms + 0.001, "near phases fit inside the measured update")
 	check(not receive_peak.is_empty() and int(receive_peak.client_us.client_receive_us) == peak_receive_us, "preserve peak receive timing")
 	check(not longest.is_empty(), "longest frame has phase timings")
-	var recorded: Array[Dictionary] = slow_frames.duplicate()
-	if not longest.is_empty():
-		recorded.append(longest)
 	check(not client_peak.is_empty() and int(client_peak.world_systems_us.get(&"sim_client.proc", 0)) == peak_client_us, "preserve peak client timing")
-	if not client_peak.is_empty():
-		recorded.append(client_peak)
 	check(not vegetation_peak.is_empty() and int(vegetation_peak.world_systems_us.get(&"vegetation_system.proc", 0)) == peak_vegetation_us, "preserve peak vegetation timing")
-	if not vegetation_peak.is_empty():
-		recorded.append(vegetation_peak)
-	if not receive_peak.is_empty():
-		recorded.append(receive_peak)
 	for sample: Dictionary in recorded:
+		if trace_slow:
+			check(sample.has("heartbeat_late_ms"), "heartbeat covers all retained walk peaks")
 		check(sample.walk_bookkeeping_us >= 0 and sample.walk_bookkeeping_us <= roundi(sample.process_ms * 1000.0), "walk bookkeeping fits inside process")
 		var total_us := 0
 		for duration: int in sample.world_systems_us.values():
 			total_us += duration
 		check_eq(total_us, roundi(sample.world_ms * 1000.0), "same-frame system timings cover the world total")
+		var walk_us := 0
+		for duration: int in sample.walk_steps_us.values():
+			check(duration >= 0, "walk phases fit inside previous signal handler")
+			walk_us += duration
+		check_eq(walk_us, sample.walk_bookkeeping_us, "walk phases cover bookkeeping")
+		var building_us := 0
+		for duration: int in sample.building_us.values():
+			check(duration >= 0, "building phases fit inside process")
+			building_us += duration
+		check_eq(building_us, int(sample.world_systems_us.get(&"building_system.proc", 0)), "building phases cover process")
 		check(sample.vegetation_us.other >= 0, "vegetation timings fit inside the callback")
 		var client_us := 0
 		for duration: int in sample.client_us.values():

@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
 instance uniform vec4 skin_col : source_color = vec4(0.7, 0.52, 0.42, 1.0);
+// Alpha selects short scalp locks (0) or the regular length (1).
 instance uniform vec4 hair_col : source_color = vec4(0.1, 0.06, 0.04, 1.0);
 instance uniform vec4 top_col : source_color = vec4(0.3, 0.35, 0.5, 1.0);
 instance uniform vec4 bottom_col : source_color = vec4(0.15, 0.17, 0.22, 1.0);
@@ -15,12 +16,12 @@ instance uniform vec4 frame_col : source_color = vec4(0.05, 0.05, 0.05, 0.5);
 instance uniform vec4 cloth = vec4(1.0, 1.0, 0.82, 0.58);
 // stubble, outdoors, top style, bag
 instance uniform vec4 misc = vec4(0.0, 1.0, 0.0, 0.0);
-instance uniform vec3 speech = vec3(0.0); // jaw, rounding, turn blink
+instance uniform vec4 speech = vec4(0.0); // jaw, rounding, turn blink, gaze weight
 instance uniform vec3 lip_travel = vec3(0.0);
 instance uniform vec4 folds = vec4(0.0); // left hip/knee, right hip/knee
 instance uniform vec2 hem_hold = vec2(0.0);
 instance uniform float satchel_travel = 0.0;
-instance uniform vec4 attention = vec4(0.0);
+instance uniform vec4 attention = vec4(0.0); // pupil xy, brow, cheek release
 
 uniform float sss_scale = 1.0;
 
@@ -33,6 +34,17 @@ varying flat float v_part;
 void vertex() {
 	v_c0 = CUSTOM0;
 	v_part = CUSTOM0.x;
+	// Short locks use CUSTOM0.z for fibre flow. Reuse their angular UV
+	// for a soft roll over the ears, wrapping before interpolation.
+	if (v_part == 5.0 && hair_col.a < 0.5) {
+		float radial = abs(fract(UV.x - 0.25) - 0.5);
+		float side = abs(radial - clamp(radial, 0.18, 0.25));
+		float roll = 1.0 - smoothstep(0.04, 0.12, side);
+		roll *= 1.0 - smoothstep(0.045, 0.135, abs(CUSTOM0.y - 0.69));
+		UV.x = 0.39 * roll * smoothstep(0.11, 0.15, hair_col.b);
+		// Break up parallel bands without moving the silhouette.
+		v_c0.z += 0.043 * UV.x * (hh_hash(CUSTOM0.zy) - 0.5);
+	}
 	// The jaw opens independently. Push the lip pad along the head
 	// axis for rounded sounds and draw it back slightly when spread.
 	// The front arc excludes ears and the matching UVs on the nape.
@@ -92,7 +104,7 @@ void fragment() {
 	L.detail = 1.0;
 	L.speech = speech.xy;
 	L.turn_blink = speech.z;
-	L.attention = attention;
+	L.attention = vec4(attention.xyz, speech.w);
 	vec3 alb;
 	float rough;
 	float spec;
@@ -105,8 +117,14 @@ void fragment() {
 	ALBEDO = alb;
 	ROUGHNESS = rough;
 	SPECULAR = spec;
+	float through = v_part > 4.5 && v_part < 6.5 ? 1.25 : 0.25;
+	// The ear uses a separate UV chart. Transmit light through the
+	// exposed rim while retaining the dark folds in the bowl.
+	if (v_part > 8.5 && v_part < 9.5 && v_c0.z > 0.5) {
+		through += 0.9 * v_c0.w;
+	}
 	SSS_STRENGTH = sss * sss_scale;
 	AO = occl;
 	AO_LIGHT_AFFECT = 0.3;
-	BACKLIGHT = vec3(sss * 0.25) * alb;
+	BACKLIGHT = vec3(sss * through) * alb;
 }

@@ -14,6 +14,7 @@ var params: BodyParams
 var _outdoors: float = -1.0
 var _speech := Vector2.ZERO
 var _blink: float = 0.0
+var _glance_release := 0.0
 var _folds := Vector4.ZERO
 var _hem_time := -1.0
 var _hem_load := Vector2.ZERO
@@ -65,13 +66,15 @@ func assign(id: int, p: BodyParams, mesh: ArrayMesh, skin: Skin, joints: PackedV
 	_pull = Vector3.ZERO
 	mesh_instance.mesh = mesh
 	mesh_instance.skin = skin
-	if _speech != Vector2.ZERO or _blink != 0.0:
-		mesh_instance.set_instance_shader_parameter(&"lip_travel", Vector3.ZERO)
+	if _speech != Vector2.ZERO or _blink != 0.0 or _attention.w != 0.0:
+		if _speech.y != 0.0:
+			mesh_instance.set_instance_shader_parameter(&"lip_travel", Vector3.ZERO)
 		_speech = Vector2.ZERO
 		_blink = 0.0
-		mesh_instance.set_instance_shader_parameter(&"speech", Vector3(_speech.x, _speech.y, _blink))
-	if _attention != Vector4.ZERO:
+		mesh_instance.set_instance_shader_parameter(&"speech", Vector4.ZERO)
+	if _attention != Vector4.ZERO or _glance_release != 0.0:
 		_attention = Vector4.ZERO
+		_glance_release = 0.0
 		mesh_instance.set_instance_shader_parameter(&"attention", _attention)
 	_outdoors = -1.0
 	apply_look(p, true)
@@ -91,7 +94,8 @@ static func resting_expression(seed_id: int) -> Vector3:
 func apply_look(p: BodyParams, outdoors: bool) -> void:
 	var mi: MeshInstance3D = mesh_instance
 	mi.set_instance_shader_parameter(&"skin_col", p.skin_color)
-	mi.set_instance_shader_parameter(&"hair_col", p.hair_color)
+	var lock_length := 0.0 if p.hair_style == BodyParams.HAIR_SHORT else 1.0
+	mi.set_instance_shader_parameter(&"hair_col", Color(p.hair_color, lock_length))
 	mi.set_instance_shader_parameter(&"top_col", p.top_color)
 	mi.set_instance_shader_parameter(&"bottom_col", p.bottom_color)
 	mi.set_instance_shader_parameter(&"shoe_col", p.shoe_color)
@@ -143,10 +147,14 @@ func apply_pose(pose: HumanPose) -> void:
 		set_bone_pose_rotation(HumanSkeleton.LOOSE_HAIR, pose.rot[HumanSkeleton.LOOSE_HAIR])
 	elif params.hair_style == BodyParams.HAIR_PONYTAIL:
 		set_bone_pose_rotation(HumanSkeleton.TAIL, pose.rot[HumanSkeleton.TAIL])
-	var pull_changed := _pull != pose.off[HumanSkeleton.WEBBING]
-	if pull_changed:
+	# Only lateral travel across the lap changes the painted strap.
+	var across_changed := false
+	if _pull != pose.off[HumanSkeleton.WEBBING]:
+		across_changed = _pull.x != pose.off[HumanSkeleton.WEBBING].x
 		_pull = pose.off[HumanSkeleton.WEBBING]
 		set_bone_pose_position(HumanSkeleton.WEBBING, _pull)
+		if params.bag == BodyParams.Bag.SATCHEL:
+			set_bone_pose_rotation(HumanSkeleton.WEBBING, pose.rot[HumanSkeleton.WEBBING])
 	# Only write the chains that moved. Most hands stay in the rest mesh.
 	var fingers: Vector4 = pose.inner_shape
 	if _hand_shape != pose.hand_shape or _inner != fingers:
@@ -170,7 +178,7 @@ func apply_pose(pose: HumanPose) -> void:
 		mesh_instance.set_instance_shader_parameter(&"folds", _folds)
 	if params.top == BodyParams.Top.JACKET or params.top == BodyParams.Top.OVERSHIRT:
 		_settle_hem(pose.t)
-	if pull_changed and params.bag == BodyParams.Bag.SATCHEL:
+	if across_changed and params.bag == BodyParams.Bag.SATCHEL:
 		mesh_instance.set_instance_shader_parameter(&"satchel_travel", -_pull.x / (HumanPose.SATCHEL_SHIFT * params.hip_half_w))
 	# Track the head even while a rounded vowel holds its shape.
 	if _speech.y != 0.0:
@@ -178,12 +186,17 @@ func apply_pose(pose: HumanPose) -> void:
 		mesh_instance.set_instance_shader_parameter(&"lip_travel", pose.head_rotation() * Vector3.BACK * travel)
 	elif speech_changed:
 		mesh_instance.set_instance_shader_parameter(&"lip_travel", Vector3.ZERO)
-	if speech_changed or _blink != pose.turn_blink:
+	# Keep the steady gaze weight with speech. The cheek usually changes
+	# alongside the pupils, so send both with one material update.
+	if speech_changed or _blink != pose.turn_blink or _attention.w != pose.attention.w:
 		_blink = pose.turn_blink
-		mesh_instance.set_instance_shader_parameter(&"speech", Vector3(_speech.x, _speech.y, _blink))
-	if _attention != pose.attention:
+		mesh_instance.set_instance_shader_parameter(&"speech", Vector4(_speech.x, _speech.y, _blink, pose.attention.w))
+	if _attention != pose.attention or _glance_release != pose.glance_release:
 		_attention = pose.attention
-		mesh_instance.set_instance_shader_parameter(&"attention", _attention)
+		_glance_release = pose.glance_release
+		var gaze := _attention
+		gaze.w = _glance_release
+		mesh_instance.set_instance_shader_parameter(&"attention", gaze)
 	if trace:
 		FrameProbe.end(&"people.rig_materials", start)
 

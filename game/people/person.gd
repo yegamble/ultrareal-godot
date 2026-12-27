@@ -126,6 +126,24 @@ func newest() -> int:
 	return _last
 
 
+## Evaluate every snapshot, including hidden residents. The camera and
+## purpose can change independently of the interpolated position.
+func sample_visible(rt: float, cp: Vector3, delta: float, far_range: float, interior_range: float) -> bool:
+	wants_rig = false
+	if n == 0 or params == null:
+		visible = false
+		return false
+	if hold > 0.0:
+		hold -= delta
+		extra_delay = minf(extra_delay + delta, 1.6)
+	elif extra_delay > 0.0:
+		extra_delay = maxf(0.0, extra_delay - delta * 0.5)
+	sample(rt - extra_delay)
+	dist = pos.distance_to(cp)
+	visible = dist < far_range and not (indoors and dist > interior_range) and int(place.get("purpose", 0)) != 9
+	return visible
+
+
 ## Interpolated state at local time [param rt] (snapshot interpolation; short
 ## extrapolation along the heading when the next batch is late).
 func sample(rt: float) -> void:
@@ -193,6 +211,39 @@ func shift(d: Vector3) -> void:
 			f.ankle -= d
 			f.swing_from -= d
 			f.target -= d
+
+
+## Read the current sample and its floor cache locally for both tiers.
+func drive_pose(floors: PeopleSystem) -> void:
+	pose.heading = heading
+	pose.activity = activity
+	pose.reported_speed = speed
+	pose.outdoors = not indoors
+	ground_pose(floors)
+	if activity == HumanPose.ACT_SLEEP and not lie_resolved:
+		floors.resolve_lie(self)
+
+
+## Entry also needs the floor and seat before the pose is snapped.
+func ground_pose(floors: PeopleSystem) -> void:
+	# Measure from the last floor query, so even small steps accumulate.
+	if not (floor_valid and floor_indoor == indoors and absf(pos.x - floor_at_pos.x) < 0.02
+			and absf(pos.z - floor_at_pos.z) < 0.02 and absf(pos.y - floor_at_pos.y) < 0.02):
+		floor_cache = floors.floor_at(self, pos.x, pos.z, pos.y)
+		if is_nan(floor_cache):
+			floor_cache = pos.y
+		floor_at_pos = pos
+		floor_valid = true
+		floor_indoor = indoors
+	var above := pos.y - floor_cache
+	pose.floor_y = floor_cache
+	pose.seated_by_height = above > 0.3
+	# Follow rendered ground when standing. Preserve the sampled position
+	# for interpolation, seat height and movement on decimated frames.
+	var support := pos
+	if above < 0.2 and (activity == HumanPose.ACT_WALK or activity == HumanPose.ACT_IDLE or activity == HumanPose.ACT_DISTRESS):
+		support.y = floor_cache
+	pose.pos = support
 
 
 ## HumanPose ground callback: floor / terrain height under a foot.

@@ -15,6 +15,66 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for [forehead and mouth profiles](docs/reports/fringe-profile.md). The original fringe fails the depth check. The displaced tip fails the width check and steps eight pixels on Medium. Both presets pass on the revised cut. The chin hollow survives on all ten capture identities. Tier 2 Characters remains open for the banded rear hair and dark eyes.
+
+Linux PASS for [temples and open eyes](docs/reports/temple-transition.md). Both presets pass the rear contrast and pan checks. The shaded socket and sunlit iris checks reject the reflective trial. Tier 2 Characters remains open for the striped fringe and fading iris in motion.
+
+Linux PASS for the [rear crown and lid checks](docs/reports/crown-margin.md). The nine-frame pan retains fine grain and the fixed check now guards the darkest lid. Tier 2 Characters stays open for the bands above the ear and near-black eye centres in shade.
+
+Linux PASS for the [neckline and nose checks](docs/reports/root-tip.md). Short cuts keep some square trims. The older frontal walker retains both nostril shadows below a less prominent tip. Tier 2 Characters remains open for heavy eye sockets and patchy silver crowns.
+
+Linux PASS for [nape light and resting lips](docs/reports/nape-rest.md). Both presets retain detail in the silver cut through the profile pan. The three darkest samples match their originals in deep shade. The resting lip still relies on surface shading. Tier 2 Characters stays open.
+
+Linux PASS for the [forelock and lower eyelids](docs/reports/forelock-lids.md). Both presets clear the nine-frame hairline check and the shaded eyes keep their contrast. A rounded silver lock and a glint in motion remain visible. Tier 2 Characters stays open.
+
+Linux PASS for [short hair highlights](docs/reports/short-highlights.md) on Laptop and Medium. The diffuse pan checks for texture loss and parallel bands together. The smooth crown still gives the model away. Tier 2 Characters stays open.
+
+Linux PASS for the [brow and short fringe](docs/reports/brow-fringe.md) on Laptop and Medium. A pan checks the inner brow shadow and the arch across both eyes. Grey hair still shows parallel stripes. Tier 2 Characters stays open.
+
+Linux PASS for the [profile ear](docs/reports/ear-bowl.md) on Laptop and Medium. The lower fold shades the hollow and a wider pan checks both the rim and hair. Tier 2 Characters stays open.
+
+Linux PASS for the [centred iris and grey hairline](docs/reports/shaded-eyes.md) checks on Laptop and Medium. Light on the lower lid and the curve behind the ear survive a pan. The ears still lack depth. Tier 2 Characters stays open.
+
+Linux PASS for [walking glances](docs/reports/glance-cheeks.md) on Laptop and Medium. The corner can move independently of the jaw. Eye centres still look artificial in shade. Tier 2 Characters stays open.
+
+Linux PASS for the [nasal bridge pan](docs/reports/nasal-bridge.md) on Laptop and Medium. The original loses the side planes above the nostrils. The eye corners now admit more light when open. Heads still look stylised and Tier 2 Characters remains open.
+
+Linux PASS for the [receding temple and older cheek fixtures](docs/reports/ageing-temples.md). The original failed the stripe and cheek checks. A narrower edge failed the pan. Smooth eyes and the shallow ear remain visible. Tier 2 Characters remains open.
+
+Linux PASS for the [stubbled lip pan](docs/reports/profile-lips.md) on Laptop and Medium. The original lost the crease and the brighter trial flashed. Daylight is still faint and the rear hairline looks squared off. Tier 2 Characters remains open.
+
+Linux PASS for the [curly temple and ear checks](docs/reports/curly-temple.md). Both regressions failed on the prior mesh. The camera pan retained its peak temple error. The shaded mouth and bright white temple still need work. Tier 2 Characters remains open.
+
+Linux PASS for the [side-lit jaw fixture](docs/reports/jaw-shadow.md). The prior shader failed. This covers three jaw patches on each of two residents. Tier 2 Characters remains open.
+
+Linux PASS for the [lower eyelid fixture](docs/reports/lower-lid-light.md). The Medium render check failed against the previous shader. Both eyes respond to the gaze direction and the closed views remain identical. Tier 2 Characters remains open.
+
+Linux PASS for [the temple seam](docs/reports/temple-light.md). The Medium side render check failed against the previous shader. Both temples passed after the fade. The six focused groups passed 108 tests. Mesh arrays matched byte for byte across 20 comparisons. The front view still has a straight edge towards the ear. Tier 2 Characters remains open.
+
+Linux PASS for [tied hair](docs/reports/tied-hair-flow.md). Two new shape and attachment regressions failed on the old mesh. All 101 focused tests passed on the revision. Five distant meshes were byte-identical. The ends still move together and the pan shows more variation. Tier 2 Characters remains open.
+
+Linux PASS for [cheek lighting](docs/reports/cheek-light-falloff.md). In the Laptop sun view, two of ten columns darken by over 20% at the same step, down from nine. Medium fell from eight to two. The new regression failed on 986249e. All 105 focused checks passed after the profile correction. The shadow remains steeper than in the reference clips. Tier 2 Characters stays open.
+
+Linux PASS for the [tied hairline](docs/reports/tied-roots.md). Across a 12 px strip, the edge now falls 6 px toward the heavy temple on both presets. Previously it rose 1–2 px. The new geometry regression failed on 49439f6 and passed with the sweep. All 94 focused checks passed. Tier 2 Characters remains open.
+
+Linux PASS for [direction and blink controls](docs/reports/gaze-contrast.md). Across left, centre and right the darkest adjacent pair moved 2 and 3 pixels, previously 1 and 0. The closed controls matched exactly, as did the 44 moving close-ups against the prior build. The six shaded eyes still have excess contrast. Tier 2 Characters remains open.
+
+Linux PASS for [lip corner shape and speech](docs/reports/lip-crease.md). On 16 fixed-skull builds the old mesh gave 0 mm of bend. The revision spans −1.93 to +2.21 mm at 230 mm head height. The 85 focused Godot tests and eight Linux sampler tests passed. Some expressions still look rigid. Tier 2 Characters remains open.
+
+Linux PASS for [pale hair and the exposed ear](docs/reports/nape-light.md), 92 focused checks and three additional walking and crowd tests. The old ear failed the attachment test on both sides. Colour swaps with camera cuts still need investigation. Tier 2 Characters remains open.
+
+Linux PASS for [curly roots and fringe](docs/reports/curl-light.md) and 87 focused checks. The old mesh failed on both part directions. Profiles still have deep grooves and an abrupt transition into shade. Tier 2 Characters remains open.
+
+Linux PASS for [cheek and lid checks](docs/reports/cheek-light.md), 76 focused tests, blink and four speech captures. Direct light remains too harsh in profile. Tier 2 Characters remains open.
+
+Linux PASS for [walking satchel contact](docs/reports/satchel-arm.md) on the sampled builds, 61 focused tests. The old pose failed on all four sampled frames in the new regression. Tier 2 Characters remains open.
+
+Linux PASS for [curly crowns and lip placement](docs/reports/crown-silhouette.md), 94 distinct focused tests, four speech captures and the blink preview. The 128-person trace missed the optional 100 ms target. Tier 2 Characters remains open.
+
+Linux PASS for the [five-metre turn and temple comparison](docs/reports/eye-lighting.md), 91 distinct focused tests, the level-head blink preview and four speech captures. The matched no-lift control failed both late closure checks as intended. Tier 2 Characters remains open.
+
+Linux PASS for [the fringe and first detailed stride](docs/reports/curly-fringe.md), 79 distinct focused tests and 15 identical crowd mesh comparisons. The grey curls and ear edge still stand out. Tier 2 Characters remains open.
+
 Linux PASS for the [authored brow and cheek comparison](docs/reports/authored-orbit.md), 76 focused checks, both speech sequences at two timings and 15 byte-identical crowd mesh comparisons. The eyes in shade and hair silhouettes still look artificial.
 
 Linux PASS for [matched eye shadows and the turn](docs/reports/lid-shadows.md), 75 focused checks, both speech replays at both timings and the 128-person run. The lit iris still loses contrast. Photorealism remains open.

@@ -79,6 +79,9 @@ var hips_pos := Vector3.ZERO
 var root := Transform3D.IDENTITY
 ## Near speech only. Opening and lip rounding (negative for spread).
 var speech := Vector2.ZERO
+## Near only. A brief easing of the cheek and lip corner toward the glance.
+## Signed like head yaw, independent of articulation and jaw opening.
+var glance_release: float = 0.0
 ## Pupil offset in face UV, brow response and paired flag. The head mesh
 ## measures UV in head heights, with +X to the character's left.
 var attention := Vector4.ZERO
@@ -153,7 +156,12 @@ var _look_target: float = 0.0
 var _look_timer: float = 0.0
 var _eye_lead := 0.0
 var _look_index: int = 0
+var _release_strength: float = 0.0
+var _release_age: float = 0.0
 var _swing: float = 0.0
+var _swing_scale: float
+var _breath_period: float
+var _strap_reach: float
 var _bias: float = 0.0
 var _shoulder_rise: float
 var _shoulder_slant: float
@@ -184,6 +192,8 @@ var hand_shape := Vector2.ZERO
 # Middle and ring flexion for the left hand (xy) and right hand (zw).
 var inner_shape := Vector4.ZERO
 var _walk_curl := Vector2.ZERO
+var _satchel_pivot := Vector3.ZERO
+var _satchel_room := 0.0
 const PACK_INWARD: float = 0.34
 const SATCHEL_REACH_TIME: float = 0.25
 const SATCHEL_SHIFT: float = 0.77
@@ -216,6 +226,9 @@ func _init(params: BodyParams) -> void:
 	_s.resize(S.COUNT)
 	_seed_f = float(posmod(p.seed, 1000)) / 1000.0
 	# Independent traits, shared by the near rig and the crowd. Derive once.
+	_swing_scale = 1.15 if p.age < 12.0 else (0.75 if p.age > 70.0 else 1.0)
+	_breath_period = 3.6 if p.age > 12.0 else 2.4
+	_strap_reach = 0.31 + 0.15 * p.build + p.bust * 1.8
 	_swing = lerpf(0.255, 0.375, _seed_f)
 	_bias = 2.0 * float(posmod(p.seed, 257)) / 256.0 - 1.0
 	# Independent of handedness and stride. Separate adjacent resident seeds
@@ -236,6 +249,9 @@ func _init(params: BodyParams) -> void:
 	# steady the strap with the right hand. Packs have a strap each side.
 	var steady: bool = posmod(p.seed * 3 + 1, 7) < 3
 	if p.bag == BodyParams.Bag.SATCHEL:
+		_satchel_pivot = p.satchel_center(1.0) - joints[HumanSkeleton.CHEST]
+		_satchel_pivot.z += BodyParams.SATCHEL_STANDOFF * p.stoop * p.height / 1.75
+		_satchel_room = clampf(0.10 + (p.hip_half_w - p.shoulder_half) / p.elbow_drop, 0.045, 0.16)
 		_street_carriage = Carriage.RIGHT if steady else Carriage.FREE
 	elif p.bag == BodyParams.Bag.PACK and steady:
 		_street_carriage = Carriage.LEFT if _bias > 0.0 else Carriage.RIGHT
@@ -351,11 +367,17 @@ func _rebase_late_walk(dt: float) -> void:
 # --- near tier ------------------------------------------------------------------------------
 
 func update(dt: float, trace_near: bool = false) -> void:
+	# Time the two guards once per update, outside any catch-up steps.
+	var guard_start := Time.get_ticks_usec() if trace_near else 0
 	if not _sanitize_inputs():
+		if trace_near:
+			FrameProbe.end(&"people.pose_prepare", guard_start)
 		return
 	dt = clampf(dt, 0.0, 0.5) if is_finite(dt) else 0.0
 	if activity == ACT_WALK and _has_last and not airborne:
 		_rebase_late_walk(dt)
+	if trace_near:
+		FrameProbe.end(&"people.pose_prepare", guard_start)
 	# Integrate the complete displacement and its matching elapsed time.
 	# A long frame can otherwise skip lift-off and leave the rear foot fixed
 	# a whole stride behind. Cap work and let the teleport path handle jumps.
@@ -369,6 +391,8 @@ func update(dt: float, trace_near: bool = false) -> void:
 		pos = end
 	else:
 		_update(minf(dt, 0.1), trace_near)
+	if trace_near:
+		guard_start = Time.get_ticks_usec()
 	# Recovery guard: the pose carries state from frame to frame (feet,
 	# pelvis height, smoothed angles, last position), so one non-finite value
 	# would stay forever. Anything non-finite after an update resets it.
@@ -379,6 +403,8 @@ func update(dt: float, trace_near: bool = false) -> void:
 		_reset_state()
 	_good_pos = pos
 	_has_good = true
+	if trace_near:
+		FrameProbe.end(&"people.pose_validate", guard_start)
 
 
 ## Replaces non-finite inputs by the last good values (a non-finite position
@@ -426,7 +452,7 @@ func is_finite_pose() -> bool:
 	for v: float in _s:
 		if not is_finite(v):
 			return false
-	return react_dir.is_finite() and speech.is_finite() and attention.is_finite() and is_finite(turn_blink) and hand_shape.is_finite() and inner_shape.is_finite() and _walk_curl.is_finite() and off[HumanSkeleton.WEBBING].is_finite()
+	return react_dir.is_finite() and speech.is_finite() and attention.is_finite() and is_finite(turn_blink) and is_finite(glance_release) and hand_shape.is_finite() and inner_shape.is_finite() and _walk_curl.is_finite() and off[HumanSkeleton.WEBBING].is_finite()
 
 
 ## Back to a standing pose at the (finite) current position.
@@ -735,7 +761,7 @@ func _update(dt: float, trace_near: bool = false) -> void:
 		FrameProbe.end(&"people.pose_balance", phase_start)
 		phase_start = Time.get_ticks_usec()
 	# --- upper body ---
-	_upper_body(dt, trace_near)
+	_upper_body(dt, trace_near, recover)
 	if p.hair_style == BodyParams.HAIR_LONG or p.hair_style == BodyParams.HAIR_PONYTAIL:
 		var hair_start := Time.get_ticks_usec() if trace_near else 0
 		_hair_motion(dt)
@@ -787,6 +813,17 @@ func _update(dt: float, trace_near: bool = false) -> void:
 		travel = 1.0 - travel * travel * travel
 		var across := lerpf(travel, smoothstep(0.22, 0.85, sitting), 0.55)
 		off[HumanSkeleton.WEBBING] = Vector3(-SATCHEL_SHIFT * p.hip_half_w * across, lift * (2.0 - travel) * travel, (0.021 - BodyParams.SATCHEL_STANDOFF * p.stoop) * s * travel)
+		# Swing the lower edge around the strap attachment as the thigh
+		# comes forward. Measure in the bag's frame after leg IK.
+		rot[HumanSkeleton.WEBBING] = Quaternion.IDENTITY
+		if outdoors and w_walk > 0.001:
+			var chest := rot[HumanSkeleton.SPINE] * rot[HumanSkeleton.CHEST]
+			var thigh := chest.inverse() * (rot[HumanSkeleton.L_UPPER_LEG] * rest_thigh_dir[0])
+			var rise := maxf(thigh.z - 0.24, 0.0) * w_walk * (1.0 - travel) * (1.0 - w_lie)
+			if rise > 0.0:
+				var tilt := Quaternion(Vector3.RIGHT, -0.65 * rise)
+				rot[HumanSkeleton.WEBBING] = tilt
+				off[HumanSkeleton.WEBBING] += _satchel_pivot - tilt * _satchel_pivot + Vector3.UP * (0.036 * s * rise)
 	if trace_near:
 		FrameProbe.end(&"people.pose_webbing", adjust_start)
 		adjust_start = Time.get_ticks_usec()
@@ -1072,16 +1109,39 @@ func _walk_eyes(target: float, dt: float) -> void:
 	attention = Vector4(move_toward(attention.x, offset, 0.36 * dt), 0, 0, 1)
 
 
-func _upper_body(dt: float, trace_near: bool = false) -> void:
+func _walk_cheek(dt: float, previous_timer: float) -> void:
+	# Only start on spontaneous looks acquired while near. Preserve the
+	# fraction of the step after acquisition across different frame rates.
+	if previous_timer <= dt:
+		glance_release = 0.0
+		var response := smoothstep(30.0, 98.0, float(posmod(p.seed, 107) * 47 % 107))
+		_release_strength = response * signf(_look_target) * smoothstep(0.33, 0.90, absf(_look_target))
+		_release_age = -previous_timer
+	if _release_strength == 0.0:
+		return
+	_release_age += dt
+	# Let the eyes and neck move first. Settle before even a short glance ends.
+	var ease := smoothstep(0.09, 0.30, _release_age) * (1.0 - smoothstep(0.36, 0.69, _release_age))
+	glance_release = _release_strength * ease * smoothstep(0.0, 0.21, _look_timer)
+	# Steering can turn the neck against a spontaneous look. Fade the
+	# response over the last three degrees before the head crosses centre.
+	glance_release *= smoothstep(0.0, 0.052, signf(_release_strength) * _look_yaw)
+	if _release_age >= 0.69:
+		_release_strength = 0.0
+
+
+func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> void:
 	var upper_start := Time.get_ticks_usec() if trace_near else 0
+	var stoop := p.stoop
+	var bag := p.bag
 	var walk: float = w_walk * (1.0 - w_sit)
 	var c: float = cos(TAU * phase)
-	var amp: float = clampf(speed / 1.4, 0.0, 1.0) * lerpf(_swing, 0.62, w_run) * (1.15 if p.age < 12.0 else 1.0) * (0.75 if p.age > 70.0 else 1.0)
+	var amp: float = clampf(speed / 1.4, 0.0, 1.0) * lerpf(_swing, 0.62, w_run) * _swing_scale
 	var sitting: bool = _wants_sit() or w_sit > 0.5
 	# Targets.
-	var spine_p: float = 0.02 + 0.06 * w_run * walk + p.stoop * 0.12
-	var chest_p: float = 0.0 + p.stoop * 0.16
-	var head_p: float = -p.stoop * 0.2
+	var spine_p: float = 0.02 + 0.06 * w_run * walk + stoop * 0.12
+	var chest_p: float = 0.0 + stoop * 0.16
+	var head_p: float = -stoop * 0.2
 	# Arm swing follows opposite heel strike. A soft elbow at rest lets
 	# the upper arm hang slightly behind the side seam. The forearm follows
 	# through the reversal, with stronger flexion at higher speeds.
@@ -1104,11 +1164,25 @@ func _upper_body(dt: float, trace_near: bool = false) -> void:
 	var inward_l: float = 0.0
 	var inward_r: float = 0.0
 	var carriage: int = _street_carriage if outdoors else _carriage
-	if outdoors and p.bag == BodyParams.Bag.SATCHEL:
+	if outdoors and bag == BodyParams.Bag.SATCHEL:
 		roll_l += 0.145  # swing outside the bag
+		if activity == ACT_WALK and not sitting and not airborne and reaction == REACT_NONE:
+			# Open the elbow out as the sleeve comes alongside the bag.
+			# Wider hips need a little more room below the shoulder.
+			var ease := walk * (1.0 - w_run) * (1.0 - crouch)
+			var forward := 1.0 - smoothstep(-0.55, 0.90, c)
+			roll_l += _satchel_room * forward * ease
+			# Let the upper arm trail the hand through the forward arc.
+			var bend := (0.10 + 0.14 * forward) * ease
+			arm_l -= 0.32 * bend
+			elb_l += bend
+		# The crowd stores arm pitch and elbow bend only. On recovery
+		# the bag is already at the hip, so start with its clearance.
+		if recover and activity == ACT_WALK:
+			_s[S.ARM_L_R] = maxf(_s[S.ARM_L_R], roll_l)
 	# Some walkers lead slightly with one forearm. Let the elbow clear
 	# the ribs and the hand turn inward. Exclude all supported poses.
-	if carriage == Carriage.FREE and activity == ACT_WALK and not airborne and (not outdoors or p.bag == BodyParams.Bag.NONE):
+	if carriage == Carriage.FREE and activity == ACT_WALK and not airborne and (not outdoors or bag == BodyParams.Bag.NONE):
 		var ease := _elbow_ease * (walk * (1.0 - w_run) * (1.0 - crouch))
 		elb_l += ease.x
 		elb_r += ease.y
@@ -1118,11 +1192,10 @@ func _upper_body(dt: float, trace_near: bool = false) -> void:
 		inward_r = 0.60 * ease.y
 	if carriage != Carriage.FREE and not sitting and not airborne and (activity == ACT_IDLE or activity == ACT_WALK):
 		var hold: float = (1.0 - w_run) * (1.0 - crouch)
-		var pack: bool = outdoors and p.bag == BodyParams.Bag.PACK
+		var pack: bool = outdoors and bag == BodyParams.Bag.PACK
 		# Direct the elbow around the clothed torso. Open the hinge by
 		# the same amount so the palm continues to face the strap.
-		var reach: float = 0.31 + 0.15 * p.build + p.bust * 1.8
-		var fold: float = (2.68 if pack else 2.61) - reach
+		var fold: float = (2.68 if pack else 2.61) - _strap_reach
 		var across: float = 0.63 if pack else 0.78
 		match carriage:
 			Carriage.LOW:
@@ -1135,12 +1208,12 @@ func _upper_body(dt: float, trace_near: bool = false) -> void:
 				inward_l = 0.055 * hold
 				inward_r = 0.055 * hold
 			Carriage.LEFT:
-				arm_l = lerpf(arm_l, reach - 0.07 * swing, hold)
+				arm_l = lerpf(arm_l, _strap_reach - 0.07 * swing, hold)
 				elb_l = lerpf(elb_l, fold, hold)
 				roll_l += 0.105 * hold
 				inward_l = across * hold
 			Carriage.RIGHT:
-				arm_r = lerpf(arm_r, reach + 0.07 * swing, hold)
+				arm_r = lerpf(arm_r, _strap_reach + 0.07 * swing, hold)
 				elb_r = lerpf(elb_r, fold, hold)
 				roll_r += 0.105 * hold
 				inward_r = across * hold
@@ -1160,7 +1233,7 @@ func _upper_body(dt: float, trace_near: bool = false) -> void:
 			roll_l += open
 			elb_l += bend
 			arm_l -= 0.075 * settle
-			if p.bag != BodyParams.Bag.SATCHEL:
+			if bag != BodyParams.Bag.SATCHEL:
 				inward_l += 0.36 * settle
 		else:
 			roll_r += open
@@ -1168,18 +1241,18 @@ func _upper_body(dt: float, trace_near: bool = false) -> void:
 			arm_r -= 0.075 * settle
 			inward_r += 0.36 * settle
 	# Breathing.
-	var br: float = sin(TAU * t / (3.6 if p.age > 12.0 else 2.4) + _seed_f * 5.0)
+	var br: float = sin(TAU * t / _breath_period + _seed_f * 5.0)
 	chest_p -= 0.012 * br * (2.0 if activity == ACT_SLEEP else 1.0)
 	if sitting:
 		spine_p = -0.05
-		chest_p = 0.1 + p.stoop * 0.1
+		chest_p = 0.1 + stoop * 0.1
 		arm_l = 0.42
 		arm_r = 0.42
 		elb_l = 0.75
 		elb_r = 0.75
 		roll_l = 0.12
 		roll_r = 0.12
-		if outdoors and p.bag == BodyParams.Bag.SATCHEL and activity == ACT_SIT:
+		if outdoors and bag == BodyParams.Bag.SATCHEL and activity == ACT_SIT:
 			roll_l += 0.185
 			roll_r += 0.06
 	match activity:
@@ -1228,10 +1301,9 @@ func _upper_body(dt: float, trace_near: bool = false) -> void:
 				rest_pitch = -0.16 * rest
 				rest_flex = 1.04 * rest
 				rest_inward = 0.56 * rest
-				if outdoors and p.bag == BodyParams.Bag.PACK:
+				if outdoors and bag == BodyParams.Bag.PACK:
 					strap = hold
-					var reach: float = 0.31 + 0.15 * p.build + p.bust * 1.8
-					rest_pitch = (reach + 0.08) * hold
+					rest_pitch = (_strap_reach + 0.08) * hold
 					var fold: float = 2.15 + 0.07 * absf(_bias) - 0.42 * clearance
 					# Stop short of the extra fabric over the chest.
 					fold -= (p.ease - 0.02) * 2.8
@@ -1240,7 +1312,7 @@ func _upper_body(dt: float, trace_near: bool = false) -> void:
 					rest_flex = fold * hold
 					rest_inward = PACK_INWARD * hold
 					rest_roll = lerpf(rest_roll, 0.19, hold)
-				if outdoors and p.bag == BodyParams.Bag.SATCHEL:
+				if outdoors and bag == BodyParams.Bag.SATCHEL:
 					roll_l += 0.145
 					if _bias <= 0.0:
 						rest_inward *= 0.25
@@ -1350,6 +1422,7 @@ func _upper_body(dt: float, trace_near: bool = false) -> void:
 	if trace_near:
 		FrameProbe.end(&"people.upper_targets", upper_start)
 		upper_start = Time.get_ticks_usec()
+	var previous_timer := _look_timer
 	var look := _walking_look(dt, walk)
 	if activity == ACT_WORK:
 		look *= 0.18
@@ -1413,6 +1486,16 @@ func _upper_body(dt: float, trace_near: bool = false) -> void:
 	# Settle closer to level at speed and as a glance becomes a full turn.
 	var incline := _head_incline * upright * (1.0 - 0.65 * w_run) * (1.0 - 0.42 * absf(_look_yaw))
 	rot[HumanSkeleton.HEAD] *= Quaternion(Vector3.BACK, incline)
+	var walking_glance := activity == ACT_WALK and reaction == REACT_NONE and look_at_dir.length_squared() <= 0.01
+	if previous_timer <= dt or _release_strength != 0.0:
+		if walking_glance and speech == Vector2.ZERO and not airborne and walk > 0.5:
+			_walk_cheek(dt, previous_timer)
+		else:
+			_release_strength = 0.0
+	# If a stop or new target interrupts the glance, settle without replaying
+	# it when walking resumes. Speech takes over the corner immediately.
+	if _release_strength == 0.0 and glance_release != 0.0:
+		glance_release = 0.0 if activity == ACT_TALK else move_toward(glance_release, 0.0, 7.0 * dt)
 	if turn >= 0.0 and reaction == REACT_NONE and look_at_dir.length_squared() > 0.01:
 		_follow_partner(turn, dt)
 	elif tracking:
@@ -1420,7 +1503,7 @@ func _upper_body(dt: float, trace_near: bool = false) -> void:
 	elif _gaze_return > 0.0:
 		_track_eyes(root.basis * Vector3(sin(look), 0.0, cos(look)), 0.0, dt)
 		attention.w = smoothstep(0.0, 0.12, _gaze_return)
-	elif activity == ACT_WALK and reaction == REACT_NONE and look_at_dir.length_squared() <= 0.01:
+	elif walking_glance:
 		_walk_eyes(look, dt)
 	else:
 		attention = Vector4.ZERO
@@ -1437,9 +1520,9 @@ func _upper_body(dt: float, trace_near: bool = false) -> void:
 	var slope := _shoulder_slant - 0.055 * _s[S.LOAD] - 0.095 * swing
 	var left := upright
 	var right := upright
-	if p.bag != BodyParams.Bag.NONE:
+	if bag != BodyParams.Bag.NONE:
 		right *= 0.25
-		if p.bag == BodyParams.Bag.PACK:
+		if bag == BodyParams.Bag.PACK:
 			left *= 0.25
 	var l_roll := (_shoulder_rise + slope) * left
 	var r_roll := (-_shoulder_rise + slope) * right
@@ -1449,8 +1532,9 @@ func _upper_body(dt: float, trace_near: bool = false) -> void:
 	rot[HumanSkeleton.R_SHOULDER] = Quaternion(Vector3.BACK, -breathe_sh + tilt + r_roll) * r_yaw
 	# Cancel the additional rotation at the socket. Only the pivot travels,
 	# preserving the elbow bend and wrist orientation through each stride.
-	rot[HumanSkeleton.L_UPPER_ARM] = l_yaw.inverse() * Quaternion(Vector3.BACK, _s[S.ARM_L_R] - p.arm_out * 0.3 - l_roll) * Quaternion(Vector3.RIGHT, -_s[S.ARM_L_P]) * Quaternion(Vector3.UP, -_s[S.IN_L])
-	rot[HumanSkeleton.R_UPPER_ARM] = r_yaw.inverse() * Quaternion(Vector3.BACK, -_s[S.ARM_R_R] + p.arm_out * 0.3 - r_roll) * Quaternion(Vector3.RIGHT, -_s[S.ARM_R_P]) * Quaternion(Vector3.UP, _s[S.IN_R])
+	var arm_out := p.arm_out * 0.3
+	rot[HumanSkeleton.L_UPPER_ARM] = l_yaw.inverse() * Quaternion(Vector3.BACK, _s[S.ARM_L_R] - arm_out - l_roll) * Quaternion(Vector3.RIGHT, -_s[S.ARM_L_P]) * Quaternion(Vector3.UP, -_s[S.IN_L])
+	rot[HumanSkeleton.R_UPPER_ARM] = r_yaw.inverse() * Quaternion(Vector3.BACK, -_s[S.ARM_R_R] + arm_out - r_roll) * Quaternion(Vector3.RIGHT, -_s[S.ARM_R_P]) * Quaternion(Vector3.UP, _s[S.IN_R])
 	rot[HumanSkeleton.L_LOWER_ARM] = Quaternion(Vector3.RIGHT, -_s[S.ELB_L]) * Quaternion(Vector3.UP, -0.4)
 	rot[HumanSkeleton.R_LOWER_ARM] = Quaternion(Vector3.RIGHT, -_s[S.ELB_R]) * Quaternion(Vector3.UP, 0.4)
 	# A relaxed hand trails the moving forearm. The gap to the smoothed
@@ -1480,6 +1564,12 @@ func _upper_body(dt: float, trace_near: bool = false) -> void:
 		_walk_curl = _walk_curl.lerp(target, 1.0 - exp(-10.0 * dt))
 		if trail == 0.0 and _walk_curl.length_squared() < 0.000001:
 			_walk_curl = Vector2.ZERO
+		# The left arm swings wide of the satchel. Let the thumb turn
+		# forward as the fingers gather on the backswing. Roll about
+		# the forearm so the wrist keeps its clearance over the bag.
+		if outdoors and bag == BodyParams.Bag.SATCHEL and _walk_curl.x < 0.0:
+			var relax := 0.12 * smoothstep(0.0, 0.12, -_walk_curl.x) - 0.24 * _walk_curl.x
+			rot[HumanSkeleton.L_LOWER_ARM] *= Quaternion(off[HumanSkeleton.L_HAND].normalized(), -relax)
 	if turn >= 0.0 or _s[S.PALM] != 0.0 or _s[S.WRIST] != 0.0 or _s[S.STRAP] != 0.0:
 		# Twist around the elbow-to-wrist line so turning the palm never
 		# pulls the wrist out of its arc. Ease out on a change of activity.
@@ -1578,10 +1668,10 @@ func _guide_satchel(weight: float) -> void:
 	var parent := rot[HumanSkeleton.L_SHOULDER]
 	var shoulder := off[HumanSkeleton.L_SHOULDER] + parent * off[arm]
 	var s := p.height / 1.75
-	var normal := Vector3.BACK.rotated(Vector3.UP, 0.59)
-	var across := Vector3.RIGHT.rotated(Vector3.UP, 0.59)
+	var normal := rot[HumanSkeleton.WEBBING] * Vector3.BACK.rotated(Vector3.UP, 0.59)
+	var across := rot[HumanSkeleton.WEBBING] * Vector3.RIGHT.rotated(Vector3.UP, 0.59)
 	var center := Vector3(0.76 * p.hip_half_w, p.hip_y + 0.085 * s, 0.43 * p.hip_d + (0.042 + BodyParams.SATCHEL_STANDOFF * p.stoop) * s + p.belly * 0.6)
-	var wrist := center + off[HumanSkeleton.WEBBING] - joints[HumanSkeleton.CHEST]
+	var wrist := rot[HumanSkeleton.WEBBING] * (center - joints[HumanSkeleton.CHEST]) + off[HumanSkeleton.WEBBING]
 	wrist += (across * 0.105 + normal * (0.065 + 0.15 * (1.0 - weight))) * s
 	var fingers := (-across + Vector3.DOWN * 0.35 + normal * 0.21).normalized()
 	_reach_arm(arm, parent, wrist - shoulder, Vector3(1.0, -1.0, -0.3), fingers, normal.slide(fingers).normalized(), off[arm + 1].length(), off[arm + 2].length(), weight)
@@ -1610,6 +1700,7 @@ func rest_hands() -> void:
 	_s[S.SATCHEL_REACH] = 0.0
 	_s[S.LAP] = 0.0
 	_walk_curl = Vector2.ZERO
+	rot[HumanSkeleton.WEBBING] = Quaternion.IDENTITY
 	off[HumanSkeleton.WEBBING] = Vector3.ZERO
 	_hand_shapes(Vector2.ZERO, 0.0, true)
 	_s[S.PALM] = 0.0
@@ -1734,6 +1825,8 @@ const JAW_OPEN_RAD: float = 0.081
 
 
 func rest_face() -> void:
+	_release_strength = 0.0
+	glance_release = 0.0
 	turn_blink = 0.0
 	_blink_elapsed = 1.0
 	_gaze_return = 0.0
@@ -1834,6 +1927,9 @@ static func _bone_basis(rest_inv: Basis, dir: Vector3, front: Vector3) -> Basis:
 
 ## Cheap analytic update for the crowd shader (no world planting).
 func update_crowd(dt: float) -> void:
+	if _release_strength != 0.0 or glance_release != 0.0:
+		_release_strength = 0.0
+		glance_release = 0.0
 	# Stagger walkers arriving in a batch. Never restart a near rig's
 	# ongoing glance or change the timing of a seated gesture.
 	if t == 0.0 and activity == ACT_WALK:
@@ -1967,6 +2063,13 @@ func update_crowd(dt: float) -> void:
 	else:
 		crowd_root = stand
 	root = crowd_root
+
+
+## Write the current gait straight from the pose, including on ticks
+## that only move the root. The renderer still owns slot packing.
+func add_to_crowd(renderer: CrowdRenderer, kind: int, look: Vector3i, body_scale: Vector3) -> bool:
+	return renderer.add(kind, crowd_root, look, outdoors, crowd_arm, crowd_hip_l, crowd_knee_l,
+			crowd_hip_r, crowd_knee_r, crowd_load, crowd_yaw, attention.x, body_scale)
 
 
 # One exact float32 word per resident, same buffer and draw count as

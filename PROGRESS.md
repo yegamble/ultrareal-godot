@@ -2,7 +2,71 @@
 
 Only verified facts go here, newest first.
 
+## 2026-12-27
+
+- [Hairline and profile at five metres](docs/reports/fringe-profile.md). The central tip dropped 7.29 px below the flanks, now 3.33 on Laptop and 3.58 on Medium. A broader mouth profile preserves the hollow above the chin. Rear hair still shows an even rhythm.
+
+- [Short cuts and moving eyes at five metres](docs/reports/temple-transition.md). Visible sideburn depth on the grey walker fell from 6.53 to 2.32 px on Laptop and from 6.86 to 2.14 px on Medium. Shaded eyes still have twice as many very dark pixels as the video samples.
+
+- [Silver crowns and open eyes at five metres](docs/reports/crown-margin.md). Coarse rear contrast fell from 13.0 to 10.43% on Laptop and 14.3 to 11.45% on Medium. The deepest fixed lid shadow in shade fell from 65.4 to 56.5%.
+
+- [Tapered roots and the underside of the nose](docs/reports/root-tip.md). The strongest aligned neckline step fell from 18 to 6 levels on Medium, 9 to 6 on Laptop. The walk trace now separates test bookkeeping and building phases. The historical 255.7 ms pause remains unresolved.
+
+- [Nape light and resting lips](docs/reports/nape-rest.md). Light short cuts now darken below the crown. Extra shelter fades out on dark colours. Some walkers show a broader contact shadow between the lips that narrows as they turn.
+
+- [Short hair and lower eyelids at five metres](docs/reports/forelock-lids.md). The short fringe now tapers on the way to receding temples. Open eyes in shade regain light below the iris. The largest hairline step fell from nine to six pixels on Laptop and ten to five on Medium. Sampling visibility on each resident reduced CPU time in the [isolated scan](BENCHMARKS.md#forelock-and-lower-eyelids--2026-12-27).
+
+- [Short hair in light and shade](docs/reports/short-highlights.md). Highlights break sooner along short locks. The near rig sets their length on each change of owner. Crowd meshes, colours and counts stay unchanged.
+
+- [Brows and short hair at five metres](docs/reports/brow-fringe.md). The inner brows follow the moving eye sockets. Short locks lie closer to the scalp and vary in width. The street replay includes both profiles.
+
+- [Ear folds in profile](docs/reports/ear-bowl.md). The bright rim stays visible around a darker recess. Walk traces now split time outside individual updates into setup, loop overhead and final accounting.
+
+- [Eye centres and grey hair](docs/reports/shaded-eyes.md). Shaded eyes have a softer edge and keep their side glances. Short grey hair follows the curve behind the ear.
+
 ## 2026-12-26
+
+- [Looking aside on a walk](docs/reports/glance-cheeks.md). Some walkers briefly relax one cheek. Closed lips have less red contrast, and a new five-metre replay checks the seam on Laptop and Medium.
+
+- [Nose and eye corners at five metres](docs/reports/nasal-bridge.md). Older faces have more depth between the eyes and softer lash shadows in the corners. Checked a moving camera, a walking glance and three views in the suburb.
+
+- [Ageing temples and cheeks](docs/reports/ageing-temples.md). Shorter tufts wrap around the ear, the grey hairline curves towards the crown and the upper cheek catches more light on older faces.
+
+- [Mouth contrast in profile](docs/reports/profile-lips.md). The lip crease remains visible in low sun during a five-metre camera pan. The Linux walk tracer separates delays during and between observations.
+
+- [Curly temples and ear light](docs/reports/curly-temple.md). Paused street profiles have shorter curls in front of the ear. All 128 walkers kept identical pose and colour data in paired submission tests.
+
+- [Jaw shadow and resident scans](docs/reports/jaw-shadow.md). The outer jaw now separates from the neck in profile. Visibility and capsule scans traverse residents directly in arrival order.
+
+- [Lower eyelids and late frames](docs/reports/lower-lid-light.md). A walking glance leaves a softer shadow on skin. The trace retains timing thread delays for peaks outside the detailed frame list.
+
+- [Temple shadows and mesh cost](docs/reports/temple-light.md). The square patch between the outer eye and ear now fades into skin. Check a side-lit face with `residents Medium side check-temple`. The head builder reserves triangle indices once per strip.
+
+- [Tied hair in profile and from behind](docs/reports/tied-hair-flow.md). Two tapered locks break up the outline below the tie. The highlight follows the curve through a turn. The main tip still looks blunt.
+
+- [Cheek lighting and pose cost](docs/reports/cheek-light-falloff.md). The shadow below the eye now turns gradually toward the jaw. Two profiles still have a hard edge near the temple. The pose solver reuses arm and breathing measurements.
+
+- [Damaged walls](docs/screenshots/damage/README.md). Bricks drop out and crack along the joints, render falls off its brickwork, boards snap to the studs and concrete spalls to aggregate and bars. On bare timber at 80 % damage the share of wall turning pale fell from 48.4 to 4.8 %. No reference photo of broken timber or concrete yet.
+
+- [Tied hair at five metres](docs/reports/tied-roots.md). The roots now sweep down toward the heavy temple as in the lit street clip. The tail still looks solid and the cheek lighting changes abruptly below the eyes.
+
+- [Gaze at five metres](docs/reports/gaze-contrast.md). With the head still, the dark centre now moves across both eyes. A narrower closed lash hides the gaze. Tied hair still looks sculpted, and in shade the eye sockets are too dark.
+
+- [Mouth shape in motion](docs/reports/lip-crease.md). Lip corners now rise or fall independently of the centre and the beard follows. On Medium the centre of the blue shirt’s lip crease gained contrast while both ends softened. Eye shadows still form a matching pair of bars, especially on the second walker.
+
+- [Pale hair and ear light](docs/reports/nape-light.md). The blue shift behind the ear dropped from 14.0 to 2.8 points in sunlight. Side light still looks cool. Examine the dark bars across the eyes and flat mouth in the front view.
+
+- [Light between curls](docs/reports/curl-light.md). At five metres the strongest narrow dark gap dropped from 75% to 28% on the Laptop group and from 65% to 27% on the turning walker. Two profiles remain at 44% and 48%. Inspect the sharp blue edge on white hair behind the ear.
+
+- [Softer light on the cheeks](docs/reports/cheek-light.md). The largest two-pixel step fell from 27–34% to 20–24% in four paused views. The real street examples ranged from 5–12%. Inspect the pointed dark gaps between curls next.
+
+- [The satchel swings clear of the thigh](docs/reports/satchel-arm.md). The moving sleeve and bag no longer intersect in the sampled stride. Next inspect the hard cheek shadow in profile and the unassigned time in nearby pose updates.
+
+- [Crown shape and mouth height](docs/reports/crown-silhouette.md) lowered the near-level width of the turning haircut from 61–64% to 29–38%. Lip height now varies with the face, and the beard follows. Next inspect shaded eyes and the straight arm beside the satchel through a stride.
+
+- [Eyes in motion and short curls](docs/reports/eye-lighting.md) retained three to five pixels of dark eye detail through four sampled turn frames and removed the white stripe across the silver temple. Shaded sockets still look too dark, and the mouths look similar at rest.
+
+- [Curls and satchel clearance](docs/reports/curly-fringe.md) softened the forehead edge from 1.44 to 2.39 pixels. The hand crossed the trousers in 60 of 336 sampled poses before and none after. The sleeve still clips the bag.
 
 - [Authored facial relief](docs/reports/authored-orbit.md) reduced average brow projection from 10.05 to 5.51 mm across ten faces. The lit eye remains distinct in the tracking pan. The live street replay exposes blunt curls, stiff shoulders and possible hand contact with the thigh.
 

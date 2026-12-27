@@ -283,11 +283,25 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 			// The shaft can occupy a fraction of a pixel. Retain the broader
 			// flow of a lock as individual fibres become unresolved.
 			float span = fwidth(around);
-			float locks = hh_noise(vec2(around * 48.0, coord * (hanging ? 2.6 : 7.0)));
+			float lock_y = coord * (hanging ? 2.6 : 7.0);
+			float broad = 1.0 - smoothstep(0.74, 2.5, span * 48.0);
+#ifdef HH_RESTING_FACE
+			// Short locks catch light in broken sections along the sweep.
+			if (part < 5.5 && hair_col.a < 0.5) {
+				// Lower rear locks carry their shelter above the height
+				// in UV.y. Keep direct lighting on the exposed fibres.
+				occl = 1.0 - 2.75 * max(0.0, min(uv.y, 0.70) - coord);
+				// Reduce coarse contrast after sampling the fine strands.
+				// The vertex roll eases the change from crown to temple.
+				float crown = clamp(3.5 * min(coord - uv.y, uv.y - 0.38), 0.0, 0.52);
+				broad *= 1.0 - max(crown, uv.x);
+				lock_y += (coord - 0.77) * 17.0;
+			}
+#endif
+			float locks = hh_noise(vec2(around * 48.0, lock_y));
 			// Short facial hairs break up the colour more than the cutout.
 			vec2 frequency = part > 6.5 ? vec2(580.0, 64.0) : vec2(320.0, 17.0);
 			float fine = 1.0 - (part > 6.5 ? 1.0 : 0.82) * smoothstep(0.45, 1.8, span * frequency.x);
-			float broad = 1.0 - smoothstep(0.74, 2.5, span * 48.0);
 			// Fully filtered beard fibres contribute their mean. Skip the
 			// four hash evaluations when the pixel spans many strands.
 			float strands = 0.5;
@@ -300,6 +314,17 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				// Wider groups survive downsampling. Vary the sheen along
 				// their direction instead of a uniform highlight on the shell.
 				float contrast = 1.0 - smoothstep(0.04, 0.42, L.hair.r);
+				// Grey and white fibres scatter more light. The blue channel
+				// separates them from even the lightest blond in linear RGB.
+				if (L.hair.b > 0.11) {
+					float pale = smoothstep(0.11, 0.40, L.hair.b);
+					sss = 0.14 * pale;
+					if (!hanging) {
+						// Some light returns through shorter hair from the scalp.
+						float undercoat = 1.0 - smoothstep(0.35, 0.88, coord);
+						albedo = mix(albedo, L.skin, 0.28 * pale * undercoat);
+					}
+				}
 				fibers = mix(fibers, locks, 0.27 + 0.19 * contrast);
 				// A band of lighter fibres curves over each lock. Break it
 				// at the valleys and keep recessed roots out of the sheen.
@@ -344,6 +369,21 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 		spec = 0.6;
 	} else if (part < 9.5) {
 		skin = true;
+	} else if (L.detail > 0.5) {
+		// Follow the tied length in the rest pose. The same broad locks
+		// catch the light and shelter the darker fibres between them.
+		float flow = around * 13.0 + coord * (2.8 - 1.9 * coord);
+		float locks = hh_noise(vec2(flow, coord * 2.0));
+		// Average at grazing angles and on the strip that wraps from
+		// column 9 to 0. Its angular coordinate runs nine times faster.
+		float limit = clamp(5.0 * fwidth(coord), 0.001, 0.056);
+		float resolved = 1.0 - smoothstep(0.5 * limit, limit, fwidth(around));
+		resolved *= smoothstep(0.0, 0.12, min(coord, 1.0 - coord));
+		float crest = mix(0.5, smoothstep(0.22, 0.78, locks), resolved);
+		float dark = 1.0 - smoothstep(0.018, 0.14, L.hair.r);
+		albedo = L.hair * mix(0.65, 1.37, crest);
+		rough = mix(0.74, 0.61, crest);
+		spec = mix(0.08, 0.42, crest) + 0.19 * dark * crest * crest;
 	} else {
 		float strands = hh_noise(vec2(around * 60.0, coord * 9.0));
 		albedo = L.hair * mix(0.68, 1.25, strands);
@@ -395,8 +435,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				} else {
 					// Once a head spans roughly 50 pixels, narrow creases and
 					// brows fall below one sample. Preserve their soft penumbra.
-					float small = smoothstep(0.008, 0.022, fwidth(uv.y));
+					vec2 face_pixel = fwidth(uv);
+					float small = smoothstep(0.008, 0.022, face_pixel.y);
 					float age = smoothstep(0.32, 0.82, coord);
+					float mature = small * smoothstep(0.17, 0.87, age);
 					float trait = hh_hash(L.skin.rg + L.iris.gb);
 					vec3 rest = vec3(0.0);
 #ifdef HH_RESTING_FACE
@@ -407,12 +449,25 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					float quiet = 1.0 - smoothstep(0.0, 0.38, max(L.speech.x, abs(L.speech.y)));
 					float smile = smoothstep(0.22, 0.92, rest.x) * quiet;
 					float side = sign(uv.x) * rest.z;
-					// Thin skin over the orbit is darker and cooler. Retain the
-					// rim of the eyelid when diffusion is enabled.
-					float face_weight = smoothstep(0.06, 0.12, around);
-					sss *= 1.0 - (0.38 + 0.34 * small) * face_weight;
+					// Return to the surrounding skin over the temples, forehead
+					// and chin. The cheekbone rises towards the ear, so the
+					// transition below the lid curves up at its outer end.
+					float face = smoothstep(0.06, 0.15, around) * smoothstep(0.0, 0.09, min(0.25 - q.y, q.y + 0.46));
+					float cheek = smoothstep(0.078, 0.158, min(q.x, -0.13 * face - 2.0 * q.y));
+					sss *= 1.0 - (0.38 + 0.34 * small) * (1.0 - cheek) * face;
 					float wall = hh_ellipse(q, vec2(0.057 - 0.12 * (q.y + 0.13), -0.101), vec2(0.024, 0.085), 0.85);
 					albedo *= 1.0 - small * 0.15 * wall;
+					if (age > 0.17 && q.x < 0.105 && q.y > -0.156 && q.y < 0.032) {
+						// Shelter the sloping walls from skylight. Fade into the
+						// inner sockets above and the existing tip light below.
+						float bridge = mature * (1.0 - smoothstep(0.042, 0.094, abs(q.y + 0.062)));
+						float shelter = 0.30 * bridge * wall;
+						float ridge = 1.0 - smoothstep(0.0, 0.038, q.x);
+						occl *= 1.0 - shelter;
+						// Offset the direct-light share of AO (0.30 in human.gdshader)
+						// so a sunlit wall keeps its own modelling from the mesh.
+						albedo *= 1.0 + 0.30 * shelter + 0.058 * bridge * ridge;
+					}
 					float hollow = hh_ellipse(q, vec2(0.127, 0.013), vec2(0.094, 0.075), 0.58);
 					// The orbital recess already shades the upper lid. At street
 					// scale keep a narrow plane of skin between lash and brow.
@@ -420,41 +475,78 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					albedo *= 1.0 + 0.21 * small * orbit;
 					occl += 0.13 * small * orbit;
 					float flush = hh_ellipse(q, vec2(0.178, -0.125), vec2(0.101, 0.102), 0.83);
-					albedo *= vec3(1.0) + vec3(0.155, -0.104, -0.146) * flush;
+					albedo *= vec3(1.0) + vec3(0.155, -0.104, -0.146) * (flush * face);
 					// Gradual colour zones, independent of the light direction.
-					albedo *= mix(vec3(0.95, 0.987, 1.02), vec3(1.06, 1.035, 0.925), smoothstep(-0.32, 0.12, q.y));
+					vec3 skin_tint = mix(vec3(0.95, 0.987, 1.02), vec3(1.06, 1.035, 0.925), smoothstep(-0.32, 0.12, q.y));
+					albedo *= mix(vec3(1.0), skin_tint, face);
 					// Let the lower lid roll into a diagonal crease towards
 					// the temple. The cheek pushes up against it in a smile.
 					float orbit_edge = q.y + 0.068 - 2.25 * (q.x - 0.136) * (q.x - 0.136) - smile * 0.016;
 					float tear = 1.0 - smoothstep(0.0, 0.017, abs(orbit_edge));
 					albedo *= 1.0 - tear * hollow * (0.11 + 0.32 * age);
-					float fold = q.x - (0.093 - (q.y + 0.21) * 0.34);
+					// A delayed release on the turning side draws the lower
+					// fold out with the mouth corner. Keep its nasal root fixed.
+					float relax = 0.0;
+#ifdef HH_RESTING_FACE
+					relax = max(0.0, sign(uv.x) * attention.w) * quiet;
+#endif
+					float cheek_spread = relax * smoothstep(0.18, 0.29, -q.y);
+					float fold = q.x - (0.093 - (q.y + 0.21) * 0.34) - 0.011 * cheek_spread;
 					float brow_fold = abs(q.y - 0.157 + q.x * q.x * 0.5);
 					albedo *= 1.0 - 0.12 * age * (1.0 - smoothstep(0.0, 0.006, brow_fold)) * (1.0 - smoothstep(0.115, 0.19, q.x));
-					albedo *= 1.0 - (0.05 + 0.15 * age) * hh_ellipse(vec2(fold, q.y), vec2(0.0, -0.252), vec2(0.009, 0.078), 0.8);
+					// Carry cheek compression along the nasolabial fold.
+					float nasolabial = hh_ellipse(vec2(fold, q.y), vec2(0.0, -0.252),
+							vec2(0.009 + 0.014 * small, 0.078 + 0.007 * small), 0.8);
+					nasolabial *= 1.0 - 0.28 * cheek_spread;
+					albedo *= 1.0 - (0.05 + 0.15 * age + small * (0.14 + 0.13 * smile)) * nasolabial;
+					// As the lower cheek loses fullness, keep light on the
+					// bone and shelter the broad plane below. The hollow
+					// rises towards the ear and lifts with the cheek.
+					if (age > 0.17 && q.y < -0.04 && q.y > -0.41) {
+						float relief = mature * face;
+						float slope = q.y - 0.54 * (q.x - 0.206) - 0.016 * smile;
+						float under = hh_ellipse(vec2(q.x, slope), vec2(0.206, -0.238), vec2(0.068, 0.063), 0.84);
+						albedo *= 1.0 + relief * (0.23 * flush * cheek - 0.28 * under - 0.18 * nasolabial);
+						occl *= 1.0 - 0.18 * relief * under;
+					}
 					if (q.y < -0.075 && q.y > -0.235 && q.x < 0.105) {
 						// Separate the two nostrils with a narrow strip of skin.
 						float nostril = hh_ellipse(vec2(q.x, q.y + 0.22 * (q.x - 0.044)),
 								vec2(0.041, -0.169), vec2(0.013, 0.008 + 0.004 * small), 0.76);
 						float tip = hh_ellipse(q, vec2(0.0, -0.144), vec2(0.068, 0.054), 0.52);
 						albedo *= vec3(1.0) + vec3(0.09, -0.036, -0.055) * tip;
-						// The septum rounds into the lip. Concentrate occlusion under
-						// each nostril, leaving a break in the middle.
-						float base = hh_ellipse(q, vec2(0.039, -0.173 + 0.085 * q.x), vec2(0.022, 0.017), 0.82);
-						albedo *= 1.0 + 0.17 * tip * small;
-						albedo *= (1.0 - 0.85 * nostril) * (1.0 - 0.32 * small * base);
+						// At street scale each opening is about one pixel. Carry its
+						// shadow up the wing, keeping the septum between them lit.
+						float base = hh_ellipse(q, vec2(0.040, -0.182 + 0.27 * q.x), vec2(0.029, 0.022), 0.76);
+						// A lower tip shelters the curved strip of skin between
+						// the nostrils. Roll its highlight off before the underside.
+						float under_tip = mature * tip * smoothstep(0.150, 0.176, -q.y);
+						occl *= 1.0 - 0.68 * under_tip * (1.0 - 0.85 * base);
+						albedo *= 1.0 + 0.17 * (tip * small - under_tip) * (1.0 - base);
+						albedo *= (1.0 - 0.85 * nostril) * (1.0 - 0.48 * small * base);
 						sss *= 1.0 - 0.53 * nostril;
 					}
 					if (q.y < -0.185) {
 						float mx = q.x / (mix(0.094, 0.119, trait) * (1.0 - 0.24 * L.speech.y + 0.09 * smile));
+						// Let the corner widen by about 3 mm without pulling
+						// the centre of the lip seam or the Cupid's bow across.
+						mx *= 1.0 - 0.11 * relax * smoothstep(0.30, 0.95, mx);
 						float width = max(0.0, 1.0 - mx * mx);
 						float seam = -0.305 + mx * mx * (trait - 0.33) * 0.019 + uv.x * (0.04 - trait * 0.08);
-						seam += smoothstep(0.12, 1.0, mx) * (quiet * (0.012 * rest.x + 0.006 * side) + 0.018 * smile);
+						// Lift the outer third with the cheek. Let the two
+						// corners engage unevenly, releasing during speech.
+						float still = small * quiet;
+						// Keep the close profile for speech. At five metres a
+						// one-sided lift would otherwise disappear into one pixel.
+						vec3 weights = mix(vec3(0.012, 0.006, 0.018), vec3(0.013, 0.019, 0.012), small);
+						float lift = quiet * (weights.x * rest.x + weights.y * side) + weights.z * smile;
+						lift += relax * (0.009 + 0.004 * small - lift);
+						seam += smoothstep(0.12 - 0.06 * small, 1.0 - 0.18 * small, mx) * lift;
 						seam -= quiet * mx * mx * (trait - 0.33) * 0.013;
 						float bow = 1.0 - smoothstep(0.0, 0.28, abs(mx - 0.26));
 						// Central upper-lip fullness dips into the contact line.
 						// Fade to the existing corner positions during speech.
-						seam += (0.005 * bow - 0.0035) * width;
+						seam += (0.005 * bow - 0.0035 + still * 0.0025 * (bow - 0.5)) * width;
 						// The jaw bone already stretches the strip between the lips.
 						// Open a narrow gap in rest UVs, keeping the corners sealed.
 						float gap = L.speech.x * width * width * (0.012 + 0.002 * L.speech.y);
@@ -468,7 +560,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float lips = 1.0 - smoothstep(-0.004, 0.009, edge_y - height);
 						lips *= 1.0 - smoothstep(0.82, 1.1, mx);
 						float jaw = smoothstep(0.185, 0.3, -q.y) * (1.0 - lips);
-						jaw *= (0.64 + 0.84 * grain) * face_weight;
+						jaw *= (0.64 + 0.84 * grain) * smoothstep(0.06, 0.12, around);
 						albedo *= 1.0 - jaw * L.stubble * vec3(0.25, 0.21, 0.15);
 						float lower = smoothstep(-0.032, -0.013, dy + gap);
 						// Vary the reflected band across the curved lower lip.
@@ -477,18 +569,61 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// The wet lower lip catches light, the upper lip
 						// faces down, and the corners sink into the cheeks.
 						float highlight = width * (1.0 - smoothstep(0.0, 0.017, abs(dy + gap + 0.019)));
-						tint *= vec3(1.13, 0.88, 0.93) + 0.31 * highlight;
+						tint *= vec3(1.13, 0.88, 0.93) + (0.31 + 0.52 * still) * highlight;
+						float row = max(face_pixel.y, 0.02);
+						float parted = 0.0;
+#ifdef HH_RESTING_FACE
+						// On a small closed mouth the vermilion and neighbouring
+						// skin share pixels. Fade before the stubble rim takes
+						// over or a single sample can flash during a camera pan.
+						float front_lip = still * (1.0 - smoothstep(0.96 * row, 1.37 * row, face_pixel.x));
+						// The same pixel covers more lip as the head turns.
+						// Narrow the shadow of a relaxed opening in that view.
+						parted = mix(still, front_lip, 0.45) * smoothstep(0.41, 0.81, -rest.x) * width * width;
+						tint *= vec3(1.0) + front_lip * vec3(-0.16, 0.08, 0.065);
+						// Break up the lit shelf between the nose and Cupid's bow.
+						float groove = hh_ellipse(vec2(mx, dy), vec2(0.0, 0.065), vec2(0.47, 0.057), 0.82);
+						albedo *= 1.0 - 0.26 * front_lip * groove;
+#endif
+						// A closed lower lip casts a short soft shadow in
+						// the hollow above the chin. Leave its edge lit.
+						float shade = 1.0 - smoothstep(0.0, 0.029, abs(dy + 0.055 * fullness));
+						albedo *= 1.0 - 0.48 * still * shade * width * width;
+						// Taper the contact line into the cheek, preserving
+						// the centre when a corner turns away from view.
+						float taper = still * smoothstep(0.48, 1.05, mx);
+						lips *= 1.0 - 0.30 * taper;
 						albedo = mix(albedo, tint, lips);
 						float corner = hh_ellipse(vec2(mx, dy), vec2(0.91, -0.003), vec2(0.22, 0.017), 0.73);
 						// Light falls off into the corners as the lips part.
 						// Reuse the lip and crease masks to keep the centre roll lit.
 						float recess = (1.0 - small) * (1.0 - quiet) * max(lips, corner) * (1.0 - width);
 						occl *= 1.0 - 0.86 * recess;
-						albedo *= 1.0 - 0.38 * corner - 0.30 * recess;
-						float mouth = (1.0 - smoothstep(0.0008 - feather, 0.009 + 0.006 * small + feather, edge_y)) * (1.0 - smoothstep(0.9, 1.08, mx));
+						albedo *= 1.0 - 0.38 * corner * (1.0 - taper) - 0.30 * recess;
+						// Let the lower lip drop more than the upper. Only
+						// speech can expose the teeth or open the jaw.
+						float contact = abs(dy + 0.006 * parted) - gap - 0.010 * parted;
+						float edge = 0.009 + 0.006 * small + feather + 0.005 * parted;
+						float mouth = 1.0 - smoothstep(0.0008 - feather, edge, contact);
+						mouth *= 1.0 - smoothstep(0.9, 1.08, mx);
+						mouth *= 1.0 - 0.6 * taper;
 						albedo *= 1.0 - (0.42 + 0.34 * width) * mouth;
 						sss *= 1.0 - 0.58 * mouth;
 						rough = mix(rough, 0.38, lips);
+						// At a grazing angle the lower lip and the stubble below
+						// share a pixel. Keep the contact dull and return light
+						// to the rounded surface immediately below the crease.
+						if (L.stubble > 0.0 && still > 0.0) {
+							float side_view = smoothstep(1.12 * row, 1.86 * row, face_pixel.x);
+							float rim = still * side_view * smoothstep(0.0, 0.7, L.stubble)
+									* (1.0 - smoothstep(0.76, 1.48, mx));
+							float fold = rim * (1.0 - smoothstep(0.002, 0.023, abs(dy)));
+							rough = mix(rough, 0.85, fold);
+							spec *= 1.0 - 0.71 * fold;
+							occl *= 1.0 - 0.41 * fold;
+							albedo *= 1.0 - 0.24 * fold;
+							albedo += L.skin * rim * 0.48 * (1.0 - smoothstep(0.0, 0.024, abs(dy + 0.033)));
+						}
 						if (gap > 0.0 && mouth > 0.0) {
 							float inside = smoothstep(0.0, 0.006 + 0.65 * feather, gap) * mouth;
 							// The incisors sit behind the lip. Their lower edge follows
@@ -509,15 +644,25 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						}
 					}
 					if (q.y > 0.0 && q.y < 0.15 && q.x < 0.26) {
-						// Sparse inner ends, denser arch and a fine outer tail.
+						// The wider inner head follows the rim down toward the
+						// bridge. The finer outer hairs thin out over the arch.
 						float bx = (q.x - 0.144) / 0.1;
+						float medial = small * (1.0 - smoothstep(-0.76, -0.06, bx));
 						float brow_y = 0.068 + trait * 0.019 - (0.010 + 0.019 * trait) * bx * bx + 0.005 * bx + uv.x * 0.018;
 						brow_y += 0.016 + 0.006 * small + (0.014 * rest.y + 0.009 * side) * (1.0 - 0.44 * bx);
 						brow_y += 0.017 * L.attention.z * (0.9 - 0.27 * bx + uv.x);
+						brow_y -= (0.013 - 0.007 * trait) * medial;
+						float dy = q.y - brow_y;
 						float bw = (0.009 + 0.005 * trait + 0.002 * grain + 0.005 * small) * (1.0 - smoothstep(0.0, 1.0, bx));
-						float brow = smoothstep(-1.0, -0.62, bx) * (1.0 - smoothstep(0.69, 1.06, bx));
-						brow *= 1.0 - smoothstep(-0.007, 0.008, abs(q.y - brow_y) - bw);
-						albedo = mix(albedo, min(L.hair * 0.85, L.skin * 0.45), brow * (0.77 + 0.12 * grain - 0.085 * small));
+						float feather = 0.007 + 0.005 * small + 0.003 * medial;
+						float taper = smoothstep(-1.0 - 0.24 * small, -0.62, bx) * (1.0 - smoothstep(0.69, 1.06, bx));
+						taper *= smoothstep(0.0, 0.018, min(q.y, 0.15 - q.y));
+						float brow = taper * (1.0 - smoothstep(-feather, feather + 0.001, abs(dy) - bw - 0.004 * medial));
+						float density = 0.77 + 0.12 * grain - 0.22 * small + 0.15 * medial;
+						albedo = mix(albedo, min(L.hair * 0.85, L.skin * 0.45), brow * density);
+						// Carry the shelter under the moving brow into the inner
+						// socket, leaving the centre of the upper lid exposed.
+						occl *= 1.0 - 0.34 * medial * taper * (1.0 - smoothstep(0.0, 0.054, abs(dy + 0.022)));
 					}
 					if (abs(q.y) < 0.08 && abs(q.x - socket.x) < 0.073) {
 						// Partners share a turn clock but still blink independently.
@@ -544,7 +689,8 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// Filter the two lids separately. A narrow aperture can
 						// fall between pixel centres, a closed one stays closed.
 						float pixel = 0.0025 + 0.0075 * small;
-						float eye = smoothstep(-pixel, pixel, q.y - lower) - smoothstep(-pixel, pixel, q.y - upper);
+						float above_lower = smoothstep(-pixel, pixel, q.y - lower);
+						float eye = above_lower - smoothstep(-pixel, pixel, q.y - upper);
 						vec2 pupil = vec2(sign(uv.x) * socket.x, 0.001) + gaze;
 						float radius = length(uv - pupil);
 						// Shade the exposed curve and inner corner when looking aside.
@@ -552,10 +698,14 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						color *= 0.63 + 0.37 * smoothstep(0.0, 0.012, q.y - lower);
 						// At distance the lid casts a continuous shadow across
 						// the narrow ends of the eye, beyond the edge of the iris.
-						color *= 1.0 - 0.48 * small * (1.0 - arc);
+						color *= 1.0 - 0.18 * small * (1.0 - arc);
 						vec3 iris = mix(L.iris, vec3(dot(L.iris, vec3(0.3, 0.6, 0.1))), 0.23);
-						// Filter the limbus over the same footprint as the lids.
-						float rim = smoothstep(0.026 - pixel, 0.026 + pixel, radius);
+						// A centred iris can occupy just two dark columns. Blend
+						// the rim there, keeping it distinct against the exposed
+						// white of the eye as the pupil reaches either corner.
+						float centred = 1.0 - smoothstep(0.004, 0.024, abs(gaze.x));
+						float limbus = pixel + 0.005 * small * centred;
+						float rim = smoothstep(0.026 - limbus, 0.026 + limbus, radius);
 						color = mix(iris * mix(0.83, 0.38, smoothstep(0.015, 0.025, radius)), color, rim);
 						color = mix(vec3(0.006 + 0.025 * small), color, smoothstep(0.011 - pixel, 0.011 + pixel, radius));
 						color *= 0.52 + 0.48 * smoothstep(0.0, 0.022, upper - q.y);
@@ -564,29 +714,79 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float spread = 1.0 + 1.9 * small;
 						color += vec3(0.39 / (spread * spread)) * hh_ellipse(uv, pupil + vec2(-0.007, 0.007), vec2(0.005 * spread), 0.52);
 						float edge = 1.0 - smoothstep(0.83, 1.15, abs(x));
-						float lash = 1.0 - smoothstep(0.0025, 0.010 + (0.006 + 0.010 * abs(x)) * small, abs(q.y - upper));
+						// A closed lash should narrow to a line at street scale.
+						float lash_width = 0.010 + (0.026 + 0.006 * abs(x)) * small * (1.0 - 0.53 * blink);
+						float lash = 1.0 - smoothstep(0.0025, lash_width, abs(q.y - upper));
+						// The filtered upper lash can spill onto skin below the
+						// eye corners. Keep the lower margin tied to the lid.
+						float open_lid = small * (1.0 - blink);
+						lash *= 1.0 - open_lid * (1.0 - above_lower) * (0.80 - 0.60 * arc);
 						// The fold unfolds above the moving lash line.
 						float fold_y = upper + 0.012 + 0.012 * trait + 0.021 * closing;
 						float crease = (1.0 - 0.78 * blink) * (1.0 - smoothstep(0.001, 0.009, abs(q.y - fold_y)));
 						float bag = 1.0 - smoothstep(0.0, 0.018, abs(q.y - lower + 0.023));
+						// The lower lid catches sky even without a pronounced
+						// bag. Keep its nasal end sheltered and follow the lid
+						// as the cheek rises, fading before the tear trough.
+						float roll = 1.0 - smoothstep(0.0, 0.032, abs(q.y - lower + 0.020));
+						float lower_roll = open_lid * arc * roll * (0.94 + 0.15 * x);
+						// The rounded margin of a younger lid catches sky closer
+						// to the opening. Fade before the trough and as it shuts.
+						float margin = open_lid * (1.0 - age) * (1.0 - above_lower);
+						margin *= (0.85 + 0.12 * x) * (1.0 - smoothstep(0.0, 0.026, lower - q.y));
 						float lid = 1.0 - smoothstep(0.008, 0.032, abs(q.y - upper - 0.026));
 						lid *= 1.0 - smoothstep(0.07, 0.08, q.y);
 						// The brow blocks more skylight near the corners. Keep a
 						// narrow lit plane above the lash in direct sun.
 						float corner = (1.0 - arc) * (1.0 - smoothstep(0.017, 0.052, abs(q.y - upper)));
-						float cover = small * edge * (0.30 * lid + 0.65 * corner);
+						float cover = small * edge * (0.16 * lid + 0.14 * corner);
 						occl *= 1.0 - cover;
-						albedo *= 1.0 + (0.24 + 0.61 * small) * edge * lid;
-						albedo *= 1.0 - edge * ((0.87 - 0.16 * small) * lash + (0.34 - 0.27 * small) * crease + (0.09 + 0.23 * age) * bag);
+						albedo *= 1.0 + (0.24 + 0.14 * small) * edge * lid;
+						// On a small, deep-set eye the filtered lash covers both
+						// corners. Let some light through there as the lid opens.
+						float softening = mature * (1.0 - blink);
+						float outer = softening * rim;
+						// Ease the dark fold in proportion to its depth. Use
+						// ambient light for the rest so sunlit skin stays soft.
+						albedo *= 1.0 - edge * ((0.87 - 0.16 * small - 0.14 * outer) * lash
+								+ (0.34 - 0.27 * small) * crease + (0.09 + 0.23 * age + 0.20 * open_lid) * bag
+								- (0.012 + 0.288 * age) * lower_roll);
+						albedo *= 1.0 + 0.30 * edge * margin;
 						// Resolve the reflected lid at subpixel apertures.
 						color = mix(color, L.skin, 0.045 * small * arc);
-						albedo = mix(albedo, color, eye);
-						rough = mix(rough, 0.23, eye);
+						albedo = mix(albedo, color * (1.0 - 0.32 * small), eye);
+						// Seen from the street, the upper lashes share a pixel
+						// with the exposed iris. They shade both skin and eye.
+						float lash_shadow = small * edge * lash;
+						albedo *= 1.0 - lash_shadow * (0.39 + 0.30 * eye - 0.24 * outer);
+						// An open eye exposes a taper of sclera. At a distance
+						// the lashes merge into it before they reach the corners.
+						float taper = open_lid * edge * rim;
+						albedo *= 1.0 - (0.55 * small - 0.22 * softening) * edge * corner * (1.0 - 0.56 * taper);
+						// Keep a short arc of upper lash connected to the iris.
+						albedo *= 1.0 + (0.56 - 0.30 * arc * centred) * taper * lash;
+						rough = mix(rough, 0.23 + 0.61 * small, eye);
 						sss *= (1.0 - eye) * (1.0 - edge * lash);
-						// Keep the orbital shadow on the lid. Only the exposed eye
-						// recovers skylight in the depths of the socket.
-						occl = mix(occl, 1.0, edge * eye);
-						spec *= 1.0 - 0.46 * eye;
+						// The unresolved lid shares the eye's skylight. Reduce
+						// lash glare and spread the corneal reflection across the pixel.
+						float exposed = mix((1.0 - 0.35 * age) * lower_roll, 1.0, margin);
+						occl = mix(occl, 1.0, edge * max(max(eye, small * lash), exposed));
+						// At street distance reflected light across the cornea
+						// can wash out the two pixels carrying the gaze. Hold
+						// the iris dark under the lids, leaving the corners lit.
+						float core = small * (1.0 - rim);
+						// Return more diffuse light on the lower half of the
+						// iris, away from the lash. A closed lid hides it all.
+						float bounce = smoothstep(0.0, 0.034, upper - q.y);
+						albedo += vec3(0.005 + centred * (0.003 + 0.014 * bounce)) * core * eye;
+						// Light from the lower lid and exposed corners.
+						// Keep the pupil dark as the iris moves under the lid.
+						float return_light = edge * open_lid * (0.32 + 0.68 * rim);
+						return_light *= 1.0 - eye * (1.0 - rim);
+						return_light *= 0.26 * lash + (0.65 + 0.12 * x) * (bounce * eye + margin);
+						occl = mix(occl, 1.0, return_light);
+						albedo += return_light * (vec3(0.022, 0.009, 0.004) + 0.16 * L.skin);
+						spec = mix(spec * (1.0 - 0.64 * lash_shadow), 0.162 + 0.70 * small - 0.84 * core, eye);
 					}
 				}
 			}
@@ -612,5 +812,24 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 	occl *= ao < 0.9 && part < 0.5 ? mix(0.7, 1.0, ao) : 1.0;
 	if (part > 8.5 && part < 9.5) {
 		occl *= mix(0.8, 1.0, ao);
+		if (L.detail > 0.5 && around > 0.7) {
+			// Pinna UVs run forward and up from the ear centre. Shelter
+			// the bowl below the ridge, leaving the rim and lobe lit.
+			float bowl = hh_ellipse(uv, vec2(0.006, -0.013), vec2(0.042, 0.063), 0.57);
+			bowl *= 1.0 - smoothstep(0.10, 0.76, ao);
+			occl *= 1.0 - 0.34 * bowl;
+			spec *= 1.0 - 0.58 * bowl;
+			sss *= 1.0 - 0.35 * bowl;
+		} else if (L.detail > 0.5 && uv.y < -0.20) {
+			// The underside of the jaw shelters the neck from the sky.
+			// Follow its rise towards the ear, fading into the existing
+			// chin shadow and back to open skin above the collar.
+			float under = uv.y + 0.31 + 0.66 * around;
+			float shelter = smoothstep(-0.04, 0.035, around) * smoothstep(-0.50, -0.40, uv.y);
+			shelter *= 1.0 - smoothstep(-0.04, 0.08, under);
+			shelter *= 1.0 - smoothstep(0.09, 0.17, around);
+			occl *= 1.0 - 0.12 * shelter;
+			albedo *= 1.0 - 0.25 * shelter;
+		}
 	}
 }
