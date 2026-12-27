@@ -2,6 +2,30 @@
 
 Only verified facts go here, newest first.
 
+## 2026-12-27
+
+- [Short hair at the neck](docs/reports/nape-and-throat.md). The hair-to-skin transition widened from 0.90 to 1.29 px on Laptop and 0.83 to 1.59 px on Medium. The strongest bend beneath the chin dropped from a median 86.8° to 45.8° across ten heads.
+
+- [Hairline and profile at five metres](docs/reports/fringe-profile.md). The central tip dropped 7.29 px below the flanks, now 3.33 on Laptop and 3.58 on Medium. A broader mouth profile preserves the hollow above the chin. Rear hair still shows an even rhythm.
+
+- [Short cuts and moving eyes at five metres](docs/reports/temple-transition.md). Visible sideburn depth on the grey walker fell from 6.53 to 2.32 px on Laptop and from 6.86 to 2.14 px on Medium. Shaded eyes still have twice as many very dark pixels as the video samples.
+
+- [Silver crowns and open eyes at five metres](docs/reports/crown-margin.md). Coarse rear contrast fell from 13.0 to 10.43% on Laptop and 14.3 to 11.45% on Medium. The deepest fixed lid shadow in shade fell from 65.4 to 56.5%.
+
+- [Tapered roots and the underside of the nose](docs/reports/root-tip.md). The strongest aligned neckline step fell from 18 to 6 levels on Medium, 9 to 6 on Laptop. The walk trace now separates test bookkeeping and building phases. The historical 255.7 ms pause remains unresolved.
+
+- [Nape light and resting lips](docs/reports/nape-rest.md). Light short cuts now darken below the crown. Extra shelter fades out on dark colours. Some walkers show a broader contact shadow between the lips that narrows as they turn.
+
+- [Short hair and lower eyelids at five metres](docs/reports/forelock-lids.md). The short fringe now tapers on the way to receding temples. Open eyes in shade regain light below the iris. The largest hairline step fell from nine to six pixels on Laptop and ten to five on Medium. Sampling visibility on each resident reduced CPU time in the [isolated scan](BENCHMARKS.md#forelock-and-lower-eyelids--2026-12-27).
+
+- [Short hair in light and shade](docs/reports/short-highlights.md). Highlights break sooner along short locks. The near rig sets their length on each change of owner. Crowd meshes, colours and counts stay unchanged.
+
+- [Brows and short hair at five metres](docs/reports/brow-fringe.md). The inner brows follow the moving eye sockets. Short locks lie closer to the scalp and vary in width. The street replay includes both profiles.
+
+- [Ear folds in profile](docs/reports/ear-bowl.md). The bright rim stays visible around a darker recess. Walk traces now split time outside individual updates into setup, loop overhead and final accounting.
+
+- [Eye centres and grey hair](docs/reports/shaded-eyes.md). Shaded eyes have a softer edge and keep their side glances. Short grey hair follows the curve behind the ear.
+
 ## 2026-12-26
 
 - [Joint limits of people](docs/reports/people-joint-limits.md). A validator now checks poses against measured human joint ranges and speeds. The sweep recorded 57 kinds of error in today's poses, mainly ankles in every gait, folded elbows and the legs in a jump. The animation is unchanged.
@@ -25,6 +49,8 @@ Only verified facts go here, newest first.
 - [Tied hair in profile and from behind](docs/reports/tied-hair-flow.md). Two tapered locks break up the outline below the tie. The highlight follows the curve through a turn. The main tip still looks blunt.
 
 - [Cheek lighting and pose cost](docs/reports/cheek-light-falloff.md). The shadow below the eye now turns gradually toward the jaw. Two profiles still have a hard edge near the temple. The pose solver reuses arm and breathing measurements.
+
+- [Damaged walls](docs/screenshots/damage/README.md). Bricks drop out and crack along the joints, render falls off its brickwork, boards snap to the studs and concrete spalls to aggregate and bars. On bare timber at 80 % damage the share of wall turning pale fell from 48.4 to 4.8 %. No reference photo of broken timber or concrete yet.
 
 - [Tied hair at five metres](docs/reports/tied-roots.md). The roots now sweep down toward the heavy temple as in the lit street clip. The tail still looks solid and the cheek lighting changes abruptly below the eyes.
 

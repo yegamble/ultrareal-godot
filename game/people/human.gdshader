@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
 instance uniform vec4 skin_col : source_color = vec4(0.7, 0.52, 0.42, 1.0);
+// Alpha selects short scalp locks (0) or the regular length (1).
 instance uniform vec4 hair_col : source_color = vec4(0.1, 0.06, 0.04, 1.0);
 instance uniform vec4 top_col : source_color = vec4(0.3, 0.35, 0.5, 1.0);
 instance uniform vec4 bottom_col : source_color = vec4(0.15, 0.17, 0.22, 1.0);
@@ -33,6 +34,25 @@ varying flat float v_part;
 void vertex() {
 	v_c0 = CUSTOM0;
 	v_part = CUSTOM0.x;
+	// Short locks use CUSTOM0.z for fibre flow. Reuse their angular UV
+	// for a soft roll over the ears, wrapping before interpolation.
+	if (v_part == 5.0 && hair_col.a < 0.5) {
+		float radial = abs(fract(UV.x - 0.25) - 0.5);
+		float side = abs(radial - clamp(radial, 0.18, 0.25));
+		float roll = 1.0 - smoothstep(0.04, 0.12, side);
+		roll *= 1.0 - smoothstep(0.045, 0.135, abs(CUSTOM0.y - 0.69));
+		float silver = smoothstep(0.11, 0.15, hair_col.b);
+		UV.x = 0.39 * roll * silver;
+		// Break up parallel bands without moving the silhouette.
+		v_c0.z += 0.043 * UV.x * (hh_hash(CUSTOM0.zy) - 0.5);
+		// Below the roll, negative UV.x carries skin coverage at the
+		// nape. Leave the crown ribbons and the front taper alone.
+		// Darker dyes already have a soft transition from the mesh.
+		if (CUSTOM0.y < 0.46) {
+			float taper = 1.0 - smoothstep(0.106, 0.164, radial);
+			UV.x -= 0.94 * silver * taper * (1.0 - smoothstep(0.765, 1.0, CUSTOM0.w));
+		}
+	}
 	// The jaw opens independently. Push the lip pad along the head
 	// axis for rounded sounds and draw it back slightly when spread.
 	// The front arc excludes ears and the matching UVs on the nape.

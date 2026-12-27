@@ -799,6 +799,11 @@ func test_cpu_cost_50_and_128_people() -> void:
 			# process_frame signals without sampling wall time in the loop.
 			var unix_ms := Time.get_unix_time_from_system() * 1000.0
 			var now := Time.get_ticks_usec()
+			var offset := -1
+			if frame_counts.has(&"people_physics_start_us"):
+				offset = int(frame_counts.people_physics_start_us) - (frame_peak_end - frame_peak_us)
+				check(offset >= 0 and offset + int(frame_counts.people_physics_max_us) <= frame_peak_us,
+						"the slowest physics tick belongs to the longest frame")
 			print("CROWD_FRAME ", JSON.stringify({
 				"population": n, "submitted_min": submitted, "frames": count, "measured_s": (last - start) / 1e6,
 				"unix_ms": unix_ms - (now - frame_peak_end) / 1000.0, "people_ms": frame_people_ms,
@@ -807,6 +812,10 @@ func test_cpu_cost_50_and_128_people() -> void:
 				"heartbeat_late_ms": hb.max_late_ms(frame_peak_end - frame_peak_us, frame_peak_end),
 				"physics_steps": frame_counts.get(&"people_physics_steps", 0),
 				"longest_physics_step_us": frame_counts.get(&"people_physics_max_us", 0),
+				"longest_physics_start_us": offset,
+				"longest_physics_write_us": frame_counts.get(&"people_physics_write_us", 0),
+				"longest_physics_targets": frame_counts.get(&"people_physics_targets", 0),
+				"longest_physics_reused": frame_counts.get(&"people_physics_reused", 0),
 				"body_targets": frame_counts.get(&"people_body_targets", 0),
 				"body_reused": frame_counts.get(&"people_body_reused", 0),
 			}))
@@ -843,24 +852,31 @@ func test_pose_support_preserves_the_sample_and_floor_cache() -> void:
 	p.set_identity(_ident(1, 0, 38, 1.65))
 	p.activity = HumanPose.ACT_WALK
 	p.pos.y = 0.1
-	sys._drive_pose(p)
+	p.drive_pose(sys)
 	check_eq(p.pose.floor_y, p.pos.y, "missing terrain falls back to sample height")
 	# Simulate a cached path just below the interpolated walkway.
 	p.floor_cache = 0.0
 	p.pos.z = 0.011
-	sys._drive_pose(p)
+	p.drive_pose(sys)
 	check_eq(p.pose.pos, Vector3(0, 0, 0.011), "walker follows ground within cache range")
 	check_eq(p.pos, Vector3(0, 0.1, 0.011), "grounding preserves sample")
 	p.pos.z = 0.022
-	sys._drive_pose(p)
+	p.drive_pose(sys)
 	check_eq(p.pose.floor_y, p.pos.y, "small steps accumulate from the last query")
 	p.floor_cache = -0.4
 	p.activity = HumanPose.ACT_TALK
-	sys._drive_pose(p)
+	p.drive_pose(sys)
 	check(p.pose.seated_by_height and p.pose.pos == p.pos, "retain seat height on a cache hit")
 	p.indoors = true
-	sys._drive_pose(p)
+	p.drive_pose(sys)
 	check(not p.pose.seated_by_height and not p.pose.outdoors, "entering a building invalidates outdoor support")
+	p.activity = HumanPose.ACT_SLEEP
+	p.heading = 0.25
+	p.drive_pose(sys)
+	check(p.lie_resolved and p.pose.lie_yaw == 0.25 + PI, "resolve sleep direction without a nearby bed")
+	p.heading = 0.75
+	p.drive_pose(sys)
+	check_eq(p.pose.lie_yaw, 0.25 + PI, "keep the resolved sleep direction while the heading changes")
 	sys.free()
 
 
@@ -1678,6 +1694,30 @@ func test_recycle_talking_rig_before_promoting_a_neighbour() -> void:
 	check(a.rig._attention == Vector4.ZERO and a.rig._speech == Vector2.ZERO, "new occupant has a neutral face")
 
 
+func test_visibility_preserves_reaction_time_and_camera_boundaries() -> void:
+	var p := Person.new()
+	p.hold = 0.25
+	p.visible = true
+	p.wants_rig = true
+	check(not p.sample_visible(1.0, Vector3.ZERO, 0.25, 6.0, 5.0), "missing sample hidden")
+	check(not p.wants_rig and not p.visible and p.hold == 0.25, "no reaction time lost before entry")
+	p.push(1.0, Vector3.RIGHT * 4.0, 0.0, 2.0, HumanPose.ACT_WALK, 0)
+	p.push(2.0, Vector3.RIGHT * 6.0, 0.0, 0.0, HumanPose.ACT_IDLE, 1)
+	check(not p.sample_visible(1.0, Vector3.ZERO, 0.25, 6.0, 5.0), "missing identity hidden")
+	p.params = BodyParams.from_identity(BodyParams.canonical("female"))
+	check(p.sample_visible(1.625, Vector3.ZERO, 0.25, 6.0, 5.0), "held walker is still outside")
+	check(p.dist == 4.75 and p.activity == HumanPose.ACT_WALK and not p.indoors, "sample time includes hold")
+	check(not p.sample_visible(1.875, Vector3.ZERO, 0.25, 6.0, 5.0), "catch-up crosses indoor boundary")
+	check(p.dist == 5.5 and p.activity == HumanPose.ACT_IDLE and p.indoors, "hidden arrival still advances")
+	p.push(3.0, Vector3.RIGHT * 6.0, 0.0, 0.0, HumanPose.ACT_IDLE, 1)
+	check(p.sample_visible(2.5, Vector3.RIGHT, 0.25, 6.0, 5.0), "indoor limit inclusive")
+	check(not p.sample_visible(2.5, Vector3.ZERO, 0.0, 6.0, 10.0), "far limit exclusive after camera move")
+	p.place["purpose"] = 9
+	check(not p.sample_visible(2.5, Vector3.RIGHT, 0.0, 6.0, 5.0), "away during stationary frame")
+	p.place["purpose"] = 0
+	check(p.sample_visible(2.5, Vector3.RIGHT, 0.0, 6.0, 5.0), "place change visible without a new snapshot")
+
+
 func test_stationary_history_rewind_and_release() -> void:
 	var person := Person.new()
 	for k: int in 22:
@@ -1752,6 +1792,7 @@ func test_catch_up_capsules_follow_exact_targets() -> void:
 	sys._physics_process_body(0.016)
 	var before := FrameProbe.enabled
 	FrameProbe.set_enabled(true)
+	var begin := Time.get_ticks_usec()
 	for i: int in 4:
 		sys._physics_process(0.016)
 	var steps := FrameProbe.take_counts()
@@ -1761,9 +1802,18 @@ func test_catch_up_capsules_follow_exact_targets() -> void:
 	check(not profile.has(&"people.body_write"), "no redundant physics writes")
 	var longest := int(steps.get(&"people_physics_max_us", -1))
 	check(longest >= 0 and longest <= int(profile.get(&"people_system.phys", 0)), "largest step fits in the measured interval")
+	var start := int(steps.get(&"people_physics_start_us", -1))
+	check(start >= begin and start + longest <= Time.get_ticks_usec(), "peak lies within the measured ticks")
+	check_eq(steps.people_physics_targets, 1, "count only the slowest tick's targets")
+	check_eq(steps.people_physics_reused, 1, "slowest tick also reuses its target")
+	check_eq(steps.people_physics_write_us, 0, "no writes during the slowest tick")
 	p.pose.root.origin.x += 0.125
 	sys._physics_process(0.016)
-	check(FrameProbe.take().has(&"people.body_write"), "a moving target still updates")
+	var moved := FrameProbe.take_counts()
+	var writes := FrameProbe.take()
+	check(writes.has(&"people.body_write"), "a moving target still updates")
+	check_eq(moved.people_physics_reused, 0, "a new sample does not inherit reuse")
+	check_eq(moved.people_physics_write_us, writes.get(&"people.body_write", -1), "one tick covers all writes")
 	FrameProbe.set_enabled(before)
 	await physics_frames(2)
 	sys._physics_process_body(0.016)
@@ -1785,6 +1835,44 @@ func test_catch_up_capsules_follow_exact_targets() -> void:
 		if sit > 0.5:
 			expected = p.pose.root * (p.pose.hips_pos + Vector3.UP * (0.25 * p.params.height / 1.75))
 		check_eq(p.body_target, expected, "capsule follows seated transition at %.2f" % sit)
+
+
+func test_capsule_boundaries_between_render_updates() -> void:
+	var sys := _system()
+	sys.set_process(false)
+	sys.set_physics_process(false)
+	sys.near_count = 0
+	sys._on_identity([_ident(1, 1, 30, 1.75)])
+	sys._on_batch(_batch([1] as Array[int], [Vector3(3, 0, 4)] as Array[Vector3], 0, 2))
+	sys._process_body(0.016)
+	var p := sys.person(1)
+	# No new display frame or camera motion between these physics ticks.
+	sys.collision_range = 5.0
+	sys._physics_process_body(0.016)
+	check(not p.body.is_valid() and sys.stat_bodies == 0, "exact collision range is excluded")
+	sys.collision_range = 5.125
+	sys._physics_process_body(0.016)
+	check(p.body.is_valid(), "a larger range immediately admits the capsule")
+	p.pose.w_lie = 0.5
+	sys._physics_process_body(0.016)
+	check(not p.body.is_valid(), "lying threshold immediately releases the capsule")
+	p.pose.w_lie = 0.49
+	sys._physics_process_body(0.016)
+	check(p.body.is_valid() and sys.stat_bodies == 1, "an unchanged target still needs a new body")
+
+	p.pose.w_sit = 1.0
+	p.pose.hips_pos = Vector3(0.25, 0, 0)
+	sys._physics_process_body(0.016)
+	p.pose.hips_pos.z += 0.125
+	sys._physics_process_body(0.016)
+	var local_center := p.pose.hips_pos + Vector3.UP * (0.25 * p.params.height / 1.75)
+	check_eq(p.body_target, p.pose.root * local_center, "seated hips can shift without moving the root")
+	p.pose.root.basis = Basis(Vector3.UP, PI * 0.5)
+	sys._physics_process_body(0.016)
+	check_eq(p.body_target, p.pose.root * local_center, "a seated turn changes the capsule target")
+	sys.rebase(Vector3.RIGHT)
+	sys._physics_process_body(0.016)
+	check_eq(p.body_target, p.pose.root * local_center, "a rebase moves an otherwise unchanged capsule")
 
 
 func test_recycled_capsule_starts_at_new_owner() -> void:
@@ -2178,3 +2266,18 @@ func test_crowd_segment_priority() -> void:
 		m._vert(Vector3.ZERO, Vector2.ZERO, HumanMesh.PART_ARM, 0.0, 0.0)
 		var result := Vector3(m._c1[-4], m._c1[-3], m._c1[-2])
 		check(result.is_equal_approx(expected[i]), "crowd blend for weights %s" % weights[i])
+
+
+func test_near_mesh_cache_reuses_full_person_ids() -> void:
+	var sys := PeopleSystem.new()
+	var ids := PackedInt64Array([9007199254740992, 9007199254740993, -4294967295, 4294967297])
+	var p := Person.new()
+	for id: int in ids:
+		p.id = id
+		sys._mesh_cache[id] = []
+		check(sys._ensure_mesh(p), "seeded mesh hits even before first recency update")
+	for i: int in [1, 0, 1, 3]:
+		p.id = ids[i]
+		check(sys._ensure_mesh(p), "touching a cached rig never starts a new job")
+	check_eq(sys._mesh_lru, PackedInt64Array([ids[2], ids[0], ids[1], ids[3]]), "touch each full ID once in least to most recent order")
+	sys.free()
