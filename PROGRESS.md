@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-27
 
+- [Short cuts and moving eyes at five metres](docs/reports/temple-transition.md). Visible sideburn depth on the grey walker fell from 6.53 to 2.32 px on Laptop and from 6.86 to 2.14 px on Medium. Shaded eyes still have twice as many very dark pixels as the video samples.
+
 - [Silver crowns and open eyes at five metres](docs/reports/crown-margin.md). Coarse rear contrast fell from 13.0 to 10.43% on Laptop and 14.3 to 11.45% on Medium. The deepest fixed lid shadow in shade fell from 65.4 to 56.5%.
 
 - [Tapered roots and the underside of the nose](docs/reports/root-tip.md). The strongest aligned neckline step fell from 18 to 6 levels on Medium, 9 to 6 on Laptop. The walk trace now separates test bookkeeping and building phases. The historical 255.7 ms pause remains unresolved.

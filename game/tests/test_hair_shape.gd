@@ -822,6 +822,35 @@ func test_temple_contour_and_coverage() -> void:
 	check(levels.max() - levels.min() > 0.006, "the cut varies in length between residents")
 
 
+func test_short_sideburn_length_and_skin_transition() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	p.hair_style = BodyParams.HAIR_SHORT
+	# Two similar heads at opposite ends of the trim range.
+	for seed_id: int in [62, 31]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		for ear: int in [0, 22]:
+			var step := 1 if ear == 0 else -1
+			var tip := ear + step
+			var y := 0.5 * (m._v[tip].y + m._v[tip + step].y)
+			var depth := (m._v[ear].y - y) / p.head_h
+			if seed_id == 62:
+				check(depth > 0.0 and depth < 0.06, "close trim stops near the top of the ear")
+			else:
+				check(depth > 0.10, "longer cut reaches the cheek")
+			for col: int in [tip, tip + step]:
+				for row: int in range(5):
+					var at := col + row * 44
+					check(m._v[at].y < m._v[at + 44].y, "no folds in the taper")
+				var skin := -m._uv[col + 44].y
+				if seed_id == 62:
+					check(skin > 0.40 and skin > -m._uv[col + 88].y, "short tips reveal more skin at the edge")
+				else:
+					check(skin < 0.20, "retain dense sideburns on the longer cut")
+
+
 func test_hair_contact_at_ear() -> void:
 	# Same head as the profile walker. Compare the exposed ear against
 	# locks falling over it without changing the head or the lighting.

@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for [temples and open eyes](docs/reports/temple-transition.md). Both presets pass the rear contrast and pan checks. The shaded socket and sunlit iris checks reject the reflective trial. Tier 2 Characters remains open for the striped fringe and fading iris in motion.
+
 Linux PASS for the [rear crown and lid checks](docs/reports/crown-margin.md). The nine-frame pan retains fine grain and the fixed check now guards the darkest lid. Tier 2 Characters stays open for the bands above the ear and near-black eye centres in shade.
 
 Linux PASS for the [neckline and nose checks](docs/reports/root-tip.md). Short cuts keep some square trims. The older frontal walker retains both nostril shadows below a less prominent tip. Tier 2 Characters remains open for heavy eye sockets and patchy silver crowns.

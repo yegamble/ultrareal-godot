@@ -2102,6 +2102,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 	# Match _shell's arithmetic order for the offset direction.
 	var shell_c := Vector3(0.0, head_c.y, -0.012 * (p.height / 1.75))
 	var short_cut := not crowd and style == BodyParams.HAIR_SHORT
+	var trim := smoothstep(0.0, 1.0, phase_cos) if short_cut else 0.0
 	var swept_cut := not crowd and not bald and not curly
 	var roots := PackedFloat32Array()
 	var scalp_start := _v.size()
@@ -2216,7 +2217,21 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			cut.x += fringe_cut
 			taper.append(cut)
 	if not crowd and not bald:
-		if curly:
+		if short_cut:
+			# Lift paired roots together so the rows above follow. Leave
+			# at least 4% of head height below both edges of the cut.
+			var trim_height := 0.034 * (1.0 + phase_cos)
+			for ear: int in [0, n / 2]:
+				var step := 1 if ear == 0 else -1
+				var tip := ear + step
+				var adjacent := tip + step
+				var temple := adjacent + step
+				var edge := minf(roots[ear] + taper[ear].x, roots[temple] + taper[temple].x)
+				var high := maxf(roots[tip] + taper[tip].x, roots[adjacent] + taper[adjacent].x)
+				var rise := minf(trim_height, edge - high - 0.042)
+				roots[tip] += rise
+				roots[adjacent] += rise
+		elif curly:
 			# The short curls in front of the ear finish in a broad arc.
 			# Let the local curl decide how far its end hangs and turns.
 			for ear: int in [0, n / 2]:
@@ -2311,6 +2326,9 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				if fade > 0.0 and i <= n / 2:
 					var tip := 1.0 - smoothstep(0.09, 0.21, absf(sz - 0.16))
 					hair_uv = -fade * tip * (0.95 if cropped else 3.0)
+					# The close cut thins out into skin before the last fibre.
+					if trim > 0.0 and ri < 3:
+						hair_uv -= tip * trim * (0.57 - 0.16 * ri)
 					density -= sparse * tip
 				# Sweep across the part and settle into soft clumps toward the nape.
 				flow += side * smoothstep(0.45, 1.0, v) * 0.44 + 0.032 * sin(v * 14.0 + phase + th * 3.0)
