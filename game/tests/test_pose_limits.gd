@@ -20,7 +20,7 @@ const KNOWN: PackedStringArray = [
 	"distress|shoulder|swing|limit",              # 52.4 deg (child)
 	"idle|elbow|sideways bend|limit",             # 28.9 deg (child)
 	"jump|elbow|sideways bend|limit",             # 26.1 deg (elder)
-	"run|elbow|sideways bend|limit",              # 6.9 deg (elder)
+	"run|elbow|sideways bend|limit",              # 6.8 deg (elder)
 	"sit|elbow|sideways bend|limit",              # 23.4 deg (male)
 	"slope down|elbow|sideways bend|limit",       # 26.1 deg (elder)
 	"slope up|elbow|sideways bend|limit",         # 26.1 deg (elder)
