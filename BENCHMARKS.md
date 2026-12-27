@@ -113,6 +113,18 @@ from the project. Earlier runs used a 1600x900 always-on-top window.
 
 ## Five-metre variation · 2026-12-26
 
+[Receding temples and older cheeks](docs/reports/ageing-temples.md), Linux EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2, Vulkan llvmpipe, 1600×900. All five controlled walkers stayed in frame. Draws / primitives stayed at 19 / 133,160 on Medium side, 35 / 332,890 on Medium daylight, 11 / 66,578 on Medium skylight, 18 / 133,158 on Laptop side and 23 / 199,734 on Laptop front. The face shader adds an ellipse and simple shading on older near cheeks. No physical Mac or equivalent laptop GPU timing.
+
+An isolated headless harness compared 150 pairs after 30 warm-ups, alternating build order for three receding cuts across three launches. Each near shell has 352 vertices. Skipping the ordinary crown rise and fade on these cuts saved 41 µs per build in a paired trial with identical near arrays across all five appearances. The final shell still cost a median 79–144 µs extra per build versus the original over three runs. This is mesh creation work. All five crowd mesh arrays matched the baseline exactly.
+
+On the 61-year-old's 18×26 temple and nape patch, motion-compensated luma RMS changed from 0.977 to 0.902 on Medium and 1.067 to 0.933 on Laptop. The white-haired walker's 10×9 outer edge at (556,303) worsened on Medium from 1.181 to 1.352, with the peak rising from 15 to 24. On Laptop that patch went from 1.318 to 1.337 at the same peak of 7.
+
+Strict 60 s traces of 447d310 with `tools/trace_walk_linux.py --minute`:
+
+- Native Laptop PASS, 8,582 frames, 37 visible at peak, p99 people 2.449 ms. The early slow frames returned at frames 242, 537, 828, 1121, 1409 and 1703, gaps of 288–295 frames. World work ranged from 52.46 to 66.30 ms on those frames. The 96.839 ms peak at 1703 included 16.707 ms of people updates. Its longest sampling gap comprised 6.18 ms between reads and 5.81 ms within the read.
+- Stress with `--crowd` FAIL. 8,564 frames all submitted 128, 4.22 ms average. The 179.071 ms peak included 107.727 ms for people, with 30.457 ms in crowd drive and 24.425 ms in crowd poses. Seven physics callbacks spent 50.627 ms in the people system, including 14.607 ms of body writes. The two jobs were outstanding. Mesh collection took 0.086 ms. The longest sampler gap included 5.87 ms between and 13.49 ms inside reads. The bracket recorded 10 ms coarse steal and no throttling. No single phase explains the pause.
+- Stress repeat PASS, 8,633 frames all submitted 128, 4.15 ms average, frame maximum 59.729 ms, people maximum 51.853 ms. The 255.672 ms hitch remains unresolved.
+
 [Stubbled profile in motion](docs/reports/profile-lips.md). Godot 4.5.2 Forward+ at 1600×900 on Linux EPYC 9V74, four CPUs of quota, Vulkan llvmpipe. Side-lit curls kept 19 draws and 141,474 primitives on Medium, 18 and 141,472 on Laptop. The resident side view kept 19 and 145,448 on Medium. The stubble adjustment adds fragment arithmetic to the near face shader, no texture reads, pose updates or geometry. The crowd uses zero stubble. No physical M2, Neo or comparable laptop GPU was available to measure shader time.
 
 Among 20 prior native Laptop minutes, 33 frames above 40 ms had a similar neighbour 287–297 frames away. All 33 had at least 22.8 ms of world work. The historic 255.672 ms frame had only 1.9 ms. Spacing alone does not explain that hitch. The Linux sampler now splits its longest observation gap into the wall time reading counters and the interval between reads. Overlap fields clip each part to the measured frame or resident. Either part can include descheduling. Frame timing and limits are unchanged.
