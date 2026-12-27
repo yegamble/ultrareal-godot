@@ -1004,3 +1004,20 @@ func test_nape_transition_width() -> void:
 		image.fill_rect(Rect2i(0, 3, 14, 1), Color8(204, 204, 204) if reverse else Color8(51, 51, 51))
 		image.fill_rect(Rect2i(0, 4, 14, 1), Color8(51, 51, 51) if reverse else Color8(204, 204, 204))
 		check_near(Capture.nape_width(image, centre), 1.0, 0.001, "two intermediate rows")
+
+
+func test_rear_lock_detail() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(18, 16, false, Image.FORMAT_RGB8)
+	var patch := Rect2i(2, 2, 14, 12)
+	image.fill(Color.BLACK)
+	check_eq(Capture.rear_detail(image, patch), Vector2.ZERO, "solid cap")
+	image.fill(Color.WHITE)
+	image.fill_rect(Rect2i(2, 7, 14, 7), Color.BLACK)
+	check_eq(Capture.rear_detail(image, patch).x, 0.0, "plain edge has only one bright flank")
+	image.fill_rect(Rect2i(2, 9, 14, 5), Color.WHITE)
+	check_eq(Capture.rear_detail(image, patch).x, 14.0, "continuous groove")
+	image.fill_rect(Rect2i(6, 7, 2, 2), Color.WHITE)
+	var broken := Capture.rear_detail(image, patch)
+	check_eq(broken.x, 8.0, "only count the longest section")
+	check(broken.y > 0.045, "retain contrast against neighbouring pixels")

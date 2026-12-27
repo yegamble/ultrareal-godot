@@ -473,6 +473,8 @@ func _short_pan(variant: String) -> bool:
 	var shade: Array[float] = []
 	var balance: Array[float] = []
 	var nape: Array[float] = []
+	var grooves: Array[int] = []
+	var grain: Array[float] = []
 	var throat: Array[float] = []
 	var depths: Array[float] = []
 	var widths: Array[int] = []
@@ -492,6 +494,9 @@ func _short_pan(variant: String) -> bool:
 			var patch := Rect2i(788 - frame, 447, 24, 16)
 			shade.append(crown_contrast(image, patch))
 			nape.append(nape_width(image, Vector2i(791 - frame, 483)))
+			var detail := rear_detail(image, Rect2i(779 - frame, 462, 14, 12))
+			grooves.append(int(detail.x))
+			grain.append(detail.y)
 			# Check the band immediately above the ear separately. Broad
 			# stripes here can survive even when the whole crown looks soft.
 			var top := crown_contrast(image, Rect2i(790 - frame, 446, 10, 10))
@@ -523,6 +528,12 @@ func _short_pan(variant: String) -> bool:
 		print("Nape 20–80%% transition %.2f px" % nape[4])
 		if nape[0] == 0.0 or nape[4] < 1.0 or nape[4] > 2.1:
 			push_error("Nape edge is missing, hard or blurred")
+			return false
+		grooves.sort()
+		grain.sort()
+		print("Longest nape groove %d px, fine detail %.2f%%" % [grooves[4], 100.0 * grain[4]])
+		if grooves[4] > 4 or grain[4] < 0.045:
+			push_error("Deep horizontal groove or missing fine detail at the nape")
 			return false
 		balance.sort()
 		print("Contrast above ear / upper crown %.2f" % balance[4])
@@ -606,6 +617,35 @@ static func nape_width(image: Image, centre: Vector2i) -> float:
 		return 0.0
 	widths.sort()
 	return 0.5 * (widths[(widths.size() - 1) / 2] + widths[widths.size() / 2])
+
+
+# Measure a dark groove across the lower locks, independently of the
+# silhouette. Compare two rows with both flanks three pixels away so
+# a slope into shadow alone does not count. Also require fine variation
+# relative to the patch mean to reject a blurred or solid cap.
+static func rear_detail(image: Image, patch: Rect2i) -> Vector2:
+	var longest := 0
+	var mean := 0.0
+	var squared := 0.0
+	for y: int in range(patch.position.y, patch.end.y):
+		var run := 0
+		for x: int in range(patch.position.x, patch.end.x):
+			var level := _luma(image.get_pixel(x, y))
+			mean += level
+			if y >= patch.position.y + 3 and y < patch.end.y - 4:
+				var mid := level + _luma(image.get_pixel(x, y + 1))
+				var top := _luma(image.get_pixel(x, y - 3)) + _luma(image.get_pixel(x, y - 2))
+				var bottom := _luma(image.get_pixel(x, y + 3)) + _luma(image.get_pixel(x, y + 4))
+				run = run + 1 if mid < 0.80 * minf(top, bottom) else 0
+				longest = maxi(longest, run)
+			if x > patch.position.x and x < patch.end.x - 1 and y > patch.position.y and y < patch.end.y - 1:
+				var sides := _luma(image.get_pixel(x - 1, y)) + _luma(image.get_pixel(x + 1, y))
+				var ends := _luma(image.get_pixel(x, y - 1)) + _luma(image.get_pixel(x, y + 1))
+				var high := level - 0.25 * (sides + ends)
+				squared += high * high
+	mean /= patch.get_area()
+	var rms := sqrt(squared / patch.grow(-1).get_area())
+	return Vector2(longest, rms / mean if mean > 0.0 else 0.0)
 
 
 # Coarse variation over a nearly evenly lit part of the crown.

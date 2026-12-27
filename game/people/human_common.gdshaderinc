@@ -291,6 +291,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 			float lock_y = coord * (hanging ? 2.6 : 7.0);
 			float broad = 1.0 - smoothstep(0.74, 2.5, span * 48.0);
 			float scalp = -uv.y;
+			float tapered = 0.0;
+			float lock_count = 48.0;
+			float shafts = 320.0;
+			float bend = 3.0;
 #ifdef HH_RESTING_FACE
 			// Short locks catch light in broken sections along the sweep.
 			if (part < 5.5 && hair_col.a < 0.5) {
@@ -302,19 +306,32 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				// Reduce coarse contrast after sampling the fine strands.
 				// The vertex roll eases the change from crown to temple.
 				float crown = clamp(3.5 * min(coord - uv.y, uv.y - 0.38), 0.0, 0.52);
-				broad *= 1.0 - max(crown, uv.x);
-				lock_y += (coord - 0.77) * 17.0;
+				// Silver cuts resolve narrower groups between the broad
+				// locks and the individual shafts. Ease the bend along the
+				// sweep and favour these fibres at the sheltered nape.
+				if (L.hair.b > 0.11) {
+					tapered = broad * clamp(4.5 * (uv.y - coord), 0.2, 1.0);
+					shafts = 124.0;
+					crown *= 0.64;
+					lock_count = 72.0;
+					bend = 1.65;
+					lock_y += (coord - 0.77) * 10.0;
+				} else {
+					lock_y += (coord - 0.77) * 17.0;
+				}
+				broad *= 1.0 - max(max(crown, 0.34 * uv.x), 0.55 * tapered);
 			}
 #endif
-			float locks = hh_noise(vec2(around * 48.0, lock_y));
+			float locks = hh_noise(vec2(around * lock_count, lock_y));
 			// Short facial hairs break up the colour more than the cutout.
-			vec2 frequency = part > 6.5 ? vec2(580.0, 64.0) : vec2(320.0, 17.0);
+			vec2 frequency = part > 6.5 ? vec2(580.0, 64.0) : vec2(shafts, 17.0);
 			float fine = 1.0 - (part > 6.5 ? 1.0 : 0.82) * smoothstep(0.45, 1.8, span * frequency.x);
+			fine = max(fine, tapered);
 			// Fully filtered beard fibres contribute their mean. Skip the
 			// four hash evaluations when the pixel spans many strands.
 			float strands = 0.5;
 			if (fine > 0.0) {
-				strands = mix(0.5, hh_noise(vec2(around, coord) * frequency + vec2(3.0 * locks, 0.0)), fine);
+				strands = mix(0.5, hh_noise(vec2(around, coord) * frequency + vec2(bend * locks, 0.0)), fine);
 			}
 			locks = mix(0.5, locks, broad);
 			float fibers = 0.42 * locks + 0.58 * strands;
@@ -333,7 +350,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						albedo = mix(albedo, L.skin, 0.28 * pale * undercoat);
 					}
 				}
-				fibers = mix(fibers, locks, 0.27 + 0.19 * contrast);
+				fibers = mix(fibers, locks, 0.27 + 0.19 * contrast - 0.25 * tapered);
 				// A band of lighter fibres curves over each lock. Break it
 				// at the valleys and keep recessed roots out of the sheen.
 				float crest = smoothstep(0.38, 0.86, locks);
