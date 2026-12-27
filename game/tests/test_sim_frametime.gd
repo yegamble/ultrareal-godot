@@ -342,6 +342,9 @@ func _walk(transport: String, preset: String = "High") -> void:
 	var last: int = t_start
 	# The previous signal handler runs inside the interval starting at last.
 	var bookkeeping_us := 0
+	var capture_us := 0
+	var schedstat_us := 0
+	var walk_viewer_us := 0
 	# A frame that starts before the deadline belongs to the trace even
 	# when a stall delays the next signal until after the deadline.
 	var deadline := t_start + roundi(dur_s * 1e6)
@@ -369,6 +372,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 			sample = {"frame": frame_ms.size() + 1, "elapsed_s": t, "frame_ms": fms,
 				"process_ms": (tail.process_end - last) * 0.001,
 				"walk_bookkeeping_us": bookkeeping_us,
+				"walk_steps_us": {"capture": capture_us, "schedstat": schedstat_us, "viewer": walk_viewer_us,
+					"record": bookkeeping_us - capture_us - schedstat_us - walk_viewer_us},
 				"between_ms": (start - tail.process_end) * 0.001,
 				"physics_ms": (end - start) * 0.001, "after_physics_ms": (now - end) * 0.001,
 				"has_physics": has_physics, "physics_steps": tail.steps if has_physics else 0,
@@ -393,6 +398,9 @@ func _walk(transport: String, preset: String = "High") -> void:
 				slow_count += 1
 				if slow_frames.size() < 128:
 					slow_frames.append(sample)
+		# Save these boundaries for the next frame. Read counters at the same
+		# point as before, and leave every interval in the wall-clock limit.
+		var captured := Time.get_ticks_usec()
 		if trace_cpu:
 			# Reopen to avoid reading the previous buffered procfs line.
 			var sched := FileAccess.open(SCHED, FileAccess.READ)
@@ -405,6 +413,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 					sample["runnable_wait_ms"] = (wait_ns - last_wait) * 0.000001
 				last_cpu = cpu
 				last_wait = wait_ns
+		var sampled := Time.get_ticks_usec() if trace_cpu else captured
 		tail.steps = 0
 		tail.physics_start = 0
 		var frame_start := last
@@ -416,6 +425,9 @@ func _walk(transport: String, preset: String = "High") -> void:
 		var look: Vector3 = w.world_to_local(ah[0], ah[1] + 1.55, ah[2])
 		if look.distance_to(h.viewer.global_position) > 0.1:
 			h.viewer.look_at(look)
+		capture_us = captured - now
+		schedstat_us = sampled - captured
+		walk_viewer_us = Time.get_ticks_usec() - sampled
 		# Keep all measurements from the same slow update. to_near is
 		# included in near_ms. None of these substeps add to the world sum.
 		var people_us: int = int(fr.get(&"people_system.proc", 0))
@@ -520,6 +532,14 @@ func _walk(transport: String, preset: String = "High") -> void:
 				if timings.labels[key] & WalkTimings.WORLD:
 					world_us[key] = fr[key]
 			sample["world_systems_us"] = world_us
+			var building := {}
+			var building_other := int(fr.get(&"building_system.proc", 0))
+			for label: StringName in [&"building_upload_us", &"building_spawn_us", &"building_pump_us", &"building_passages_us", &"building_lights_us"]:
+				var us := int(cnt.get(label, 0))
+				building[label] = us
+				building_other -= us
+			building["other"] = building_other
+			sample["building_us"] = building
 			var viewer_us := int(cnt.get(&"vegetation_viewer_us", 0))
 			var collect_us := int(cnt.get(&"vegetation_collect_us", 0))
 			sample["vegetation_us"] = {"viewer": viewer_us, "collect": collect_us,
@@ -609,6 +629,16 @@ func _walk(transport: String, preset: String = "High") -> void:
 		for duration: int in sample.world_systems_us.values():
 			total_us += duration
 		check_eq(total_us, roundi(sample.world_ms * 1000.0), "same-frame system timings cover the world total")
+		var walk_us := 0
+		for duration: int in sample.walk_steps_us.values():
+			check(duration >= 0, "walk phases fit inside previous signal handler")
+			walk_us += duration
+		check_eq(walk_us, sample.walk_bookkeeping_us, "walk phases cover bookkeeping")
+		var building_us := 0
+		for duration: int in sample.building_us.values():
+			check(duration >= 0, "building phases fit inside process")
+			building_us += duration
+		check_eq(building_us, int(sample.world_systems_us.get(&"building_system.proc", 0)), "building phases cover process")
 		check(sample.vegetation_us.other >= 0, "vegetation timings fit inside the callback")
 		var client_us := 0
 		for duration: int in sample.client_us.values():

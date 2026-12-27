@@ -88,7 +88,14 @@ def phase_samples(frame, rows, *, resident_only=False):
     """
     start = frame["unix_ms"] - frame["frame_ms"]
     if "physics_callbacks_us" in frame and not resident_only:
-        spans = [("process", frame["process_ms"]), ("between", frame["between_ms"])]
+        # The walk advances the viewer inside the previous signal handler.
+        # Its four steps are the beginning of process, in timestamp order.
+        spans = []
+        if "walk_steps_us" in frame:
+            spans = [("walk_" + key, frame["walk_steps_us"][key] / 1000)
+                     for key in ("capture", "schedstat", "viewer", "record")]
+        remainder = frame["process_ms"] - sum(ms for _, ms in spans)
+        spans.extend([("process", remainder), ("between", frame["between_ms"])])
         for index, duration in enumerate(frame["physics_callbacks_us"]):
             if index:
                 spans.append(("gap", frame["physics_gaps_us"][index - 1] / 1000))
