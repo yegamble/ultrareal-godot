@@ -1,6 +1,26 @@
 extends TestCase
 
 
+func test_iris_and_socket_use_the_local_cheek() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(7, 12, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(3, 3)
+	patch.fill(Color.BLACK)
+	check_eq(Capture.iris_patch(patch, centre), Vector2.ZERO, "unlit cheek")
+	patch.fill(Color8(100, 100, 100))
+	patch.fill_rect(Rect2i(0, 2, 7, 3), Color8(50, 50, 50))
+	patch.fill_rect(Rect2i(2, 2, 3, 3), Color8(30, 30, 30))
+	patch.fill_rect(Rect2i(2, 3, 3, 1), Color8(20, 20, 28))
+	var iris := Capture.iris_patch(patch, centre)
+	check_near(iris.x, 0.23, 0.0001, "darker centre between lit corners")
+	check_near(iris.y, 8.0 / 3.0, 0.0001, "blue reflection on one row")
+	check_eq(Capture.dark_eye_pixels(patch, centre + Vector2i.DOWN), 9, "follow the darkest row")
+	patch.fill_rect(Rect2i(0, 2, 7, 3), Color8(30, 30, 30))
+	patch.fill_rect(Rect2i(0, 3, 7, 1), Color8(20, 20, 20))
+	check_eq(Capture.iris_patch(patch, centre), Vector2.ZERO, "uniform shadow loses the iris")
+	check_eq(Capture.dark_eye_pixels(patch, centre), 21, "pooled shadow fills the patch")
+
+
 func test_pooled_resting_expression() -> void:
 	var rig := HumanRig.new()
 	add(rig)

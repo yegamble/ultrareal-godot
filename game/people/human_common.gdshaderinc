@@ -292,8 +292,9 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				// in UV.y. Keep direct lighting on the exposed fibres.
 				occl = 1.0 - 2.75 * max(0.0, min(uv.y, 0.70) - coord);
 				// Reduce coarse contrast after sampling the fine strands.
-				// Keep the recessed temples and sparse tips out of the blend.
-				broad *= 1.0 - clamp(3.5 * min(coord - uv.y, uv.y - 0.38), 0.0, 0.52);
+				// The vertex roll eases the change from crown to temple.
+				float crown = clamp(3.5 * min(coord - uv.y, uv.y - 0.38), 0.0, 0.52);
+				broad *= 1.0 - max(crown, uv.x);
 				lock_y += (coord - 0.77) * 17.0;
 			}
 #endif
@@ -778,7 +779,14 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// iris, away from the lash. A closed lid hides it all.
 						float bounce = smoothstep(0.0, 0.034, upper - q.y);
 						albedo += vec3(0.005 + centred * (0.003 + 0.014 * bounce)) * core * eye;
-						spec = mix(spec * (1.0 - 0.64 * lash_shadow), 0.162 + 0.70 * small - 0.77 * core, eye);
+						// Light from the lower lid and exposed corners.
+						// Keep the pupil dark as the iris moves under the lid.
+						float return_light = edge * open_lid * (0.32 + 0.68 * rim);
+						return_light *= 1.0 - eye * (1.0 - rim);
+						return_light *= 0.26 * lash + (0.65 + 0.12 * x) * (bounce * eye + margin);
+						occl = mix(occl, 1.0, return_light);
+						albedo += return_light * (vec3(0.022, 0.009, 0.004) + 0.16 * L.skin);
+						spec = mix(spec * (1.0 - 0.64 * lash_shadow), 0.162 + 0.70 * small - 0.84 * core, eye);
 					}
 				}
 			}

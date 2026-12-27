@@ -6,9 +6,9 @@ extends "res://devtools/people_preview.gd"
 ## Append "check-temple" to "residents Medium side" for the lighting regression.
 ## Append "check-jaw" to "residents Medium side" for the jaw shadow.
 ## Append "check-mouth" to "curls Medium side" or "curls Laptop side" to pan across a profile.
-## Use "residents Medium check-lid" for the lower eyelid regression.
+## Use "residents Medium check-lid" for the lower eyelid and open iris contrast.
 ## Append "check-rest" to "residents Medium check-lid" for two resting mouths.
-## Use "residents Laptop shade check-socket" for the return to skin in shade.
+## Use "residents Laptop shade check-socket" for the shadow area, tint and return to skin in shade.
 ## Use "age Medium check-age" for the cheek. Insert "side" before
 ## "check-age" for the temple and nape pan on Medium or Laptop.
 ## Use "age Medium bridge" or "age Laptop bridge" for a frontal nose and open eyes in diffuse light.
@@ -267,6 +267,9 @@ func _run(mode: String) -> void:
 			push_error("Mouth regression needs a 1600×900 capture")
 			quit(1)
 			return
+	# Six open eyes with a visible cheek below, across the five residents.
+	const EYES := [Vector2i(356, 327), Vector2i(572, 333), Vector2i(792, 298),
+		Vector2i(807, 298), Vector2i(1031, 338), Vector2i(1236, 308)]
 	if variant == "check-lid":
 		if image.get_size() != Vector2i(1600, 900):
 			push_error("Lid regression needs a 1600×900 capture")
@@ -280,6 +283,16 @@ func _run(mode: String) -> void:
 		print("Lower lid step %.1f%%, centre contrast %.1f%%, width %d px" % [100.0 * step, 100.0 * band.x, band.y])
 		if step > 0.31 or band.x < 0.50 or band.y < 5:
 			push_error("Lower lid step too steep or eye too faint in the Medium walk")
+			quit(1)
+			return
+		var contrasts: Array[float] = []
+		for at: Vector2i in EYES:
+			contrasts.append(iris_patch(image, at).x)
+		contrasts.sort()
+		var typical := 0.5 * (contrasts[2] + contrasts[3])
+		print("Iris contrast, median %.1f%%, weakest %.1f%%" % [100.0 * typical, 100.0 * contrasts[0]])
+		if typical < 0.11 or contrasts[0] < 0.045:
+			push_error("The open iris blends into its corners in the Medium walk")
 			quit(1)
 			return
 		if verify_rest:
@@ -304,14 +317,15 @@ func _run(mode: String) -> void:
 			if variant in ["", "pan", "shade"]:
 				var start := Vector2i(569, 332)
 				print("Gaze contrast at %s, %.1f%% of cheek luma" % [start, 100.0 * gaze_contrast(image, start)])
-			# Six eyes with a visible cheek below, across the five residents.
 			if variant in ["shade", "pan"]:
-				const EYES := [Vector2i(356, 327), Vector2i(572, 333), Vector2i(792, 298),
-					Vector2i(807, 298), Vector2i(1031, 338), Vector2i(1236, 308)]
+				var dark: Array[int] = []
+				var blue: Array[float] = []
 				var remaining := 0.0
 				var deepest := 0.0
 				var weakest := 1.0
 				for centre: Vector2i in EYES:
+					dark.append(dark_eye_pixels(image, centre))
+					blue.append(iris_patch(image, centre).y)
 					var lid := lower_lid_shadow(image, centre)
 					remaining += lid.x
 					weakest = minf(weakest, lid.y)
@@ -331,6 +345,15 @@ func _run(mode: String) -> void:
 					return
 				if verify_socket and (remaining < 0.32 or remaining > 0.495 or weakest < 0.55):
 					push_error("Abrupt, pooled or faded eye shadow in shade")
+					quit(1)
+					return
+				dark.sort()
+				blue.sort()
+				var area := 0.5 * (dark[2] + dark[3])
+				var cast := 0.5 * (blue[2] + blue[3])
+				print("Median dark area %.1f of 21 px, median blue minus red %.1f" % [area, cast])
+				if verify_socket and (area > 10.0 or cast > 5.5):
+					push_error("The eye shadow pools or turns blue in shade")
 					quit(1)
 					return
 			var edge := beard_edge(image, Rect2i(788, 315, 6, 8))
@@ -443,6 +466,7 @@ func _short_pan(variant: String) -> bool:
 	var pitch := 10.0 * tan(deg_to_rad(cam.fov * 0.5)) / 900.0
 	var peak := 0
 	var shade: Array[float] = []
+	var balance: Array[float] = []
 	var previous: Image
 	for frame: int in range(-9, 9):
 		if frame > 0:
@@ -458,6 +482,13 @@ func _short_pan(variant: String) -> bool:
 		if variant == "crown":
 			var patch := Rect2i(788 - frame, 447, 24, 16)
 			shade.append(crown_contrast(image, patch))
+			# Check the band immediately above the ear separately. Broad
+			# stripes here can survive even when the whole crown looks soft.
+			var top := crown_contrast(image, Rect2i(790 - frame, 446, 10, 10))
+			var ear := crown_contrast(image, Rect2i(801 - frame, 454, 10, 10))
+			if top == 0.0:
+				return false
+			balance.append(ear / top)
 			if previous != null:
 				peak = maxi(peak, roundi(pan_stats(previous, image, patch).y))
 			previous = image
@@ -469,6 +500,11 @@ func _short_pan(variant: String) -> bool:
 	if variant == "crown":
 		shade.sort()
 		print("Crown contrast %.2f%%, peak step %d" % [100.0 * shade[4], peak])
+		balance.sort()
+		print("Contrast above ear / upper crown %.2f" % balance[4])
+		if balance[4] < 0.78 or balance[4] > 1.42:
+			push_error("Hair above the ear is flat or striped relative to the crown")
+			return false
 		return shade[0] > 0.075 and shade[4] < 0.122 and peak <= 15
 	if variant == "nape":
 		print("Nape below crown %.1f%% to %.1f%%" % [100.0 * shade.min(), 100.0 * shade.max()])
@@ -1112,6 +1148,47 @@ static func eye_shadow(image: Image, centre: Vector2i) -> Vector2:
 	if core == 0.0:
 		return Vector2.ZERO
 	return Vector2(core / (3.0 * skin), ends / (2.0 * core))
+
+
+# Keep the iris sample fixed so a dark lash cannot stand in for a faded
+# iris. Compare the middle 3×3 patch with two columns on each side.
+static func iris_patch(image: Image, centre: Vector2i) -> Vector2:
+	var cheek := _cheek_luma(image, centre + Vector2i.DOWN)
+	if cheek == 0.0:
+		return Vector2.ZERO
+	var core := 0.0
+	var ends := 0.0
+	var blue := 0.0
+	for dy: int in range(-1, 2):
+		for dx: int in range(-3, 4):
+			var pixel := image.get_pixelv(centre + Vector2i(dx, dy))
+			if absi(dx) <= 1:
+				core += _luma(pixel)
+				blue += pixel.b8 - pixel.r8
+			else:
+				ends += _luma(pixel)
+	return Vector2((ends / 12.0 - core / 9.0) / cheek, blue / 9.0)
+
+
+# Align the 7×3 shadow sample to the darkest row near the eye. Use
+# the same offset for the cheek so the ratio follows the head.
+static func dark_eye_pixels(image: Image, centre: Vector2i) -> int:
+	var darkest := INF
+	var eye := centre
+	for dy: int in range(-2, 3):
+		var row := 0.0
+		for dx: int in range(-3, 4):
+			row += _luma(image.get_pixelv(centre + Vector2i(dx, dy)))
+		if row < darkest:
+			darkest = row
+			eye.y = centre.y + dy
+	var threshold := 0.40 * _cheek_luma(image, eye + Vector2i.DOWN)
+	var count := 0
+	for dy: int in range(-1, 2):
+		for dx: int in range(-3, 4):
+			if _luma(image.get_pixelv(eye + Vector2i(dx, dy))) < threshold:
+				count += 1
+	return count
 
 
 # Fraction of the eye's darkness left two pixels below its fixed centre,
