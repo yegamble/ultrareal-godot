@@ -111,6 +111,56 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Chin and brow light · 2026-12-27
+
+[Five-metre captures](docs/reports/chin-and-brow.md) against 80971f1 on Linux x86-64 EPYC 9V74, four CPUs of quota. Godot 4.5.2 Forward+, llvmpipe software Vulkan, 1600×900 with FSR2 at 0.75 Laptop and 0.80 Medium. The shaded Laptop cast still used 11 draws and 72,722 primitives, the sunlit Medium cast 35 and 363,610. The normal fit runs at mesh creation. Both shading changes use arithmetic on the existing face pass. Hardware GPU cost, M2 and MacBook Neo remain unverified.
+
+**Crowd motion.** Three isolated headless launches per workload. Alternate the original and new `update_crowd` on 118 poses per group, 60 warmups then 300 pairs at 1/60 s. The walk uses constant duty and reach up to 2 m/s. Faster strides share one blend. Both hip and knee pairs, arm, load, roots, attention, yaw, phase, stride, speed and walk, sit and lie weights matched exactly. Median paired savings per batch were 31–60 µs walking, 16–40 µs at mixed speeds and 29–35 µs running. All nine group medians fell. Four p95s rose, the largest from 1,036 to 1,629 µs running. This measures the pose loop alone.
+
+**Supplemental one-minute traces.** Run `python3 tools/trace_walk_linux.py --minute` then add `--crowd`. Native bridge, no simultaneous renders. In order, timings in milliseconds. The Laptop walk reached 37 visible and the full crowd submitted 128 on every frame. All six strict 100 ms checks **failed**, including both controls.
+
+| Game | Walk frames | Walk max | Walk people p99 | Crowd frames | Mean people | Crowd max | People on max frame |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 76da07f | 8,489 | 107.412 | 4.357 | 6,804 | 6.80 | 163.334 | 124.737 |
+| 80971f1 | 8,510 | 105.682 | 5.939 | 7,932 | 5.70 | 121.613 | 29.218 |
+| 76da07f again | 8,622 | 103.774 | 3.496 | 8,268 | 5.13 | 101.733 | 91.052 |
+
+The first walk peak at frame 1,251 spent 70.301 ms in `sim_world.proc` and 7.466 ms on people. A concurrent 63.699 ms sampling gap included 45.420 ms reading Linux counters. The 163.334 ms crowd frame spent 89.975 ms on visibility, 6.903 ms on crowd poses and had zero mesh jobs. Its sampling window recorded 80 ms of CPU steal and a counter read took 83.061 ms. These intervals can overlap. The repeat walk peak coincided with 100 ms of steal. The repeat crowd peak spent 68.06 ms on the ten close rigs. The slow phase varies. Neither a sustained frame-time gain nor the cause of the historical 255.672 ms stall is established. Split the world callback and keep measuring the entire crowd.
+
+## Silver hair and shaded eyes · 2026-12-27
+
+[Five-metre comparisons](docs/reports/silver-iris.md) against 32b445b. Linux x86-64 EPYC 9V74 VM, four CPUs of quota, Godot 4.5.2 Forward+ on llvmpipe software Vulkan, 1600×900 with FSR2 at 0.75 Laptop and 0.80 Medium. The shaded cast still took 11 draws and 72,722 primitives, the Medium cast 35 and 363,610. No geometry, tier or density change. At the rear the peak aligned pan step rose from 5 to 9 levels on Laptop and from 5 to 7 on Medium, under the existing limit of 15. The 20×26 patch at (790 − frame,445) gave 0.83 → 0.93 and 0.73 → 0.82 luma RMS between aligned positions. In profile these were 1.00 → 0.94 and 0.84 → 0.85. Watch for shimmer at greater distances. M2, MacBook Neo and hardware GPU frame rates remain unverified.
+
+**Bone writes.** Three separate headless launches, alternating the original and new `apply_pose` in each of 360 paired ticks per case after 60 warmups. Reassign the pooled rigs every 140 ticks. The two sets of rigs used the same poses outside the scene tree. All 43 local bone rotations and positions and the hand, speech, gaze and cloth caches matched. Median µs per group fell from 33–36 to 27–28 for six walkers and 54–55 to 43–44 for ten. With mixed activities, 26–27 to 22 and 42–43 to 34–36. All twelve p95 times improved. This isolates writes, excluding preparation, rendering and scene notifications.
+
+**Supplemental headless checks.** Run `python3 tools/trace_walk_linux.py --minute` then repeat with `--crowd`, using the native bridge. Each pair used the same sampler, with the control game from 32b445b between two runs of 23955a0. No simultaneous renders. Milliseconds below. The walk had a peak 37 visible each time. Each 128-person run submitted all 128 on every frame.
+
+| Game | Walk frames | Walk max | People p99 on walk | Crowd frames | Mean people | Crowd max | People on max frame |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Revision | 8,662 | 66.435 | 1.974 | 8,526 | 4.35 | 108.283 FAIL | 89.404 |
+| Original | 8,684 | 29.956 | 3.208 | 8,284 | 5.28 | 107.664 FAIL | 85.777 |
+| Revision repeat | 8,679 | 72.171 | 2.864 | 8,521 | 4.23 | 93.588 | 83.090 |
+
+The 100 ms wall limit still failed twice. At 108.283 ms, near poses took 29.174 ms and near rig updates 19.198 ms. Six physics ticks peaked at 4.294 ms. The same CPU's steal counter advanced 40 ms across a 108.44 ms bracket. At 107.664 ms, visibility took 46.676 ms and the thread migrated. On the repeat, crowd drive took 14.687 ms, near poses 14.199 ms and ranking 12.164 ms. This does not establish the cause of the historic 255.672 ms pause.
+
+**Sampler.** Record slow reads by stage. Drop states that predate a measured interval while retaining its wall time, completed observations and bracketing counter deltas. On the first crowd peak, the largest gap included 6.95 ms between reads and 10.33 ms reading counters. Of that read, task status took 7.74 ms wall and 7.39 ms of sampler CPU. Neither is a resident cost. The sampler tests include an unsampled resident, a read spanning a boundary and a completion at the exclusive end. Run `python3 -B -m unittest discover -s tools -p 'test_trace_walk_linux.py'`.
+
+## Short hair at the neck · 2026-12-27
+
+[Matched nape and chin renders](docs/reports/nape-and-throat.md) against af891c3. Linux EPYC 9V74 under a four-CPU quota, Godot 4.5.2 Forward+ on llvmpipe software Vulkan. Both presets use FSR2 at 1600×900. The five-resident shade control at Laptop 0.75 held at 11 draws and 72,722 primitives. The sun control at Medium 0.80 held at 35 and 363,610. The silver cut still has 7,118 vertices and 13,907 triangles. No extra texture reads, passes or geometry. The short cut adds a vertex taper and a few fragment operations. The upper throat reuses the vertex shadow with one multiply and a minimum. M2 and MacBook Neo GPU costs remain unmeasured.
+
+**Mesh cache.** On a hit, read the ID once and search packed 64-bit integers. Retain linear search and the original eviction policy. In the same process compare the previous and revised slot loop for 100 alternating pairs of 64 frames after 12 warmups. Hold the meshes stable, then rotate them with one unavailable candidate. Check cache membership, recency order and eviction including pinned rigs, colliding low words and IDs beyond 53 bits. At 24 cached entries and six occupied slots, median paired savings across three runs were 0.406 μs stable and 0.383 μs rotating per frame. At ten slots the gains were 0.656 and 0.625 μs. The revised loop won 954 of 1,200 pairs. Three more runs covered sparse caches including a single entry. Batch p95 worsened in two of three rotating ten-slot trials at both cache sizes. These are microseconds in the slot loop and cannot explain a millisecond hitch.
+
+**Previous failure.** At b8e9b3e the full local suite first failed the native Laptop walk. Frame 2483 took 109.186 ms with 64.021 ms on people against the 60 ms limit. Four near rigs took 44.187 ms, including 21.913 ms of poses and 11.962 ms in the outdoors check. Ranking took 12.827 ms. No mesh jobs ran. The wider 177.52 ms bracket recorded 110 ms of CPU steal, a 67.38 ms sampling gap and zero throttles. The unchanged full rerun passed with 52.774 ms maximum frame time and 10.736 ms peak people time. The counters overlap and do not isolate the cause.
+
+**Walk before the throat shading fix.** The first 60-second native Laptop walk after the dark-cut fix failed the strict 100 ms trace limit at 103.200 ms on frame 492 of 8,609. The peak frame took 75.423 ms in world updates including 23.455 on people, 12.023 on grass, 10.494 on buildings and 8.384 on water. The 105.66 ms sampling bracket included 20 ms of CPU steal. People p99 was 3.015 ms with up to 37 visible. The matching crowd trace passed at 88.457 ms, 71.277 ms on people including 20.36 ms on ten near rigs and 45.03 on the other 118. No mesh jobs ran at that peak. All 8,413 frames kept 128 submitted.
+
+**Rejected band trial.** With the untapered shadow both minute traces failed the 100 ms limit. The 8,559-frame walk peaked at 117.119 ms, with 56.278 on people and 14.057 on the environment. The crowd peak was 175.865 ms in 8,336 frames, with 128 submitted throughout. People took 153.748 ms including 126.78 ms for the 118 crowd residents. The slowest resident (ordinal 89) spent 2.802 ms in drive, 25.761 in pose, 6.418 in preparation and 8.800 in writes. There were no mesh jobs. A 109.08 ms gap in the external sampler, 100.66 ms of it inside a read, covered all four phases. The main thread migrated between CPUs. The 178.81 ms bracket recorded 13.47 ms queued and no throttles or page faults. No per-CPU steal estimate is available across the migration. The sample cannot distinguish game work from host interference.
+
+**Final taper.** The first two minute traces after rebasing returned failure because the class cache lacked the newly merged DamageScore, even though the timing tests themselves reported 76.029 and 85.279 ms maximum. After a headless import the missing-class errors disappeared. The native Laptop walk reached 37 visible in 8,623 frames. People p99 was 2.339 ms. Frame 240 took 125.296 ms. Its 64.272 ms people step failed the 60 ms test. Four near rigs took 54.389 ms, including 27.684 ms of poses and 19.839 ms of rig writes. No mesh jobs ran. A 126.52 ms sample window contained a 29.18 ms gap and 10 ms of CPU steal.
+
+The corresponding crowd test passed with all 128 submitted for 8,535 frames and 4.12 ms average people time. Its 104.694 ms maximum frame still failed the supplemental 100 ms limit. The peak people step took 89.896 ms, including 55.95 ms on ten near rigs and 27.92 on the remaining crowd. The 111.75 ms bracket included 19.12 ms queued. The two traces fail the strict target. Overlapping timing and scheduler measurements cannot establish why the historic 255.672 ms hitch happened. The hitch remains open.
+
 ## Forelock and mouth profile · 2026-12-27
 
 [Five-metre front, profile and oblique views](docs/reports/fringe-profile.md) against 3bc69b4 on Linux EPYC 9V74 under a four-CPU quota. Godot 4.5.2 Forward+ on llvmpipe software Vulkan, 1600×900 with FSR2. At scale 0.75 the Laptop shade control kept 11 draws and 72,722 primitives. At 0.80 the Medium sun control kept 35 and 363,610. The silver cut retained 7,118 vertices and 13,907 triangles. No new textures, passes, rig work or changes to population. No hardware GPU or Mac timings.

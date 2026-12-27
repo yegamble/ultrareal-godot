@@ -103,6 +103,24 @@ func test_mouth_profile_ahead_of_the_chin() -> void:
 			check(lead.x < 1.0 and lead.y < 0.0, "a leading chin retains its shape")
 
 
+func test_chin_pad_turns_forward_above_the_throat() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	# Sample the silver walker and a resident with a leading chin.
+	for d: Dictionary in [Capture.AGE_CAST[0], Capture.RESIDENTS[0]]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(d)
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var normals := m._normals()
+		var front := m._jaw_start + m._jaw_columns / 2
+		var lower := normals[front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.033)]
+		var pad := normals[front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.085)]
+		var tilt := rad_to_deg(atan2(pad.y, pad.z))
+		print("    chin pad elevation %.1f degrees" % tilt)
+		check(tilt > -18.0 and tilt < 6.0, "chin faces forward below the lip hollow")
+		check(lower.z > 0.0 and lower.y < -0.5, "the underside still faces down")
+
+
 func test_mouth_pad_carries_the_moustache() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var m := HumanMesh.new()
@@ -846,3 +864,70 @@ func test_jaw_shadow_separates_shelter_from_light_gradient() -> void:
 	image.fill_rect(Rect2i(7, 7, 3, 3), Color8(112, 112, 112))
 	check_near(Capture.jaw_dip(image, centre, axis), 0.125, 0.001, "shadow relative to both flanks")
 	check_near(Capture.jaw_dip(image, centre, -axis), 0.125, 0.001, "opposite direction")
+
+
+func test_neck_curves_forward_below_the_chin() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for d: Dictionary in Capture.AGE_CAST + Capture.RESIDENTS:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(d)
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var i := m._jaw_start + m._jaw_columns / 2
+		# Sample the three upper throat rings from collar towards chin.
+		var bottom := m._c0[4 * i + 3]
+		var middle := m._c0[4 * (i + m._jaw_columns) + 3]
+		var top := m._c0[4 * (i + 2 * m._jaw_columns) + 3]
+		check(bottom > middle and middle > top, "shelter fades down the neck")
+		# The angular grid is denser in front. At 52 columns the
+		# twelfth column either side of centre is about 62 degrees.
+		for side: int in [-1, 1]:
+			var flank := m._c0[4 * (i + side * 12) + 3]
+			check(flank > bottom + 0.05, "light wraps around the sides above the collar")
+		var segment := m._v[i + m._jaw_columns] - m._v[i]
+		var advance := segment.z * 230.0 / m.p.head_h
+		check(advance > 1.0 and advance < 5.0, "the throat turns forward into the chin")
+		for row: int in range(2, 5):
+			i += m._jaw_columns
+			var next := m._v[i + m._jaw_columns] - m._v[i]
+			check(rad_to_deg(segment.angle_to(next)) < 60.0, "no sharp turn under the jaw")
+			segment = next
+
+
+func test_throat_step_follows_the_neck_across_the_pan() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(9, 6, false, Image.FORMAT_RGB8)
+	var start := Vector2i(2, 1)
+	image.fill(Color8(100, 100, 100))
+	check_eq(Capture.throat_step(image, start), 0.0, "uniform neck")
+	image.fill_rect(Rect2i(2, 4, 6, 1), Color8(85, 85, 85))
+	check_near(Capture.throat_step(image, start), -15.0, 0.01, "sheltered throat")
+	image.set_pixel(2, 4, Color8(235, 235, 235))
+	check_near(Capture.throat_step(image, start), 10.0, 0.01, "bright strip")
+	check_near(Capture.throat_step(image, start + Vector2i.RIGHT), -12.5, 0.01, "one pixel later")
+
+
+func test_collar_step_checks_the_width_of_the_throat() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(14, 16, false, Image.FORMAT_RGB8)
+	image.fill(Color8(80, 80, 80))
+	var start := Vector2i(1, 1)
+	check_eq(Capture.collar_step(image, start), 0.0, "flat")
+	image.fill_rect(Rect2i(1, 14, 6, 1), Color8(114, 114, 114))
+	check_near(Capture.collar_step(image, start), 17.0, 0.01, "one side")
+	image.fill_rect(Rect2i(7, 14, 6, 1), Color8(114, 114, 114))
+	check_near(Capture.collar_step(image, start), 34.0, 0.01, "band across the neck")
+
+
+func test_chin_shadow_spreads_below_the_pad() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(5, 7, false, Image.FORMAT_RGB8)
+	var top := Vector2i(2, 0)
+	patch.fill(Color.WHITE)
+	check_eq(Capture.chin_step_share(patch, top), 0.0, "missing contour")
+	patch.fill_rect(Rect2i(0, 4, 5, 3), Color.BLACK)
+	check_eq(Capture.chin_step_share(patch, top), 1.0, "hard band")
+	for y: int in 7:
+		var level := 120 - 10 * y
+		patch.fill_rect(Rect2i(0, y, 5, 1), Color8(level, level, level))
+	check_near(Capture.chin_step_share(patch, top), 1.0 / 3.0, 0.001, "even roll")
