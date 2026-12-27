@@ -178,6 +178,36 @@ func test_recessed_ear_light() -> void:
 			check(ridge > 1.5 * bowl and ridge < rim and rim == 1.0, "light reaches the raised folds")
 
 
+func test_ear_bowl_and_tragus() -> void:
+	for kind: String in ["child", "female", "male", "elder"]:
+		var p := BodyParams.from_identity(BodyParams.canonical(kind))
+		# Millimetres on a 230 mm head. Ring four bounds the concha,
+		# with its front sample at the tragus and the cap in the canal.
+		var mm := 230.0 / p.head_h
+		for side: float in [-1.0, 1.0]:
+			var m := HumanMesh.new()
+			m.p = p
+			m._ear(side)
+			if not check_eq(m._v.size(), 61, "five contours and a canal"):
+				continue
+			check_eq(m._idx.size(), 108 * 3, "unchanged ear triangle budget")
+			var canal := m._v[60]
+			var span := (canal.z - m._v[48 + 6].z) * mm
+			check(span > 7.0 and span < 8.5, "posterior fold stays clear of the outer groove")
+			var tragus := (m._v[48] - canal) * mm
+			check(absf(tragus.y) < 1.0 and tragus.z > 3.0, "tragus in front of the opening")
+			var axis := Vector3(side, -0.12, 0.37).normalized()
+			var relief := axis.dot(m._v[48 + 8] - m._v[48 + 10]) * mm
+			check(relief > 1.9 and relief < 3.1, "antitragus stands above the notch")
+			# Check the last strip and its cap on both mirrored ears.
+			var outward := Vector3(side, 0.0, 0.37)
+			for i: int in range(3 * 24 * 3, m._idx.size(), 3):
+				var a := m._v[m._idx[i]]
+				var b := m._v[m._idx[i + 1]]
+				var c := m._v[m._idx[i + 2]]
+				check((c - a).cross(b - a).dot(outward) > 0.0, "bowl faces out")
+
+
 func test_ear_lobe_shades_only_the_attachment() -> void:
 	for kind: String in ["child", "female", "male", "elder"]:
 		var m := HumanMesh.new()
@@ -471,6 +501,24 @@ func test_eye_band_needs_adjacent_rows_and_columns() -> void:
 		patch.fill_rect(Rect2i(0, 0, 7, 1), shadow)
 		patch.fill_rect(Rect2i(0, 3, 1, 2), shadow)
 		check_eq(Capture.eye_band(patch, centre), Vector2(0.5, 3), "ignore the brow and a separate dot")
+
+
+func test_brow_shadow_uses_paired_rows_and_local_skin() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(3, 12, false, Image.FORMAT_RGB8)
+	var eye := Vector2i(1, 11)
+	patch.fill(Color.BLACK)
+	check_eq(Capture.brow_shadow(patch, eye), 0.0, "black surround is safe")
+	for value: int in [80, 200]:
+		patch.fill(Color8(value, value, value))
+		patch.fill_rect(Rect2i(0, 9, 3, 3), Color.BLACK)
+		check_eq(Capture.brow_shadow(patch, eye), 0.0, "exclude the lashes")
+		var half := value >> 1
+		var shadow := Color8(half, half, half)
+		patch.fill_rect(Rect2i(0, 7, 3, 1), shadow)
+		check_eq(Capture.brow_shadow(patch, eye), 0.25, "single row cannot dominate")
+		patch.fill_rect(Rect2i(0, 8, 3, 1), shadow)
+		check_eq(Capture.brow_shadow(patch, eye), 0.5, "two rows under varying light")
 
 
 func test_lid_contrast_normalizes_for_exposure() -> void:

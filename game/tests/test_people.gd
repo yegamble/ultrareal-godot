@@ -1787,6 +1787,44 @@ func test_catch_up_capsules_follow_exact_targets() -> void:
 		check_eq(p.body_target, expected, "capsule follows seated transition at %.2f" % sit)
 
 
+func test_capsule_boundaries_between_render_updates() -> void:
+	var sys := _system()
+	sys.set_process(false)
+	sys.set_physics_process(false)
+	sys.near_count = 0
+	sys._on_identity([_ident(1, 1, 30, 1.75)])
+	sys._on_batch(_batch([1] as Array[int], [Vector3(3, 0, 4)] as Array[Vector3], 0, 2))
+	sys._process_body(0.016)
+	var p := sys.person(1)
+	# No new display frame or camera motion between these physics ticks.
+	sys.collision_range = 5.0
+	sys._physics_process_body(0.016)
+	check(not p.body.is_valid() and sys.stat_bodies == 0, "exact collision range is excluded")
+	sys.collision_range = 5.125
+	sys._physics_process_body(0.016)
+	check(p.body.is_valid(), "a larger range immediately admits the capsule")
+	p.pose.w_lie = 0.5
+	sys._physics_process_body(0.016)
+	check(not p.body.is_valid(), "lying threshold immediately releases the capsule")
+	p.pose.w_lie = 0.49
+	sys._physics_process_body(0.016)
+	check(p.body.is_valid() and sys.stat_bodies == 1, "an unchanged target still needs a new body")
+
+	p.pose.w_sit = 1.0
+	p.pose.hips_pos = Vector3(0.25, 0, 0)
+	sys._physics_process_body(0.016)
+	p.pose.hips_pos.z += 0.125
+	sys._physics_process_body(0.016)
+	var local_center := p.pose.hips_pos + Vector3.UP * (0.25 * p.params.height / 1.75)
+	check_eq(p.body_target, p.pose.root * local_center, "seated hips can shift without moving the root")
+	p.pose.root.basis = Basis(Vector3.UP, PI * 0.5)
+	sys._physics_process_body(0.016)
+	check_eq(p.body_target, p.pose.root * local_center, "a seated turn changes the capsule target")
+	sys.rebase(Vector3.RIGHT)
+	sys._physics_process_body(0.016)
+	check_eq(p.body_target, p.pose.root * local_center, "a rebase moves an otherwise unchanged capsule")
+
+
 func test_recycled_capsule_starts_at_new_owner() -> void:
 	var sys: PeopleSystem = _system()
 	sys.set_process(false)

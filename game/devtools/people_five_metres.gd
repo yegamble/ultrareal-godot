@@ -9,7 +9,7 @@ extends "res://devtools/people_preview.gd"
 ## Use "residents Medium check-lid" for the lower eyelid regression.
 ## Use "age Medium check-age" for the cheek. Insert "side" before
 ## "check-age" for the temple and nape pan on Medium or Laptop.
-## Use "age Medium bridge" or "age Laptop bridge" for a frontal nose in diffuse light.
+## Use "age Medium bridge" or "age Laptop bridge" for a frontal nose and open eyes in diffuse light.
 ## Use "age Medium glance" or "age Laptop glance" to check the lip and follow a spontaneous look.
 ## Use "stride" to track the centre walker for another 0.4 s.
 ## Use "turn" for a profile glance while tracking the second walker.
@@ -304,12 +304,12 @@ func _run(mode: String) -> void:
 				quit(1)
 				return
 		if not await _pan(image, "bridge"):
-			push_error("Missing or harsh nasal side plane in diffuse light")
+			push_error("Temple, brow, eye centre or nasal side plane outside the diffuse light range")
 			quit(1)
 			return
 	elif verify_age and variant == "side":
 		if not await _pan(image, "age"):
-			push_error("Flickering hair near the ear")
+			push_error("Unstable temple or ear relief outside the profile range")
 			quit(1)
 			return
 	elif verify_mouth:
@@ -412,8 +412,16 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 	var beard_peak := 0.0
 	var temple_error := 0.0
 	var peak := 0.0
+	var isolation := 0.0
+	var brows := Vector3(1.0, 0.0, 1.0)
+	var locks := PackedVector2Array()
 	var total := 0.0
+	if target == "age":
+		interiors.append(ear_relief(previous, Vector2i(354, 273)))
 	if target == "bridge":
+		locks.append(lock_gradients(previous, Vector2i(340, 294)))
+		brows = _brow_range(previous, 0, brows)
+		isolation = _eye_isolation(previous, 0)
 		var front := nasal_planes(previous, Vector2i(801, 288))
 		edges.append(front.x)
 		interiors.append(front.y)
@@ -427,6 +435,9 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		var current := root.get_texture().get_image()
 		BenchUtil.save_image(current, out_dir.path_join("pan%d.png" % frame))
 		if target == "bridge":
+			locks.append(lock_gradients(current, Vector2i(340 - frame, 294)))
+			brows = _brow_range(current, frame, brows)
+			isolation = maxf(isolation, _eye_isolation(current, frame))
 			var planes := nasal_planes(current, Vector2i(801 - frame, 288))
 			edges.append(planes.x)
 			interiors.append(planes.y)
@@ -434,7 +445,9 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 			previous = current
 			continue
 		if target == "age":
-			var nape := Rect2i(355 - frame, 258, 18, 26)
+			interiors.append(ear_relief(current, Vector2i(354 - frame, 273)))
+			# Include the front rim as well as the hair behind the ear.
+			var nape := Rect2i(351 - frame, 258, 22, 26)
 			peak = maxf(peak, pan_stats(previous, current, nape).y)
 			previous = current
 			continue
@@ -471,10 +484,27 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		interiors.sort()
 		print("Median nose contrast left %.1f%%, right %.1f%%, peak step %.0f" % [
 			100.0 * edges[4], 100.0 * interiors[4], peak])
-		return minf(edges[4], interiors[4]) >= 0.08 and maxf(edges[4], interiors[4]) <= 0.17 and peak <= 16.0
+		print("Peak two-pixel eye isolation %.1f%%" % (100.0 * isolation))
+		print("Brow minimum centre %.1f%%, peak inner %.1f%%, smallest inner minus centre %.1f pp" % [
+			100.0 * brows.x, 100.0 * brows.y, 100.0 * brows.z])
+		var strength := PackedFloat32Array()
+		var coherence := PackedFloat32Array()
+		for sample: Vector2 in locks:
+			strength.append(sample.x)
+			coherence.append(sample.y)
+		strength.sort()
+		coherence.sort()
+		print("Grey temple gradient %.1f, coherence %.2f" % [strength[4], coherence[4]])
+		if strength[4] < 8.0 or strength[4] > 18.0 or coherence[4] > 0.78:
+			return false
+		if brows.x < 0.10 or brows.y > 0.40 or brows.z < -0.03:
+			return false
+		return minf(edges[4], interiors[4]) >= 0.08 and maxf(edges[4], interiors[4]) <= 0.17 and peak <= 16.0 and isolation <= 0.42
 	if target == "age":
-		print("Peak luma step from temple to nape ", peak)
-		return peak <= 18.0
+		interiors.sort()
+		print("Peak luma step from ear to nape ", peak)
+		print("Median ear recess %.1f%%" % (interiors[4] * 100.0))
+		return peak <= 18.0 and interiors[4] >= 0.09 and interiors[4] <= 0.18
 	if target == "mouth":
 		edges.sort()
 		interiors.sort()
@@ -512,6 +542,24 @@ static func temple_bands(image: Image, start: Vector2i) -> Vector2:
 	if light <= 0.0:
 		return Vector2.ZERO
 	return Vector2(sqrt(stripes / 6.0) / 8.0, sqrt(local / 48.0)) / (light / 80.0)
+
+
+# Average five rows through the concha. Compare two central columns
+# with the darker of the two flanks so a gradient alone cannot pass.
+# Allow one pixel of horizontal drift as the camera moves.
+static func ear_relief(image: Image, centre: Vector2i) -> float:
+	var columns := PackedFloat32Array()
+	for x: int in range(-3, 5):
+		var total := 0.0
+		for y: int in range(-2, 3):
+			total += _luma(image.get_pixelv(centre + Vector2i(x, y)))
+		columns.append(total)
+	var relief := 0.0
+	for i: int in range(2, 5):
+		var darker := minf(columns[i - 2] + columns[i - 1], columns[i + 2] + columns[i + 3])
+		if darker > 0.0:
+			relief = maxf(relief, 1.0 - (columns[i] + columns[i + 1]) / darker)
+	return relief
 
 
 # A profile shows only a few pixels between the lip tip and corner.
@@ -620,6 +668,78 @@ static func cheek_transition(image: Image, start: Vector2i, span: int) -> Vector
 	for i: int in range(2, span):
 		peak = maxf(peak, levels[i - 2] - levels[i])
 	return Vector2(peak, light - shade) / light if light > 0.0 else Vector2.ZERO
+
+
+# Short grey hair above the ear of the oblique walker. Measure contrast
+# and gradient alignment together so a flat patch cannot hide long stripes.
+static func lock_gradients(image: Image, start: Vector2i) -> Vector2:
+	var xx := 0.0
+	var yy := 0.0
+	var xy := 0.0
+	for y: int in 8:
+		for x: int in 10:
+			var at := start + Vector2i(x, y)
+			var dx := _luma(image.get_pixelv(at + Vector2i.RIGHT)) - _luma(image.get_pixelv(at + Vector2i.LEFT))
+			var dy := _luma(image.get_pixelv(at + Vector2i.DOWN)) - _luma(image.get_pixelv(at + Vector2i.UP))
+			xx += dx * dx
+			yy += dy * dy
+			xy += dx * dy
+	var energy := xx + yy
+	if energy <= 0.0:
+		return Vector2.ZERO
+	# Difference of eigenvalues over their sum. Central differences span two pixels.
+	return Vector2(sqrt(energy / 320.0), Vector2(xx - yy, 2.0 * xy).length() / energy)
+
+
+# Compare the darkest pair of rows above the eye with the forehead
+# directly above it. A single noisy pixel should not define the brow.
+static func brow_shadow(image: Image, eye: Vector2i) -> float:
+	var skin := 0.0
+	var previous := INF
+	var lowest := INF
+	for dy: int in range(-11, -2):
+		var row := 0.0
+		for dx: int in range(-1, 2):
+			row += _luma(image.get_pixelv(eye + Vector2i(dx, dy)))
+		if dy < -8:
+			skin += row
+		else:
+			lowest = minf(lowest, row + previous)
+			previous = row
+	return 1.0 - 1.5 * lowest / skin if skin > 0.0 else 0.0
+
+
+# In the diffuse frontal fixture both inner ends should carry some
+# of the shadow, without losing the arch or blackening the bridge.
+static func _brow_range(image: Image, frame: int, extremes: Vector3) -> Vector3:
+	for eye: Vector2i in [Vector2i(793, 282), Vector2i(810, 283)]:
+		var offset := Vector2i(4 if eye.x < 800 else -4, 0)
+		eye.x -= frame
+		var centre := brow_shadow(image, eye)
+		var inner := brow_shadow(image, eye + offset)
+		extremes.x = minf(extremes.x, centre)
+		extremes.y = maxf(extremes.y, inner)
+		extremes.z = minf(extremes.z, inner - centre)
+	return extremes
+
+
+# A two-pixel square can read as an isolated dot inside an otherwise
+# well-shaped socket. Compare it with the two adjacent columns. Search
+# a small neighbourhood because the darkest pair moves during the pan.
+static func _eye_isolation(image: Image, frame: int) -> float:
+	const WEIGHTS := Vector3(0.2126, 0.7152, 0.0722)
+	var peak := 0.0
+	for centre: int in [793 - frame, 810 - frame]:
+		for y: int in range(281, 286):
+			var columns := PackedFloat32Array()
+			for x: int in range(centre - 3, centre + 5):
+				var pair := image.get_pixel(x, y) + image.get_pixel(x, y + 1)
+				columns.append(WEIGHTS.dot(Vector3(pair.r, pair.g, pair.b)))
+			for i: int in 5:
+				var sides := columns[i] + columns[i + 3]
+				if sides > 0.0:
+					peak = maxf(peak, 1.0 - (columns[i + 1] + columns[i + 2]) / sides)
+	return peak
 
 
 # Five 2×4 patches above the nostrils. Compare each wall to the mean
