@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-27
 
+- [Hairline and profile at five metres](docs/reports/fringe-profile.md). The central tip dropped 7.29 px below the flanks, now 3.33 on Laptop and 3.58 on Medium. A broader mouth profile preserves the hollow above the chin. Rear hair still shows an even rhythm.
+
 - [Short cuts and moving eyes at five metres](docs/reports/temple-transition.md). Visible sideburn depth on the grey walker fell from 6.53 to 2.32 px on Laptop and from 6.86 to 2.14 px on Medium. Shaded eyes still have twice as many very dark pixels as the video samples.
 
 - [Silver crowns and open eyes at five metres](docs/reports/crown-margin.md). Coarse rear contrast fell from 13.0 to 10.43% on Laptop and 14.3 to 11.45% on Medium. The deepest fixed lid shadow in shade fell from 65.4 to 56.5%.

@@ -467,6 +467,8 @@ func _short_pan(variant: String) -> bool:
 	var peak := 0
 	var shade: Array[float] = []
 	var balance: Array[float] = []
+	var depths: Array[float] = []
+	var widths: Array[int] = []
 	var previous: Image
 	for frame: int in range(-9, 9):
 		if frame > 0:
@@ -496,7 +498,14 @@ func _short_pan(variant: String) -> bool:
 			shade.append(nape_shadow(image, Vector2i(782 - frame, 470)))
 		else:
 			var patch := Rect2i(787 - frame, 438, 30, 25)
-			peak = maxi(peak, forelock_step(image, patch))
+			var edge: Array[float] = []
+			peak = maxi(peak, forelock_step(image, patch, edge))
+			if peak > 6:
+				print("Hairline step %d pixels at frame %d" % [peak, frame])
+				return false
+			var profile := forelock_profile(edge, 16)
+			depths.append(profile.x)
+			widths.append(int(profile.y))
 	if variant == "crown":
 		shade.sort()
 		print("Crown contrast %.2f%%, peak step %d" % [100.0 * shade[4], peak])
@@ -510,7 +519,10 @@ func _short_pan(variant: String) -> bool:
 		print("Nape below crown %.1f%% to %.1f%%" % [100.0 * shade.min(), 100.0 * shade.max()])
 		return shade.min() >= 0.18 and shade.max() <= 0.47 and shade.max() - shade.min() < 0.04
 	print("Largest hairline step %d pixels" % peak)
-	return peak > 0 and peak <= 6
+	depths.sort()
+	widths.sort()
+	print("Median forelock depth %.2f px, %d columns within a pixel of the tip" % [depths[4], widths[4]])
+	return peak > 0 and depths[4] > 1.0 and depths[4] < 5.5 and widths[4] <= 9
 
 
 # Coarse variation over a nearly evenly lit part of the crown.
@@ -557,9 +569,12 @@ static func nape_shadow(image: Image, origin: Vector2i) -> float:
 	return values[4]
 
 
-# Only for silver hair over warm skin. A missing crossing fails the check.
-static func forelock_step(image: Image, patch: Rect2i) -> int:
+# Only for silver hair over warm skin. Average four crossings for the
+# outline but keep the largest step at any threshold. Missing edges fail.
+static func forelock_step(image: Image, patch: Rect2i, edge: Array[float] = []) -> int:
 	var peak := 0
+	edge.resize(patch.size.x)
+	edge.fill(0.0)
 	for cutoff: int in [16, 20, 24, 28]:
 		var previous := -1
 		for x: int in range(patch.position.x, patch.end.x):
@@ -571,10 +586,26 @@ static func forelock_step(image: Image, patch: Rect2i) -> int:
 				y += 1
 			if y == patch.end.y or y == patch.position.y:
 				return patch.size.y
+			edge[x - patch.position.x] += 0.25 * (y - patch.position.y)
 			if previous >= 0:
 				peak = maxi(peak, absi(y - previous))
 			previous = y
 	return peak
+
+
+# The centre should stand below the temples without forming a flat tab.
+# Compare three columns at the centre to those nine pixels either side.
+static func forelock_profile(edge: Array[float], centre: int) -> Vector2:
+	var depth := 0.0
+	for x: int in range(centre - 1, centre + 2):
+		depth += edge[x] - 0.5 * (edge[x - 9] + edge[x + 9])
+	var tip := edge.slice(centre - 9, centre + 10)
+	var low: float = tip.max()
+	var width := 0
+	for y: float in tip:
+		if y >= low - 1.0:
+			width += 1
+	return Vector2(depth / 3.0, width)
 
 
 # Start each gaze with the same pose, shader clock and empty upscaler history.
