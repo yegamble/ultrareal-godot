@@ -778,12 +778,13 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 								- (0.012 + 0.288 * age) * lower_roll);
 						albedo *= 1.0 + 0.30 * edge * margin;
 						// Resolve the reflected lid at subpixel apertures.
+						// Keep the iris darker than the exposed corners during a turn.
 						color = mix(color, L.skin, 0.045 * small * arc);
-						albedo = mix(albedo, color * (1.0 - 0.32 * small), eye);
+						albedo = mix(albedo, color * (1.0 - (0.32 + 0.24 * (1.0 - rim)) * small), eye);
 						// Seen from the street, the upper lashes share a pixel
 						// with the exposed iris. They shade both skin and eye.
 						float lash_shadow = small * edge * lash;
-						albedo *= 1.0 - lash_shadow * (0.33 + 0.25 * eye - 0.24 * outer);
+						albedo *= 1.0 - lash_shadow * (0.32 + 0.39 * eye - 0.24 * outer);
 						// An open eye exposes a taper of sclera. At a distance
 						// the lashes merge into it before they reach the corners.
 						float taper = open_lid * edge * rim;
@@ -803,7 +804,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// The lower lid returns warm light below the lash. Keep
 						// the pupil in shadow during glances and hide it on closure.
 						float bounce = smoothstep(0.0, 0.034, upper - q.y);
-						float reflected = (1.0 + centred * (0.60 + 2.80 * bounce)) * core * eye;
+						float reflected = (0.85 + centred * (0.60 + 2.80 * bounce)) * core * eye;
 						albedo += vec3(0.014, 0.006, 0.002) * reflected;
 						// Light from the lower lid and exposed corners.
 						// Keep the pupil dark as the iris moves under the lid.
@@ -811,7 +812,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						return_light *= 1.0 - eye * (1.0 - rim);
 						return_light *= 0.26 * lash + (0.65 + 0.12 * x) * (bounce * eye + margin);
 						occl = mix(occl, 1.0, return_light);
-						albedo += return_light * (vec3(0.045, 0.019, 0.006) + 0.22 * L.skin);
+						albedo += return_light * (vec3(0.063, 0.028, 0.011) + 0.27 * L.skin);
 						spec = mix(spec * (1.0 - 0.64 * lash_shadow), 0.162 + 0.70 * small - 0.84 * core, eye);
 					}
 				}

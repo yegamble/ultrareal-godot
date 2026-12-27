@@ -131,3 +131,17 @@ func test_reused_rig_releases_cheek_and_preserves_blink() -> void:
 	rig.assign(6, p, mesh, skin, joints)
 	check_eq(rig.mesh_instance.get_instance_shader_parameter(&"speech"), Vector4.ZERO, "new owner has neutral gaze")
 	check_eq(rig.mesh_instance.get_instance_shader_parameter(&"attention"), Vector4.ZERO, "new owner has neutral cheeks")
+
+
+func test_moving_iris_follows_the_pupil() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(15, 13, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(7, 4)
+	patch.fill(Color.BLACK)
+	check_eq(Capture.moving_iris(patch, centre), 0.0, "unlit cheek")
+	for offset: int in [-2, 0, 1]:
+		patch.fill(Color8(100, 100, 100))
+		patch.fill_rect(Rect2i(0, 2, 15, 4), Color8(60, 60, 60))
+		check_eq(Capture.moving_iris(patch, centre), 0.0, "lash without a pupil")
+		patch.fill_rect(Rect2i(7 + offset, 3, 2, 2), Color8(35, 35, 35))
+		check_near(Capture.moving_iris(patch, centre), 0.25, 0.001, "core against two flanks")

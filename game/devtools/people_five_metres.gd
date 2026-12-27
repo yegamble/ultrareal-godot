@@ -436,7 +436,15 @@ func _run(mode: String) -> void:
 			subject = 0 if mode == "age" else 1
 			poses[subject].look_at_dir = Vector3(-0.07 if mode == "age" else 0.34, 0, 1)
 		var calibrated := mode == "curls" and args[2].capitalize() == "Medium" and variant == "turn"
-		await _stride(steps, subject, calibrated, variant == "glance")
+		var check_turn := mode == "residents" and args[2].capitalize() == "Medium" and variant == "turn"
+		if check_turn and image.get_size() != Vector2i(1600, 900):
+			push_error("Turn measurement needs a 1600×900 capture")
+			quit(1)
+			return
+		if not await _stride(steps, subject, calibrated, variant == "glance", check_turn):
+			push_error("The moving iris disappears during the five-metre turn")
+			quit(1)
+			return
 	quit()
 
 
@@ -771,7 +779,7 @@ func _gaze(direction: String) -> void:
 
 # Match camera travel to the selected walker at 60 Hz. Their initial
 # five-metre depth stays fixed through the stride and glance.
-func _stride(steps: PackedVector3Array, subject: int, calibrated: bool, spontaneous: bool) -> void:
+func _stride(steps: PackedVector3Array, subject: int, calibrated: bool, spontaneous: bool, check_turn: bool) -> bool:
 	# Screen-right eye of the second walker. The head also rises and
 	# falls within the camera's tracking frame.
 	const GLANCE := [Vector2i(585, 327), Vector2i(591, 320), Vector2i(589, 314), Vector2i(587, 321)]
@@ -791,6 +799,40 @@ func _stride(steps: PackedVector3Array, subject: int, calibrated: bool, spontane
 			if calibrated and image.get_size() == Vector2i(1600, 900):
 				var band := eye_band(image, GLANCE[frame / 6 - 1])
 				print("Eye at tick %d: two-row contrast %.1f%%, width %d px" % [frame, 100.0 * band.x, band.y])
+			if check_turn:
+				const EYE := [Vector2i(585, 330), Vector2i(578, 323), Vector2i(576, 317), Vector2i(575, 326)]
+				var contrast := moving_iris(image, EYE[frame / 6 - 1])
+				print("Moving iris contrast at tick %d is %.1f%%" % [frame, 100.0 * contrast])
+				if contrast < 0.11:
+					return false
+	return true
+
+
+# In a turn the darkest two columns can shift within the eye. Compare
+# a 2×2 core to flanks three pixels away in the same rows. Take the
+# median over nine nearby alignments to tolerate tracking error.
+static func moving_iris(image: Image, centre: Vector2i) -> float:
+	var samples: Array[float] = []
+	for dy: int in range(-1, 2):
+		for dx: int in range(-1, 2):
+			var at := centre + Vector2i(dx, dy)
+			var cheek := 0.0
+			for x: int in range(at.x - 3, at.x + 4):
+				cheek += _luma(image.get_pixel(x, at.y + 5)) + _luma(image.get_pixel(x, at.y + 6))
+			var peak := 0.0
+			for y: int in range(at.y - 2, at.y + 1):
+				for x: int in range(at.x - 3, at.x + 3):
+					var sides := _iris_square(image, x - 3, y) + _iris_square(image, x + 3, y)
+					peak = maxf(peak, 0.5 * sides - _iris_square(image, x, y))
+			samples.append(14.0 * peak / cheek if cheek > 0.0 else 0.0)
+	samples.sort()
+	return samples[4]
+
+
+static func _iris_square(image: Image, x: int, y: int) -> float:
+	var top := _luma(image.get_pixel(x, y)) + _luma(image.get_pixel(x + 1, y))
+	var bottom := _luma(image.get_pixel(x, y + 1)) + _luma(image.get_pixel(x + 1, y + 1))
+	return (top + bottom) * 0.25
 
 
 # Estimate the width of the transition between 20% and 80% of the
