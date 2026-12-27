@@ -778,6 +778,32 @@ func test_short_crown_profile_span() -> void:
 		check(fall > 0.045 and fall < 0.16, "roll the upper locks down toward the brow")
 
 
+func test_short_cut_follows_back_of_ear() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var falls: Array[float] = []
+	for square: bool in [false, true]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(Capture.AGE_CAST[0])
+		m.p.hair_style = BodyParams.HAIR_SHORT
+		# Keep the same face, part and sweep phase across the two trims.
+		if square:
+			m.p.seed += 254
+		m._hair_shell(20, m.p.hair_style, HumanMesh.PART_HAIR)
+		for step: int in [-1, 1]:
+			# First visible ring, descending behind the left and right ear.
+			var col := 44 + (42 if step < 0 else 24)
+			var top := m._c0[4 * col + 1]
+			var bend := m._c0[4 * (col + step) + 1]
+			var base := m._c0[4 * (col + 2 * step) + 1]
+			check(top > bend and bend > base, "continuous descent into the nape")
+			if not square:
+				falls.append(top - bend)
+				check(top - bend > bend - base, "steeper behind the ear than at the neck")
+			else:
+				var gain := falls[0 if step < 0 else 1] - (top - bend)
+				check(gain > 0.035 and gain < 0.09, "roughly two to five pixels more fall at five metres")
+
+
 func test_short_nape_root_coverage() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	# Rear resident, older street walker and one square-cut control.
