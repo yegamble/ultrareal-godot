@@ -552,13 +552,16 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// faces down, and the corners sink into the cheeks.
 						float highlight = width * (1.0 - smoothstep(0.0, 0.017, abs(dy + gap + 0.019)));
 						tint *= vec3(1.13, 0.88, 0.93) + (0.31 + 0.52 * still) * highlight;
+						float row = max(face_pixel.y, 0.02);
 #ifdef HH_RESTING_FACE
 						// On a small closed mouth the vermilion and neighbouring
-						// skin share pixels. Preserve the darkness of the seam.
-						tint *= vec3(1.0) + still * vec3(-0.16, 0.08, 0.065);
+						// skin share pixels. Fade before the stubble rim takes
+						// over or a single sample can flash during a camera pan.
+						float front_lip = still * (1.0 - smoothstep(0.96 * row, 1.37 * row, face_pixel.x));
+						tint *= vec3(1.0) + front_lip * vec3(-0.16, 0.08, 0.065);
 						// Break up the lit shelf between the nose and Cupid's bow.
 						float groove = hh_ellipse(vec2(mx, dy), vec2(0.0, 0.065), vec2(0.47, 0.057), 0.82);
-						albedo *= 1.0 - 0.26 * still * groove;
+						albedo *= 1.0 - 0.26 * front_lip * groove;
 #endif
 						// A closed lower lip casts a short soft shadow in
 						// the hollow above the chin. Leave its edge lit.
@@ -584,7 +587,6 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// share a pixel. Keep the contact dull and return light
 						// to the rounded surface immediately below the crease.
 						if (L.stubble > 0.0 && still > 0.0) {
-							float row = max(face_pixel.y, 0.02);
 							float side_view = smoothstep(1.12 * row, 1.86 * row, face_pixel.x);
 							float rim = still * side_view * smoothstep(0.0, 0.7, L.stubble)
 									* (1.0 - smoothstep(0.76, 1.48, mx));
