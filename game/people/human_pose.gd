@@ -41,6 +41,7 @@ const REACT_STUMBLE: int = 2
 const ACTIVITY_NAMES: PackedStringArray = ["idle", "walking", "sitting", "sleeping", "working", "talking", "distressed"]
 const G: float = 9.81
 const WALK_MAX: float = 2.0
+const MIN_WALK_CORRECTION := 0.12
 const WALK_DUTY: float = 0.62
 const WALK_REACH: float = 0.41
 const RUN_MIN: float = 3.2
@@ -358,7 +359,7 @@ func react(kind: int, from_dir: Vector3, duration: float = -1.0) -> void:
 func _rebase_late_walk(dt: float) -> void:
 	var dx: float = pos.x - _last_pos.x
 	var dz: float = pos.z - _last_pos.z
-	var limit: float = maxf(0.12, dt * maxf(6.0, 3.0 * reported_speed))
+	var limit: float = maxf(MIN_WALK_CORRECTION, dt * maxf(6.0, 3.0 * reported_speed))
 	if dx * dx + dz * dz <= limit * limit:
 		return
 	speed = reported_speed if reported_speed > 0.0 and reported_speed <= 2.5 else clampf(speed, 0.9, 1.7)
@@ -1944,8 +1945,6 @@ func update_crowd(dt: float) -> void:
 		_reset_hair()
 	_feet_stale = true
 	dt = clampf(dt, 0.0, 0.5)
-	if activity == ACT_WALK and _has_last:
-		_rebase_late_walk(dt)
 	t += dt
 	if reaction != REACT_NONE:
 		react_t -= dt
@@ -1954,6 +1953,12 @@ func update_crowd(dt: float) -> void:
 	var ds: float = 0.0
 	if _has_last:
 		ds = Vector2(pos.x - _last_pos.x, pos.z - _last_pos.z).length()
+		# Reuse gait distance for small steps. Leave a millimetre
+		# for Vector2 rounding, then check in double precision.
+		# A correction changes the previous position.
+		if activity == ACT_WALK and ds >= MIN_WALK_CORRECTION - 0.001:
+			_rebase_late_walk(dt)
+			ds = Vector2(pos.x - _last_pos.x, pos.z - _last_pos.z).length()
 	_last_pos = pos
 	_has_last = true
 	if ds > 2.0:

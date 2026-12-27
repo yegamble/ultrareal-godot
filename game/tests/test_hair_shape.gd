@@ -17,6 +17,29 @@ func test_trim_width_follows_ramp() -> void:
 	check_eq(Capture.trim_width(image, at), 0.0, "a missing column invalidates the sample")
 
 
+func test_temple_texture_distinguishes_bands_and_blur() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	const AT := Vector2i(8, 8)
+	var image := Image.create(17, 17, false, Image.FORMAT_RGB8)
+	for layers: int in 3:
+		for y: int in 17:
+			for x: int in 17:
+				var level := 60 + x + 2 * y
+				if layers >= 1 and x % 4 < 2:
+					level += 20
+				if layers == 2 and y % 4 < 2:
+					level += 20
+				image.set_pixel(x, y, Color8(level, level, level))
+		var texture := Capture.temple_texture(image, AT)
+		if layers == 0:
+			check_eq(texture, Vector2.ZERO, "a smooth light gradient supplies no detail")
+		elif layers == 1:
+			check_near(texture.x, 1.0, 0.001, "all lines follow the same direction")
+			check_near(texture.y, 10.0, 0.1, "keep the local contrast")
+		else:
+			check(texture.x < 0.2 and texture.y > 12.0, "crossing lines break the bands without blurring")
+
+
 func test_forelock_step() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var image := Image.create(6, 12, false, Image.FORMAT_RGB8)
@@ -43,7 +66,11 @@ func test_forelock_depth_and_flat_tips() -> void:
 	for span: int in [3, 13]:
 		image.fill_rect(Rect2i(10 - span / 2, 3, span, 4), Color.GRAY)
 		check_eq(Capture.forelock_step(image, patch, edge), 4, "equal steps")
-		check_eq(Capture.forelock_profile(edge, 10), Vector2(4, span), "same depth with different tip widths")
+		check_eq(Capture.forelock_profile(edge, 10), Vector3(4, span, 4), "same depth with different tip widths")
+	for x: int in [6, 14]:
+		edge[x] = 9.25
+		check_eq(Capture.forelock_profile(edge, 10), Vector3(4, 1, 6.25), "a low lock outside the centre three columns")
+		edge[x] = 7.0
 
 
 func test_short_fringe_shows_scalp_only_at_the_tips() -> void:
@@ -604,6 +631,35 @@ func test_short_fringe_sweep() -> void:
 		print("    short fringe %d local RMS %.2f mm, width spread %.2f mm" % [seed_id, rms, spread])
 		check(rms < 3.5, "avoid single-column scallops across the short fringe")
 		check(spread > 7.0 and widths.min() > 6.0 and widths.max() < 16.0, "mix wisps with broader sections")
+
+
+func test_receding_locks_thin_before_the_tip() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	const SHELL := 44 * 20 + 1
+	var p := BodyParams.from_identity(Capture.AGE_CAST[0])
+	p.hair_style = BodyParams.HAIR_SHORT
+	for seed_id: int in [p.seed, 51, 52]:
+		p.seed = seed_id
+		for age: float in [25.0, 49.0, 61.0]:
+			p.age = age
+			var m := HumanMesh.new()
+			m.p = p
+			m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+			if not check_eq(m._v.size(), SHELL + 15 * 7, "keep the short hair budget"):
+				return
+			# Compare the last full span with the root. The two central
+			# locks should separate earlier as the hairline recedes.
+			for k: int in [3, 4, 9]:
+				var i := SHELL + 7 * k
+				var width := m._v[i].distance_to(m._v[i + 1])
+				var end := m._v[i + 4].distance_to(m._v[i + 5])
+				var ratio := end / width
+				if k == 9 or age == 25.0:
+					check_near(ratio, 5.0 / 9.0, 0.001, "keep crown and full fringe widths")
+				elif age == 49.0:
+					check(ratio > 0.30 and ratio < 0.48, "gradual separation")
+				else:
+					check(ratio > 0.15 and ratio < 0.28, "keep a narrow visible tip")
 
 
 func test_receding_forelock_taper() -> void:
