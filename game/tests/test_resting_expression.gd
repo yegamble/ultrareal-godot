@@ -39,3 +39,32 @@ func test_resting_expression_range() -> void:
 		check(low[axis] >= 0.0 and high[axis] <= 1.0, "bounded controls")
 		check(high[axis] - low[axis] > 0.75, "varied mouth, brow and left/right bias")
 	check(raised >= 3 and raised < 25 and relaxed >= 40, "most passing faces avoid a strong smile")
+
+
+func test_reused_rig_releases_cheek_and_preserves_blink() -> void:
+	var rig := HumanRig.new()
+	add(rig)
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	var joints := HumanSkeleton.joints(p)
+	var mesh := HumanMesh.to_mesh(HumanMesh.build(p))
+	var skin := HumanSkeleton.make_skin(joints)
+	rig.assign(5, p, mesh, skin, joints)
+	var pose := HumanPose.new(p)
+	pose.turn_blink = 0.625
+	pose.attention = Vector4(0.01, -0.02, 0.125, 1.0)
+	for amount: float in [0.75, -0.25, 0.0]:
+		pose.glance_release = amount
+		rig.apply_pose(pose)
+		var controls: Vector4 = rig.mesh_instance.get_instance_shader_parameter(&"speech")
+		var gaze: Vector4 = rig.mesh_instance.get_instance_shader_parameter(&"attention")
+		check_eq(controls, Vector4(0, 0, 0.625, 1), "blink and gaze weight persist")
+		check_eq(gaze, Vector4(0.01, -0.02, 0.125, amount), "cheek can move with pupils held")
+	pose.turn_blink = 0.0
+	pose.glance_release = -0.5
+	rig.apply_pose(pose)
+	pose.attention.w = 0.25
+	rig.apply_pose(pose)
+	check_eq(rig.mesh_instance.get_instance_shader_parameter(&"speech"), Vector4(0, 0, 0, 0.25), "returning gaze")
+	rig.assign(6, p, mesh, skin, joints)
+	check_eq(rig.mesh_instance.get_instance_shader_parameter(&"speech"), Vector4.ZERO, "new owner has neutral gaze")
+	check_eq(rig.mesh_instance.get_instance_shader_parameter(&"attention"), Vector4.ZERO, "new owner has neutral cheeks")
