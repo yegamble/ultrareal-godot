@@ -33,6 +33,37 @@ func test_forelock_step() -> void:
 	check_eq(Capture.forelock_step(image, patch), patch.size.y, "missing hair invalidates the sample")
 
 
+func test_forelock_depth_and_flat_tips() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(21, 12, false, Image.FORMAT_RGB8)
+	var patch := Rect2i(0, 0, 21, 12)
+	var edge: Array[float] = []
+	image.fill(Color.GRAY)
+	image.fill_rect(Rect2i(0, 3, 21, 9), Color8(170, 130, 113))
+	for span: int in [3, 13]:
+		image.fill_rect(Rect2i(10 - span / 2, 3, span, 4), Color.GRAY)
+		check_eq(Capture.forelock_step(image, patch, edge), 4, "equal steps")
+		check_eq(Capture.forelock_profile(edge, 10), Vector2(4, span), "same depth with different tip widths")
+
+
+func test_short_fringe_shows_scalp_only_at_the_tips() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	p.hair_style = BodyParams.HAIR_SHORT
+	for age: int in [30, 48, 65]:
+		p.age = age
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		for col: int in [10, 11, 12]:
+			var tip := m._uv[44 + col].y
+			var root := m._uv[4 * 44 + col].y
+			if age == 30:
+				check(tip > 0.0 and root > 0.0, "dense fringe retains full colour")
+			else:
+				check(tip >= -0.86 and tip < root and root < 0.0, "scalp fades along the lock")
+			check(m._uv[5 * 44 + col].y > 0.0, "the crown retains full colour")
+
+
 func test_short_lock_image_gradients() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var image := Image.create(12, 10, false, Image.FORMAT_RGB8)
