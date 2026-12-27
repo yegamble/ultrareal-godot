@@ -113,6 +113,16 @@ from the project. Earlier runs used a 1600x900 always-on-top window.
 
 ## Five-metre variation · 2026-12-26
 
+[Stubbled profile in motion](docs/reports/profile-lips.md). Godot 4.5.2 Forward+ at 1600×900 on Linux EPYC 9V74, four CPUs of quota, Vulkan llvmpipe. Side-lit curls kept 19 draws and 141,474 primitives on Medium, 18 and 141,472 on Laptop. The resident side view kept 19 and 145,448 on Medium. The stubble adjustment adds fragment arithmetic to the near face shader, no texture reads, pose updates or geometry. The crowd uses zero stubble. No physical M2, Neo or comparable laptop GPU was available to measure shader time.
+
+Among 20 prior native Laptop minutes, 33 frames above 40 ms had a similar neighbour 287–297 frames away. All 33 had at least 22.8 ms of world work. The historic 255.672 ms frame had only 1.9 ms. Spacing alone does not explain that hitch. The Linux sampler now splits its longest observation gap into the wall time reading counters and the interval between reads. Overlap fields clip each part to the measured frame or resident. Either part can include descheduling. Frame timing and limits are unchanged.
+
+Strict 60 s traces ran using `python3 tools/trace_walk_linux.py --minute` and `--minute --crowd` on 8a3c7f2.
+
+- Native Laptop FAIL. 8,643 frames, peak 37 visible, p99 people 2.569 ms. Frame 397 took 134.741 ms, including 1.476 ms in people updates. Process was 2.393 ms, between phases 100.086 ms, physics 32.201 ms and after physics 0.061 ms. The largest sampler gap was 4.12 ms (2.11 between reads, 2.01 inside). On frame 2185 a 24.74 ms gap instead included 21.88 ms inside a read. The 137.15 ms bracket of frame 397 recorded 130 ms of coarse vCPU steal, 105.46 ms of task running and 0.05 ms of queue time. These counters can overlap. No time was subtracted.
+- Stress PASS. All 8,587 frames submitted 128 people, averaging 4.37 ms per update. The longest frame took 66.126 ms including 53.138 ms for people, with ten near rigs and 118 crowd walkers. No mesh jobs on that frame.
+- Native Laptop repeat PASS. 8,662 frames, peak 37 visible, p99 people 2.861 ms. Frame 7892 took 57.574 ms including 0.772 ms for people. The 255.672 ms hitch remains unresolved.
+
 [Curly temples and ear light](docs/reports/curly-temple.md), f27fa1b to 263a699. Linux EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2 Forward+, Vulkan llvmpipe, 1600×900. Unchanged draws / primitives on Laptop sun 23 / 218,166, shade 11 / 72,722 and Medium sun 35 / 363,610, side 19 / 145,448. The cut repositions 24 of 986 near hair vertices in the five sampled curly styles. Ear light uses existing vertex data. No extra shader samples, resolution or crowd changes. Physical M2, Neo and comparable laptop GPU performance remain unverified.
 
 A headless harness alternated old and new submission order across two identically driven renderers. Three launches per case, each with 60 warm-up and 360 measured pairs of 128 walkers. Pose state, per-template counts and buffer bytes matched throughout. The median of the three submission medians fell from 233 to 171 µs for steady walking, and 235 to 194 µs for mixed distances, room changes, reordering and identity swaps. Median paired savings ranged from 42 to 45 and 33 to 37 µs respectively. This excludes pose updates and GPU work. The standard short 128-person CPU test averaged 4.66 ms per people update.
