@@ -1,6 +1,22 @@
 extends TestCase
 
 
+func test_trim_width_follows_ramp() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(16, 9, false, Image.FORMAT_RGB8)
+	var at := Vector2i(8, 4)
+	image.fill(Color.BLACK)
+	check_eq(Capture.trim_width(image, at), 0.0, "no transition")
+	image.fill_rect(Rect2i(0, 5, 16, 4), Color8(240, 240, 240))
+	check_near(Capture.trim_width(image, at), 0.6, 0.001, "single step")
+	image.fill_rect(Rect2i(0, 4, 16, 1), Color8(120, 120, 120))
+	check_near(Capture.trim_width(image, at), 1.2, 0.001, "two-pixel ramp")
+	image.fill_rect(Rect2i(0, 4, 7, 1), Color.BLACK)
+	check_near(Capture.trim_width(image, at), 1.2, 0.001, "median resists isolated locks")
+	image.fill_rect(Rect2i(0, 0, 1, 9), Color.BLACK)
+	check_eq(Capture.trim_width(image, at), 0.0, "a missing column invalidates the sample")
+
+
 func test_forelock_step() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var image := Image.create(6, 12, false, Image.FORMAT_RGB8)
@@ -618,6 +634,43 @@ func test_short_locks_stay_below_crest_and_separate() -> void:
 			gap = minf(gap, hair[tip].x - hair[tip + 7].x)
 		print("    seed %d lock above crest %.1f mm, smallest fringe separation %.1f mm" % [seed_id, 1000 * (lock - crown), 1000 * gap])
 		check(gap > p.head_h * 0.015, "short fringe tips stay distinct in front view")
+
+
+func test_short_nape_root_coverage() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	# Rear resident, older street walker and one square-cut control.
+	for slot: int in 3:
+		var d := Capture.RESIDENTS[2].duplicate() if slot == 0 else Capture.AGE_CAST[slot - 1].duplicate()
+		if slot == 0:
+			d.hair_color = 2
+		var p := BodyParams.from_identity(d)
+		p.hair_style = BodyParams.HAIR_SHORT
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		if not check_eq(m._v.size(), 44 * 20 + 1 + 15 * 7, "same shell and wisp budget"):
+			continue
+		var centre_z := -0.012 * p.height / 1.75
+		for col: int in range(31, 36):
+			var tip := m._c0[4 * col + 3]
+			var i := 44 + col
+			var coverage := m._c0[4 * i + 3]
+			if slot == 2:
+				check(tip < 0.01 and coverage > 0.99, "a sharp barber trim remains possible")
+				continue
+			# Even maximum strand noise adds only 0.305 at the loose ends.
+			check(tip > 0.05 and tip + 0.305 < 0.5, "root tips taper below the cutout")
+			check(coverage > 0.78 and coverage < 0.92, "expose some scalp without holes")
+			check(m._c0[4 * (i + 44) + 3] > 0.99, "dense locks above the transition")
+			if slot == 0:
+				check(m._uv[i].y < 0.0 and m._uv[i + 44].y > 0.0, "only the lowest dark roots show scalp")
+			else:
+				check(m._uv[i].y > m._c0[4 * i + 1], "retain shelter on silver hair")
+			# A soft mask buried inside the neck still renders as a hard line.
+			var angle := m._uv[i].x * TAU
+			var skin := m._face_r(cos(angle), sin(angle), m._c0[4 * i + 1])
+			var radius := Vector2(m._v[i].x, m._v[i].z - centre_z).length()
+			check(radius > skin + 0.0003, "visible transition clears the nape")
 
 
 func test_short_nape_shelter() -> void:

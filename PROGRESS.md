@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-27
 
+- [Tapered roots and the underside of the nose](docs/reports/root-tip.md). The strongest aligned neckline step fell from 18 to 6 levels on Medium, 9 to 6 on Laptop. The walk trace now separates test bookkeeping and building phases. The historical 255.7 ms pause remains unresolved.
+
 - [Nape light and resting lips](docs/reports/nape-rest.md). Light short cuts now darken below the crown. Extra shelter fades out on dark colours. Some walkers show a broader contact shadow between the lips that narrows as they turn.
 
 - [Short hair and lower eyelids at five metres](docs/reports/forelock-lids.md). The short fringe now tapers on the way to receding temples. Open eyes in shade regain light below the iris. The largest hairline step fell from nine to six pixels on Laptop and ten to five on Medium. Sampling visibility on each resident reduced CPU time in the [isolated scan](BENCHMARKS.md#forelock-and-lower-eyelids--2026-12-27).

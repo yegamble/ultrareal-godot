@@ -111,6 +111,16 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Short roots and nose shading · 2026-12-27
+
+[Matched views and test settings](docs/reports/root-tip.md) from ce03fba, Linux EPYC 9V74 with four CPUs of quota. Godot 4.5.2 Forward+ on llvmpipe. At 1600×900 FSR2 the five residents held 35 draws / 363,610 primitives on Medium in sun and 11 / 72,722 on Laptop in shade. In the five short-cut controls the corresponding side and shade counts held at 19 / 144,198 and 11 / 72,097. All 20 paired meshes retained identical crowd arrays, near vertex and index counts, bones and weights.
+
+The new roots added work at build time. Across three headless runs of the 986-vertex short shell with five silver seeds, 20 warmups then 100 alternating pairs, the median paired increases were 176, 242 and 201 μs. Median times went from 4.86–5.24 to 4.99–5.48 ms. The second and third p95 increased. Repeated per-column calculations are a target for the next pass.
+
+After the captures, `python3 tools/trace_walk_linux.py --minute` passed on native Laptop. Over 8,681 frames with 37 visible at peak, people p99 was 2.66 ms and max 16.96 ms. Frame 694 took 40.973 ms including 16.988 ms between process and physics, 17.048 ms in physics and 0.532 ms in the people process. The next frame took 30.343 ms including 10.337 ms of walk bookkeeping. The new breakdown gave 7.157 ms capturing counters and peak data, 1.015 ms reading schedstat, 0.792 ms advancing the viewer and 1.373 ms recording. Those times remain in the wall check. Use `process_ms` for comparisons across revisions since the sampled process phase now excludes the four separately shown steps. For the three frames over 30 ms, no building substep exceeded 1.43 ms. Building process p99 was 0.357 ms overall.
+
+The separate 60 s `--minute --crowd` run passed. All 8,611 frames submitted 128 residents. The main-thread update averaged 3.90 ms and peaked at 53.50 ms on the longest frame of 60.60 ms, with 10 near, 118 crowd and zero mesh jobs. The 255.7 ms pause has no established cause or verified fix. Software rendering and headless CPU times cannot predict integrated GPU frame rate. M2 and MacBook Neo remain untested.
+
 ## Nape light and resting lips · 2026-12-27
 
 [Profile and expression comparisons](docs/reports/nape-rest.md) from 32db525 on the four-CPU Linux EPYC 9V74 VM. Godot 4.5.2 with Forward+ software Vulkan and FSR2 at 1600×900. The five residents kept 35 draws and 363,610 primitives on Medium in sun, 11 and 72,722 on Laptop in shade, and 23 and 218,166 in the Laptop pan. In 20 comparisons over ten fixtures, including a short-cut override, the crowd arrays were identical and near models matched outside UVs. Only the existing hair coordinate carries the new shelter. Mouth shading uses the existing expression controls. Neither change adds texture samples, passes or frame-by-frame rig updates. Laptop GPU timings, M2 and MacBook Neo hardware remain unverified.

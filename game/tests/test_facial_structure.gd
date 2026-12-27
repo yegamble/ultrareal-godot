@@ -369,6 +369,20 @@ func test_nasal_planes_ignore_gradients() -> void:
 	check(Capture.nasal_planes(image, ridge).is_equal_approx(Vector2(0.1, 0.2)), "independent planes")
 
 
+func test_under_tip_shadow_tracks_the_centre() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(16, 16, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(8, 8)
+	image.fill(Color.BLACK)
+	check_eq(Capture.tip_shadow(image, centre), 0.0, "unlit tip")
+	image.fill(Color8(160, 160, 160))
+	check_eq(Capture.tip_shadow(image, centre), 0.0, "flat tip")
+	image.fill_rect(Rect2i(7, 8, 3, 2), Color8(120, 120, 120))
+	check_eq(Capture.tip_shadow(image, centre), 0.25, "local shelter")
+	image.fill_rect(Rect2i(5, 8, 2, 2), Color.BLACK)
+	check_eq(Capture.tip_shadow(image, centre), 0.25, "exclude the wing")
+
+
 func test_nose_separation_requires_two_shadows() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var image := Image.create(6, 7, false, Image.FORMAT_RGB8)

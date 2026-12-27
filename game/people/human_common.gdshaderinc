@@ -514,7 +514,11 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// At street scale each opening is about one pixel. Carry its
 						// shadow up the wing, keeping the septum between them lit.
 						float base = hh_ellipse(q, vec2(0.040, -0.182 + 0.27 * q.x), vec2(0.029, 0.022), 0.76);
-						albedo *= 1.0 + 0.17 * tip * small * (1.0 - base);
+						// A lower tip shelters the curved strip of skin between
+						// the nostrils. Roll its highlight off before the underside.
+						float under_tip = mature * tip * smoothstep(0.150, 0.176, -q.y);
+						occl *= 1.0 - 0.68 * under_tip * (1.0 - 0.85 * base);
+						albedo *= 1.0 + 0.17 * (tip * small - under_tip) * (1.0 - base);
 						albedo *= (1.0 - 0.85 * nostril) * (1.0 - 0.48 * small * base);
 						sss *= 1.0 - 0.53 * nostril;
 					}

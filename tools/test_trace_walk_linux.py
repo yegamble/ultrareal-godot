@@ -73,6 +73,21 @@ class WalkTraceTest(TestCase):
         self.assertEqual(phases[3]["waits"], {"futex": 1})
         self.assertEqual(sum(p["ms"] for p in phases), 260)
 
+    def test_walk_handler_belongs_to_start_of_process(self):
+        frame = dict(unix_ms=300, frame_ms=260, process_ms=120, between_ms=2,
+                     physics_callbacks_us=[], after_physics_ms=138,
+                     walk_steps_us=dict(record=1000, schedstat=39000, viewer=4000, capture=1000))
+        rows = [(40, 1, 0, "R", ""), (41, 1, 0, "D", "io_schedule"),
+                (81, 1, 0, "R", ""), (85, 1, 0, "S", "futex")]
+        phases = trace.phase_samples(frame, rows)
+        self.assertEqual([p["phase"] for p in phases[:5]],
+                         ["walk_capture", "walk_schedstat", "walk_viewer", "walk_record", "process"])
+        self.assertEqual([p["samples"] for p in phases[:5]], [1, 1, 1, 0, 1])
+        self.assertEqual(phases[1]["waits"], {"io_schedule": 1})
+        self.assertEqual(phases[4]["waits"], {"futex": 1})
+        self.assertEqual(phases[4]["ms"], 75)
+        self.assertEqual(sum(p["ms"] for p in phases), 260)
+
     def test_main_thread_deltas_survive_migration(self):
         data = self.report([(44, 2, 1, "R", "", 0, 0, None, 1000000, 3000),
                             (302, 3, 9, "R", "", 1, 0, None, 9250000, 121003000)])
