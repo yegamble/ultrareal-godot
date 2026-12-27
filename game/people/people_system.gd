@@ -294,11 +294,19 @@ func _process_body(delta: float) -> void:
 	if _cand.size() > 1:
 		_rank_candidates()
 	var slots: int = near_count
+	# Visibility already released rigs outside this list. After the
+	# last holder and the last free slot, the rest can only join the crowd.
+	var unvisited_rigs := _rig_count - _free_rigs.size()
 	for p: Person in _cand:
-		if slots > 0 and (p.tier == 2 or p.dist < near_range) and _ensure_mesh(p):
+		if slots <= 0 and unvisited_rigs == 0:
+			break
+		var held := p.tier == 2
+		if held:
+			unvisited_rigs -= 1
+		if slots > 0 and (held or p.dist < near_range) and _ensure_mesh(p):
 			p.wants_rig = true
 			slots -= 1
-		elif p.tier == 2:
+		elif held:
 			_rig_release(p)
 	_order.clear()
 	_order.append_array(_cand)

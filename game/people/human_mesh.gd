@@ -1102,7 +1102,13 @@ func _ear(sg: float) -> void:
 			if k == 1 or k == 2:
 				x -= (0.005 if k == 1 else 0.003) * smoothstep(0.72, 1.0, front)
 			var light: float = profile.z
-			if k == 3:
+			if k == 0:
+				# The base turns away from skylight behind the rim.
+				light -= 0.34 * smoothstep(0.0, 0.012, -z)
+			elif k == 1:
+				# Round the lip into the lobe without lifting the canal.
+				light += 0.10
+			elif k == 3:
 				x -= 0.0035 * GROOVE[i]
 				light -= 0.64 * GROOVE[i]
 			elif k == 4:
@@ -1125,6 +1131,34 @@ func _ear(sg: float) -> void:
 				_tri(a - SIDES, b, a, out)
 	var tip: int = _vert(c + Vector3(sg * 0.004, -0.003, 0.002) * hs, Vector2.ZERO, PART_HEAD, float(p.age) * 0.01, 0.75, 0.045)
 	_cap(tip - SIDES, SIDES, tip, normal)
+	if _jaw_start >= 0:
+		_shade_ear_attachment(sg, _ear_roots[-1] + SIDES, hs)
+
+
+# The helix stands clear of the head. Follow its actual rear edge from
+# the lobe to the top of the outer ring. Shade the skin under that edge,
+# keeping the stronger of this shelter and the existing lobe shadow.
+func _shade_ear_attachment(sg: float, rim: int, hs: float) -> void:
+	var lower := rim + 9
+	# Only the lateral arc of the head can lie under the pinna.
+	var first := floori(0.11 * _jaw_columns)
+	var last := ceili(0.20 * _jaw_columns)
+	for row: int in range(HEAD_LEVELS.bsearch(0.349), HEAD_LEVELS.bsearch(0.565)):
+		var level := HEAD_LEVELS[row]
+		var y := p.chin_y + level * p.head_h
+		while lower > rim + 4 and _v[lower - 1].y < y:
+			lower -= 1
+		var a := _v[lower]
+		var b := _v[lower - 1]
+		var rear := lerpf(a.z, b.z, inverse_lerp(a.y, b.y, y))
+		var shade := 0.50 * smoothstep(0.335, 0.380, level) * smoothstep(0.565, 0.486, level)
+		var start := _jaw_start + row * _jaw_columns
+		for i: int in range(first, last):
+			var index := start + (i if sg > 0.0 else _jaw_columns - i)
+			var distance := absf((_v[index].z - rear) / hs + 0.002)
+			if distance < 0.015:
+				var ao := 4 * index + 3
+				_c0[ao] = minf(_c0[ao], 1.0 - shade * smoothstep(0.015, 0.0, distance))
 
 
 func _bottom_center(c: Vector3) -> int:
@@ -2324,6 +2358,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				cut.x = edge * lerpf(0.027 * wisp, 0.029 * curl - 0.016, tip)
 				if absf(depth) < 0.01:
 					cut.x = maxf(cut.x, 0.0)
+				# The longer ends of a feathered cut follow the back of the
+				# ear before turning into the neckline. Leave the rim clear.
+				if feather > 0.0 and depth < -0.22:
+					cut.x -= feather * (0.085 + 0.014 * curl) * _g(depth + 0.436, 0.119)
 				cut.y = edge * (0.175 + 0.018 * wisp) * (1.0 if cropped else 0.70)
 				# Curve forward at the tip and back into the temple.
 				if depth > 0.04:

@@ -111,6 +111,14 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Hair behind the ear · 2026-12-27
+
+[Controlled views and street replay](docs/reports/ear-and-sideburn.md) against 309c44f on Linux x86-64 EPYC 9V74 with a four-CPU quota. Godot 4.5.2 Forward+ used llvmpipe software Vulkan and FSR2 at 1600×900. Laptop 0.75 shade retained 11 draws and 72,722 primitives. Medium 0.80 sun retained 35 and 363,610. The silver walker kept 7,118 vertices and 13,907 triangles. These are mesh build changes. No new shader work. Hardware GPU, M2 and MacBook Neo performance remains unverified.
+
+Rig assignment can stop after filling the slots and visiting every previous holder. Ranking and drawing still cover the full population. In three headless launches, each of eight workloads used 60 warm-up and 480 timed pairs with alternating order and cached mesh stand-ins. Rank order, tier, ownership, free list and cache order matched. At 128 walkers the median paired ranking savings were 9, 8 and 17 µs. Slot assignment alone fell from 15 to 6 µs at the median in all three. When the whole group flipped every tick, ranking cost 5 µs more in all three launches. This excludes mesh generation and rendering.
+
+All four supplemental headless minutes passed the 100 ms check. Two native walks peaked at 37 visible residents with p99 frame times of 8.514 and 8.302 ms and maxima of 44.485 and 33.431 ms. The two stress minutes submitted all 128 people throughout 8,627 and 8,658 frames. Their slowest frames took 51.387 and 69.760 ms. Ranking took 0.791 and 0.191 ms and visibility took 0.859 and 0.374 ms there. The second spent 39.216 ms driving the crowd, including 38.606 ms on one resident. The enclosing sample reported 60 ms of CPU steal, which does not establish the cause. The shorter 50-person stages peaked at 80.677 and 10.163 ms. The first had no interior observation during 16.718 ms of visibility work. The 255.7 ms hitch remains unresolved.
+
 ## Hood, temple and nape · 2026-12-27
 
 [Paired game renders](docs/reports/temple-and-shoulder.md) against f91b2d9 on Linux x86-64 EPYC 9V74 with four CPUs of quota, Godot 4.5.2 Forward+, llvmpipe software Vulkan and FSR2 at 1600×900. Laptop 0.75 shade still used 11 draws / 72,722 primitives. Medium 0.80 sun still used 35 / 363,610. The silver walker retained 7,118 vertices and 13,907 triangles. The new hoodie vertex arithmetic uses existing inputs and no extra texture reads. Hardware GPU cost, M2 and MacBook Neo remain unverified.

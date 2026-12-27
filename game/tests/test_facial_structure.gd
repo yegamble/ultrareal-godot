@@ -269,6 +269,35 @@ func test_ear_bowl_and_tragus() -> void:
 				check((c - a).cross(b - a).dot(outward) > 0.0, "bowl faces out")
 
 
+func test_shadow_tracks_the_back_of_the_ear() -> void:
+	for kind: String in ["child", "female", "male", "elder"]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var hs := m.p.head_h / 0.23
+		var section := m._jaw_start + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.469)
+		for root: int in m._ear_roots:
+			var edge := m._v[root + 12 + 6]
+			var trough := 1.0
+			var depth := 0.0
+			for i: int in range(section, section + m._jaw_columns):
+				var v := m._v[i]
+				if v.x * edge.x <= 0.0 or v.z > edge.z + 0.014 * hs:
+					continue
+				var light := m._c0[4 * i + 3]
+				if v.z < edge.z - 0.022 * hs:
+					check_eq(light, 1.0, "ear shadow clears the nape")
+				if light < trough:
+					trough = light
+					depth = (v.z - edge.z) / hs
+			check(trough >= 0.49 and trough < 0.80, "partial shelter behind each ear")
+			check(absf(depth) < 0.012, "shelter follows the rolled edge")
+			var underside := m._c0[4 * (root + 6) + 3]
+			var lip := m._c0[4 * (root + 12 + 6) + 3]
+			check(underside > 0.0 and underside < 0.6 * lip, "rim turns into shade at its root")
+
+
 func test_ear_lobe_shades_only_the_attachment() -> void:
 	for kind: String in ["child", "female", "male", "elder"]:
 		var m := HumanMesh.new()

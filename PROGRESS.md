@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-27
 
+- [Hair behind the ear](docs/reports/ear-and-sideburn.md). The short locks follow the ear more closely. The profile diagonal fell from about 4 to 2.2 px on both presets. The cheek still reads as a smooth plane. Rig assignment can finish earlier after the last incumbent is checked.
+
 - [Hood, temple and nape](docs/reports/temple-and-shoulder.md). At five metres the hood follows the shoulder and the overhang in profile fell to 1 px on both Linux presets. The temple change is small and the nape still looks straight. The crowd update skips an expired eye hold. Linux slow frame traces now isolate the visibility interval.
 
 - [Short crown at five metres](docs/reports/short-crown-profile.md). The level profile span fell from 21 to 11 px in both presets and the rear span fell from 20 to 12 px. Both street replay orders support the change. The nape still ends in a dark straight edge.

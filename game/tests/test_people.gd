@@ -655,6 +655,41 @@ func test_crowd_slots_follow_the_current_pose_and_identity() -> void:
 	FrameProbe.set_enabled(probing)
 
 
+func test_rank_releases_distant_rigs_after_slots_fill() -> void:
+	var sys := _system()
+	sys.set_process(false)
+	sys.near_count = 2
+	sys.near_range = 14.0
+	sys.max_mesh_jobs = 0
+	for i: int in 12:
+		sys._on_identity([_ident(500 + i, i % 2, 34, 1.7)])
+		var p: Person = sys.people[500 + i]
+		p.push(0.0, Vector3(i, 0, 0), 0.0, 0.0, HumanPose.ACT_IDLE, 2)
+		if i in [0, 1, 10, 11]:
+			var joints := HumanSkeleton.joints(p.params)
+			sys._mesh_cache[p.id] = [HumanMesh.to_mesh(HumanMesh.build(p.params)), HumanSkeleton.make_skin(joints), joints]
+	# Retain both rigs, move both holders to the far end of the list,
+	# then take all slots away. Finally the closest mesh is unavailable.
+	for tick: int in 5:
+		if tick == 2:
+			sys.camera.position.x = 11.0
+		elif tick == 3:
+			sys.near_count = 0
+		elif tick == 4:
+			sys.camera.position.x = 9.125
+			sys.near_count = 1
+		sys._process_body(1.0 / 60.0)
+		var expected: Array = [[500, 501], [500, 501], [511, 510], [], [510]][tick]
+		var reference := sys._residents.duplicate()
+		reference.sort_custom(PeopleSystem._closer)
+		check(sys._cand == reference and sys._order == reference, "keep the full candidate and draw order")
+		check_eq(sys.stat_near, expected.size(), "all available slots assigned")
+		check_eq(sys.crowd.count(), 12 - expected.size(), "submit all other walkers")
+		check_eq(sys.rig_nodes(), 2, "reuse the two original rigs")
+		for p: Person in sys._residents:
+			check((p.rig != null) == expected.has(p.id), "correct holder at tick %d" % tick)
+
+
 func test_candidate_ranking_matches_comparator() -> void:
 	var sys := PeopleSystem.new()
 	# Include symmetric groups twice and shrink the list while a tie is
