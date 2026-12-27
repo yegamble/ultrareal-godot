@@ -10,6 +10,7 @@ extends "res://devtools/people_preview.gd"
 ## Use "age Medium check-age" for the cheek. Insert "side" before
 ## "check-age" for the temple and nape pan on Medium or Laptop.
 ## Use "age Medium bridge" or "age Laptop bridge" for a frontal nose in diffuse light.
+## Use "age Medium glance" or "age Laptop glance" to check the lip and follow a spontaneous look.
 ## Use "stride" to track the centre walker for another 0.4 s.
 ## Use "turn" for a profile glance while tracking the second walker.
 ## Use "trees" to compare the same walkers against streamed vegetation.
@@ -66,7 +67,7 @@ func _run(mode: String) -> void:
 	var args := OS.get_cmdline_user_args()
 	var variant: String = args[3] if args.size() > 3 else ""
 	var valid := variant in ["", "shade", "side", "pan", "stride", "trees", "turn"]
-	if variant == "bridge":
+	if variant in ["bridge", "glance"]:
 		valid = mode == "age" and args[2].capitalize() in ["Laptop", "Medium"]
 	if variant == "check-lid":
 		valid = mode == "residents" and args[2].capitalize() == "Medium"
@@ -140,10 +141,16 @@ func _run(mode: String) -> void:
 		var yaw: float = [0.76, -0.35, 0.0, 0.33, -1.2][i]
 		if variant in ["side", "turn"]:
 			yaw = [-1.03, 1.23, 0.78, -0.87, 0.48][i]
+		if variant == "glance":
+			yaw = [0.26, -0.35, -0.76, 0.33, -1.1][i]
 		var end := Vector3((i - 2) * 0.95, 0, 0)
 		var step := Vector3(sin(yaw), 0, cos(yaw)) * 1.28 / 60.0
 		steps.append(step)
 		var ticks := 56 + i * 9
+		if variant == "glance":
+			# Four ticks before each walker's first spontaneous look.
+			# Leave look_at_dir unset so the eyes can lead the neck.
+			ticks = [98, 34, 24, 27, 54][i]
 		_person(d, end - step * ticks, yaw)
 		var pose := poses[i]
 		pose.activity = HumanPose.ACT_WALK
@@ -271,6 +278,19 @@ func _run(mode: String) -> void:
 			_report_lids(image, 793, 807, 300)
 	print("draws ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		" primitives ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	if variant == "glance":
+		if image.get_size() != Vector2i(1600, 900):
+			push_error("Glance check needs 1600×900")
+			quit(1)
+			return
+		var centre := Vector2i(350, 290)
+		var excess := lip_redness(image, centre)
+		var dip := lip_crease(image, centre).y
+		print("Lip red excess %.1f, centre luma dip %.1f" % [excess, dip])
+		if excess > 14.0 or excess < -2.0 or dip < 20.0:
+			push_error("Closed lip looks painted or has lost its seam")
+			quit(1)
+			return
 	if variant == "bridge":
 		if image.get_size() != Vector2i(1600, 900):
 			push_error("Nasal bridge check needs 1600×900")
@@ -304,13 +324,13 @@ func _run(mode: String) -> void:
 			quit(1)
 			return
 		await _pan(image)
-	elif variant in ["stride", "turn"]:
-		var subject := 2
+	elif variant in ["stride", "turn", "glance"]:
+		var subject := 0 if variant == "glance" else 2
 		if variant == "turn":
 			subject = 0 if mode == "age" else 1
 			poses[subject].look_at_dir = Vector3(-0.07 if mode == "age" else 0.34, 0, 1)
 		var calibrated := mode == "curls" and args[2].capitalize() == "Medium" and variant == "turn"
-		await _stride(steps, subject, calibrated)
+		await _stride(steps, subject, calibrated, variant == "glance")
 	quit()
 
 
@@ -354,11 +374,11 @@ func _gaze(direction: String) -> void:
 
 # Match camera travel to the selected walker at 60 Hz. Their initial
 # five-metre depth stays fixed through the stride and glance.
-func _stride(steps: PackedVector3Array, subject: int, calibrated: bool) -> void:
+func _stride(steps: PackedVector3Array, subject: int, calibrated: bool, spontaneous: bool) -> void:
 	# Screen-right eye of the second walker. The head also rises and
 	# falls within the camera's tracking frame.
 	const GLANCE := [Vector2i(585, 327), Vector2i(591, 320), Vector2i(589, 314), Vector2i(587, 321)]
-	for frame: int in range(1, 25):
+	for frame: int in range(1, 121 if spontaneous else 25):
 		await process_frame
 		for i: int in poses.size():
 			var pose := poses[i]
@@ -368,7 +388,7 @@ func _stride(steps: PackedVector3Array, subject: int, calibrated: bool) -> void:
 			rigs[i].apply_pose(pose)
 		cam.position += steps[subject]
 		RenderingServer.force_draw(false, 1.0 / 60)
-		if frame % 6 == 0:
+		if frame % 6 == 0 and (frame <= 42 or frame % 12 == 0):
 			var image := root.get_texture().get_image()
 			BenchUtil.save_image(image, out_dir.path_join("stride%d.png" % frame))
 			if calibrated and image.get_size() == Vector2i(1600, 900):
@@ -514,6 +534,19 @@ static func profile_crease(image: Image, centre: Vector2i) -> Vector2:
 	if darker <= 0.0:
 		return Vector2.ZERO
 	return Vector2(1.0 - 2.0 * seam / (above + below), 1.0 - seam / darker)
+
+
+# Change in red minus green between the lip and the skin just above.
+# Average two 9×3 strips before the walker turns away.
+static func lip_redness(image: Image, centre: Vector2i) -> float:
+	var delta := 0.0
+	for y: int in 3:
+		for x: int in range(-4, 5):
+			var pos := centre + Vector2i(x, y)
+			var lip := image.get_pixelv(pos)
+			var skin := image.get_pixelv(pos - Vector2i(0, 4))
+			delta += (lip.r8 - lip.g8) - (skin.r8 - skin.g8)
+	return delta / 27.0
 
 
 # A tilted mouth can cross rows. Find the strongest local dip in
