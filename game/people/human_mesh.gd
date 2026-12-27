@@ -2083,6 +2083,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 	# column pitch, crown positions and swept lock attachments.
 	var taper := PackedVector3Array()
 	var cropped := style == BodyParams.HAIR_SHORT or style == BodyParams.HAIR_PONYTAIL
+	var recession := smoothstep(25.0, 75.0, p.age) if bald else 0.0
 	for i: int in n:
 		var th: float = TAU * float(i) / float(n)
 		if not crowd and style == BodyParams.HAIR_SHORT and i <= 22:
@@ -2114,6 +2115,20 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				root -= fringe * _g(drop, 0.26) * (0.023 + 0.012 * cos(phase))
 			elif style == BodyParams.HAIR_LONG and sin(th) > 0.8:
 				root = maxf(root, 0.623)
+		if bald:
+			# Follow the helix down behind the ear. The upper edge recedes
+			# at the temples but climbs over the back of the skull.
+			var depth := sin(th)
+			var rear := smoothstep(0.22, 0.94, -depth)
+			var wave := sin(phase + 5.0 * th)
+			root -= (0.053 + 0.012 * wave) * _g(depth + 0.50, 0.18)
+			root -= 0.094 * smoothstep(0.26, 0.78, -depth)
+			var height := 0.658 + 0.161 * rear + 0.018 * wave
+			height -= recession * (0.052 - 0.033 * rear)
+			var temple := smoothstep(-0.84, 0.10, depth)
+			# This cut has no fringe. Store the upper boundary, skin
+			# contribution and density in the same per-column buffer.
+			taper.append(Vector3(height, temple, 1.0 - (0.31 + 0.18 * recession) * temple))
 		roots.append(root)
 		if not crowd and not bald:
 			var depth := sin(th)
@@ -2171,6 +2186,13 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		var sparse := 0.0
 		if rim > 0.0 and style == BodyParams.HAIR_LONG:
 			sparse = (0.88 - 0.13 * brushed) * (1.0 - smoothstep(1.1, 4.5 - 0.60 * brushed, ri))
+		# Fade both edges of the cropped band over several samples.
+		# A narrow cutout flashes at the lower hairline during a pan.
+		var coverage := 0.0
+		var scalp_mix := 0.0
+		if bald:
+			coverage = smoothstep(-0.025, 0.29, u) * smoothstep(1.0, 0.63, u)
+			scalp_mix = 0.55 * smoothstep(0.40, 0.94, u) + 0.51 * smoothstep(0.36, 0.11, u)
 		var start: int = _v.size()
 		for i: int in n:
 			var th: float = angles[i]
@@ -2194,16 +2216,15 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			var hair_uv := v
 			var density := 1.0
 			if bald:
-				var temple := smoothstep(-0.78, 0.04, sz)
-				var height := 0.574 + 0.167 * maxf(-sz + 0.18, 0.0) + 0.014 * cos(th * 7.0)
-				height += temple * (0.068 + 0.022 * sin(phase + 5.0 * th))
-				v = lerpf(root, height, u)
-				mask = smoothstep(0.0, 0.24, u) * smoothstep(1.0, 0.63, u) * smoothstep(0.19 + 0.16 * u, 0.01, sz)
-				# Thin the greying band above the ear into sparse stubble.
-				mask *= 1.0 - (0.53 + 0.040 * sin(th * 15.0 + phase)) * temple
-				# Short temple hairs reveal skin even where the cutout
-				# remains opaque. Blend up toward the bare crown.
-				hair_uv = -minf(0.78, 0.075 + 0.39 * u * u + 0.68 * temple)
+				var band := taper[i]
+				v = lerpf(root, band.x, u)
+				mask = coverage * band.z * smoothstep(0.24 - 0.10 * recession + 0.10 * u, -0.04, sz)
+				# Comb smaller tufts back around the ear. Put the wrap on
+				# the bare forehead so the fibres continue across the temple.
+				var angle := th + 0.5 * PI if th < 0.5 * PI else th - 1.5 * PI
+				var bend := 0.035 * sin(9.0 * th + 17.0 * v + phase)
+				flow = 2.55 * (angle - 1.35 * cx * (v - 0.5) + bend)
+				hair_uv = -minf(0.84, 0.11 + 0.62 * band.y + scalp_mix)
 				lift = mask
 			elif not crowd:
 				# Leave the rear dense. A loose cut has only a few wisps
@@ -2267,7 +2288,8 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 						# Short locks diverge around the larger wave.
 						flow += phase + front * 0.072 * ripple
 					lift *= 1.0 + crest * (1.0 - smoothstep(0.91, 0.992, v))
-			var r: float = _head_r(cx, sz, v, false)
+			# At the nape the skull turns inward beneath the neck.
+			var r: float = _face_r(cx, sz, v) if bald and v < 0.42 else _head_r(cx, sz, v, false)
 			var scalp: Vector3 = head_c + Vector3(cx * r, (v - 0.5) * p.head_h, sz * r)
 			# Leave a little space for the sparse roots to be visible before
 			# the opaque locks lift away from the forehead.
