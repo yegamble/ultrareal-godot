@@ -76,12 +76,31 @@ class WalkTraceTest(TestCase):
         resident = dict(start_us=55672, drive_us=60000, pose_us=10000, prep_us=20000, write_us=10000)
         data = self.report(rows, crowd_resident=resident)
         self.assertEqual(data["resident_window"], {"interior_samples": 0})
+        self.assertEqual(data["resident_gap"]["coverage"], "during_read")
         gap = data["resident_gap"]["max_sample_gap"]
         stages = gap["sampler_stages"]
         self.assertEqual(stages["cgroup"], dict(wall_ms=160, sampler_cpu_ms=3, overlap_ms=100))
         self.assertEqual(sum(x["wall_ms"] for x in stages.values()), gap["read_ms"])
         self.assertEqual(sum(x["overlap_ms"] for x in stages.values()), gap["read_overlap_ms"])
         self.assertEqual(data["max_sample_gap"]["sampler_stages"]["cgroup"]["overlap_ms"], 160)
+
+    def test_unsampled_resident_distinguishes_one_read_from_time_between_reads(self):
+        # No observation completes inside [100, 200). An observation at 200
+        # brackets the end but does not supply a game state for the update.
+        resident = dict(start_us=55672, drive_us=60000, pose_us=10000, prep_us=20000, write_us=10000)
+        row = (200, 1, 0, "S", "futex", 2, 0, None, 90000000, 10000000)
+        for start, expected in [(100, "during_read"), (100.001, "crossing_read_start"),
+                                (200, "between_reads"), (39, "unknown"), (None, "unknown")]:
+            with self.subTest(start=start):
+                rows = [(40, 1, 0, "R", "", 0, 0, None, 0, 0),
+                        row if start is None else row + (start,),
+                        (301, 1, 0, "R", "", 3, 0, None, 91000000, 10000000)]
+                data = self.report(rows, crowd_resident=resident)
+                self.assertEqual(data["resident_window"], {"interior_samples": 0})
+                self.assertEqual(data["resident_gap"]["coverage"], expected)
+                self.assertEqual(data["resident_gap"]["duration_us"], 100000)
+                self.assertNotIn("thread_running_ms", data["resident_gap"])
+                self.assertEqual(data["thread_running_ms"], 91)
 
     def test_short_and_legacy_reads_do_not_invent_stage_timings(self):
         first = (44, 1, 0, "R", "", 0, 0, None)
@@ -175,6 +194,7 @@ class WalkTraceTest(TestCase):
         self.assertEqual([p["samples"] for p in data["phases"]], [1, 1, 0, 1])
         resident = data["resident_window"]
         self.assertEqual(resident["interior_samples"], 3)
+        self.assertNotIn("resident_gap", data)
         self.assertEqual(resident["sample_window_ms"], 110)
         self.assertEqual(resident["minor_faults"], 1)
         self.assertEqual(resident["wait_sites"], {"io_schedule": 1})

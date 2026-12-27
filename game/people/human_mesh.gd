@@ -2217,9 +2217,9 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				# five rows so the crown and upper anchors stay in place.
 				var across := cos(th) * side
 				fringe_cut = (line - root) * fringe * (0.74 + 0.23 * across)
-				# Let one loose section escape toward the heavier temple.
+				# The heavier side hangs lower, less so as the fringe thins.
 				var drop := across + 0.38 + 0.16 * phase_sin
-				root -= fringe * _g(drop, 0.26) * (0.023 + 0.012 * phase_cos)
+				root -= fringe * _g(drop, 0.26) * (0.023 + 0.012 * phase_cos) * (1.0 - 0.48 * thin)
 				# Lift the centre and soften the corner toward the part.
 				# Leave the opposite temple free for the longer wisp.
 				var retreat := thin * fringe
@@ -2535,14 +2535,14 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 						var radial := (_v[index] - head_c).normalized()
 						var face := _normal_sum[index].normalized()
 						_normal_sum[index] = face.lerp(radial, weight * smoothstep(0.995, 0.92, height))
-			_hair_wisps(scalp_start, n, head_c, hs, phase, parting, brushed)
+			_hair_wisps(scalp_start, n, head_c, hs, phase, parting, brushed, thin)
 	if not crowd and style == BodyParams.HAIR_LONG:
 		_temple_locks(phase, parting)
 
 
 # Tapered bundles rooted in the actual shell. Keep the existing head
 # weights, surface and cutout material. A tuft costs five triangles.
-func _hair_wisps(first: int, n: int, head: Vector3, hs: float, phase: float, parting: float, swept: float) -> void:
+func _hair_wisps(first: int, n: int, head: Vector3, hs: float, phase: float, parting: float, swept: float, thinning: float) -> void:
 	# Eight fringe locks and seven crown locks. Stagger their roots
 	# and spans to let the tips overlap on their way to the temples.
 	const COLUMNS := [4, 6, 8, 10, 12, 13, 16, 18, 2, 6, 9, 11, 13, 16, 20]
@@ -2609,6 +2609,8 @@ func _hair_wisps(first: int, n: int, head: Vector3, hs: float, phase: float, par
 		var width_axis := (tip - base).cross(normal).normalized()
 		var start := _v.size()
 		var flow := _c0[4 * anchor + 2]
+		# Near a receding hairline, larger clumps separate earlier.
+		var split := thinning * smoothstep(0.62, 0.88, -across.x) if thinning > 0.0 and k < 8 else 0.0
 		for row: int in 4:
 			var t := row / 3.0
 			var c := base.lerp(mid, t).lerp(mid.lerp(tip, t), t)
@@ -2619,8 +2621,9 @@ func _hair_wisps(first: int, n: int, head: Vector3, hs: float, phase: float, par
 			if row == 3:
 				_vert(c, uv, PART_HAIR, v, arc, 0.71)
 				break
+			var spread := (1.0 - t * t) * (1.0 - split * t)
 			for edge: float in [-1.0, 1.0]:
-				var delta := edge * (1.0 - t * t)
+				var delta := edge * spread
 				_vert(c + width_axis * (width * delta), uv, PART_HAIR, v, arc + delta * 0.009)
 		for i: int in 5:
 			_tri(start + i, start + i + 1, start + i + 2, normal)

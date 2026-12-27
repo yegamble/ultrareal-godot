@@ -217,15 +217,28 @@ def report(frame, samples, times):
             result["resident_phases"] = phase_samples(frame, inside, resident_only=True)
         resident = frame["crowd_resident"]
         begin = start + resident["start_us"] / 1000
-        finish = begin + sum(resident[name + "_us"] for name in RESIDENT_PHASES) / 1000
+        duration_us = sum(resident[name + "_us"] for name in RESIDENT_PHASES)
+        finish = begin + duration_us / 1000
         i = bisect.bisect_left(times, begin)
         j = bisect.bisect_left(times, finish)
         stats = {"interior_samples": j - i}
         if 0 < i < j < len(times):
             stats.update(window_stats(samples[i - 1:j + 1], samples[i:j], begin, finish))
         elif 0 < i == j < len(times) and finish > begin:
-            # Do not imply that an unsampled resident took the whole gap.
-            result["resident_gap"] = gap_stats(samples[i - 1:j + 1], begin, finish)
+            # No completion inside the update. Compare endpoints directly:
+            # subtracting epoch timestamps can round the overlap away from
+            # the original duration. This describes the sampler, not a cause.
+            gap = gap_stats(samples[i - 1:j + 1], begin, finish)
+            coverage = "unknown"
+            if "max_sample_gap" in gap:  # Valid read start, absent in older traces.
+                read_start = samples[j][10]
+                if read_start <= begin:
+                    coverage = "during_read"
+                elif read_start >= finish:
+                    coverage = "between_reads"
+                else:
+                    coverage = "crossing_read_start"
+            result["resident_gap"] = dict(gap, duration_us=duration_us, coverage=coverage)
         result["resident_window"] = stats
     for name, offset, duration in (
         ("physics_step_window", frame.get("longest_physics_start_us"), frame.get("longest_physics_step_us")),

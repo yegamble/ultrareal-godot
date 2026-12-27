@@ -496,10 +496,14 @@ func _short_pan(variant: String) -> bool:
 	var grooves: Array[int] = []
 	var chin: Array[float] = []
 	var seams: Array[float] = []
+	var coherence: Array[float] = []
+	var strength: Array[float] = []
 	var corners: Array[float] = []
+	var gaze: Array[float] = []
 	var grain: Array[float] = []
 	var throat: Array[float] = []
 	var depths: Array[float] = []
+	var tips: Array[float] = []
 	var widths: Array[int] = []
 	var previous: Image
 	for frame: int in range(-9, 9):
@@ -516,6 +520,9 @@ func _short_pan(variant: String) -> bool:
 		if variant == "oblique":
 			seams.append(temple_seam(image, Vector2i(798 - frame, 453)))
 			corners.append(eye_spread(image, Vector2i(810 - frame, 470)))
+			var locks := temple_texture(image, Vector2i(790 - frame, 454))
+			coherence.append(locks.x)
+			strength.append(locks.y)
 		elif variant == "crown":
 			var patch := Rect2i(788 - frame, 447, 24, 16)
 			shade.append(crown_contrast(image, patch))
@@ -536,6 +543,9 @@ func _short_pan(variant: String) -> bool:
 		elif variant == "nape":
 			shade.append(nape_shadow(image, Vector2i(782 - frame, 470)))
 			throat.append(throat_step(image, Vector2i(807 - frame, 496)))
+			# Keep the cheek sample on the face at this angle.
+			corners.append(eye_spread(image, Vector2i(820 - frame, 470)))
+			gaze.append(gaze_contrast(image, Vector2i(817 - frame, 470)))
 		else:
 			var patch := Rect2i(787 - frame, 438, 30, 25)
 			var edge: Array[float] = []
@@ -548,9 +558,16 @@ func _short_pan(variant: String) -> bool:
 			chin.append(chin_step_share(image, Vector2i(802 - frame, 494)))
 			depths.append(profile.x)
 			widths.append(int(profile.y))
+			tips.append(profile.z)
 	if variant == "oblique":
 		seams.sort()
 		corners.sort()
+		coherence.sort()
+		strength.sort()
+		print("Temple gradient coherence %.3f, RMS %.2f" % [coherence[4], strength[4]])
+		if coherence[4] > 0.78 or strength[4] < 8.0:
+			push_error("Parallel grooves or lost texture over the ear")
+			return false
 		print("Temple depression %.1f%%, near eye spread %.2f px" % [100.0 * seams[4], corners[4]])
 		if seams[4] > 0.125 or corners[4] < 0.96 or corners[4] > 1.65:
 			push_error("A dark seam at the temple, a pin-like iris or a heavy lash")
@@ -577,6 +594,12 @@ func _short_pan(variant: String) -> bool:
 			return false
 		return shade[0] > 0.075 and shade[4] < 0.122 and peak <= 15
 	if variant == "nape":
+		corners.sort()
+		gaze.sort()
+		print("Profile eye spread %.2f px, gaze contrast %.1f%%" % [corners[4], 100.0 * gaze[4]])
+		if corners[4] < 0.65 or corners[4] > 1.2 or gaze[4] < 0.20:
+			push_error("Pin-like eye, heavy crease or lost pupil in profile")
+			return false
 		throat.sort()
 		print("Upper throat step %.2f levels" % throat[4])
 		if throat[4] > 6.0 or throat[4] < -25.0:
@@ -598,7 +621,47 @@ func _short_pan(variant: String) -> bool:
 	depths.sort()
 	widths.sort()
 	print("Median forelock depth %.2f px, %d columns within a pixel of the tip" % [depths[4], widths[4]])
+	var drift := 0.0
+	for i: int in range(1, tips.size()):
+		drift = maxf(drift, absf(tips[i] - tips[i - 1]))
+	tips.sort()
+	print("Lowest lock %.2f px below the temples, peak change %.2f px" % [tips[4], drift])
+	if tips[4] > 5.5 or drift > 1.0:
+		push_error("A pointed lock or an unstable fringe during the pan")
+		return false
 	return peak > 0 and depths[4] > 1.0 and depths[4] < 5.5 and widths[4] <= 9
+
+
+# A diagonal patch inside the short cut. Subtract the mean gradient to
+# ignore broad changes in lighting. The eigenvalue gap divided by the
+# trace is one for parallel lines. Also return RMS so blur cannot pass.
+static func temple_texture(image: Image, centre: Vector2i) -> Vector2:
+	var sx := 0.0
+	var sy := 0.0
+	var xx := 0.0
+	var xy := 0.0
+	var yy := 0.0
+	var count := 0
+	for x: int in range(-7, 8):
+		for y: int in range(-7, 8):
+			if absi(x + y) > 5 or absi(x - y) > 9:
+				continue
+			var p := centre + Vector2i(x, y)
+			var dx := 0.5 * (_luma(image.get_pixel(p.x + 1, p.y)) - _luma(image.get_pixel(p.x - 1, p.y)))
+			var dy := 0.5 * (_luma(image.get_pixel(p.x, p.y + 1)) - _luma(image.get_pixel(p.x, p.y - 1)))
+			sx += dx
+			sy += dy
+			xx += dx * dx
+			xy += dx * dy
+			yy += dy * dy
+			count += 1
+	xx -= sx * sx / count
+	xy -= sx * sy / count
+	yy -= sy * sy / count
+	var energy := xx + yy
+	if energy <= 0.0:
+		return Vector2.ZERO
+	return Vector2(Vector2(xx - yy, 2.0 * xy).length() / energy, sqrt(energy / count))
 
 
 # Follow the diagonal hairline on the silver walker. A narrow groove is
@@ -826,17 +889,21 @@ static func forelock_step(image: Image, patch: Rect2i, edge: Array[float] = []) 
 
 # The centre should stand below the temples without forming a flat tab.
 # Compare three columns at the centre to those nine pixels either side.
-static func forelock_profile(edge: Array[float], centre: int) -> Vector2:
-	var depth := 0.0
+# A lock hanging off centre can escape the average. Measure its depth
+# against the same flanks even when the lowest column moves.
+static func forelock_profile(edge: Array[float], centre: int) -> Vector3:
+	var middle := 0.0
+	var flanks := 0.0
 	for x: int in range(centre - 1, centre + 2):
-		depth += edge[x] - 0.5 * (edge[x - 9] + edge[x + 9])
+		middle += edge[x]
+		flanks += 0.5 * (edge[x - 9] + edge[x + 9])
 	var tip := edge.slice(centre - 9, centre + 10)
 	var low: float = tip.max()
 	var width := 0
 	for y: float in tip:
 		if y >= low - 1.0:
 			width += 1
-	return Vector2(depth / 3.0, width)
+	return Vector3((middle - flanks) / 3.0, width, low - flanks / 3.0)
 
 
 # Start each gaze with the same pose, shader clock and empty upscaler history.
