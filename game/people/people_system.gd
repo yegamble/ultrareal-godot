@@ -327,7 +327,7 @@ func _process_body(delta: float) -> void:
 	var loop_start := Time.get_ticks_usec() if probe else 0
 	for p: Person in _order:
 		var tp: int = Time.get_ticks_usec()
-		_drive_pose(p)
+		p.drive_pose(self)
 		var was_hidden: bool = p.tier == 0
 		if was_hidden:
 			# No recent motion or contact sample. Start at today's floor
@@ -629,13 +629,6 @@ func _floors_of(b: SimBuilding) -> BuildingFloors:
 	return bf
 
 
-## Body support height for the person this frame, and pose inputs.
-func _drive_pose(p: Person) -> void:
-	p.drive_pose(self)
-	if p.activity == HumanPose.ACT_SLEEP and not p.lie_resolved:
-		_resolve_lie(p)
-
-
 # Match only visible nearby speakers, using the existing camera shortlist.
 # Neither the body heading nor the core activity is changed.
 func _face_partner(p: Person) -> void:
@@ -828,7 +821,7 @@ static func _closer(a: Person, b: Person) -> bool:
 
 
 ## Sleeping: lie along the bed (or sofa) under the spot, head at the wall end.
-func _resolve_lie(p: Person) -> void:
+func resolve_lie(p: Person) -> void:
 	p.lie_resolved = true
 	var pose: HumanPose = p.pose
 	pose.lie_yaw = p.heading + PI
