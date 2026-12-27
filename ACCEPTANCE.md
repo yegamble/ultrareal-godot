@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux visual checks PASS for [silver hair and shaded eyes](docs/reports/silver-iris.md). The original fails the rear groove and shade checks. The first eye trial fails the moving iris check. The combined result passes. [Supplemental frame times](BENCHMARKS.md#silver-hair-and-shaded-eyes--2026-12-27) remain inconsistent with all 128 residents. Tier 2 Characters stays open for similar lid shapes, the weak chin contour and streaks over the ear.
+
 Linux visual checks PASS for [short hair at the neck](docs/reports/nape-and-throat.md). The [supplemental minute traces](BENCHMARKS.md#short-hair-at-the-neck--2026-12-27) missed the 100 ms target. The original rear edge fails the transition check on both presets. The revised cut passes at five metres, including the prior contrast, nape shadow and pan limits. Tier 2 Characters remains open for the broad repeating locks and weak separation under the chin.
 
 Linux PASS for [forehead and mouth profiles](docs/reports/fringe-profile.md). The original fringe fails the depth check. The displaced tip fails the width check and steps eight pixels on Medium. Both presets pass on the revised cut. The chin hollow survives on all ten capture identities. Tier 2 Characters remains open for the banded rear hair and dark eyes.
