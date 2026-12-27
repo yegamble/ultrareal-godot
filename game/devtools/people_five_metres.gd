@@ -14,7 +14,7 @@ extends "res://devtools/people_preview.gd"
 ## Use "age Medium bridge" or "age Laptop bridge" for a frontal nose and open eyes in diffuse light.
 ## Use "age Laptop forelock" or "age Medium forelock" for the cropped hairline in a frontal pan.
 ## Use "age Laptop nape" or "age Medium nape" for the same pan in profile.
-## Replace "nape" with "crown" for the rear three-quarter pan.
+## Use "oblique" or "crown" instead of "nape" for front or rear three-quarter pans.
 ## Use "age Medium glance" or "age Laptop glance" to check the lip and follow a spontaneous look.
 ## Use "residents Medium trim" in side light or "residents Laptop trim" in shade
 ## for five cropped styles. Track the centre neckline across a nine-frame pan.
@@ -74,7 +74,7 @@ func _run(mode: String) -> void:
 	var args := OS.get_cmdline_user_args()
 	var variant: String = args[3] if args.size() > 3 else ""
 	var valid := variant in ["", "shade", "side", "pan", "stride", "trees", "turn"]
-	if variant in ["bridge", "glance", "forelock", "nape", "crown"]:
+	if variant in ["bridge", "glance", "forelock", "nape", "crown", "oblique"]:
 		valid = mode == "age" and args[2].capitalize() in ["Laptop", "Medium"]
 	if variant == "trim":
 		valid = mode == "residents" and args[2].capitalize() in ["Laptop", "Medium"]
@@ -126,20 +126,20 @@ func _run(mode: String) -> void:
 		for node in root.get_children():
 			if node is WorldEnvironment:
 				settings.apply_to_environment(node.environment)
-				if variant in ["bridge", "forelock", "nape", "crown"]:
+				if variant in ["bridge", "forelock", "nape", "crown", "oblique"]:
 					# Fill from the street around the subject, without direct sun.
 					node.environment.ambient_light_sky_contribution = 0.35
 					node.environment.ambient_light_color = Color.WHITE
 			elif node is DirectionalLight3D:
 				settings.apply_to_sun(node)
-				if variant in ["shade", "bridge", "forelock", "nape", "crown"] or (variant == "trim" and args[2].capitalize() == "Laptop"):
+				if variant in ["shade", "bridge", "forelock", "nape", "crown", "oblique"] or (variant == "trim" and args[2].capitalize() == "Laptop"):
 					node.visible = false
 				elif variant in ["side", "turn", "trim"]:
 					node.rotation = Vector3(deg_to_rad(-24.0), deg_to_rad(74.0), 0.0)
 		print("Preset ", settings.PRESET_NAMES[preset], " scale ", root.scaling_3d_scale,
 			" upscaler ", settings.Upscaler.keys()[settings.effective_upscaler()])
 	RenderingServer.render_loop_enabled = false
-	if variant in ["forelock", "nape", "crown"]:
+	if variant in ["forelock", "nape", "crown", "oblique"]:
 		var passed := await _short_pan(variant)
 		if not passed:
 			push_error("Short haircut failed the %s pan" % variant)
@@ -480,7 +480,9 @@ func _short_pan(variant: String) -> bool:
 	var pivot := Vector3.UP * rig.params.eye_y
 	cam.fov = 42.0
 	var yaw := pose._look_yaw
-	if variant == "nape":
+	if variant == "oblique":
+		yaw -= 0.7
+	elif variant == "nape":
 		yaw -= 1.5
 	elif variant == "crown":
 		yaw -= 2.27
@@ -493,6 +495,8 @@ func _short_pan(variant: String) -> bool:
 	var nape: Array[float] = []
 	var grooves: Array[int] = []
 	var chin: Array[float] = []
+	var seams: Array[float] = []
+	var corners: Array[float] = []
 	var grain: Array[float] = []
 	var throat: Array[float] = []
 	var depths: Array[float] = []
@@ -509,7 +513,10 @@ func _short_pan(variant: String) -> bool:
 		if image.get_size() != Vector2i(1600, 900):
 			return false
 		BenchUtil.save_image(image, out_dir.path_join("%s%d.png" % [variant, frame]))
-		if variant == "crown":
+		if variant == "oblique":
+			seams.append(temple_seam(image, Vector2i(798 - frame, 453)))
+			corners.append(eye_spread(image, Vector2i(810 - frame, 470)))
+		elif variant == "crown":
 			var patch := Rect2i(788 - frame, 447, 24, 16)
 			shade.append(crown_contrast(image, patch))
 			nape.append(nape_width(image, Vector2i(791 - frame, 483)))
@@ -541,6 +548,14 @@ func _short_pan(variant: String) -> bool:
 			chin.append(chin_step_share(image, Vector2i(802 - frame, 494)))
 			depths.append(profile.x)
 			widths.append(int(profile.y))
+	if variant == "oblique":
+		seams.sort()
+		corners.sort()
+		print("Temple depression %.1f%%, near eye spread %.2f px" % [100.0 * seams[4], corners[4]])
+		if seams[4] > 0.125 or corners[4] < 0.96 or corners[4] > 1.65:
+			push_error("A dark seam at the temple, a pin-like iris or a heavy lash")
+			return false
+		return true
 	if variant == "crown":
 		shade.sort()
 		print("Crown contrast %.2f%%, peak step %d" % [100.0 * shade[4], peak])
@@ -584,6 +599,58 @@ func _short_pan(variant: String) -> bool:
 	widths.sort()
 	print("Median forelock depth %.2f px, %d columns within a pixel of the tip" % [depths[4], widths[4]])
 	return peak > 0 and depths[4] > 1.0 and depths[4] < 5.5 and widths[4] <= 9
+
+
+# Follow the diagonal hairline on the silver walker. A narrow groove is
+# darker than both the adjacent skin and the adjacent locks.
+static func temple_seam(image: Image, start: Vector2i) -> float:
+	var depths: Array[float] = []
+	for row: int in 9:
+		var x := start.x - roundi(0.6 * row)
+		var y := start.y + row
+		var hair := 0.0
+		var skin := 0.0
+		for dx: int in range(3, 6):
+			hair += _luma(image.get_pixel(x - dx, y))
+			skin += _luma(image.get_pixel(x + dx, y))
+		var flank := minf(hair, skin) / 3.0
+		if flank == 0.0:
+			return 1.0
+		var previous := _luma(image.get_pixel(x - 2, y))
+		var darkest := INF
+		for dx: int in range(-1, 3):
+			var value := _luma(image.get_pixel(x + dx, y))
+			darkest = minf(darkest, 0.5 * (previous + value))
+			previous = value
+		depths.append(1.0 - darkest / flank)
+	depths.sort()
+	return depths[4]
+
+
+# Horizontal RMS radius of the dark core plus its lash. Weight by
+# contrast beyond half depth to exclude the broader socket shadow.
+static func eye_spread(image: Image, centre: Vector2i) -> float:
+	var eye := _eye_row(image, centre)
+	var cheek := _cheek_luma(image, eye + Vector2i.DOWN)
+	var darkest := cheek
+	for dy: int in range(-2, 3):
+		for dx: int in range(-3, 4):
+			darkest = minf(darkest, _luma(image.get_pixel(eye.x + dx, eye.y + dy)))
+	var half := 0.5 * (cheek + darkest)
+	var total := 0.0
+	var moment := 0.0
+	var square := 0.0
+	for dx: int in range(-3, 4):
+		var weight := 0.0
+		for dy: int in range(-2, 3):
+			weight += maxf(0.0, half - _luma(image.get_pixel(eye.x + dx, eye.y + dy)))
+		total += weight
+		moment += dx * weight
+		square += dx * dx * weight
+	if total == 0.0:
+		return 0.0
+	var mean := moment / total
+	return sqrt(maxf(0.0, square / total - mean * mean))
 
 
 # Follow a five-column strip from the projecting chin into the hollow.

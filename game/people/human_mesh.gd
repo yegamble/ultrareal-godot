@@ -2153,6 +2153,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 	var shell_c := Vector3(0.0, head_c.y, -0.012 * (p.height / 1.75))
 	var short_cut := not crowd and style == BodyParams.HAIR_SHORT
 	var thin := smoothstep(30.0, 65.0, p.age) if short_cut else 0.0
+	var silver := thin * smoothstep(0.355, 0.43, p.hair_color.b)
 	var trim := smoothstep(0.0, 1.0, phase_cos) if short_cut else 0.0
 	var swept_cut := not crowd and not bald and not curly
 	var roots := PackedFloat32Array()
@@ -2451,6 +2452,11 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 						if thin > 0.0 and ri < 5 and sz > 0.75:
 							var fade_out := smoothstep(0.75, 0.97, sz) * rim
 							hair_uv = -thin * fade_out * (0.63 + 0.23 * ripple)
+						# Bridge the gap between the sideburn and the forelock.
+						# Pale roots reveal the temple through the same lock pattern.
+						if silver > 0.0 and ri < 5 and sz > 0.18 and sz < 0.96:
+							var temple := smoothstep(0.18, 0.42, sz) * (1.0 - smoothstep(0.76, 0.96, sz))
+							hair_uv = minf(hair_uv, -silver * temple * rim * (0.90 + 0.08 * ripple))
 						# The skull and collar shelter the lower rear locks from
 						# skylight. Store the excess over height only at the back,
 						# away from the exposed tips and the angular UV seam.
@@ -2469,6 +2475,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 						# Vary the sampled fibres independently of volume.
 						# Short locks diverge around the larger wave.
 						flow += phase + front * 0.072 * ripple
+						# Silver locks gather and change direction just above the ear.
+						if silver > 0.0 and absf(sz) < 0.55:
+							var flank := silver * (1.0 - smoothstep(0.12, 0.55, absf(sz)))
+							flow += flank * (1.0 - sweep) * (0.10 * ripple - 0.09 * cx)
 					lift *= 1.0 + crest * (1.0 - smoothstep(0.91, 0.992, v))
 			# At the nape the skull turns inward beneath the neck.
 			var follow_neck := (bald and v < 0.42) or nape == 1.0
