@@ -395,6 +395,7 @@ func test_crowd_cadence_keeps_root_and_elapsed_time() -> void:
 	var sys: PeopleSystem = _system()
 	sys.set_process(false)
 	sys.near_count = 0
+	sys.interior_range = 100.0
 	sys._on_identity([_ident(77, 1, 30, 1.75)])
 	var p: Person = sys.people[77]
 	# Frame + id starts at 78. Cross both cadence thresholds while
@@ -405,11 +406,17 @@ func test_crowd_cadence_keeps_root_and_elapsed_time() -> void:
 	for tick: int in distances.size():
 		var pos := step * tick
 		sys.camera.position = pos + Vector3.RIGHT * distances[tick]
-		p.push(0.0, pos, 0.0, 2.0, HumanPose.ACT_WALK, 2)
+		# Enter and leave a room between two gait updates. Lighting
+		# and position must still follow the current sample.
+		var inside := tick == 1
+		p.push(0.0, pos, 0.0, 2.0, HumanPose.ACT_WALK, 3 if inside else 2)
 		var previous := p.pose.crowd_root.origin
 		sys._process_body(0.03125)
 		check_eq(p.crowd_dt, pending[tick] * 0.03125, "pending time on tick %d" % tick)
 		check_eq(p.pose.t + p.crowd_dt, (tick + 1) * 0.03125, "elapsed time counted exactly once")
+		var start := p.template * sys.crowd.capacity * CrowdRenderer.STRIDE
+		var outdoor_bit := int(sys.crowd._all[start + 12]) & (16 << 16)
+		check_eq(outdoor_bit, 0 if inside else 16 << 16, "current room on tick %d" % tick)
 		if pending[tick] > 0:
 			check_eq(p.pose.crowd_root.origin, previous + step, "root follows travel and floor on skipped ticks")
 

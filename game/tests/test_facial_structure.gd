@@ -159,6 +159,25 @@ func test_hairline_shade_tracks_cut() -> void:
 	check_eq(shades[2], 1.0, "unshaded bald forehead")
 
 
+func test_recessed_ear_light() -> void:
+	# The concha is in shade even when the temple is bare. Keep the
+	# raised fold inside it distinct from both the bowl and the outer rim.
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	for style: int in [BodyParams.HAIR_BALD, BodyParams.HAIR_CURLY]:
+		p.hair_style = style
+		var m := HumanMesh.new()
+		m.p = p
+		m._ear(1.0)
+		m._ear(-1.0)
+		for ear: int in m._ear_roots:
+			var rim := m._c0[4 * (ear + 24 + 5) + 3]
+			var ridge := m._c0[4 * (ear + 48 + 5) + 3]
+			var bowl := m._c0[4 * (ear + 48 + 10) + 3]
+			var canal := m._c0[4 * (ear + 60) + 3]
+			check(canal > 0.0 and canal < bowl and bowl < 0.25, "canal and inner bowl in shade")
+			check(ridge > 1.5 * bowl and ridge < rim and rim == 1.0, "light reaches the raised folds")
+
+
 func test_ear_lobe_shades_only_the_attachment() -> void:
 	for kind: String in ["child", "female", "male", "elder"]:
 		var m := HumanMesh.new()
