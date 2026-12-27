@@ -141,12 +141,14 @@ func apply_pose(pose: HumanPose) -> void:
 	var trace := FrameProbe.enabled
 	var start := Time.get_ticks_usec() if trace else 0
 	set_bone_pose_position(HumanSkeleton.HIPS, pose.hips_pos)
+	# Share the pose's typed array just for this update, including the hands.
+	var rotations := pose.rot
 	for i: int in HumanSkeleton.JAW:
-		set_bone_pose_rotation(i, pose.rot[i])
+		set_bone_pose_rotation(i, rotations[i])
 	if params.hair_style == BodyParams.HAIR_LONG:
-		set_bone_pose_rotation(HumanSkeleton.LOOSE_HAIR, pose.rot[HumanSkeleton.LOOSE_HAIR])
+		set_bone_pose_rotation(HumanSkeleton.LOOSE_HAIR, rotations[HumanSkeleton.LOOSE_HAIR])
 	elif params.hair_style == BodyParams.HAIR_PONYTAIL:
-		set_bone_pose_rotation(HumanSkeleton.TAIL, pose.rot[HumanSkeleton.TAIL])
+		set_bone_pose_rotation(HumanSkeleton.TAIL, rotations[HumanSkeleton.TAIL])
 	# Only lateral travel across the lap changes the painted strap.
 	var across_changed := false
 	if _pull != pose.off[HumanSkeleton.WEBBING]:
@@ -154,20 +156,20 @@ func apply_pose(pose: HumanPose) -> void:
 		_pull = pose.off[HumanSkeleton.WEBBING]
 		set_bone_pose_position(HumanSkeleton.WEBBING, _pull)
 		if params.bag == BodyParams.Bag.SATCHEL:
-			set_bone_pose_rotation(HumanSkeleton.WEBBING, pose.rot[HumanSkeleton.WEBBING])
+			set_bone_pose_rotation(HumanSkeleton.WEBBING, rotations[HumanSkeleton.WEBBING])
 	# Only write the chains that moved. Most hands stay in the rest mesh.
 	var fingers: Vector4 = pose.inner_shape
 	if _hand_shape != pose.hand_shape or _inner != fingers:
 		if _hand_shape.x != pose.hand_shape.x or _inner.x != fingers.x or _inner.y != fingers.y:
-			_apply_fingers(pose, HumanSkeleton.L_DIGITS)
+			_apply_fingers(rotations, HumanSkeleton.L_DIGITS)
 		if _hand_shape.y != pose.hand_shape.y or _inner.z != fingers.z or _inner.w != fingers.w:
-			_apply_fingers(pose, HumanSkeleton.R_DIGITS)
+			_apply_fingers(rotations, HumanSkeleton.R_DIGITS)
 		_hand_shape = pose.hand_shape
 		_inner = fingers
 	var speech_changed := _speech != pose.speech
 	if speech_changed:
 		_speech = pose.speech
-		set_bone_pose_rotation(HumanSkeleton.JAW, pose.rot[HumanSkeleton.JAW])
+		set_bone_pose_rotation(HumanSkeleton.JAW, rotations[HumanSkeleton.JAW])
 	if trace:
 		FrameProbe.end(&"people.rig_bones", start)
 		start = Time.get_ticks_usec()
@@ -222,6 +224,7 @@ func _settle_hem(now: float) -> void:
 		mesh_instance.set_instance_shader_parameter(&"hem_hold", hold)
 
 
-func _apply_fingers(pose: HumanPose, first: int) -> void:
+func _apply_fingers(rotations: Array[Quaternion], first: int) -> void:
 	for i: int in HumanSkeleton.DIGITS_PER_HAND:
-		set_bone_pose_rotation(first + i, pose.rot[first + i])
+		var bone := first + i
+		set_bone_pose_rotation(bone, rotations[bone])
