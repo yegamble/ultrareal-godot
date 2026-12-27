@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for [short hair highlights](docs/reports/short-highlights.md) on Laptop and Medium. The diffuse pan checks for texture loss and parallel bands together. The smooth crown still gives the model away. Tier 2 Characters stays open.
+
 Linux PASS for the [brow and short fringe](docs/reports/brow-fringe.md) on Laptop and Medium. A pan checks the inner brow shadow and the arch across both eyes. Grey hair still shows parallel stripes. Tier 2 Characters stays open.
 
 Linux PASS for the [profile ear](docs/reports/ear-bowl.md) on Laptop and Medium. The lower fold shades the hollow and a wider pan checks both the rim and hair. Tier 2 Characters stays open.
