@@ -1123,6 +1123,9 @@ func _walk_cheek(dt: float, previous_timer: float) -> void:
 	# Let the eyes and neck move first. Settle before even a short glance ends.
 	var ease := smoothstep(0.09, 0.30, _release_age) * (1.0 - smoothstep(0.36, 0.69, _release_age))
 	glance_release = _release_strength * ease * smoothstep(0.0, 0.21, _look_timer)
+	# Steering can turn the neck against a spontaneous look. Fade the
+	# response over the last three degrees before the head crosses centre.
+	glance_release *= smoothstep(0.0, 0.052, signf(_release_strength) * _look_yaw)
 	if _release_age >= 0.69:
 		_release_strength = 0.0
 

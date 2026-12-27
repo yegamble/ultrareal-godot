@@ -53,6 +53,22 @@ func test_resident_and_direction_variation() -> void:
 	check(opposite._look_target == 0.0 and opposite.glance_release == 0.0, "short glance has no return pulse")
 
 
+func test_steering_can_override_the_glance() -> void:
+	var pose := _walker()
+	pose._look_timer = 0.5075
+	_advance(pose, 35)
+	var opposing := 0
+	for tick: int in 30:
+		# Round a corner in the opposite direction as the glance starts.
+		pose.heading = -minf(1.57, 0.08 * tick)
+		pose.pos += Vector3(sin(pose.heading), 0, cos(pose.heading)) * (1.28 / 60.0)
+		pose.update(1.0 / 60.0)
+		if pose._look_yaw < -0.05 and pose._look_target > 0.7:
+			opposing += 1
+			check(pose.glance_release == 0.0, "no lift opposite a sustained head turn")
+	check(opposing >= 6, "the corner overrules the spontaneous glance")
+
+
 func test_interruptions_do_not_replay() -> void:
 	for reason: String in ["snap", "idle", "speech", "target", "crowd"]:
 		var pose := _walker()
