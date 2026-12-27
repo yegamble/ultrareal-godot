@@ -2077,12 +2077,15 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 	var sweep_height := (0.005 + 0.012 * (0.5 + 0.5 * cos(phase * 3.0))) * hs
 	var brushed := 0.0
 	var shelter := 0.0
+	var feather := 0.0
 	if style == BodyParams.HAIR_SHORT:
 		sweep_height *= 0.67
 		# Dark dyes already approach black in shade. Use the palette
 		# colour before the shader converts it to linear light.
 		if not crowd:
 			shelter = 0.24 * smoothstep(0.16, 0.40, p.hair_color.get_luminance())
+			# Some cuts retain a square, freshly trimmed neckline.
+			feather = smoothstep(4.0, 16.0, float(posmod(p.seed, 23)))
 	elif style == BodyParams.HAIR_LONG:
 		# Weight of longer hair pulls the crest back toward the scalp.
 		sweep_height *= 0.57
@@ -2190,6 +2193,13 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				# Curve forward at the tip and back into the temple.
 				if depth > 0.04:
 					cut.z = signf(cos(th)) * edge * (0.058 * tip - 0.084 * _g(depth - 0.41, 0.15))
+			if feather > 0.0 and depth < -0.62:
+				# The neck can hide the first two rows of hair. Estimate
+				# the rise to the visible edge from the skull slope here,
+				# then let a shallow wave run across the lower locks.
+				var back := smoothstep(0.62, 0.90, -depth) * feather
+				var buried := _face_r(cosines[i], depth, root) - _head_r(cosines[i], depth, root, false)
+				cut.x += back * (clampf(buried / p.head_d, 0.0, 0.075) + 0.014 * sin(th * 5.0 + phase))
 			cut.x += fringe_cut
 			taper.append(cut)
 	if not crowd and not bald:
@@ -2258,8 +2268,13 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 					sz = sin(th)
 			var mask := 0.0
 			var lift := 0.0
+			var nape := 0.0
 			if not bald:
-				mask = smoothstep(root - 0.025, root + (0.023 if crowd else 0.035), v)
+				if feather > 0.0 and sz < -0.62 and v < 0.42:
+					nape = feather * smoothstep(0.62, 0.90, -sz)
+					mask = smoothstep(root - 0.025 - 0.020 * nape, root + 0.035 + 0.029 * nape, v)
+				else:
+					mask = smoothstep(root - 0.025, root + (0.023 if crowd else 0.035), v)
 				lift = smoothstep(root + 0.014, root + 0.135, v)
 			var flow: float = th
 			var hair_uv := v
@@ -2338,12 +2353,19 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 						# away from the exposed tips and the angular UV seam.
 						if v < 0.70 and sz < 0.0 and shelter > 0.0:
 							hair_uv += shelter * smoothstep(0.0, 0.66, -sz) * smoothstep(0.70, 0.37, v)
+						# Dark roots reveal the skin between the shortest fibres.
+						# Pale cuts already use this channel to shelter the nape.
+						if nape > 0.0 and ri < 2:
+							hair_uv = lerpf(hair_uv, -0.32, nape * (1.0 - shelter / 0.24))
 						# Vary the sampled fibres independently of volume.
 						# Short locks diverge around the larger wave.
 						flow += phase + front * 0.072 * ripple
 					lift *= 1.0 + crest * (1.0 - smoothstep(0.91, 0.992, v))
 			# At the nape the skull turns inward beneath the neck.
-			var r: float = _face_r(cx, sz, v) if bald and v < 0.42 else _head_r(cx, sz, v, false)
+			var follow_neck := (bald and v < 0.42) or nape == 1.0
+			var r: float = _face_r(cx, sz, v) if follow_neck else _head_r(cx, sz, v, false)
+			if nape > 0.0 and not follow_neck:
+				r = lerpf(r, _face_r(cx, sz, v), nape)
 			var scalp: Vector3 = head_c + Vector3(cx * r, (v - 0.5) * p.head_h, sz * r)
 			# Leave a little space for the sparse roots to be visible before
 			# the opaque locks lift away from the forehead.

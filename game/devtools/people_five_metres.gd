@@ -15,6 +15,8 @@ extends "res://devtools/people_preview.gd"
 ## Use "age Laptop forelock" or "age Medium forelock" for the cropped hairline in a frontal pan.
 ## Use "age Laptop nape" or "age Medium nape" for the same pan in profile.
 ## Use "age Medium glance" or "age Laptop glance" to check the lip and follow a spontaneous look.
+## Use "residents Medium trim" in side light or "residents Laptop trim" in shade
+## for five cropped styles. Track the centre neckline across a nine-frame pan.
 ## Use "stride" to track the centre walker for another 0.4 s.
 ## Use "turn" for a profile glance while tracking the second walker.
 ## Use "trees" to compare the same walkers against streamed vegetation.
@@ -73,6 +75,8 @@ func _run(mode: String) -> void:
 	var valid := variant in ["", "shade", "side", "pan", "stride", "trees", "turn"]
 	if variant in ["bridge", "glance", "forelock", "nape"]:
 		valid = mode == "age" and args[2].capitalize() in ["Laptop", "Medium"]
+	if variant == "trim":
+		valid = mode == "residents" and args[2].capitalize() in ["Laptop", "Medium"]
 	if variant == "check-lid":
 		valid = mode == "residents" and args[2].capitalize() == "Medium"
 	var verify_rest := args.has("check-rest")
@@ -127,9 +131,9 @@ func _run(mode: String) -> void:
 					node.environment.ambient_light_color = Color.WHITE
 			elif node is DirectionalLight3D:
 				settings.apply_to_sun(node)
-				if variant in ["shade", "bridge", "forelock", "nape"]:
+				if variant in ["shade", "bridge", "forelock", "nape"] or (variant == "trim" and args[2].capitalize() == "Laptop"):
 					node.visible = false
-				elif variant in ["side", "turn"]:
+				elif variant in ["side", "turn", "trim"]:
 					node.rotation = Vector3(deg_to_rad(-24.0), deg_to_rad(74.0), 0.0)
 		print("Preset ", settings.PRESET_NAMES[preset], " scale ", root.scaling_3d_scale,
 			" upscaler ", settings.Upscaler.keys()[settings.effective_upscaler()])
@@ -161,6 +165,11 @@ func _run(mode: String) -> void:
 		var yaw: float = [0.76, -0.35, 0.0, 0.33, -1.2][i]
 		if variant in ["side", "turn"]:
 			yaw = [-1.03, 1.23, 0.78, -0.87, 0.48][i]
+		if variant == "trim":
+			d = d.duplicate()
+			d.hair_style = BodyParams.HAIR_SHORT
+			d.hair_color = [0, 1, 2, 3, 5][i]
+			yaw = [1.90, -1.9, 2.9, -1.42, 1.46][i]
 		if variant == "glance":
 			yaw = [0.26, -0.35, -0.76, 0.33, -1.1][i]
 		var end := Vector3((i - 2) * 0.95, 0, 0)
@@ -189,6 +198,13 @@ func _run(mode: String) -> void:
 		RenderingServer.force_draw(false, 1.0 / 60)
 	var image := root.get_texture().get_image()
 	BenchUtil.save_image(image, out_dir.path_join("walk42.png"))
+	if variant == "trim":
+		if image.get_size() != Vector2i(1600, 900) or not await _pan(image, "trim"):
+			push_error("Missing, hard or unstable neckline at five metres")
+			quit(1)
+			return
+		quit()
+		return
 	if verify_socket and image.get_size() != Vector2i(1600, 900):
 		push_error("Socket regression needs a 1600×900 capture")
 		quit(1)
@@ -349,6 +365,13 @@ func _run(mode: String) -> void:
 				push_error("Eye lost its dark centre or tapered corners")
 				quit(1)
 				return
+		var under := tip_shadow(image, Vector2i(801, 293))
+		var split := nose_separation(image, Vector2i(801, 293))
+		print("Under tip %.1f%%, nostril separation %.1f%%" % [100.0 * under, 100.0 * split])
+		if under < 0.19 or under > 0.37 or split < 0.03:
+			push_error("Nose tip needs shelter above two distinct nostril shadows")
+			quit(1)
+			return
 		if not await _pan(image, "bridge"):
 			push_error("Temple, brow, eye centre or nasal side plane outside the diffuse light range")
 			quit(1)
@@ -540,6 +563,34 @@ func _stride(steps: PackedVector3Array, subject: int, calibrated: bool, spontane
 				print("Eye at tick %d: two-row contrast %.1f%%, width %d px" % [frame, 100.0 * band.x, band.y])
 
 
+# Estimate the width of the transition between 20% and 80% of the
+# local hair-to-skin contrast. Use two rows on each side as anchors.
+static func trim_width(image: Image, at: Vector2i) -> float:
+	var widths: Array[float] = []
+	for x: int in range(at.x - 8, at.x + 8):
+		var hair := 0.5 * (_luma(image.get_pixel(x, at.y - 4)) + _luma(image.get_pixel(x, at.y - 3)))
+		var neck := 0.5 * (_luma(image.get_pixel(x, at.y + 3)) + _luma(image.get_pixel(x, at.y + 4)))
+		if neck - hair < 20.0:
+			return 0.0
+		var low := lerpf(hair, neck, 0.2)
+		var high := lerpf(hair, neck, 0.8)
+		var previous := hair
+		var row := -3.5
+		var start := 0.0
+		for dy: int in range(-2, 4):
+			var y := 3.5 if dy == 3 else float(dy)
+			var level := neck if dy == 3 else _luma(image.get_pixel(x, at.y + dy))
+			if previous < low and level >= low:
+				start = remap(low, previous, level, row, y)
+			if level >= high:
+				widths.append(remap(high, previous, level, row, y) - start)
+				break
+			previous = maxf(previous, level)
+			row = y
+	widths.sort()
+	return 0.5 * (widths[7] + widths[8])
+
+
 # A one-pixel lateral step in the depth plane of the walkers. Keep the
 # pose fixed. Parallax and FSR2 reconstruction both contribute to change.
 func _pan(previous: Image, target: String = "residents") -> bool:
@@ -560,6 +611,8 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 	var brows := Vector3(1.0, 0.0, 1.0)
 	var locks := PackedVector2Array()
 	var total := 0.0
+	if target == "trim":
+		edges.append(trim_width(previous, Vector2i(795, 311)))
 	if target == "age":
 		interiors.append(ear_relief(previous, Vector2i(354, 273)))
 	if target == "bridge":
@@ -578,6 +631,11 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		RenderingServer.force_draw(false, 1.0 / 60)
 		var current := root.get_texture().get_image()
 		BenchUtil.save_image(current, out_dir.path_join("pan%d.png" % frame))
+		if target == "trim":
+			edges.append(trim_width(current, Vector2i(795 - frame, 311)))
+			peak = maxf(peak, pan_stats(previous, current, Rect2i(787 - frame, 307, 16, 9)).y)
+			previous = current
+			continue
 		if target == "bridge":
 			locks.append(lock_gradients(current, Vector2i(340 - frame, 294)))
 			brows = _brow_range(current, frame, brows)
@@ -623,6 +681,10 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		beard_error += beard.x
 		beard_peak = maxf(beard_peak, beard.y)
 		previous = current
+	if target == "trim":
+		edges.sort()
+		print("Trim width %.2f to %.2f px, median %.2f, peak step %.0f" % [edges[0], edges[8], edges[4], peak])
+		return edges[0] > 0.0 and edges[4] >= 1.10 and edges[4] <= 1.8 and peak <= 18.0
 	if target == "bridge":
 		edges.sort()
 		interiors.sort()
@@ -905,6 +967,18 @@ static func nasal_planes(image: Image, ridge: Vector2i) -> Vector2:
 	if minf(left, right) <= 0.0:
 		return Vector2.ZERO
 	return Vector2(1.0 - 2.0 * strips[1] / left, 1.0 - 2.0 * strips[3] / right)
+
+
+# Look for a shadow directly below the tip while the two darker
+# nostrils remain distinguishable on either side. Use 3×2 patches.
+static func tip_shadow(image: Image, centre: Vector2i) -> float:
+	var tip := 0.0
+	var base := 0.0
+	for dx: int in range(-1, 2):
+		for dy: int in 2:
+			tip += _luma(image.get_pixel(centre.x + dx, centre.y + dy - 3))
+			base += _luma(image.get_pixel(centre.x + dx, centre.y + dy))
+	return 1.0 - base / tip if tip > 0.0 else 0.0
 
 
 # On a frontal view, require two darker wings beside the septum. A
