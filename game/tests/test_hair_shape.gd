@@ -757,7 +757,7 @@ func test_crown_contrast_excludes_single_fibres() -> void:
 # fifteen ribbons are rooted there. They inherit the turn at the anchor.
 func _check_silver_flow(dark: HumanMesh, pale: HumanMesh) -> void:
 	const ROOTS := {0: 5 * 44 + 4, 7: 5 * 44 + 18, 8: 12 * 44 + 2, 14: 12 * 44 + 20}
-	var changed := 0
+	var changed := [0, 0]
 	for i: int in pale._v.size():
 		var start := 4 * i
 		for channel: int in [0, 1, 3]:
@@ -773,10 +773,10 @@ func _check_silver_flow(dark: HumanMesh, pale: HumanMesh) -> void:
 		elif i < 44 * 15 and absf(sin(TAU * pale._uv[i].x)) < 0.55:
 			check(absf(turn) <= 0.19 / TAU, "bounded comb turn over the ear")
 			if turn != 0.0:
-				changed += 1
+				changed[0 if cos(TAU * pale._uv[i].x) < 0.0 else 1] += 1
 			continue
 		check_eq(turn, 0.0, "unchanged fibre direction outside the side locks")
-	check(changed > 100, "redirect the side locks")
+	check(mini(changed[0], changed[1]) > 50, "redirect the locks over both ears")
 
 
 func test_short_silver_crown() -> void:
@@ -795,7 +795,8 @@ func test_short_silver_crown() -> void:
 				pair.append(m)
 			var dark := pair[0]
 			var pale := pair[1]
-			check(pale._v == dark._v and pale._w == dark._w and pale._bones == dark._bones, "keep shape and weights")
+			check(pale._v == dark._v and pale._idx == dark._idx, "keep shape and triangulation")
+			check(pale._w == dark._w and pale._bones == dark._bones, "keep skinning weights and bones")
 			if far or style != BodyParams.HAIR_SHORT:
 				check(pale._uv == dark._uv and pale._c0 == dark._c0, "leave crowd and other cuts alone")
 				continue
