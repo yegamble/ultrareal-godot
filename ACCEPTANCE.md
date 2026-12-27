@@ -15,6 +15,48 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for the [curly temple and ear checks](docs/reports/curly-temple.md). Both regressions failed on the prior mesh. The camera pan retained its peak temple error. The shaded mouth and bright white temple still need work. Tier 2 Characters remains open.
+
+Linux PASS for the [side-lit jaw fixture](docs/reports/jaw-shadow.md). The prior shader failed. This covers three jaw patches on each of two residents. Tier 2 Characters remains open.
+
+Linux PASS for the [lower eyelid fixture](docs/reports/lower-lid-light.md). The Medium render check failed against the previous shader. Both eyes respond to the gaze direction and the closed views remain identical. Tier 2 Characters remains open.
+
+Linux PASS for [the temple seam](docs/reports/temple-light.md). The Medium side render check failed against the previous shader. Both temples passed after the fade. The six focused groups passed 108 tests. Mesh arrays matched byte for byte across 20 comparisons. The front view still has a straight edge towards the ear. Tier 2 Characters remains open.
+
+Linux PASS for [tied hair](docs/reports/tied-hair-flow.md). Two new shape and attachment regressions failed on the old mesh. All 101 focused tests passed on the revision. Five distant meshes were byte-identical. The ends still move together and the pan shows more variation. Tier 2 Characters remains open.
+
+Linux PASS for [cheek lighting](docs/reports/cheek-light-falloff.md). In the Laptop sun view, two of ten columns darken by over 20% at the same step, down from nine. Medium fell from eight to two. The new regression failed on 986249e. All 105 focused checks passed after the profile correction. The shadow remains steeper than in the reference clips. Tier 2 Characters stays open.
+
+Linux PASS for the [tied hairline](docs/reports/tied-roots.md). Across a 12 px strip, the edge now falls 6 px toward the heavy temple on both presets. Previously it rose 1–2 px. The new geometry regression failed on 49439f6 and passed with the sweep. All 94 focused checks passed. Tier 2 Characters remains open.
+
+Linux PASS for [direction and blink controls](docs/reports/gaze-contrast.md). Across left, centre and right the darkest adjacent pair moved 2 and 3 pixels, previously 1 and 0. The closed controls matched exactly, as did the 44 moving close-ups against the prior build. The six shaded eyes still have excess contrast. Tier 2 Characters remains open.
+
+Linux PASS for [lip corner shape and speech](docs/reports/lip-crease.md). On 16 fixed-skull builds the old mesh gave 0 mm of bend. The revision spans −1.93 to +2.21 mm at 230 mm head height. The 85 focused Godot tests and eight Linux sampler tests passed. Some expressions still look rigid. Tier 2 Characters remains open.
+
+Linux PASS for [pale hair and the exposed ear](docs/reports/nape-light.md), 92 focused checks and three additional walking and crowd tests. The old ear failed the attachment test on both sides. Colour swaps with camera cuts still need investigation. Tier 2 Characters remains open.
+
+Linux PASS for [curly roots and fringe](docs/reports/curl-light.md) and 87 focused checks. The old mesh failed on both part directions. Profiles still have deep grooves and an abrupt transition into shade. Tier 2 Characters remains open.
+
+Linux PASS for [cheek and lid checks](docs/reports/cheek-light.md), 76 focused tests, blink and four speech captures. Direct light remains too harsh in profile. Tier 2 Characters remains open.
+
+Linux PASS for [walking satchel contact](docs/reports/satchel-arm.md) on the sampled builds, 61 focused tests. The old pose failed on all four sampled frames in the new regression. Tier 2 Characters remains open.
+
+Linux PASS for [curly crowns and lip placement](docs/reports/crown-silhouette.md), 94 distinct focused tests, four speech captures and the blink preview. The 128-person trace missed the optional 100 ms target. Tier 2 Characters remains open.
+
+Linux PASS for the [five-metre turn and temple comparison](docs/reports/eye-lighting.md), 91 distinct focused tests, the level-head blink preview and four speech captures. The matched no-lift control failed both late closure checks as intended. Tier 2 Characters remains open.
+
+Linux PASS for [the fringe and first detailed stride](docs/reports/curly-fringe.md), 79 distinct focused tests and 15 identical crowd mesh comparisons. The grey curls and ear edge still stand out. Tier 2 Characters remains open.
+
+Linux PASS for the [authored brow and cheek comparison](docs/reports/authored-orbit.md), 76 focused checks, both speech sequences at two timings and 15 byte-identical crowd mesh comparisons. The eyes in shade and hair silhouettes still look artificial.
+
+Linux PASS for [matched eye shadows and the turn](docs/reports/lid-shadows.md), 75 focused checks, both speech replays at both timings and the 128-person run. The lit iris still loses contrast. Photorealism remains open.
+
+Linux PASS for [hair contact and beard comparisons](docs/reports/temple-contact.md), 73 focused tests and the isolated 128-person update. The matched turn and stride retain the render budgets. Eyes in shade and skin detail still look artificial.
+
+Linux PASS for [temple and pupil comparisons](docs/reports/temples.md). The hairline pan and matched stride retained the same render budgets. The isolated 128-person test passed. Photorealism remains open.
+
+Linux PASS for the [portrait comparison](docs/reports/resident-portraits.md). Both casts retained their draw and geometry counts. The short crown, neckline and direct skull profile checks passed. Daylight, shade, side light and a tracking walk still show smooth hair edges and uneven eye contrast.
+
 Linux PASS for [paired face captures](docs/reports/five-metres-faces.md), six facial structure and measurement tests, six hair shape tests, the walk timing series and exact ranking against the previous comparator. No crowd limit, tier range or render scale changed. Photorealism and physical Macs remain UNVERIFIED.
 
 Linux PASS for the follow-up [posture and appearance comparisons](docs/reports/five-metres-posture.md) on Laptop and Medium. Five shoulder and head tests, two face tests, five hair shape tests and the existing jaw lighting test pass. The new head inclination check failed on the first pass and passed after correction. Integrated revision 8ad20ae passed tools/test.sh on Linux (455 Godot tests, zero Godot skips) and GitHub CI. A separate native and IPC bridge proof also passed. Physical Mac performance and photorealism remain UNVERIFIED.
@@ -335,6 +377,8 @@ PASS on Linux for 10 people detail tests, two wardrobe checks and the 50/128-per
 
 ## Hair and frame tracing · 2026-12-23
 
+- MIXED on Linux. Seven sampler tests passed. The new 100 ms wall limit caught 2 failures in [ten complete one-minute traces](BENCHMARKS.md#complete-walk-intervals) with a 231.238 ms maximum. The original stall's cause remains UNVERIFIED. Both follow-up minutes and three vegetation tests passed. The [tree control](docs/screenshots/realism/tree-line-control.png) matched pixel for pixel.
+
 - PASS on Linux, Godot 4.5.2. All 42 people tests passed without skips, including the new [hair motion check](docs/reports/hair-motion.md) at 30, 60 and 120 Hz. Pose robustness (4), wardrobe (2), sole contacts (1) and stall detection (2) passed separately.
 - PASS on [seven Laptop walks](BENCHMARKS.md#hair-and-frame-tracing--2026-12-23) including one through the checked-in Linux sampler. The cause of the historical hitch, full CI and performance on physical M2 and MacBook Neo machines remain UNVERIFIED.
 
@@ -445,7 +489,11 @@ requires separate [implementation evidence](docs/region/review.md).
 | Gate | Status | Required result |
 |---|---|---|
 | R1 | PASS | [Review of `998b763`](docs/reports/region-sites.md) matched 40 ranked triples across five seeds, met the [cost limits](BENCHMARKS.md#r1-site-selection) and verified both suburb transports. Harbour access and graded roads remain open. |
-| R2 | UNVERIFIED | Three centres connect by graded roads, six directed walks and grounded traversal |
+| R2 · Roads and walking | PASS | [Independent checks](docs/reports/region-roads.md#why-these-roads) on seeds 7 and 42 verified grades, dry reserves, ownership and all six directed shortest walks per seed. IPC and native both refused invalid requests. |
+| R2 · Player and streaming | PASS | [Grounded return trips](docs/reports/region-roads.md#replaying-the-player-test) on both transports, 12 and 28 rebases, worst arrival error under 3.6 cm. The same chunks matched across three orders and two worker counts. Seed 42 produced a Jolt capacity warning. |
+| R2 · Visible continuity | PASS | [Seed 7 junctions](docs/reports/region-roads.md#junction-review) matched between IPC and native. Two [10 s approaches](docs/reports/region-roads.md#seam-sequences) showed continuous pavement across chunk boundaries. This covers the roads only. |
+| R2 · Engine budgets | PASS | [Ten isolated starts](BENCHMARKS.md#repeat-after-crossing-and-surface-corrections) on four CPUs. Worst open 15.868 s, worst walk p95 2.241 ms and worst detail p95 8.190 ms. All sampled frames and JSON within limits. |
+| R2 · High performance | BLOCKED | [Hardware comparison](docs/reports/region-roads.md#remaining-performance-gate) requires a GPU. This host only has software Vulkan. R2 remains open. |
 | R3 | UNVERIFIED | Distinct settlement profiles, historical layers, reachable interiors and structural tests pass rendered review |
 | R4 | UNVERIFIED | Travel time, capacity, deliveries and unmet demand respond to the actual network |
 | R5 | UNVERIFIED | Opt-in creation, migrations, cross-transport reload, visual and performance gates pass |

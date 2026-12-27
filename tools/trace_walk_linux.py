@@ -1,6 +1,7 @@
 """Run the headless Laptop walk with external Linux CPU sampling.
 
 Pass --crowd to profile the 50 and 128 walker stress test instead.
+Use --minute for a strict 60 s trace (Laptop or 128 walkers) with a 100 ms wall limit.
 Run tools/test_godot.sh once first to import the game. Set GODOT to the
 editor path. Steal time is per virtual CPU, not per process. It can be
 accounted late, so never subtract it from a frame or waive a failing test.
@@ -70,21 +71,29 @@ def sample(pid, quota):
     return None
 
 
-def phase_samples(frame, rows):
+RESIDENT_PHASES = ("drive", "pose", "prep", "write")
+
+
+def phase_samples(frame, rows, *, resident_only=False):
     """Correlate sampled waits to callback windows after the walk has finished.
 
     Timestamps are approximate near boundaries. Counts are observations,
     never milliseconds, and unsampled intervals remain visible.
     """
-    if "physics_callbacks_us" not in frame:
-        return []
-    spans = [("process", frame["process_ms"]), ("between", frame["between_ms"])]
-    for index, duration in enumerate(frame["physics_callbacks_us"]):
-        if index:
-            spans.append(("gap", frame["physics_gaps_us"][index - 1] / 1000))
-        spans.append(("callbacks", duration / 1000))
-    spans.append(("after", frame["after_physics_ms"]))
     start = frame["unix_ms"] - frame["frame_ms"]
+    if "physics_callbacks_us" in frame and not resident_only:
+        spans = [("process", frame["process_ms"]), ("between", frame["between_ms"])]
+        for index, duration in enumerate(frame["physics_callbacks_us"]):
+            if index:
+                spans.append(("gap", frame["physics_gaps_us"][index - 1] / 1000))
+            spans.append(("callbacks", duration / 1000))
+        spans.append(("after", frame["after_physics_ms"]))
+    elif "crowd_resident" in frame:
+        resident = frame["crowd_resident"]
+        start += resident["start_us"] / 1000
+        spans = [(name, resident[name + "_us"] / 1000) for name in RESIDENT_PHASES]
+    else:
+        return []
     result = []
     for name, duration in spans:
         end = start + duration
@@ -97,27 +106,20 @@ def phase_samples(frame, rows):
     return result
 
 
-def report(frame, samples, times):
-    end = frame["unix_ms"]
-    first = bisect.bisect_left(times, end - frame["frame_ms"]) - 1
-    last = bisect.bisect_left(times, end)
-    if first < 0 or last >= len(times):
-        return
-    window = samples[first:last + 1]
+def window_stats(window, inside):
+    """Counter deltas include the two bracketing observations."""
     cpus = {row[1] for row in window}
-    inside = [row for row in window if end - frame["frame_ms"] <= row[0] <= end]
-    result = dict(frame, phases=phase_samples(frame, inside), samples=len(window), cpus=sorted(cpus),
+    result = dict(samples=len(window), cpus=sorted(cpus),
                   thread_states=Counter(row[3] for row in inside),
                   wait_sites=Counter(row[4] for row in inside if row[4] and row[4] != "0"),
-                  sample_window_ms=times[last] - times[first],
+                  sample_window_ms=window[-1][0] - window[0][0],
                   max_sample_gap_ms=max(b[0] - a[0] for a, b in zip(window, window[1:])))
-    # Deltas bracket the frame. A throttle can affect any cgroup member.
+    # A throttle can affect any cgroup member.
     for column, name in enumerate(("minor_faults", "major_faults", "cgroup_throttles"), 5):
         start, stop = window[0][column], window[-1][column]
         if start is not None and stop is not None and stop >= start:
             result[name] = stop - start
-    # These include time on either side of the frame in the two bracketing
-    # samples. Keep the bracket width and raw frame duration in the report.
+    # Keep the bracket width and raw frame duration in the report.
     if len(window[0]) >= 10 and len(window[-1]) >= 10:
         for column, name in ((8, "thread_running_ms"), (9, "thread_queued_ms")):
             start, stop = window[0][column], window[-1][column]
@@ -126,7 +128,58 @@ def report(frame, samples, times):
     if len(cpus) == 1:
         ticks = window[-1][2] - window[0][2]
         result["cpu_steal_ms"] = ticks * 1000 / os.sysconf("SC_CLK_TCK")
+    return result
+
+
+def report(frame, samples, times):
+    end = frame["unix_ms"]
+    start = end - frame["frame_ms"]
+    first = bisect.bisect_left(times, start) - 1
+    last = bisect.bisect_left(times, end)
+    if first < 0 or last >= len(times):
+        return
+    window = samples[first:last + 1]
+    inside = [row for row in window if start <= row[0] <= end]
+    result = dict(frame, phases=phase_samples(frame, inside), **window_stats(window, inside))
+    if "crowd_resident" in frame:
+        # Short updates often fit between observations. Never reuse the
+        # containing frame's scheduler deltas for an unsampled resident.
+        # Walk records also carry process and physics windows. Keep both
+        # timelines distinct, since the resident is inside the process step.
+        if "physics_callbacks_us" in frame:
+            result["resident_phases"] = phase_samples(frame, inside, resident_only=True)
+        resident = frame["crowd_resident"]
+        begin = start + resident["start_us"] / 1000
+        finish = begin + sum(resident[name + "_us"] for name in RESIDENT_PHASES) / 1000
+        i = bisect.bisect_left(times, begin)
+        j = bisect.bisect_left(times, finish)
+        stats = {"interior_samples": j - i}
+        if 0 < i < j < len(times):
+            stats.update(window_stats(samples[i - 1:j + 1], samples[i:j]))
+        result["resident_window"] = stats
     print("WALK_SAMPLE", json.dumps(result))
+    return True
+
+
+def check_minute(row, crowd, sampled):
+    """Never excuse slow frames or accept a partial/missing measurement."""
+    if not row or not sampled:
+        return "missing longest frame or bracketing scheduler samples"
+    if not row["measured_s"] >= 60 or row["frames"] <= 0:
+        return "incomplete 60 s trace"
+    if crowd:
+        if row["population"] != 128 or row["submitted_min"] != 128:
+            return "incomplete crowd"
+        maximum = row["frame_ms"]
+    else:
+        if row["transport"] != "native" or row["preset"] != "Laptop" or row["people_visible_max"] <= 0:
+            return "expected populated native Laptop walk"
+        maximum = row["longest"]["frame_ms"]
+        if not abs(row["frame_ms"]["max_ms"] - maximum) < 0.001:
+            return "phase sample does not cover maximum"
+        maximum = max(maximum, row["frame_ms"]["max_ms"])
+    if not 0 < maximum <= 100:
+        return f"longest frame {maximum} ms outside (0, 100] ms"
 
 
 def main():
@@ -134,12 +187,15 @@ def main():
         sys.exit("Linux procfs required")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--crowd", action="store_true", help="sample both crowd test populations")
+    parser.add_argument("--minute", action="store_true", help="require 60 s with no frame over 100 ms")
     args = parser.parse_args()
     test = "test_cpu_cost_50_and_128_people" if args.crowd else "frametime_walk_laptop"
     game = Path(__file__).resolve().parents[1] / "game"
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, XDG_DATA_HOME=tmp, ULTRAREAL_SAVE_ROOT=tmp + "/saves",
                    ULTRAREAL_UNATTENDED="1", ULTRAREAL_WALK_TRACE="1", ULTRAREAL_NO_SKIP="1")
+        if args.minute:
+            env["ULTRAREAL_WALK_S"] = "60"
         os.mkdir(env["ULTRAREAL_SAVE_ROOT"])
         cmd = [env.get("GODOT", "godot"), "--headless", "--log-file", tmp + "/godot.log",
                "--path", str(game), "-s", "res://tests/run_tests.gd", "--", test]
@@ -164,19 +220,35 @@ def main():
             output = log.read()
         print(output, end="")
         times = [s[0] for s in samples]
+        measurement = None
+        sampled = False
         for line in output.splitlines():
-            if line.startswith("CROWD_PEAK "):
+            if line.startswith("CROWD_FRAME "):
+                frame = json.loads(line.removeprefix("CROWD_FRAME "))
+                covered = report(frame, samples, times)
+                if args.crowd and frame["population"] == 128:
+                    measurement, sampled = frame, covered
+            elif line.startswith("CROWD_PEAK "):
                 report(json.loads(line.removeprefix("CROWD_PEAK ")), samples, times)
             elif line.startswith("WALK "):
                 walk = json.loads(line[5:])
                 # Keep all peaks even if the frame was under 30 ms or
                 # the bounded list of slow frames had already filled.
                 frames = {f["frame"]: f for f in walk["slow_frames"]}
-                for peak in (walk["longest"], walk["client_peak"], walk["receive_peak"], walk["people_peak"]):
+                for peak in (walk["longest"], walk["vegetation_peak"], walk["client_peak"], walk["receive_peak"], walk["people_peak"]):
                     if "unix_ms" in peak:
                         frames.setdefault(peak["frame"], peak)
                 for frame in frames.values():
-                    report(frame, samples, times)
+                    covered = report(frame, samples, times)
+                    if not args.crowd and frame["frame"] == walk["longest"]["frame"]:
+                        measurement, sampled = walk, covered
+        if args.minute:
+            error = check_minute(measurement, args.crowd, sampled)
+            if error:
+                # Keep the final JSON record intact when both streams share a log.
+                sys.stdout.flush()
+                print("TRACE FAILED:", error, file=sys.stderr)
+                return 1
         if "SCRIPT ERROR" in output or "1 passed, 0 failed" not in output:
             return 1
         return proc.returncode

@@ -109,14 +109,7 @@ func New(ctx context.Context, w sim.WorldContext) (sim.Settlement, error) {
 }
 
 func newLayer(ctx context.Context, w sim.WorldContext) (*Layer, error) {
-	l := &Layer{cfg: w.Config, kinds: settle.PropKinds(), store: w.Store, corrupt: w.Corrupt, legacyGen: w.SettlementIndexGen,
-		genIdx: map[world.EntityID]int32{}, bldIdx: map[world.EntityID]int{},
-		blds: map[world.EntityID]*bstate{}, gone: map[world.EntityID]struct{}{},
-		props: map[world.ChunkCoord][]propEntry{}, owner: map[world.EntityID]world.ChunkCoord{},
-		dirty: map[world.ChunkCoord]struct{}{}}
-	if l.corrupt == nil {
-		l.corrupt = func(world.ChunkCoord, error) {}
-	}
+	var plan *settle.Plan
 	if HasSettlement(w.Config) && w.Terrain != nil {
 		g := w.Terrain
 		var gerr error
@@ -134,10 +127,24 @@ func newLayer(ctx context.Context, w sim.WorldContext) (*Layer, error) {
 			}
 			return wet
 		}
-		l.plan = settle.NewPlan(w.Config, base, settle.WithWater(water))
+		plan = settle.NewPlan(w.Config, base, settle.WithWater(water))
 		if gerr != nil {
 			return nil, fmt.Errorf("settlement plan: %w", gerr)
 		}
+	}
+	return layerWithPlan(w, plan)
+}
+
+func layerWithPlan(w sim.WorldContext, plan *settle.Plan) (*Layer, error) {
+	l := &Layer{plan: plan, cfg: w.Config, kinds: settle.PropKinds(), store: w.Store, corrupt: w.Corrupt, legacyGen: w.SettlementIndexGen,
+		genIdx: map[world.EntityID]int32{}, bldIdx: map[world.EntityID]int{},
+		blds: map[world.EntityID]*bstate{}, gone: map[world.EntityID]struct{}{},
+		props: map[world.ChunkCoord][]propEntry{}, owner: map[world.EntityID]world.ChunkCoord{},
+		dirty: map[world.ChunkCoord]struct{}{}}
+	if l.corrupt == nil {
+		l.corrupt = func(world.ChunkCoord, error) {}
+	}
+	if plan != nil {
 		for i, p := range l.plan.Props() {
 			l.genIdx[p.ID] = int32(i)
 		}

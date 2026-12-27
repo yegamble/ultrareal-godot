@@ -91,3 +91,36 @@ func test_fabric_tone_survives_crowd_packing() -> void:
 	check(tops.size() >= 6 and bottoms.size() >= 6, "dye variation survives RGB565")
 	check_eq(d.top_rgb, Color8(60, 120, 190), "preserve source shirt")
 	check_eq(d.bottom_rgb, Color8(90, 80, 70), "preserve source trousers")
+
+
+func test_crew_neckline_wrap() -> void:
+	# Check the skin boundary sampled by the near shader. A deeper
+	# front opening must leave the cloth over the shoulder ridge.
+	for cut: int in [BodyParams.Top.TEE, BodyParams.Top.STRIPE, BodyParams.Top.KNIT]:
+		var p := BodyParams.from_identity(BodyParams.canonical("female" if cut == BodyParams.Top.TEE else "male"))
+		p.top = cut
+		var s := p.height / 1.75
+		p.neckline = 0.023 * s
+		var mesh := HumanMesh.build(p)
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var v: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+		var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
+		var collar := HumanRig.look_cloth(p).z
+		var width := 0.0
+		var front := INF
+		var nape := INF
+		for i: int in v.size():
+			if tags[4 * i] != HumanMesh.PART_TRUNK:
+				continue
+			var throat := smoothstep(-0.035, 0.035, uv[i].y) * (1.0 - smoothstep(0.0, 0.085, absf(uv[i].x)))
+			if tags[4 * i + 1] <= collar - 0.021 * throat:
+				continue
+			width = maxf(width, absf(v[i].x))
+			if throat > 0.95:
+				front = minf(front, v[i].y - p.neck_y)
+			if uv[i].y < -0.04:
+				nape = minf(nape, v[i].y - p.neck_y)
+		print("    cut %d width %.2f neck radii, opening %.1f mm below nape" % [cut, width / p.neck_r, (nape - front) * 1000.0])
+		check(width > p.neck_r * 0.85 and width < p.neck_r * 1.32, "skin stays inside shoulder slope")
+		check(nape > 0.0 and nape < 0.04 * s, "binding wraps the base of the neck")
+		check(front < -0.025 * s and front > -0.065 * s, "opening remains lower in front")

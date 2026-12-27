@@ -124,6 +124,115 @@ func test_lock_flow_across_part() -> void:
 		check(spread > 7.0 and spread < 35.0, "lock flow diverges gently on opposite sides")
 
 
+func test_tied_roots_rise_at_front_and_trail_on_heavy_side() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var p := BodyParams.from_identity(Capture.RESIDENTS[1])
+	# Keep the walker's head and reverse the part with an odd seed.
+	for seed_id: int in [p.seed, 51]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, BodyParams.HAIR_PONYTAIL, HumanMesh.PART_HAIR)
+		# Follow the visible edge at mean strand noise across the two
+		# temples and forehead. Measure height relative to the chin.
+		var heights: Array[float] = []
+		for col: int in [5, 11, 17]:
+			for row: int in range(1, 6):
+				var i := 44 * row + col
+				var a := m._c0[4 * (i - 44) + 3]
+				var b := m._c0[4 * i + 3]
+				if a < 0.5 and b >= 0.5:
+					var y := lerpf(m._v[i - 44].y, m._v[i].y, inverse_lerp(a, b, 0.5))
+					heights.append((y - p.chin_y) / p.head_h)
+					break
+		if not check(heights.size() == 3, "visible roots on both temples and forehead"):
+			continue
+		var heavy := 2 if seed_id & 1 else 0
+		var front := heights[1]
+		print("    tied roots %d temple, front, temple " % seed_id, heights)
+		check(front > 0.79 and front < 0.88, "tied roots lift clear of a loose fringe")
+		check(absf(heights[2 - heavy] - front) < 0.06, "part side stays high")
+		check(front - heights[heavy] > 0.065 and front - heights[heavy] < 0.18, "heavy side trails toward the ear")
+
+
+func test_ponytail_spreads_below_the_tie() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for identity: Dictionary in Capture.RESIDENTS:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(identity)
+		m.p.hair_style = BodyParams.HAIR_PONYTAIL
+		m._ponytail()
+		# 102 vertices for the main bundle and at most 48 for loose locks.
+		if not check(m._v.size() >= 102 and m._v.size() <= 150, "near tail vertex budget"):
+			continue
+		var mm := 230.0 / m.p.head_h
+		var spans: Array[Vector2] = []
+		var offset := 0.0
+		for row: int in 10:
+			var i := 10 * row
+			var low := Vector3.INF
+			var high := -Vector3.INF
+			for col: int in 10:
+				low = low.min(m._v[i + col])
+				high = high.max(m._v[i + col])
+			spans.append(Vector2(high.x - low.x, high.z - low.z) * mm)
+			if row >= 3 and row <= 5:
+				# Opposite pairs share a midpoint on any ellipse. Let the
+				# free locks break that symmetry by a few millimetres.
+				var a := m._v[i].lerp(m._v[i + 5], 0.5)
+				var b := m._v[i + 2].lerp(m._v[i + 7], 0.5)
+				offset = maxf(offset, a.distance_to(b) * mm)
+		var middle := (spans[3] + spans[4] + spans[5]) / 3.0
+		print("    ponytail width and depth in mm ", middle, ", midpoint offset ", offset)
+		check(absf(spans[1].x - 42.0) < 0.2 and absf(spans[1].y - 40.0) < 0.2, "tie stays round")
+		check(middle.x > 1.3 * spans[1].x and middle.x < 1.9 * spans[1].x, "fan opens below the tie")
+		check(middle.y > 0.60 * middle.x and middle.y < 0.89 * middle.x, "profile retains depth")
+		check(offset > 2.0 and offset < 10.0, "asymmetric lengths stay together")
+		check(spans[9].x < 0.55 * middle.x and spans[9].y < 0.55 * middle.y, "tips taper in both views")
+
+
+func test_tail_locks_follow_the_bundle() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.top = BodyParams.Top.HOODIE
+	# Check every possible phase, including both orders of the tips.
+	for phase: int in 43:
+		p.seed = phase
+		var m := HumanMesh.new()
+		m.p = p
+		m._ponytail()
+		if not check(m._v.size() > 102, "loose tips on the near tail"):
+			return
+		var section := PackedVector2Array()
+		for i: int in range(30, 40):
+			section.append(Vector2(m._v[i].x, m._v[i].z))
+		var tips := PackedFloat32Array()
+		for i: int in range(102, m._v.size()):
+			var u := m._uv[i].y
+			var row := roundi(u * 9.0)
+			var bundle := row * 10
+			if row == 3:
+				var point := Vector2(m._v[i].x, m._v[i].z)
+				check(Geometry2D.is_point_in_polygon(point, section), "lock starts inside the bundle")
+			# Skinning must keep the lock attached through turns.
+			check_eq(m._bones.slice(i * 4, i * 4 + 4), m._bones.slice(bundle * 4, bundle * 4 + 4), "same joints")
+			check_eq(m._w.slice(i * 4, i * 4 + 4), m._w.slice(bundle * 4, bundle * 4 + 4), "same weights")
+			var near_mm := INF
+			for col: int in [6, 9]:
+				near_mm = minf(near_mm, m._v[i].distance_to(m._v[bundle + col]) * 230.0 / p.head_h)
+			check(near_mm < 28.0, "no detached loops")
+			# Each lock ends at a single point before the next root.
+			if i == m._v.size() - 1 or m._v[i].y < m._v[i + 1].y:
+				tips.append(m._v[i].y)
+		if check_eq(tips.size(), 2, "two distinct ends"):
+			check(absf(tips[0] - tips[1]) > 0.01, "ends staggered in height")
+	var far := HumanMesh.new()
+	far.p = p
+	far.crowd = true
+	far.detail = HumanMesh.DETAIL_CROWD
+	far._ponytail()
+	check_eq(far._v.size(), 27, "crowd keeps five rings and two caps")
+
+
 func test_short_front_and_curly_outline() -> void:
 	var m := HumanMesh.new()
 	m.p = BodyParams.from_identity(BodyParams.canonical("male"))
@@ -159,6 +268,168 @@ func test_short_front_and_curly_outline() -> void:
 	check(false, "curly scalp present")
 
 
+func test_curly_crown_rounds_off() -> void:
+	# The high points of the outer curls used to form a flat shelf.
+	# Compare their height to the centre on a 230 mm head.
+	const SEEDS := [52, 51, 43, 442, 119]
+	const KINDS := ["male", "female", "male", "female", "elder"]
+	const CAP := 44 * 20
+	var heights: Array[float] = []
+	for k: int in SEEDS.size():
+		var d := BodyParams.canonical(KINDS[k])
+		d.appearance_seed = SEEDS[k]
+		d.hair_style = BodyParams.HAIR_CURLY
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(d)
+		m._hair_shell(20, m.p.hair_style, HumanMesh.PART_HAIR)
+		if not check_eq(m._v.size(), CAP + 1 + 15 * 7, "same scalp and lock budget"):
+			continue
+		var scale := 230.0 / m.p.head_h
+		var apex := m._v[CAP]
+		heights.append((apex.y - m.p.height) * scale)
+		var drop := INF
+		var coverage := 1.0
+		for i: int in CAP:
+			var offset := (m._v[i] - apex) * scale
+			var radius := Vector2(offset.x, offset.z).length()
+			if radius >= 48.0 and radius <= 66.0:
+				drop = minf(drop, -offset.y)
+			if m._c0[4 * i + 1] >= 0.90:
+				coverage = minf(coverage, m._c0[4 * i + 3])
+		print("    seed %d crown drop %.1f mm" % [SEEDS[k], drop])
+		check(drop > 6.0 and drop < 14.0, "outer curls below a rounded crown")
+		check(coverage > 0.90, "dense coverage at the crown")
+	check(heights.size() == SEEDS.size() and heights.max() - heights.min() > 4.0, "vary the height of the curls")
+
+
+func test_curly_fringe_contour() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.hair_style = BodyParams.HAIR_CURLY
+	p.age = 38
+	# Include the red curls in the five-metre view and both part directions.
+	for seed_id: int in [2701165020404226016, 43, 119, 442, 445]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		check_eq(m._v.size(), 44 * 20 + 1 + 15 * 7, "same shell and fifteen tapered locks")
+		# Follow the cutout boundary at mean strand noise. Interpolate
+		# rest height along each lock, in mm on a 230 mm head.
+		var heights: Array[float] = []
+		for col: int in range(7, 16):
+			for row: int in range(1, 6):
+				var i := 4 * (44 * row + col)
+				var prev := i - 4 * 44
+				var a := m._c0[prev + 3]
+				var b := m._c0[i + 3]
+				if a < 0.5 and b >= 0.5:
+					var t := inverse_lerp(a, b, 0.5)
+					heights.append(230.0 * lerpf(m._c0[prev + 1], m._c0[i + 1], t))
+					break
+		if not check(heights.size() == 9, "fringe grows from sparse to opaque across the forehead"):
+			continue
+		# Compare each root with its neighbours so a broad sweep
+		# survives while single-column spikes count against the cut.
+		var error := 0.0
+		for col: int in range(1, 8):
+			var delta := heights[col] - 0.5 * (heights[col - 1] + heights[col + 1])
+			error += delta * delta
+		var rms := sqrt(error / 7.0)
+		var span: float = heights.max() - heights.min()
+		print("    curly fringe %d local RMS %.1f mm, span %.1f mm" % [seed_id, rms, span])
+		check(rms > 1.0 and rms < 5.5 and span > 20.0, "soft irregular roots retain the swept fringe")
+
+
+func test_curly_fringe_normals_face_outward() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var p := BodyParams.from_identity(Capture.RESIDENTS[0])
+	var centre := Vector3(0.0, p.chin_y + 0.5 * p.head_h, -0.012 * p.height / 1.75)
+	# The red curls and a reversed part. Steep ribbon ends used to read
+	# as dark holes above the brow. Keep some tilt for individual curls.
+	for seed_id: int in [p.seed, 51]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, BodyParams.HAIR_CURLY, HumanMesh.PART_HAIR)
+		var normals := m._normals()
+		var first := m._v.size() - 15 * 7
+		var worst := 1.0
+		for i: int in range(first, first + 8 * 7):
+			var radial := (m._v[i] - centre).normalized()
+			worst = minf(worst, normals[i].dot(radial))
+		print("    curly fringe %d minimum outward cosine %.3f" % [seed_id, worst])
+		check(worst > 0.74 and worst < 0.999, "fringe follows the scalp without flattening every curl")
+		var shell := 1.0
+		for row: int in 5:
+			for col: int in range(6, 17):
+				var index := row * 44 + col
+				var radial := (m._v[index] - centre).normalized()
+				shell = minf(shell, normals[index].dot(radial))
+		print("    curly roots minimum outward cosine %.3f" % shell)
+		check(shell > 0.80 and shell < 0.999, "light spreads across raised roots while retaining relief")
+
+
+func test_curly_sideburn_spans_two_roots() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.hair_style = BodyParams.HAIR_CURLY
+	var drops: Array[float] = []
+	for seed_id: int in [52, 51, 43, 442, 119]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		# Ring zero is discarded. On the first covered ring, check the
+		# drop ahead of the ear and the turn back towards the forehead.
+		for ear: int in [44, 66]:
+			var step := 1 if ear == 44 else -1
+			var tip := m._v[ear + step].y
+			var drop := (m._v[ear].y - tip) / p.head_h
+			var rise := (m._v[ear + 2 * step].y - tip) / p.head_h
+			drops.append(drop)
+			check(drop > 0.0 and drop < 0.060, "a short curl hangs ahead of each ear")
+			check(rise > 0.0 and rise < 0.035, "the next root turns up gently")
+		# Both outward triangles of each rising strip should traverse
+		# their shared diagonal in opposite directions. A fold makes
+		# _strip reverse one face and pinches the highlight.
+		for col: int in [2, 19]:
+			for row: int in 2:
+				var at := (row * 44 + col) * 6
+				check(m._idx[at + 2] == m._idx[at + 4], "consistent winding up the temple")
+	check(drops.max() - drops.min() > 0.015, "length varies across the cast")
+
+
+func test_curly_temple_tapers_ahead_of_the_ear() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.hair_style = BodyParams.HAIR_CURLY
+	var centre := Vector3(0.0, p.chin_y + 0.5 * p.head_h, -0.012 * p.height / 1.75)
+	for seed_id: int in [52, 51, 43, 442, 119]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		# Compare average lift in front of each ear to the fuller curls
+		# just behind it, excluding fringe wisps and the crown.
+		var total := Vector2.ZERO
+		var counts := Vector2.ZERO
+		for i: int in 44 * 20:
+			var h := m._c0[4 * i + 1]
+			if h < 0.53 or h > 0.72:
+				continue
+			var theta := m._uv[i].x * TAU
+			var z := sin(theta)
+			if not ((z > 0.08 and z < 0.36) or (z < -0.15 and z > -0.50)):
+				continue
+			var k := 0 if z > 0.0 else 1
+			var radius := m._head_r(cos(theta), z, h, false)
+			var scalp := centre + Vector3(radius * cos(theta), (h - 0.5) * p.head_h, radius * z)
+			total[k] += m._v[i].distance_to(scalp)
+			counts[k] += 1
+		if not check(counts.x > 0.0 and counts.y > 0.0, "both sides of the ear sampled"):
+			continue
+		var lift := total / counts
+		check(lift.x > 0.55 * lift.y and lift.x < 0.86 * lift.y, "taper curls without baring the ear")
+
+
 func test_long_hair_edge_coverage() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("female"))
 	p.hair_style = BodyParams.HAIR_LONG
@@ -188,3 +459,135 @@ func test_long_hair_edge_coverage() -> void:
 					check(row >= 20 or (row >= 8 and (col < 3 or col > 8)), "only free edges can separate")
 		print("    seed %d sparse edge samples %d/336" % [seed_id, thin])
 		check(thin > 40 and thin < 160, "sparse edges around a dense centre")
+
+
+func test_loose_lock_tapers_below_the_ear() -> void:
+	# The profile walker and a cut parted on the other side. The two
+	# locks end the shell, each with eight hexagonal rings and a cap.
+	for seed_id: int in [51, 442]:
+		var d := BodyParams.canonical("female")
+		d.appearance_seed = seed_id
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(d)
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		m._hair_shell(20, BodyParams.HAIR_LONG, HumanMesh.PART_HAIR)
+		var first := m._v.size() - 98
+		var loose := first if m._v[first + 48].y < m._v[first + 97].y else first + 49
+		for lock: int in [first, first + 49]:
+			var previous := INF
+			for ring: int in 8:
+				var start := lock + ring * 6
+				var depth := m._v[start + 1].z - m._v[start + 5].z
+				var width := m._v[start].x - m._v[start + 3].x
+				var aspect := depth / width
+				if lock != loose or ring <= 3:
+					check(aspect > 1.5 and aspect < 1.6, "retain the tucked side and upper lock")
+				else:
+					check(aspect < previous, "progressively narrow the profile below the lobe")
+				previous = aspect
+			if lock == loose:
+				check(previous > 0.75 and previous < 1.0, "free end retains breadth without a deep profile")
+
+
+func test_short_locks_stay_below_crest_and_separate() -> void:
+	# Include the short blond cut from the five-metre resident capture.
+	for seed_id: int in [-221004274964534385, 43, 52, 119]:
+		var d := BodyParams.canonical("male")
+		d.appearance_seed = seed_id
+		var p := BodyParams.from_identity(d)
+		p.hair_style = BodyParams.HAIR_SHORT
+		var mesh := HumanMesh.build(p)
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+		var hair := PackedVector3Array()
+		for i: int in points.size():
+			if tags[4 * i] == HumanMesh.PART_HAIR:
+				hair.append(points[i])
+		const SHELL := 44 * 20 + 1
+		if not check_eq(hair.size(), SHELL + 15 * 7, "keep the short scalp and lock budget"):
+			return
+		var crown := -INF
+		var lock := -INF
+		for i: int in SHELL:
+			crown = maxf(crown, hair[i].y)
+		for i: int in range(SHELL, hair.size()):
+			lock = maxf(lock, hair[i].y)
+		# A single high ribbon forms a visible point above a smooth cap.
+		check(lock - crown < p.head_h * 0.008, "no isolated ridge above the short crown")
+		var gap := INF
+		for k: int in 7:
+			var tip := SHELL + 7 * k + 6
+			gap = minf(gap, hair[tip].x - hair[tip + 7].x)
+		print("    seed %d lock above crest %.1f mm, smallest fringe separation %.1f mm" % [seed_id, 1000 * (lock - crown), 1000 * gap])
+		check(gap > p.head_h * 0.015, "short fringe tips stay distinct in front view")
+
+
+func test_temple_contour_and_coverage() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	p.hair_style = BodyParams.HAIR_SHORT
+	var levels: Array[float] = []
+	for seed_id: int in [43, 52, 119, 442]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		for ear: int in [0, 22]:
+			var step := 1 if ear == 0 else -1
+			var tip := ear + step
+			var temple := ear + 4 * step
+			levels.append(0.5 * (m._v[tip].y + m._v[tip + step].y))
+			# Measure the curl relative to each column above the taper.
+			var forward := m._uv[tip].x - m._uv[tip + 5 * 44].x
+			var back := m._uv[temple].x - m._uv[temple + 5 * 44].x
+			check(step * forward > 0.004 and step * back < -0.004, "tips curve forward below the temple")
+			for col: int in [tip, tip + step]:
+				var coverage := m._c0[4 * (2 * 44 + col) + 3]
+				# Bound the lowest possible alpha in human_common's strand noise.
+				var fringe := 1.0 - smoothstep(0.62, 0.95, coverage)
+				var minimum := coverage - 0.5 * (0.33 + 0.28 * fringe)
+				check(coverage < 0.9 and minimum > 0.5, "soft roots stay above the discard threshold")
+	check(levels.max() - levels.min() > 0.006, "the cut varies in length between residents")
+
+
+func test_hair_contact_at_ear() -> void:
+	# Same head as the profile walker. Compare the exposed ear against
+	# locks falling over it without changing the head or the lighting.
+	var d := BodyParams.canonical("female")
+	d.appearance_seed = 51
+	var p := BodyParams.from_identity(d)
+	for style: int in [BodyParams.HAIR_SHORT, BodyParams.HAIR_LONG]:
+		p.hair_style = style
+		var m := HumanMesh.new()
+		m.p = p
+		m.j = HumanSkeleton.joints(p)
+		m._trunk(52)
+		var start := m._v.size()
+		m._hair_shell(20, style, HumanMesh.PART_HAIR)
+		check_eq(m._ear_roots.size(), 2, "check both ears")
+		for ear: int in m._ear_roots:
+			# On the first visible contour, compare the upper recess
+			# with the exposed lobe. The next contour is the raised rim.
+			var upper := m._c0[4 * (ear + 12 + 3) + 3]
+			var lobe := m._c0[4 * (ear + 12 + 9) + 3]
+			check(lobe > 0.8 and m._c0[4 * (ear + 24 + 3) + 3] == 1.0, "preserve the lobe and rolled rim")
+			if style == BodyParams.HAIR_LONG:
+				check(upper > 0.1 and upper < 0.6 * lobe, "overhanging hair shades the recess")
+			else:
+				check_eq(upper, lobe, "cut above ear leaves the recess clear")
+		for col: int in [1, 21]:
+			var tip := start + 2 * 44 + col
+			var skin := -m._uv[tip].y
+			var coverage := m._c0[4 * tip + 3]
+			if style == BodyParams.HAIR_LONG:
+				check(skin > 0.2 and skin < 0.45, "skin tint remains in the sparse sideburn")
+				check(coverage > 0.12 and coverage < 0.4, "gaps beside the long lock")
+				var transition := m._c0[4 * (tip + 44) + 3]
+				check(transition > coverage and transition < 0.8, "partial coverage blends the tip into the roots")
+			else:
+				check(skin > 0.10 and skin < 0.20, "denser short sideburn")
+				check(coverage > 0.8, "keep the cropped roots dense")
+			check(m._uv[start + col].y < 0.0, "carry the skin tint to the lower edge")
+			var rear := 43 if col == 1 else 23
+			check(m._uv[start + 2 * 44 + rear].y > 0.0, "no skin patch behind the ear")
+			check(m._uv[start + 5 * 44 + col].y > 0.0, "full hair colour above the taper")
