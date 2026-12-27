@@ -4,6 +4,14 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
+- [Looking aside on a walk](docs/reports/glance-cheeks.md). Some walkers briefly relax one cheek. Closed lips have less red contrast, and a new five-metre replay checks the seam on Laptop and Medium.
+
+- [Nose and eye corners at five metres](docs/reports/nasal-bridge.md). Older faces have more depth between the eyes and softer lash shadows in the corners. Checked a moving camera, a walking glance and three views in the suburb.
+
+- [Ageing temples and cheeks](docs/reports/ageing-temples.md). Shorter tufts wrap around the ear, the grey hairline curves towards the crown and the upper cheek catches more light on older faces.
+
+- [Mouth contrast in profile](docs/reports/profile-lips.md). The lip crease remains visible in low sun during a five-metre camera pan. The Linux walk tracer separates delays during and between observations.
+
 - [Curly temples and ear light](docs/reports/curly-temple.md). Paused street profiles have shorter curls in front of the ear. All 128 walkers kept identical pose and colour data in paired submission tests.
 
 - [Jaw shadow and resident scans](docs/reports/jaw-shadow.md). The outer jaw now separates from the neck in profile. Visibility and capsule scans traverse residents directly in arrival order.

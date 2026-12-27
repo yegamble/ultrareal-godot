@@ -23,6 +23,36 @@ class WalkTraceTest(TestCase):
         self.assertEqual(data["major_faults"], 1)
         self.assertEqual(data["cgroup_throttles"], 2)
         self.assertEqual(data["wait_sites"], {"io_schedule": 1})
+        self.assertNotIn("max_sample_gap", data)
+
+    def test_sample_gap_spans_both_frame_boundaries(self):
+        # One 280 ms gap brackets the entire [44.328, 300] frame. Move the
+        # start of the second read to either side of each frame boundary.
+        for start, overlap in [(42, 255.672), (295, 5), (310, 0)]:
+            with self.subTest(start=start):
+                data = self.report([(40, 1, 0, "R", "", 0, 0, None, None, None, 39),
+                                    (320, 1, 0, "R", "", 0, 0, None, None, None, start)])
+                self.assertEqual(data["max_sample_gap_ms"], 280)
+                gap = data["max_sample_gap"]
+                self.assertEqual(gap["between_reads_ms"], start - 40)
+                self.assertEqual(gap["read_ms"], 320 - start)
+                self.assertAlmostEqual(gap["read_overlap_ms"], overlap)
+                self.assertAlmostEqual(gap["between_reads_overlap_ms"], 255.672 - overlap)
+
+    def test_sample_gap_uses_resident_interval(self):
+        # The largest frame gap ends before this resident's [100, 200) update.
+        rows = [(0, 1, 0, "R", "", 0, 0, None, None, None, 0),
+                (95, 1, 0, "R", "", 0, 0, None, None, None, 93),
+                (165, 1, 0, "R", "", 0, 0, None, None, None, 105),
+                (210, 1, 0, "R", "", 0, 0, None, None, None, 206),
+                (301, 1, 0, "R", "", 0, 0, None, None, None, 300)]
+        resident = dict(start_us=55672, drive_us=60000, pose_us=10000, prep_us=20000, write_us=10000)
+        data = self.report(rows, crowd_resident=resident)
+        self.assertEqual(data["max_sample_gap_ms"], 95)
+        self.assertEqual(data["max_sample_gap"]["read_ms"], 2)
+        gap = data["resident_window"]["max_sample_gap"]
+        self.assertEqual(gap["read_overlap_ms"], 60)
+        self.assertAlmostEqual(gap["between_reads_overlap_ms"], 5)
 
     def test_missing_quota_and_migration(self):
         data = self.report([(43, 2, 8, "R", "", 0, 0, None),

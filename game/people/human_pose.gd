@@ -79,6 +79,9 @@ var hips_pos := Vector3.ZERO
 var root := Transform3D.IDENTITY
 ## Near speech only. Opening and lip rounding (negative for spread).
 var speech := Vector2.ZERO
+## Near only. A brief easing of the cheek and lip corner toward the glance.
+## Signed like head yaw, independent of articulation and jaw opening.
+var glance_release: float = 0.0
 ## Pupil offset in face UV, brow response and paired flag. The head mesh
 ## measures UV in head heights, with +X to the character's left.
 var attention := Vector4.ZERO
@@ -153,6 +156,8 @@ var _look_target: float = 0.0
 var _look_timer: float = 0.0
 var _eye_lead := 0.0
 var _look_index: int = 0
+var _release_strength: float = 0.0
+var _release_age: float = 0.0
 var _swing: float = 0.0
 var _swing_scale: float
 var _breath_period: float
@@ -447,7 +452,7 @@ func is_finite_pose() -> bool:
 	for v: float in _s:
 		if not is_finite(v):
 			return false
-	return react_dir.is_finite() and speech.is_finite() and attention.is_finite() and is_finite(turn_blink) and hand_shape.is_finite() and inner_shape.is_finite() and _walk_curl.is_finite() and off[HumanSkeleton.WEBBING].is_finite()
+	return react_dir.is_finite() and speech.is_finite() and attention.is_finite() and is_finite(turn_blink) and is_finite(glance_release) and hand_shape.is_finite() and inner_shape.is_finite() and _walk_curl.is_finite() and off[HumanSkeleton.WEBBING].is_finite()
 
 
 ## Back to a standing pose at the (finite) current position.
@@ -1104,6 +1109,27 @@ func _walk_eyes(target: float, dt: float) -> void:
 	attention = Vector4(move_toward(attention.x, offset, 0.36 * dt), 0, 0, 1)
 
 
+func _walk_cheek(dt: float, previous_timer: float) -> void:
+	# Only start on spontaneous looks acquired while near. Preserve the
+	# fraction of the step after acquisition across different frame rates.
+	if previous_timer <= dt:
+		glance_release = 0.0
+		var response := smoothstep(30.0, 98.0, float(posmod(p.seed, 107) * 47 % 107))
+		_release_strength = response * signf(_look_target) * smoothstep(0.33, 0.90, absf(_look_target))
+		_release_age = -previous_timer
+	if _release_strength == 0.0:
+		return
+	_release_age += dt
+	# Let the eyes and neck move first. Settle before even a short glance ends.
+	var ease := smoothstep(0.09, 0.30, _release_age) * (1.0 - smoothstep(0.36, 0.69, _release_age))
+	glance_release = _release_strength * ease * smoothstep(0.0, 0.21, _look_timer)
+	# Steering can turn the neck against a spontaneous look. Fade the
+	# response over the last three degrees before the head crosses centre.
+	glance_release *= smoothstep(0.0, 0.052, signf(_release_strength) * _look_yaw)
+	if _release_age >= 0.69:
+		_release_strength = 0.0
+
+
 func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> void:
 	var upper_start := Time.get_ticks_usec() if trace_near else 0
 	var stoop := p.stoop
@@ -1396,6 +1422,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	if trace_near:
 		FrameProbe.end(&"people.upper_targets", upper_start)
 		upper_start = Time.get_ticks_usec()
+	var previous_timer := _look_timer
 	var look := _walking_look(dt, walk)
 	if activity == ACT_WORK:
 		look *= 0.18
@@ -1459,6 +1486,16 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	# Settle closer to level at speed and as a glance becomes a full turn.
 	var incline := _head_incline * upright * (1.0 - 0.65 * w_run) * (1.0 - 0.42 * absf(_look_yaw))
 	rot[HumanSkeleton.HEAD] *= Quaternion(Vector3.BACK, incline)
+	var walking_glance := activity == ACT_WALK and reaction == REACT_NONE and look_at_dir.length_squared() <= 0.01
+	if previous_timer <= dt or _release_strength != 0.0:
+		if walking_glance and speech == Vector2.ZERO and not airborne and walk > 0.5:
+			_walk_cheek(dt, previous_timer)
+		else:
+			_release_strength = 0.0
+	# If a stop or new target interrupts the glance, settle without replaying
+	# it when walking resumes. Speech takes over the corner immediately.
+	if _release_strength == 0.0 and glance_release != 0.0:
+		glance_release = 0.0 if activity == ACT_TALK else move_toward(glance_release, 0.0, 7.0 * dt)
 	if turn >= 0.0 and reaction == REACT_NONE and look_at_dir.length_squared() > 0.01:
 		_follow_partner(turn, dt)
 	elif tracking:
@@ -1466,7 +1503,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	elif _gaze_return > 0.0:
 		_track_eyes(root.basis * Vector3(sin(look), 0.0, cos(look)), 0.0, dt)
 		attention.w = smoothstep(0.0, 0.12, _gaze_return)
-	elif activity == ACT_WALK and reaction == REACT_NONE and look_at_dir.length_squared() <= 0.01:
+	elif walking_glance:
 		_walk_eyes(look, dt)
 	else:
 		attention = Vector4.ZERO
@@ -1788,6 +1825,8 @@ const JAW_OPEN_RAD: float = 0.081
 
 
 func rest_face() -> void:
+	_release_strength = 0.0
+	glance_release = 0.0
 	turn_blink = 0.0
 	_blink_elapsed = 1.0
 	_gaze_return = 0.0
@@ -1888,6 +1927,9 @@ static func _bone_basis(rest_inv: Basis, dir: Vector3, front: Vector3) -> Basis:
 
 ## Cheap analytic update for the crowd shader (no world planting).
 func update_crowd(dt: float) -> void:
+	if _release_strength != 0.0 or glance_release != 0.0:
+		_release_strength = 0.0
+		glance_release = 0.0
 	# Stagger walkers arriving in a batch. Never restart a near rig's
 	# ongoing glance or change the timing of a seated gesture.
 	if t == 0.0 and activity == ACT_WALK:
