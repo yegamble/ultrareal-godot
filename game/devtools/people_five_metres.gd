@@ -304,7 +304,7 @@ func _run(mode: String) -> void:
 				quit(1)
 				return
 		if not await _pan(image, "bridge"):
-			push_error("Brow, eye centre or nasal side plane outside the diffuse light range")
+			push_error("Temple, brow, eye centre or nasal side plane outside the diffuse light range")
 			quit(1)
 			return
 	elif verify_age and variant == "side":
@@ -414,10 +414,12 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 	var peak := 0.0
 	var isolation := 0.0
 	var brows := Vector3(1.0, 0.0, 1.0)
+	var locks := PackedVector2Array()
 	var total := 0.0
 	if target == "age":
 		interiors.append(ear_relief(previous, Vector2i(354, 273)))
 	if target == "bridge":
+		locks.append(lock_gradients(previous, Vector2i(340, 294)))
 		brows = _brow_range(previous, 0, brows)
 		isolation = _eye_isolation(previous, 0)
 		var front := nasal_planes(previous, Vector2i(801, 288))
@@ -433,6 +435,7 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		var current := root.get_texture().get_image()
 		BenchUtil.save_image(current, out_dir.path_join("pan%d.png" % frame))
 		if target == "bridge":
+			locks.append(lock_gradients(current, Vector2i(340 - frame, 294)))
 			brows = _brow_range(current, frame, brows)
 			isolation = maxf(isolation, _eye_isolation(current, frame))
 			var planes := nasal_planes(current, Vector2i(801 - frame, 288))
@@ -484,6 +487,16 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		print("Peak two-pixel eye isolation %.1f%%" % (100.0 * isolation))
 		print("Brow minimum centre %.1f%%, peak inner %.1f%%, smallest inner minus centre %.1f pp" % [
 			100.0 * brows.x, 100.0 * brows.y, 100.0 * brows.z])
+		var strength := PackedFloat32Array()
+		var coherence := PackedFloat32Array()
+		for sample: Vector2 in locks:
+			strength.append(sample.x)
+			coherence.append(sample.y)
+		strength.sort()
+		coherence.sort()
+		print("Grey temple gradient %.1f, coherence %.2f" % [strength[4], coherence[4]])
+		if strength[4] < 8.0 or strength[4] > 18.0 or coherence[4] > 0.78:
+			return false
 		if brows.x < 0.10 or brows.y > 0.40 or brows.z < -0.03:
 			return false
 		return minf(edges[4], interiors[4]) >= 0.08 and maxf(edges[4], interiors[4]) <= 0.17 and peak <= 16.0 and isolation <= 0.42
@@ -655,6 +668,27 @@ static func cheek_transition(image: Image, start: Vector2i, span: int) -> Vector
 	for i: int in range(2, span):
 		peak = maxf(peak, levels[i - 2] - levels[i])
 	return Vector2(peak, light - shade) / light if light > 0.0 else Vector2.ZERO
+
+
+# Short grey hair above the ear of the oblique walker. Measure contrast
+# and gradient alignment together so a flat patch cannot hide long stripes.
+static func lock_gradients(image: Image, start: Vector2i) -> Vector2:
+	var xx := 0.0
+	var yy := 0.0
+	var xy := 0.0
+	for y: int in 8:
+		for x: int in 10:
+			var at := start + Vector2i(x, y)
+			var dx := _luma(image.get_pixelv(at + Vector2i.RIGHT)) - _luma(image.get_pixelv(at + Vector2i.LEFT))
+			var dy := _luma(image.get_pixelv(at + Vector2i.DOWN)) - _luma(image.get_pixelv(at + Vector2i.UP))
+			xx += dx * dx
+			yy += dy * dy
+			xy += dx * dy
+	var energy := xx + yy
+	if energy <= 0.0:
+		return Vector2.ZERO
+	# Difference of eigenvalues over their sum. Central differences span two pixels.
+	return Vector2(sqrt(energy / 320.0), Vector2(xx - yy, 2.0 * xy).length() / energy)
 
 
 # Compare the darkest pair of rows above the eye with the forehead

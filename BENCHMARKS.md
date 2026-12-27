@@ -111,6 +111,20 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Short hair highlights · 2026-12-27
+
+[Short hair comparisons](docs/reports/short-highlights.md). Linux VM, four CPUs of quota on EPYC 9V74, Godot 4.5.2 Forward+ Vulkan, llvmpipe software rendering, 1600×900. No M2 or MacBook Neo measurements. The following counts held across matched frames before and after.
+
+| Five-metre fixture | Medium draws / primitives | Laptop draws / primitives |
+| --- | ---: | ---: |
+| Age, diffuse front | 11 / 66,578 | 11 / 66,578 |
+| Age, side | 19 / 133,160 | 18 / 133,158 |
+| Residents, front on Medium and shade on Laptop | 35 / 363,610 | 11 / 72,722 |
+
+Use the existing hair colour parameter to select shorter highlights for near short cuts. This changes one noise coordinate with the same sample count. The shader still evaluates the original fine fibres. Crowd shading, mesh layout and pose updates are unchanged.
+
+Time appearance assignment on the CPU in a headless scratch copy. Compare the previous and revised rig in one process. Cycle the five age and five resident fixtures 20 times with alternating indoor and outdoor settings. Include the parameter switch and `apply_look` on each of the 200 calls. Alternate the order of the rigs, drop ten warmup pairs and measure 80 pairs per launch. Median batch times went from 460 to 457, 433 to 411 and 455 to 443 µs. Paired median changes were −17, −21 and −22 µs. The last launch had a higher p95 (676 to 706 µs). These runs shared the VM with unrelated tests. They rule out a large steady cost in this sample but cannot establish a speedup or predict GPU time.
+
 ## Brows and short hair · 2026-12-27
 
 [Five-metre comparisons](docs/reports/brow-fringe.md) on a Linux EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2, Forward+ Vulkan and llvmpipe at 1600×900. From d73bf55 to 70ef87c the five-person glance kept 35 draws and 332,890 primitives on Medium and 23 draws and 199,734 primitives on Laptop. The brow adds shader arithmetic inside the existing face region. No new render passes, textures or per-frame material writes. GPU cost on M2 or MacBook Neo remains unverified.

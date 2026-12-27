@@ -1,6 +1,26 @@
 extends TestCase
 
 
+func test_short_lock_image_gradients() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(12, 10, false, Image.FORMAT_RGB8)
+	var start := Vector2i.ONE
+	image.fill(Color.GRAY)
+	check_eq(Capture.lock_gradients(image, start), Vector2.ZERO, "flat scalp lacks texture")
+	for y: int in 10:
+		for x: int in 12:
+			var v := 10 * (x + y)
+			image.set_pixel(x, y, Color8(v, v, v))
+	var stripes := Capture.lock_gradients(image, start)
+	check(absf(stripes.x - sqrt(200.0)) < 0.01 and stripes.y > 0.99, "diagonal band has one direction")
+	for y: int in 10:
+		for x: int in 12:
+			var v := 10 * (x + absi(y - 5))
+			image.set_pixel(x, y, Color8(v, v, v))
+	var bend := Capture.lock_gradients(image, start)
+	check(bend.x > 10.0 and bend.y < 0.25, "two directions retain contrast")
+
+
 func test_hair_bundles_follow_scalp() -> void:
 	for style: int in [BodyParams.HAIR_SHORT, BodyParams.HAIR_LONG, BodyParams.HAIR_CURLY, BodyParams.HAIR_PONYTAIL]:
 		var p := BodyParams.from_identity(BodyParams.canonical("female"))

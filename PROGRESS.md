@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-27
 
+- [Short hair in light and shade](docs/reports/short-highlights.md). Highlights break sooner along short locks. The near rig sets their length on each change of owner. Crowd meshes, colours and counts stay unchanged.
+
 - [Brows and short hair at five metres](docs/reports/brow-fringe.md). The inner brows follow the moving eye sockets. Short locks lie closer to the scalp and vary in width. The street replay includes both profiles.
 
 - [Ear folds in profile](docs/reports/ear-bowl.md). The bright rim stays visible around a darker recess. Walk traces now split time outside individual updates into setup, loop overhead and final accounting.
