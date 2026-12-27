@@ -1678,6 +1678,30 @@ func test_recycle_talking_rig_before_promoting_a_neighbour() -> void:
 	check(a.rig._attention == Vector4.ZERO and a.rig._speech == Vector2.ZERO, "new occupant has a neutral face")
 
 
+func test_visibility_preserves_reaction_time_and_camera_boundaries() -> void:
+	var p := Person.new()
+	p.hold = 0.25
+	p.visible = true
+	p.wants_rig = true
+	check(not p.sample_visible(1.0, Vector3.ZERO, 0.25, 6.0, 5.0), "missing sample hidden")
+	check(not p.wants_rig and not p.visible and p.hold == 0.25, "no reaction time lost before entry")
+	p.push(1.0, Vector3.RIGHT * 4.0, 0.0, 2.0, HumanPose.ACT_WALK, 0)
+	p.push(2.0, Vector3.RIGHT * 6.0, 0.0, 0.0, HumanPose.ACT_IDLE, 1)
+	check(not p.sample_visible(1.0, Vector3.ZERO, 0.25, 6.0, 5.0), "missing identity hidden")
+	p.params = BodyParams.from_identity(BodyParams.canonical("female"))
+	check(p.sample_visible(1.625, Vector3.ZERO, 0.25, 6.0, 5.0), "held walker is still outside")
+	check(p.dist == 4.75 and p.activity == HumanPose.ACT_WALK and not p.indoors, "sample time includes hold")
+	check(not p.sample_visible(1.875, Vector3.ZERO, 0.25, 6.0, 5.0), "catch-up crosses indoor boundary")
+	check(p.dist == 5.5 and p.activity == HumanPose.ACT_IDLE and p.indoors, "hidden arrival still advances")
+	p.push(3.0, Vector3.RIGHT * 6.0, 0.0, 0.0, HumanPose.ACT_IDLE, 1)
+	check(p.sample_visible(2.5, Vector3.RIGHT, 0.25, 6.0, 5.0), "indoor limit inclusive")
+	check(not p.sample_visible(2.5, Vector3.ZERO, 0.0, 6.0, 10.0), "far limit exclusive after camera move")
+	p.place["purpose"] = 9
+	check(not p.sample_visible(2.5, Vector3.RIGHT, 0.0, 6.0, 5.0), "away during stationary frame")
+	p.place["purpose"] = 0
+	check(p.sample_visible(2.5, Vector3.RIGHT, 0.0, 6.0, 5.0), "place change visible without a new snapshot")
+
+
 func test_stationary_history_rewind_and_release() -> void:
 	var person := Person.new()
 	for k: int in 22:
