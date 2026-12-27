@@ -3,6 +3,27 @@ extends TestCase
 ## replaced by a crowd template. Exercise the exact float path the GPU sees.
 
 
+func test_pooled_short_locks() -> void:
+	var rig := HumanRig.new()
+	add(rig)
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	var joints := HumanSkeleton.joints(p)
+	var mesh := HumanMesh.to_mesh(HumanMesh.build(p))
+	var skin := HumanSkeleton.make_skin(joints)
+	var colour := p.hair_color
+	# Reuse a rig across cuts, holding the geometry and colour fixed.
+	for style: int in [BodyParams.HAIR_SHORT, BodyParams.HAIR_MEDIUM, BodyParams.HAIR_LONG,
+			BodyParams.HAIR_BALD, BodyParams.HAIR_PONYTAIL, BodyParams.HAIR_CURLY, BodyParams.HAIR_SHORT]:
+		p.hair_style = style
+		var packed := CrowdRenderer.pack_look(p, 0.5)
+		rig.assign(10 + style, p, mesh, skin, joints)
+		rig.set_outdoors(false)
+		var hair: Color = rig.mesh_instance.get_instance_shader_parameter(&"hair_col")
+		check_eq(hair, Color(colour, 0.0 if style == BodyParams.HAIR_SHORT else 1.0), "lock length follows cut")
+		check_eq(p.hair_color, colour, "keep body colour intact")
+		check_eq(CrowdRenderer.pack_look(p, 0.5), packed, "keep crowd appearance intact")
+
+
 func test_crowd_outfits_round_trip() -> void:
 	var cuts := {}
 	var bags := {}

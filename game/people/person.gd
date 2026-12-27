@@ -126,6 +126,24 @@ func newest() -> int:
 	return _last
 
 
+## Evaluate every snapshot, including hidden residents. The camera and
+## purpose can change independently of the interpolated position.
+func sample_visible(rt: float, cp: Vector3, delta: float, far_range: float, interior_range: float) -> bool:
+	wants_rig = false
+	if n == 0 or params == null:
+		visible = false
+		return false
+	if hold > 0.0:
+		hold -= delta
+		extra_delay = minf(extra_delay + delta, 1.6)
+	elif extra_delay > 0.0:
+		extra_delay = maxf(0.0, extra_delay - delta * 0.5)
+	sample(rt - extra_delay)
+	dist = pos.distance_to(cp)
+	visible = dist < far_range and not (indoors and dist > interior_range) and int(place.get("purpose", 0)) != 9
+	return visible
+
+
 ## Interpolated state at local time [param rt] (snapshot interpolation; short
 ## extrapolation along the heading when the next batch is late).
 func sample(rt: float) -> void:
@@ -203,6 +221,8 @@ func drive_pose(floors: PeopleSystem) -> void:
 	pose.reported_speed = speed
 	pose.outdoors = not indoors
 	ground_pose(floors)
+	if activity == HumanPose.ACT_SLEEP and not lie_resolved:
+		floors.resolve_lie(self)
 
 
 ## Entry also needs the floor and seat before the pose is snapped.

@@ -111,6 +111,173 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Short hair at the neck · 2026-12-27
+
+[Matched nape and chin renders](docs/reports/nape-and-throat.md) against af891c3. Linux EPYC 9V74 under a four-CPU quota, Godot 4.5.2 Forward+ on llvmpipe software Vulkan. Both presets use FSR2 at 1600×900. The five-resident shade control at Laptop 0.75 held at 11 draws and 72,722 primitives. The sun control at Medium 0.80 held at 35 and 363,610. The silver cut still has 7,118 vertices and 13,907 triangles. No extra texture reads, passes or geometry. The short cut adds a vertex taper and a few fragment operations. The upper throat reuses the vertex shadow with one multiply and a minimum. M2 and MacBook Neo GPU costs remain unmeasured.
+
+**Mesh cache.** On a hit, read the ID once and search packed 64-bit integers. Retain linear search and the original eviction policy. In the same process compare the previous and revised slot loop for 100 alternating pairs of 64 frames after 12 warmups. Hold the meshes stable, then rotate them with one unavailable candidate. Check cache membership, recency order and eviction including pinned rigs, colliding low words and IDs beyond 53 bits. At 24 cached entries and six occupied slots, median paired savings across three runs were 0.406 μs stable and 0.383 μs rotating per frame. At ten slots the gains were 0.656 and 0.625 μs. The revised loop won 954 of 1,200 pairs. Three more runs covered sparse caches including a single entry. Batch p95 worsened in two of three rotating ten-slot trials at both cache sizes. These are microseconds in the slot loop and cannot explain a millisecond hitch.
+
+**Previous failure.** At b8e9b3e the full local suite first failed the native Laptop walk. Frame 2483 took 109.186 ms with 64.021 ms on people against the 60 ms limit. Four near rigs took 44.187 ms, including 21.913 ms of poses and 11.962 ms in the outdoors check. Ranking took 12.827 ms. No mesh jobs ran. The wider 177.52 ms bracket recorded 110 ms of CPU steal, a 67.38 ms sampling gap and zero throttles. The unchanged full rerun passed with 52.774 ms maximum frame time and 10.736 ms peak people time. The counters overlap and do not isolate the cause.
+
+**Walk before the throat shading fix.** The first 60-second native Laptop walk after the dark-cut fix failed the strict 100 ms trace limit at 103.200 ms on frame 492 of 8,609. The peak frame took 75.423 ms in world updates including 23.455 on people, 12.023 on grass, 10.494 on buildings and 8.384 on water. The 105.66 ms sampling bracket included 20 ms of CPU steal. People p99 was 3.015 ms with up to 37 visible. The matching crowd trace passed at 88.457 ms, 71.277 ms on people including 20.36 ms on ten near rigs and 45.03 on the other 118. No mesh jobs ran at that peak. All 8,413 frames kept 128 submitted.
+
+**Rejected band trial.** With the untapered shadow both minute traces failed the 100 ms limit. The 8,559-frame walk peaked at 117.119 ms, with 56.278 on people and 14.057 on the environment. The crowd peak was 175.865 ms in 8,336 frames, with 128 submitted throughout. People took 153.748 ms including 126.78 ms for the 118 crowd residents. The slowest resident (ordinal 89) spent 2.802 ms in drive, 25.761 in pose, 6.418 in preparation and 8.800 in writes. There were no mesh jobs. A 109.08 ms gap in the external sampler, 100.66 ms of it inside a read, covered all four phases. The main thread migrated between CPUs. The 178.81 ms bracket recorded 13.47 ms queued and no throttles or page faults. No per-CPU steal estimate is available across the migration. The sample cannot distinguish game work from host interference.
+
+**Final taper.** The first two minute traces after rebasing returned failure because the class cache lacked the newly merged DamageScore, even though the timing tests themselves reported 76.029 and 85.279 ms maximum. After a headless import the missing-class errors disappeared. The native Laptop walk reached 37 visible in 8,623 frames. People p99 was 2.339 ms. Frame 240 took 125.296 ms. Its 64.272 ms people step failed the 60 ms test. Four near rigs took 54.389 ms, including 27.684 ms of poses and 19.839 ms of rig writes. No mesh jobs ran. A 126.52 ms sample window contained a 29.18 ms gap and 10 ms of CPU steal.
+
+The corresponding crowd test passed with all 128 submitted for 8,535 frames and 4.12 ms average people time. Its 104.694 ms maximum frame still failed the supplemental 100 ms limit. The peak people step took 89.896 ms, including 55.95 ms on ten near rigs and 27.92 on the remaining crowd. The 111.75 ms bracket included 19.12 ms queued. The two traces fail the strict target. Overlapping timing and scheduler measurements cannot establish why the historic 255.672 ms hitch happened. The hitch remains open.
+
+## Forelock and mouth profile · 2026-12-27
+
+[Five-metre front, profile and oblique views](docs/reports/fringe-profile.md) against 3bc69b4 on Linux EPYC 9V74 under a four-CPU quota. Godot 4.5.2 Forward+ on llvmpipe software Vulkan, 1600×900 with FSR2. At scale 0.75 the Laptop shade control kept 11 draws and 72,722 primitives. At 0.80 the Medium sun control kept 35 and 363,610. The silver cut retained 7,118 vertices and 13,907 triangles. No new textures, passes, rig work or changes to population. No hardware GPU or Mac timings.
+
+Reuse the vertical components of the brow, eye, cheek and mouth weights for each facial row. Leave skull samples independent. The headless comparison includes the visual changes on both sides. Within each launch use six warmups and 60 alternating pairs for each mode. Cross all five canonical bodies with six hair styles, reversing order on the second cycle. Check packed data after every pair. All three runs reproduced identical packed arrays on all 66 pairs per mode. For the trunk alone, paired median savings were 0.752, 1.510 and 0.702 ms. Complete near builds saved −1.429, 0.914 and 2.025 ms with p90 changing 49.70 → 54.01, 51.47 → 50.15 and 52.56 → 46.59 ms. Crowd template savings were 0.074, 0.536 and 0.122 ms. Worker timing varied. The cheaper row evaluation does not establish a consistent whole-build or frame gain. A separate strip rewrite gave inconsistent results and was discarded.
+
+Both headless Linux traces passed the 100 ms wall limit. With `python3 tools/trace_walk_linux.py --minute`, 8,680 frames peaked at 37 visible. People p99 was 2.417 ms. Frame 4447 took 37.799 ms, including 20.533 ms in the world process, 6.043 ms on people and 2.990 ms on the client. The 41.08 ms scheduler bracket included 30 ms of CPU steal.
+
+With `--minute --crowd`, all 128 remained submitted in every one of 8,544 frames. People averaged 4.54 ms. The longest frame took 73.703 ms including 29.781 ms on people and three physics steps. The peak people update was on a different frame, 57.730 ms out of 71.109 ms, with 10 detailed and 118 crowd residents, no mesh jobs and 18.797 ms queued in a 73.66 ms scheduler interval. These overlapping measurements cannot attribute the earlier 255.672 ms hitch. It remains unresolved.
+
+## Short cuts and open eyes in a turn · 2026-12-27
+
+[Controlled cameras and street replay](docs/reports/temple-transition.md) against bceab8a on Linux EPYC 9V74 with a four-CPU quota. Godot 4.5.2 Forward+ ran on llvmpipe software Vulkan. At 1600×900 with FSR2 the five residents held 11 draws and 72,722 primitives on Laptop in shade at scale 0.75, and 35 draws and 363,610 primitives on Medium in sun at scale 0.80. The silver cut retained 7,118 vertices and 13,907 triangles. No new texture reads, material passes or per-person updates. GPU cost on M2 and MacBook Neo is unmeasured.
+
+Headless pose preparation now takes one call per resident, including sleep resolution after grounding. In three isolated runs, compare 480 alternating frame pairs after 60 warmups per mode. Check pose inputs, floor queries, ground cache and sleep orientation after each pair. In mixed activities, 37 residents saved a paired median of 8, 7 and 7 μs per group. At 128, savings were 29, 27 and 26 μs. The latter p95s went from 268 to 241, 370 to 334 and 401 to 349 μs. The microbenchmark uses synthetic floors. The original 255.672 ms frame recorded just 1.9 ms of world work with no scheduler or phase breakdown. The cause remains unknown.
+
+Both first supplemental minute traces **failed** the 100 ms wall limit. The Laptop walk peaked at 153.211 ms on frame 2517 of 8,527 with 37 visible at peak. People took 72.073 ms on that frame, including 18.510 ms of near poses, against a 3.053 ms p99. Eight slow frames between 3.56 and 18.33 seconds came about 2.1 seconds apart. Even the four walk measurement and camera steps took 5.16–5.54 ms each on frame 2517. The sampler saw a 23.136 ms gap, CPU migration and zero throttles. The cadence ended before the walk finished.
+
+The crowd maximum was 125.792 ms across 8,528 frames with 128 submitted throughout. People averaged 4.37 ms and took 88.890 ms on the peak frame. The slowest crowd resident took 17.096 ms with one interior scheduler observation. The longest of six physics ticks lasted 22.253 ms including 3.360 ms writing 128 targets. Its 23.788 ms sampling interval recorded 10 ms of CPU steal. The full frame spanned CPUs and its enclosing interval recorded 25.05 ms queued and zero throttles. These counters overlap and cannot establish the cause.
+
+Unchanged repeats **failed** at 113.837 ms on the walk (10.594 ms in people, 2.806 ms p99) and 126.586 ms with 128 submitted throughout (5.458 ms in people updates). In the latter frame a single physics callback took 117.060 ms with only 0.243 ms in body writes. The 120.596 ms bracket around it recorded 120 ms of CPU steal, zero queue time and zero throttles. Separately, the peak people update was 101.468 ms on a 123.096 ms frame. Host contention is plausible. These are still wall-time failures.
+
+Finally, run the same command on the saved bceab8a game and then the revised game, with identical native libraries and no other renders. With `python3 tools/trace_walk_linux.py --minute`, maximum wall time went from 116.706 ms (fail) to 49.432 ms (pass), both peaking at 37 visible. People p99 rose from 2.985 to 4.318 ms. With `--minute --crowd`, maxima were 82.633 and 34.998 ms (both pass). All 128 residents were submitted in every frame, 8,241 and 8,598 frames respectively. Average people update time was 5.03 and 4.35 ms. These variable results do not demonstrate a sustained speedup or a hitch fix.
+
+## Silver crown and lower lid margin · 2026-12-27
+
+[Five-metre cameras and controls](docs/reports/crown-margin.md) against 014e26b. Linux EPYC 9V74 VM, quota of four CPUs. Godot 4.5.2 Forward+ with software Vulkan on llvmpipe. At 1600×900 the five residents held 11 draws and 72,722 primitives on Laptop in shade and 35 draws and 363,610 primitives on Medium in sun. Both used FSR2 with scales 0.75 and 0.80 respectively. Thirteen controlled runs, five gaze poses and the four-angle street replay. The crown and eye changes add arithmetic without texture fetches. GPU cost on integrated hardware remains unverified.
+
+In an isolated headless comparison, reuse of hair column weights, head dimensions and sweep direction preserved byte-identical near and crowd mesh arrays across 20 pairs. Three passes with 100 alternating pairs after 20 warmups, five seeds and 986 vertices in each short shell gave median paired savings of 224, 377 and 252 μs. The p95 was higher in two runs.
+
+With the visual change included, the same three runs saved 190, 97 and 195 μs at the paired median. Separate before and after medians were 5.04 to 4.86 ms, 5.54 to 5.41 ms and 5.59 to 5.38 ms. The p95 went from 5.89 to 6.20 ms, 7.89 to 8.93 ms and 8.00 to 7.27 ms. These are build costs, with no demonstrated reduction in worst-case latency. All 20 crowd array comparisons still matched. Near vertex and index counts, bones and weights held.
+
+The separate native Laptop walk with `python3 tools/trace_walk_linux.py --minute` passed. Across 8,673 frames with 37 residents visible at peak, people p99 was 2.796 ms and max 25.189 ms. The longest frame took 51.150 ms with 10.091 ms in people, 2.771 ms in physics and 13.878 ms of walk bookkeeping including 7.649 ms reading schedstat.
+
+The first `python3 tools/trace_walk_linux.py --minute --crowd` **failed** the 100 ms wall limit. All 8,310 frames submitted 128 people. The 172.885 ms maximum included 38.010 ms in the people process and 85.804 ms in people physics across four ticks. That leaves 49.071 ms outside both. Of 512 capsule targets, 384 were reused. Even assigning all 20.178 ms of writes to the longest tick leaves at least 61.724 of its 81.902 ms outside the writes. The 174.158 ms sampling interval saw zero throttles, 0.06 ms queued and 60 ms of CPU steal on the sampled CPU. A 68.799 ms sampling gap included 62.338 ms inside a sampler read. These counters overlap. Do not subtract them from the frame or assign the gap to a particular tick. An unchanged repeat passed with all 128 in 8,530 frames and a 55.318 ms maximum.
+
+The crowd trace now records the longest people physics tick's start relative to the frame, writes and reuse. The sampler reports the overlap with the frame's largest sampling gap even if no observations fell inside the tick. A new minute **failed** at 178.960 ms with 128 people in each of 8,530 frames. All eight people physics callbacks combined took 3.477 ms. The longest started 175.086 ms in, took 2.231 ms and reused all 128 targets with zero writes. The 90.052 ms sampling gap missed it entirely. People update time reached 171.238 ms and the independent heartbeat was late by 158.556 ms. The enclosing 180.252 ms interval on CPU 4 recorded 170 ms of steal and no cgroup throttling. This is consistent with host contention. Guest schedstat and steal accounting overlap, so the raw result remains a failure.
+
+An unchanged repeat with the new instrumentation passed with 128 in all 8,549 frames. At the 59.289 ms maximum, the longest people physics tick was 0.460 ms with 0.145 ms writing targets and no reuse. No scheduler observation occurred within that tick. The historical 255.7 ms hitch still lacks a confirmed cause or fix. Neither M2 nor MacBook Neo has been tested here.
+
+## Short roots and nose shading · 2026-12-27
+
+[Matched views and test settings](docs/reports/root-tip.md) from ce03fba, Linux EPYC 9V74 with four CPUs of quota. Godot 4.5.2 Forward+ on llvmpipe. At 1600×900 FSR2 the five residents held 35 draws / 363,610 primitives on Medium in sun and 11 / 72,722 on Laptop in shade. In the five short-cut controls the corresponding side and shade counts held at 19 / 144,198 and 11 / 72,097. All 20 paired meshes retained identical crowd arrays, near vertex and index counts, bones and weights.
+
+The new roots added work at build time. Across three headless runs of the 986-vertex short shell with five silver seeds, 20 warmups then 100 alternating pairs, the median paired increases were 176, 242 and 201 μs. Median times went from 4.86–5.24 to 4.99–5.48 ms. The second and third p95 increased. Repeated per-column calculations are a target for the next pass.
+
+After the captures, `python3 tools/trace_walk_linux.py --minute` passed on native Laptop. Over 8,681 frames with 37 visible at peak, people p99 was 2.66 ms and max 16.96 ms. Frame 694 took 40.973 ms including 16.988 ms between process and physics, 17.048 ms in physics and 0.532 ms in the people process. The next frame took 30.343 ms including 10.337 ms of walk bookkeeping. The new breakdown gave 7.157 ms capturing counters and peak data, 1.015 ms reading schedstat, 0.792 ms advancing the viewer and 1.373 ms recording. Those times remain in the wall check. Use `process_ms` for comparisons across revisions since the sampled process phase now excludes the four separately shown steps. For the three frames over 30 ms, no building substep exceeded 1.43 ms. Building process p99 was 0.357 ms overall.
+
+The separate 60 s `--minute --crowd` run passed. All 8,611 frames submitted 128 residents. The main-thread update averaged 3.90 ms and peaked at 53.50 ms on the longest frame of 60.60 ms, with 10 near, 118 crowd and zero mesh jobs. The 255.7 ms pause has no established cause or verified fix. Software rendering and headless CPU times cannot predict integrated GPU frame rate. M2 and MacBook Neo remain untested.
+
+## Nape light and resting lips · 2026-12-27
+
+[Profile and expression comparisons](docs/reports/nape-rest.md) from 32db525 on the four-CPU Linux EPYC 9V74 VM. Godot 4.5.2 with Forward+ software Vulkan and FSR2 at 1600×900. The five residents kept 35 draws and 363,610 primitives on Medium in sun, 11 and 72,722 on Laptop in shade, and 23 and 218,166 in the Laptop pan. In 20 comparisons over ten fixtures, including a short-cut override, the crowd arrays were identical and near models matched outside UVs. Only the existing hair coordinate carries the new shelter. Mouth shading uses the existing expression controls. Neither change adds texture samples, passes or frame-by-frame rig updates. Laptop GPU timings, M2 and MacBook Neo hardware remain unverified.
+
+For short silver hair, time the same 986-vertex shell across five seeds in the headless engine. Alternate the original and revised build within each pair, with 100 measured pairs after 20 warmups. Median times per launch were 5,640 → 5,450, 4,606 → 4,533 and 5,041 → 5,179 µs. Median paired differences were −149, −123 and −56 µs. The first p95 increased from 8,205 to 9,528 µs. The results vary too much to claim a speedup.
+
+In `tools/trace_walk_linux.py --minute`, the first Laptop walk passed the game test but **failed** the extra 100 ms wall limit. Frame 132 lasted 139.003 ms. Its 131.757 ms process phase contained 45.097 ms of prior walk bookkeeping, 78.623 ms in world process callbacks (36.869 ms buildings and 12.727 ms people) and 8.037 ms outside those measurements. The first 128-person peak also spread time over visibility (28.404 ms), ranking (15.887 ms) and pose. The separate Linux sampler itself spent 65.10 ms reading during the surrounding window. Multiple threads slowed down around the same time. This does not prove a host cause. Keep all wall times and distinguish this from the historical 255.7 ms event, which lacks a phase trace.
+
+| 60 s headless run | Frames | Residents | Longest frame | Peak people | People p99 |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Laptop | 8,608 | 37 visible max | 139.00 ms | 16.32 ms | 2.51 ms |
+| Laptop repeat | 8,671 | 37 visible max | 59.50 ms | 12.44 ms | 2.05 ms |
+| Stress | 8,564 | 128 submitted min | 96.15 ms | 80.49 ms | — |
+| Stress repeat | 8,470 | 128 submitted min | 82.92 ms | 74.86 ms | — |
+
+All repeats used the same code and strict limits. Both stress runs (`--minute --crowd`) drew on the full 128-person simulation. Headless main-thread updates averaged 4.27 and 4.68 ms. The long tail is unresolved.
+
+## Forelock and lower eyelids · 2026-12-27
+
+[Five-metre comparisons](docs/reports/forelock-lids.md) from 9e47995 on a Linux EPYC 9V74 VM with four CPUs of quota. Godot 4.5.2 Forward+ Vulkan, llvmpipe software rendering, 1600×900 with FSR2. The shaded Laptop cast stayed at 11 draws and 72,722 primitives, sunlit Medium at 35 and 363,610. Ten crowd mesh arrays matched the originals exactly. The near models kept the same vertex and index counts, bone indices and weights. The lower lid adds arithmetic in the existing eye area. No new texture lookups or draw passes. GPU cost on M2 and MacBook Neo remains unverified.
+
+For the short hair mesh, alternate original and revised shells in one headless process. Cycle five seeds of the same 61-year-old with the short cut. Measure 100 pairs after 20 warmups per launch. Median times in µs went from 4,753 to 4,801, 4,836 to 4,648 and 4,812 to 4,717. Median paired differences were +24, −70 and −42 µs. No clear change. This work happens at mesh build time.
+
+Move visibility sampling to the resident to reduce repeated object lookups and share one render timestamp. Keep sampling hidden people. In a separate headless comparison, 128 residents matched for 96 frames including position, activity, visibility, candidate order, holds, missing identities, camera changes, purpose and origin shifts. The scan comparison below excludes mesh work, pose, draw and physics. Use 36 paired batches of 20 ticks after four warmup batches, alternating order, with matching all-visible scenes. Entries are the medians of three process medians in µs per scan. The ratio ranges use paired times within each process.
+
+| Residents | Walking | Before | After | After / before |
+| ---: | ---: | ---: | ---: | ---: |
+| 37 | 0% | 53.30 | 34.20 | 0.63–0.68 |
+| 37 | 50% | 62.22 | 46.40 | 0.70–0.76 |
+| 37 | 100% | 71.38 | 54.05 | 0.74–0.76 |
+| 128 | 0% | 191.90 | 120.60 | 0.62–0.64 |
+| 128 | 50% | 223.15 | 154.12 | 0.69–0.72 |
+| 128 | 100% | 269.98 | 182.50 | 0.67–0.71 |
+
+Run `python3 tools/trace_walk_linux.py --minute` with headless Godot, then add `--crowd` for the stress test. All captures had finished. Keep raw wall time. The first Laptop walk **failed** the separate 60 ms people limit. Frame 2,958 took 64.19 ms, with 60.50 ms in people and 48.05 ms in gait. The 67.19 ms sampling window recorded 60 ms of steal on CPU 1. The unchanged repeat passed. The 128-person peak included 39.67 ms in one crowd pose and 0.49 ms in visibility. The host counters are coarse and cover more than the frame. They do not establish the cause or resolution of the older 255.7 ms hitch.
+
+| 60 s run | Frames | Population measure | Longest frame | Peak people | People p99 | Steal in peak window |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Laptop, first | 8,668 | 37 visible max | 64.19 ms | 60.50 ms | 2.48 ms | 60 ms |
+| Laptop, repeat | 8,688 | 37 visible max | 39.83 ms | 33.92 ms | 2.17 ms | 30 ms |
+| Stress | 8,608 | 128 submitted min | 51.57 ms | 47.39 ms | — | 40 ms |
+
+## Short hair highlights · 2026-12-27
+
+[Short hair comparisons](docs/reports/short-highlights.md). Linux VM, four CPUs of quota on EPYC 9V74, Godot 4.5.2 Forward+ Vulkan, llvmpipe software rendering, 1600×900. No M2 or MacBook Neo measurements. The following counts held across matched frames before and after.
+
+| Five-metre fixture | Medium draws / primitives | Laptop draws / primitives |
+| --- | ---: | ---: |
+| Age, diffuse front | 11 / 66,578 | 11 / 66,578 |
+| Age, side | 19 / 133,160 | 18 / 133,158 |
+| Residents, front on Medium and shade on Laptop | 35 / 363,610 | 11 / 72,722 |
+
+Use the existing hair colour parameter to select shorter highlights for near short cuts. This changes one noise coordinate with the same sample count. The shader still evaluates the original fine fibres. Crowd shading, mesh layout and pose updates are unchanged.
+
+Time appearance assignment on the CPU in a headless scratch copy. Compare the previous and revised rig in one process. Cycle the five age and five resident fixtures 20 times with alternating indoor and outdoor settings. Include the parameter switch and `apply_look` on each of the 200 calls. Alternate the order of the rigs, drop ten warmup pairs and measure 80 pairs per launch. Median batch times went from 460 to 457, 433 to 411 and 455 to 443 µs. Paired median changes were −17, −21 and −22 µs. The last launch had a higher p95 (676 to 706 µs). These runs shared the VM with unrelated tests. They rule out a large steady cost in this sample but cannot establish a speedup or predict GPU time.
+
+## Brows and short hair · 2026-12-27
+
+[Five-metre comparisons](docs/reports/brow-fringe.md) on a Linux EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2, Forward+ Vulkan and llvmpipe at 1600×900. From d73bf55 to 70ef87c the five-person glance kept 35 draws and 332,890 primitives on Medium and 23 draws and 199,734 primitives on Laptop. The brow adds shader arithmetic inside the existing face region. No new render passes, textures or per-frame material writes. GPU cost on M2 or MacBook Neo remains unverified.
+
+For all five age fixtures, compare the generated meshes headless in the same process. Crowd arrays matched exactly. Near meshes kept vertex and index counts, bone assignments and weights. For the third fixture alternate original and revised short hair construction across seeds 51, 52, 43 and 119. Time only `_hair_shell(20)` after assigning the skeleton and parameters, 20 warmup pairs then 100 measured per launch. Both models build 986 vertices. Median construction times across three launches went from 5389 to 5253, 4635 to 4541 and 4742 to 4474 µs. Within-pair median changes were −143, −95 and −89 µs. Tail times rose in all three launches (p95 of 7621 → 8127, 7570 → 8348 and 9204 → 9686 µs). This noisy one-time cost warrants more samples.
+
+We also tried moving capsule checks into a typed resident helper. Alternate 48 physics ticks per model, discarding four warmup pairs and measuring 60 pairs. With 128 visible residents, median paired regressions across three launches were 4.89%, 8.01% and 3.10% at rest, and 5.03%, 4.75% and 10.71% with moving targets. We kept the existing loop and added regression checks for range, lying, seated turns and rebasing between display frames.
+
+Run `python3 tools/trace_walk_linux.py --minute` and repeat with `--crowd` on 70ef87c. These strict headless runs include scheduling delays.
+
+- Native Laptop PASS. 8,663 frames with up to 37 people visible. People p99 3.035 ms, peak 28.456 ms. The longest frame took 49.615 ms with 0.781 ms in people updates.
+- Crowd PASS. All 8,561 frames submitted 128 people. Average update 4.28 ms. The longest frame took 84.716 ms including 69.637 ms of people updates. Ten near updates took 18.21 ms and 118 crowd updates took 24.49 ms. Batch setup, between and tail together took 6.811 ms. No mesh jobs ran at the peak. The sampler saw 10 ms of steal in an 87.30 ms window. No adjustment.
+
+Neither trace reproduced the 255.672 ms hitch. Its cause is still open.
+
+## Ear shading and people update timings · 2026-12-27
+
+[Before and after at five metres](docs/reports/ear-bowl.md). Linux EPYC 9V74 VM with four CPUs of quota. Godot 4.5.2 Vulkan Forward+ on llvmpipe, 1600×900 output. The five-walker fixture kept 35 draws and 332,890 primitives on Medium, 23 and 199,734 on Laptop. No hardware GPU or Mac timing.
+
+For each launch compare 3b0cdda and 57fb625 headless in one process. Cycle the five age fixtures. Time a pair of `_ear` calls per build after assigning the body parameters and skeleton joints. Alternate the order, discard 50 warmup pairs and measure 500 pairs. Median times in three launches went from 207 to 206, 207 to 207 and 204 to 204 µs. Within-pair median changes were −1, 0 and 0 µs. Each ear still uses 61 vertices and 108 triangles. All five near meshes kept their vertex counts, indices, bone assignments and weights. The crowd arrays matched exactly.
+
+The earlier 93.135 ms batch remainder now has three counters. Setup ends at loop entry. Between includes iteration and per-resident bookkeeping outside the timed updates. Tail covers the probe accounting after the loop. Two extra clock reads per batch run only during profiling. The walk checks that the three values are nonnegative and sum to the original total.
+
+Strict Linux headless traces on a3b477b. Build the native bridge and run `python3 tools/trace_walk_linux.py --minute` and the same command with `--crowd`.
+
+- Native Laptop PASS. 8,685 frames, up to 37 people visible, people p99 1.849 ms. Longest frame 44.511 ms. The people peak was 15.008 ms on frame 626. Setup 810 µs, between 19 µs and tail 69 µs accounted for 898 µs of batch overhead there.
+- Crowd FAIL. All 8,606 measured frames submitted 128 people. Average update 4.13 ms, peak 59.15 ms. The 108.562 ms longest frame exceeded 100 ms. It included 42.910 ms of people updates (5, 854 and 984 µs of batch overhead respectively) and 50.402 ms across three people physics ticks. Capsule writes took 10.716 ms. The other 256 of 384 targets were reused. The sampler observed 11.85 ms queued in a 110.47 ms window across two CPUs. No time was subtracted.
+- Crowd unchanged repeat PASS. All 8,629 measured frames submitted 128 people. Average update 4.10 ms. The longest frame took 64.988 ms, people 61.577 ms and visibility alone 56.604 ms. The three batch counters totalled 118 µs. The sampler recorded 60 ms of steal in a 67.73 ms bracket.
+
+The long frames landed in different places. Neither trace reproduced the 255.672 ms hitch. Its cause and any improvement on Apple hardware remain unverified.
+
+## Eye and hair detail · 2026-12-27
+
+Linux x86-64 EPYC 9V74 VM with four CPUs of quota. Godot 4.5.2, ec5f6b6 and 1518a81. [Five-metre comparisons](docs/reports/shaded-eyes.md) on Laptop and Medium use Vulkan Forward+ on llvmpipe. This software renderer cannot measure Apple GPU cost.
+
+Headless paired builds of the receding hair shell using the age cast (61, 62, 64). Set the skeleton joints, then time only `_hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)` in microseconds. Alternate old and new order for 30 warmup pairs and 150 measured pairs per launch. Median times in three launches went from 1671 to 1691, 1758 to 1749 and 1641 to 1648 µs. Median within-pair increases were 8, 6 and 4 µs per build. Each shell still uses 352 vertices. All five residents kept identical crowd mesh arrays, near indices and near vertex counts. Shader work is outside these timings.
+
+Run `python3 tools/trace_walk_linux.py --minute` after building the bridge, then repeat with `--crowd`.
+
+- Native Laptop FAIL. 8,636 frames, up to 37 visible, people p99 2.040 ms. Frame 7481 took 113.032 ms and people took 109.997 ms, exceeding both limits. Of this, 93.135 ms fell between the per-resident timers, including batch setup and accounting. Two near updates took 15.068 ms, seven crowd updates 0.144 ms and there were no mesh jobs. The sampler saw 46 runnable observations on CPU 3 and 110 ms of steal in a 117.43 ms bracket. These overlapping counters do not identify the cause and no time was subtracted.
+- Crowd PASS. All 8,433 frames submitted 128 people. Mean people update 4.39 ms, longest frame 99.529 ms. On a separate 91.999 ms frame the people peak was 87.594 ms. The 66th crowd instance spent 62.498 ms in its drive phase. All 26 interior samples saw the thread runnable on CPUs 0 and 3. The sampler cannot assign steal time across that migration.
+- Native Laptop unchanged repeat PASS. 8,671 frames, up to 37 visible, people p99 3.762 ms and peak 19.586 ms. The longest frame took 48.022 ms with 4.625 ms in people.
+
+The historical 255.672 ms hitch remains unresolved. The next trace should distinguish time between residents from setup and final probe accounting. Apple hardware and hardware GPU frame cost remain unverified.
+
 ## Five-metre variation · 2026-12-26
 
 [Walking glances and lip colour](docs/reports/glance-cheeks.md), Linux EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2 and llvmpipe Vulkan at 1600×900. The five-walker fixtures held at 35 draws / 332,890 primitives on Medium and 23 / 199,734 on Laptop. Before the final rim adjustment, all 15 Laptop frames were byte-identical before and after repacking the shader inputs. This adds near-face arithmetic. No hardware GPU or M2 / MacBook Neo timing.
