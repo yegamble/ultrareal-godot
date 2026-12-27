@@ -799,6 +799,11 @@ func test_cpu_cost_50_and_128_people() -> void:
 			# process_frame signals without sampling wall time in the loop.
 			var unix_ms := Time.get_unix_time_from_system() * 1000.0
 			var now := Time.get_ticks_usec()
+			var offset := -1
+			if frame_counts.has(&"people_physics_start_us"):
+				offset = int(frame_counts.people_physics_start_us) - (frame_peak_end - frame_peak_us)
+				check(offset >= 0 and offset + int(frame_counts.people_physics_max_us) <= frame_peak_us,
+						"the slowest physics tick belongs to the longest frame")
 			print("CROWD_FRAME ", JSON.stringify({
 				"population": n, "submitted_min": submitted, "frames": count, "measured_s": (last - start) / 1e6,
 				"unix_ms": unix_ms - (now - frame_peak_end) / 1000.0, "people_ms": frame_people_ms,
@@ -807,6 +812,10 @@ func test_cpu_cost_50_and_128_people() -> void:
 				"heartbeat_late_ms": hb.max_late_ms(frame_peak_end - frame_peak_us, frame_peak_end),
 				"physics_steps": frame_counts.get(&"people_physics_steps", 0),
 				"longest_physics_step_us": frame_counts.get(&"people_physics_max_us", 0),
+				"longest_physics_start_us": offset,
+				"longest_physics_write_us": frame_counts.get(&"people_physics_write_us", 0),
+				"longest_physics_targets": frame_counts.get(&"people_physics_targets", 0),
+				"longest_physics_reused": frame_counts.get(&"people_physics_reused", 0),
 				"body_targets": frame_counts.get(&"people_body_targets", 0),
 				"body_reused": frame_counts.get(&"people_body_reused", 0),
 			}))
@@ -843,24 +852,31 @@ func test_pose_support_preserves_the_sample_and_floor_cache() -> void:
 	p.set_identity(_ident(1, 0, 38, 1.65))
 	p.activity = HumanPose.ACT_WALK
 	p.pos.y = 0.1
-	sys._drive_pose(p)
+	p.drive_pose(sys)
 	check_eq(p.pose.floor_y, p.pos.y, "missing terrain falls back to sample height")
 	# Simulate a cached path just below the interpolated walkway.
 	p.floor_cache = 0.0
 	p.pos.z = 0.011
-	sys._drive_pose(p)
+	p.drive_pose(sys)
 	check_eq(p.pose.pos, Vector3(0, 0, 0.011), "walker follows ground within cache range")
 	check_eq(p.pos, Vector3(0, 0.1, 0.011), "grounding preserves sample")
 	p.pos.z = 0.022
-	sys._drive_pose(p)
+	p.drive_pose(sys)
 	check_eq(p.pose.floor_y, p.pos.y, "small steps accumulate from the last query")
 	p.floor_cache = -0.4
 	p.activity = HumanPose.ACT_TALK
-	sys._drive_pose(p)
+	p.drive_pose(sys)
 	check(p.pose.seated_by_height and p.pose.pos == p.pos, "retain seat height on a cache hit")
 	p.indoors = true
-	sys._drive_pose(p)
+	p.drive_pose(sys)
 	check(not p.pose.seated_by_height and not p.pose.outdoors, "entering a building invalidates outdoor support")
+	p.activity = HumanPose.ACT_SLEEP
+	p.heading = 0.25
+	p.drive_pose(sys)
+	check(p.lie_resolved and p.pose.lie_yaw == 0.25 + PI, "resolve sleep direction without a nearby bed")
+	p.heading = 0.75
+	p.drive_pose(sys)
+	check_eq(p.pose.lie_yaw, 0.25 + PI, "keep the resolved sleep direction while the heading changes")
 	sys.free()
 
 
@@ -1776,6 +1792,7 @@ func test_catch_up_capsules_follow_exact_targets() -> void:
 	sys._physics_process_body(0.016)
 	var before := FrameProbe.enabled
 	FrameProbe.set_enabled(true)
+	var begin := Time.get_ticks_usec()
 	for i: int in 4:
 		sys._physics_process(0.016)
 	var steps := FrameProbe.take_counts()
@@ -1785,9 +1802,18 @@ func test_catch_up_capsules_follow_exact_targets() -> void:
 	check(not profile.has(&"people.body_write"), "no redundant physics writes")
 	var longest := int(steps.get(&"people_physics_max_us", -1))
 	check(longest >= 0 and longest <= int(profile.get(&"people_system.phys", 0)), "largest step fits in the measured interval")
+	var start := int(steps.get(&"people_physics_start_us", -1))
+	check(start >= begin and start + longest <= Time.get_ticks_usec(), "peak lies within the measured ticks")
+	check_eq(steps.people_physics_targets, 1, "count only the slowest tick's targets")
+	check_eq(steps.people_physics_reused, 1, "slowest tick also reuses its target")
+	check_eq(steps.people_physics_write_us, 0, "no writes during the slowest tick")
 	p.pose.root.origin.x += 0.125
 	sys._physics_process(0.016)
-	check(FrameProbe.take().has(&"people.body_write"), "a moving target still updates")
+	var moved := FrameProbe.take_counts()
+	var writes := FrameProbe.take()
+	check(writes.has(&"people.body_write"), "a moving target still updates")
+	check_eq(moved.people_physics_reused, 0, "a new sample does not inherit reuse")
+	check_eq(moved.people_physics_write_us, writes.get(&"people.body_write", -1), "one tick covers all writes")
 	FrameProbe.set_enabled(before)
 	await physics_frames(2)
 	sys._physics_process_body(0.016)
