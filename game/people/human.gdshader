@@ -34,6 +34,17 @@ varying flat float v_part;
 void vertex() {
 	v_c0 = CUSTOM0;
 	v_part = CUSTOM0.x;
+	// Short locks use CUSTOM0.z for fibre flow. Reuse their angular UV
+	// for a soft roll over the ears, wrapping before interpolation.
+	if (v_part == 5.0 && hair_col.a < 0.5) {
+		float radial = abs(fract(UV.x - 0.25) - 0.5);
+		float side = abs(radial - clamp(radial, 0.18, 0.25));
+		float roll = 1.0 - smoothstep(0.04, 0.12, side);
+		roll *= 1.0 - smoothstep(0.045, 0.135, abs(CUSTOM0.y - 0.69));
+		UV.x = 0.39 * roll * smoothstep(0.11, 0.15, hair_col.b);
+		// Break up parallel bands without moving the silhouette.
+		v_c0.z += 0.043 * UV.x * (hh_hash(CUSTOM0.zy) - 0.5);
+	}
 	// The jaw opens independently. Push the lip pad along the head
 	// axis for rounded sounds and draw it back slightly when spread.
 	// The front arc excludes ears and the matching UVs on the nape.

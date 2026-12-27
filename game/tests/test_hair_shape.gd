@@ -1,6 +1,69 @@
 extends TestCase
 
 
+func test_trim_width_follows_ramp() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(16, 9, false, Image.FORMAT_RGB8)
+	var at := Vector2i(8, 4)
+	image.fill(Color.BLACK)
+	check_eq(Capture.trim_width(image, at), 0.0, "no transition")
+	image.fill_rect(Rect2i(0, 5, 16, 4), Color8(240, 240, 240))
+	check_near(Capture.trim_width(image, at), 0.6, 0.001, "single step")
+	image.fill_rect(Rect2i(0, 4, 16, 1), Color8(120, 120, 120))
+	check_near(Capture.trim_width(image, at), 1.2, 0.001, "two-pixel ramp")
+	image.fill_rect(Rect2i(0, 4, 7, 1), Color.BLACK)
+	check_near(Capture.trim_width(image, at), 1.2, 0.001, "median resists isolated locks")
+	image.fill_rect(Rect2i(0, 0, 1, 9), Color.BLACK)
+	check_eq(Capture.trim_width(image, at), 0.0, "a missing column invalidates the sample")
+
+
+func test_forelock_step() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(6, 12, false, Image.FORMAT_RGB8)
+	var patch := Rect2i(1, 1, 4, 10)
+	var skin := Color8(170, 130, 113)
+	image.fill(Color.GRAY)
+	image.fill_rect(Rect2i(1, 4, 4, 7), skin)
+	check_eq(Capture.forelock_step(image, patch), 0, "level fringe")
+	image.fill_rect(Rect2i(2, 4, 1, 4), Color.GRAY)
+	check_eq(Capture.forelock_step(image, patch), 4, "one recessed column")
+	image.fill_rect(Rect2i(3, 4, 1, 7), Color.GRAY)
+	check_eq(Capture.forelock_step(image, patch), patch.size.y, "missing skin invalidates the sample")
+	image.fill_rect(patch, skin)
+	check_eq(Capture.forelock_step(image, patch), patch.size.y, "missing hair invalidates the sample")
+
+
+func test_forelock_depth_and_flat_tips() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(21, 12, false, Image.FORMAT_RGB8)
+	var patch := Rect2i(0, 0, 21, 12)
+	var edge: Array[float] = []
+	image.fill(Color.GRAY)
+	image.fill_rect(Rect2i(0, 3, 21, 9), Color8(170, 130, 113))
+	for span: int in [3, 13]:
+		image.fill_rect(Rect2i(10 - span / 2, 3, span, 4), Color.GRAY)
+		check_eq(Capture.forelock_step(image, patch, edge), 4, "equal steps")
+		check_eq(Capture.forelock_profile(edge, 10), Vector2(4, span), "same depth with different tip widths")
+
+
+func test_short_fringe_shows_scalp_only_at_the_tips() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	p.hair_style = BodyParams.HAIR_SHORT
+	for age: int in [30, 48, 65]:
+		p.age = age
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		for col: int in [10, 11, 12]:
+			var tip := m._uv[44 + col].y
+			var root := m._uv[4 * 44 + col].y
+			if age == 30:
+				check(tip > 0.0 and root > 0.0, "dense fringe retains full colour")
+			else:
+				check(tip >= -0.86 and tip < root and root < 0.0, "scalp fades along the lock")
+			check(m._uv[5 * 44 + col].y > 0.0, "the crown retains full colour")
+
+
 func test_short_lock_image_gradients() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var image := Image.create(12, 10, false, Image.FORMAT_RGB8)
@@ -543,6 +606,34 @@ func test_short_fringe_sweep() -> void:
 		check(spread > 7.0 and widths.min() > 6.0 and widths.max() < 16.0, "mix wisps with broader sections")
 
 
+func test_receding_forelock_taper() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	# Hold the street walker's head fixed. The two receding corners
+	# can crowd several rows into a single column in front view.
+	var p := BodyParams.from_identity(Capture.AGE_CAST[0])
+	p.hair_style = BodyParams.HAIR_SHORT
+	var peaks: Array[float] = []
+	for seed_id: int in [p.seed, 51, 52, 73, 119]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		# The first two rings are mostly discarded. Follow the next
+		# ring from temple to temple, allowing one loose tip at a time.
+		const START := 2 * 44 + 7
+		var steepest := 0.0
+		var lowest := INF
+		for i: int in range(START, START + 7):
+			var delta := m._v[i] - m._v[i + 2]
+			check(delta.x > 0.0, "columns stay ordered across the forehead")
+			steepest = maxf(steepest, absf(delta.y) / maxf(delta.x, 0.0001))
+			lowest = minf(lowest, m._v[i + 1].y)
+		var temple := minf(m._v[START].y, m._v[START + 8].y)
+		peaks.append((temple - lowest) / p.head_h)
+		check(steepest < 1.75, "forelock tapers toward both temples")
+	check(peaks[0] > 0.055 and peaks.min() < 0.025, "retain both peaked and flatter cuts")
+
+
 func test_short_locks_stay_below_crest_and_separate() -> void:
 	# Include the short blond cut from the five-metre resident capture.
 	for seed_id: int in [-221004274964534385, 43, 52, 119]:
@@ -576,6 +667,165 @@ func test_short_locks_stay_below_crest_and_separate() -> void:
 		check(gap > p.head_h * 0.015, "short fringe tips stay distinct in front view")
 
 
+func test_short_nape_root_coverage() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	# Rear resident, older street walker and one square-cut control.
+	for slot: int in 3:
+		var d := Capture.RESIDENTS[2].duplicate() if slot == 0 else Capture.AGE_CAST[slot - 1].duplicate()
+		if slot == 0:
+			d.hair_color = 2
+		var p := BodyParams.from_identity(d)
+		p.hair_style = BodyParams.HAIR_SHORT
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		if not check_eq(m._v.size(), 44 * 20 + 1 + 15 * 7, "same shell and wisp budget"):
+			continue
+		var centre_z := -0.012 * p.height / 1.75
+		for col: int in range(31, 36):
+			var tip := m._c0[4 * col + 3]
+			var i := 44 + col
+			var coverage := m._c0[4 * i + 3]
+			if slot == 2:
+				check(tip < 0.01 and coverage > 0.99, "a sharp barber trim remains possible")
+				continue
+			# Even maximum strand noise adds only 0.305 at the loose ends.
+			check(tip > 0.05 and tip + 0.305 < 0.5, "root tips taper below the cutout")
+			check(coverage > 0.78 and coverage < 0.92, "expose some scalp without holes")
+			check(m._c0[4 * (i + 44) + 3] > 0.99, "dense locks above the transition")
+			if slot == 0:
+				check(m._uv[i].y < 0.0 and m._uv[i + 44].y > 0.0, "only the lowest dark roots show scalp")
+			else:
+				check(m._uv[i].y > m._c0[4 * i + 1], "retain shelter on silver hair")
+			# A soft mask buried inside the neck still renders as a hard line.
+			var angle := m._uv[i].x * TAU
+			var skin := m._face_r(cos(angle), sin(angle), m._c0[4 * i + 1])
+			var radius := Vector2(m._v[i].x, m._v[i].z - centre_z).length()
+			check(radius > skin + 0.0003, "visible transition clears the nape")
+
+
+func test_short_nape_shelter() -> void:
+	for seed_id: int in [3228521558039840543, 119, 442]:
+		var d := BodyParams.canonical("male")
+		d.appearance_seed = seed_id
+		d.hair_color = 6
+		var p := BodyParams.from_identity(d)
+		p.hair_style = BodyParams.HAIR_SHORT
+		for far: bool in [false, true]:
+			var m := HumanMesh.new()
+			m.p = p
+			m.crowd = far
+			m._hair_shell(8 if far else 20, p.hair_style, HumanMesh.PART_HAIR)
+			var lower := 0
+			var upper := 0
+			var spill := 0.0
+			for i: int in m._v.size():
+				var height := m._c0[4 * i + 1]
+				var shelter := m._uv[i].y - height
+				var rear := -sin(m._uv[i].x * TAU)
+				if far or i >= 44 * 20 or rear < 0.001 or height >= 0.70:
+					spill = maxf(spill, shelter)
+				elif rear > 0.66 and m._c0[4 * i + 3] > 0.95:
+					# Compare dense visible hair, clear of the cutout at the roots.
+					if height >= 0.36 and height <= 0.49:
+						check(shelter > 0.15 and shelter < 0.25, "lower nape remains partly lit")
+						lower += 1
+					elif height >= 0.57 and height <= 0.65:
+						check(shelter > 0.0 and shelter < 0.10, "shelter eases towards the crown")
+						upper += 1
+			check(spill < 0.00001, "no shelter on crowd, front, ears, crown or wisps")
+			if not far:
+				check(lower > 10 and upper > 10, "sample both levels across the nape")
+
+
+func test_crown_contrast_excludes_single_fibres() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(6, 4, false, Image.FORMAT_RGB8)
+	var patch := Rect2i(1, 1, 4, 2)
+	image.fill(Color.BLACK)
+	check_eq(Capture.crown_contrast(image, patch), 0.0, "black crop")
+	for y: int in range(1, 3):
+		for x: int in range(1, 5):
+			image.set_pixel(x, y, Color.WHITE if x % 2 == 0 else Color.BLACK)
+	check_eq(Capture.crown_contrast(image, patch), 0.0, "alternating strands average out")
+	image.fill_rect(Rect2i(1, 1, 2, 2), Color.BLACK)
+	image.fill_rect(Rect2i(3, 1, 2, 2), Color.WHITE)
+	check_near(Capture.crown_contrast(image, patch), sqrt(2.0 / 3.0), 0.0001, "a broad stripe persists")
+
+
+func test_short_silver_crown() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for style: int in [BodyParams.HAIR_SHORT, BodyParams.HAIR_MEDIUM]:
+		for far: bool in [false, true]:
+			var pair: Array[HumanMesh] = []
+			for shade: int in [1, 6]:
+				var d := Capture.AGE_CAST[0].duplicate()
+				d.hair_color = shade
+				var m := HumanMesh.new()
+				m.p = BodyParams.from_identity(d)
+				m.p.hair_style = style
+				m.crowd = far
+				m._hair_shell(8 if far else 20, style, HumanMesh.PART_HAIR)
+				pair.append(m)
+			var dark := pair[0]
+			var pale := pair[1]
+			check(pale._v == dark._v and pale._c0 == dark._c0, "keep shape, fibre flow and coverage")
+			if far or style != BodyParams.HAIR_SHORT:
+				check(pale._uv == dark._uv, "leave crowd and other cuts alone")
+				continue
+			var samples := 0
+			for i: int in pale._v.size():
+				var height := pale._c0[4 * i + 1]
+				var tint := pale._uv[i].y
+				if i >= 44 * 20 or i % 44 <= 22:
+					check(tint == dark._uv[i].y, "preserve the front, sideburn tint and wisps")
+				elif height < 0.70:
+					check(tint >= height, "the silver nape retains shelter")
+				elif height > 0.84 and absi(i % 44 - 33) <= 4:
+					check(dark._uv[i].y == height, "dark locks retain full contrast")
+					check(tint > 0.38 and height - tint > 0.12 and height - tint < 0.35, "soften only coarse silver locks")
+					samples += 1
+			check(samples > 20, "sample the rear crown across multiple rows")
+
+
+func test_short_crown_follows_palette_brightness() -> void:
+	var weights: Array[float] = []
+	for shade: int in BodyParams.HAIR_COLORS.size():
+		var d := BodyParams.canonical("male")
+		d.hair_color = shade
+		d.hair_style = BodyParams.HAIR_SHORT
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(d)
+		m._hair_shell(20, BodyParams.HAIR_SHORT, HumanMesh.PART_HAIR)
+		var weight := 0.0
+		for row: int in range(10, 20):
+			var i := row * 44 + 33  # Back centre, away from the lower roots.
+			weight = maxf(weight, m._c0[4 * i + 1] - m._uv[i].y)
+		weights.append(weight)
+	for shade: int in [0, 1, 2]:
+		check_near(weights[shade], 0.0, 0.0001, "preserve dark hair")
+	for shade: int in [3, 5]:
+		check(weights[shade] > 0.0 and weights[shade] < weights[6], "partial blend on lighter brown and red")
+	for shade: int in [4, 6, 7]:
+		check_near(weights[shade], 0.24, 0.0001, "bound the blend on blond, grey and white hair")
+
+
+func test_short_nape_preserves_dark_fibres() -> void:
+	var d := BodyParams.canonical("male")
+	var peaks: Array[float] = []
+	for shade: int in [0, 1, 2, 5, 6]:
+		d.hair_color = shade
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(d)
+		m._hair_shell(20, BodyParams.HAIR_SHORT, HumanMesh.PART_HAIR)
+		var peak := 0.0
+		for i: int in m._v.size():
+			peak = maxf(peak, m._uv[i].y - m._c0[4 * i + 1])
+		peaks.append(peak)
+	check(peaks[0] < 0.00001 and peaks[1] < 0.00001 and peaks[2] < 0.00001, "avoid clipping dark hair in shade")
+	check(peaks[3] > 0.0 and peaks[3] < peaks[4], "red retains some shelter, less than silver")
+
+
 func test_temple_contour_and_coverage() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("male"))
 	p.hair_style = BodyParams.HAIR_SHORT
@@ -601,6 +851,35 @@ func test_temple_contour_and_coverage() -> void:
 				var minimum := coverage - 0.5 * (0.33 + 0.28 * fringe)
 				check(coverage < 0.9 and minimum > 0.5, "soft roots stay above the discard threshold")
 	check(levels.max() - levels.min() > 0.006, "the cut varies in length between residents")
+
+
+func test_short_sideburn_length_and_skin_transition() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	p.hair_style = BodyParams.HAIR_SHORT
+	# Two similar heads at opposite ends of the trim range.
+	for seed_id: int in [62, 31]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		for ear: int in [0, 22]:
+			var step := 1 if ear == 0 else -1
+			var tip := ear + step
+			var y := 0.5 * (m._v[tip].y + m._v[tip + step].y)
+			var depth := (m._v[ear].y - y) / p.head_h
+			if seed_id == 62:
+				check(depth > 0.0 and depth < 0.06, "close trim stops near the top of the ear")
+			else:
+				check(depth > 0.10, "longer cut reaches the cheek")
+			for col: int in [tip, tip + step]:
+				for row: int in range(5):
+					var at := col + row * 44
+					check(m._v[at].y < m._v[at + 44].y, "no folds in the taper")
+				var skin := -m._uv[col + 44].y
+				if seed_id == 62:
+					check(skin > 0.40 and skin > -m._uv[col + 88].y, "short tips reveal more skin at the edge")
+				else:
+					check(skin < 0.20, "retain dense sideburns on the longer cut")
 
 
 func test_hair_contact_at_ear() -> void:

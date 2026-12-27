@@ -73,6 +73,21 @@ class WalkTraceTest(TestCase):
         self.assertEqual(phases[3]["waits"], {"futex": 1})
         self.assertEqual(sum(p["ms"] for p in phases), 260)
 
+    def test_walk_handler_belongs_to_start_of_process(self):
+        frame = dict(unix_ms=300, frame_ms=260, process_ms=120, between_ms=2,
+                     physics_callbacks_us=[], after_physics_ms=138,
+                     walk_steps_us=dict(record=1000, schedstat=39000, viewer=4000, capture=1000))
+        rows = [(40, 1, 0, "R", ""), (41, 1, 0, "D", "io_schedule"),
+                (81, 1, 0, "R", ""), (85, 1, 0, "S", "futex")]
+        phases = trace.phase_samples(frame, rows)
+        self.assertEqual([p["phase"] for p in phases[:5]],
+                         ["walk_capture", "walk_schedstat", "walk_viewer", "walk_record", "process"])
+        self.assertEqual([p["samples"] for p in phases[:5]], [1, 1, 1, 0, 1])
+        self.assertEqual(phases[1]["waits"], {"io_schedule": 1})
+        self.assertEqual(phases[4]["waits"], {"futex": 1})
+        self.assertEqual(phases[4]["ms"], 75)
+        self.assertEqual(sum(p["ms"] for p in phases), 260)
+
     def test_main_thread_deltas_survive_migration(self):
         data = self.report([(44, 2, 1, "R", "", 0, 0, None, 1000000, 3000),
                             (302, 3, 9, "R", "", 1, 0, None, 9250000, 121003000)])
@@ -122,6 +137,47 @@ class WalkTraceTest(TestCase):
         self.assertEqual([p["samples"] for p in data["resident_phases"]], [1, 0, 1, 0])
         self.assertEqual(data["resident_window"]["interior_samples"], 2)
         self.assertEqual(data["resident_window"]["wait_sites"], {"futex": 1})
+
+    def test_physics_step_has_its_own_bracket_and_clipped_gaps(self):
+        # Step [100, 200) includes its first sample and excludes the last.
+        # The 94 ms frame gap ends before it. The 50 ms local gap lies inside.
+        rows = [(0, 2, 0, "R", "", 0, 0, None), (94, 1, 1, "S", "other", 1, 0, None),
+                (100, 1, 1, "D", "io_schedule", 2, 0, None), (150, 1, 2, "R", "", 2, 0, None),
+                (180, 1, 2, "R", "", 2, 0, None), (200, 1, 2, "S", "other", 3, 0, None),
+                (240, 2, 3, "R", "", 7, 0, None), (301, 2, 3, "R", "", 7, 0, None)]
+        data = self.report(rows, longest_physics_start_us=55672, longest_physics_step_us=100000)
+        step = data["physics_step_window"]
+        self.assertEqual(step["interior_samples"], 3)
+        self.assertEqual(step["sample_window_ms"], 106)
+        self.assertEqual(step["wait_sites"], {"io_schedule": 1})
+        self.assertEqual(step["minor_faults"], 2)
+        self.assertEqual(step["frame_max_sample_gap_overlap_ms"], 0)
+        self.assertEqual(step["max_sample_gap_overlap_ms"], 50)
+        self.assertIn("cpu_steal_ms", step)
+        self.assertNotIn("cpu_steal_ms", data)
+
+    def test_unsampled_physics_step_retains_gap_without_counter_deltas(self):
+        rows = [(40, 1, 0, "R", "", 0, 0, None, None, None, 39),
+                (320, 1, 6, "R", "", 4, 0, None, None, None, 115)]
+        resident = dict(start_us=0, drive_us=5, pose_us=6, prep_us=0, write_us=3)
+        data = self.report(rows, crowd_resident=resident,
+                           longest_physics_start_us=55672, longest_physics_step_us=81902)
+        self.assertEqual(data["resident_window"], {"interior_samples": 0})
+        step = data["physics_step_window"]
+        self.assertEqual(step["interior_samples"], 0)
+        self.assertEqual(step["max_sample_gap_ms"], 280)
+        self.assertAlmostEqual(step["max_sample_gap_overlap_ms"], 81.902)
+        self.assertAlmostEqual(step["frame_max_sample_gap_overlap_ms"], 81.902)
+        self.assertAlmostEqual(step["max_sample_gap"]["read_overlap_ms"], 66.902)
+        for key in ("cpu_steal_ms", "minor_faults", "thread_running_ms", "wait_sites"):
+            self.assertNotIn(key, step)
+
+    def test_legacy_or_invalid_physics_intervals_are_skipped(self):
+        rows = [(44, 1, 0, "R", "", 0, 0, None), (301, 1, 1, "R", "", 0, 0, None)]
+        self.assertNotIn("physics_step_window", self.report(rows, longest_physics_step_us=81902))
+        for offset, duration in [(-1, 2), (0, 0), (10, 255663), (None, 2), (1, -1)]:
+            data = self.report(rows, longest_physics_start_us=offset, longest_physics_step_us=duration)
+            self.assertNotIn("physics_step_window", data)
 
     def test_minute_requires_complete_population_and_window(self):
         row = dict(population=128, submitted_min=128, measured_s=60.003, frames=8000, frame_ms=100)
