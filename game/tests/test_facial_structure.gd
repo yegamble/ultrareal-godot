@@ -550,6 +550,37 @@ func _face_depth_mm(m: HumanMesh, x_mm: float, y_mm: float) -> float:
 	return NAN
 
 
+func test_nasal_bridge_relief_into_the_brow() -> void:
+	const SEEDS := [3228521558039840543, 119, 51, 442]
+	var total := Vector3.ZERO
+	for seed_id: int in SEEDS:
+		var p := BodyParams.from_identity(BodyParams.canonical("male" if seed_id % 2 else "female"))
+		p.seed = seed_id
+		var younger := 0.0
+		for age: int in [32, 68]:
+			p.age = age
+			var m := HumanMesh.new()
+			m.p = p
+			m.j = HumanSkeleton.joints(p)
+			m._trunk(52)
+			# From just off centre to the inner wall of the socket, on
+			# a 230 mm head. Keep skull and nose identity fixed across ages.
+			var root := _face_depth_mm(m, 1, 0) - _face_depth_mm(m, 12, 0)
+			if age == 32:
+				younger = root
+				continue
+			check(root - younger > 1.0 and root - younger < 3.5, "modest increase in root relief")
+			total += Vector3(
+				_face_depth_mm(m, 1, 10) - _face_depth_mm(m, 12, 10),
+				root,
+				_face_depth_mm(m, 1, -12) - _face_depth_mm(m, 12, -12))
+	var mean := total / SEEDS.size()
+	print("    nasal relief above, at and below the eye line in mm ", mean)
+	check(mean.x > 2.0 and mean.x < 5.0, "the bridge blends into the brow")
+	check(mean.y > 5.5 and mean.y < 9.0, "bridge projects between the eyes")
+	check(mean.z > mean.y and mean.z < 12.0, "relief increases towards the tip")
+
+
 func test_forward_cheek_normals() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var raw_peak := 0.0
