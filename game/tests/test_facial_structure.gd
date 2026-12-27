@@ -486,6 +486,24 @@ func test_reused_head_radii_match_direct_profile() -> void:
 	check(worst < 0.000001, "reused radii match the direct solve to a micrometre")
 
 
+func test_temple_bands_distinguish_stripes_from_short_tufts() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(12, 10, false, Image.FORMAT_RGB8)
+	var start := Vector2i.ONE
+	patch.fill(Color.BLACK)
+	check_eq(Capture.temple_bands(patch, start), Vector2.ZERO, "black control")
+	patch.fill_rect(Rect2i(1, 1, 10, 8), Color8(100, 100, 100))
+	check_eq(Capture.temple_bands(patch, start), Vector2.ZERO, "ignore dark border")
+	for halves: bool in [false, true]:
+		for y: int in 8:
+			for x: int in 10:
+				var level := 110 if ((x + 1) % 4 < 2) != (halves and y >= 4) else 90
+				patch.set_pixel(x + 1, y + 1, Color8(level, level, level))
+		var bands := Capture.temple_bands(patch, start)
+		check_near(bands.y, 0.2, 0.001, "texture remains")
+		check_near(bands.x, 0.0 if halves else 0.2, 0.001, "only full stripes survive averaging")
+
+
 func test_bald_temple_and_ear_profile() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("male"))
 	var widths: Array[float] = []
@@ -588,6 +606,13 @@ func test_brow_and_cheek_relief() -> void:
 		m.p = BodyParams.from_identity(identity)
 		m.j = HumanSkeleton.joints(m.p)
 		m._trunk(52)
+		# At both the cheekbone and the hollow, falling back to trunk
+		# height would shade even the youngest face as an older adult.
+		for level: float in [0.260, 0.363]:
+			var front := m._jaw_start + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(level) + m._jaw_columns / 2
+			for side: int in [-1, 1]:
+				var age := m._c0[4 * (front + 6 * side) + 1]
+				check_near(age, float(identity.age_years) * 0.01, 0.00001, "cheek carries resident age")
 		var relief := Vector2(
 			_face_depth_mm(m, 32, 20) - _face_depth_mm(m, 32, 9),
 			_face_depth_mm(m, 44, -24) - _face_depth_mm(m, 44, -10))

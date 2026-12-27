@@ -465,6 +465,16 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					float nasolabial = hh_ellipse(vec2(fold, q.y), vec2(0.0, -0.252),
 							vec2(0.009 + 0.014 * small, 0.078 + 0.007 * small), 0.8);
 					albedo *= 1.0 - (0.05 + 0.15 * age + small * (0.14 + 0.13 * smile)) * nasolabial;
+					// As the lower cheek loses fullness, keep light on the
+					// bone and shelter the broad plane below. The hollow
+					// rises towards the ear and lifts with the cheek.
+					if (age > 0.17 && q.y < -0.04 && q.y > -0.41) {
+						float relief = small * face * smoothstep(0.17, 0.87, age);
+						float slope = q.y - 0.54 * (q.x - 0.206) - 0.016 * smile;
+						float under = hh_ellipse(vec2(q.x, slope), vec2(0.206, -0.238), vec2(0.068, 0.063), 0.84);
+						albedo *= 1.0 + relief * (0.23 * flush * cheek - 0.28 * under - 0.18 * nasolabial);
+						occl *= 1.0 - 0.18 * relief * under;
+					}
 					if (q.y < -0.075 && q.y > -0.235 && q.x < 0.105) {
 						// Separate the two nostrils with a narrow strip of skin.
 						float nostril = hh_ellipse(vec2(q.x, q.y + 0.22 * (q.x - 0.044)),
