@@ -113,6 +113,15 @@ from the project. Earlier runs used a 1600x900 always-on-top window.
 
 ## Five-metre variation · 2026-12-26
 
+[Older nasal bridge and eye corners](docs/reports/nasal-bridge.md), Godot 4.5.2 on a shared Linux EPYC 9V74 VM, four CPUs of quota. Vulkan Forward+ used llvmpipe at 1600×900. On both presets the diffuse front retained 11 draws and 66,578 primitives. Medium side stayed at 19 / 133,160, Medium daylight at 35 / 332,890, Laptop daylight at 23 / 199,734. The near shader adds arithmetic and reuses the wall and age calculations. The five controlled walkers remained visible. No M2, MacBook Neo or equivalent GPU timing.
+
+For each of three headless launches, alternate the original and revised mesh builder over all five identities. Time `_trunk(52)` after setting up the joints, with 30 warm-up pairs and 150 measured pairs. Reusing the nasal profile for each row while adding depth saved 0.926, 0.254 and 0.701 ms in median paired time. The 95th percentile went up in two runs (31.65 → 34.04 and 28.95 → 35.44 ms) and down in one (36.82 → 32.91 ms). This runs at construction. All five crowd arrays matched byte for byte. Near indices and vertex counts matched too.
+
+Strict headless traces on 74412d5 with `python3 tools/trace_walk_linux.py --minute`:
+
+- Native Laptop PASS. 8,678 frames, up to 37 visible, people p99 1.819 ms and maximum 19.668 ms. The longest frame at 4215 took 43.408 ms with 0.931 ms on people. In the 36.184 ms after physics callbacks, 15 of 16 samples found the main thread in `__futex_wait`. No throttling or steal was recorded in the bracket. The samples cannot identify the lock holder. The second longest frame (42.898 ms) instead included the peak people time.
+- Stress with `--crowd` PASS. All 8,606 frames submitted 128 people. People updates averaged 4.35 ms and peaked at 50.710 ms. The 84.888 ms frame maximum included 44.395 ms of people work. Its sampling bracket included 15.922 ms queued and a 20.374 ms gap split between reads (5.88 ms) and inside a read (14.49 ms). The historic 255.672 ms hitch remains unresolved.
+
 [Receding temples and older cheeks](docs/reports/ageing-temples.md), Linux EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2, Vulkan llvmpipe, 1600×900. All five controlled walkers stayed in frame. Draws / primitives stayed at 19 / 133,160 on Medium side, 35 / 332,890 on Medium daylight, 11 / 66,578 on Medium skylight, 18 / 133,158 on Laptop side and 23 / 199,734 on Laptop front. The face shader adds an ellipse and simple shading on older near cheeks. No physical Mac or equivalent laptop GPU timing.
 
 An isolated headless harness compared 150 pairs after 30 warm-ups, alternating build order for three receding cuts across three launches. Each near shell has 352 vertices. Skipping the ordinary crown rise and fade on these cuts saved 41 µs per build in a paired trial with identical near arrays across all five appearances. The final shell still cost a median 79–144 µs extra per build versus the original over three runs. This is mesh creation work. All five crowd mesh arrays matched the baseline exactly.
