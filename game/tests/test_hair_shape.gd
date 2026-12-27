@@ -490,6 +490,39 @@ func test_loose_lock_tapers_below_the_ear() -> void:
 				check(previous > 0.75 and previous < 1.0, "free end retains breadth without a deep profile")
 
 
+func test_short_fringe_sweep() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	const SHELL := 44 * 20 + 1
+	# Hold the grey walker's head fixed and reverse the part.
+	var p := BodyParams.from_identity(Capture.AGE_CAST[2])
+	for seed_id: int in [51, 52, 43, 119]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		if not check_eq(m._v.size(), SHELL + 15 * 7, "same short shell and wisp budget"):
+			continue
+		# Measure local scalloping on the lowest ring independently
+		# of the broad sweep. Distances use a 230 mm reference head.
+		var error := 0.0
+		for col: int in range(8, 15):
+			var i := 4 * col + 1
+			var delta := m._c0[i] - 0.5 * (m._c0[i - 4] + m._c0[i + 4])
+			error += delta * delta
+			for row: int in range(1, 6):
+				i += 4 * 44
+				check(m._c0[i] > m._c0[i - 4 * 44], "fringe rows rise without folding back")
+		var rms := 230.0 * sqrt(error / 7.0)
+		var widths: Array[float] = []
+		for k: int in 8:
+			var start := SHELL + 7 * k
+			widths.append(230.0 * m._v[start].distance_to(m._v[start + 1]) / p.head_h)
+		var spread: float = widths.max() - widths.min()
+		print("    short fringe %d local RMS %.2f mm, width spread %.2f mm" % [seed_id, rms, spread])
+		check(rms < 3.5, "avoid single-column scallops across the short fringe")
+		check(spread > 7.0 and widths.min() > 6.0 and widths.max() < 16.0, "mix wisps with broader sections")
+
+
 func test_short_locks_stay_below_crest_and_separate() -> void:
 	# Include the short blond cut from the five-metre resident capture.
 	for seed_id: int in [-221004274964534385, 43, 52, 119]:
