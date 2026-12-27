@@ -116,7 +116,10 @@ Not worked while tiers 1-2 have open, unblocked items.
 - Population follow-ups: vehicles and buses, obstacle-aware standing/sitting, city
   aggregate tier, crowd gait in the shader, conversations and props in hands.
 - Reload-flake follow-ups: residents' capsules push debris, saves holding a detached
-  foundation, SaveResult latency, end-to-end load of a pre-protocol-2 save.
+  foundation, SaveResult latency, end-to-end load of a pre-protocol-2 save, a cleanly closed client
+  turns FAILED one frame later when the IPC transport saw the core exit before `close()`
+  (`SimClient._process_body` only exempts CLOSING; failed `test_game_scene_flow_ipc` once in
+  [CI](https://github.com/yegamble/ultrareal-godot/actions/runs/52142945549)).
 - Game follow-ups: long-session memory, bevelled furniture, audio listening pass,
   windowed Ultra destruction rerun, texture-memory rise attribution (172.7 → 228.5 MB),
   ground measured at Low / Medium / Ultra.
