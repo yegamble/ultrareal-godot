@@ -753,6 +753,32 @@ func test_crown_contrast_excludes_single_fibres() -> void:
 	check_near(Capture.crown_contrast(image, patch), sqrt(2.0 / 3.0), 0.0001, "a broad stripe persists")
 
 
+# The near silver cut redirects fibres over each ear. Only four of the
+# fifteen ribbons are rooted there. They inherit the turn at the anchor.
+func _check_silver_flow(dark: HumanMesh, pale: HumanMesh) -> void:
+	const ROOTS := {0: 5 * 44 + 4, 7: 5 * 44 + 18, 8: 12 * 44 + 2, 14: 12 * 44 + 20}
+	var changed := 0
+	for i: int in pale._v.size():
+		var start := 4 * i
+		for channel: int in [0, 1, 3]:
+			check_eq(pale._c0[start + channel], dark._c0[start + channel], "part, height and coverage")
+		check_eq(pale._uv[i].x, dark._uv[i].x, "angular position")
+		var turn := pale._c0[start + 2] - dark._c0[start + 2]
+		if i > 44 * 20:
+			var lock := floori((i - 44 * 20 - 1) / 7.0)
+			if ROOTS.has(lock):
+				var root := 4 * int(ROOTS[lock]) + 2
+				check_near(turn, pale._c0[root] - dark._c0[root], 0.000001, "ribbon tracks its root")
+				continue
+		elif i < 44 * 15 and absf(sin(TAU * pale._uv[i].x)) < 0.55:
+			check(absf(turn) <= 0.19 / TAU, "bounded comb turn over the ear")
+			if turn != 0.0:
+				changed += 1
+			continue
+		check_eq(turn, 0.0, "unchanged fibre direction outside the side locks")
+	check(changed > 100, "redirect the side locks")
+
+
 func test_short_silver_crown() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	for style: int in [BodyParams.HAIR_SHORT, BodyParams.HAIR_MEDIUM]:
@@ -769,16 +795,22 @@ func test_short_silver_crown() -> void:
 				pair.append(m)
 			var dark := pair[0]
 			var pale := pair[1]
-			check(pale._v == dark._v and pale._c0 == dark._c0, "keep shape, fibre flow and coverage")
+			check(pale._v == dark._v and pale._w == dark._w and pale._bones == dark._bones, "keep shape and weights")
 			if far or style != BodyParams.HAIR_SHORT:
-				check(pale._uv == dark._uv, "leave crowd and other cuts alone")
+				check(pale._uv == dark._uv and pale._c0 == dark._c0, "leave crowd and other cuts alone")
 				continue
+			_check_silver_flow(dark, pale)
 			var samples := 0
 			for i: int in pale._v.size():
 				var height := pale._c0[4 * i + 1]
 				var tint := pale._uv[i].y
-				if i >= 44 * 20 or i % 44 <= 22:
-					check(tint == dark._uv[i].y, "preserve the front, sideburn tint and wisps")
+				# On this cut the two temple strips span columns 3–7 and
+				# 15–19. The first row turns away one column earlier.
+				var column := mini(i % 44, 22 - i % 44)
+				if i < 44 * 5 and column >= (4 if i < 44 else 3) and column <= 7:
+					check(tint < dark._uv[i].y and tint >= -0.98, "more skin between silver roots")
+				elif i >= 44 * 20 or i % 44 <= 22:
+					check(tint == dark._uv[i].y, "preserve the forelock, sideburn tips and wisps")
 				elif height < 0.70:
 					check(tint >= height, "the silver nape retains shelter")
 				elif height > 0.84 and absi(i % 44 - 33) <= 4:
