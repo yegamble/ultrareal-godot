@@ -757,7 +757,15 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 	occl *= ao < 0.9 && part < 0.5 ? mix(0.7, 1.0, ao) : 1.0;
 	if (part > 8.5 && part < 9.5) {
 		occl *= mix(0.8, 1.0, ao);
-		if (L.detail > 0.5 && uv.y < -0.20) {
+		if (L.detail > 0.5 && around > 0.7) {
+			// Pinna UVs run forward and up from the ear centre. Shelter
+			// the bowl below the ridge, leaving the rim and lobe lit.
+			float bowl = hh_ellipse(uv, vec2(0.006, -0.013), vec2(0.042, 0.063), 0.57);
+			bowl *= 1.0 - smoothstep(0.10, 0.76, ao);
+			occl *= 1.0 - 0.34 * bowl;
+			spec *= 1.0 - 0.58 * bowl;
+			sss *= 1.0 - 0.35 * bowl;
+		} else if (L.detail > 0.5 && uv.y < -0.20) {
 			// The underside of the jaw shelters the neck from the sky.
 			// Follow its rise towards the ear, fading into the existing
 			// chin shadow and back to open skin above the collar.

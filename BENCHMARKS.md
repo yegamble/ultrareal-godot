@@ -111,6 +111,22 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Ear shading and people update timings · 2026-12-27
+
+[Before and after at five metres](docs/reports/ear-bowl.md). Linux EPYC 9V74 VM with four CPUs of quota. Godot 4.5.2 Vulkan Forward+ on llvmpipe, 1600×900 output. The five-walker fixture kept 35 draws and 332,890 primitives on Medium, 23 and 199,734 on Laptop. No hardware GPU or Mac timing.
+
+For each launch compare 3b0cdda and 57fb625 headless in one process. Cycle the five age fixtures. Time a pair of `_ear` calls per build after assigning the body parameters and skeleton joints. Alternate the order, discard 50 warmup pairs and measure 500 pairs. Median times in three launches went from 207 to 206, 207 to 207 and 204 to 204 µs. Within-pair median changes were −1, 0 and 0 µs. Each ear still uses 61 vertices and 108 triangles. All five near meshes kept their vertex counts, indices, bone assignments and weights. The crowd arrays matched exactly.
+
+The earlier 93.135 ms batch remainder now has three counters. Setup ends at loop entry. Between includes iteration and per-resident bookkeeping outside the timed updates. Tail covers the probe accounting after the loop. Two extra clock reads per batch run only during profiling. The walk checks that the three values are nonnegative and sum to the original total.
+
+Strict Linux headless traces on a3b477b. Build the native bridge and run `python3 tools/trace_walk_linux.py --minute` and the same command with `--crowd`.
+
+- Native Laptop PASS. 8,685 frames, up to 37 people visible, people p99 1.849 ms. Longest frame 44.511 ms. The people peak was 15.008 ms on frame 626. Setup 810 µs, between 19 µs and tail 69 µs accounted for 898 µs of batch overhead there.
+- Crowd FAIL. All 8,606 measured frames submitted 128 people. Average update 4.13 ms, peak 59.15 ms. The 108.562 ms longest frame exceeded 100 ms. It included 42.910 ms of people updates (5, 854 and 984 µs of batch overhead respectively) and 50.402 ms across three people physics ticks. Capsule writes took 10.716 ms. The other 256 of 384 targets were reused. The sampler observed 11.85 ms queued in a 110.47 ms window across two CPUs. No time was subtracted.
+- Crowd unchanged repeat PASS. All 8,629 measured frames submitted 128 people. Average update 4.10 ms. The longest frame took 64.988 ms, people 61.577 ms and visibility alone 56.604 ms. The three batch counters totalled 118 µs. The sampler recorded 60 ms of steal in a 67.73 ms bracket.
+
+The long frames landed in different places. Neither trace reproduced the 255.672 ms hitch. Its cause and any improvement on Apple hardware remain unverified.
+
 ## Eye and hair detail · 2026-12-27
 
 Linux x86-64 EPYC 9V74 VM with four CPUs of quota. Godot 4.5.2, ec5f6b6 and 1518a81. [Five-metre comparisons](docs/reports/shaded-eyes.md) on Laptop and Medium use Vulkan Forward+ on llvmpipe. This software renderer cannot measure Apple GPU cost.
