@@ -1597,6 +1597,21 @@ func test_late_walk_snapshots_rebuild_contacts() -> void:
 		check_eq(pose.stat_ik_clamped, clamps, "resumed walk keeps both legs within reach")
 
 
+func test_crowd_walk_correction_threshold() -> void:
+	const DT := 1.0 / 60.0
+	var pose := HumanPose.new(BodyParams.from_identity(BodyParams.canonical("male")))
+	pose.activity = HumanPose.ACT_WALK
+	pose.reported_speed = 1.4
+	for distance: float in [0.02, 0.119999, 0.120001, 1.685]:
+		pose.snap(Vector3.ZERO, 0.0)
+		var start := pose.phase
+		pose.pos = Vector3(0.6, 0.0, 0.8) * distance
+		pose.update_crowd(DT)
+		var travel := distance if distance < 0.12 else 1.4 * DT
+		check_near((pose.phase - start) * pose.stride, travel, 0.000001, "advance only the corrected step at %.6f m" % distance)
+		check_eq(pose.root.origin.z, pose.pos.z, "keep the authoritative destination")
+
+
 func test_walk_correction_preserves_continuous_motion() -> void:
 	var pose := HumanPose.new(BodyParams.from_identity(BodyParams.canonical("male")))
 	pose.activity = HumanPose.ACT_WALK
