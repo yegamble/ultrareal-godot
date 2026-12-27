@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux visual checks PASS for [cheek and lower lid](docs/reports/cheek-and-lower-lid.md). Three rows below the near eye the controlled pan retains 28.7% of the eye shadow on Laptop and 24.0% on Medium. The reverse street comparison shows little change there. See [timings](BENCHMARKS.md#cheek-and-lower-lid--2026-12-27). Tier 2 Characters remains open.
+
 Linux visual checks PASS for [hair behind the ear](docs/reports/ear-and-sideburn.md). Both street render orders show a shorter diagonal in profile. The three-quarter effect is uncertain. A sharper point remains at the neck. See [timings](BENCHMARKS.md#hair-behind-the-ear--2026-12-27). Tier 2 Characters remains open.
 
 Linux visual checks PASS for [hood, temple and nape](docs/reports/temple-and-shoulder.md). The first Medium neckline failed the 2.10 px limit. The revised edge measured 2.04 px. The hood stayed down during a glance. The staged walkers still overlap. See [timing limits](BENCHMARKS.md#hood-temple-and-nape--2026-12-27). Tier 2 Characters remains open.

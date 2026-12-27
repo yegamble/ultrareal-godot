@@ -111,6 +111,20 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Cheek and lower lid · 2026-12-27
+
+[Game renders and procedure](docs/reports/cheek-and-lower-lid.md) against 0d7892e on Linux x86-64 EPYC 9V74 with four CPUs of quota. Godot 4.5.2 Forward+ used llvmpipe software Vulkan and FSR2 at 1600×900. The silver walker retained 7,118 vertices and 13,907 triangles. The lid change uses existing shader inputs with extra arithmetic inside the eye area. The light band and socket edge share a single falloff. No added texture reads. Laptop 0.75 shade retained 11 draws and 72,722 primitives. Medium 0.80 sun retained 35 and 363,610. Hardware GPU and M2 or MacBook Neo performance remain unverified.
+
+In the previous 69.760 ms stress peak, the 40.884 ms bracket around a 38.720 ms resident update contained 40 ms of CPU steal. The task counter advanced 41.865 ms over the same bracket. Coarse or deferred accounting can exceed elapsed time. The Linux trace tool now reports each counter interval relative to the frame start after capture. It omits CPU deltas across migrations, retains valid task deltas and adds no live reads. A tick recorded during an update cannot identify its cause.
+
+Three launches each alternated 100 paired builds after ten warm-up pairs. Measured only the mesh builder on the main thread with prepared joints. For the 61-year-old in the short cut, the new near mesh cost a median paired 331, 80 and 465 µs more per build. The original median build times ranged from 36.7 to 38.6 ms. Near p95 fell in two runs and rose in one. Crowd template differences ranged from −137 to +77 µs. The 11 sample identities matched in vertex and index counts, with identical arrays for the crowd and for near meshes through age 36. This measures one-time generation cost, excluding graphics and scheduling.
+
+In the four supplemental headless minutes, the full crowd passed both times with 128 submitted on every one of 8,634 and 8,536 frames. Peaks were 66.894 and 95.889 ms. Both native walks peaked at 37 visible residents. The first **failed** the 100 ms check at 103.741 ms on frame 5,541. The second passed at 25.049 ms. The p99 times were 8.876 and 9.247 ms.
+
+The failed frame spent 0.254 ms processing people and 92.522 ms in building updates. That included 37.430 ms in the pump, 24.213 ms in room lights and 13.827 ms in passages. The 107.21 ms sample window on CPU 2 had no faults or cgroup throttles. It recorded 90 ms of steal across eight intervals. One 2.2 ms interval recorded 20 ms of steal and 25.2 ms of running time. These counters cannot be subtracted from the wall time.
+
+For a repeat with the same sampler, original, revised, revised and original native walks peaked at 87.307, 24.270, 27.845 and 46.836 ms respectively. All four passed with 37 visible at peak. The first failure did not repeat. This small sample establishes neither a speedup nor a fix for the historical 255.7 ms hitch.
+
 ## Hair behind the ear · 2026-12-27
 
 [Controlled views and street replay](docs/reports/ear-and-sideburn.md) against 309c44f on Linux x86-64 EPYC 9V74 with a four-CPU quota. Godot 4.5.2 Forward+ used llvmpipe software Vulkan and FSR2 at 1600×900. Laptop 0.75 shade retained 11 draws and 72,722 primitives. Medium 0.80 sun retained 35 and 363,610. The silver walker kept 7,118 vertices and 13,907 triangles. These are mesh build changes. No new shader work. Hardware GPU, M2 and MacBook Neo performance remains unverified.
