@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux visual checks PASS for the [short crown](docs/reports/short-crown-profile.md). The first version failed the new forward drop check. Both presets passed with the revision. Street measurements depend on draw order. [Minute traces](BENCHMARKS.md#short-crown-at-five-metres--2026-12-27) are separate. Tier 2 Characters stays open.
+
 Linux visual checks PASS for the [receding fringe and profile eye](docs/reports/fringe-and-profile.md). Both presets now pass the off-centre tip, temple texture and profile checks. The paired street replay supports the fringe change. Street striping is inconclusive. The flat crown and cheek remain visible. Tier 2 Characters stays open.
 
 Linux visual checks PASS for [silver temples and eye corners](docs/reports/temple-and-lash.md). The original fails the Medium eye isolation limit and both new oblique checks. The first wider taper fails the Laptop hair detail limit. All 22 revised sequences pass. See [Linux traces](BENCHMARKS.md#silver-temples-and-eye-corners--2026-12-27). Tier 2 Characters remains open for the pointed fringe, variable street seam and small eyes in shade.

@@ -130,6 +130,21 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Short crown at five metres · 2026-12-27
+
+[Paired renders and replay order](docs/reports/short-crown-profile.md) against 66a7966 on Linux x86-64 EPYC 9V74, four CPUs of quota. Godot 4.5.2 Forward+, llvmpipe software Vulkan, 1600×900 FSR2. Laptop 0.75 shade held 11 draws / 72,722 primitives. Medium 0.80 sun held 35 / 363,610. The near walker retained 7,118 vertices and 13,907 triangles. The formula changes only at mesh build. These counts cannot establish GPU performance on an M2 or MacBook Neo.
+
+Separate headless checks used `python3 -B tools/trace_walk_linux.py --minute`, then `--crowd` twice, then the walk again. No concurrent game renders. The supplemental test requires every frame below 100 ms.
+
+| Scene | Frames | p99 ms | Longest frame ms | People on that frame ms | Limit |
+|---|---:|---:|---:|---:|---|
+| Walk | 8,684 | 8.201 | 35.129 | 5.384 | PASS |
+| Stress | 8,683 | — | 26.874 | 25.839 | PASS |
+| Stress repeat | 8,675 | — | 50.450 | 46.519 | PASS |
+| Walk repeat | 8,693 | 8.422 | 22.116 | 0.260 | PASS |
+
+Both walks peaked at 37 visible. Both stress runs submitted all 128 people throughout. On the 50.450 ms frame the visibility interval was 40.826 ms and crowd poses took 3.372 ms. There were no mesh jobs. Timing varied across runs on the previous revision too. The historical 255.7 ms hitch is unresolved.
+
 ## Receding fringe and profile eye · 2026-12-27
 
 [Game comparisons](docs/reports/fringe-and-profile.md) against fab1044. Godot 4.5.2 Forward+ at 1600×900 with FSR2. Linux x86-64 EPYC 9V74, four CPUs of quota and llvmpipe software Vulkan. Laptop 0.75 in shade still took 11 draws and 72,722 primitives. Medium 0.80 in sun still took 35 draws and 363,610 primitives. The silver walker stayed at 7,118 vertices and 13,907 triangles. The shader adds arithmetic without new texture reads. Hardware GPU time, M2 and MacBook Neo remain unverified.
