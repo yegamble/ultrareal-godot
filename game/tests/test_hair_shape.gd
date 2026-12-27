@@ -1,6 +1,26 @@
 extends TestCase
 
 
+func test_short_lock_image_gradients() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(12, 10, false, Image.FORMAT_RGB8)
+	var start := Vector2i.ONE
+	image.fill(Color.GRAY)
+	check_eq(Capture.lock_gradients(image, start), Vector2.ZERO, "flat scalp lacks texture")
+	for y: int in 10:
+		for x: int in 12:
+			var v := 10 * (x + y)
+			image.set_pixel(x, y, Color8(v, v, v))
+	var stripes := Capture.lock_gradients(image, start)
+	check(absf(stripes.x - sqrt(200.0)) < 0.01 and stripes.y > 0.99, "diagonal band has one direction")
+	for y: int in 10:
+		for x: int in 12:
+			var v := 10 * (x + absi(y - 5))
+			image.set_pixel(x, y, Color8(v, v, v))
+	var bend := Capture.lock_gradients(image, start)
+	check(bend.x > 10.0 and bend.y < 0.25, "two directions retain contrast")
+
+
 func test_hair_bundles_follow_scalp() -> void:
 	for style: int in [BodyParams.HAIR_SHORT, BodyParams.HAIR_LONG, BodyParams.HAIR_CURLY, BodyParams.HAIR_PONYTAIL]:
 		var p := BodyParams.from_identity(BodyParams.canonical("female"))
@@ -490,6 +510,39 @@ func test_loose_lock_tapers_below_the_ear() -> void:
 				check(previous > 0.75 and previous < 1.0, "free end retains breadth without a deep profile")
 
 
+func test_short_fringe_sweep() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	const SHELL := 44 * 20 + 1
+	# Hold the grey walker's head fixed and reverse the part.
+	var p := BodyParams.from_identity(Capture.AGE_CAST[2])
+	for seed_id: int in [51, 52, 43, 119]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		if not check_eq(m._v.size(), SHELL + 15 * 7, "same short shell and wisp budget"):
+			continue
+		# Measure local scalloping on the lowest ring independently
+		# of the broad sweep. Distances use a 230 mm reference head.
+		var error := 0.0
+		for col: int in range(8, 15):
+			var i := 4 * col + 1
+			var delta := m._c0[i] - 0.5 * (m._c0[i - 4] + m._c0[i + 4])
+			error += delta * delta
+			for row: int in range(1, 6):
+				i += 4 * 44
+				check(m._c0[i] > m._c0[i - 4 * 44], "fringe rows rise without folding back")
+		var rms := 230.0 * sqrt(error / 7.0)
+		var widths: Array[float] = []
+		for k: int in 8:
+			var start := SHELL + 7 * k
+			widths.append(230.0 * m._v[start].distance_to(m._v[start + 1]) / p.head_h)
+		var spread: float = widths.max() - widths.min()
+		print("    short fringe %d local RMS %.2f mm, width spread %.2f mm" % [seed_id, rms, spread])
+		check(rms < 3.5, "avoid single-column scallops across the short fringe")
+		check(spread > 7.0 and widths.min() > 6.0 and widths.max() < 16.0, "mix wisps with broader sections")
+
+
 func test_short_locks_stay_below_crest_and_separate() -> void:
 	# Include the short blond cut from the five-metre resident capture.
 	for seed_id: int in [-221004274964534385, 43, 52, 119]:
@@ -620,6 +673,12 @@ func test_balding_hair_wraps_behind_both_ears() -> void:
 			var back := _bald_edge(m, 33)
 			for side: int in 2:
 				var col := 41 if side == 0 else 25
+				var step := -1 if side == 0 else 1
+				# At the lower edge, follow the ear before turning back
+				# towards the neck. A straight diagonal reads as a wedge.
+				var behind_ear := (m._v[col - step].y - m._v[col].y) / p.head_h
+				var toward_nape := (m._v[col].y - m._v[col + step].y) / p.head_h
+				check(toward_nape > 0.0 and behind_ear > toward_nape + 0.04, "rounded hairline behind ear")
 				var edge := _bald_edge(m, col)
 				check(edge > 0.53 and back - edge > 0.035, "hair rises from behind the ear")
 				var flow := m._c0[4 * (5 * 44 + col) + 2] - m._c0[4 * (2 * 44 + col) + 2]
