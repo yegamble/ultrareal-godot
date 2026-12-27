@@ -591,3 +591,40 @@ func test_hair_contact_at_ear() -> void:
 			var rear := 43 if col == 1 else 23
 			check(m._uv[start + 2 * 44 + rear].y > 0.0, "no skin patch behind the ear")
 			check(m._uv[start + 5 * 44 + col].y > 0.0, "full hair colour above the taper")
+
+
+# Cross the upper cutout at median strand coverage, in head heights.
+func _bald_edge(m: HumanMesh, col: int) -> float:
+	for row: int in range(6, -1, -1):
+		var i := row * 44 + col
+		var coverage := m._c0[4 * i + 3]
+		if coverage >= 0.5:
+			var t := inverse_lerp(coverage, m._c0[4 * (i + 44) + 3], 0.5)
+			return (lerpf(m._v[i].y, m._v[i + 44].y, t) - m.p.chin_y) / m.p.head_h
+	return 0.0
+
+
+func test_balding_hair_wraps_behind_both_ears() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	p.hair_style = BodyParams.HAIR_BALD
+	for seed_id: int in [3228521558039840543, 119, 72, 442]:
+		p.seed = seed_id
+		var younger := Vector2.ZERO
+		for age: int in [30, 65]:
+			p.age = age
+			var m := HumanMesh.new()
+			m.p = p
+			m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+			if not check_eq(m._v.size(), 44 * 8, "same balding shell budget"):
+				continue
+			var back := _bald_edge(m, 33)
+			for side: int in 2:
+				var col := 41 if side == 0 else 25
+				var edge := _bald_edge(m, col)
+				check(edge > 0.53 and back - edge > 0.035, "hair rises from behind the ear")
+				var flow := m._c0[4 * (5 * 44 + col) + 2] - m._c0[4 * (2 * 44 + col) + 2]
+				check((flow if side == 1 else -flow) > 0.008, "short fibres sweep back on both sides")
+				if age == 30:
+					younger[side] = edge
+				else:
+					check(younger[side] - edge > 0.02, "recession exposes more scalp with age")

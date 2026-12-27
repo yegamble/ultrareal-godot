@@ -1,5 +1,5 @@
 extends "res://devtools/people_preview.gd"
-## Paused five-metre walk. Pass <directory> [walk|residents|curls] [Laptop|Medium]
+## Paused five-metre walk. Pass <directory> [walk|residents|curls|age] [Laptop|Medium]
 ## Use "curls" for the five walk identities with the same curly cut.
 ## Append "pan" to "residents Laptop" to check hair stability at walking distance.
 ## Use "shade" to isolate skylight, or "side" for alternate headings in low sun.
@@ -7,6 +7,9 @@ extends "res://devtools/people_preview.gd"
 ## Append "check-jaw" to "residents Medium side" for the jaw shadow.
 ## Append "check-mouth" to "curls Medium side" or "curls Laptop side" to pan across a profile.
 ## Use "residents Medium check-lid" for the lower eyelid regression.
+## Use "age Medium check-age" for the cheek. Insert "side" before
+## "check-age" for the temple and nape pan on Medium or Laptop.
+## Use "age Medium bridge" or "age Laptop bridge" for a frontal nose in diffuse light.
 ## Use "stride" to track the centre walker for another 0.4 s.
 ## Use "turn" for a profile glance while tracking the second walker.
 ## Use "trees" to compare the same walkers against streamed vegetation.
@@ -36,16 +39,48 @@ const RESIDENTS: Array[Dictionary] = [
 ]
 
 
+# First walker uses the appearance of a resident walking through suburb 7 at 17:15.
+# Include both light and dark receding hair, a younger control, and full cuts.
+const AGE_CAST: Array[Dictionary] = [
+	{"id": 61, "appearance_seed": 3228521558039840543, "sex": 1, "age_years": 61, "occupation": 2,
+		"height_m": 1.85610938, "build": 166, "skin": 116, "hair_style": 3, "hair_color": 6, "flags": 0,
+		"top_rgb": Color8(150, 40, 50), "bottom_rgb": Color8(90, 80, 70)},
+	{"id": 62, "appearance_seed": 119, "sex": 1, "age_years": 72, "occupation": 5,
+		"height_m": 1.70, "build": 115, "skin": 36, "hair_style": 3, "hair_color": 7, "flags": 1,
+		"top_rgb": Color8(115, 107, 89), "bottom_rgb": Color8(77, 72, 64)},
+	{"id": 63, "appearance_seed": 51, "sex": 0, "age_years": 67, "occupation": 5,
+		"height_m": 1.65, "build": 130, "skin": 91, "hair_style": 0, "hair_color": 6, "flags": 0,
+		"top_rgb": Color8(147, 82, 84), "bottom_rgb": Color8(90, 80, 70)},
+	{"id": 64, "appearance_seed": 72, "sex": 1, "age_years": 35, "occupation": 2,
+		"height_m": 1.82, "build": 115, "skin": 184, "hair_style": 3, "hair_color": 0, "flags": 0,
+		"top_rgb": Color8(130, 150, 185), "bottom_rgb": Color8(71, 71, 75)},
+	{"id": 65, "appearance_seed": 247, "sex": 0, "age_years": 77, "occupation": 5,
+		"height_m": 1.60, "build": 187, "skin": 196, "hair_style": 4, "hair_color": 6, "flags": 0,
+		"top_rgb": Color8(93, 118, 115), "bottom_rgb": Color8(87, 72, 81)},
+]
+
+
 func _run(mode: String) -> void:
 	_env()
 	BenchUtil.set_render_size(Vector2i(1600, 900))
 	var args := OS.get_cmdline_user_args()
 	var variant: String = args[3] if args.size() > 3 else ""
 	var valid := variant in ["", "shade", "side", "pan", "stride", "trees", "turn"]
+	if variant == "bridge":
+		valid = mode == "age" and args[2].capitalize() in ["Laptop", "Medium"]
 	if variant == "check-lid":
 		valid = mode == "residents" and args[2].capitalize() == "Medium"
 	if mode == "gaze":
 		valid = variant in ["left", "centre", "right", "closed-left", "closed-right"]
+	var verify_age := args.has("check-age")
+	if verify_age:
+		var side_view := variant == "side" and args[2].capitalize() in ["Medium", "Laptop"]
+		var front_view := variant == "check-age" and args[2].capitalize() == "Medium"
+		if mode != "age" or not (side_view or front_view):
+			push_error("Age regression needs age Medium or a side view on Medium or Laptop")
+			quit(1)
+			return
+		valid = true
 	var verify_jaw := args.has("check-jaw")
 	var verify_mouth := args.has("check-mouth")
 	if verify_mouth and (mode != "curls" or variant != "side" or args[2].capitalize() not in ["Laptop", "Medium"]):
@@ -71,9 +106,13 @@ func _run(mode: String) -> void:
 		for node in root.get_children():
 			if node is WorldEnvironment:
 				settings.apply_to_environment(node.environment)
+				if variant == "bridge":
+					# Fill from the street around the subject, without direct sun.
+					node.environment.ambient_light_sky_contribution = 0.35
+					node.environment.ambient_light_color = Color.WHITE
 			elif node is DirectionalLight3D:
 				settings.apply_to_sun(node)
-				if variant == "shade":
+				if variant in ["shade", "bridge"]:
 					node.visible = false
 				elif variant in ["side", "turn"]:
 					node.rotation = Vector3(deg_to_rad(-24.0), deg_to_rad(74.0), 0.0)
@@ -89,6 +128,10 @@ func _run(mode: String) -> void:
 		var d: Dictionary
 		if mode == "residents":
 			d = RESIDENTS[i]
+		elif mode == "age":
+			# Centre the same suburb walker under the frontal camera.
+			var slot: int = 2 - i if variant == "bridge" and i <= 2 else i
+			d = AGE_CAST[slot]
 		else:
 			d = BodyParams.canonical(["male", "female", "male", "female", "elder"][i])
 			d.appearance_seed = [52, 51, 43, 442, 119][i]
@@ -139,6 +182,26 @@ func _run(mode: String) -> void:
 		push_error("Temple regression needs residents Medium side at 1600×900")
 		quit(1)
 		return
+	if verify_age:
+		if image.get_size() != Vector2i(1600, 900):
+			push_error("Age regression needs a 1600×900 capture")
+			quit(1)
+			return
+		if variant == "side":
+			var bands := temple_bands(image, Vector2i(363, 265))
+			print("Grey temple bands %.1f%%, local variation %.1f%%" % [100.0 * bands.x, 100.0 * bands.y])
+			if bands.x > 0.06 or bands.y < 0.025 or bands.y > 0.11:
+				push_error("Striped or featureless hair above the ear")
+				quit(1)
+				return
+		else:
+			var high := hair_sample(image, Vector2i(353, 278)).y
+			var low := hair_sample(image, Vector2i(348, 284)).y
+			print("Upper cheek minus lower cheek luma %.2f" % (high - low))
+			if high - low < 5.0 or high - low > 20.0:
+				push_error("Flat or sharply hollowed cheek on the older walker")
+				quit(1)
+				return
 	if verify_jaw:
 		if image.get_size() != Vector2i(1600, 900):
 			push_error("Jaw regression needs residents Medium side at 1600×900")
@@ -208,8 +271,29 @@ func _run(mode: String) -> void:
 			_report_lids(image, 793, 807, 300)
 	print("draws ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		" primitives ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
-	if verify_mouth:
-		var passed := await _pan(image, true)
+	if variant == "bridge":
+		if image.get_size() != Vector2i(1600, 900):
+			push_error("Nasal bridge check needs 1600×900")
+			quit(1)
+			return
+		for centre: Vector2i in [Vector2i(793, 283), Vector2i(810, 283)]:
+			var shadow := eye_shadow(image, centre)
+			print("Eye core and corner ratio ", shadow)
+			if shadow.x < 0.55 or shadow.y < 0.19 or shadow.y > 0.44:
+				push_error("Eye lost its dark centre or tapered corners")
+				quit(1)
+				return
+		if not await _pan(image, "bridge"):
+			push_error("Missing or harsh nasal side plane in diffuse light")
+			quit(1)
+			return
+	elif verify_age and variant == "side":
+		if not await _pan(image, "age"):
+			push_error("Flickering hair near the ear")
+			quit(1)
+			return
+	elif verify_mouth:
+		var passed := await _pan(image, "mouth")
 		if not passed:
 			push_error("Missing crease, dark spot or flash on the stubbled profile")
 			quit(1)
@@ -223,8 +307,8 @@ func _run(mode: String) -> void:
 	elif variant in ["stride", "turn"]:
 		var subject := 2
 		if variant == "turn":
-			subject = 1
-			poses[subject].look_at_dir = Vector3(0.34, 0, 1)
+			subject = 0 if mode == "age" else 1
+			poses[subject].look_at_dir = Vector3(-0.07 if mode == "age" else 0.34, 0, 1)
 		var calibrated := mode == "curls" and args[2].capitalize() == "Medium" and variant == "turn"
 		await _stride(steps, subject, calibrated)
 	quit()
@@ -294,7 +378,7 @@ func _stride(steps: PackedVector3Array, subject: int, calibrated: bool) -> void:
 
 # A one-pixel lateral step in the depth plane of the walkers. Keep the
 # pose fixed. Parallax and FSR2 reconstruction both contribute to change.
-func _pan(previous: Image, check_mouth: bool = false) -> bool:
+func _pan(previous: Image, target: String = "residents") -> bool:
 	var pitch := 10.0 * tan(deg_to_rad(cam.fov * 0.5)) / previous.get_height()
 	# The crown patches miss isolated flashes where short hair meets skin.
 	const TEMPLES := [Vector2i(333, 310), Vector2i(367, 310), Vector2i(581, 326),
@@ -309,7 +393,11 @@ func _pan(previous: Image, check_mouth: bool = false) -> bool:
 	var temple_error := 0.0
 	var peak := 0.0
 	var total := 0.0
-	if check_mouth:
+	if target == "bridge":
+		var front := nasal_planes(previous, Vector2i(801, 288))
+		edges.append(front.x)
+		interiors.append(front.y)
+	if target == "mouth":
 		edges.append(profile_crease(previous, Vector2i(330, 302)).x)
 		interiors.append(profile_crease(previous, Vector2i(331, 302)).y)
 	for frame: int in range(1, 9):
@@ -318,7 +406,19 @@ func _pan(previous: Image, check_mouth: bool = false) -> bool:
 		RenderingServer.force_draw(false, 1.0 / 60)
 		var current := root.get_texture().get_image()
 		BenchUtil.save_image(current, out_dir.path_join("pan%d.png" % frame))
-		if check_mouth:
+		if target == "bridge":
+			var planes := nasal_planes(current, Vector2i(801 - frame, 288))
+			edges.append(planes.x)
+			interiors.append(planes.y)
+			peak = maxf(peak, pan_stats(previous, current, Rect2i(793 - frame, 287, 18, 6)).y)
+			previous = current
+			continue
+		if target == "age":
+			var nape := Rect2i(355 - frame, 258, 18, 26)
+			peak = maxf(peak, pan_stats(previous, current, nape).y)
+			previous = current
+			continue
+		if target == "mouth":
 			# A silhouette alone can pass on background contrast. Look
 			# a pixel into the cheek for a dip against both flanks.
 			edges.append(profile_crease(current, Vector2i(330 - frame, 302)).x)
@@ -346,7 +446,16 @@ func _pan(previous: Image, check_mouth: bool = false) -> bool:
 		beard_error += beard.x
 		beard_peak = maxf(beard_peak, beard.y)
 		previous = current
-	if check_mouth:
+	if target == "bridge":
+		edges.sort()
+		interiors.sort()
+		print("Median nose contrast left %.1f%%, right %.1f%%, peak step %.0f" % [
+			100.0 * edges[4], 100.0 * interiors[4], peak])
+		return minf(edges[4], interiors[4]) >= 0.08 and maxf(edges[4], interiors[4]) <= 0.17 and peak <= 16.0
+	if target == "age":
+		print("Peak luma step from temple to nape ", peak)
+		return peak <= 18.0
+	if target == "mouth":
 		edges.sort()
 		interiors.sort()
 		var edge := edges[4]
@@ -359,6 +468,30 @@ func _pan(previous: Image, check_mouth: bool = false) -> bool:
 	print("Motion-compensated hair luma RMSE ", sqrt(total / 8.0))
 	print("Motion-compensated beard luma RMSE ", sqrt(beard_error / (8 * BEARD.get_area())), " peak ", beard_peak)
 	return true
+
+
+# In a 10×8 patch compare each interior pixel with its neighbours
+# two columns away. Long stripes persist when averaged down a column.
+# Keep the unaveraged variation too so a blank swatch cannot pass.
+static func temple_bands(image: Image, start: Vector2i) -> Vector2:
+	var light := 0.0
+	var stripes := 0.0
+	var local := 0.0
+	for x: int in 10:
+		var column := 0.0
+		for y: int in 8:
+			var at := start + Vector2i(x, y)
+			var centre := _luma(image.get_pixelv(at))
+			light += centre
+			if x >= 2 and x < 8:
+				var sides := _luma(image.get_pixel(at.x - 2, at.y)) + _luma(image.get_pixel(at.x + 2, at.y))
+				var delta := centre - 0.5 * sides
+				local += delta * delta
+				column += delta
+		stripes += column * column
+	if light <= 0.0:
+		return Vector2.ZERO
+	return Vector2(sqrt(stripes / 6.0) / 8.0, sqrt(local / 48.0)) / (light / 80.0)
 
 
 # A profile shows only a few pixels between the lip tip and corner.
@@ -454,6 +587,27 @@ static func cheek_transition(image: Image, start: Vector2i, span: int) -> Vector
 	for i: int in range(2, span):
 		peak = maxf(peak, levels[i - 2] - levels[i])
 	return Vector2(peak, light - shade) / light if light > 0.0 else Vector2.ZERO
+
+
+# Five 2×4 patches above the nostrils. Compare each wall to the mean
+# of the ridge and adjacent cheek so a sideways gradient cancels out.
+static func nasal_planes(image: Image, ridge: Vector2i) -> Vector2:
+	var strips := PackedFloat32Array()
+	for i: int in range(-2, 3):
+		var light := 0.0
+		for y: int in range(ridge.y, ridge.y + 4):
+			var x := ridge.x + 4 * i
+			light += _luma(image.get_pixel(x, y)) + _luma(image.get_pixel(x + 1, y))
+		strips.append(light)
+	var left := strips[0] + strips[2]
+	var right := strips[4] + strips[2]
+	# A single broad shadow also dips against both cheeks. Require
+	# the central ridge to rise above the two side planes.
+	if strips[1] + strips[3] >= 1.96 * strips[2]:
+		return Vector2.ZERO
+	if minf(left, right) <= 0.0:
+		return Vector2.ZERO
+	return Vector2(1.0 - 2.0 * strips[1] / left, 1.0 - 2.0 * strips[3] / right)
 
 
 # On a frontal view, require two darker wings beside the septum. A

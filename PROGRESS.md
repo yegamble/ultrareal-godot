@@ -6,6 +6,10 @@ Only verified facts go here, newest first.
 
 - [Joint limits of people](docs/reports/people-joint-limits.md). A validator now checks poses against measured human joint ranges and speeds. The sweep recorded 57 kinds of error in today's poses, mainly ankles in every gait, folded elbows and the legs in a jump. The animation is unchanged.
 
+- [Nose and eye corners at five metres](docs/reports/nasal-bridge.md). Older faces have more depth between the eyes and softer lash shadows in the corners. Checked a moving camera, a walking glance and three views in the suburb.
+
+- [Ageing temples and cheeks](docs/reports/ageing-temples.md). Shorter tufts wrap around the ear, the grey hairline curves towards the crown and the upper cheek catches more light on older faces.
+
 - [Mouth contrast in profile](docs/reports/profile-lips.md). The lip crease remains visible in low sun during a five-metre camera pan. The Linux walk tracer separates delays during and between observations.
 
 - [Curly temples and ear light](docs/reports/curly-temple.md). Paused street profiles have shorter curls in front of the ear. All 128 walkers kept identical pose and colour data in paired submission tests.

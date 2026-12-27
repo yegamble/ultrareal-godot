@@ -424,6 +424,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					vec2 face_pixel = fwidth(uv);
 					float small = smoothstep(0.008, 0.022, face_pixel.y);
 					float age = smoothstep(0.32, 0.82, coord);
+					float mature = small * smoothstep(0.17, 0.87, age);
 					float trait = hh_hash(L.skin.rg + L.iris.gb);
 					vec3 rest = vec3(0.0);
 #ifdef HH_RESTING_FACE
@@ -442,6 +443,17 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					sss *= 1.0 - (0.38 + 0.34 * small) * (1.0 - cheek) * face;
 					float wall = hh_ellipse(q, vec2(0.057 - 0.12 * (q.y + 0.13), -0.101), vec2(0.024, 0.085), 0.85);
 					albedo *= 1.0 - small * 0.15 * wall;
+					if (age > 0.17 && q.x < 0.105 && q.y > -0.156 && q.y < 0.032) {
+						// Shelter the sloping walls from skylight. Fade into the
+						// inner sockets above and the existing tip light below.
+						float bridge = mature * (1.0 - smoothstep(0.042, 0.094, abs(q.y + 0.062)));
+						float shelter = 0.30 * bridge * wall;
+						float ridge = 1.0 - smoothstep(0.0, 0.038, q.x);
+						occl *= 1.0 - shelter;
+						// Offset the direct-light share of AO (0.30 in human.gdshader)
+						// so a sunlit wall keeps its own modelling from the mesh.
+						albedo *= 1.0 + 0.30 * shelter + 0.058 * bridge * ridge;
+					}
 					float hollow = hh_ellipse(q, vec2(0.127, 0.013), vec2(0.094, 0.075), 0.58);
 					// The orbital recess already shades the upper lid. At street
 					// scale keep a narrow plane of skin between lash and brow.
@@ -465,6 +477,16 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					float nasolabial = hh_ellipse(vec2(fold, q.y), vec2(0.0, -0.252),
 							vec2(0.009 + 0.014 * small, 0.078 + 0.007 * small), 0.8);
 					albedo *= 1.0 - (0.05 + 0.15 * age + small * (0.14 + 0.13 * smile)) * nasolabial;
+					// As the lower cheek loses fullness, keep light on the
+					// bone and shelter the broad plane below. The hollow
+					// rises towards the ear and lifts with the cheek.
+					if (age > 0.17 && q.y < -0.04 && q.y > -0.41) {
+						float relief = mature * face;
+						float slope = q.y - 0.54 * (q.x - 0.206) - 0.016 * smile;
+						float under = hh_ellipse(vec2(q.x, slope), vec2(0.206, -0.238), vec2(0.068, 0.063), 0.84);
+						albedo *= 1.0 + relief * (0.23 * flush * cheek - 0.28 * under - 0.18 * nasolabial);
+						occl *= 1.0 - 0.18 * relief * under;
+					}
 					if (q.y < -0.075 && q.y > -0.235 && q.x < 0.105) {
 						// Separate the two nostrils with a narrow strip of skin.
 						float nostril = hh_ellipse(vec2(q.x, q.y + 0.22 * (q.x - 0.044)),
@@ -648,18 +670,23 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float cover = small * edge * (0.16 * lid + 0.14 * corner);
 						occl *= 1.0 - cover;
 						albedo *= 1.0 + (0.24 + 0.14 * small) * edge * lid;
-						albedo *= 1.0 - edge * ((0.87 - 0.16 * small) * lash + (0.34 - 0.27 * small) * crease + (0.09 + 0.23 * age + 0.20 * open_lid) * bag);
+						// On a small, deep-set eye the filtered lash covers both
+						// corners. Let some light through there as the lid opens.
+						float softening = mature * (1.0 - blink);
+						float outer = softening * rim;
+						albedo *= 1.0 - edge * ((0.87 - 0.16 * small - 0.14 * outer) * lash
+								+ (0.34 - 0.27 * small) * crease + (0.09 + 0.23 * age + 0.20 * open_lid) * bag);
 						// Resolve the reflected lid at subpixel apertures.
 						color = mix(color, L.skin, 0.045 * small * arc);
 						albedo = mix(albedo, color * (1.0 - 0.32 * small), eye);
 						// Seen from the street, the upper lashes share a pixel
 						// with the exposed iris. They shade both skin and eye.
 						float lash_shadow = small * edge * lash;
-						albedo *= 1.0 - lash_shadow * (0.39 + 0.30 * eye);
+						albedo *= 1.0 - lash_shadow * (0.39 + 0.30 * eye - 0.24 * outer);
 						// An open eye exposes a taper of sclera. At a distance
 						// the lashes merge into it before they reach the corners.
 						float taper = open_lid * edge * rim;
-						albedo *= 1.0 - 0.55 * small * edge * corner * (1.0 - 0.56 * taper);
+						albedo *= 1.0 - (0.55 * small - 0.22 * softening) * edge * corner * (1.0 - 0.56 * taper);
 						albedo *= 1.0 + 0.56 * taper * lash;
 						rough = mix(rough, 0.23 + 0.61 * small, eye);
 						sss *= (1.0 - eye) * (1.0 - edge * lash);

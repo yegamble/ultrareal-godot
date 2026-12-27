@@ -305,6 +305,26 @@ func test_cheek_transition_separates_soft_light_from_flat_skin() -> void:
 		check(soft.is_equal_approx(Vector2(0.2, 0.5)), "a soft edge retains the same overall contrast")
 
 
+func test_nasal_planes_ignore_gradients() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(18, 4, false, Image.FORMAT_L8)
+	var ridge := Vector2i(8, 0)
+	image.fill(Color.BLACK)
+	check_eq(Capture.nasal_planes(image, ridge), Vector2.ZERO, "unlit face")
+	image.fill(Color8(122, 122, 122))
+	image.fill_rect(Rect2i(4, 0, 10, 4), Color8(100, 100, 100))
+	check_eq(Capture.nasal_planes(image, ridge), Vector2.ZERO, "a single shadow lacks a ridge")
+	for i: int in 5:
+		var n := 100 + 10 * i
+		image.fill_rect(Rect2i(i * 4, 0, 2, 4), Color8(n, n, n))
+	check_eq(Capture.nasal_planes(image, ridge), Vector2.ZERO, "linear falloff")
+	image.fill_rect(Rect2i(4, 0, 2, 4), Color8(99, 99, 99))
+	var left := Capture.nasal_planes(image, ridge)
+	check(left.is_equal_approx(Vector2(0.1, 0.0)), "one visible wall")
+	image.fill_rect(Rect2i(12, 0, 2, 4), Color8(104, 104, 104))
+	check(Capture.nasal_planes(image, ridge).is_equal_approx(Vector2(0.1, 0.2)), "independent planes")
+
+
 func test_nose_separation_requires_two_shadows() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var image := Image.create(6, 7, false, Image.FORMAT_RGB8)
@@ -486,6 +506,24 @@ func test_reused_head_radii_match_direct_profile() -> void:
 	check(worst < 0.000001, "reused radii match the direct solve to a micrometre")
 
 
+func test_temple_bands_distinguish_stripes_from_short_tufts() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(12, 10, false, Image.FORMAT_RGB8)
+	var start := Vector2i.ONE
+	patch.fill(Color.BLACK)
+	check_eq(Capture.temple_bands(patch, start), Vector2.ZERO, "black control")
+	patch.fill_rect(Rect2i(1, 1, 10, 8), Color8(100, 100, 100))
+	check_eq(Capture.temple_bands(patch, start), Vector2.ZERO, "ignore dark border")
+	for halves: bool in [false, true]:
+		for y: int in 8:
+			for x: int in 10:
+				var level := 110 if ((x + 1) % 4 < 2) != (halves and y >= 4) else 90
+				patch.set_pixel(x + 1, y + 1, Color8(level, level, level))
+		var bands := Capture.temple_bands(patch, start)
+		check_near(bands.y, 0.2, 0.001, "texture remains")
+		check_near(bands.x, 0.0 if halves else 0.2, 0.001, "only full stripes survive averaging")
+
+
 func test_bald_temple_and_ear_profile() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("male"))
 	var widths: Array[float] = []
@@ -530,6 +568,37 @@ func _face_depth_mm(m: HumanMesh, x_mm: float, y_mm: float) -> float:
 				previous = point
 				break
 	return NAN
+
+
+func test_nasal_bridge_relief_into_the_brow() -> void:
+	const SEEDS := [3228521558039840543, 119, 51, 442]
+	var total := Vector3.ZERO
+	for seed_id: int in SEEDS:
+		var p := BodyParams.from_identity(BodyParams.canonical("male" if seed_id % 2 else "female"))
+		p.seed = seed_id
+		var younger := 0.0
+		for age: int in [32, 68]:
+			p.age = age
+			var m := HumanMesh.new()
+			m.p = p
+			m.j = HumanSkeleton.joints(p)
+			m._trunk(52)
+			# From just off centre to the inner wall of the socket, on
+			# a 230 mm head. Keep skull and nose identity fixed across ages.
+			var root := _face_depth_mm(m, 1, 0) - _face_depth_mm(m, 12, 0)
+			if age == 32:
+				younger = root
+				continue
+			check(root - younger > 1.0 and root - younger < 3.5, "modest increase in root relief")
+			total += Vector3(
+				_face_depth_mm(m, 1, 10) - _face_depth_mm(m, 12, 10),
+				root,
+				_face_depth_mm(m, 1, -12) - _face_depth_mm(m, 12, -12))
+	var mean := total / SEEDS.size()
+	print("    nasal relief above, at and below the eye line in mm ", mean)
+	check(mean.x > 2.0 and mean.x < 5.0, "the bridge blends into the brow")
+	check(mean.y > 5.5 and mean.y < 9.0, "bridge projects between the eyes")
+	check(mean.z > mean.y and mean.z < 12.0, "relief increases towards the tip")
 
 
 func test_forward_cheek_normals() -> void:
@@ -588,6 +657,13 @@ func test_brow_and_cheek_relief() -> void:
 		m.p = BodyParams.from_identity(identity)
 		m.j = HumanSkeleton.joints(m.p)
 		m._trunk(52)
+		# At both the cheekbone and the hollow, falling back to trunk
+		# height would shade even the youngest face as an older adult.
+		for level: float in [0.260, 0.363]:
+			var front := m._jaw_start + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(level) + m._jaw_columns / 2
+			for side: int in [-1, 1]:
+				var age := m._c0[4 * (front + 6 * side) + 1]
+				check_near(age, float(identity.age_years) * 0.01, 0.00001, "cheek carries resident age")
 		var relief := Vector2(
 			_face_depth_mm(m, 32, 20) - _face_depth_mm(m, 32, 9),
 			_face_depth_mm(m, 44, -24) - _face_depth_mm(m, 44, -10))
