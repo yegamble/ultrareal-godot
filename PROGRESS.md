@@ -6,6 +6,8 @@ Only verified facts go here, newest first.
 
 - [Joint limits of people](docs/reports/people-joint-limits.md). A validator now checks poses against measured human joint ranges and speeds. The sweep recorded 57 kinds of error in today's poses, mainly ankles in every gait, folded elbows and the legs in a jump. The animation is unchanged.
 
+- [Curly temples and ear light](docs/reports/curly-temple.md). Paused street profiles have shorter curls in front of the ear. All 128 walkers kept identical pose and colour data in paired submission tests.
+
 - [Jaw shadow and resident scans](docs/reports/jaw-shadow.md). The outer jaw now separates from the neck in profile. Visibility and capsule scans traverse residents directly in arrival order.
 
 - [Lower eyelids and late frames](docs/reports/lower-lid-light.md). A walking glance leaves a softer shadow on skin. The trace retains timing thread delays for peaks outside the detailed frame list.

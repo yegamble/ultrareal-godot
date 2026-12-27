@@ -1013,11 +1013,12 @@ func _ear(sg: float) -> void:
 			var light: float = profile.z
 			if k == 3:
 				x -= 0.0035 * GROOVE[i]
-				light -= 0.51 * GROOVE[i]
+				light -= 0.64 * GROOVE[i]
 			elif k == 4:
 				# Raise the antihelix at the back and the tragus in front.
 				x += 0.005 * RIDGE[i] - 0.002
-				light = 0.35 + 0.59 * RIDGE[i]
+				# Shelter the bowl but keep light on the raised cartilage.
+				light = 0.16 + 0.69 * RIDGE[i]
 			# Overhanging hair shades the upper recesses. The rolled
 			# edge still catches light and the lobe falls below the cut.
 			if covered and k != 2:
@@ -1031,7 +1032,7 @@ func _ear(sg: float) -> void:
 				var out: Vector3 = _v[a] - c if k == 1 else normal
 				_tri(a - SIDES, b - SIDES, b, out)
 				_tri(a - SIDES, b, a, out)
-	var tip: int = _vert(c + Vector3(sg * 0.004, -0.003, 0.002) * hs, Vector2.ZERO, PART_HEAD, float(p.age) * 0.01, 0.75, 0.13)
+	var tip: int = _vert(c + Vector3(sg * 0.004, -0.003, 0.002) * hs, Vector2.ZERO, PART_HEAD, float(p.age) * 0.01, 0.75, 0.045)
 	_cap(tip - SIDES, SIDES, tip, normal)
 
 
@@ -2133,6 +2134,20 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 					cut.z = signf(cos(th)) * edge * (0.058 * tip - 0.084 * _g(depth - 0.41, 0.15))
 			taper.append(cut)
 	if not crowd and not bald:
+		if curly:
+			# The short curls in front of the ear finish in a broad arc.
+			# Let the local curl decide how far its end hangs and turns.
+			for ear: int in [0, n / 2]:
+				var step := 1 if ear == 0 else -1
+				var tip := ear + step
+				var adjacent := tip + step
+				var drop := 0.023 - 0.65 * taper[tip].x
+				var level := minf(roots[ear] + taper[ear].x - drop, roots[tip] + 0.094)
+				taper[tip].x = level - roots[tip]
+				taper[adjacent].x = level + clampf(0.8 * drop, 0.014, 0.031) - roots[adjacent]
+				taper[tip].z *= 12.0 * drop
+				# Ease the next strip out of the turn so it cannot fold back.
+				taper[adjacent + step].z *= 0.55
 		var outline := angles.duplicate()
 		var heights := roots.duplicate()
 		for col: int in n:

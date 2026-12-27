@@ -369,6 +369,35 @@ func test_curly_fringe_normals_face_outward() -> void:
 		check(shell > 0.80 and shell < 0.999, "light spreads across raised roots while retaining relief")
 
 
+func test_curly_sideburn_spans_two_roots() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.hair_style = BodyParams.HAIR_CURLY
+	var drops: Array[float] = []
+	for seed_id: int in [52, 51, 43, 442, 119]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		# Ring zero is discarded. On the first covered ring, check the
+		# drop ahead of the ear and the turn back towards the forehead.
+		for ear: int in [44, 66]:
+			var step := 1 if ear == 44 else -1
+			var tip := m._v[ear + step].y
+			var drop := (m._v[ear].y - tip) / p.head_h
+			var rise := (m._v[ear + 2 * step].y - tip) / p.head_h
+			drops.append(drop)
+			check(drop > 0.0 and drop < 0.060, "a short curl hangs ahead of each ear")
+			check(rise > 0.0 and rise < 0.035, "the next root turns up gently")
+		# Both outward triangles of each rising strip should traverse
+		# their shared diagonal in opposite directions. A fold makes
+		# _strip reverse one face and pinches the highlight.
+		for col: int in [2, 19]:
+			for row: int in 2:
+				var at := (row * 44 + col) * 6
+				check(m._idx[at + 2] == m._idx[at + 4], "consistent winding up the temple")
+	check(drops.max() - drops.min() > 0.015, "length varies across the cast")
+
+
 func test_curly_temple_tapers_ahead_of_the_ear() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("female"))
 	p.hair_style = BodyParams.HAIR_CURLY
