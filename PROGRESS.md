@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-27
 
+- [Silver temples and eye corners](docs/reports/temple-and-lash.md). Peak eye isolation fell from 46.4% to 40.4% in the Medium frontal pan. The temple groove weakened on both controlled pans. In the street a repeated comparison favoured the revision but the line remained visible. Walk traces now separate viewer, queued work, horizon, interior lighting and stats.
+
 - [Chin and brow light](docs/reports/chin-and-brow.md). The steepest two rows of the frontal chin shadow carried 100% of the change on both presets. They now carry 66.7% on Laptop and 82.0% on Medium. The brighter outer lid varies with the brow. The silver resident’s eyes still look round and small.
 
 - [Silver hair and shaded eyes](docs/reports/silver-iris.md). A nine-pixel horizontal groove disappeared on both presets. The weakest moving iris contrast rose from 12.1% to 13.0%. Two of six supplemental minute traces missed the 100 ms target, including the control.

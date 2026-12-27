@@ -292,6 +292,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 			float broad = 1.0 - smoothstep(0.74, 2.5, span * 48.0);
 			float scalp = -uv.y;
 			float tapered = 0.0;
+			float separated = 0.0;
 			float lock_count = 48.0;
 			float shafts = 320.0;
 			float bend = 3.0;
@@ -312,6 +313,8 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				if (L.hair.b > 0.11) {
 					tapered = broad * clamp(4.5 * (uv.y - coord), 0.2, 1.0);
 					shafts = 124.0;
+					// Keep the darker groups above the ear distinct as the roots thin.
+					separated = 1.0 - smoothstep(0.62, 0.82, coord);
 					crown *= 0.64;
 					lock_count = 72.0;
 					bend = 1.65;
@@ -356,7 +359,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				float crest = smoothstep(0.38, 0.86, locks);
 				float rim = smoothstep(0.50, 0.93, ao);
 				spec = (0.05 + 0.12 * strands + 0.17 * crest) * rim;
-				albedo *= 0.84 + 0.20 * rim + (locks - 0.5) * (0.41 + 0.38 * contrast);
+				albedo *= 0.84 + 0.20 * rim + (locks - 0.5) * (0.41 + 0.38 * contrast + 0.18 * separated);
 			}
 			albedo *= mix(0.54, 1.56, fibers) * mix(0.72, 1.0, smoothstep(0.5, 0.93, ao));
 			rough = part < 6.5 ? mix(0.77, 0.61, fibers) : mix(0.71, 0.54, fibers);
@@ -777,7 +780,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// On a small, deep-set eye the filtered lash covers both
 						// corners. Let some light through there as the lid opens.
 						float softening = mature * (1.0 - blink);
-						float outer = softening * rim;
+						// Keep a narrow lash visible out to the temple without
+						// widening the shadow above or below the corner.
+						float lash_tip = softening * smoothstep(0.29, 0.71, x) * lash;
+						float outer = (softening - lash_tip) * rim;
 						// Ease the dark fold in proportion to its depth. Use
 						// ambient light for the rest so sunlit skin stays soft.
 						albedo *= 1.0 - edge * ((0.87 - 0.16 * small - 0.14 * outer) * lash
@@ -797,7 +803,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float taper = open_lid * edge * rim;
 						albedo *= 1.0 - (0.55 * small - 0.22 * softening) * edge * corner * (1.0 - 0.56 * taper);
 						// Keep a short arc of upper lash connected to the iris.
-						albedo *= 1.0 + (0.56 - 0.30 * arc * centred) * taper * lash;
+						albedo *= 1.0 + (0.56 - 0.30 * arc * centred - 0.28 * lash_tip) * taper * lash;
 						rough = mix(rough, 0.23 + 0.61 * small, eye);
 						sss *= (1.0 - eye) * (1.0 - edge * lash);
 						// The unresolved lid shares the eye's skylight. Reduce
@@ -811,12 +817,12 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// The lower lid returns warm light below the lash. Keep
 						// the pupil in shadow during glances and hide it on closure.
 						float bounce = smoothstep(0.0, 0.034, upper - q.y);
-						float reflected = (0.85 + centred * (0.60 + 2.80 * bounce)) * core * eye;
+						float reflected = (0.85 + centred * (0.60 + 0.64 * mature + 2.80 * bounce)) * core * eye;
 						albedo += vec3(0.014, 0.006, 0.002) * reflected;
 						// Light from the lower lid and exposed corners.
 						// Keep the pupil dark as the iris moves under the lid.
 						float return_light = edge * open_lid * (0.32 + 0.68 * rim);
-						return_light *= 1.0 - eye * (1.0 - rim);
+						return_light *= (1.0 - eye * (1.0 - rim)) * (1.0 - 0.68 * lash_tip);
 						return_light *= 0.26 * lash + (0.65 + 0.12 * x) * (bounce * eye + margin);
 						occl = mix(occl, 1.0, return_light);
 						albedo += return_light * (vec3(0.063, 0.028, 0.011) + 0.27 * L.skin);
