@@ -2086,7 +2086,10 @@ static func _short_crown(x: float, z: float, phase: float, side: float, sweep_ph
 	var sweep := 0.003 * sin(42.0 * across + sweep_phase)
 	var tufts := 0.0013 * sin(183.0 * across + phase) * cos(92.0 * z - phase)
 	var lift := 0.0045 * (1.0 - smoothstep(0.0, 0.063, absf(across + 0.017)))
-	return 0.002 + lift + sweep + tufts + 0.004 * smoothstep(0.0, 0.05, z)
+	# The swept locks already lift the forelock. Round the short crown
+	# just ahead of the apex, then ease down toward the brow and nape.
+	var arc := 1.0 - smoothstep(0.0, 0.071, absf(z - 0.008))
+	return 0.002 + lift + sweep + tufts + 0.006 * arc - 0.003 * smoothstep(0.026, 0.060, z)
 
 
 # The outer locks block skylight above the brow. Follow their actual

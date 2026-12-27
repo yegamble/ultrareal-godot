@@ -15,6 +15,7 @@ extends "res://devtools/people_preview.gd"
 ## Use "age Laptop forelock" or "age Medium forelock" for the cropped hairline in a frontal pan.
 ## Use "age Laptop nape" or "age Medium nape" for the same pan in profile.
 ## Use "oblique" or "crown" instead of "nape" for front or rear three-quarter pans.
+## All four short-cut pans report the continuous crown span and vertical movement.
 ## Use "age Medium glance" or "age Laptop glance" to check the lip and follow a spontaneous look.
 ## Use "residents Medium trim" in side light or "residents Laptop trim" in shade
 ## for five cropped styles. Track the centre neckline across a nine-frame pan.
@@ -140,7 +141,7 @@ func _run(mode: String) -> void:
 			" upscaler ", settings.Upscaler.keys()[settings.effective_upscaler()])
 	RenderingServer.render_loop_enabled = false
 	if variant in ["forelock", "nape", "crown", "oblique"]:
-		var passed := await _short_pan(variant)
+		var passed := await _short_pan(variant, args[2].capitalize() == "Laptop")
 		if not passed:
 			push_error("Short haircut failed the %s pan" % variant)
 		quit(0 if passed else 1)
@@ -460,7 +461,7 @@ func _run(mode: String) -> void:
 
 # Replay the street walker's glance with the short cut, holding the head
 # still while the camera moves sideways one output pixel at a time.
-func _short_pan(variant: String) -> bool:
+func _short_pan(variant: String, laptop: bool) -> bool:
 	const DT := 1.0 / 60.0
 	var ident := AGE_CAST[0].duplicate()
 	ident.hair_style = BodyParams.HAIR_SHORT
@@ -504,6 +505,9 @@ func _short_pan(variant: String) -> bool:
 	var throat: Array[float] = []
 	var depths: Array[float] = []
 	var tips: Array[float] = []
+	const CROWN_X := {"forelock": 800, "oblique": 802, "nape": 804, "crown": 801}
+	var spans: Array[float] = []
+	var apex: Array[float] = []
 	var widths: Array[int] = []
 	var previous: Image
 	for frame: int in range(-9, 9):
@@ -517,6 +521,10 @@ func _short_pan(variant: String) -> bool:
 		if image.get_size() != Vector2i(1600, 900):
 			return false
 		BenchUtil.save_image(image, out_dir.path_join("%s%d.png" % [variant, frame]))
+		var silhouette := crown_silhouette(image, Vector2i(CROWN_X[variant] - frame, 438), laptop)
+		if silhouette.x > 0.0:
+			spans.append(silhouette.x)
+			apex.append(silhouette.y)
 		if variant == "oblique":
 			seams.append(temple_seam(image, Vector2i(798 - frame, 453)))
 			corners.append(eye_spread(image, Vector2i(810 - frame, 470)))
@@ -559,6 +567,12 @@ func _short_pan(variant: String) -> bool:
 			depths.append(profile.x)
 			widths.append(int(profile.y))
 			tips.append(profile.z)
+	# Report only complete pans. Never turn a missed edge into a perfect hold.
+	if spans.size() == 9:
+		spans.sort()
+		print("Crown span %.0f px, vertical range %.2f px" % [spans[4], apex.max() - apex.min()])
+	else:
+		print("Crown span unavailable (%d/9 usable frames)" % spans.size())
 	if variant == "oblique":
 		seams.sort()
 		corners.sort()
@@ -630,6 +644,51 @@ func _short_pan(variant: String) -> bool:
 		push_error("A pointed lock or an unstable fringe during the pan")
 		return false
 	return peak > 0 and depths[4] > 1.0 and depths[4] < 5.5 and widths[4] <= 9
+
+
+# The Laptop backdrop is lighter than the hair. Medium reverses the edge.
+# Keep subpixel crossings until the final readout. Zero means no usable outline.
+static func crown_silhouette(image: Image, centre: Vector2i, laptop: bool) -> Vector2:
+	var spans: Array[int] = []
+	var tops: Array[float] = []
+	var thresholds := [130, 135, 140] if laptop else [65, 70, 75]
+	for level: int in thresholds:
+		var edge: Array[float] = []
+		for x: int in range(centre.x - 16, centre.x + 17):
+			var height := float(centre.y + 11)
+			var previous := 0.0
+			var before := 0.0
+			for y: int in range(centre.y - 7, centre.y + 12):
+				var c := image.get_pixel(x, y)
+				var light := 0.299 * c.r8 + 0.587 * c.g8 + 0.114 * c.b8
+				var delta := level - light if laptop else light - level
+				# Require two consecutive hair samples to reject stray pixels.
+				if previous > 0.0 and delta > 0.0:
+					if y == centre.y - 6:
+						return Vector2.ZERO
+					height = y - 1.0 - previous / (previous - before)
+					break
+				before = previous
+				previous = delta
+			edge.append(height)
+		# Average adjacent triples. Count only a continuous run near the
+		# highest point, so two separated locks cannot bridge a gap.
+		var smoothed: Array[float] = []
+		for i: int in range(1, edge.size() - 1):
+			smoothed.append((edge[i - 1] + edge[i] + edge[i + 1]) / 3.0)
+		var top: float = smoothed.min()
+		if smoothed[0] <= top + 1.0 or smoothed[-1] <= top + 1.0:
+			return Vector2.ZERO
+		var run := 0
+		var longest := 0
+		for y: float in smoothed:
+			run = run + 1 if y <= top + 1.0 else 0
+			longest = maxi(longest, run)
+		spans.append(longest)
+		tops.append(top)
+	spans.sort()
+	tops.sort()
+	return Vector2(spans[1], tops[1])
 
 
 # A diagonal patch inside the short cut. Subtract the mean gradient to
