@@ -620,6 +620,12 @@ func test_balding_hair_wraps_behind_both_ears() -> void:
 			var back := _bald_edge(m, 33)
 			for side: int in 2:
 				var col := 41 if side == 0 else 25
+				var step := -1 if side == 0 else 1
+				# At the lower edge, follow the ear before turning back
+				# towards the neck. A straight diagonal reads as a wedge.
+				var behind_ear := (m._v[col - step].y - m._v[col].y) / p.head_h
+				var toward_nape := (m._v[col].y - m._v[col + step].y) / p.head_h
+				check(toward_nape > 0.0 and behind_ear > toward_nape + 0.04, "rounded hairline behind ear")
 				var edge := _bald_edge(m, col)
 				check(edge > 0.53 and back - edge > 0.035, "hair rises from behind the ear")
 				var flow := m._c0[4 * (5 * 44 + col) + 2] - m._c0[4 * (2 * 44 + col) + 2]

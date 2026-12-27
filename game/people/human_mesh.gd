@@ -2134,11 +2134,19 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			var depth := sin(th)
 			var rear := smoothstep(0.22, 0.94, -depth)
 			var wave := sin(phase + 5.0 * th)
-			root -= (0.053 + 0.012 * wave) * _g(depth + 0.50, 0.18)
+			if crowd:
+				root -= (0.053 + 0.012 * wave) * _g(depth + 0.50, 0.18)
+			else:
+				# Dip just behind the ear, then flatten toward the nape.
+				# A straight diagonal here leaves a triangular patch of grey.
+				root -= (0.142 + 0.017 * wave) * _g(depth + 0.43, 0.185)
 			root -= 0.094 * smoothstep(0.26, 0.78, -depth)
 			var height := 0.658 + 0.161 * rear + 0.018 * wave
 			height -= recession * (0.052 - 0.033 * rear)
 			var temple := smoothstep(-0.84, 0.10, depth)
+			if not crowd:
+				# Let the thinning patches follow the direction of the cut.
+				temple += 0.38 * temple * (1.0 - temple) * wave
 			# This cut has no fringe. Store the upper boundary, skin
 			# contribution and density in the same per-column buffer.
 			taper.append(Vector3(height, temple, 1.0 - (0.31 + 0.18 * recession) * temple))
@@ -2205,7 +2213,9 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		var scalp_mix := 0.0
 		if bald:
 			coverage = smoothstep(-0.025, 0.29, u) * smoothstep(1.0, 0.63, u)
-			scalp_mix = 0.55 * smoothstep(0.40, 0.94, u) + 0.51 * smoothstep(0.36, 0.11, u)
+			# Show scalp between the tips before the outer row cuts away.
+			var tips := 0.55 * smoothstep(0.40, 0.94, u) if crowd else 0.67 * smoothstep(0.35, 0.89, u)
+			scalp_mix = tips + 0.51 * smoothstep(0.36, 0.11, u)
 		var start: int = _v.size()
 		for i: int in n:
 			var th: float = angles[i]
@@ -2238,7 +2248,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				# Comb smaller tufts back around the ear. Put the wrap on
 				# the bare forehead so the fibres continue across the temple.
 				var angle := th + 0.5 * PI if th < 0.5 * PI else th - 1.5 * PI
-				var bend := 0.035 * sin(9.0 * th + 17.0 * v + phase)
+				var bend := 0.035 * sin(9.0 * th + 17.0 * v + phase + (0.0 if crowd else 1.8 * band.y))
 				flow = 2.55 * (angle - 1.35 * cx * (v - 0.5) + bend)
 				hair_uv = -minf(0.84, 0.11 + 0.62 * band.y + scalp_mix)
 				lift = mask
@@ -2327,6 +2337,14 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		if prev >= 0:
 			_strip(prev, start, n, head_c, head_c)
 		prev = start
+	if bald and not crowd:
+		# The tight bend behind the ear can light each column as a
+		# separate ridge. Blend the visible rows toward the skull.
+		for col: int in range(23, 44):
+			for row: int in range(1, 7):
+				var index := scalp_start + row * n + col
+				var radial := (_v[index] - head_c).normalized()
+				_normal_sum[index] = _normal_sum[index].normalized().lerp(radial, 0.55)
 	if not bald:
 		var crown := Vector3(0.0, p.height + thick + 0.0018 * hs, head_c.z)
 		if not crowd and style == BodyParams.HAIR_SHORT:
