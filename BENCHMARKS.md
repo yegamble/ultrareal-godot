@@ -111,6 +111,20 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Eye and hair detail · 2026-12-27
+
+Linux x86-64 EPYC 9V74 VM with four CPUs of quota. Godot 4.5.2, ec5f6b6 and 1518a81. [Five-metre comparisons](docs/reports/shaded-eyes.md) on Laptop and Medium use Vulkan Forward+ on llvmpipe. This software renderer cannot measure Apple GPU cost.
+
+Headless paired builds of the receding hair shell using the age cast (61, 62, 64). Set the skeleton joints, then time only `_hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)` in microseconds. Alternate old and new order for 30 warmup pairs and 150 measured pairs per launch. Median times in three launches went from 1671 to 1691, 1758 to 1749 and 1641 to 1648 µs. Median within-pair increases were 8, 6 and 4 µs per build. Each shell still uses 352 vertices. All five residents kept identical crowd mesh arrays, near indices and near vertex counts. Shader work is outside these timings.
+
+Run `python3 tools/trace_walk_linux.py --minute` after building the bridge, then repeat with `--crowd`.
+
+- Native Laptop FAIL. 8,636 frames, up to 37 visible, people p99 2.040 ms. Frame 7481 took 113.032 ms and people took 109.997 ms, exceeding both limits. Of this, 93.135 ms fell between the per-resident timers, including batch setup and accounting. Two near updates took 15.068 ms, seven crowd updates 0.144 ms and there were no mesh jobs. The sampler saw 46 runnable observations on CPU 3 and 110 ms of steal in a 117.43 ms bracket. These overlapping counters do not identify the cause and no time was subtracted.
+- Crowd PASS. All 8,433 frames submitted 128 people. Mean people update 4.39 ms, longest frame 99.529 ms. On a separate 91.999 ms frame the people peak was 87.594 ms. The 66th crowd instance spent 62.498 ms in its drive phase. All 26 interior samples saw the thread runnable on CPUs 0 and 3. The sampler cannot assign steal time across that migration.
+- Native Laptop unchanged repeat PASS. 8,671 frames, up to 37 visible, people p99 3.762 ms and peak 19.586 ms. The longest frame took 48.022 ms with 4.625 ms in people.
+
+The historical 255.672 ms hitch remains unresolved. The next trace should distinguish time between residents from setup and final probe accounting. Apple hardware and hardware GPU frame cost remain unverified.
+
 ## Five-metre variation · 2026-12-26
 
 [Walking glances and lip colour](docs/reports/glance-cheeks.md), Linux EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2 and llvmpipe Vulkan at 1600×900. The five-walker fixtures held at 35 draws / 332,890 primitives on Medium and 23 / 199,734 on Laptop. Before the final rim adjustment, all 15 Laptop frames were byte-identical before and after repacking the shader inputs. This adds near-face arithmetic. No hardware GPU or M2 / MacBook Neo timing.

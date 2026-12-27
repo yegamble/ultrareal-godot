@@ -9,7 +9,7 @@ extends "res://devtools/people_preview.gd"
 ## Use "residents Medium check-lid" for the lower eyelid regression.
 ## Use "age Medium check-age" for the cheek. Insert "side" before
 ## "check-age" for the temple and nape pan on Medium or Laptop.
-## Use "age Medium bridge" or "age Laptop bridge" for a frontal nose in diffuse light.
+## Use "age Medium bridge" or "age Laptop bridge" for a frontal nose and open eyes in diffuse light.
 ## Use "age Medium glance" or "age Laptop glance" to check the lip and follow a spontaneous look.
 ## Use "stride" to track the centre walker for another 0.4 s.
 ## Use "turn" for a profile glance while tracking the second walker.
@@ -304,7 +304,7 @@ func _run(mode: String) -> void:
 				quit(1)
 				return
 		if not await _pan(image, "bridge"):
-			push_error("Missing or harsh nasal side plane in diffuse light")
+			push_error("Eye centre or nasal side plane outside the diffuse light range")
 			quit(1)
 			return
 	elif verify_age and variant == "side":
@@ -412,8 +412,10 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 	var beard_peak := 0.0
 	var temple_error := 0.0
 	var peak := 0.0
+	var isolation := 0.0
 	var total := 0.0
 	if target == "bridge":
+		isolation = _eye_isolation(previous, 0)
 		var front := nasal_planes(previous, Vector2i(801, 288))
 		edges.append(front.x)
 		interiors.append(front.y)
@@ -427,6 +429,7 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		var current := root.get_texture().get_image()
 		BenchUtil.save_image(current, out_dir.path_join("pan%d.png" % frame))
 		if target == "bridge":
+			isolation = maxf(isolation, _eye_isolation(current, frame))
 			var planes := nasal_planes(current, Vector2i(801 - frame, 288))
 			edges.append(planes.x)
 			interiors.append(planes.y)
@@ -471,7 +474,8 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		interiors.sort()
 		print("Median nose contrast left %.1f%%, right %.1f%%, peak step %.0f" % [
 			100.0 * edges[4], 100.0 * interiors[4], peak])
-		return minf(edges[4], interiors[4]) >= 0.08 and maxf(edges[4], interiors[4]) <= 0.17 and peak <= 16.0
+		print("Peak two-pixel eye isolation %.1f%%" % (100.0 * isolation))
+		return minf(edges[4], interiors[4]) >= 0.08 and maxf(edges[4], interiors[4]) <= 0.17 and peak <= 16.0 and isolation <= 0.42
 	if target == "age":
 		print("Peak luma step from temple to nape ", peak)
 		return peak <= 18.0
@@ -620,6 +624,25 @@ static func cheek_transition(image: Image, start: Vector2i, span: int) -> Vector
 	for i: int in range(2, span):
 		peak = maxf(peak, levels[i - 2] - levels[i])
 	return Vector2(peak, light - shade) / light if light > 0.0 else Vector2.ZERO
+
+
+# A two-pixel square can read as an isolated dot inside an otherwise
+# well-shaped socket. Compare it with the two adjacent columns. Search
+# a small neighbourhood because the darkest pair moves during the pan.
+static func _eye_isolation(image: Image, frame: int) -> float:
+	const WEIGHTS := Vector3(0.2126, 0.7152, 0.0722)
+	var peak := 0.0
+	for centre: int in [793 - frame, 810 - frame]:
+		for y: int in range(281, 286):
+			var columns := PackedFloat32Array()
+			for x: int in range(centre - 3, centre + 5):
+				var pair := image.get_pixel(x, y) + image.get_pixel(x, y + 1)
+				columns.append(WEIGHTS.dot(Vector3(pair.r, pair.g, pair.b)))
+			for i: int in 5:
+				var sides := columns[i] + columns[i + 3]
+				if sides > 0.0:
+					peak = maxf(peak, 1.0 - (columns[i + 1] + columns[i + 2]) / sides)
+	return peak
 
 
 # Five 2×4 patches above the nostrils. Compare each wall to the mean
