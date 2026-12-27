@@ -5,6 +5,7 @@ extends "res://devtools/people_preview.gd"
 ## Use "shade" to isolate skylight, or "side" for alternate headings in low sun.
 ## Append "check-temple" to "residents Medium side" for the lighting regression.
 ## Append "check-jaw" to "residents Medium side" for the jaw shadow.
+## Append "check-mouth" to "curls Medium side" or "curls Laptop side" to pan across a profile.
 ## Use "residents Medium check-lid" for the lower eyelid regression.
 ## Use "stride" to track the centre walker for another 0.4 s.
 ## Use "turn" for a profile glance while tracking the second walker.
@@ -46,6 +47,11 @@ func _run(mode: String) -> void:
 	if mode == "gaze":
 		valid = variant in ["left", "centre", "right", "closed-left", "closed-right"]
 	var verify_jaw := args.has("check-jaw")
+	var verify_mouth := args.has("check-mouth")
+	if verify_mouth and (mode != "curls" or variant != "side" or args[2].capitalize() not in ["Laptop", "Medium"]):
+		push_error("Mouth regression needs curls with Laptop or Medium side light")
+		quit(1)
+		return
 	if verify_jaw and (mode != "residents" or variant != "side" or args[2].capitalize() != "Medium"):
 		push_error("Jaw regression needs residents Medium side")
 		quit(1)
@@ -145,6 +151,11 @@ func _run(mode: String) -> void:
 			push_error("Jaw shadow missing or too strong")
 			quit(1)
 			return
+	if verify_mouth:
+		if image.get_size() != Vector2i(1600, 900):
+			push_error("Mouth regression needs a 1600×900 capture")
+			quit(1)
+			return
 	if variant == "check-lid":
 		if image.get_size() != Vector2i(1600, 900):
 			push_error("Lid regression needs a 1600×900 capture")
@@ -197,7 +208,13 @@ func _run(mode: String) -> void:
 			_report_lids(image, 793, 807, 300)
 	print("draws ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		" primitives ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
-	if variant == "pan":
+	if verify_mouth:
+		var passed := await _pan(image, true)
+		if not passed:
+			push_error("Missing crease, dark spot or flash on the stubbled profile")
+			quit(1)
+			return
+	elif variant == "pan":
 		if mode != "residents" or args[2].capitalize() != "Laptop" or image.get_size() != Vector2i(1600, 900):
 			push_error("Pan measurement needs residents Laptop at 1600×900")
 			quit(1)
@@ -277,24 +294,38 @@ func _stride(steps: PackedVector3Array, subject: int, calibrated: bool) -> void:
 
 # A one-pixel lateral step in the depth plane of the walkers. Keep the
 # pose fixed. Parallax and FSR2 reconstruction both contribute to change.
-func _pan(previous: Image) -> void:
+func _pan(previous: Image, check_mouth: bool = false) -> bool:
 	var pitch := 10.0 * tan(deg_to_rad(cam.fov * 0.5)) / previous.get_height()
 	# The crown patches miss isolated flashes where short hair meets skin.
 	const TEMPLES := [Vector2i(333, 310), Vector2i(367, 310), Vector2i(581, 326),
 		Vector2i(778, 289), Vector2i(813, 289), Vector2i(1006, 333)]
 	const PATCH_SIZE := Vector2i(9, 13)
 	const BEARD := Rect2i(788, 309, 24, 18)
+	# Include the held frame, then sample eight one-pixel camera steps.
+	var edges := PackedFloat32Array()
+	var interiors := PackedFloat32Array()
 	var beard_error := 0.0
 	var beard_peak := 0.0
 	var temple_error := 0.0
 	var peak := 0.0
 	var total := 0.0
+	if check_mouth:
+		edges.append(profile_crease(previous, Vector2i(330, 302)).x)
+		interiors.append(profile_crease(previous, Vector2i(331, 302)).y)
 	for frame: int in range(1, 9):
 		cam.position.x = pitch * frame
 		await process_frame
 		RenderingServer.force_draw(false, 1.0 / 60)
 		var current := root.get_texture().get_image()
 		BenchUtil.save_image(current, out_dir.path_join("pan%d.png" % frame))
+		if check_mouth:
+			# A silhouette alone can pass on background contrast. Look
+			# a pixel into the cheek for a dip against both flanks.
+			edges.append(profile_crease(current, Vector2i(330 - frame, 302)).x)
+			interiors.append(profile_crease(current, Vector2i(331 - frame, 302)).y)
+			peak = maxf(peak, pan_stats(previous, current, Rect2i(329 - frame, 299, 8, 8)).y)
+			previous = current
+			continue
 		# Red curls, dark ponytail, short fringe and blonde crown.
 		var error := 0.0
 		var pixels := 0
@@ -315,10 +346,41 @@ func _pan(previous: Image) -> void:
 		beard_error += beard.x
 		beard_peak = maxf(beard_peak, beard.y)
 		previous = current
+	if check_mouth:
+		edges.sort()
+		interiors.sort()
+		var edge := edges[4]
+		var inner := interiors[4]
+		print("Median lip contrast %.1f%%, interior against darker side %.1f%%, peak step %.0f" % [
+			100.0 * edge, 100.0 * inner, peak])
+		return edge >= 0.105 and edge <= 0.26 and inner >= 0.02 and inner <= 0.18 and peak <= 20.0
 	var samples := 8 * TEMPLES.size() * PATCH_SIZE.x * PATCH_SIZE.y
 	print("Motion-compensated temple luma RMSE ", sqrt(temple_error / samples), " peak ", peak)
 	print("Motion-compensated hair luma RMSE ", sqrt(total / 8.0))
 	print("Motion-compensated beard luma RMSE ", sqrt(beard_error / (8 * BEARD.get_area())), " peak ", beard_peak)
+	return true
+
+
+# A profile shows only a few pixels between the lip tip and corner.
+# Compare the darkest of three rows to the mean and darker flanks.
+static func profile_crease(image: Image, centre: Vector2i) -> Vector2:
+	var above := 0.0
+	var below := 0.0
+	var seam := INF
+	for y: int in range(-3, 4):
+		var row := 0.0
+		for x: int in range(-1, 2):
+			row += _luma(image.get_pixelv(centre + Vector2i(x, y)))
+		if y < -1:
+			above += row * 0.5
+		elif y > 1:
+			below += row * 0.5
+		else:
+			seam = minf(seam, row)
+	var darker := minf(above, below)
+	if darker <= 0.0:
+		return Vector2.ZERO
+	return Vector2(1.0 - 2.0 * seam / (above + below), 1.0 - seam / darker)
 
 
 # A tilted mouth can cross rows. Find the strongest local dip in

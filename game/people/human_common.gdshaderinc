@@ -421,7 +421,8 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				} else {
 					// Once a head spans roughly 50 pixels, narrow creases and
 					// brows fall below one sample. Preserve their soft penumbra.
-					float small = smoothstep(0.008, 0.022, fwidth(uv.y));
+					vec2 face_pixel = fwidth(uv);
+					float small = smoothstep(0.008, 0.022, face_pixel.y);
 					float age = smoothstep(0.32, 0.82, coord);
 					float trait = hh_hash(L.skin.rg + L.iris.gb);
 					vec3 rest = vec3(0.0);
@@ -537,6 +538,21 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						albedo *= 1.0 - (0.42 + 0.34 * width) * mouth;
 						sss *= 1.0 - 0.58 * mouth;
 						rough = mix(rough, 0.38, lips);
+						// At a grazing angle the lower lip and the stubble below
+						// share a pixel. Keep the contact dull and return light
+						// to the rounded surface immediately below the crease.
+						if (L.stubble > 0.0 && still > 0.0) {
+							float row = max(face_pixel.y, 0.02);
+							float side_view = smoothstep(1.12 * row, 1.86 * row, face_pixel.x);
+							float rim = still * side_view * smoothstep(0.0, 0.7, L.stubble)
+									* (1.0 - smoothstep(0.76, 1.48, mx));
+							float fold = rim * (1.0 - smoothstep(0.002, 0.023, abs(dy)));
+							rough = mix(rough, 0.85, fold);
+							spec *= 1.0 - 0.71 * fold;
+							occl *= 1.0 - 0.41 * fold;
+							albedo *= 1.0 - 0.24 * fold;
+							albedo += L.skin * rim * 0.48 * (1.0 - smoothstep(0.0, 0.024, abs(dy + 0.033)));
+						}
 						if (gap > 0.0 && mouth > 0.0) {
 							float inside = smoothstep(0.0, 0.006 + 0.65 * feather, gap) * mouth;
 							// The incisors sit behind the lip. Their lower edge follows
