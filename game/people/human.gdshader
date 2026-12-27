@@ -15,12 +15,12 @@ instance uniform vec4 frame_col : source_color = vec4(0.05, 0.05, 0.05, 0.5);
 instance uniform vec4 cloth = vec4(1.0, 1.0, 0.82, 0.58);
 // stubble, outdoors, top style, bag
 instance uniform vec4 misc = vec4(0.0, 1.0, 0.0, 0.0);
-instance uniform vec3 speech = vec3(0.0); // jaw, rounding, turn blink
+instance uniform vec4 speech = vec4(0.0); // jaw, rounding, turn blink, gaze weight
 instance uniform vec3 lip_travel = vec3(0.0);
 instance uniform vec4 folds = vec4(0.0); // left hip/knee, right hip/knee
 instance uniform vec2 hem_hold = vec2(0.0);
 instance uniform float satchel_travel = 0.0;
-instance uniform vec4 attention = vec4(0.0);
+instance uniform vec4 attention = vec4(0.0); // pupil xy, brow, cheek release
 
 uniform float sss_scale = 1.0;
 
@@ -92,7 +92,7 @@ void fragment() {
 	L.detail = 1.0;
 	L.speech = speech.xy;
 	L.turn_blink = speech.z;
-	L.attention = attention;
+	L.attention = vec4(attention.xyz, speech.w);
 	vec3 alb;
 	float rough;
 	float spec;
