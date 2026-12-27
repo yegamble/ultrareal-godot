@@ -309,7 +309,7 @@ func _run(mode: String) -> void:
 			return
 	elif verify_age and variant == "side":
 		if not await _pan(image, "age"):
-			push_error("Flickering hair near the ear")
+			push_error("Unstable temple or ear relief outside the profile range")
 			quit(1)
 			return
 	elif verify_mouth:
@@ -414,6 +414,8 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 	var peak := 0.0
 	var isolation := 0.0
 	var total := 0.0
+	if target == "age":
+		interiors.append(ear_relief(previous, Vector2i(354, 273)))
 	if target == "bridge":
 		isolation = _eye_isolation(previous, 0)
 		var front := nasal_planes(previous, Vector2i(801, 288))
@@ -437,7 +439,9 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 			previous = current
 			continue
 		if target == "age":
-			var nape := Rect2i(355 - frame, 258, 18, 26)
+			interiors.append(ear_relief(current, Vector2i(354 - frame, 273)))
+			# Include the front rim as well as the hair behind the ear.
+			var nape := Rect2i(351 - frame, 258, 22, 26)
 			peak = maxf(peak, pan_stats(previous, current, nape).y)
 			previous = current
 			continue
@@ -477,8 +481,10 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		print("Peak two-pixel eye isolation %.1f%%" % (100.0 * isolation))
 		return minf(edges[4], interiors[4]) >= 0.08 and maxf(edges[4], interiors[4]) <= 0.17 and peak <= 16.0 and isolation <= 0.42
 	if target == "age":
-		print("Peak luma step from temple to nape ", peak)
-		return peak <= 18.0
+		interiors.sort()
+		print("Peak luma step from ear to nape ", peak)
+		print("Median ear recess %.1f%%" % (interiors[4] * 100.0))
+		return peak <= 18.0 and interiors[4] >= 0.09 and interiors[4] <= 0.18
 	if target == "mouth":
 		edges.sort()
 		interiors.sort()
@@ -516,6 +522,24 @@ static func temple_bands(image: Image, start: Vector2i) -> Vector2:
 	if light <= 0.0:
 		return Vector2.ZERO
 	return Vector2(sqrt(stripes / 6.0) / 8.0, sqrt(local / 48.0)) / (light / 80.0)
+
+
+# Average five rows through the concha. Compare two central columns
+# with the darker of the two flanks so a gradient alone cannot pass.
+# Allow one pixel of horizontal drift as the camera moves.
+static func ear_relief(image: Image, centre: Vector2i) -> float:
+	var columns := PackedFloat32Array()
+	for x: int in range(-3, 5):
+		var total := 0.0
+		for y: int in range(-2, 3):
+			total += _luma(image.get_pixelv(centre + Vector2i(x, y)))
+		columns.append(total)
+	var relief := 0.0
+	for i: int in range(2, 5):
+		var darker := minf(columns[i - 2] + columns[i - 1], columns[i + 2] + columns[i + 3])
+		if darker > 0.0:
+			relief = maxf(relief, 1.0 - (columns[i] + columns[i + 1]) / darker)
+	return relief
 
 
 # A profile shows only a few pixels between the lip tip and corner.
