@@ -111,6 +111,21 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Brows and short hair · 2026-12-27
+
+[Five-metre comparisons](docs/reports/brow-fringe.md) on a Linux EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2, Forward+ Vulkan and llvmpipe at 1600×900. From d73bf55 to 70ef87c the five-person glance kept 35 draws and 332,890 primitives on Medium and 23 draws and 199,734 primitives on Laptop. The brow adds shader arithmetic inside the existing face region. No new render passes, textures or per-frame material writes. GPU cost on M2 or MacBook Neo remains unverified.
+
+For all five age fixtures, compare the generated meshes headless in the same process. Crowd arrays matched exactly. Near meshes kept vertex and index counts, bone assignments and weights. For the third fixture alternate original and revised short hair construction across seeds 51, 52, 43 and 119. Time only `_hair_shell(20)` after assigning the skeleton and parameters, 20 warmup pairs then 100 measured per launch. Both models build 986 vertices. Median construction times across three launches went from 5389 to 5253, 4635 to 4541 and 4742 to 4474 µs. Within-pair median changes were −143, −95 and −89 µs. Tail times rose in all three launches (p95 of 7621 → 8127, 7570 → 8348 and 9204 → 9686 µs). This noisy one-time cost warrants more samples.
+
+We also tried moving capsule checks into a typed resident helper. Alternate 48 physics ticks per model, discarding four warmup pairs and measuring 60 pairs. With 128 visible residents, median paired regressions across three launches were 4.89%, 8.01% and 3.10% at rest, and 5.03%, 4.75% and 10.71% with moving targets. We kept the existing loop and added regression checks for range, lying, seated turns and rebasing between display frames.
+
+Run `python3 tools/trace_walk_linux.py --minute` and repeat with `--crowd` on 70ef87c. These strict headless runs include scheduling delays.
+
+- Native Laptop PASS. 8,663 frames with up to 37 people visible. People p99 3.035 ms, peak 28.456 ms. The longest frame took 49.615 ms with 0.781 ms in people updates.
+- Crowd PASS. All 8,561 frames submitted 128 people. Average update 4.28 ms. The longest frame took 84.716 ms including 69.637 ms of people updates. Ten near updates took 18.21 ms and 118 crowd updates took 24.49 ms. Batch setup, between and tail together took 6.811 ms. No mesh jobs ran at the peak. The sampler saw 10 ms of steal in an 87.30 ms window. No adjustment.
+
+Neither trace reproduced the 255.672 ms hitch. Its cause is still open.
+
 ## Ear shading and people update timings · 2026-12-27
 
 [Before and after at five metres](docs/reports/ear-bowl.md). Linux EPYC 9V74 VM with four CPUs of quota. Godot 4.5.2 Vulkan Forward+ on llvmpipe, 1600×900 output. The five-walker fixture kept 35 draws and 332,890 primitives on Medium, 23 and 199,734 on Laptop. No hardware GPU or Mac timing.
