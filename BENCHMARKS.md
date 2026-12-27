@@ -111,6 +111,22 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Silver crown and lower lid margin · 2026-12-27
+
+[Five-metre cameras and controls](docs/reports/crown-margin.md) against 014e26b. Linux EPYC 9V74 VM, quota of four CPUs. Godot 4.5.2 Forward+ with software Vulkan on llvmpipe. At 1600×900 the five residents held 11 draws and 72,722 primitives on Laptop in shade and 35 draws and 363,610 primitives on Medium in sun. Both used FSR2 with scales 0.75 and 0.80 respectively. Thirteen controlled runs, five gaze poses and the four-angle street replay. The crown and eye changes add arithmetic without texture fetches. GPU cost on integrated hardware remains unverified.
+
+In an isolated headless comparison, reuse of hair column weights, head dimensions and sweep direction preserved byte-identical near and crowd mesh arrays across 20 pairs. Three passes with 100 alternating pairs after 20 warmups, five seeds and 986 vertices in each short shell gave median paired savings of 224, 377 and 252 μs. The p95 was higher in two runs.
+
+With the visual change included, the same three runs saved 190, 97 and 195 μs at the paired median. Separate before and after medians were 5.04 to 4.86 ms, 5.54 to 5.41 ms and 5.59 to 5.38 ms. The p95 went from 5.89 to 6.20 ms, 7.89 to 8.93 ms and 8.00 to 7.27 ms. These are build costs, with no demonstrated reduction in worst-case latency. All 20 crowd array comparisons still matched. Near vertex and index counts, bones and weights held.
+
+The separate native Laptop walk with `python3 tools/trace_walk_linux.py --minute` passed. Across 8,673 frames with 37 residents visible at peak, people p99 was 2.796 ms and max 25.189 ms. The longest frame took 51.150 ms with 10.091 ms in people, 2.771 ms in physics and 13.878 ms of walk bookkeeping including 7.649 ms reading schedstat.
+
+The first `python3 tools/trace_walk_linux.py --minute --crowd` **failed** the 100 ms wall limit. All 8,310 frames submitted 128 people. The 172.885 ms maximum included 38.010 ms in the people process and 85.804 ms in people physics across four ticks. That leaves 49.071 ms outside both. Of 512 capsule targets, 384 were reused. Even assigning all 20.178 ms of writes to the longest tick leaves at least 61.724 of its 81.902 ms outside the writes. The 174.158 ms sampling interval saw zero throttles, 0.06 ms queued and 60 ms of CPU steal on the sampled CPU. A 68.799 ms sampling gap included 62.338 ms inside a sampler read. These counters overlap. Do not subtract them from the frame or assign the gap to a particular tick. An unchanged repeat passed with all 128 in 8,530 frames and a 55.318 ms maximum.
+
+The crowd trace now records the longest people physics tick's start relative to the frame, writes and reuse. The sampler reports the overlap with the frame's largest sampling gap even if no observations fell inside the tick. A new minute **failed** at 178.960 ms with 128 people in each of 8,530 frames. All eight people physics callbacks combined took 3.477 ms. The longest started 175.086 ms in, took 2.231 ms and reused all 128 targets with zero writes. The 90.052 ms sampling gap missed it entirely. People update time reached 171.238 ms and the independent heartbeat was late by 158.556 ms. The enclosing 180.252 ms interval on CPU 4 recorded 170 ms of steal and no cgroup throttling. This is consistent with host contention. Guest schedstat and steal accounting overlap, so the raw result remains a failure.
+
+An unchanged repeat with the new instrumentation passed with 128 in all 8,549 frames. At the 59.289 ms maximum, the longest people physics tick was 0.460 ms with 0.145 ms writing targets and no reuse. No scheduler observation occurred within that tick. The historical 255.7 ms hitch still lacks a confirmed cause or fix. Neither M2 nor MacBook Neo has been tested here.
+
 ## Short roots and nose shading · 2026-12-27
 
 [Matched views and test settings](docs/reports/root-tip.md) from ce03fba, Linux EPYC 9V74 with four CPUs of quota. Godot 4.5.2 Forward+ on llvmpipe. At 1600×900 FSR2 the five residents held 35 draws / 363,610 primitives on Medium in sun and 11 / 72,722 on Laptop in shade. In the five short-cut controls the corresponding side and shade counts held at 19 / 144,198 and 11 / 72,097. All 20 paired meshes retained identical crowd arrays, near vertex and index counts, bones and weights.

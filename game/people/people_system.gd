@@ -489,12 +489,24 @@ static func crowd_timing(counts: Dictionary, frame_start_us: int) -> Dictionary:
 
 
 func _physics_process(delta: float) -> void:
-	var t0: int = FrameProbe.begin()
+	if not FrameProbe.enabled:
+		_physics_process_body(delta)
+		return
+	# Keep the longest callback separate from its catch-up neighbours.
+	# Their combined writes can hide a slow tick with no writes at all.
+	var counts := FrameProbe.counts
+	var reused := int(counts.get(&"people_body_reused", 0))
+	var writes := int(FrameProbe.frame.get(&"people.body_write", 0))
+	var t0 := Time.get_ticks_usec()
 	_physics_process_body(delta)
-	if FrameProbe.enabled:
-		var elapsed := Time.get_ticks_usec() - t0
-		FrameProbe.count(&"people_physics_steps")
-		FrameProbe.counts[&"people_physics_max_us"] = maxi(elapsed, int(FrameProbe.counts.get(&"people_physics_max_us", 0)))
+	var elapsed := Time.get_ticks_usec() - t0
+	FrameProbe.count(&"people_physics_steps")
+	if elapsed > int(counts.get(&"people_physics_max_us", -1)):
+		counts[&"people_physics_max_us"] = elapsed
+		counts[&"people_physics_start_us"] = t0
+		counts[&"people_physics_write_us"] = int(FrameProbe.frame.get(&"people.body_write", 0)) - writes
+		counts[&"people_physics_reused"] = int(counts.get(&"people_body_reused", 0)) - reused
+		counts[&"people_physics_targets"] = stat_bodies
 	FrameProbe.end(&"people_system.phys", t0)
 
 
