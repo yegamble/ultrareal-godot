@@ -198,6 +198,29 @@ def window_stats(window, inside, begin, end):
     return result
 
 
+def counter_intervals(window, start):
+    """Keep the timing of counter advances, including both boundary reads.
+
+    A steal tick belongs to a CPU and may be accounted late. Neither its
+    exact time nor how much the game lost can be inferred from this delta.
+    """
+    tick_ms = 1000 / os.sysconf("SC_CLK_TCK")
+    intervals = []
+    for a, b in zip(window, window[1:]):
+        item = dict(begin_ms=a[0] - start, end_ms=b[0] - start, cpu=b[1])
+        if len(b) > 10 and a[0] <= b[10] <= b[0]:
+            item["read_start_ms"] = b[10] - start
+        if a[1] == b[1] and b[2] >= a[2]:
+            item["cpu_steal_ms"] = (b[2] - a[2]) * tick_ms
+        # Task counters follow the thread even when the CPU changes.
+        for col, name in ((8, "thread_running_ms"), (9, "thread_queued_ms")):
+            if (len(a) > col and len(b) > col and a[col] is not None
+                    and b[col] is not None and b[col] >= a[col]):
+                item[name] = (b[col] - a[col]) / 1e6
+        intervals.append(item)
+    return intervals
+
+
 def report(frame, samples, times):
     end = frame["unix_ms"]
     start = end - frame["frame_ms"]
@@ -208,6 +231,9 @@ def report(frame, samples, times):
     window = samples[first:last + 1]
     inside = window[1:-1]  # The last observation is at or after the exclusive end.
     result = dict(frame, phases=phase_samples(frame, inside), **window_stats(window, inside, start, end))
+    # Reporting runs after capture. Reuse the recorded reads without polling
+    # the game any more frequently or changing the timing of the live loop.
+    result["counter_intervals"] = counter_intervals(window, start)
     if "crowd_resident" in frame:
         # Short updates often fit between observations. Never reuse the
         # containing frame's scheduler deltas for an unsampled resident.
