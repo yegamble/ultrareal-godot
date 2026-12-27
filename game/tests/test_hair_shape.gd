@@ -1,6 +1,22 @@
 extends TestCase
 
 
+func test_forelock_step() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(6, 12, false, Image.FORMAT_RGB8)
+	var patch := Rect2i(1, 1, 4, 10)
+	var skin := Color8(170, 130, 113)
+	image.fill(Color.GRAY)
+	image.fill_rect(Rect2i(1, 4, 4, 7), skin)
+	check_eq(Capture.forelock_step(image, patch), 0, "level fringe")
+	image.fill_rect(Rect2i(2, 4, 1, 4), Color.GRAY)
+	check_eq(Capture.forelock_step(image, patch), 4, "one recessed column")
+	image.fill_rect(Rect2i(3, 4, 1, 7), Color.GRAY)
+	check_eq(Capture.forelock_step(image, patch), patch.size.y, "missing skin invalidates the sample")
+	image.fill_rect(patch, skin)
+	check_eq(Capture.forelock_step(image, patch), patch.size.y, "missing hair invalidates the sample")
+
+
 func test_short_lock_image_gradients() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var image := Image.create(12, 10, false, Image.FORMAT_RGB8)
@@ -541,6 +557,34 @@ func test_short_fringe_sweep() -> void:
 		print("    short fringe %d local RMS %.2f mm, width spread %.2f mm" % [seed_id, rms, spread])
 		check(rms < 3.5, "avoid single-column scallops across the short fringe")
 		check(spread > 7.0 and widths.min() > 6.0 and widths.max() < 16.0, "mix wisps with broader sections")
+
+
+func test_receding_forelock_taper() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	# Hold the street walker's head fixed. The two receding corners
+	# can crowd several rows into a single column in front view.
+	var p := BodyParams.from_identity(Capture.AGE_CAST[0])
+	p.hair_style = BodyParams.HAIR_SHORT
+	var peaks: Array[float] = []
+	for seed_id: int in [p.seed, 51, 52, 73, 119]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		# The first two rings are mostly discarded. Follow the next
+		# ring from temple to temple, allowing one loose tip at a time.
+		const START := 2 * 44 + 7
+		var steepest := 0.0
+		var lowest := INF
+		for i: int in range(START, START + 7):
+			var delta := m._v[i] - m._v[i + 2]
+			check(delta.x > 0.0, "columns stay ordered across the forehead")
+			steepest = maxf(steepest, absf(delta.y) / maxf(delta.x, 0.0001))
+			lowest = minf(lowest, m._v[i + 1].y)
+		var temple := minf(m._v[START].y, m._v[START + 8].y)
+		peaks.append((temple - lowest) / p.head_h)
+		check(steepest < 1.75, "forelock tapers toward both temples")
+	check(peaks[0] > 0.055 and peaks.min() < 0.025, "retain both peaked and flatter cuts")
 
 
 func test_short_locks_stay_below_crest_and_separate() -> void:

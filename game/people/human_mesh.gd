@@ -1998,11 +1998,15 @@ func _hairline(style: int, cx: float, sz: float, parting: float) -> float:
 			line += (0.039 - 0.060 * peak) * _g(cx, 0.51)
 			line -= 0.042 * (1.0 - peak) * _g(cx + signf(parting) * 0.57, 0.28)
 		line -= fringe * _g(cx + offset, 0.44) * smoothstep(0.36, 0.82, sz)
-		line += notch * _g(cx - parting, 0.14)
 		if not crowd and style == BodyParams.HAIR_SHORT:
-			# Recession starts at the temples, leaving the forelock lower.
-			var recession := 0.021 + 0.067 * smoothstep(23.0, 62.0, p.age)
-			line += recession * _g(absf(cx) - 0.58, 0.22) * smoothstep(0.36, 0.73, sz)
+			# The scalp narrows at receding temples. Spread the rise
+			# toward the forelock and let the part merge into its slope.
+			var mature := smoothstep(23.0, 62.0, p.age)
+			var recession := 0.021 + 0.067 * mature
+			var temple_width := 0.22 + 0.20 * mature if absf(cx) < 0.58 else 0.22
+			line += recession * _g(absf(cx) - 0.58, temple_width) * smoothstep(0.36, 0.73, sz)
+			notch *= 1.0 - 0.72 * mature
+		line += notch * _g(cx - parting, 0.14)
 		line += 0.046 * smoothstep(35.0, 75.0, p.age)
 	return line
 

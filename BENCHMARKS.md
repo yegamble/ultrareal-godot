@@ -111,6 +111,31 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Forelock and lower eyelids · 2026-12-27
+
+[Five-metre comparisons](docs/reports/forelock-lids.md) from 9e47995 on a Linux EPYC 9V74 VM with four CPUs of quota. Godot 4.5.2 Forward+ Vulkan, llvmpipe software rendering, 1600×900 with FSR2. The shaded Laptop cast stayed at 11 draws and 72,722 primitives, sunlit Medium at 35 and 363,610. Ten crowd mesh arrays matched the originals exactly. The near models kept the same vertex and index counts, bone indices and weights. The lower lid adds arithmetic in the existing eye area. No new texture lookups or draw passes. GPU cost on M2 and MacBook Neo remains unverified.
+
+For the short hair mesh, alternate original and revised shells in one headless process. Cycle five seeds of the same 61-year-old with the short cut. Measure 100 pairs after 20 warmups per launch. Median times in µs went from 4,753 to 4,801, 4,836 to 4,648 and 4,812 to 4,717. Median paired differences were +24, −70 and −42 µs. No clear change. This work happens at mesh build time.
+
+Move visibility sampling to the resident to reduce repeated object lookups and share one render timestamp. Keep sampling hidden people. In a separate headless comparison, 128 residents matched for 96 frames including position, activity, visibility, candidate order, holds, missing identities, camera changes, purpose and origin shifts. The scan comparison below excludes mesh work, pose, draw and physics. Use 36 paired batches of 20 ticks after four warmup batches, alternating order, with matching all-visible scenes. Entries are the medians of three process medians in µs per scan. The ratio ranges use paired times within each process.
+
+| Residents | Walking | Before | After | After / before |
+| ---: | ---: | ---: | ---: | ---: |
+| 37 | 0% | 53.30 | 34.20 | 0.63–0.68 |
+| 37 | 50% | 62.22 | 46.40 | 0.70–0.76 |
+| 37 | 100% | 71.38 | 54.05 | 0.74–0.76 |
+| 128 | 0% | 191.90 | 120.60 | 0.62–0.64 |
+| 128 | 50% | 223.15 | 154.12 | 0.69–0.72 |
+| 128 | 100% | 269.98 | 182.50 | 0.67–0.71 |
+
+Run `python3 tools/trace_walk_linux.py --minute` with headless Godot, then add `--crowd` for the stress test. All captures had finished. Keep raw wall time. The first Laptop walk **failed** the separate 60 ms people limit. Frame 2,958 took 64.19 ms, with 60.50 ms in people and 48.05 ms in gait. The 67.19 ms sampling window recorded 60 ms of steal on CPU 1. The unchanged repeat passed. The 128-person peak included 39.67 ms in one crowd pose and 0.49 ms in visibility. The host counters are coarse and cover more than the frame. They do not establish the cause or resolution of the older 255.7 ms hitch.
+
+| 60 s run | Frames | Population measure | Longest frame | Peak people | People p99 | Steal in peak window |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Laptop, first | 8,668 | 37 visible max | 64.19 ms | 60.50 ms | 2.48 ms | 60 ms |
+| Laptop, repeat | 8,688 | 37 visible max | 39.83 ms | 33.92 ms | 2.17 ms | 30 ms |
+| Stress | 8,608 | 128 submitted min | 51.57 ms | 47.39 ms | — | 40 ms |
+
 ## Short hair highlights · 2026-12-27
 
 [Short hair comparisons](docs/reports/short-highlights.md). Linux VM, four CPUs of quota on EPYC 9V74, Godot 4.5.2 Forward+ Vulkan, llvmpipe software rendering, 1600×900. No M2 or MacBook Neo measurements. The following counts held across matched frames before and after.
