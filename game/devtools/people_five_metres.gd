@@ -501,6 +501,7 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 	var coherence: Array[float] = []
 	var strength: Array[float] = []
 	var corners: Array[float] = []
+	var troughs: Array[float] = []
 	var gaze: Array[float] = []
 	var grain: Array[float] = []
 	var throat: Array[float] = []
@@ -545,7 +546,9 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 			previous = image
 		if variant == "oblique":
 			seams.append(temple_seam(image, Vector2i(798 - frame, 453)))
-			corners.append(eye_spread(image, Vector2i(810 - frame, 470)))
+			var eye := Vector2i(810 - frame, 470)
+			corners.append(eye_spread(image, eye))
+			troughs.append(lower_lid_shadow(image, _eye_row(image, eye), 3).x)
 			var locks := temple_texture(image, Vector2i(790 - frame, 454))
 			coherence.append(locks.x)
 			strength.append(locks.y)
@@ -606,6 +609,11 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 		print("Temple gradient coherence %.3f, RMS %.2f" % [coherence[4], strength[4]])
 		if coherence[4] > 0.78 or strength[4] < 8.0:
 			push_error("Parallel grooves or lost texture over the ear")
+			return false
+		troughs.sort()
+		print("Shadow three rows below the near eye %.1f%%" % (100.0 * troughs[4]))
+		if troughs[4] < 0.02 or troughs[4] > 0.31:
+			push_error("Washed out or merging lower lid on the older walker")
 			return false
 		print("Temple depression %.1f%%, near eye spread %.2f px" % [100.0 * seams[4], corners[4]])
 		if seams[4] > 0.125 or corners[4] < 0.96 or corners[4] > 1.65:
@@ -1695,20 +1703,20 @@ static func dark_eye_pixels(image: Image, centre: Vector2i) -> int:
 	return count
 
 
-# Fraction of the eye's darkness left two pixels below its fixed centre,
+# Fraction of the eye's darkness left two or three rows below the centre,
 # paired with the original contrast. Track the darkest nearby row only
 # for contrast so a tie between two lash rows cannot move the sample.
-static func lower_lid_shadow(image: Image, centre: Vector2i) -> Vector2:
+static func lower_lid_shadow(image: Image, centre: Vector2i, offset: int = 2) -> Vector2:
 	var core := INF
 	var lid := 0.0
 	var cheek := 0.0
-	for dy: int in [-1, 0, 1, 2, 5, 6]:
+	for dy: int in [-1, 0, 1, offset, 5, 6]:
 		var row := 0.0
 		for dx: int in range(-3, 4):
 			row += _luma(image.get_pixelv(centre + Vector2i(dx, dy)))
 		if dy < 2:
 			core = minf(core, row)
-		elif dy == 2:
+		elif dy == offset:
 			lid = row
 		else:
 			cheek += 0.5 * row

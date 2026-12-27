@@ -160,6 +160,20 @@ func test_outer_lid_light_follows_lash_and_side() -> void:
 	check_near(Capture.outer_lid_light(patch, centre, -1), -0.2, 0.001, "other temple")
 
 
+func test_lower_lid_recovery_follows_the_moving_lash() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(7, 13, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(3, 4)
+	for y: int in [3, 5]:
+		patch.fill(Color8(100, 100, 100))
+		patch.fill_rect(Rect2i(0, y, 7, 1), Color8(20, 20, 20))
+		patch.fill_rect(Rect2i(0, y + 2, 7, 1), Color8(60, 60, 60))
+		patch.fill_rect(Rect2i(0, y + 3, 7, 1), Color8(80, 80, 80))
+		var eye := Capture._eye_row(patch, centre)
+		check_near(Capture.lower_lid_shadow(patch, eye).x, 0.50, 0.001, "upper margin")
+		check_near(Capture.lower_lid_shadow(patch, eye, 3).x, 0.25, 0.001, "recovery before cheek")
+
+
 func test_eye_spread_tracks_lash_beyond_a_shifted_iris() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var patch := Image.create(7, 13, false, Image.FORMAT_RGB8)
