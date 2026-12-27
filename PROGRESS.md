@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-27
 
+- [Hood, temple and nape](docs/reports/temple-and-shoulder.md). At five metres the hood follows the shoulder and the overhang in profile fell to 1 px on both Linux presets. The temple change is small and the nape still looks straight. The crowd update skips an expired eye hold. Linux slow frame traces now isolate the visibility interval.
+
 - [Short crown at five metres](docs/reports/short-crown-profile.md). The level profile span fell from 21 to 11 px in both presets and the rear span fell from 20 to 12 px. Both street replay orders support the change. The nape still ends in a dark straight edge.
 
 - [Receding fringe and profile eye](docs/reports/fringe-and-profile.md). The lowest tip fell 4.92 px below its flanks, down from 6.00 on Laptop and 5.96 on Medium. The profile eye widened slightly. Silver hair still shows parallel tracks on the street. Crowd walking reused an existing distance calculation and preserved pose outputs in paired tests.
