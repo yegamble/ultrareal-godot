@@ -535,6 +535,7 @@ var _bridge_depth: float
 var _cheek_plane: float
 var _chin_projection: float
 var _lip_bow: float
+var _mouth_pad: float
 
 
 # Cache one cross section per builder. Hair, beard and frame samples
@@ -545,12 +546,21 @@ var _front_z: float
 var _rear_z: float
 var _front_exp: float
 var _rear_exp: float
-# Cache the nasal profile separately. Hair samples the skull without
+# Cache the facial profile separately. Hair samples the skull without
 # features, often at a different height for every vertex.
-var _nose_level: float = -INF
+var _feature_level: float = -INF
 var _nose_projection: float
 var _nose_width: float
 var _nose_root: float
+var _socket_weight: float
+var _eye_weight: float
+var _brow_weight: float
+var _cheek_weight: float
+var _arch_weight: float
+var _jowl_weight: float
+var _corner_weight: float
+var _lip_profile: float
+var _pad_weight: float
 
 
 func _head_section(v: float) -> void:
@@ -597,8 +607,8 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 	# Express feature widths in metres on a standard 23 cm head.
 	var hs: float = p.head_h / 0.23
 	var x: float = absf(cx * r) / hs
-	if _nose_level != v:
-		_nose_level = v
+	if _feature_level != v:
+		_feature_level = v
 		# The bridge slopes into a rounded tip. Vary the dorsum independently
 		# so that a long nose need not be strongly projected in profile.
 		var tip := 0.0085 * _g(v - 0.354, 0.048)
@@ -610,6 +620,20 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 		# Fade before the alae and the inner corners of the eyes.
 		_nose_root = 0.0 if crowd else 0.003 * _nose * smoothstep(32.0, 70.0, p.age)
 		_nose_root *= smoothstep(0.38, 0.476, v) * smoothstep(0.67, 0.54, v)
+		_socket_weight = _g(v - 0.508, 0.064)
+		_eye_weight = _g(v - 0.49, 0.030)
+		_brow_weight = _g(v - 0.577, 0.041)
+		_cheek_weight = _g(v - _cheek_height, 0.064 + 0.046 * _fullness)
+		_arch_weight = _g(v - 0.39, 0.115)
+		_jowl_weight = _g(v - 0.275, 0.12)
+		_corner_weight = _g(v - 0.196, 0.028)
+		if v > 0.055 and v < 0.31:
+			var upper: float = (_upper_lip - 0.0007) * _g(v - 0.221, 0.023)
+			var lower: float = (_lower_lip - 0.0004) * _g(v - 0.174, 0.029)
+			# A shallow hollow below the lower lip rolls into the chin.
+			var hollow: float = 0.07 * _lower_lip * _g(v - 0.138, 0.017)
+			_lip_profile = upper + lower - hollow
+			_pad_weight = smoothstep(0.108, 0.177, v) * smoothstep(0.31, 0.225, v)
 	var bump: float = _nose_projection * _g(x, _nose_width)
 	if _nose_root > 0.0 and x < 0.016:
 		bump += _nose_root * smoothstep(0.016, 0.001, x)
@@ -621,9 +645,9 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 		bump -= 0.0011 * _g(wing - 0.006, 0.005) * _g(v - 0.327, 0.038)
 	# Inset orbit, eyeball, brow arch and zygomatic arch.
 	var eye_x := x - _eye_offset
-	bump -= 0.0076 * _g(eye_x - 0.031, 0.023) * _g(v - 0.508, 0.064)
-	bump += 0.0068 * _g(eye_x - 0.032, 0.017) * _g(v - 0.49, 0.030)
-	bump += (0.0045 if p.sex == BodyParams.SEX_MALE else 0.003) * _g(eye_x - 0.030, 0.023) * _g(v - 0.577, 0.041)
+	bump -= 0.0076 * _g(eye_x - 0.031, 0.023) * _socket_weight
+	bump += 0.0068 * _g(eye_x - 0.032, 0.017) * _eye_weight
+	bump += (0.0045 if p.sex == BodyParams.SEX_MALE else 0.003) * _g(eye_x - 0.030, 0.023) * _brow_weight
 	if not crowd and v > 0.379 and v < 0.66 and x < 0.069:
 		# Arch the orbital rim over the eye and roll the upper lid back
 		# into its crease. Retain the bridge between the inner corners.
@@ -634,11 +658,11 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 		bump -= 0.0018 * _g(x - 0.019, 0.010) * _g(v - 0.473, 0.046)
 	# Carry cheek volume down toward the corner of the jaw. A lean
 	# face retains a hollow, while fuller cheeks soften the bony ridge.
-	bump += _cheek * _g(x - 0.043, 0.023) * _g(v - _cheek_height, 0.064 + 0.046 * _fullness)
+	bump += _cheek * _g(x - 0.043, 0.023) * _cheek_weight
 	# The front of the cheek runs under the outer eye and turns back
 	# towards the ear. A low arch gives a narrower three-quarter view.
-	bump += _cheek_plane * _g(x - 0.053, 0.017) * _g(v - 0.39, 0.115)
-	bump += lerpf(-0.0025, 0.002, _fullness) * _g(x - 0.043, 0.019) * _g(v - 0.275, 0.12)
+	bump += _cheek_plane * _g(x - 0.053, 0.017) * _arch_weight
+	bump += lerpf(-0.0025, 0.002, _fullness) * _g(x - 0.043, 0.019) * _jowl_weight
 	# Soft tissue descends diagonally from beside the nose to the
 	# outer mouth. Let its contour disappear gradually into the jowl.
 	if v < 0.48 and x < 0.043:
@@ -653,12 +677,12 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 		bump += 0.0019 * _g(x - ridge, 0.0044) * _g(v - 0.260, 0.045)
 		bump += _lip_bow * _g(x, 0.005) * _g(v - 0.215, 0.016)
 	if v > 0.055 and v < 0.31 and x < 0.062:
-		var upper: float = (_upper_lip - 0.0007) * _g(v - 0.221, 0.023)
-		var lower: float = (_lower_lip - 0.0004) * _g(v - 0.174, 0.029)
-		# A shallow hollow below the lower lip rolls into the chin.
-		var hollow: float = 0.07 * _lower_lip * _g(v - 0.138, 0.017)
-		bump += (upper + lower - hollow) * _g(x, 0.022 * _mouth_scale)
-	bump -= 0.002 * _g(x - 0.026 * _mouth_scale, 0.008) * _g(v - 0.196, 0.028)
+		bump += _lip_profile * _g(x, 0.022 * _mouth_scale)
+		# Raise the tissue behind both lips together. Preserve the contact
+		# line, then roll into the chin and the base of the nose.
+		if _mouth_pad > 0.0 and x < 0.040:
+			bump += _mouth_pad * _pad_weight * smoothstep(0.040, 0.010, x)
+	bump -= 0.002 * _g(x - 0.026 * _mouth_scale, 0.008) * _corner_weight
 	if v < 0.26 and x < 0.08:
 		var chin := 0.0101 * _g(v - 0.054, 0.054) + 0.0019 * _g(v - 0.108, 0.028)
 		# Shift the chin pad with the front of the mandible, blending
@@ -757,6 +781,11 @@ func _trunk(n: int) -> void:
 	_cheek_plane = face_rng.randf_range(-0.002, 0.005)
 	_chin_projection = face_rng.randf_range(-0.001, 0.0033) * maturity
 	_lip_bow = face_rng.randf_range(0.00075, 0.0012) + 0.18 * (_upper_lip - _lower_lip)
+	# At these rings both lips on the neutral hm08 head sit about 6.5 mm
+	# ahead of the chin. Use only part of that relief on flatter profiles.
+	# A full lower lip already occupies part of the hollow above the chin.
+	var room := clampf(0.003 + _chin_projection - 0.42 * _lower_lip, 0.0, 0.0026)
+	_mouth_pad = 0.0 if crowd else room * smoothstep(18.0, 22.0, p.age) * smoothstep(0.00275, 0.0016, _chin_projection)
 	# Leave space for the philtrum when the nose sits low. The upper
 	# lip follows part of the drop, with some independent variation.
 	if not crowd:
@@ -2102,6 +2131,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 	# Match _shell's arithmetic order for the offset direction.
 	var shell_c := Vector3(0.0, head_c.y, -0.012 * (p.height / 1.75))
 	var short_cut := not crowd and style == BodyParams.HAIR_SHORT
+	var thin := smoothstep(30.0, 65.0, p.age) if short_cut else 0.0
 	var trim := smoothstep(0.0, 1.0, phase_cos) if short_cut else 0.0
 	var swept_cut := not crowd and not bald and not curly
 	var roots := PackedFloat32Array()
@@ -2163,6 +2193,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				# Let one loose section escape toward the heavier temple.
 				var drop := across + 0.38 + 0.16 * phase_sin
 				root -= fringe * _g(drop, 0.26) * (0.023 + 0.012 * phase_cos)
+				# Lift the centre and soften the corner toward the part.
+				# Leave the opposite temple free for the longer wisp.
+				var retreat := thin * fringe
+				root += retreat * (0.031 * _g(across - 0.095, 0.28) - 0.038 * _g(across - 0.51, 0.21))
 				# Leave room for the taper even on a high forehead.
 				fringe_cut = minf(fringe_cut, 0.12 * (0.994 - (root - 0.024)))
 			elif style == BodyParams.HAIR_LONG and sin(th) > 0.8:
@@ -2383,6 +2417,11 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 						lift *= 1.0 - 0.34 * front * (1.0 - smoothstep(0.70, 0.92, v))
 					if style == BodyParams.HAIR_SHORT:
 						crest -= 0.45 * smoothstep(0.78, 0.47, v)
+						# Let scalp show between the shortest tips. Follow the
+						# lock ripple to break up the edge without another cutout.
+						if thin > 0.0 and ri < 5 and sz > 0.75:
+							var fade_out := smoothstep(0.75, 0.97, sz) * rim
+							hair_uv = -thin * fade_out * (0.63 + 0.23 * ripple)
 						# The skull and collar shelter the lower rear locks from
 						# skylight. Store the excess over height only at the back,
 						# away from the exposed tips and the angular UV seam.

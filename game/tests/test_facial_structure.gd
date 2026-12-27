@@ -79,6 +79,49 @@ func test_nasal_profile_and_landmark_alignment() -> void:
 	check(low.z > 41.8 and high.z < 48.4 and high.z - low.z > 4.0, "varied mouth height on a fixed skull")
 
 
+func test_mouth_profile_ahead_of_the_chin() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	# The street profile used to run straight down from the upper lip to
+	# the chin. Keep a second resident with a more prominent chin.
+	for d: Dictionary in Capture.AGE_CAST + Capture.RESIDENTS:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(d)
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var front := m._jaw_start + m._jaw_columns / 2
+		var chin := m._v[front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.085)].z
+		var hollow := m._v[front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.139)].z
+		var lower := m._v[front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.177)].z
+		var seam := m._v[front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.196)].z
+		var upper := m._v[front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.215)].z
+		var lead := Vector2(upper - chin, lower - chin) * (230.0 / m.p.head_h)
+		check(chin - hollow > 0.003 * m.p.head_h, "the pad leaves a hollow above the chin")
+		check(seam < minf(upper, lower), "both lips stand clear of the contact line")
+		if d == Capture.AGE_CAST[0]:
+			check(lead.x > 3.0 and lead.x < 6.0 and lead.y > 1.5 and lead.y < 5.0, "rounded lips ahead of the chin")
+		elif d == Capture.RESIDENTS[0]:
+			check(lead.x < 1.0 and lead.y < 0.0, "a leading chin retains its shape")
+
+
+func test_mouth_pad_carries_the_moustache() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var m := HumanMesh.new()
+	m.p = BodyParams.from_identity(Capture.AGE_CAST[0])
+	m.j = HumanSkeleton.joints(m.p)
+	m._trunk(52)
+	var first := m._v.size()
+	m._beard(23)
+	var count := m._v.size() - first
+	var skin := m._face_r(0.0, 1.0, 0.212)
+	m._mouth_pad = 0.0
+	m._beard(23)
+	var travel := skin - m._face_r(0.0, 1.0, 0.212)
+	var columns := count / 23
+	var lip := first + 11 * columns + columns / 2
+	check(travel > 0.001, "the upper lip moves")
+	check_near(m._v[lip].z - m._v[lip + count].z, travel, 0.00004, "moustache follows the pad")
+
+
 func test_lip_corner_bend_and_beard_alignment() -> void:
 	var low := INF
 	var high := -INF
@@ -580,6 +623,22 @@ func test_lid_contrast_normalizes_for_exposure() -> void:
 		patch.fill_rect(Rect2i(2, 2, 3, 10), Color8(60 * scale, 60 * scale, 60 * scale))
 		patch.fill_rect(Rect2i(2, 5, 3, 1), Color8(lid, lid, lid))
 		check(is_equal_approx(Capture.relative_lid_contrast(patch, 3, 10), 0.1), "ridge stays 10% of skin")
+
+
+func test_facial_weights_follow_the_current_row() -> void:
+	var m := HumanMesh.new()
+	m.p = BodyParams.from_identity(BodyParams.canonical("elder"))
+	m.j = HumanSkeleton.joints(m.p)
+	m._trunk(52)
+	for height: float in [0.196, 0.49, 0.215, 0.577, 0.177, 0.39]:
+		var expected := m._head_r(0.28, 0.96, height, true)
+		# A hair query can update the skull section without evaluating
+		# any features. The next beard or skin sample must still agree.
+		m._head_r(0.0, 1.0, 0.34, true)
+		m._head_r(0.0, 1.0, height, false)
+		check_eq(m._head_r(0.28, 0.96, height, true), expected, "skin after skull query")
+		m._head_r(0.0, 1.0, 0.7, false)
+		check_eq(m._head_r(0.28, 0.96, height, true), expected, "reuse after hair query")
 
 
 func test_reused_head_radii_match_direct_profile() -> void:

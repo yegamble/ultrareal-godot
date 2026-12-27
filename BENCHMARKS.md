@@ -111,6 +111,16 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Forelock and mouth profile · 2026-12-27
+
+[Five-metre front, profile and oblique views](docs/reports/fringe-profile.md) against 3bc69b4 on Linux EPYC 9V74 under a four-CPU quota. Godot 4.5.2 Forward+ on llvmpipe software Vulkan, 1600×900 with FSR2. At scale 0.75 the Laptop shade control kept 11 draws and 72,722 primitives. At 0.80 the Medium sun control kept 35 and 363,610. The silver cut retained 7,118 vertices and 13,907 triangles. No new textures, passes, rig work or changes to population. No hardware GPU or Mac timings.
+
+Reuse the vertical components of the brow, eye, cheek and mouth weights for each facial row. Leave skull samples independent. The headless comparison includes the visual changes on both sides. Within each launch use six warmups and 60 alternating pairs for each mode. Cross all five canonical bodies with six hair styles, reversing order on the second cycle. Check packed data after every pair. All three runs reproduced identical packed arrays on all 66 pairs per mode. For the trunk alone, paired median savings were 0.752, 1.510 and 0.702 ms. Complete near builds saved −1.429, 0.914 and 2.025 ms with p90 changing 49.70 → 54.01, 51.47 → 50.15 and 52.56 → 46.59 ms. Crowd template savings were 0.074, 0.536 and 0.122 ms. Worker timing varied. The cheaper row evaluation does not establish a consistent whole-build or frame gain. A separate strip rewrite gave inconsistent results and was discarded.
+
+Both headless Linux traces passed the 100 ms wall limit. With `python3 tools/trace_walk_linux.py --minute`, 8,680 frames peaked at 37 visible. People p99 was 2.417 ms. Frame 4447 took 37.799 ms, including 20.533 ms in the world process, 6.043 ms on people and 2.990 ms on the client. The 41.08 ms scheduler bracket included 30 ms of CPU steal.
+
+With `--minute --crowd`, all 128 remained submitted in every one of 8,544 frames. People averaged 4.54 ms. The longest frame took 73.703 ms including 29.781 ms on people and three physics steps. The peak people update was on a different frame, 57.730 ms out of 71.109 ms, with 10 detailed and 118 crowd residents, no mesh jobs and 18.797 ms queued in a 73.66 ms scheduler interval. These overlapping measurements cannot attribute the earlier 255.672 ms hitch. It remains unresolved.
+
 ## Short cuts and open eyes in a turn · 2026-12-27
 
 [Controlled cameras and street replay](docs/reports/temple-transition.md) against bceab8a on Linux EPYC 9V74 with a four-CPU quota. Godot 4.5.2 Forward+ ran on llvmpipe software Vulkan. At 1600×900 with FSR2 the five residents held 11 draws and 72,722 primitives on Laptop in shade at scale 0.75, and 35 draws and 363,610 primitives on Medium in sun at scale 0.80. The silver cut retained 7,118 vertices and 13,907 triangles. No new texture reads, material passes or per-person updates. GPU cost on M2 and MacBook Neo is unmeasured.
