@@ -617,15 +617,25 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						}
 					}
 					if (q.y > 0.0 && q.y < 0.15 && q.x < 0.26) {
-						// Sparse inner ends, denser arch and a fine outer tail.
+						// The wider inner head follows the rim down toward the
+						// bridge. The finer outer hairs thin out over the arch.
 						float bx = (q.x - 0.144) / 0.1;
+						float medial = small * (1.0 - smoothstep(-0.76, -0.06, bx));
 						float brow_y = 0.068 + trait * 0.019 - (0.010 + 0.019 * trait) * bx * bx + 0.005 * bx + uv.x * 0.018;
 						brow_y += 0.016 + 0.006 * small + (0.014 * rest.y + 0.009 * side) * (1.0 - 0.44 * bx);
 						brow_y += 0.017 * L.attention.z * (0.9 - 0.27 * bx + uv.x);
+						brow_y -= (0.013 - 0.007 * trait) * medial;
+						float dy = q.y - brow_y;
 						float bw = (0.009 + 0.005 * trait + 0.002 * grain + 0.005 * small) * (1.0 - smoothstep(0.0, 1.0, bx));
-						float brow = smoothstep(-1.0, -0.62, bx) * (1.0 - smoothstep(0.69, 1.06, bx));
-						brow *= 1.0 - smoothstep(-0.007, 0.008, abs(q.y - brow_y) - bw);
-						albedo = mix(albedo, min(L.hair * 0.85, L.skin * 0.45), brow * (0.77 + 0.12 * grain - 0.085 * small));
+						float feather = 0.007 + 0.005 * small + 0.003 * medial;
+						float taper = smoothstep(-1.0 - 0.24 * small, -0.62, bx) * (1.0 - smoothstep(0.69, 1.06, bx));
+						taper *= smoothstep(0.0, 0.018, min(q.y, 0.15 - q.y));
+						float brow = taper * (1.0 - smoothstep(-feather, feather + 0.001, abs(dy) - bw - 0.004 * medial));
+						float density = 0.77 + 0.12 * grain - 0.22 * small + 0.15 * medial;
+						albedo = mix(albedo, min(L.hair * 0.85, L.skin * 0.45), brow * density);
+						// Carry the shelter under the moving brow into the inner
+						// socket, leaving the centre of the upper lid exposed.
+						occl *= 1.0 - 0.34 * medial * taper * (1.0 - smoothstep(0.0, 0.054, abs(dy + 0.022)));
 					}
 					if (abs(q.y) < 0.08 && abs(q.x - socket.x) < 0.073) {
 						// Partners share a turn clock but still blink independently.

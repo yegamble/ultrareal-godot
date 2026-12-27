@@ -503,6 +503,24 @@ func test_eye_band_needs_adjacent_rows_and_columns() -> void:
 		check_eq(Capture.eye_band(patch, centre), Vector2(0.5, 3), "ignore the brow and a separate dot")
 
 
+func test_brow_shadow_uses_paired_rows_and_local_skin() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(3, 12, false, Image.FORMAT_RGB8)
+	var eye := Vector2i(1, 11)
+	patch.fill(Color.BLACK)
+	check_eq(Capture.brow_shadow(patch, eye), 0.0, "black surround is safe")
+	for value: int in [80, 200]:
+		patch.fill(Color8(value, value, value))
+		patch.fill_rect(Rect2i(0, 9, 3, 3), Color.BLACK)
+		check_eq(Capture.brow_shadow(patch, eye), 0.0, "exclude the lashes")
+		var half := value >> 1
+		var shadow := Color8(half, half, half)
+		patch.fill_rect(Rect2i(0, 7, 3, 1), shadow)
+		check_eq(Capture.brow_shadow(patch, eye), 0.25, "single row cannot dominate")
+		patch.fill_rect(Rect2i(0, 8, 3, 1), shadow)
+		check_eq(Capture.brow_shadow(patch, eye), 0.5, "two rows under varying light")
+
+
 func test_lid_contrast_normalizes_for_exposure() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var patch := Image.create(7, 16, false, Image.FORMAT_RGB8)
