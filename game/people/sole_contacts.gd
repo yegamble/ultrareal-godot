@@ -49,6 +49,8 @@ func add(pose: HumanPose, distance: float) -> void:
 		var roll: float = smoothstep(0.0, 0.45, f.pitch)
 		var yaw := Basis(Vector3.UP, f.yaw)
 		var along: float = lerpf(pose.p.foot_len * 0.29, pose.p.ball_fwd, roll)
+		if f.pitch < 0.0:   # heel strike: under the heel until the sole is flat
+			along = lerpf(along, -pose.p.heel_back, smoothstep(0.0, 0.25, -f.pitch))
 		var base := Vector3(0.0, -pose.ankle_h, along)
 		var at: Vector3 = f.ankle + yaw * (Basis(Vector3.RIGHT, f.pitch) * base)
 		at.y += 0.014 * size

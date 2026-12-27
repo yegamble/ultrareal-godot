@@ -70,7 +70,9 @@ const RUN: PackedFloat64Array = [
 const RUN_TILT: float = 10.0
 
 ## Contacts and pelvis path at the six speeds, in leg lengths and shares of the
-## stride. Stride and stance share are measured. The rest is fitted so that a
+## stride. Stride and stance share are measured, but the two fastest runs leave
+## the ground 0.010 and 0.046 of a stride early: a leg that ends the stance
+## straight would unbend its ankle too fast. The rest is fitted so that a
 ## leg solved from hip to planted foot repeats the measured thigh, knee and
 ## ankle angles. The pelvis is REST_ANKLE + 1 high on a straight leg.
 enum Fit {
@@ -89,7 +91,7 @@ const FITTED: PackedFloat64Array = [
 	1.93, 0.568, 0.4686, 0.0041, -0.0014, 1.0478, -0.0284, -0.0029, 0.0009, 0.0017, 0.1, 0.35, 0.5067,   # 1.8 m/s
 	2.25, 0.396, 0.3443, 0.0011, 0.002, 1.0449, 0.0099, -0.0283, -0.0057, 0.0077, 0.1, 0.1655, 0.3155,   # 2.5 m/s
 	2.98, 0.345, 0.4751, 0.0081, 0.0031, 1.0306, -0.0171, -0.022, -0.0057, 0.0129, 0.1, 0.1523, 0.25,   # 3.5 m/s
-	3.56, 0.3, 0.5147, 0.0137, 0, 1.0209, -0.0217, -0.0158, -0.0082, 0.0115, 0.1, 0.131, 0.2,   # 4.5 m/s
+	3.56, 0.285, 0.5147, 0.0137, 0.0, 1.0209, -0.0217, -0.0158, -0.0082, 0.0115, 0.1, 0.131, 0.2,   # 4.5 m/s
 ]
 const ROWS: int = 6
 const SAMPLES: int = 96
