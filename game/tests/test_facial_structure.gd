@@ -467,6 +467,25 @@ func test_eye_shadow_distinguishes_taper_from_pupil_fade() -> void:
 		check_eq(Capture.eye_shadow(patch, centre), Vector2(0.5, 1), "faded centre loses the gaze")
 
 
+func test_lower_lid_shadow_uses_a_fixed_row_and_local_cheek() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(7, 8, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(3, 1)
+	patch.fill(Color.BLACK)
+	check_eq(Capture.lower_lid_shadow(patch, centre), Vector2.ZERO, "no light")
+	for value: int in [80, 200]:
+		patch.fill(Color8(value, value, value))
+		check_eq(Capture.lower_lid_shadow(patch, centre), Vector2.ZERO, "missing eye")
+		var core := value >> 2
+		var lid := value - core
+		patch.fill_rect(Rect2i(0, 2, 7, 1), Color8(core, core, core))
+		patch.fill_rect(Rect2i(0, 3, 7, 1), Color8(lid, lid, lid))
+		var expected := Vector2(1.0 / 3.0, 0.75)
+		check_eq(Capture.lower_lid_shadow(patch, centre), expected, "normalise to the eye and cheek")
+		patch.fill_rect(Rect2i(0, 1, 7, 1), Color8(core, core, core))
+		check_eq(Capture.lower_lid_shadow(patch, centre), expected, "tied lash rows leave the sample fixed")
+
+
 func test_lower_lid_step_measures_the_return_to_skin() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var patch := Image.create(7, 7, false, Image.FORMAT_RGB8)

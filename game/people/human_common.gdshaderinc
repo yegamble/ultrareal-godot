@@ -705,9 +705,11 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float fold_y = upper + 0.012 + 0.012 * trait + 0.021 * closing;
 						float crease = (1.0 - 0.78 * blink) * (1.0 - smoothstep(0.001, 0.009, abs(q.y - fold_y)));
 						float bag = 1.0 - smoothstep(0.0, 0.018, abs(q.y - lower + 0.023));
-						// The rounded lower lid catches light above the tear
-						// trough. Taper the return before it reaches the corners.
-						float lower_roll = mature * (1.0 - blink) * arc * bag;
+						// The lower lid catches sky even without a pronounced
+						// bag. Keep its nasal end sheltered and follow the lid
+						// as the cheek rises, fading before the tear trough.
+						float roll = 1.0 - smoothstep(0.0, 0.032, abs(q.y - lower + 0.020));
+						float lower_roll = open_lid * arc * roll * (0.94 + 0.15 * x);
 						float lid = 1.0 - smoothstep(0.008, 0.032, abs(q.y - upper - 0.026));
 						lid *= 1.0 - smoothstep(0.07, 0.08, q.y);
 						// The brow blocks more skylight near the corners. Keep a
@@ -720,8 +722,11 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// corners. Let some light through there as the lid opens.
 						float softening = mature * (1.0 - blink);
 						float outer = softening * rim;
+						// Ease the dark fold in proportion to its depth. Use
+						// ambient light for the rest so sunlit skin stays soft.
 						albedo *= 1.0 - edge * ((0.87 - 0.16 * small - 0.14 * outer) * lash
-								+ (0.34 - 0.27 * small) * crease + (0.09 + 0.23 * age + 0.20 * open_lid) * bag - 0.30 * lower_roll);
+								+ (0.34 - 0.27 * small) * crease + (0.09 + 0.23 * age + 0.20 * open_lid) * bag
+								- (0.012 + 0.288 * age) * lower_roll);
 						// Resolve the reflected lid at subpixel apertures.
 						color = mix(color, L.skin, 0.045 * small * arc);
 						albedo = mix(albedo, color * (1.0 - 0.32 * small), eye);
@@ -739,7 +744,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						sss *= (1.0 - eye) * (1.0 - edge * lash);
 						// The unresolved lid shares the eye's skylight. Reduce
 						// lash glare and spread the corneal reflection across the pixel.
-						occl = mix(occl, 1.0, edge * max(max(eye, small * lash), 0.65 * lower_roll));
+						occl = mix(occl, 1.0, edge * max(max(eye, small * lash), (1.0 - 0.35 * age) * lower_roll));
 						// At street distance reflected light across the cornea
 						// can wash out the two pixels carrying the gaze. Hold
 						// the iris dark under the lids, leaving the corners lit.
