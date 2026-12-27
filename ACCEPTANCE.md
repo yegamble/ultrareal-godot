@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux visual checks PASS for [short hair at the neck](docs/reports/nape-and-throat.md). The [supplemental minute traces](BENCHMARKS.md#short-hair-at-the-neck--2026-12-27) missed the 100 ms target. The original rear edge fails the transition check on both presets. The revised cut passes at five metres, including the prior contrast, nape shadow and pan limits. Tier 2 Characters remains open for the broad repeating locks and weak separation under the chin.
+
 Linux PASS for [forehead and mouth profiles](docs/reports/fringe-profile.md). The original fringe fails the depth check. The displaced tip fails the width check and steps eight pixels on Medium. Both presets pass on the revised cut. The chin hollow survives on all ten capture identities. Tier 2 Characters remains open for the banded rear hair and dark eyes.
 
 Linux PASS for [temples and open eyes](docs/reports/temple-transition.md). Both presets pass the rear contrast and pan checks. The shaded socket and sunlit iris checks reject the reflective trial. Tier 2 Characters remains open for the striped fringe and fading iris in motion.

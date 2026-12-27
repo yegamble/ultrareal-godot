@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-27
 
+- [Short hair at the neck](docs/reports/nape-and-throat.md). The hair-to-skin transition widened from 0.90 to 1.29 px on Laptop and 0.83 to 1.59 px on Medium. The strongest bend beneath the chin dropped from a median 86.8° to 45.8° across ten heads.
+
 - [Hairline and profile at five metres](docs/reports/fringe-profile.md). The central tip dropped 7.29 px below the flanks, now 3.33 on Laptop and 3.58 on Medium. A broader mouth profile preserves the hollow above the chin. Rear hair still shows an even rhythm.
 
 - [Short cuts and moving eyes at five metres](docs/reports/temple-transition.md). Visible sideburn depth on the grey walker fell from 6.53 to 2.32 px on Laptop and from 6.86 to 2.14 px on Medium. Shaded eyes still have twice as many very dark pixels as the video samples.
