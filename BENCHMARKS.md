@@ -11,6 +11,19 @@ Floors in `tools/perf_gate.json` (TASKS tier 1 #4): Medium 60 FPS average and p9
 
 2026-12-26 · `c41b039` · M2 · `tools/perf_gate.sh --keep --wait-quiet=120` · IPC: **UNVERIFIED** (exit 3). 17 of 18 runs were contended: load 8-163 from another agent's core process and desktop apps. The only uncontended run, Medium `neighbourhood_walk` c, measured 27.9 FPS with p95 44.3 ms (load 11 to 8), far below the Medium floor. The contended medians are indicative only. Medium walk/forest ran at 28/25 FPS, Low walk/forest at 60/50 FPS, and High walk/forest at 22/18 FPS. A quiet rerun is expected to FAIL Medium and High.
 
+2026-12-27 · `d40d444` (`main` at `66a7966`) · M2 · `tools/perf_gate.sh --keep --wait-quiet=120` · IPC: **FAIL** (exit 1). First quiet run: 17 of 18 runs completed, none contended (1-minute load 1.7-7.7, no covered window), 10 s warm-up and 35 s measured per run.
+
+| Scenario | Preset | Floor | Median of quiet runs | Runs (average FPS) | Result |
+|---|---|---|---|---|---|
+| `neighbourhood_walk` | Low | 60 FPS | 106.8 FPS, p95 11.9 ms | 107.4, 106.8, 106.8 | PASS |
+| `forest` | Low | 60 FPS | 93.4 FPS, p95 14.8 ms | 110.2, crashed, 76.5 | FAIL (one run crashed) |
+| `neighbourhood_walk` | Medium | 60 FPS, p95 <= 20 ms | 38.7 FPS, p95 29.9 ms | 38.7, 39.2, 34.4 | FAIL |
+| `forest` | Medium | 60 FPS, p95 <= 20 ms | 32.3 FPS, p95 36.2 ms | 32.3, 32.1, 33.7 | FAIL |
+| `neighbourhood_walk` | High | 30 FPS | 22.2 FPS, p95 49.2 ms | 22.5, 22.2, 21.9 | FAIL |
+| `forest` | High | 30 FPS | 15.0 FPS, p95 85.2 ms | 15.4, 15.0, 14.8 | FAIL |
+
+Medium, the default preset, runs at 54-64 % of its 60 FPS floor and High at 50-74 % of its 30 FPS floor. Both Low runs that completed in the forest are above the floor, but they differ by 34 FPS. The crashed run (`forest` Low b, exit 134) died with signal 11 during start-up, in `SimProto.decode` under `SimClient._decode_task` on a worker thread, after "Caller thread can't call this function in this node (/root)". Neither file is changed by the gate's PR; the cause is UNVERIFIED and the crash did not recur in the other 17 starts.
+
 ## Complete walk intervals
 
 2026-12-26 on Linux x86-64 (EPYC 9V74 VM, four CPUs of quota), Godot 4.5.2 headless, native bridge, a13d1a4. Run the following pair five times in sequence after building the core and importing the game. Both commands wait for the first frame ending at or beyond 60 s. Each rejects a wall frame over 100 ms even if the host was busy, and requires scheduler samples bracketing the maximum.

@@ -30,6 +30,10 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
    contended runs as UNVERIFIED (never PASS). GitHub runners have no GPU, so CI keeps
    the CPU-side guards (`test_sim_frametime`, phase timers). Tighten the 250 ms CI
    frame-time limit to the measured p99 plus margin. Every look PR runs this gate.
+   Live verdict on a quiet M2, 2026-12-27 (BENCHMARKS "Performance gate"): FAIL. Low
+   reaches 107 / 93 FPS (its forest cell fails on one crashed run); Medium runs at
+   38.7 / 32.3 FPS against 60; High at 22.2 / 15.0 FPS against 30. No row covers the
+   Medium miss yet: the owner decides whether item 5 widens or a row is added.
 5. TODO **High retune.** Shadow filter, shadow atlas size, render scale, LOD1 range,
    vegetation shadow cutoff (vegetation ~50 % and shadows ~45 % of the High GPU frame,
    `docs/reports/perf-high-preset.md`). Done when High passes 30 FPS on the gate,
@@ -120,6 +124,9 @@ Not worked while tiers 1-2 have open, unblocked items.
   turns FAILED one frame later when the IPC transport saw the core exit before `close()`
   (`SimClient._process_body` only exempts CLOSING; failed `test_game_scene_flow_ipc` once in
   [CI](https://github.com/yegamble/ultrareal-godot/actions/runs/52142945549)).
+- Start-up crash, 1 of 18 gate runs on the M2 (`forest` Low, IPC): signal 11 in
+  `SimProto.decode` under `SimClient._decode_task` on a worker thread, after "Caller thread
+  can't call this function in this node (/root)" (BENCHMARKS "Performance gate", 2026-12-27).
 - Game follow-ups: long-session memory, bevelled furniture, audio listening pass,
   windowed Ultra destruction rerun, texture-memory rise attribution (172.7 → 228.5 MB),
   ground measured at Low / Medium / Ultra.
