@@ -723,6 +723,31 @@ func test_short_locks_stay_below_crest_and_separate() -> void:
 		check(gap > p.head_h * 0.015, "short fringe tips stay distinct in front view")
 
 
+func test_crown_silhouette() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	const CENTRE := Vector2i(16, 7)
+	for laptop: bool in [true, false]:
+		var image := Image.create(33, 19, false, Image.FORMAT_RGB8)
+		var sky := Color8(200, 200, 200) if laptop else Color8(20, 20, 20)
+		var hair := Color8(70, 70, 70) if laptop else Color8(120, 120, 120)
+		image.fill(sky)
+		check_eq(Capture.crown_silhouette(image, CENTRE, laptop), Vector2.ZERO, "no hair in crop")
+		image.fill_rect(Rect2i(4, 7, 13, 12), hair)
+		image.fill_rect(Rect2i(20, 7, 8, 12), hair)
+		image.set_pixel(8, 3, hair)
+		if not laptop:
+			# The Medium backdrop can reach 61 above the forehead.
+			image.fill_rect(Rect2i(10, 0, 4, 2), Color8(61, 61, 61))
+		var result := Capture.crown_silhouette(image, CENTRE, laptop)
+		check_eq(result.x, 11.0, "the longest lock spans eleven complete triples")
+		check_near(result.y, 6.5, 0.001, "interpolate the edge below a stray pixel")
+		image.fill_rect(Rect2i(0, 7, 4, 12), hair)
+		check_eq(Capture.crown_silhouette(image, CENTRE, laptop), Vector2.ZERO, "clipped at side")
+		image.fill(sky)
+		image.fill_rect(Rect2i(10, 0, 13, 19), hair)
+		check_eq(Capture.crown_silhouette(image, CENTRE, laptop), Vector2.ZERO, "clipped at top")
+
+
 func test_short_crown_profile_span() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	# At five metres the upper 1.8% of an adult head is about one
