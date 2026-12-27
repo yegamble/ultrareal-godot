@@ -1610,6 +1610,13 @@ func test_crowd_walk_correction_threshold() -> void:
 		var travel := distance if distance < 0.12 else 1.4 * DT
 		check_near((pose.phase - start) * pose.stride, travel, 0.000001, "advance only the corrected step at %.6f m" % distance)
 		check_eq(pose.root.origin.z, pose.pos.z, "keep the authoritative destination")
+	# At 100 ms the speed-dependent limit is 60 cm. Reaching the
+	# minimum only warrants a check, not an unconditional correction.
+	pose.snap(Vector3.ZERO, 0.0)
+	var before := pose.phase
+	pose.pos = Vector3(0.0, 0.0, 0.2)
+	pose.update_crowd(0.1)
+	check_near((pose.phase - before) * pose.stride, 0.2, 0.000001, "preserve travel during a long frame")
 
 
 func test_walk_correction_preserves_continuous_motion() -> void:
