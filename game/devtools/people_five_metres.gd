@@ -304,7 +304,7 @@ func _run(mode: String) -> void:
 				quit(1)
 				return
 		if not await _pan(image, "bridge"):
-			push_error("Eye centre or nasal side plane outside the diffuse light range")
+			push_error("Brow, eye centre or nasal side plane outside the diffuse light range")
 			quit(1)
 			return
 	elif verify_age and variant == "side":
@@ -413,10 +413,12 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 	var temple_error := 0.0
 	var peak := 0.0
 	var isolation := 0.0
+	var brows := Vector3(1.0, 0.0, 1.0)
 	var total := 0.0
 	if target == "age":
 		interiors.append(ear_relief(previous, Vector2i(354, 273)))
 	if target == "bridge":
+		brows = _brow_range(previous, 0, brows)
 		isolation = _eye_isolation(previous, 0)
 		var front := nasal_planes(previous, Vector2i(801, 288))
 		edges.append(front.x)
@@ -431,6 +433,7 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		var current := root.get_texture().get_image()
 		BenchUtil.save_image(current, out_dir.path_join("pan%d.png" % frame))
 		if target == "bridge":
+			brows = _brow_range(current, frame, brows)
 			isolation = maxf(isolation, _eye_isolation(current, frame))
 			var planes := nasal_planes(current, Vector2i(801 - frame, 288))
 			edges.append(planes.x)
@@ -479,6 +482,10 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		print("Median nose contrast left %.1f%%, right %.1f%%, peak step %.0f" % [
 			100.0 * edges[4], 100.0 * interiors[4], peak])
 		print("Peak two-pixel eye isolation %.1f%%" % (100.0 * isolation))
+		print("Brow minimum centre %.1f%%, peak inner %.1f%%, smallest inner minus centre %.1f pp" % [
+			100.0 * brows.x, 100.0 * brows.y, 100.0 * brows.z])
+		if brows.x < 0.10 or brows.y > 0.40 or brows.z < -0.03:
+			return false
 		return minf(edges[4], interiors[4]) >= 0.08 and maxf(edges[4], interiors[4]) <= 0.17 and peak <= 16.0 and isolation <= 0.42
 	if target == "age":
 		interiors.sort()
@@ -648,6 +655,38 @@ static func cheek_transition(image: Image, start: Vector2i, span: int) -> Vector
 	for i: int in range(2, span):
 		peak = maxf(peak, levels[i - 2] - levels[i])
 	return Vector2(peak, light - shade) / light if light > 0.0 else Vector2.ZERO
+
+
+# Compare the darkest pair of rows above the eye with the forehead
+# directly above it. A single noisy pixel should not define the brow.
+static func brow_shadow(image: Image, eye: Vector2i) -> float:
+	var skin := 0.0
+	var previous := INF
+	var lowest := INF
+	for dy: int in range(-11, -2):
+		var row := 0.0
+		for dx: int in range(-1, 2):
+			row += _luma(image.get_pixelv(eye + Vector2i(dx, dy)))
+		if dy < -8:
+			skin += row
+		else:
+			lowest = minf(lowest, row + previous)
+			previous = row
+	return 1.0 - 1.5 * lowest / skin if skin > 0.0 else 0.0
+
+
+# In the diffuse frontal fixture both inner ends should carry some
+# of the shadow, without losing the arch or blackening the bridge.
+static func _brow_range(image: Image, frame: int, extremes: Vector3) -> Vector3:
+	for eye: Vector2i in [Vector2i(793, 282), Vector2i(810, 283)]:
+		var offset := Vector2i(4 if eye.x < 800 else -4, 0)
+		eye.x -= frame
+		var centre := brow_shadow(image, eye)
+		var inner := brow_shadow(image, eye + offset)
+		extremes.x = minf(extremes.x, centre)
+		extremes.y = maxf(extremes.y, inner)
+		extremes.z = minf(extremes.z, inner - centre)
+	return extremes
 
 
 # A two-pixel square can read as an isolated dot inside an otherwise

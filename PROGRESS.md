@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-27
 
+- [Brows and short hair at five metres](docs/reports/brow-fringe.md). The inner brows follow the moving eye sockets. Short locks lie closer to the scalp and vary in width. The street replay includes both profiles.
+
 - [Ear folds in profile](docs/reports/ear-bowl.md). The bright rim stays visible around a darker recess. Walk traces now split time outside individual updates into setup, loop overhead and final accounting.
 
 - [Eye centres and grey hair](docs/reports/shaded-eyes.md). Shaded eyes have a softer edge and keep their side glances. Short grey hair follows the curve behind the ear.
