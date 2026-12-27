@@ -95,6 +95,11 @@ def sample(pid, quota):
 RESIDENT_PHASES = ("drive", "pose", "prep", "write")
 
 
+def local_states(inside, start):
+    """Exclude stale state from reads that began before this interval."""
+    return [row for row in inside if len(row) <= 10 or row[10] >= start]
+
+
 def phase_samples(frame, rows, *, resident_only=False):
     """Correlate sampled waits to callback windows after the walk has finished.
 
@@ -130,7 +135,7 @@ def phase_samples(frame, rows, *, resident_only=False):
             # State is read near the beginning, not the end. Preserve the
             # number of completions but do not assign an earlier wait to
             # the callback in which a long observation finished.
-            local = [row for row in window if len(row) <= 10 or row[10] >= start]
+            local = local_states(window, start)
             result.append(dict(phase=name, ms=duration, samples=len(window),
                                crossed_start=len(window) - len(local),
                                states=Counter(row[3] for row in local),
@@ -169,9 +174,11 @@ def gap_stats(window, begin, end):
 def window_stats(window, inside, begin, end):
     """Counter deltas include the two bracketing observations."""
     cpus = {row[1] for row in window}
+    local = local_states(inside, begin)
     result = dict(samples=len(window), cpus=sorted(cpus),
-                  thread_states=Counter(row[3] for row in inside),
-                  wait_sites=Counter(row[4] for row in inside if row[4] and row[4] != "0"),
+                  crossed_start=len(inside) - len(local),
+                  thread_states=Counter(row[3] for row in local),
+                  wait_sites=Counter(row[4] for row in local if row[4] and row[4] != "0"),
                   sample_window_ms=window[-1][0] - window[0][0],
                   **gap_stats(window, begin, end))
     # A throttle can affect any cgroup member.
@@ -199,7 +206,7 @@ def report(frame, samples, times):
     if first < 0 or last >= len(times):
         return
     window = samples[first:last + 1]
-    inside = [row for row in window if start <= row[0] <= end]
+    inside = window[1:-1]  # The last observation is at or after the exclusive end.
     result = dict(frame, phases=phase_samples(frame, inside), **window_stats(window, inside, start, end))
     if "crowd_resident" in frame:
         # Short updates often fit between observations. Never reuse the

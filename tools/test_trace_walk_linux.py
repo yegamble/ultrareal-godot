@@ -102,6 +102,24 @@ class WalkTraceTest(TestCase):
         self.assertEqual(pose["waits"], {})
         self.assertEqual(pose["states"], {"R": 1})
 
+    def test_stale_waits_and_end_boundary_are_excluded_from_window_states(self):
+        rows = [(40, 2, 0, "R", "", 0, 0, None, None, None, 39),
+                (70, 2, 0, "S", "futex", 0, 0, None, None, None, 42),
+                (120, 2, 0, "S", "poll", 0, 0, None, None, None, 90),
+                (140, 2, 0, "R", "", 0, 0, None, None, None, 135),
+                (300, 2, 0, "S", "epoll", 2, 0, None, None, None, 298)]
+        data = self.report(rows, longest_physics_start_us=60000, longest_physics_step_us=50000,
+                           crowd_resident=dict(start_us=60000, drive_us=0, pose_us=50000,
+                                               prep_us=0, write_us=0))
+        self.assertEqual(data["wait_sites"], {"poll": 1})
+        self.assertEqual(data["crossed_start"], 1)
+        self.assertEqual(data["minor_faults"], 2)
+        for name in ("physics_step_window", "resident_window"):
+            self.assertEqual(data[name]["interior_samples"], 2)
+            self.assertEqual(data[name]["crossed_start"], 1)
+            self.assertEqual(data[name]["wait_sites"], {})
+            self.assertEqual(data[name]["thread_states"], {"R": 1})
+
     def test_waits_split_across_catch_up_steps(self):
         frame = dict(unix_ms=300, frame_ms=260, process_ms=5, between_ms=2,
                      physics_callbacks_us=[1000, 3000], physics_gaps_us=[245000],
