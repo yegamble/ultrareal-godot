@@ -186,6 +186,37 @@ func test_native_frametime_walk_laptop() -> void:
 	await _walk("native", "Laptop")
 
 
+# A peak can arrive after the 128 detailed frames or below the slow-frame
+# threshold. Attach completed heartbeat sleeps to the same dictionaries
+# that will be printed, without changing the bounded list or stall gate.
+static func _walk_samples(slow: Array[Dictionary], peaks: Array[Dictionary], hb: StallDetector) -> Array[Dictionary]:
+	var recorded := slow.duplicate()
+	for peak: Dictionary in peaks:
+		if not peak.is_empty():
+			recorded.append(peak)
+	for sample: Dictionary in recorded:
+		if sample.has("end_us") and not sample.has("heartbeat_late_ms"):
+			var end_us: int = sample.end_us
+			sample.heartbeat_late_ms = hb.max_late_ms(end_us - roundi(sample.frame_ms * 1000.0), end_us)
+	return recorded
+
+
+func test_walk_heartbeat_after_trace_limit() -> void:
+	var hb := StallDetector.new()
+	# The second delayed wake is after the end of the longest frame.
+	hb._late = PackedInt64Array([70000, 26000, 5300000, 64000])
+	var slow: Array[Dictionary] = []
+	for i: int in 128:
+		slow.append({"end_us": 40000 * (i + 1), "frame_ms": 40.0})
+	var longest := {"end_us": 5280000, "frame_ms": 160.0}
+	var quiet := {"end_us": 5350000, "frame_ms": 14.0}
+	_walk_samples(slow, [longest, quiet, {}, slow[1]], hb)
+	check_eq(slow.size(), 128, "separate peaks do not expand the bounded trace")
+	check_eq(slow[1].get("heartbeat_late_ms"), 26.0, "shared sample sees its own delay")
+	check_eq(longest.get("heartbeat_late_ms"), 64.0, "late wake overlapped the longest frame")
+	check_eq(quiet.get("heartbeat_late_ms"), 0.0, "a separate peak has no overlapping delay")
+
+
 ## Budgets of the walk guard (ms, headless main thread).
 const WALK_OWN_P99_MS: float = 40.0
 const WALK_SYSTEM_P99_MS: Dictionary = {&"people_system.proc": 12.0, &"grass_field.proc": 6.0, &"vegetation_system.proc": 25.0, &"building_system.proc": 25.0}
@@ -524,11 +555,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 		bookkeeping_us = Time.get_ticks_usec() - now
 	FrameProbe.set_enabled(false)
 	hb.stop()
-	# A heartbeat may still be asleep when the main thread resumes.
-	# Record completed sleeps for diagnosis without changing the stall gate.
-	for sample: Dictionary in slow_frames:
-		var end_us: int = sample["end_us"]
-		sample["heartbeat_late_ms"] = hb.max_late_ms(end_us - roundi(sample["frame_ms"] * 1000.0), end_us)
+	var recorded := _walk_samples(slow_frames, [longest, client_peak, vegetation_peak, receive_peak], hb)
 	if not people_peak.is_empty():
 		people_peak["heartbeat_late_ms"] = hb.max_late_ms(peak_start_us, peak_end_us)
 	var sys: Dictionary = {}
@@ -560,18 +587,11 @@ func _walk(transport: String, preset: String = "High") -> void:
 		check(people_peak.near_pose_ms + people_peak.near_rig_ms + people_peak.to_near_ms <= people_peak.near_ms + 0.001, "near phases fit inside the measured update")
 	check(not receive_peak.is_empty() and int(receive_peak.client_us.client_receive_us) == peak_receive_us, "preserve peak receive timing")
 	check(not longest.is_empty(), "longest frame has phase timings")
-	var recorded: Array[Dictionary] = slow_frames.duplicate()
-	if not longest.is_empty():
-		recorded.append(longest)
 	check(not client_peak.is_empty() and int(client_peak.world_systems_us.get(&"sim_client.proc", 0)) == peak_client_us, "preserve peak client timing")
-	if not client_peak.is_empty():
-		recorded.append(client_peak)
 	check(not vegetation_peak.is_empty() and int(vegetation_peak.world_systems_us.get(&"vegetation_system.proc", 0)) == peak_vegetation_us, "preserve peak vegetation timing")
-	if not vegetation_peak.is_empty():
-		recorded.append(vegetation_peak)
-	if not receive_peak.is_empty():
-		recorded.append(receive_peak)
 	for sample: Dictionary in recorded:
+		if trace_slow:
+			check(sample.has("heartbeat_late_ms"), "heartbeat covers all retained walk peaks")
 		check(sample.walk_bookkeeping_us >= 0 and sample.walk_bookkeeping_us <= roundi(sample.process_ms * 1000.0), "walk bookkeeping fits inside process")
 		var total_us := 0
 		for duration: int in sample.world_systems_us.values():

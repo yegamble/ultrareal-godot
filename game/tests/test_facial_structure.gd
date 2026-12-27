@@ -159,6 +159,25 @@ func test_hairline_shade_tracks_cut() -> void:
 	check_eq(shades[2], 1.0, "unshaded bald forehead")
 
 
+func test_recessed_ear_light() -> void:
+	# The concha is in shade even when the temple is bare. Keep the
+	# raised fold inside it distinct from both the bowl and the outer rim.
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	for style: int in [BodyParams.HAIR_BALD, BodyParams.HAIR_CURLY]:
+		p.hair_style = style
+		var m := HumanMesh.new()
+		m.p = p
+		m._ear(1.0)
+		m._ear(-1.0)
+		for ear: int in m._ear_roots:
+			var rim := m._c0[4 * (ear + 24 + 5) + 3]
+			var ridge := m._c0[4 * (ear + 48 + 5) + 3]
+			var bowl := m._c0[4 * (ear + 48 + 10) + 3]
+			var canal := m._c0[4 * (ear + 60) + 3]
+			check(canal > 0.0 and canal < bowl and bowl < 0.25, "canal and inner bowl in shade")
+			check(ridge > 1.5 * bowl and ridge < rim and rim == 1.0, "light reaches the raised folds")
+
+
 func test_ear_lobe_shades_only_the_attachment() -> void:
 	for kind: String in ["child", "female", "male", "elder"]:
 		var m := HumanMesh.new()
@@ -232,6 +251,22 @@ func test_lid_contrast_rejects_merged_shadows() -> void:
 	check(is_zero_approx(Capture.lid_contrast(strip, 1, 8)), "one shadow has no ridge")
 	strip.fill_rect(Rect2i(0, 4, 3, 2), Color8(95, 95, 95))
 	check(is_equal_approx(Capture.lid_contrast(strip, 1, 8), 15.0), "lit lid between lash and brow")
+
+
+func test_temple_step_measures_brightness_and_tint_separately() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(6, 8, false, Image.FORMAT_RGB8)
+	var patch := Rect2i(1, 1, 4, 6)
+	image.fill(Color.WHITE)
+	image.fill_rect(patch, Color8(70, 70, 70))
+	check_eq(Capture.temple_step(image, patch), Vector2.ZERO, "ignore bright surroundings")
+	image.set_pixel(1, 3, Color8(110, 110, 110))
+	check_eq(Capture.temple_step(image, patch), Vector2(10, 0), "average within a row")
+	image.fill_rect(patch, Color8(70, 70, 70))
+	image.fill_rect(Rect2i(1, 4, 4, 2), Color8(76, 65, 80))
+	check_eq(Capture.temple_step(image, patch), Vector2(0, 4), "tint seam with equal rounded brightness")
+	image.fill_rect(Rect2i(1, 6, 4, 1), Color8(58, 58, 58))
+	check_eq(Capture.temple_step(image, patch), Vector2(12, 4), "include the last row and dark edges")
 
 
 func test_cheek_transition_separates_soft_light_from_flat_skin() -> void:
@@ -363,6 +398,22 @@ func test_eye_shadow_distinguishes_taper_from_pupil_fade() -> void:
 		check_eq(Capture.eye_shadow(patch, centre), Vector2(1, 0.5), "taper preserves the dark centre")
 		patch.fill_rect(Rect2i(4, 2, 3, 1), Color8(half, half, half))
 		check_eq(Capture.eye_shadow(patch, centre), Vector2(0.5, 1), "faded centre loses the gaze")
+
+
+func test_lower_lid_step_measures_the_return_to_skin() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(7, 7, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(3, 1)
+	patch.fill(Color.BLACK)
+	check_eq(Capture.lower_lid_step(patch, centre), 0.0, "unlit cheek")
+	for value: int in [80, 200]:
+		patch.fill(Color8(value, value, value))
+		var half := value >> 1
+		patch.fill_rect(Rect2i(1, 2, 5, 2), Color8(half, half, half))
+		check_eq(Capture.lower_lid_step(patch, centre), 0.5, "ignore the upper edge")
+		var mid := value - (value >> 2)
+		patch.fill_rect(Rect2i(1, 4, 5, 1), Color8(mid, mid, mid))
+		check_eq(Capture.lower_lid_step(patch, centre), 0.25, "same iris with a softer transition")
 
 
 func test_eye_band_needs_adjacent_rows_and_columns() -> void:
@@ -533,3 +584,18 @@ func test_brow_and_cheek_relief() -> void:
 	check(mean.x > 1.5 and mean.x < 6.0, "shallow crease below a distinct brow")
 	check(mean.y > 2.0 and mean.y < 5.0, "cheek rises below the lower lid")
 	check(high.x - low.x > 0.5 and high.y - low.y > 0.5, "both contours vary across residents")
+
+
+func test_jaw_shadow_separates_shelter_from_light_gradient() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(17, 17, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(8, 8)
+	var axis := Vector2i(5, 5)
+	check_eq(Capture.jaw_dip(image, centre, axis), 0.0, "no light")
+	for y: int in 17:
+		var value := 64 + 8 * y
+		image.fill_rect(Rect2i(0, y, 17, 1), Color8(value, value, value))
+	check_near(Capture.jaw_dip(image, centre, axis), 0.0, 0.001, "sloping light alone")
+	image.fill_rect(Rect2i(7, 7, 3, 3), Color8(112, 112, 112))
+	check_near(Capture.jaw_dip(image, centre, axis), 0.125, 0.001, "shadow relative to both flanks")
+	check_near(Capture.jaw_dip(image, centre, -axis), 0.125, 0.001, "opposite direction")

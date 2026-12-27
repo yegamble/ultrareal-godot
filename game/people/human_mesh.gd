@@ -116,7 +116,7 @@ func _build() -> Array:
 	if crowd:
 		_hair_shell(8, BodyParams.HAIR_SHORT, PART_HAIR)
 		_hair_curtain(10, PART_HAIR_LONG)
-		_ponytail(5, PART_PONYTAIL)
+		_ponytail()
 	else:
 		match p.hair_style:
 			BodyParams.HAIR_LONG:
@@ -124,7 +124,7 @@ func _build() -> Array:
 				_hair_curtain(28, PART_HAIR_LONG)
 			BodyParams.HAIR_PONYTAIL:
 				_hair_shell(20, p.hair_style, PART_HAIR)
-				_ponytail(10, PART_PONYTAIL)
+				_ponytail()
 			_:
 				_hair_shell(20, p.hair_style, PART_HAIR)
 		if p.beard:
@@ -240,25 +240,24 @@ func _tri(a: int, b: int, c: int, outward: Vector3) -> void:
 	# Reuse the winding cross product as the area-weighted normal.
 	# Vertices stay fixed once emitted, including at the thumb web.
 	var face := (_v[c] - pa).cross(_v[b] - pa)
-	face = _emit_face(a, b, c, face, outward)
-	_normal_sum[a] += face
-	_normal_sum[b] += face
-	_normal_sum[c] += face
-
-
-func _emit_face(a: int, b: int, c: int, face: Vector3, outward: Vector3) -> Vector3:
 	if face.dot(outward) < 0.0:
 		_idx.append(a); _idx.append(c); _idx.append(b)
 		face = -face
 	else:
 		_idx.append(a); _idx.append(b); _idx.append(c)
-	return face
+	_normal_sum[a] += face
+	_normal_sum[b] += face
+	_normal_sum[c] += face
 
 
 ## Connects ring r (start index s0) to ring r+1 (start s1), n points each,
-## closed around; [param centers] gives the axis points for the outward test.
+## closed around. [param c0] and [param c1] define the outward test.
 func _strip(s0: int, s1: int, n: int, c0: Vector3, c1: Vector3, opening: int = -1) -> void:
 	var axis := (c0 + c1) * 0.5
+	# Reserve both triangles together. The thumb web leaves one quad open.
+	var at := _idx.size()
+	var quads := n - 1 if opening >= 0 and opening < n else n
+	_idx.resize(at + 6 * quads)
 	for i: int in n:
 		if i == opening:
 			continue
@@ -275,8 +274,25 @@ func _strip(s0: int, s1: int, n: int, c0: Vector3, c1: Vector3, opening: int = -
 		# Both faces share the diagonal. Wind each independently, then
 		# accumulate in triangle order, including the previous rings.
 		var diag := pc - pa
-		var first := _emit_face(a, b, c, diag.cross(pb - pa), outward)
-		var second := _emit_face(a, c, d, (pd - pa).cross(diag), outward)
+		var first := diag.cross(pb - pa)
+		var second := (pd - pa).cross(diag)
+		_idx[at] = a
+		_idx[at + 3] = a
+		if first.dot(outward) < 0.0:
+			_idx[at + 1] = c
+			_idx[at + 2] = b
+			first = -first
+		else:
+			_idx[at + 1] = b
+			_idx[at + 2] = c
+		if second.dot(outward) < 0.0:
+			_idx[at + 4] = d
+			_idx[at + 5] = c
+			second = -second
+		else:
+			_idx[at + 4] = c
+			_idx[at + 5] = d
+		at += 6
 		_normal_sum[a] = _normal_sum[a] + first + second
 		_normal_sum[b] += first
 		_normal_sum[c] = _normal_sum[c] + first + second
@@ -997,11 +1013,12 @@ func _ear(sg: float) -> void:
 			var light: float = profile.z
 			if k == 3:
 				x -= 0.0035 * GROOVE[i]
-				light -= 0.51 * GROOVE[i]
+				light -= 0.64 * GROOVE[i]
 			elif k == 4:
 				# Raise the antihelix at the back and the tragus in front.
 				x += 0.005 * RIDGE[i] - 0.002
-				light = 0.35 + 0.59 * RIDGE[i]
+				# Shelter the bowl but keep light on the raised cartilage.
+				light = 0.16 + 0.69 * RIDGE[i]
 			# Overhanging hair shades the upper recesses. The rolled
 			# edge still catches light and the lobe falls below the cut.
 			if covered and k != 2:
@@ -1015,7 +1032,7 @@ func _ear(sg: float) -> void:
 				var out: Vector3 = _v[a] - c if k == 1 else normal
 				_tri(a - SIDES, b - SIDES, b, out)
 				_tri(a - SIDES, b, a, out)
-	var tip: int = _vert(c + Vector3(sg * 0.004, -0.003, 0.002) * hs, Vector2.ZERO, PART_HEAD, float(p.age) * 0.01, 0.75, 0.13)
+	var tip: int = _vert(c + Vector3(sg * 0.004, -0.003, 0.002) * hs, Vector2.ZERO, PART_HEAD, float(p.age) * 0.01, 0.75, 0.045)
 	_cap(tip - SIDES, SIDES, tip, normal)
 
 
@@ -2117,6 +2134,20 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 					cut.z = signf(cos(th)) * edge * (0.058 * tip - 0.084 * _g(depth - 0.41, 0.15))
 			taper.append(cut)
 	if not crowd and not bald:
+		if curly:
+			# The short curls in front of the ear finish in a broad arc.
+			# Let the local curl decide how far its end hangs and turns.
+			for ear: int in [0, n / 2]:
+				var step := 1 if ear == 0 else -1
+				var tip := ear + step
+				var adjacent := tip + step
+				var drop := 0.023 - 0.65 * taper[tip].x
+				var level := minf(roots[ear] + taper[ear].x - drop, roots[tip] + 0.094)
+				taper[tip].x = level - roots[tip]
+				taper[adjacent].x = level + clampf(0.8 * drop, 0.014, 0.031) - roots[adjacent]
+				taper[tip].z *= 12.0 * drop
+				# Ease the next strip out of the turn so it cannot fold back.
+				taper[adjacent + step].z *= 0.55
 		var outline := angles.duplicate()
 		var heights := roots.duplicate()
 		for col: int in n:
@@ -2599,10 +2630,10 @@ func _tail_weights(u: float) -> void:
 	_wadd(HumanSkeleton.TAIL, free)
 
 
-func _ponytail(rings: int, part: float) -> void:
+func _ponytail() -> void:
 	var s: float = p.height / 1.75
 	var hs: float = p.head_h / 0.23
-	var n: int = 10 if detail == DETAIL_NEAR else 5
+	var n := 5 if crowd else 10
 	var root := Vector3(0.0, p.chin_y + 0.52 * p.head_h, -0.012 * s - _head_r(0.0, -1.0, 0.52, false) - 0.004)
 	var phase: float = TAU * float(posmod(p.seed, 43)) / 43.0
 	var length: float = (0.235 + 0.064 * cos(phase)) * s
@@ -2610,20 +2641,31 @@ func _ponytail(rings: int, part: float) -> void:
 	var prev_c: Vector3
 	var first: int = -1
 	var first_c: Vector3
-	for ri: int in rings:
-		var u: float = float(ri) / float(rings - 1)
+	for ri: int in n:
+		var u: float = float(ri) / float(n - 1)
 		var sweep: float = 0.045 * hs * sin(u * PI * 0.88)
 		if not crowd and p.top == BodyParams.Top.HOODIE:
 			# Sweep back from the tie, then hang vertically outside the hood.
 			sweep = 0.108 * s * (1.0 - pow(1.0 - u, 2.4))
 		var c: Vector3 = root + Vector3(0.019 * hs * u * sin(phase + 5.0 * u), -length * u, -sweep)
 		var r: float = (0.016 * (1.0 - u) + 0.009 + 0.014 * sin(u * PI) - 0.007 * _g(u - 0.11, 0.09)) * hs
+		# Below the round tie, three broad locks spread across the back.
+		# Shed depth toward the tip without moving the hair into the hood.
+		var free := 0.0 if crowd else smoothstep(0.12, 0.36, u)
+		var spread := 0.12 + 0.035 * cos(phase + 3.0 * u) if free > 0.0 else 0.0
+		var taper := 0.18 + 0.14 * smoothstep(0.4, 0.95, u) if free > 0.0 else 0.0
 		var start: int = _v.size()
+		# Every vertex on a ring shares its skin weights.
+		_wreset()
+		_tail_weights(u)
 		for i: int in n:
 			var th: float = TAU * float(i) / float(n)
-			_wreset()
-			_tail_weights(u)
-			_vert(c + Vector3(cos(th) * r, 0.0, sin(th) * r), Vector2(float(i) / float(n), u), part, u, float(i) / float(n))
+			var offset := Vector3(cos(th) * r, 0.0, sin(th) * r)
+			if free > 0.0:
+				var wave := 0.16 * sin(3.0 * th + phase + 4.5 * u)
+				offset.x *= 1.0 + free * (spread + wave)
+				offset.z *= 1.0 + free * (wave - taper)
+			_vert(c + offset, Vector2(float(i) / float(n), u), PART_PONYTAIL, u, float(i) / float(n))
 		if prev >= 0:
 			_strip(prev, start, n, prev_c, c)
 		else:
@@ -2633,15 +2675,52 @@ func _ponytail(rings: int, part: float) -> void:
 		prev_c = c
 	_wreset()
 	_wadd(HumanSkeleton.HEAD, 1.0)
-	var t0: int = _vert(first_c + Vector3(0, 0.006, 0.0), Vector2(0, 0), part, 0.0, 0.0)
+	var t0: int = _vert(first_c + Vector3(0, 0.006, 0.0), Vector2(0, 0), PART_PONYTAIL, 0.0, 0.0)
 	_cap(first, n, t0, Vector3.UP)
 	_wreset()
 	if crowd:
 		_wadd(HumanSkeleton.NECK, 1.0)
 	else:
 		_tail_weights(1.0)
-	var t1: int = _vert(prev_c + Vector3(0, -0.012, 0), Vector2(0, 1), part, 1.0, 0.0)
+	var t1: int = _vert(prev_c + Vector3(0, -0.012, 0), Vector2(0, 1), PART_PONYTAIL, 1.0, 0.0)
 	_cap(prev, n, t1, Vector3.DOWN)
+	if not crowd:
+		_tail_locks(first, hs, phase)
+
+
+func _tail_locks(first: int, hs: float, phase: float) -> void:
+	# Follow two back edges of the near loft. Each smaller lock starts
+	# inside the bundle and separates as the bundle narrows. Stagger
+	# the ends on opposite sides of the centreline.
+	for sign_i: int in [-1, 1]:
+		var side := float(sign_i)
+		var column := 6 if sign_i < 0 else 9
+		var end := 9 if side * cos(phase) > 0.0 else 8
+		var spread := 0.0035 + 0.003 * sin(phase + side)
+		var last := -1
+		var prev_c := Vector3.ZERO
+		for row: int in range(3, end + 1):
+			var u := row / 9.0
+			var t := inverse_lerp(3, end, row)
+			var sweep := sin(t * PI + side * 0.53 + 0.5 * cos(phase))
+			var offset := lerpf(-0.013, spread, smoothstep(0.0, 0.55, t)) + 0.0035 * sweep
+			var c := _v[first + row * 10 + column] + hs * Vector3(side * offset, 0.0, -offset * 0.82)
+			_wreset()
+			_tail_weights(u)
+			if row == end:
+				var tip := _vert(c, Vector2(0.5, u), PART_PONYTAIL, u, 0.5)
+				_cap(last, 4, tip, Vector3.DOWN)
+				break
+			var r := hs * lerpf(0.0062, 0.0016, smoothstep(0.12, 1.0, t))
+			var start := _v.size()
+			for k: int in 4:
+				var th := 0.5 * PI * k
+				var v := c + Vector3(r * cos(th), 0, r * sin(th))
+				_vert(v, Vector2(k * 0.25, u), PART_PONYTAIL, u, k * 0.25)
+			if last >= 0:
+				_strip(last, start, 4, prev_c, c)
+			prev_c = c
+			last = start
 
 
 func _beard(rings: int) -> void:

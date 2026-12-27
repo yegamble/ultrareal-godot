@@ -3,6 +3,9 @@ extends "res://devtools/people_preview.gd"
 ## Use "curls" for the five walk identities with the same curly cut.
 ## Append "pan" to "residents Laptop" to check hair stability at walking distance.
 ## Use "shade" to isolate skylight, or "side" for alternate headings in low sun.
+## Append "check-temple" to "residents Medium side" for the lighting regression.
+## Append "check-jaw" to "residents Medium side" for the jaw shadow.
+## Use "residents Medium check-lid" for the lower eyelid regression.
 ## Use "stride" to track the centre walker for another 0.4 s.
 ## Use "turn" for a profile glance while tracking the second walker.
 ## Use "trees" to compare the same walkers against streamed vegetation.
@@ -38,8 +41,15 @@ func _run(mode: String) -> void:
 	var args := OS.get_cmdline_user_args()
 	var variant: String = args[3] if args.size() > 3 else ""
 	var valid := variant in ["", "shade", "side", "pan", "stride", "trees", "turn"]
+	if variant == "check-lid":
+		valid = mode == "residents" and args[2].capitalize() == "Medium"
 	if mode == "gaze":
 		valid = variant in ["left", "centre", "right", "closed-left", "closed-right"]
+	var verify_jaw := args.has("check-jaw")
+	if verify_jaw and (mode != "residents" or variant != "side" or args[2].capitalize() != "Medium"):
+		push_error("Jaw regression needs residents Medium side")
+		quit(1)
+		return
 	if not valid:
 		push_error("Unknown five-metre variant " + variant)
 		quit(1)
@@ -103,8 +113,53 @@ func _run(mode: String) -> void:
 		RenderingServer.force_draw(false, 1.0 / 60)
 	var image := root.get_texture().get_image()
 	BenchUtil.save_image(image, out_dir.path_join("walk42.png"))
-	# Only the centre walker is frontal. These windows are calibrated to
-	# this frame, cast and preset. Report contrast, never gate a light change.
+	# Only the centre walker is frontal. Report contrast on normal captures.
+	# The optional regression needs the calibrated cast, light and preset.
+	var verify_temple := args.has("check-temple")
+	if mode == "residents" and variant == "side" and args[2].capitalize() == "Medium" and image.get_size() == Vector2i(1600, 900):
+		var worst := 0.0
+		for patch: Rect2i in [Rect2i(794, 300, 6, 10), Rect2i(1244, 293, 6, 27)]:
+			var step := temple_step(image, patch)
+			print("Temple at %s, largest row step in luma %.2f and red minus blue %.2f" % [patch.position, step.x, step.y])
+			worst = maxf(worst, maxf(step.x, step.y))
+		if verify_temple:
+			# Reject a missing or washed-out face as well as a hard seam.
+			var eye := minf(eye_shadow(image, Vector2i(810, 298)).x, eye_shadow(image, Vector2i(1259, 309)).x)
+			if worst >= 5.0 or eye < 0.15:
+				push_error("Temple step %.2f, weaker eye contrast %.2f" % [worst, eye])
+				quit(1)
+				return
+	elif verify_temple:
+		push_error("Temple regression needs residents Medium side at 1600×900")
+		quit(1)
+		return
+	if verify_jaw:
+		if image.get_size() != Vector2i(1600, 900):
+			push_error("Jaw regression needs residents Medium side at 1600×900")
+			quit(1)
+			return
+		var profile := jaw_dip(image, Vector2i(349, 348), Vector2i(5, 5))
+		var tied := jaw_dip(image, Vector2i(575, 354), Vector2i(-4, 5))
+		print("Jaw shadow in profile %.1f%% and on tied walker %.1f%%" % [profile * 100.0, tied * 100.0])
+		if profile < 0.09 or profile > 0.24 or tied < 0.16 or tied > 0.35:
+			push_error("Jaw shadow missing or too strong")
+			quit(1)
+			return
+	if variant == "check-lid":
+		if image.get_size() != Vector2i(1600, 900):
+			push_error("Lid regression needs a 1600×900 capture")
+			quit(1)
+			return
+		# The near eye of the red-haired walker. Require a curved falloff
+		# without letting a faded iris or a thin line pass the same check.
+		var centre := Vector2i(356, 326)
+		var step := lower_lid_step(image, centre)
+		var band := eye_band(image, centre)
+		print("Lower lid step %.1f%%, centre contrast %.1f%%, width %d px" % [100.0 * step, 100.0 * band.x, band.y])
+		if step > 0.31 or band.x < 0.50 or band.y < 5:
+			push_error("Lower lid step too steep or eye too faint in the Medium walk")
+			quit(1)
+			return
 	if mode == "curls" and variant in ["", "side"] and args.size() > 2 and args[2].capitalize() == "Medium":
 		var side := variant == "side"
 		var lit := hair_sample(image, Vector2i(1263, 287) if side else Vector2i(1244, 286))
@@ -282,6 +337,13 @@ static func lip_crease(image: Image, centre: Vector2i) -> Vector3:
 	return dips
 
 
+# Three 3×3 patches on an oblique line across cheek, jaw and neck.
+# A linear lighting gradient alone should register no hollow.
+static func jaw_dip(image: Image, centre: Vector2i, axis: Vector2i) -> float:
+	var ends := hair_sample(image, centre - axis).y + hair_sample(image, centre + axis).y
+	return 1.0 - 2.0 * hair_sample(image, centre).y / ends if ends > 0.0 else 0.0
+
+
 # Signed blue cast and brightness of a 3 by 3 patch in the display image.
 # Read both so a flat or overexposed crown cannot pass for a softer shadow.
 static func hair_sample(image: Image, centre: Vector2i) -> Vector2:
@@ -297,6 +359,22 @@ static func hair_sample(image: Image, centre: Vector2i) -> Vector2:
 
 static func _luma(c: Color) -> float:
 	return roundf(0.299 * c.r8 + 0.587 * c.g8 + 0.114 * c.b8)
+
+
+# The hard edge of the face mask can show in brightness or skin tone.
+# Average across each row first so isolated pixels have less influence.
+static func temple_step(image: Image, patch: Rect2i) -> Vector2:
+	var peak := Vector2.ZERO
+	var previous := Vector2.ZERO
+	for y: int in range(patch.position.y, patch.end.y):
+		var row := Vector2.ZERO
+		for x: int in range(patch.position.x, patch.end.x):
+			var c := image.get_pixel(x, y)
+			row += Vector2(_luma(c), c.r8 - c.b8)
+		if y > patch.position.y:
+			peak = peak.max((row - previous).abs())
+		previous = row
+	return peak / patch.size.x
 
 
 # Cross the cheek from light to shade. Report the largest two-pixel
@@ -407,6 +485,24 @@ static func eye_shadow(image: Image, centre: Vector2i) -> Vector2:
 	if core == 0.0:
 		return Vector2.ZERO
 	return Vector2(core / (3.0 * skin), ends / (2.0 * core))
+
+
+# From the iris down to the cheek, find the steepest rise in brightness.
+# Average five columns before differencing so the moving pupil stays inside.
+static func lower_lid_step(image: Image, centre: Vector2i) -> float:
+	var skin := _cheek_luma(image, centre)
+	if skin == 0.0:
+		return 0.0
+	var peak := 0.0
+	var previous := 0.0
+	for y: int in range(centre.y, centre.y + 5):
+		var row := 0.0
+		for x: int in range(centre.x - 2, centre.x + 3):
+			row += _luma(image.get_pixel(x, y))
+		if y > centre.y:
+			peak = maxf(peak, row - previous)
+		previous = row
+	return peak / (5.0 * skin)
 
 
 # A single dark sample can survive even when a moving eye disappears.

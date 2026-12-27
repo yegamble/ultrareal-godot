@@ -395,6 +395,7 @@ func test_crowd_cadence_keeps_root_and_elapsed_time() -> void:
 	var sys: PeopleSystem = _system()
 	sys.set_process(false)
 	sys.near_count = 0
+	sys.interior_range = 100.0
 	sys._on_identity([_ident(77, 1, 30, 1.75)])
 	var p: Person = sys.people[77]
 	# Frame + id starts at 78. Cross both cadence thresholds while
@@ -405,11 +406,17 @@ func test_crowd_cadence_keeps_root_and_elapsed_time() -> void:
 	for tick: int in distances.size():
 		var pos := step * tick
 		sys.camera.position = pos + Vector3.RIGHT * distances[tick]
-		p.push(0.0, pos, 0.0, 2.0, HumanPose.ACT_WALK, 2)
+		# Enter and leave a room between two gait updates. Lighting
+		# and position must still follow the current sample.
+		var inside := tick == 1
+		p.push(0.0, pos, 0.0, 2.0, HumanPose.ACT_WALK, 3 if inside else 2)
 		var previous := p.pose.crowd_root.origin
 		sys._process_body(0.03125)
 		check_eq(p.crowd_dt, pending[tick] * 0.03125, "pending time on tick %d" % tick)
 		check_eq(p.pose.t + p.crowd_dt, (tick + 1) * 0.03125, "elapsed time counted exactly once")
+		var start := p.template * sys.crowd.capacity * CrowdRenderer.STRIDE
+		var outdoor_bit := int(sys.crowd._all[start + 12]) & (16 << 16)
+		check_eq(outdoor_bit, 0 if inside else 16 << 16, "current room on tick %d" % tick)
 		if pending[tick] > 0:
 			check_eq(p.pose.crowd_root.origin, previous + step, "root follows travel and floor on skipped ticks")
 
@@ -786,6 +793,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 		check(frame_peak_us >= peak_end - peak_start, "cover the frame containing the peak people update")
 		var frame_resident := _crowd_resident(frame_probes, frame_counts, frame_peak_end - frame_peak_us, frame_peak_end, n)
 		var peak_resident := _crowd_resident(peak_probes, peak_counters, peak_start, peak_end, peak_counts.y)
+		var peak_late := hb.max_late_ms(peak_start, peak_end)
 		if trace:
 			# Relate the peak update to the entire frame between two
 			# process_frame signals without sampling wall time in the loop.
@@ -796,6 +804,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 				"unix_ms": unix_ms - (now - frame_peak_end) / 1000.0, "people_ms": frame_people_ms,
 				"frame_ms": frame_peak_us / 1000.0, "steps_us": frame_probes,
 				"crowd_resident": frame_resident,
+				"heartbeat_late_ms": hb.max_late_ms(frame_peak_end - frame_peak_us, frame_peak_end),
 				"physics_steps": frame_counts.get(&"people_physics_steps", 0),
 				"longest_physics_step_us": frame_counts.get(&"people_physics_max_us", 0),
 				"body_targets": frame_counts.get(&"people_body_targets", 0),
@@ -804,7 +813,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 			print("CROWD_PEAK ", JSON.stringify({
 				"population": n, "unix_ms": unix_ms - (now - peak_end) / 1000.0, "people_ms": worst,
 				"frame_ms": (peak_end - peak_start) / 1000.0, "steps_us": peak_probes,
-				"crowd_resident": peak_resident,
+				"crowd_resident": peak_resident, "heartbeat_late_ms": peak_late,
 			}))
 		check_eq(submitted, n, "every measured frame includes every walker")
 		var parts: int = int(peak_probes.get(&"people.crowd_drive", 0)) + int(peak_probes.get(&"people.crowd_pose", 0)) + int(peak_probes.get(&"people.crowd_pack", 0))
@@ -818,7 +827,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 		print("    %d people: main-thread update avg %.2f ms, max %.2f ms (at peak: %d near %.2f ms, %d crowd %.2f ms, mesh jobs %d)" % [n, avg, worst, peak_counts.x, peak_near, peak_counts.y, peak_crowd, peak_jobs])
 		print("    peak people substeps in microseconds ", peak_probes)
 		var times: Dictionary = FrameStats.summarize(crowd_times)
-		print("    crowd median %.3f ms, p99 %.3f ms, max %.3f ms, heartbeat late at people peak %.2f ms" % [times.p50_ms, times.p99_ms, times.max_ms, hb.max_late_ms(peak_start, peak_end)])
+		print("    crowd median %.3f ms, p99 %.3f ms, max %.3f ms, heartbeat late at people peak %.2f ms" % [times.p50_ms, times.p99_ms, times.max_ms, peak_late])
 		costs.append(avg / float(n))
 		sys.queue_free()
 		await frames(2)
@@ -1697,6 +1706,39 @@ func test_stationary_history_rewind_and_release() -> void:
 	check_eq(person.pos, Vector3.LEFT, "exact oldest time selects the first sample")
 	person.sample(24.1)
 	check_eq(person.pos, Vector3.RIGHT, "stationary suffix wins after tied arrivals")
+
+
+func test_resident_scans_follow_membership() -> void:
+	var sys := _system()
+	sys.set_process(false)
+	sys.set_physics_process(false)
+	sys.near_count = 0
+	sys._on_place([{"id": 5}, {"id": 2}])
+	sys._on_identity([_ident(2, 1, 30, 1.8), _ident(8, 0, 34, 1.7)])
+	var first: Array[int] = [8, 3, 2, 5]
+	var pos: Array[Vector3] = [Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]
+	sys._on_batch(_batch(first, pos, 0, 2))
+	sys._process_body(0.016)
+	sys._physics_process_body(0.016)
+	check_eq(sys.stat_bodies, 4, "place, identity and batch entries all have capsules")
+	check_eq(sys._residents, sys.people.values(), "arrival order, independent of batch order")
+	var departed := sys.person(2)
+	var staying := sys.person(3)
+	sys._on_batch(_batch([3, 3, 9, 8] as Array[int], pos, 0, 2))
+	check(not departed.body.is_valid(), "departure releases the capsule before the next scan")
+	sys._physics_process_body(0.016)
+	check_eq(sys.stat_bodies, 2, "between batch and display only the two survivors are visible")
+	sys._process_body(0.016)
+	sys._physics_process_body(0.016)
+	check_eq(sys.stat_bodies, 3, "newcomer gains one capsule")
+	check_eq(sys.people.keys(), [8, 3, 9], "departures keep the order of survivors")
+	check_eq(sys._residents, sys.people.values(), "no stale or duplicate residents")
+	check(sys.person(3) == staying, "survivor keeps pose history")
+	sys._on_batch(_batch([] as Array[int], [] as Array[Vector3], 0))
+	sys._physics_process_body(0.016)
+	check(sys._residents.is_empty() and sys.stat_bodies == 0, "empty batch releases everyone")
+	sys._on_batch(_batch(first, pos, 0, 2))
+	check(sys.person(2) != departed and sys._residents == sys.people.values(), "clean arrival after empty batch")
 
 
 func test_catch_up_capsules_follow_exact_targets() -> void:

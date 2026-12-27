@@ -2023,6 +2023,13 @@ func update_crowd(dt: float) -> void:
 	root = crowd_root
 
 
+## Write the current gait straight from the pose, including on ticks
+## that only move the root. The renderer still owns slot packing.
+func add_to_crowd(renderer: CrowdRenderer, kind: int, look: Vector3i, body_scale: Vector3) -> bool:
+	return renderer.add(kind, crowd_root, look, outdoors, crowd_arm, crowd_hip_l, crowd_knee_l,
+			crowd_hip_r, crowd_knee_r, crowd_load, crowd_yaw, attention.x, body_scale)
+
+
 # One exact float32 word per resident, same buffer and draw count as
 # before. Four 6-bit angles at 1/24 rad (~1.2 degrees max rounding error).
 # Encode once on the CPU, decode in human_crowd.gdshader.

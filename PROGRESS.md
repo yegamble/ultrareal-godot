@@ -4,6 +4,16 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
+- [Curly temples and ear light](docs/reports/curly-temple.md). Paused street profiles have shorter curls in front of the ear. All 128 walkers kept identical pose and colour data in paired submission tests.
+
+- [Jaw shadow and resident scans](docs/reports/jaw-shadow.md). The outer jaw now separates from the neck in profile. Visibility and capsule scans traverse residents directly in arrival order.
+
+- [Lower eyelids and late frames](docs/reports/lower-lid-light.md). A walking glance leaves a softer shadow on skin. The trace retains timing thread delays for peaks outside the detailed frame list.
+
+- [Temple shadows and mesh cost](docs/reports/temple-light.md). The square patch between the outer eye and ear now fades into skin. Check a side-lit face with `residents Medium side check-temple`. The head builder reserves triangle indices once per strip.
+
+- [Tied hair in profile and from behind](docs/reports/tied-hair-flow.md). Two tapered locks break up the outline below the tie. The highlight follows the curve through a turn. The main tip still looks blunt.
+
 - [Cheek lighting and pose cost](docs/reports/cheek-light-falloff.md). The shadow below the eye now turns gradually toward the jaw. Two profiles still have a hard edge near the temple. The pose solver reuses arm and breathing measurements.
 
 - [Damaged walls](docs/screenshots/damage/README.md). Bricks drop out and crack along the joints, render falls off its brickwork, boards snap to the studs and concrete spalls to aggregate and bars. On bare timber at 80 % damage the share of wall turning pale fell from 48.4 to 4.8 %. No reference photo of broken timber or concrete yet.

@@ -155,6 +155,84 @@ func test_tied_roots_rise_at_front_and_trail_on_heavy_side() -> void:
 		check(front - heights[heavy] > 0.065 and front - heights[heavy] < 0.18, "heavy side trails toward the ear")
 
 
+func test_ponytail_spreads_below_the_tie() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for identity: Dictionary in Capture.RESIDENTS:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(identity)
+		m.p.hair_style = BodyParams.HAIR_PONYTAIL
+		m._ponytail()
+		# 102 vertices for the main bundle and at most 48 for loose locks.
+		if not check(m._v.size() >= 102 and m._v.size() <= 150, "near tail vertex budget"):
+			continue
+		var mm := 230.0 / m.p.head_h
+		var spans: Array[Vector2] = []
+		var offset := 0.0
+		for row: int in 10:
+			var i := 10 * row
+			var low := Vector3.INF
+			var high := -Vector3.INF
+			for col: int in 10:
+				low = low.min(m._v[i + col])
+				high = high.max(m._v[i + col])
+			spans.append(Vector2(high.x - low.x, high.z - low.z) * mm)
+			if row >= 3 and row <= 5:
+				# Opposite pairs share a midpoint on any ellipse. Let the
+				# free locks break that symmetry by a few millimetres.
+				var a := m._v[i].lerp(m._v[i + 5], 0.5)
+				var b := m._v[i + 2].lerp(m._v[i + 7], 0.5)
+				offset = maxf(offset, a.distance_to(b) * mm)
+		var middle := (spans[3] + spans[4] + spans[5]) / 3.0
+		print("    ponytail width and depth in mm ", middle, ", midpoint offset ", offset)
+		check(absf(spans[1].x - 42.0) < 0.2 and absf(spans[1].y - 40.0) < 0.2, "tie stays round")
+		check(middle.x > 1.3 * spans[1].x and middle.x < 1.9 * spans[1].x, "fan opens below the tie")
+		check(middle.y > 0.60 * middle.x and middle.y < 0.89 * middle.x, "profile retains depth")
+		check(offset > 2.0 and offset < 10.0, "asymmetric lengths stay together")
+		check(spans[9].x < 0.55 * middle.x and spans[9].y < 0.55 * middle.y, "tips taper in both views")
+
+
+func test_tail_locks_follow_the_bundle() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.top = BodyParams.Top.HOODIE
+	# Check every possible phase, including both orders of the tips.
+	for phase: int in 43:
+		p.seed = phase
+		var m := HumanMesh.new()
+		m.p = p
+		m._ponytail()
+		if not check(m._v.size() > 102, "loose tips on the near tail"):
+			return
+		var section := PackedVector2Array()
+		for i: int in range(30, 40):
+			section.append(Vector2(m._v[i].x, m._v[i].z))
+		var tips := PackedFloat32Array()
+		for i: int in range(102, m._v.size()):
+			var u := m._uv[i].y
+			var row := roundi(u * 9.0)
+			var bundle := row * 10
+			if row == 3:
+				var point := Vector2(m._v[i].x, m._v[i].z)
+				check(Geometry2D.is_point_in_polygon(point, section), "lock starts inside the bundle")
+			# Skinning must keep the lock attached through turns.
+			check_eq(m._bones.slice(i * 4, i * 4 + 4), m._bones.slice(bundle * 4, bundle * 4 + 4), "same joints")
+			check_eq(m._w.slice(i * 4, i * 4 + 4), m._w.slice(bundle * 4, bundle * 4 + 4), "same weights")
+			var near_mm := INF
+			for col: int in [6, 9]:
+				near_mm = minf(near_mm, m._v[i].distance_to(m._v[bundle + col]) * 230.0 / p.head_h)
+			check(near_mm < 28.0, "no detached loops")
+			# Each lock ends at a single point before the next root.
+			if i == m._v.size() - 1 or m._v[i].y < m._v[i + 1].y:
+				tips.append(m._v[i].y)
+		if check_eq(tips.size(), 2, "two distinct ends"):
+			check(absf(tips[0] - tips[1]) > 0.01, "ends staggered in height")
+	var far := HumanMesh.new()
+	far.p = p
+	far.crowd = true
+	far.detail = HumanMesh.DETAIL_CROWD
+	far._ponytail()
+	check_eq(far._v.size(), 27, "crowd keeps five rings and two caps")
+
+
 func test_short_front_and_curly_outline() -> void:
 	var m := HumanMesh.new()
 	m.p = BodyParams.from_identity(BodyParams.canonical("male"))
@@ -289,6 +367,35 @@ func test_curly_fringe_normals_face_outward() -> void:
 				shell = minf(shell, normals[index].dot(radial))
 		print("    curly roots minimum outward cosine %.3f" % shell)
 		check(shell > 0.80 and shell < 0.999, "light spreads across raised roots while retaining relief")
+
+
+func test_curly_sideburn_spans_two_roots() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.hair_style = BodyParams.HAIR_CURLY
+	var drops: Array[float] = []
+	for seed_id: int in [52, 51, 43, 442, 119]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		# Ring zero is discarded. On the first covered ring, check the
+		# drop ahead of the ear and the turn back towards the forehead.
+		for ear: int in [44, 66]:
+			var step := 1 if ear == 44 else -1
+			var tip := m._v[ear + step].y
+			var drop := (m._v[ear].y - tip) / p.head_h
+			var rise := (m._v[ear + 2 * step].y - tip) / p.head_h
+			drops.append(drop)
+			check(drop > 0.0 and drop < 0.060, "a short curl hangs ahead of each ear")
+			check(rise > 0.0 and rise < 0.035, "the next root turns up gently")
+		# Both outward triangles of each rising strip should traverse
+		# their shared diagonal in opposite directions. A fold makes
+		# _strip reverse one face and pinches the highlight.
+		for col: int in [2, 19]:
+			for row: int in 2:
+				var at := (row * 44 + col) * 6
+				check(m._idx[at + 2] == m._idx[at + 4], "consistent winding up the temple")
+	check(drops.max() - drops.min() > 0.015, "length varies across the cast")
 
 
 func test_curly_temple_tapers_ahead_of_the_ear() -> void:
