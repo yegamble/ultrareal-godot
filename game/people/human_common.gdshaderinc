@@ -746,8 +746,11 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// eye corners. Keep the lower margin tied to the lid.
 						float open_lid = small * (1.0 - blink);
 						lash *= 1.0 - open_lid * (1.0 - above_lower) * (0.80 - 0.60 * arc);
-						// The fold unfolds above the moving lash line.
-						float fold_y = upper + 0.012 + 0.012 * trait + 0.021 * closing;
+						// Under the brow arch more of the outer lid is exposed.
+						// Let the crease rise with that brow, fading on closure.
+						float arch = open_lid * clamp(0.48 + 0.92 * x, 0.0, 1.0);
+						arch *= 0.70 + 0.20 * rest.y + 0.10 * side;
+						float fold_y = upper + 0.012 + 0.012 * trait + 0.021 * closing + 0.0053 * arch;
 						float crease = (1.0 - 0.78 * blink) * (1.0 - smoothstep(0.001, 0.009, abs(q.y - fold_y)));
 						float bag = 1.0 - smoothstep(0.0, 0.018, abs(q.y - lower + 0.023));
 						// The lower lid catches sky even without a pronounced
@@ -761,6 +764,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						margin *= (0.85 + 0.12 * x) * (1.0 - smoothstep(0.0, 0.026, lower - q.y));
 						float lid = 1.0 - smoothstep(0.008, 0.032, abs(q.y - upper - 0.026));
 						lid *= 1.0 - smoothstep(0.07, 0.08, q.y);
+						// Keep the lash dark at its root. Ease its filtered edge
+						// on the skin facing the sky, away from the bridge.
+						float plane = arch * lid;
+						lash *= 1.0 - 0.42 * plane;
 						// The brow blocks more skylight near the corners. Keep a
 						// narrow lit plane above the lash in direct sun.
 						float corner = (1.0 - arc) * (1.0 - smoothstep(0.017, 0.052, abs(q.y - upper)));
@@ -796,7 +803,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// The unresolved lid shares the eye's skylight. Reduce
 						// lash glare and spread the corneal reflection across the pixel.
 						float exposed = mix((1.0 - 0.35 * age) * lower_roll, 1.0, margin);
-						occl = mix(occl, 1.0, edge * max(max(eye, small * lash), exposed));
+						occl = mix(occl, 1.0, edge * max(max(eye, small * lash), max(exposed, plane)));
 						// At street distance reflected light across the cornea
 						// can wash out the two pixels carrying the gaze. Hold
 						// the iris dark under the lids, leaving the corners lit.
@@ -853,7 +860,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 			float under = uv.y + 0.296 + 0.89 * around;
 			float shelter = smoothstep(-0.03, 0.055, around) * smoothstep(-0.582, -0.468, uv.y);
 			shelter *= 1.0 - smoothstep(-0.058, 0.06, under);
-			shelter *= 1.0 - smoothstep(0.105, 0.186, around);
+			// The chin projects past the neck. Ease the shadow up over
+			// the underside while leaving the pad below the lips lit.
+			float pad = 1.0 - smoothstep(-0.505, -0.417, uv.y);
+			shelter = mix(shelter, 0.46 * pad, smoothstep(0.15, 0.22, around));
 			occl *= 1.0 - 0.24 * shelter;
 			albedo *= 1.0 - 0.25 * shelter;
 		}

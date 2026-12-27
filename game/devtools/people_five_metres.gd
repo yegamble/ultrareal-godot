@@ -349,6 +349,16 @@ func _run(mode: String) -> void:
 					push_error("Abrupt, pooled or faded eye shadow in shade")
 					quit(1)
 					return
+				if verify_socket:
+					# The two frontal eyes face the same light. Check each
+					# outer lid separately so one cannot cancel the other.
+					var left := outer_lid_light(image, EYES[2], -1)
+					var right := outer_lid_light(image, EYES[3], 1)
+					print("Outer lid lift %.1f%% and %.1f%% of cheek" % [100.0 * left, 100.0 * right])
+					if minf(left, right) < 0.135 or maxf(left, right) > 0.32:
+						push_error("Even socket shadow or bright patch at the outer lid")
+						quit(1)
+						return
 				dark.sort()
 				blue.sort()
 				tints.sort()
@@ -482,6 +492,7 @@ func _short_pan(variant: String) -> bool:
 	var balance: Array[float] = []
 	var nape: Array[float] = []
 	var grooves: Array[int] = []
+	var chin: Array[float] = []
 	var grain: Array[float] = []
 	var throat: Array[float] = []
 	var depths: Array[float] = []
@@ -527,6 +538,7 @@ func _short_pan(variant: String) -> bool:
 				return false
 			var profile := forelock_profile(edge, 16)
 			throat.append(collar_step(image, Vector2i(794 - frame, 496)))
+			chin.append(chin_step_share(image, Vector2i(802 - frame, 494)))
 			depths.append(profile.x)
 			widths.append(int(profile.y))
 	if variant == "crown":
@@ -562,11 +574,32 @@ func _short_pan(variant: String) -> bool:
 	if throat[4] > 24.0:
 		push_error("Shadow ends in a straight band above the collar")
 		return false
+	chin.sort()
+	print("Sharpest two rows carry %.1f%% of chin contrast" % (100.0 * chin[4]))
+	if chin[4] < 0.20 or chin[4] > 0.88:
+		push_error("Flat chin or narrow stripe under the jaw")
+		return false
 	print("Largest hairline step %d pixels" % peak)
 	depths.sort()
 	widths.sort()
 	print("Median forelock depth %.2f px, %d columns within a pixel of the tip" % [depths[4], widths[4]])
 	return peak > 0 and depths[4] > 1.0 and depths[4] < 5.5 and widths[4] <= 9
+
+
+# Follow a five-column strip from the projecting chin into the hollow.
+# A single hard line contains almost the entire change in two pixels.
+static func chin_step_share(image: Image, centre: Vector2i) -> float:
+	var levels: Array[float] = []
+	var step := 0.0
+	for dy: int in 7:
+		var row := 0.0
+		for dx: int in range(-2, 3):
+			row += _luma(image.get_pixel(centre.x + dx, centre.y + dy))
+		levels.append(row)
+		if dy >= 2:
+			step = maxf(step, levels[dy - 2] - row)
+	var span: float = levels.max() - levels.min()
+	return step / span if span > 0.0 and levels[0] > levels[6] else 0.0
 
 
 # A narrow stripe that spans the front of the neck survives averaging
@@ -1381,7 +1414,7 @@ static func iris_tint(image: Image, centre: Vector2i) -> float:
 
 # Align the 7×3 shadow sample to the darkest row near the eye. Use
 # the same offset for the cheek so the ratio follows the head.
-static func dark_eye_pixels(image: Image, centre: Vector2i) -> int:
+static func _eye_row(image: Image, centre: Vector2i) -> Vector2i:
 	var darkest := INF
 	var eye := centre
 	for dy: int in range(-2, 3):
@@ -1391,6 +1424,23 @@ static func dark_eye_pixels(image: Image, centre: Vector2i) -> int:
 		if row < darkest:
 			darkest = row
 			eye.y = centre.y + dy
+	return eye
+
+
+# At the moving crease, compare two columns towards the temple with
+# the same two towards the nose. Orient each side of the face outwards.
+static func outer_lid_light(image: Image, centre: Vector2i, outward: int) -> float:
+	var eye := _eye_row(image, centre)
+	var cheek := _cheek_luma(image, eye + Vector2i.DOWN)
+	var lift := 0.0
+	for distance: int in [2, 3]:
+		lift += _luma(image.get_pixel(eye.x + distance * outward, eye.y - 2))
+		lift -= _luma(image.get_pixel(eye.x - distance * outward, eye.y - 2))
+	return 0.5 * lift / cheek if cheek > 0.0 else 0.0
+
+
+static func dark_eye_pixels(image: Image, centre: Vector2i) -> int:
+	var eye := _eye_row(image, centre)
 	var threshold := 0.40 * _cheek_luma(image, eye + Vector2i.DOWN)
 	var count := 0
 	for dy: int in range(-1, 2):

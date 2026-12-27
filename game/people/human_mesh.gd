@@ -332,6 +332,10 @@ func _normals() -> PackedVector3Array:
 	# Filter along the chin profile without rounding away the silhouette.
 	# Keep the original normals for each tap so both slopes get equal weight.
 	if _jaw_start >= 0:
+		# Normal slopes (Y/Z) at HEAD_LEVELS 4..7, measured over 5 mm
+		# on the centreline of the neutral hm08 chin at 230 mm scale.
+		const PAD_SLOPES: Array[float] = [-0.69, -0.33, 0.012, -0.001]
+		var pad_fit := 0.48 * smoothstep(12.0, 18.0, p.age)
 		var stride := _jaw_columns
 		var source := n.slice(_jaw_start, _jaw_start + 30 * stride)
 		for column: int in stride:
@@ -339,10 +343,15 @@ func _normals() -> PackedVector3Array:
 			var front := smoothstep(-0.1, 0.32, depth)
 			if front <= 0.0:
 				continue
+			var centre_fit := pad_fit * smoothstep(0.87, 0.975, depth)
 			for row: int in range(2, 8):
 				var j := row * stride + column
 				var blend := (source[j - 2 * stride] + source[j + 2 * stride]) * 0.14
 				blend += (source[j - stride] + source[j + stride]) * 0.23 + source[j] * 0.26
+				# The filter drags the underside up over the projecting pad.
+				# Restore some of its forward tilt, retaining the lateral curve.
+				if row >= 4 and centre_fit > 0.0:
+					blend.y = lerpf(blend.y, blend.z * PAD_SLOPES[row - 4], centre_fit)
 				n[_jaw_start + j] = source[j].lerp(blend, front).normalized()
 			# Uneven ring spacing leaves horizontal ridges on the broad side
 			# planes. Taper the filter before the lips, orbit and chin.
@@ -1002,6 +1011,7 @@ func _trunk(n: int) -> void:
 						shade *= 0.55 * smoothstep(0.35, 0.95, sz)
 					else:
 						shade *= 0.69 if v < -0.01 else 0.92
+					shade += 0.053 * smoothstep(0.60, 0.98, sz) * (1.0 - smoothstep(-0.035, 0.005, v))
 				ao = 1.0 - shade * smoothstep(0.0, 0.48, sz)
 			elif lobe > 0.0 and absf(sz) < 0.32:
 				var depth := (pos.z - ring_c.z) / p.head_h
