@@ -808,6 +808,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 				"population": n, "submitted_min": submitted, "frames": count, "measured_s": (last - start) / 1e6,
 				"unix_ms": unix_ms - (now - frame_peak_end) / 1000.0, "people_ms": frame_people_ms,
 				"frame_ms": frame_peak_us / 1000.0, "steps_us": frame_probes,
+				"visibility": PeopleSystem.visibility_timing(frame_probes, frame_counts, frame_peak_end - frame_peak_us),
 				"crowd_resident": frame_resident,
 				"heartbeat_late_ms": hb.max_late_ms(frame_peak_end - frame_peak_us, frame_peak_end),
 				"physics_steps": frame_counts.get(&"people_physics_steps", 0),
@@ -822,6 +823,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 			print("CROWD_PEAK ", JSON.stringify({
 				"population": n, "unix_ms": unix_ms - (now - peak_end) / 1000.0, "people_ms": worst,
 				"frame_ms": (peak_end - peak_start) / 1000.0, "steps_us": peak_probes,
+				"visibility": PeopleSystem.visibility_timing(peak_probes, peak_counters, peak_start),
 				"crowd_resident": peak_resident, "heartbeat_late_ms": peak_late,
 			}))
 		check_eq(submitted, n, "every measured frame includes every walker")
@@ -1716,6 +1718,28 @@ func test_recycle_talking_rig_before_promoting_a_neighbour() -> void:
 	check(a.rig._attention == Vector4.ZERO and a.rig._speech == Vector2.ZERO, "new occupant has a neutral face")
 
 
+func test_visibility_timing_requires_one_scan() -> void:
+	var sys := _system()
+	sys.set_process(false)
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	var start := Time.get_ticks_usec()
+	sys._process_body(0.016)
+	var elapsed := Time.get_ticks_usec() - start
+	var probes := FrameProbe.take()
+	var counts := FrameProbe.take_counts()
+	var scan := PeopleSystem.visibility_timing(probes, counts, start)
+	sys._process_body(0.016)
+	sys._process_body(0.016)
+	var combined := PeopleSystem.visibility_timing(FrameProbe.take(), FrameProbe.take_counts(), start)
+	FrameProbe.set_enabled(probing)
+	check(scan.has("start_us") and scan.start_us >= 0 and scan.start_us + scan.duration_us <= elapsed,
+			"visibility scan fits in its frame")
+	check_eq(scan.get("duration_us"), probes.get(&"people.visibility", -1), "same measured scan")
+	check(PeopleSystem.visibility_timing(probes, {}, start).is_empty(), "no stale start")
+	check(combined.is_empty(), "separate scans cannot be timed as one")
+
+
 func test_visibility_preserves_reaction_time_and_camera_boundaries() -> void:
 	var p := Person.new()
 	p.hold = 0.25
@@ -2224,6 +2248,29 @@ func test_small_glance_stays_open() -> void:
 		pose.look_at_dir = Vector3(0.18, 0, 1) if tick < 16 else Vector3.ZERO
 		pose.update(1.0 / 60.0)
 		check(pose.turn_blink == 0.0, "small glance leaves natural blink clock alone")
+
+
+func test_eye_lead_survives_a_tier_change() -> void:
+	var pose := HumanPose.new(BodyParams.from_identity(_ident(1, 0, 38, 1.65)))
+	pose.snap(Vector3.ZERO, 0.0)
+	pose.activity = HumanPose.ACT_WALK
+	# Start a glance as the walker sets off, with no accumulated stride yet.
+	pose._look_timer = 0.0
+	pose.update(0.020)
+	check_near(pose._eye_lead, 0.030, 1e-8, "consume the first 20 ms of the hold")
+	check(pose._look_yaw == 0.0 and pose.attention.x != 0.0, "eyes move first")
+	var look := pose._look_target * 0.64
+	var target := clampf(look, -0.48, 0.48)
+	pose.update_crowd(0.040)
+	var expected := target * (1.0 - exp(-6.5 * 0.010))
+	check_near(pose._look_yaw, expected, 1e-8, "only the last 10 ms turn the head")
+	check_eq(pose._eye_lead, 0.0, "the hold ran out")
+	pose.update_crowd(0.040)
+	expected = lerpf(expected, target, 1.0 - exp(-6.5 * 0.040))
+	check_near(pose._look_yaw, expected, 1e-8, "full crowd time resumes")
+	pose.update(0.025)
+	expected = lerpf(expected, look, 1.0 - exp(-6.5 * 0.025))
+	check_near(pose._look_yaw, expected, 1e-8, "the near rig keeps the same glance")
 
 
 func test_walker_eye_lead() -> void:

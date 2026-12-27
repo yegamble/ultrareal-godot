@@ -276,6 +276,32 @@ class WalkTraceTest(TestCase):
         self.assertNotIn("minor_faults", world)
         self.assertNotIn("sim_world_window", self.report(rows, **dict(sample, sim_world_start_us=-1)))
 
+    def test_visibility_window_excludes_the_rest_of_the_frame(self):
+        # The [100, 140) scan is on one CPU. A later migration makes
+        # a frame-wide steal delta unavailable.
+        rows = [(40, 1, 0, "R", "", 0, 0, None), (95, 1, 1, "R", "", 3, 0, None),
+                (110, 1, 2, "S", "park", 4, 0, None), (140, 1, 2, "S", "later", 5, 0, None),
+                (301, 2, 7, "R", "", 9, 0, None)]
+        data = self.report(rows, visibility=dict(start_us=55672, duration_us=40000))
+        scan = data["visibility_window"]
+        self.assertEqual(scan["interior_samples"], 1)
+        self.assertEqual(scan["sample_window_ms"], 45)
+        self.assertEqual(scan["minor_faults"], 2)
+        self.assertEqual(scan["wait_sites"], {"park": 1})
+        self.assertIn("cpu_steal_ms", scan)
+        self.assertNotIn("cpu_steal_ms", data)
+
+    def test_visibility_in_one_gap_preserves_only_timing(self):
+        rows = [(40, 1, 0, "R", "", 0, 0, None), (301, 1, 1, "S", "later", 3, 0, None)]
+        scan = self.report(rows, visibility=dict(start_us=55672, duration_us=40826))["visibility_window"]
+        self.assertEqual(scan["interior_samples"], 0)
+        self.assertAlmostEqual(scan["max_sample_gap_overlap_ms"], 40.826)
+        self.assertNotIn("minor_faults", scan)
+        self.assertNotIn("cpu_steal_ms", scan)
+        self.assertNotIn("visibility_window", self.report(rows, steps_us={"people.visibility": 40826}))
+        for offset in (-1, 250000):
+            self.assertNotIn("visibility_window", self.report(rows, visibility=dict(start_us=offset, duration_us=40826)))
+
     def test_minute_requires_complete_population_and_window(self):
         row = dict(population=128, submitted_min=128, measured_s=60.003, frames=8000, frame_ms=100)
         self.assertIsNone(trace.check_minute(row, True, True))

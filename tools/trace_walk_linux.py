@@ -240,7 +240,9 @@ def report(frame, samples, times):
                     coverage = "crossing_read_start"
             result["resident_gap"] = dict(gap, duration_us=duration_us, coverage=coverage)
         result["resident_window"] = stats
+    visibility = frame.get("visibility", {})
     for name, offset, duration in (
+        ("visibility_window", visibility.get("start_us"), visibility.get("duration_us")),
         ("physics_step_window", frame.get("longest_physics_start_us"), frame.get("longest_physics_step_us")),
         ("sim_world_window", frame.get("sim_world_start_us"), frame.get("world_systems_us", {}).get("sim_world.proc")),
     ):
