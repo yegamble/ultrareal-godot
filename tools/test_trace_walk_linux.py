@@ -238,6 +238,24 @@ class WalkTraceTest(TestCase):
             data = self.report(rows, longest_physics_start_us=offset, longest_physics_step_us=duration)
             self.assertNotIn("physics_step_window", data)
 
+    def test_world_peak_retained_once_with_its_own_gap(self):
+        sample = dict(sim_world_start_us=60000, world_systems_us={"sim_world.proc": 12000})
+        peak = dict(frame=211, unix_ms=300, **sample)
+        slow = [dict(frame=i, unix_ms=i) for i in range(128)]
+        self.assertEqual(list(trace.walk_frames(dict(slow_frames=slow, sim_world_peak=peak,
+                                                     client_peak=slow[0]))), slow + [peak])
+        # The callback fits in one 90–140 ms gap. Neither the later
+        # sleeping state nor the frame-wide counters describe the callback.
+        rows = [(t, 1, 0, "S", "wait", 0, 0, None) for t in (40, 90, 140, 301)]
+        data = self.report(rows, **sample)
+        world = data["sim_world_window"]
+        self.assertEqual(world["interior_samples"], 0)
+        self.assertAlmostEqual(world["max_sample_gap_overlap_ms"], 12)
+        self.assertEqual(world["frame_max_sample_gap_overlap_ms"], 0)
+        self.assertNotIn("wait_sites", world)
+        self.assertNotIn("minor_faults", world)
+        self.assertNotIn("sim_world_window", self.report(rows, **dict(sample, sim_world_start_us=-1)))
+
     def test_minute_requires_complete_population_and_window(self):
         row = dict(population=128, submitted_min=128, measured_s=60.003, frames=8000, frame_ms=100)
         self.assertIsNone(trace.check_minute(row, True, True))

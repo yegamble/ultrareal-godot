@@ -227,10 +227,13 @@ def report(frame, samples, times):
             # Do not imply that an unsampled resident took the whole gap.
             result["resident_gap"] = gap_stats(samples[i - 1:j + 1], begin, finish)
         result["resident_window"] = stats
-    offset = frame.get("longest_physics_start_us")
-    duration = frame.get("longest_physics_step_us")
-    if (type(offset) is int and type(duration) is int and offset >= 0 and duration > 0
-            and offset + duration <= round(frame["frame_ms"] * 1000)):
+    for name, offset, duration in (
+        ("physics_step_window", frame.get("longest_physics_start_us"), frame.get("longest_physics_step_us")),
+        ("sim_world_window", frame.get("sim_world_start_us"), frame.get("world_systems_us", {}).get("sim_world.proc")),
+    ):
+        if (type(offset) is not int or type(duration) is not int or offset < 0 or duration <= 0
+                or offset + duration > round(frame["frame_ms"] * 1000)):
+            continue
         begin = start + offset / 1000
         finish = min(end, start + (offset + duration) / 1000)
         i = bisect.bisect_left(times, begin)
@@ -240,12 +243,12 @@ def report(frame, samples, times):
         # when there is no interior observation to support scheduler deltas.
         stats = window_stats(bracket, samples[i:j], begin, finish) if i < j else gap_stats(bracket, begin, finish)
         stats["interior_samples"] = j - i
-        # The largest gap of the frame can be outside the physics step.
+        # The largest gap of the frame can be outside the callback.
         left, right = largest_gap(window)
         stats["frame_max_sample_gap_overlap_ms"] = max(0, min(finish, right[0]) - max(begin, left[0]))
         stats["max_sample_gap_overlap_ms"] = max(
             min(finish, b[0]) - max(begin, a[0]) for a, b in zip(bracket, bracket[1:]))
-        result["physics_step_window"] = stats
+        result[name] = stats
     print("WALK_SAMPLE", json.dumps(result))
     return True
 
@@ -269,6 +272,16 @@ def check_minute(row, crowd, sampled):
         maximum = max(maximum, row["frame_ms"]["max_ms"])
     if not 0 < maximum <= 100:
         return f"longest frame {maximum} ms outside (0, 100] ms"
+
+
+def walk_frames(walk):
+    """Retain peaks below 30 ms or beyond the slow-frame limit, once per frame."""
+    frames = {f["frame"]: f for f in walk["slow_frames"]}
+    for key in ("longest", "vegetation_peak", "client_peak", "receive_peak", "sim_world_peak", "people_peak"):
+        peak = walk.get(key, {})
+        if "unix_ms" in peak:
+            frames.setdefault(peak["frame"], peak)
+    return frames.values()
 
 
 def main():
@@ -321,13 +334,7 @@ def main():
                 report(json.loads(line.removeprefix("CROWD_PEAK ")), samples, times)
             elif line.startswith("WALK "):
                 walk = json.loads(line[5:])
-                # Keep all peaks even if the frame was under 30 ms or
-                # the bounded list of slow frames had already filled.
-                frames = {f["frame"]: f for f in walk["slow_frames"]}
-                for peak in (walk["longest"], walk["vegetation_peak"], walk["client_peak"], walk["receive_peak"], walk["people_peak"]):
-                    if "unix_ms" in peak:
-                        frames.setdefault(peak["frame"], peak)
-                for frame in frames.values():
+                for frame in walk_frames(walk):
                     covered = report(frame, samples, times)
                     if not args.crowd and frame["frame"] == walk["longest"]["frame"]:
                         measurement, sampled = walk, covered
