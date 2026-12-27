@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for the [rear crown and lid checks](docs/reports/crown-margin.md). The nine-frame pan retains fine grain and the fixed check now guards the darkest lid. Tier 2 Characters stays open for the bands above the ear and near-black eye centres in shade.
+
 Linux PASS for the [neckline and nose checks](docs/reports/root-tip.md). Short cuts keep some square trims. The older frontal walker retains both nostril shadows below a less prominent tip. Tier 2 Characters remains open for heavy eye sockets and patchy silver crowns.
 
 Linux PASS for [nape light and resting lips](docs/reports/nape-rest.md). Both presets retain detail in the silver cut through the profile pan. The three darkest samples match their originals in deep shade. The resting lip still relies on surface shading. Tier 2 Characters stays open.
