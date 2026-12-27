@@ -2266,3 +2266,18 @@ func test_crowd_segment_priority() -> void:
 		m._vert(Vector3.ZERO, Vector2.ZERO, HumanMesh.PART_ARM, 0.0, 0.0)
 		var result := Vector3(m._c1[-4], m._c1[-3], m._c1[-2])
 		check(result.is_equal_approx(expected[i]), "crowd blend for weights %s" % weights[i])
+
+
+func test_near_mesh_cache_reuses_full_person_ids() -> void:
+	var sys := PeopleSystem.new()
+	var ids := PackedInt64Array([9007199254740992, 9007199254740993, -4294967295, 4294967297])
+	var p := Person.new()
+	for id: int in ids:
+		p.id = id
+		sys._mesh_cache[id] = []
+		check(sys._ensure_mesh(p), "seeded mesh hits even before first recency update")
+	for i: int in [1, 0, 1, 3]:
+		p.id = ids[i]
+		check(sys._ensure_mesh(p), "touching a cached rig never starts a new job")
+	check_eq(sys._mesh_lru, PackedInt64Array([ids[2], ids[0], ids[1], ids[3]]), "touch each full ID once in least to most recent order")
+	sys.free()

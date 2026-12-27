@@ -733,6 +733,10 @@ func _face_r(cx: float, sz: float, v: float) -> float:
 	var neck: float = _neck_r(cx, sz)
 	var taper: float = smoothstep(-0.095, 0.055, v) * smoothstep(-0.95, -0.05, sz)
 	neck *= (1.0 - 0.23 * taper) * smoothstep(0.42, 0.30, v)
+	# The throat recedes below the jaw. Turn it forward into the chin
+	# across two rings. The beard follows the same surface.
+	if not crowd and v < -0.006 and sz > 0.60:
+		neck *= 1.0 - 0.18 * smoothstep(0.60, 0.97, sz) * smoothstep(-0.006, -0.065, v)
 	return lerpf(neck, maxf(neck, r), smoothstep(-0.028, 0.014, v))
 
 
@@ -991,6 +995,13 @@ func _trunk(n: int) -> void:
 				# Spread the stronger near shadow over the full chin so no
 				# single ring creates a dark line as the head inclines.
 				var shade := 0.18 * (1.0 - smoothstep(-0.01, 0.11, v)) if crowd else 0.43 * (1.0 - smoothstep(-0.06, 0.16, v))
+				# Where the head joins the neck, let light wrap in from the
+				# sides. The patch ends higher under the ears than the chin.
+				if not crowd and v < 0.0:
+					if v < -0.04:
+						shade *= 0.55 * smoothstep(0.35, 0.95, sz)
+					else:
+						shade *= 0.69 if v < -0.01 else 0.92
 				ao = 1.0 - shade * smoothstep(0.0, 0.48, sz)
 			elif lobe > 0.0 and absf(sz) < 0.32:
 				var depth := (pos.z - ring_c.z) / p.head_h
@@ -2146,7 +2157,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 	# The shell uses the stored angles, but keeps their trig in full precision.
 	var cosines := PackedFloat64Array()
 	var sines := PackedFloat64Array()
-	var fronts := PackedFloat64Array()
+	var sweep_weights := PackedFloat64Array()
 	var bows := PackedFloat64Array()
 	# Shape just the lower end of each temple. Keep the existing
 	# column pitch, crown positions and swept lock attachments.
@@ -2165,7 +2176,12 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		# Use the same rounded angles as the upper rings, keeping
 		# the unrounded angle below for the cut along the scalp.
 		if swept_cut:
-			fronts.append(smoothstep(0.05, 0.78, sines[i]))
+			# Reverse the lock ripple towards the back of a short cut.
+			# The side stays straight where the two sweeps meet.
+			var weight := smoothstep(0.05, 0.78, sines[i])
+			if short_cut and sines[i] < -0.54:
+				weight = -1.20 * smoothstep(0.54, 0.80, -sines[i])
+			sweep_weights.append(weight)
 			bows.append(sin(6.0 * angles[i] + phase))
 		var line: float = _hairline(style, cos(th), sin(th), parting)
 		var scatter: float = 0.009
@@ -2248,6 +2264,9 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				var back := smoothstep(0.62, 0.90, -depth) * feather
 				var buried := _face_r(cosines[i], depth, root) - _head_r(cosines[i], depth, root, false)
 				cut.x += back * (clampf(buried / p.head_d, 0.0, 0.075) + 0.014 * sin(th * 5.0 + phase))
+				# Two shallow tips follow the sweep into the hairline.
+				var across := cosines[i] - 0.144 * phase_sin
+				cut.x += back * (0.003 - 0.013 * _g(across + 0.38, 0.13) - 0.011 * _g(across - 0.33, 0.145))
 			cut.x += fringe_cut
 			taper.append(cut)
 	if not crowd and not bald:
@@ -2402,7 +2421,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 					# Neighbouring locks take different arcs between the
 					# part and temples. Keep the underlying waves broad.
 					# Only the first two rings can turn off the column.
-					var front := fronts[i] if turn == 0.0 else smoothstep(0.05, 0.78, sz)
+					var front := sweep_weights[i] if turn == 0.0 or sz <= 0.0 else smoothstep(0.05, 0.78, sz)
 					if sz > 0.05:
 						var wave := bows[i] if turn == 0.0 else sin(6.0 * th + phase)
 						flow += front * sweep_angle * (sweep + bow * wave)

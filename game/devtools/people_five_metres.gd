@@ -467,6 +467,8 @@ func _short_pan(variant: String) -> bool:
 	var peak := 0
 	var shade: Array[float] = []
 	var balance: Array[float] = []
+	var nape: Array[float] = []
+	var throat: Array[float] = []
 	var depths: Array[float] = []
 	var widths: Array[int] = []
 	var previous: Image
@@ -484,6 +486,7 @@ func _short_pan(variant: String) -> bool:
 		if variant == "crown":
 			var patch := Rect2i(788 - frame, 447, 24, 16)
 			shade.append(crown_contrast(image, patch))
+			nape.append(nape_width(image, Vector2i(791 - frame, 483)))
 			# Check the band immediately above the ear separately. Broad
 			# stripes here can survive even when the whole crown looks soft.
 			var top := crown_contrast(image, Rect2i(790 - frame, 446, 10, 10))
@@ -496,6 +499,7 @@ func _short_pan(variant: String) -> bool:
 			previous = image
 		elif variant == "nape":
 			shade.append(nape_shadow(image, Vector2i(782 - frame, 470)))
+			throat.append(throat_step(image, Vector2i(807 - frame, 496)))
 		else:
 			var patch := Rect2i(787 - frame, 438, 30, 25)
 			var edge: Array[float] = []
@@ -504,11 +508,17 @@ func _short_pan(variant: String) -> bool:
 				print("Hairline step %d pixels at frame %d" % [peak, frame])
 				return false
 			var profile := forelock_profile(edge, 16)
+			throat.append(collar_step(image, Vector2i(794 - frame, 496)))
 			depths.append(profile.x)
 			widths.append(int(profile.y))
 	if variant == "crown":
 		shade.sort()
 		print("Crown contrast %.2f%%, peak step %d" % [100.0 * shade[4], peak])
+		nape.sort()
+		print("Nape 20–80%% transition %.2f px" % nape[4])
+		if nape[0] == 0.0 or nape[4] < 1.0 or nape[4] > 2.1:
+			push_error("Nape edge is missing, hard or blurred")
+			return false
 		balance.sort()
 		print("Contrast above ear / upper crown %.2f" % balance[4])
 		if balance[4] < 0.78 or balance[4] > 1.42:
@@ -516,13 +526,81 @@ func _short_pan(variant: String) -> bool:
 			return false
 		return shade[0] > 0.075 and shade[4] < 0.122 and peak <= 15
 	if variant == "nape":
+		throat.sort()
+		print("Upper throat step %.2f levels" % throat[4])
+		if throat[4] > 6.0 or throat[4] < -25.0:
+			push_error("Bright seam or heavy band below the jaw")
+			return false
 		print("Nape below crown %.1f%% to %.1f%%" % [100.0 * shade.min(), 100.0 * shade.max()])
 		return shade.min() >= 0.18 and shade.max() <= 0.47 and shade.max() - shade.min() < 0.04
+	throat.sort()
+	print("Frontal throat to collar step %.2f levels" % throat[4])
+	if throat[4] > 24.0:
+		push_error("Shadow ends in a straight band above the collar")
+		return false
 	print("Largest hairline step %d pixels" % peak)
 	depths.sort()
 	widths.sort()
 	print("Median forelock depth %.2f px, %d columns within a pixel of the tip" % [depths[4], widths[4]])
 	return peak > 0 and depths[4] > 1.0 and depths[4] < 5.5 and widths[4] <= 9
+
+
+# A narrow stripe that spans the front of the neck survives averaging
+# across the throat. Find the strongest rise over any three rows.
+static func collar_step(image: Image, start: Vector2i) -> float:
+	var peak := 0.0
+	for dy: int in 11:
+		var row := start + Vector2i(0, dy)
+		var rise := throat_step(image, row) + throat_step(image, row + Vector2i(6, 0))
+		peak = maxf(peak, 0.5 * rise)
+	return peak
+
+
+# In the fixed silver profile, compare the recess under the jaw with
+# the upper throat three pixels lower. A bright jump reveals the UV seam.
+static func throat_step(image: Image, start: Vector2i) -> float:
+	var delta := 0.0
+	for x: int in range(start.x, start.x + 6):
+		delta += _luma(image.get_pixel(x, start.y + 3)) - _luma(image.get_pixel(x, start.y))
+	return delta / 6.0
+
+
+# Project each column onto its local hair-to-skin colour axis. This also
+# works for light hair on darker skin. Reject flat or missing transitions.
+static func nape_width(image: Image, centre: Vector2i) -> float:
+	var widths: Array[float] = []
+	var column := PackedVector3Array()
+	column.resize(8)
+	var levels := PackedFloat32Array()
+	levels.resize(8)
+	for x: int in range(centre.x - 7, centre.x + 7):
+		for y: int in 8:
+			var c := image.get_pixel(x, centre.y - 4 + y)
+			column[y] = Vector3(c.r8, c.g8, c.b8)
+		var hair := 0.5 * (column[0] + column[1])
+		var axis := 0.5 * (column[6] + column[7]) - hair
+		if axis.length_squared() < 18.0 * 18.0:
+			continue
+		for y: int in 8:
+			levels[y] = (column[y] - hair).dot(axis) / axis.length_squared()
+		for y: int in 7:
+			if levels[y] >= 0.5 or levels[y + 1] < 0.5:
+				continue
+			var a := y
+			var b := y
+			while a > 0 and levels[a] > 0.2:
+				a -= 1
+			while b < 6 and levels[b + 1] < 0.8:
+				b += 1
+			if levels[a] <= 0.2 and levels[b + 1] >= 0.8:
+				var left := a + inverse_lerp(levels[a], levels[a + 1], 0.2)
+				var right := b + inverse_lerp(levels[b], levels[b + 1], 0.8)
+				widths.append(right - left)
+			break
+	if widths.size() < 10:
+		return 0.0
+	widths.sort()
+	return 0.5 * (widths[(widths.size() - 1) / 2] + widths[widths.size() / 2])
 
 
 # Coarse variation over a nearly evenly lit part of the crown.
