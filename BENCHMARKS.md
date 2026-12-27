@@ -111,6 +111,24 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Silver hair and shaded eyes · 2026-12-27
+
+[Five-metre comparisons](docs/reports/silver-iris.md) against 32b445b. Linux x86-64 EPYC 9V74 VM, four CPUs of quota, Godot 4.5.2 Forward+ on llvmpipe software Vulkan, 1600×900 with FSR2 at 0.75 Laptop and 0.80 Medium. The shaded cast still took 11 draws and 72,722 primitives, the Medium cast 35 and 363,610. No geometry, tier or density change. At the rear the peak aligned pan step rose from 5 to 9 levels on Laptop and from 5 to 7 on Medium, under the existing limit of 15. The 20×26 patch at (790 − frame,445) gave 0.83 → 0.93 and 0.73 → 0.82 luma RMS between aligned positions. In profile these were 1.00 → 0.94 and 0.84 → 0.85. Watch for shimmer at greater distances. M2, MacBook Neo and hardware GPU frame rates remain unverified.
+
+**Bone writes.** Three separate headless launches, alternating the original and new `apply_pose` in each of 360 paired ticks per case after 60 warmups. Reassign the pooled rigs every 140 ticks. The two sets of rigs used the same poses outside the scene tree. All 43 local bone rotations and positions and the hand, speech, gaze and cloth caches matched. Median µs per group fell from 33–36 to 27–28 for six walkers and 54–55 to 43–44 for ten. With mixed activities, 26–27 to 22 and 42–43 to 34–36. All twelve p95 times improved. This isolates writes, excluding preparation, rendering and scene notifications.
+
+**Supplemental headless checks.** Run `python3 tools/trace_walk_linux.py --minute` then repeat with `--crowd`, using the native bridge. Each pair used the same sampler, with the control game from 32b445b between two runs of 23955a0. No simultaneous renders. Milliseconds below. The walk had a peak 37 visible each time. Each 128-person run submitted all 128 on every frame.
+
+| Game | Walk frames | Walk max | People p99 on walk | Crowd frames | Mean people | Crowd max | People on max frame |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Revision | 8,662 | 66.435 | 1.974 | 8,526 | 4.35 | 108.283 FAIL | 89.404 |
+| Original | 8,684 | 29.956 | 3.208 | 8,284 | 5.28 | 107.664 FAIL | 85.777 |
+| Revision repeat | 8,679 | 72.171 | 2.864 | 8,521 | 4.23 | 93.588 | 83.090 |
+
+The 100 ms wall limit still failed twice. At 108.283 ms, near poses took 29.174 ms and near rig updates 19.198 ms. Six physics ticks peaked at 4.294 ms. The same CPU's steal counter advanced 40 ms across a 108.44 ms bracket. At 107.664 ms, visibility took 46.676 ms and the thread migrated. On the repeat, crowd drive took 14.687 ms, near poses 14.199 ms and ranking 12.164 ms. This does not establish the cause of the historic 255.672 ms pause.
+
+**Sampler.** Record slow reads by stage. Drop states that predate a measured interval while retaining its wall time, completed observations and bracketing counter deltas. On the first crowd peak, the largest gap included 6.95 ms between reads and 10.33 ms reading counters. Of that read, task status took 7.74 ms wall and 7.39 ms of sampler CPU. Neither is a resident cost. The sampler tests include an unsampled resident, a read spanning a boundary and a completion at the exclusive end. Run `python3 -B -m unittest discover -s tools -p 'test_trace_walk_linux.py'`.
+
 ## Short hair at the neck · 2026-12-27
 
 [Matched nape and chin renders](docs/reports/nape-and-throat.md) against af891c3. Linux EPYC 9V74 under a four-CPU quota, Godot 4.5.2 Forward+ on llvmpipe software Vulkan. Both presets use FSR2 at 1600×900. The five-resident shade control at Laptop 0.75 held at 11 draws and 72,722 primitives. The sun control at Medium 0.80 held at 35 and 363,610. The silver cut still has 7,118 vertices and 13,907 triangles. No extra texture reads, passes or geometry. The short cut adds a vertex taper and a few fragment operations. The upper throat reuses the vertex shadow with one multiply and a minimum. M2 and MacBook Neo GPU costs remain unmeasured.
