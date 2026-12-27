@@ -405,7 +405,7 @@ func _process_body(delta: float) -> void:
 				var g: float = clampf(sqrt(p.params.girth / template.girth), 0.9, 1.15)
 				p.crowd_scale = Vector3(sc * g, sc, sc * g)
 			var write_start := Time.get_ticks_usec() if probe else 0
-			crowd.add(p.template, pose.crowd_root, p.look, not p.indoors, pose.crowd_arm, pose.crowd_hip_l, pose.crowd_knee_l, pose.crowd_hip_r, pose.crowd_knee_r, pose.crowd_load, pose.crowd_yaw, pose.attention.x, p.crowd_scale)
+			pose.add_to_crowd(crowd, p.template, p.look, p.crowd_scale)
 			stat_crowd += 1
 			var elapsed: int = Time.get_ticks_usec() - tp
 			crowd_us += elapsed
