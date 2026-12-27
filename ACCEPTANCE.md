@@ -15,6 +15,16 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for the [forelock and lower eyelids](docs/reports/forelock-lids.md). Both presets clear the nine-frame hairline check and the shaded eyes keep their contrast. A rounded silver lock and a glint in motion remain visible. Tier 2 Characters stays open.
+
+Linux PASS for [short hair highlights](docs/reports/short-highlights.md) on Laptop and Medium. The diffuse pan checks for texture loss and parallel bands together. The smooth crown still gives the model away. Tier 2 Characters stays open.
+
+Linux PASS for the [brow and short fringe](docs/reports/brow-fringe.md) on Laptop and Medium. A pan checks the inner brow shadow and the arch across both eyes. Grey hair still shows parallel stripes. Tier 2 Characters stays open.
+
+Linux PASS for the [profile ear](docs/reports/ear-bowl.md) on Laptop and Medium. The lower fold shades the hollow and a wider pan checks both the rim and hair. Tier 2 Characters stays open.
+
+Linux PASS for the [centred iris and grey hairline](docs/reports/shaded-eyes.md) checks on Laptop and Medium. Light on the lower lid and the curve behind the ear survive a pan. The ears still lack depth. Tier 2 Characters stays open.
+
 Linux PASS for [walking glances](docs/reports/glance-cheeks.md) on Laptop and Medium. The corner can move independently of the jaw. Eye centres still look artificial in shade. Tier 2 Characters stays open.
 
 Linux PASS for the [nasal bridge pan](docs/reports/nasal-bridge.md) on Laptop and Medium. The original loses the side planes above the nostrils. The eye corners now admit more light when open. Heads still look stylised and Tier 2 Characters remains open.

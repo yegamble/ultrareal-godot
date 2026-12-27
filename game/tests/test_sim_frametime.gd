@@ -426,7 +426,15 @@ func _walk(transport: String, preset: String = "High") -> void:
 		var people_us: int = int(fr.get(&"people_system.proc", 0))
 		var parts: Dictionary
 		var resident: Dictionary
+		var batch: Dictionary
 		if not sample.is_empty() or people_us > peak_people_us:
+			batch = {
+				"setup": int(fr.get(&"people.batch_setup", 0)),
+				"between": int(fr.get(&"people.batch_between", 0)),
+				"tail": int(fr.get(&"people.batch_tail", 0)),
+			}
+			if not sample.is_empty():
+				sample["batch_us"] = batch
 			# Either record may survive frame de-duplication in the sampler.
 			if trace_slow and cnt.has(&"crowd_slow_start_us"):
 				resident = PeopleSystem.crowd_timing(cnt, frame_start)
@@ -494,6 +502,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 				"near_rig_ms": int(fr.get(&"people.near_rig", 0)) * 0.001,
 				"to_near_ms": int(fr.get(&"people.to_near", 0)) * 0.001,
 				"batch_overhead_ms": int(cnt.get(&"people_batch_overhead_us", 0)) * 0.001,
+				"batch_us": batch,
 				"contact_finish_ms": int(fr.get(&"people.contact_finish", 0)) * 0.001,
 				"crowd_commit_ms": int(fr.get(&"people.crowd_commit", 0)) * 0.001,
 				"occupancy_ms": int(fr.get(&"people.occupancy", 0)) * 0.001,
@@ -585,6 +594,9 @@ func _walk(transport: String, preset: String = "High") -> void:
 		rig_ms += people_peak.pose.rig_transform_ms + people_peak.pose.rig_outdoors_ms
 		check(rig_ms <= people_peak.near_rig_ms + 0.001, "transform, bone, material and outdoor timings fit inside rig update")
 		check(people_peak.outside_ms >= -0.001 and people_peak.batch_overhead_ms >= 0, "people phases fit inside update")
+		var batch: Dictionary = people_peak.batch_us
+		check(mini(batch.setup, mini(batch.between, batch.tail)) >= 0, "batch intervals cannot overlap")
+		check_eq(batch.setup + batch.between + batch.tail, roundi(people_peak.batch_overhead_ms * 1000.0), "batch overhead accounted for once")
 		check(people_peak.visibility_release_ms <= people_peak.visibility_ms + 0.001, "rig release fits within visibility")
 		check(people_peak.pose.leg_probe_gap_ms >= -0.001, "all leg adjustments fit inside leg phase")
 		check(people_peak.pose.near_breakdown.other_ms >= -0.001, "all near timings fit inside near update")

@@ -271,17 +271,17 @@ func _process_body(delta: float) -> void:
 	_cand.clear()
 	_rest.clear()
 	stat_hidden = 0
+	var rt := _now - interp_delay
 	for p: Person in _residents:
-		p.wants_rig = false
-		p.visible = p.n > 0 and p.params != null and _sample_visible(p, cp, delta)
-		if p.visible and p.dist < lim:
+		var shown := p.sample_visible(rt, cp, delta, far_range, interior_range)
+		if shown and p.dist < lim:
 			_cand.append(p)
 			continue
 		if p.tier == 2:
 			var release_start := FrameProbe.begin()
 			_rig_release(p)
 			FrameProbe.end(&"people.visibility_release", release_start)
-		if p.visible:
+		if shown:
 			_rest.append(p)
 		else:
 			p.tier = 0
@@ -324,6 +324,7 @@ func _process_body(delta: float) -> void:
 	var slow_pose := 0
 	var slow_prep := 0
 	var slow_write := 0
+	var loop_start := Time.get_ticks_usec() if probe else 0
 	for p: Person in _order:
 		var tp: int = Time.get_ticks_usec()
 		_drive_pose(p)
@@ -425,6 +426,7 @@ func _process_body(delta: float) -> void:
 					slow_prep = write_start - pose_end
 					slow_write = write_us
 	if probe:
+		var loop_end := Time.get_ticks_usec()
 		# Partition the CPU loop. The slowest resident is a diagnostic,
 		# already included in the three subtotals. Upload is separate.
 		var fr: Dictionary = FrameProbe.frame
@@ -444,9 +446,14 @@ func _process_body(delta: float) -> void:
 			counts[&"crowd_slow_pose_us"] = slow_pose
 			counts[&"crowd_slow_prep_us"] = slow_prep
 			counts[&"crowd_slow_write_us"] = slow_write
-		# Include setup, loop overhead and time between individual updates.
-		var overhead := Time.get_ticks_usec() - batch_start - near_us - crowd_us
-		FrameProbe.count(&"people_batch_overhead_us", overhead)
+		# Attribute gaps without adding a clock read per resident. The
+		# loop remainder includes iteration and per-resident accounting.
+		var batch_end := Time.get_ticks_usec()
+		var between := loop_end - loop_start - near_us - crowd_us
+		fr[&"people.batch_setup"] = int(fr.get(&"people.batch_setup", 0)) + loop_start - batch_start
+		fr[&"people.batch_between"] = int(fr.get(&"people.batch_between", 0)) + between
+		fr[&"people.batch_tail"] = int(fr.get(&"people.batch_tail", 0)) + batch_end - loop_end
+		FrameProbe.count(&"people_batch_overhead_us", batch_end - batch_start - near_us - crowd_us)
 	var finish_start := FrameProbe.begin()
 	contacts.finish()
 	FrameProbe.end(&"people.contact_finish", finish_start)
@@ -479,17 +486,6 @@ static func crowd_timing(counts: Dictionary, frame_start_us: int) -> Dictionary:
 		"prep_us": int(counts.crowd_slow_prep_us),
 		"write_us": int(counts.crowd_slow_write_us),
 	}
-
-
-func _sample_visible(p: Person, cp: Vector3, delta: float) -> bool:
-	if p.hold > 0.0:
-		p.hold -= delta
-		p.extra_delay = minf(p.extra_delay + delta, 1.6)
-	elif p.extra_delay > 0.0:
-		p.extra_delay = maxf(0.0, p.extra_delay - delta * 0.5)
-	p.sample(_now - interp_delay - p.extra_delay)
-	p.dist = p.pos.distance_to(cp)
-	return p.dist < far_range and not (p.indoors and p.dist > interior_range) and int(p.place.get("purpose", 0)) != 9
 
 
 func _physics_process(delta: float) -> void:

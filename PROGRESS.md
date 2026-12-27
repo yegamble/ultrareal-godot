@@ -2,6 +2,18 @@
 
 Only verified facts go here, newest first.
 
+## 2026-12-27
+
+- [Short hair and lower eyelids at five metres](docs/reports/forelock-lids.md). The short fringe now tapers on the way to receding temples. Open eyes in shade regain light below the iris. The largest hairline step fell from nine to six pixels on Laptop and ten to five on Medium. Sampling visibility on each resident reduced CPU time in the [isolated scan](BENCHMARKS.md#forelock-and-lower-eyelids--2026-12-27).
+
+- [Short hair in light and shade](docs/reports/short-highlights.md). Highlights break sooner along short locks. The near rig sets their length on each change of owner. Crowd meshes, colours and counts stay unchanged.
+
+- [Brows and short hair at five metres](docs/reports/brow-fringe.md). The inner brows follow the moving eye sockets. Short locks lie closer to the scalp and vary in width. The street replay includes both profiles.
+
+- [Ear folds in profile](docs/reports/ear-bowl.md). The bright rim stays visible around a darker recess. Walk traces now split time outside individual updates into setup, loop overhead and final accounting.
+
+- [Eye centres and grey hair](docs/reports/shaded-eyes.md). Shaded eyes have a softer edge and keep their side glances. Short grey hair follows the curve behind the ear.
+
 ## 2026-12-26
 
 - [Looking aside on a walk](docs/reports/glance-cheeks.md). Some walkers briefly relax one cheek. Closed lips have less red contrast, and a new five-metre replay checks the seam on Laptop and Medium.

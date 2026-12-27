@@ -1678,6 +1678,30 @@ func test_recycle_talking_rig_before_promoting_a_neighbour() -> void:
 	check(a.rig._attention == Vector4.ZERO and a.rig._speech == Vector2.ZERO, "new occupant has a neutral face")
 
 
+func test_visibility_preserves_reaction_time_and_camera_boundaries() -> void:
+	var p := Person.new()
+	p.hold = 0.25
+	p.visible = true
+	p.wants_rig = true
+	check(not p.sample_visible(1.0, Vector3.ZERO, 0.25, 6.0, 5.0), "missing sample hidden")
+	check(not p.wants_rig and not p.visible and p.hold == 0.25, "no reaction time lost before entry")
+	p.push(1.0, Vector3.RIGHT * 4.0, 0.0, 2.0, HumanPose.ACT_WALK, 0)
+	p.push(2.0, Vector3.RIGHT * 6.0, 0.0, 0.0, HumanPose.ACT_IDLE, 1)
+	check(not p.sample_visible(1.0, Vector3.ZERO, 0.25, 6.0, 5.0), "missing identity hidden")
+	p.params = BodyParams.from_identity(BodyParams.canonical("female"))
+	check(p.sample_visible(1.625, Vector3.ZERO, 0.25, 6.0, 5.0), "held walker is still outside")
+	check(p.dist == 4.75 and p.activity == HumanPose.ACT_WALK and not p.indoors, "sample time includes hold")
+	check(not p.sample_visible(1.875, Vector3.ZERO, 0.25, 6.0, 5.0), "catch-up crosses indoor boundary")
+	check(p.dist == 5.5 and p.activity == HumanPose.ACT_IDLE and p.indoors, "hidden arrival still advances")
+	p.push(3.0, Vector3.RIGHT * 6.0, 0.0, 0.0, HumanPose.ACT_IDLE, 1)
+	check(p.sample_visible(2.5, Vector3.RIGHT, 0.25, 6.0, 5.0), "indoor limit inclusive")
+	check(not p.sample_visible(2.5, Vector3.ZERO, 0.0, 6.0, 10.0), "far limit exclusive after camera move")
+	p.place["purpose"] = 9
+	check(not p.sample_visible(2.5, Vector3.RIGHT, 0.0, 6.0, 5.0), "away during stationary frame")
+	p.place["purpose"] = 0
+	check(p.sample_visible(2.5, Vector3.RIGHT, 0.0, 6.0, 5.0), "place change visible without a new snapshot")
+
+
 func test_stationary_history_rewind_and_release() -> void:
 	var person := Person.new()
 	for k: int in 22:
@@ -1785,6 +1809,44 @@ func test_catch_up_capsules_follow_exact_targets() -> void:
 		if sit > 0.5:
 			expected = p.pose.root * (p.pose.hips_pos + Vector3.UP * (0.25 * p.params.height / 1.75))
 		check_eq(p.body_target, expected, "capsule follows seated transition at %.2f" % sit)
+
+
+func test_capsule_boundaries_between_render_updates() -> void:
+	var sys := _system()
+	sys.set_process(false)
+	sys.set_physics_process(false)
+	sys.near_count = 0
+	sys._on_identity([_ident(1, 1, 30, 1.75)])
+	sys._on_batch(_batch([1] as Array[int], [Vector3(3, 0, 4)] as Array[Vector3], 0, 2))
+	sys._process_body(0.016)
+	var p := sys.person(1)
+	# No new display frame or camera motion between these physics ticks.
+	sys.collision_range = 5.0
+	sys._physics_process_body(0.016)
+	check(not p.body.is_valid() and sys.stat_bodies == 0, "exact collision range is excluded")
+	sys.collision_range = 5.125
+	sys._physics_process_body(0.016)
+	check(p.body.is_valid(), "a larger range immediately admits the capsule")
+	p.pose.w_lie = 0.5
+	sys._physics_process_body(0.016)
+	check(not p.body.is_valid(), "lying threshold immediately releases the capsule")
+	p.pose.w_lie = 0.49
+	sys._physics_process_body(0.016)
+	check(p.body.is_valid() and sys.stat_bodies == 1, "an unchanged target still needs a new body")
+
+	p.pose.w_sit = 1.0
+	p.pose.hips_pos = Vector3(0.25, 0, 0)
+	sys._physics_process_body(0.016)
+	p.pose.hips_pos.z += 0.125
+	sys._physics_process_body(0.016)
+	var local_center := p.pose.hips_pos + Vector3.UP * (0.25 * p.params.height / 1.75)
+	check_eq(p.body_target, p.pose.root * local_center, "seated hips can shift without moving the root")
+	p.pose.root.basis = Basis(Vector3.UP, PI * 0.5)
+	sys._physics_process_body(0.016)
+	check_eq(p.body_target, p.pose.root * local_center, "a seated turn changes the capsule target")
+	sys.rebase(Vector3.RIGHT)
+	sys._physics_process_body(0.016)
+	check_eq(p.body_target, p.pose.root * local_center, "a rebase moves an otherwise unchanged capsule")
 
 
 func test_recycled_capsule_starts_at_new_owner() -> void:
