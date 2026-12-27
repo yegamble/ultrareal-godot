@@ -111,6 +111,22 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Chin and brow light · 2026-12-27
+
+[Five-metre captures](docs/reports/chin-and-brow.md) against 80971f1 on Linux x86-64 EPYC 9V74, four CPUs of quota. Godot 4.5.2 Forward+, llvmpipe software Vulkan, 1600×900 with FSR2 at 0.75 Laptop and 0.80 Medium. The shaded Laptop cast still used 11 draws and 72,722 primitives, the sunlit Medium cast 35 and 363,610. The normal fit runs at mesh creation. Both shading changes use arithmetic on the existing face pass. Hardware GPU cost, M2 and MacBook Neo remain unverified.
+
+**Crowd motion.** Three isolated headless launches per workload. Alternate the original and new `update_crowd` on 118 poses per group, 60 warmups then 300 pairs at 1/60 s. The walk uses constant duty and reach up to 2 m/s. Faster strides share one blend. Both hip and knee pairs, arm, load, roots, attention, yaw, phase, stride, speed and walk, sit and lie weights matched exactly. Median paired savings per batch were 31–60 µs walking, 16–40 µs at mixed speeds and 29–35 µs running. All nine group medians fell. Four p95s rose, the largest from 1,036 to 1,629 µs running. This measures the pose loop alone.
+
+**Supplemental one-minute traces.** Run `python3 tools/trace_walk_linux.py --minute` then add `--crowd`. Native bridge, no simultaneous renders. In order, timings in milliseconds. The Laptop walk reached 37 visible and the full crowd submitted 128 on every frame. All six strict 100 ms checks **failed**, including both controls.
+
+| Game | Walk frames | Walk max | Walk people p99 | Crowd frames | Mean people | Crowd max | People on max frame |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 76da07f | 8,489 | 107.412 | 4.357 | 6,804 | 6.80 | 163.334 | 124.737 |
+| 80971f1 | 8,510 | 105.682 | 5.939 | 7,932 | 5.70 | 121.613 | 29.218 |
+| 76da07f again | 8,622 | 103.774 | 3.496 | 8,268 | 5.13 | 101.733 | 91.052 |
+
+The first walk peak at frame 1,251 spent 70.301 ms in `sim_world.proc` and 7.466 ms on people. A concurrent 63.699 ms sampling gap included 45.420 ms reading Linux counters. The 163.334 ms crowd frame spent 89.975 ms on visibility, 6.903 ms on crowd poses and had zero mesh jobs. Its sampling window recorded 80 ms of CPU steal and a counter read took 83.061 ms. These intervals can overlap. The repeat walk peak coincided with 100 ms of steal. The repeat crowd peak spent 68.06 ms on the ten close rigs. The slow phase varies. Neither a sustained frame-time gain nor the cause of the historical 255.672 ms stall is established. Split the world callback and keep measuring the entire crowd.
+
 ## Silver hair and shaded eyes · 2026-12-27
 
 [Five-metre comparisons](docs/reports/silver-iris.md) against 32b445b. Linux x86-64 EPYC 9V74 VM, four CPUs of quota, Godot 4.5.2 Forward+ on llvmpipe software Vulkan, 1600×900 with FSR2 at 0.75 Laptop and 0.80 Medium. The shaded cast still took 11 draws and 72,722 primitives, the Medium cast 35 and 363,610. No geometry, tier or density change. At the rear the peak aligned pan step rose from 5 to 9 levels on Laptop and from 5 to 7 on Medium, under the existing limit of 15. The 20×26 patch at (790 − frame,445) gave 0.83 → 0.93 and 0.73 → 0.82 luma RMS between aligned positions. In profile these were 1.00 → 0.94 and 0.84 → 0.85. Watch for shimmer at greater distances. M2, MacBook Neo and hardware GPU frame rates remain unverified.
