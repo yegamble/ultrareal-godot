@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-27
 
+- [Receding fringe and profile eye](docs/reports/fringe-and-profile.md). The lowest tip fell 4.92 px below its flanks, down from 6.00 on Laptop and 5.96 on Medium. The profile eye widened slightly. Silver hair still shows parallel tracks on the street. Crowd walking reused an existing distance calculation and preserved pose outputs in paired tests.
+
 - [Silver temples and eye corners](docs/reports/temple-and-lash.md). Peak eye isolation fell from 46.4% to 40.4% in the Medium frontal pan. The temple groove weakened on both controlled pans. In the street a repeated comparison favoured the revision but the line remained visible. Walk traces now separate viewer, queued work, horizon, interior lighting and stats.
 
 - [Chin and brow light](docs/reports/chin-and-brow.md). The steepest two rows of the frontal chin shadow carried 100% of the change on both presets. They now carry 66.7% on Laptop and 82.0% on Medium. The brighter outer lid varies with the brow. The silver resident’s eyes still look round and small.

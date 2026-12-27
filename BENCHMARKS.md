@@ -111,6 +111,25 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Receding fringe and profile eye · 2026-12-27
+
+[Game comparisons](docs/reports/fringe-and-profile.md) against fab1044. Godot 4.5.2 Forward+ at 1600×900 with FSR2. Linux x86-64 EPYC 9V74, four CPUs of quota and llvmpipe software Vulkan. Laptop 0.75 in shade still took 11 draws and 72,722 primitives. Medium 0.80 in sun still took 35 draws and 363,610 primitives. The silver walker stayed at 7,118 vertices and 13,907 triangles. The shader adds arithmetic without new texture reads. Hardware GPU time, M2 and MacBook Neo remain unverified.
+
+Small steps reuse the existing gait distance. Within 1 mm of the 12 cm minimum or above, keep the double-precision check against the speed-dependent limit. Three paired headless runs of 118 poses, 60 warm-ups then 300 alternating pairs each, saved a median 33, 23 and 30 µs per walking group. Mixed groups saved 26, 26 and 51 µs. Roots, gait phase, knees, hip angles, arm swing, load, yaw and gaze matched in walking, mixed, running and correction cases. Four of twelve p95 values rose. This is a small CPU saving and does not explain the historical 255.7 ms frame.
+
+Supplemental 60 s checks on Linux, no simultaneous renders. Use `python3 -B tools/trace_walk_linux.py --minute` for the native Laptop walk and add `--crowd` for the stress scene. The limit is 100 ms for every frame. Both walks peaked at 37 visible. Both stress runs submitted all 128 residents on every frame.
+
+| Scene | Frames | p99 ms | Longest frame ms | People on that frame ms | Limit |
+|---|---:|---:|---:|---:|---|
+| Walk | 8,580 | 11.197 | 143.804 | 74.029 | FAIL |
+| Stress | 8,497 | — | 104.670 | 95.301 | FAIL |
+| Stress repeat | 8,541 | — | 80.125 | 77.275 | PASS |
+| Walk repeat | 8,671 | 10.468 | 52.078 | 0.210 | PASS |
+
+The first walk also failed the 60 ms people limit. Near pose and rig work took 26.710 and 17.340 ms. Physics consumed 47.781 ms over six ticks. The slowest crowd member contributed only 5.255 ms. The sampler started a read partway through that update. It now distinguishes that case from a whole resident update within a read or between two reads.
+
+In the first stress peak, 53.970 ms went to near poses and the external sampler had a 76.96 ms gap. In the repeat, a single crowd pose took 38.542 ms. Fourteen samples landed in the resident update. Across their 41.01 ms bracket the main thread logged 38.79 ms running and zero queued. The same virtual CPU recorded 40 ms of steal time. That counter covers the CPU and cannot establish how much time this resident lost. Crowd-only p99 was 5.806 and 6.052 ms. The hitch remains open.
+
 ## Silver temples and eye corners · 2026-12-27
 
 [Paused and moving views](docs/reports/temple-and-lash.md) against cca97c2. Godot 4.5.2 Forward+, Linux x86-64 EPYC 9V74 with four CPUs of quota, llvmpipe software Vulkan. FSR2 at 1600×900, Laptop 0.75 and Medium 0.80. The shaded Laptop cast stayed at 11 draws and 72,722 primitives. The sunlit Medium cast stayed at 35 draws and 363,610 primitives. The shader adds arithmetic. Hardware GPU cost, M2 and MacBook Neo performance remain unverified.
