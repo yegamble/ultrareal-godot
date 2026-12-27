@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux visual checks PASS for [silver temples and eye corners](docs/reports/temple-and-lash.md). The original fails the Medium eye isolation limit and both new oblique checks. The first wider taper fails the Laptop hair detail limit. All 22 revised sequences pass. See [Linux traces](BENCHMARKS.md#silver-temples-and-eye-corners--2026-12-27). Tier 2 Characters remains open for the pointed fringe, variable street seam and small eyes in shade.
+
 Linux visual checks PASS for [chin and brow light](docs/reports/chin-and-brow.md). The original fails the chin and shaded lid checks. The first neck shadow fails the collar check. The revised face clears both presets and the moving iris check. See [full crowd timings](BENCHMARKS.md#chin-and-brow-light--2026-12-27). Tier 2 Characters stays open for narrow eye corners, a residual line under the chin on Medium and the repeated silver locks.
 
 Linux visual checks PASS for [silver hair and shaded eyes](docs/reports/silver-iris.md). The original fails the rear groove and shade checks. The first eye trial fails the moving iris check. The combined result passes. [Supplemental frame times](BENCHMARKS.md#silver-hair-and-shaded-eyes--2026-12-27) remain inconsistent with all 128 residents. Tier 2 Characters stays open for similar lid shapes, the weak chin contour and streaks over the ear.

@@ -696,6 +696,27 @@ func test_temple_bands_distinguish_stripes_from_short_tufts() -> void:
 		check_near(bands.x, 0.0 if halves else 0.2, 0.001, "only full stripes survive averaging")
 
 
+func test_silver_temple_tapers_without_moving_the_cut() -> void:
+	var cuts: Array[HumanMesh] = []
+	for blue: float in [0.32, 0.39, 0.47]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical("elder"))
+		m.p.hair_style = BodyParams.HAIR_SHORT
+		m.p.hair_color = Color(0.50, 0.49, blue)
+		m._hair_shell(20, m.p.hair_style, HumanMesh.PART_HAIR)
+		if not cuts.is_empty():
+			check(m._v == cuts[0]._v, "the same cut retains its silhouette")
+		cuts.append(m)
+	# Between the forelock and each sideburn, negative UV.y reveals skin.
+	for col: int in [5, 17]:
+		var root := 44 + col
+		var partial := -cuts[1]._uv[root].y
+		var silver := -cuts[2]._uv[root].y
+		check(cuts[0]._uv[root].y >= 0.0, "pigmented roots stay dense")
+		check(0.05 < partial and partial < silver - 0.05, "silvering softens the roots gradually")
+		check(silver > 0.30 and cuts[2]._uv[5 * 44 + col].y >= 0.0, "temple taper ends below the crown")
+
+
 func test_bald_temple_and_ear_profile() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("male"))
 	var widths: Array[float] = []

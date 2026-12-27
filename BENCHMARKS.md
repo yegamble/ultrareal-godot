@@ -117,6 +117,25 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Silver temples and eye corners · 2026-12-27
+
+[Paused and moving views](docs/reports/temple-and-lash.md) against cca97c2. Godot 4.5.2 Forward+, Linux x86-64 EPYC 9V74 with four CPUs of quota, llvmpipe software Vulkan. FSR2 at 1600×900, Laptop 0.75 and Medium 0.80. The shaded Laptop cast stayed at 11 draws and 72,722 primitives. The sunlit Medium cast stayed at 35 draws and 363,610 primitives. The shader adds arithmetic. Hardware GPU cost, M2 and MacBook Neo performance remain unverified.
+
+In the new oblique pan, align the 18×14 temple patch at (787 − frame,450) between neighbouring frames. Luma RMS fell from 0.99 to 0.90 levels on Laptop and 0.89 to 0.86 on Medium. Peak absolute steps fell from 8.5 to 6.2 and 8.1 to 5.9. In the 12×8 eye patch at (805 − frame,466), RMS went from 1.19 to 1.18 and 1.00 to 0.91.
+
+**Viewer update.** Reuse one local viewer position and add the origin as float64 scalars. The old path made an array and a packed copy every frame. The regression retains an eighth-metre offset at a 268,435,456 m origin. In three isolated Linux launches, alternate the old conversion and new arithmetic with the same stationary viewer and ready client. After 15 warmup pairs use 101 pairs of 2,000 calls each. Median batch times were 2,102 → 1,256, 2,235 → 1,234 and 2,493 → 1,136 µs. Paired savings of 0.44–0.58 µs per update are far too small to explain the [previous 70.301 ms world callback](#chin-and-brow-light--2026-12-27).
+
+**Timing coverage.** In a traced walk retain the peak world callback even if the slow-frame buffer fills. Compare the sampler window with the exact callback interval. The world phases add up to that callback. Queued work includes its own section breakdown. A structural update flushed during client dispatch stays outside the queue. The first short Laptop walk peaked at 8.263 ms in the world callback, including 4.127 ms on stats and 2.543 ms on the horizon with no chunks waiting.
+
+**Supplemental headless traces.** Two pairs at 864be13 with the native bridge. Run `python3 tools/trace_walk_linux.py --minute` and repeat with `--crowd`. No concurrent renders. Both Laptop walks peaked at 37 visible. Every stress frame submitted all 128. Times in ms.
+
+| Run | Walk frames | Walk max | World callback max | Crowd frames | Mean people | Crowd max | People on max frame |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| First | 8,571 | 68.296 | 12.859 | 8,004 | 5.36 | 76.966 | 61.569 |
+| Repeat | 8,548 | 59.585 | 9.099 | 8,202 | 5.05 | 185.150 **FAIL** | 135.553 |
+
+Both world peaks applied one pending chunk. The first spent 6.493 ms on props and 3.697 on meshes, the repeat 4.347 on points and 3.715 on meshes. Neither coincided with the slowest walk frame. The 185.150 ms stress frame spent 59.740 ms on visibility, 19.661 on ranking, 12.937 on near poses and 10.521 on crowd poses. No mesh jobs. The sampler bracket included 21.37 ms queued. A CPU migration prevents assigning a steal delta. The 100 ms limit failed again. Follow visibility sampling and partitioning on the next trace. The original 255.672 ms stall and the previous 70.301 ms world spike have no confirmed cause.
+
 ## Chin and brow light · 2026-12-27
 
 [Five-metre captures](docs/reports/chin-and-brow.md) against 80971f1 on Linux x86-64 EPYC 9V74, four CPUs of quota. Godot 4.5.2 Forward+, llvmpipe software Vulkan, 1600×900 with FSR2 at 0.75 Laptop and 0.80 Medium. The shaded Laptop cast still used 11 draws and 72,722 primitives, the sunlit Medium cast 35 and 363,610. The normal fit runs at mesh creation. Both shading changes use arithmetic on the existing face pass. Hardware GPU cost, M2 and MacBook Neo remain unverified.
