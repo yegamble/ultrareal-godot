@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
+- [Nose and eye corners at five metres](docs/reports/nasal-bridge.md). Older faces have more depth between the eyes and softer lash shadows in the corners. Checked a moving camera, a walking glance and three views in the suburb.
+
 - [Ageing temples and cheeks](docs/reports/ageing-temples.md). Shorter tufts wrap around the ear, the grey hairline curves towards the crown and the upper cheek catches more light on older faces.
 
 - [Mouth contrast in profile](docs/reports/profile-lips.md). The lip crease remains visible in low sun during a five-metre camera pan. The Linux walk tracer separates delays during and between observations.

@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for the [nasal bridge pan](docs/reports/nasal-bridge.md) on Laptop and Medium. The original loses the side planes above the nostrils. The eye corners now admit more light when open. Heads still look stylised and Tier 2 Characters remains open.
+
 Linux PASS for the [receding temple and older cheek fixtures](docs/reports/ageing-temples.md). The original failed the stripe and cheek checks. A narrower edge failed the pan. Smooth eyes and the shallow ear remain visible. Tier 2 Characters remains open.
 
 Linux PASS for the [stubbled lip pan](docs/reports/profile-lips.md) on Laptop and Medium. The original lost the crease and the brighter trial flashed. Daylight is still faint and the rear hairline looks squared off. Tier 2 Characters remains open.

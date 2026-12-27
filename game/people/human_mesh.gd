@@ -545,6 +545,12 @@ var _front_z: float
 var _rear_z: float
 var _front_exp: float
 var _rear_exp: float
+# Cache the nasal profile separately. Hair samples the skull without
+# features, often at a different height for every vertex.
+var _nose_level: float = -INF
+var _nose_projection: float
+var _nose_width: float
+var _nose_root: float
 
 
 func _head_section(v: float) -> void:
@@ -591,15 +597,22 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 	# Express feature widths in metres on a standard 23 cm head.
 	var hs: float = p.head_h / 0.23
 	var x: float = absf(cx * r) / hs
-	# The bridge slopes into a rounded tip. Vary the dorsum independently
-	# so that a long nose need not be strongly projected in profile.
-	var tip: float = 0.0085 * _g(v - 0.354, 0.048)
-	var bridge: float = 0.0105 * smoothstep(0.56, 0.36, v) * smoothstep(0.26, 0.365, v)
-	bridge += _bridge_depth * _g(v - 0.443, 0.057)
-	# The projecting tip is narrower than the span of the alae. Keep
-	# the wings behind it so they merge with the cheek on either side.
-	var tip_width := lerpf(0.76 * _alar_width, 0.0105, smoothstep(0.36, 0.49, v))
-	var bump: float = (tip + bridge) * _nose * _g(x, tip_width)
+	if _nose_level != v:
+		_nose_level = v
+		# The bridge slopes into a rounded tip. Vary the dorsum independently
+		# so that a long nose need not be strongly projected in profile.
+		var tip := 0.0085 * _g(v - 0.354, 0.048)
+		var bridge := 0.0105 * smoothstep(0.56, 0.36, v) * smoothstep(0.26, 0.365, v)
+		bridge += _bridge_depth * _g(v - 0.443, 0.057)
+		_nose_projection = (tip + bridge) * _nose
+		_nose_width = lerpf(0.76 * _alar_width, 0.0105, smoothstep(0.36, 0.49, v))
+		# Carry the more prominent bridge of older faces into the brow.
+		# Fade before the alae and the inner corners of the eyes.
+		_nose_root = 0.0 if crowd else 0.003 * _nose * smoothstep(32.0, 70.0, p.age)
+		_nose_root *= smoothstep(0.38, 0.476, v) * smoothstep(0.67, 0.54, v)
+	var bump: float = _nose_projection * _g(x, _nose_width)
+	if _nose_root > 0.0 and x < 0.016:
+		bump += _nose_root * smoothstep(0.016, 0.001, x)
 	bump += 0.0047 * _g(x - _alar_width, 0.0075) * _g(v - 0.335, 0.035)
 	# A convex nasal wing meets the recessed crease running into the cheek.
 	if not crowd and v > 0.26 and v < 0.42 and x < 0.036:
