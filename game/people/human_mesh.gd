@@ -995,6 +995,13 @@ func _trunk(n: int) -> void:
 				# Spread the stronger near shadow over the full chin so no
 				# single ring creates a dark line as the head inclines.
 				var shade := 0.18 * (1.0 - smoothstep(-0.01, 0.11, v)) if crowd else 0.43 * (1.0 - smoothstep(-0.06, 0.16, v))
+				# Where the head joins the neck, let light wrap in from the
+				# sides. The patch ends higher under the ears than the chin.
+				if not crowd and v < 0.0:
+					if v < -0.04:
+						shade *= 0.55 * smoothstep(0.35, 0.95, sz)
+					else:
+						shade *= 0.69 if v < -0.01 else 0.92
 				ao = 1.0 - shade * smoothstep(0.0, 0.48, sz)
 			elif lobe > 0.0 and absf(sz) < 0.32:
 				var depth := (pos.z - ring_c.z) / p.head_h

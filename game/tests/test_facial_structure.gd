@@ -856,6 +856,16 @@ func test_neck_curves_forward_below_the_chin() -> void:
 		m.j = HumanSkeleton.joints(m.p)
 		m._trunk(52)
 		var i := m._jaw_start + m._jaw_columns / 2
+		# Sample the three upper throat rings from collar towards chin.
+		var bottom := m._c0[4 * i + 3]
+		var middle := m._c0[4 * (i + m._jaw_columns) + 3]
+		var top := m._c0[4 * (i + 2 * m._jaw_columns) + 3]
+		check(bottom > middle and middle > top, "shelter fades down the neck")
+		# The angular grid is denser in front. At 52 columns the
+		# twelfth column either side of centre is about 62 degrees.
+		for side: int in [-1, 1]:
+			var flank := m._c0[4 * (i + side * 12) + 3]
+			check(flank > bottom + 0.05, "light wraps around the sides above the collar")
 		var segment := m._v[i + m._jaw_columns] - m._v[i]
 		var advance := segment.z * 230.0 / m.p.head_h
 		check(advance > 1.0 and advance < 5.0, "the throat turns forward into the chin")
@@ -877,3 +887,15 @@ func test_throat_step_follows_the_neck_across_the_pan() -> void:
 	image.set_pixel(2, 4, Color8(235, 235, 235))
 	check_near(Capture.throat_step(image, start), 10.0, 0.01, "bright strip")
 	check_near(Capture.throat_step(image, start + Vector2i.RIGHT), -12.5, 0.01, "one pixel later")
+
+
+func test_collar_step_checks_the_width_of_the_throat() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(14, 16, false, Image.FORMAT_RGB8)
+	image.fill(Color8(80, 80, 80))
+	var start := Vector2i(1, 1)
+	check_eq(Capture.collar_step(image, start), 0.0, "flat")
+	image.fill_rect(Rect2i(1, 14, 6, 1), Color8(114, 114, 114))
+	check_near(Capture.collar_step(image, start), 17.0, 0.01, "one side")
+	image.fill_rect(Rect2i(7, 14, 6, 1), Color8(114, 114, 114))
+	check_near(Capture.collar_step(image, start), 34.0, 0.01, "band across the neck")

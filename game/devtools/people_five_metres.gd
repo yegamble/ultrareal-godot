@@ -508,6 +508,7 @@ func _short_pan(variant: String) -> bool:
 				print("Hairline step %d pixels at frame %d" % [peak, frame])
 				return false
 			var profile := forelock_profile(edge, 16)
+			throat.append(collar_step(image, Vector2i(794 - frame, 496)))
 			depths.append(profile.x)
 			widths.append(int(profile.y))
 	if variant == "crown":
@@ -532,11 +533,27 @@ func _short_pan(variant: String) -> bool:
 			return false
 		print("Nape below crown %.1f%% to %.1f%%" % [100.0 * shade.min(), 100.0 * shade.max()])
 		return shade.min() >= 0.18 and shade.max() <= 0.47 and shade.max() - shade.min() < 0.04
+	throat.sort()
+	print("Frontal throat to collar step %.2f levels" % throat[4])
+	if throat[4] > 24.0:
+		push_error("Shadow ends in a straight band above the collar")
+		return false
 	print("Largest hairline step %d pixels" % peak)
 	depths.sort()
 	widths.sort()
 	print("Median forelock depth %.2f px, %d columns within a pixel of the tip" % [depths[4], widths[4]])
 	return peak > 0 and depths[4] > 1.0 and depths[4] < 5.5 and widths[4] <= 9
+
+
+# A narrow stripe that spans the front of the neck survives averaging
+# across the throat. Find the strongest rise over any three rows.
+static func collar_step(image: Image, start: Vector2i) -> float:
+	var peak := 0.0
+	for dy: int in 11:
+		var row := start + Vector2i(0, dy)
+		var rise := throat_step(image, row) + throat_step(image, row + Vector2i(6, 0))
+		peak = maxf(peak, 0.5 * rise)
+	return peak
 
 
 # In the fixed silver profile, compare the recess under the jaw with
