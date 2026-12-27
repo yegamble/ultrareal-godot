@@ -283,7 +283,14 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 			// The shaft can occupy a fraction of a pixel. Retain the broader
 			// flow of a lock as individual fibres become unresolved.
 			float span = fwidth(around);
-			float locks = hh_noise(vec2(around * 48.0, coord * (hanging ? 2.6 : 7.0)));
+			float lock_y = coord * (hanging ? 2.6 : 7.0);
+#ifdef HH_RESTING_FACE
+			// Short locks catch light in broken sections along the sweep.
+			if (part < 5.5 && hair_col.a < 0.5) {
+				lock_y += (coord - 0.77) * 17.0;
+			}
+#endif
+			float locks = hh_noise(vec2(around * 48.0, lock_y));
 			// Short facial hairs break up the colour more than the cutout.
 			vec2 frequency = part > 6.5 ? vec2(580.0, 64.0) : vec2(320.0, 17.0);
 			float fine = 1.0 - (part > 6.5 ? 1.0 : 0.82) * smoothstep(0.45, 1.8, span * frequency.x);
