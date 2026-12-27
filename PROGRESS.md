@@ -2,6 +2,10 @@
 
 Only verified facts go here, newest first.
 
+## 2026-12-27
+
+- [Eye centres and grey hair](docs/reports/shaded-eyes.md). Shaded eyes have a softer edge and keep their side glances. Short grey hair follows the curve behind the ear.
+
 ## 2026-12-26
 
 - [Looking aside on a walk](docs/reports/glance-cheeks.md). Some walkers briefly relax one cheek. Closed lips have less red contrast, and a new five-metre replay checks the seam on Laptop and Medium.

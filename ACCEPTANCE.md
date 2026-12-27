@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for the [centred iris and grey hairline](docs/reports/shaded-eyes.md) checks on Laptop and Medium. Light on the lower lid and the curve behind the ear survive a pan. The ears still lack depth. Tier 2 Characters stays open.
+
 Linux PASS for [walking glances](docs/reports/glance-cheeks.md) on Laptop and Medium. The corner can move independently of the jaw. Eye centres still look artificial in shade. Tier 2 Characters stays open.
 
 Linux PASS for the [nasal bridge pan](docs/reports/nasal-bridge.md) on Laptop and Medium. The original loses the side planes above the nostrils. The eye corners now admit more light when open. Heads still look stylised and Tier 2 Characters remains open.
