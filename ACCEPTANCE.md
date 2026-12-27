@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for the [stubbled lip pan](docs/reports/profile-lips.md) on Laptop and Medium. The original lost the crease and the brighter trial flashed. Daylight is still faint and the rear hairline looks squared off. Tier 2 Characters remains open.
+
 Linux PASS for the [curly temple and ear checks](docs/reports/curly-temple.md). Both regressions failed on the prior mesh. The camera pan retained its peak temple error. The shaded mouth and bright white temple still need work. Tier 2 Characters remains open.
 
 Linux PASS for the [side-lit jaw fixture](docs/reports/jaw-shadow.md). The prior shader failed. This covers three jaw patches on each of two residents. Tier 2 Characters remains open.

@@ -210,6 +210,23 @@ func test_ear_lobe_shades_only_the_attachment() -> void:
 				check(m._c0[(nearest + offset) * 4 + 3] > 0.95, "cheek and nape stay clear")
 
 
+func test_profile_crease_rejects_a_shadow_slope() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(5, 7, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(2, 3)
+	patch.fill(Color.BLACK)
+	check_eq(Capture.profile_crease(patch, centre), Vector2.ZERO, "black control")
+	patch.fill_rect(Rect2i(1, 0, 3, 4), Color8(120, 120, 120))
+	patch.fill_rect(Rect2i(1, 4, 3, 3), Color8(80, 80, 80))
+	var step := Capture.profile_crease(patch, centre)
+	check_near(step.x, 0.20, 0.001, "one flank is brighter")
+	check_eq(step.y, 0.0, "no lip below the step")
+	patch.fill_rect(Rect2i(1, 2, 3, 1), Color8(60, 60, 60))
+	var dip := Capture.profile_crease(patch, centre)
+	check_near(dip.x, 0.40, 0.001, "crease one row above centre")
+	check_near(dip.y, 0.25, 0.001, "crease below both flanks")
+
+
 func test_lip_crease_tracks_each_corner() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var patch := Image.create(11, 9, false, Image.FORMAT_RGB8)
