@@ -470,12 +470,20 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					float orbit_edge = q.y + 0.068 - 2.25 * (q.x - 0.136) * (q.x - 0.136) - smile * 0.016;
 					float tear = 1.0 - smoothstep(0.0, 0.017, abs(orbit_edge));
 					albedo *= 1.0 - tear * hollow * (0.11 + 0.32 * age);
-					float fold = q.x - (0.093 - (q.y + 0.21) * 0.34);
+					// A delayed release on the turning side draws the lower
+					// fold out with the mouth corner. Keep its nasal root fixed.
+					float relax = 0.0;
+#ifdef HH_RESTING_FACE
+					relax = max(0.0, sign(uv.x) * attention.w) * quiet;
+#endif
+					float cheek_spread = relax * smoothstep(0.18, 0.29, -q.y);
+					float fold = q.x - (0.093 - (q.y + 0.21) * 0.34) - 0.011 * cheek_spread;
 					float brow_fold = abs(q.y - 0.157 + q.x * q.x * 0.5);
 					albedo *= 1.0 - 0.12 * age * (1.0 - smoothstep(0.0, 0.006, brow_fold)) * (1.0 - smoothstep(0.115, 0.19, q.x));
 					// Carry cheek compression along the nasolabial fold.
 					float nasolabial = hh_ellipse(vec2(fold, q.y), vec2(0.0, -0.252),
 							vec2(0.009 + 0.014 * small, 0.078 + 0.007 * small), 0.8);
+					nasolabial *= 1.0 - 0.28 * cheek_spread;
 					albedo *= 1.0 - (0.05 + 0.15 * age + small * (0.14 + 0.13 * smile)) * nasolabial;
 					// As the lower cheek loses fullness, keep light on the
 					// bone and shelter the broad plane below. The hollow
@@ -502,6 +510,9 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					}
 					if (q.y < -0.185) {
 						float mx = q.x / (mix(0.094, 0.119, trait) * (1.0 - 0.24 * L.speech.y + 0.09 * smile));
+						// Let the corner widen by about 3 mm without pulling
+						// the centre of the lip seam or the Cupid's bow across.
+						mx *= 1.0 - 0.11 * relax * smoothstep(0.30, 0.95, mx);
 						float width = max(0.0, 1.0 - mx * mx);
 						float seam = -0.305 + mx * mx * (trait - 0.33) * 0.019 + uv.x * (0.04 - trait * 0.08);
 						// Lift the outer third with the cheek. Let the two
@@ -511,6 +522,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// one-sided lift would otherwise disappear into one pixel.
 						vec3 weights = mix(vec3(0.012, 0.006, 0.018), vec3(0.013, 0.019, 0.012), small);
 						float lift = quiet * (weights.x * rest.x + weights.y * side) + weights.z * smile;
+						lift += relax * (0.009 + 0.004 * small - lift);
 						seam += smoothstep(0.12 - 0.06 * small, 1.0 - 0.18 * small, mx) * lift;
 						seam -= quiet * mx * mx * (trait - 0.33) * 0.013;
 						float bow = 1.0 - smoothstep(0.0, 0.28, abs(mx - 0.26));
@@ -540,6 +552,17 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// faces down, and the corners sink into the cheeks.
 						float highlight = width * (1.0 - smoothstep(0.0, 0.017, abs(dy + gap + 0.019)));
 						tint *= vec3(1.13, 0.88, 0.93) + (0.31 + 0.52 * still) * highlight;
+						float row = max(face_pixel.y, 0.02);
+#ifdef HH_RESTING_FACE
+						// On a small closed mouth the vermilion and neighbouring
+						// skin share pixels. Fade before the stubble rim takes
+						// over or a single sample can flash during a camera pan.
+						float front_lip = still * (1.0 - smoothstep(0.96 * row, 1.37 * row, face_pixel.x));
+						tint *= vec3(1.0) + front_lip * vec3(-0.16, 0.08, 0.065);
+						// Break up the lit shelf between the nose and Cupid's bow.
+						float groove = hh_ellipse(vec2(mx, dy), vec2(0.0, 0.065), vec2(0.47, 0.057), 0.82);
+						albedo *= 1.0 - 0.26 * front_lip * groove;
+#endif
 						// A closed lower lip casts a short soft shadow in
 						// the hollow above the chin. Leave its edge lit.
 						float shade = 1.0 - smoothstep(0.0, 0.029, abs(dy + 0.055 * fullness));
@@ -564,7 +587,6 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// share a pixel. Keep the contact dull and return light
 						// to the rounded surface immediately below the crease.
 						if (L.stubble > 0.0 && still > 0.0) {
-							float row = max(face_pixel.y, 0.02);
 							float side_view = smoothstep(1.12 * row, 1.86 * row, face_pixel.x);
 							float rim = still * side_view * smoothstep(0.0, 0.7, L.stubble)
 									* (1.0 - smoothstep(0.76, 1.48, mx));

@@ -14,6 +14,7 @@ var params: BodyParams
 var _outdoors: float = -1.0
 var _speech := Vector2.ZERO
 var _blink: float = 0.0
+var _glance_release := 0.0
 var _folds := Vector4.ZERO
 var _hem_time := -1.0
 var _hem_load := Vector2.ZERO
@@ -65,13 +66,15 @@ func assign(id: int, p: BodyParams, mesh: ArrayMesh, skin: Skin, joints: PackedV
 	_pull = Vector3.ZERO
 	mesh_instance.mesh = mesh
 	mesh_instance.skin = skin
-	if _speech != Vector2.ZERO or _blink != 0.0:
-		mesh_instance.set_instance_shader_parameter(&"lip_travel", Vector3.ZERO)
+	if _speech != Vector2.ZERO or _blink != 0.0 or _attention.w != 0.0:
+		if _speech.y != 0.0:
+			mesh_instance.set_instance_shader_parameter(&"lip_travel", Vector3.ZERO)
 		_speech = Vector2.ZERO
 		_blink = 0.0
-		mesh_instance.set_instance_shader_parameter(&"speech", Vector3(_speech.x, _speech.y, _blink))
-	if _attention != Vector4.ZERO:
+		mesh_instance.set_instance_shader_parameter(&"speech", Vector4.ZERO)
+	if _attention != Vector4.ZERO or _glance_release != 0.0:
 		_attention = Vector4.ZERO
+		_glance_release = 0.0
 		mesh_instance.set_instance_shader_parameter(&"attention", _attention)
 	_outdoors = -1.0
 	apply_look(p, true)
@@ -182,12 +185,17 @@ func apply_pose(pose: HumanPose) -> void:
 		mesh_instance.set_instance_shader_parameter(&"lip_travel", pose.head_rotation() * Vector3.BACK * travel)
 	elif speech_changed:
 		mesh_instance.set_instance_shader_parameter(&"lip_travel", Vector3.ZERO)
-	if speech_changed or _blink != pose.turn_blink:
+	# Keep the steady gaze weight with speech. The cheek usually changes
+	# alongside the pupils, so send both with one material update.
+	if speech_changed or _blink != pose.turn_blink or _attention.w != pose.attention.w:
 		_blink = pose.turn_blink
-		mesh_instance.set_instance_shader_parameter(&"speech", Vector3(_speech.x, _speech.y, _blink))
-	if _attention != pose.attention:
+		mesh_instance.set_instance_shader_parameter(&"speech", Vector4(_speech.x, _speech.y, _blink, pose.attention.w))
+	if _attention != pose.attention or _glance_release != pose.glance_release:
 		_attention = pose.attention
-		mesh_instance.set_instance_shader_parameter(&"attention", _attention)
+		_glance_release = pose.glance_release
+		var gaze := _attention
+		gaze.w = _glance_release
+		mesh_instance.set_instance_shader_parameter(&"attention", gaze)
 	if trace:
 		FrameProbe.end(&"people.rig_materials", start)
 
