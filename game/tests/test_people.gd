@@ -2289,8 +2289,14 @@ func test_crowd_load_shares_the_walk_run_transition() -> void:
 	pose.activity = HumanPose.ACT_WALK
 	for speed: float in [1.4, 2.0 - 1e-9, 2.0, 2.0 + 1e-9, 2.4, 2.9, 3.2, 3.6]:
 		pose.speed = speed
+		pose.phase = 0.0
 		pose.w_walk = 1.0
 		pose.update_crowd(0.0)
 		var beta := HumanPose.duty_for(speed)
 		var load_target := cos(TAU * (pose.phase - beta * 0.5)) * (beta - 0.27) / 0.35
 		check_near(pose.crowd_load, load_target, 1e-8, "load follows near duty at %.10f m/s" % speed)
+		# At phase zero the left foot has just reached the ground.
+		var height := pose.crowd_root.origin.y + pose.p.hip_y - pose.ankle_h
+		var landing := pose._sagittal_angles(pose._landing_offset(beta), height)
+		check_near(pose.crowd_hip_l, landing.x, 1e-5, "hip reaches the near landing position")
+		check_near(pose.crowd_knee_l, landing.y, 1e-5, "knee reaches the near landing position")
