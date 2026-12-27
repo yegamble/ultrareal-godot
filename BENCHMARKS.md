@@ -113,6 +113,16 @@ from the project. Earlier runs used a 1600x900 always-on-top window.
 
 ## Five-metre variation · 2026-12-26
 
+[Walking glances and lip colour](docs/reports/glance-cheeks.md), Linux EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2 and llvmpipe Vulkan at 1600×900. The five-walker fixtures held at 35 draws / 332,890 primitives on Medium and 23 / 199,734 on Laptop. Before the final rim adjustment, all 15 Laptop frames were byte-identical before and after repacking the shader inputs. This adds near-face arithmetic. No hardware GPU or M2 / MacBook Neo timing.
+
+Ten walkers (age and residents fixtures), 900 steps each at 60 Hz, 1.28 m/s straight ahead. Of 31 spontaneous looks above 0.05 absolute target, 21 moved a cheek. Two walkers stayed neutral. No jaw or speech activation. Counting dirty material parameters from consecutive poses predicts 702 additional uploads for sending the cheek with speech, 10 for sending it with the pupils and moving gaze weight to speech. This excludes assignment, stops and conversations.
+
+Strict headless Linux traces on 3d04a61 with `python3 tools/trace_walk_linux.py --minute` and the same command with `--crowd`.
+
+- Native Laptop FAIL on the first run. 8,594 frames, up to 37 visible, people p99 2.451 ms. Frame 1614 took 120.133 ms with 60.076 ms on people, exceeding the 100 ms trace and 60 ms people limits. Among three near updates, pose took 21.580 ms and rig work 8.040 ms. The client took 8.537 ms, environment 4.858 ms and seven physics steps 6.511 ms. There were no mesh jobs. All 30 interior samples were runnable. The 130.01 ms bracket spanned virtual CPUs 0 and 4 with 4.37 ms queued and no cgroup throttle. A single-CPU steal delta is unavailable.
+- Crowd PASS. All 8,638 frames submitted 128 people. People updates averaged 4.03 ms and peaked at 49.289 ms. The longest frame took 52.343 ms with 47.021 ms on people.
+- Native Laptop repeat PASS with unchanged code and limits. 8,691 frames, up to 37 visible, people p99 2.476 ms and maximum 10.596 ms. The longest frame was 47.733 ms with 0.115 ms on people. Its sampling bracket included 27.923 ms queued. These runs do not establish a cause or a fix for the historical 255.672 ms frame.
+
 [Older nasal bridge and eye corners](docs/reports/nasal-bridge.md), Godot 4.5.2 on a shared Linux EPYC 9V74 VM, four CPUs of quota. Vulkan Forward+ used llvmpipe at 1600×900. On both presets the diffuse front retained 11 draws and 66,578 primitives. Medium side stayed at 19 / 133,160, Medium daylight at 35 / 332,890, Laptop daylight at 23 / 199,734. The near shader adds arithmetic and reuses the wall and age calculations. The five controlled walkers remained visible. No M2, MacBook Neo or equivalent GPU timing.
 
 For each of three headless launches, alternate the original and revised mesh builder over all five identities. Time `_trunk(52)` after setting up the joints, with 30 warm-up pairs and 150 measured pairs. Reusing the nasal profile for each row while adding depth saved 0.926, 0.254 and 0.701 ms in median paired time. The 95th percentile went up in two runs (31.65 → 34.04 and 28.95 → 35.44 ms) and down in one (36.82 → 32.91 ms). This runs at construction. All five crowd arrays matched byte for byte. Near indices and vertex counts matched too.
