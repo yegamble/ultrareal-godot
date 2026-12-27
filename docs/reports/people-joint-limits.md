@@ -2,7 +2,7 @@
 
 Steps 1 and 2 of 3. [`HumanAnatomy`](../../game/people/human_anatomy.gd) measures the joint angles of a posed rig and compares them with what living joints can do. [`test_anatomy.gd`](../../game/tests/test_anatomy.gd) tests the validator on synthetic poses. [`test_pose_limits.gd`](../../game/tests/test_pose_limits.gd) runs today's animation through it. [`test_gait.gd`](../../game/tests/test_gait.gd) compares the walk with measured human gait. Step 1 added the validator. Step 2 replaced the leg motion.
 
-**Result: the poses break limits in 18 combinations of activity, joint and axis, down from 57.** No near-tier leg error is left. The rest are 16 elbow entries, the shoulder in distress and the crowd's hip. The test lists them in `KNOWN`. A new error fails the test, and so does an entry that no longer occurs. Making an existing error worse does not fail it.
+**Result: the poses break limits in 18 combinations of activity, joint and axis, down from 57.** No near-tier leg error is left in the sweep. The rest are 16 elbow entries, the shoulder in distress and the crowd's hip. The test lists them in `KNOWN`. A new error fails the test, and so does an entry that no longer occurs. Making an existing error worse does not fail it.
 
 ## What is checked
 
@@ -193,7 +193,8 @@ Not solved, or not measured:
 - The two fastest runs leave the ground 1.0 and 4.6 % of a stride earlier than the data. A leg that ends the stance straight would unbend its ankle faster than the cap.
 - The controller gives no notice of a jump, so the crouch happens while the capsule already rises.
 - The crowd tier keeps its older cycle. At 1.3 m/s the largest difference in the same phase between near and crowd legs grew from 20 to 31 degrees at the hip and from 42 to 58 at the knee, near mid-swing. The mean stayed at 9 and 15 to 16. Someone changing tier in mid-swing may show it.
-- A start from rest straight to 3.5 m/s still passes some speed caps for a few frames. Players accelerate more slowly, and the sweep does not cover it.
+- Sprinting from rest still breaks speed caps, and the sweep does not cover it. The player controller reaches full speed in about 0.07 s. In a separate run with that acceleration, starting to and stopping from 5.5 m/s gave 13 bad frames, with the hip up to 2.2 times its cap (old legs: 177 to 186 frames, ankle also up to 89 degrees past its limit). 3.5 m/s gave 2 or 3 frames and the 1.6 m/s walk none.
+- Outside the sweep, a child running or jumping at 5 m/s or more passes hip and ankle speed caps by up to about 1.35 times.
 - No child or elder gait data are used. They only have to pass the validator.
 - The result has not been looked at on screen.
 

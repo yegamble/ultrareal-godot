@@ -83,6 +83,8 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
   walk, run and jump, with key-point tests ([report](docs/reports/people-joint-limits.md)).
 - TODO Arms within human joint limits: the elbow bends sideways when folded, also
   with the hands on the lap, and the shoulder passes its range in distress.
+- TODO Sprint from rest: the player reaches 5.5 m/s in about 0.07 s, which drives hip,
+  knee and ankle past their speed caps for a few frames. Add the case to the sweep.
 - TODO Crowd tier legs: hip extension 1 degree past its limit, and the older gait
   cycle differs from the near rig's in mid-swing. Needs the crowd's angle encoding.
 - TODO Forest interior still light: moss and understory layer, darker lower crowns;
