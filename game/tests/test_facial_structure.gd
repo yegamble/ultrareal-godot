@@ -272,6 +272,20 @@ func test_lip_crease_tracks_each_corner() -> void:
 	check_eq(Capture.lip_crease(patch, centre), Vector3(40, 60, 10), "independent rows and partial coverage")
 
 
+func test_nape_shadow_uses_crown_as_local_reference() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(32, 40, false, Image.FORMAT_RGB8)
+	var origin := Vector2i(4, 26)
+	image.fill(Color.BLACK)
+	check_eq(Capture.nape_shadow(image, origin), 0.0, "missing crown cannot count as shelter")
+	image.fill(Color8(160, 160, 160))
+	check_eq(Capture.nape_shadow(image, origin), 0.0, "flat illumination")
+	image.fill_rect(Rect2i(0, 20, 32, 20), Color8(120, 120, 120))
+	check_eq(Capture.nape_shadow(image, origin), 0.25, "lower locks receive less light")
+	image.set_pixelv(origin + Vector2i(-3, -3), Color.WHITE)
+	check_eq(Capture.nape_shadow(image, origin), 0.25, "one bright corner cannot move the median")
+
+
 func test_hair_sample_separates_brightness_from_blue_cast() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var patch := Image.create(5, 5, false, Image.FORMAT_RGB8)
@@ -353,6 +367,20 @@ func test_nasal_planes_ignore_gradients() -> void:
 	check(left.is_equal_approx(Vector2(0.1, 0.0)), "one visible wall")
 	image.fill_rect(Rect2i(12, 0, 2, 4), Color8(104, 104, 104))
 	check(Capture.nasal_planes(image, ridge).is_equal_approx(Vector2(0.1, 0.2)), "independent planes")
+
+
+func test_under_tip_shadow_tracks_the_centre() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(16, 16, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(8, 8)
+	image.fill(Color.BLACK)
+	check_eq(Capture.tip_shadow(image, centre), 0.0, "unlit tip")
+	image.fill(Color8(160, 160, 160))
+	check_eq(Capture.tip_shadow(image, centre), 0.0, "flat tip")
+	image.fill_rect(Rect2i(7, 8, 3, 2), Color8(120, 120, 120))
+	check_eq(Capture.tip_shadow(image, centre), 0.25, "local shelter")
+	image.fill_rect(Rect2i(5, 8, 2, 2), Color.BLACK)
+	check_eq(Capture.tip_shadow(image, centre), 0.25, "exclude the wing")
 
 
 func test_nose_separation_requires_two_shadows() -> void:

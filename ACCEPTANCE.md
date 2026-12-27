@@ -15,6 +15,14 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux PASS for [temples and open eyes](docs/reports/temple-transition.md). Both presets pass the rear contrast and pan checks. The shaded socket and sunlit iris checks reject the reflective trial. Tier 2 Characters remains open for the striped fringe and fading iris in motion.
+
+Linux PASS for the [rear crown and lid checks](docs/reports/crown-margin.md). The nine-frame pan retains fine grain and the fixed check now guards the darkest lid. Tier 2 Characters stays open for the bands above the ear and near-black eye centres in shade.
+
+Linux PASS for the [neckline and nose checks](docs/reports/root-tip.md). Short cuts keep some square trims. The older frontal walker retains both nostril shadows below a less prominent tip. Tier 2 Characters remains open for heavy eye sockets and patchy silver crowns.
+
+Linux PASS for [nape light and resting lips](docs/reports/nape-rest.md). Both presets retain detail in the silver cut through the profile pan. The three darkest samples match their originals in deep shade. The resting lip still relies on surface shading. Tier 2 Characters stays open.
+
 Linux PASS for the [forelock and lower eyelids](docs/reports/forelock-lids.md). Both presets clear the nine-frame hairline check and the shaded eyes keep their contrast. A rounded silver lock and a glint in motion remain visible. Tier 2 Characters stays open.
 
 Linux PASS for [short hair highlights](docs/reports/short-highlights.md) on Laptop and Medium. The diffuse pan checks for texture loss and parallel bands together. The smooth crown still gives the model away. Tier 2 Characters stays open.

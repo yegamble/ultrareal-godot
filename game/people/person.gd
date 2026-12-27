@@ -220,6 +220,8 @@ func drive_pose(floors: PeopleSystem) -> void:
 	pose.reported_speed = speed
 	pose.outdoors = not indoors
 	ground_pose(floors)
+	if activity == HumanPose.ACT_SLEEP and not lie_resolved:
+		floors.resolve_lie(self)
 
 
 ## Entry also needs the floor and seat before the pose is snapped.

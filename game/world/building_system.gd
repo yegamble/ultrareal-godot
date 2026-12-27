@@ -395,14 +395,27 @@ func _process(delta: float) -> void:
 
 
 func _process_body(delta: float) -> void:
+	var start := FrameProbe.begin()
 	upload_instances()   # normally done before drawing; this catches frames that were not drawn
+	var uploaded := FrameProbe.begin()
 	_spawn_waiting()
+	var spawned := FrameProbe.begin()
 	pump(budget_ms)
+	var pumped := FrameProbe.begin()
 	_animate_passages(delta)
+	var animated := FrameProbe.begin()
 	var now: int = Time.get_ticks_msec()
 	if now - _t_room_lights > 300:
 		_t_room_lights = now
 		_update_room_lights()
+	if start > 0:
+		# Nested in building_system.proc. Keep probes out of the pump budget.
+		var finished := Time.get_ticks_usec()
+		FrameProbe.count(&"building_upload_us", uploaded - start)
+		FrameProbe.count(&"building_spawn_us", spawned - uploaded)
+		FrameProbe.count(&"building_pump_us", pumped - spawned)
+		FrameProbe.count(&"building_passages_us", animated - pumped)
+		FrameProbe.count(&"building_lights_us", finished - animated)
 
 
 ## A few real lights in the rooms behind the nearest lit windows at night,
