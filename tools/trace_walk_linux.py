@@ -43,6 +43,9 @@ def throttles(path):
 
 
 def sample(pid, quota):
+    # Match the wall clock used to bracket the frame. The counters below
+    # are read in sequence, so record both ends of that observation.
+    begin_ms = time.time_ns() / 1e6
     # Field 39 is the last CPU. The comm field can contain spaces.
     fields = Path(f"/proc/{pid}/task/{pid}/stat").read_text().rsplit(")", 1)[1].split()
     cpu = int(fields[36])
@@ -67,8 +70,11 @@ def sample(pid, quota):
     with open("/proc/stat") as stats:
         for line in stats:
             if line.startswith(f"cpu{cpu} "):
-                return time.time_ns() / 1e6, cpu, int(line.split()[8]), state, wait, *faults, limited, running, queued
-    return None
+                steal = int(line.split()[8])
+                break
+        else:
+            return None
+    return time.time_ns() / 1e6, cpu, steal, state, wait, *faults, limited, running, queued, begin_ms
 
 
 RESIDENT_PHASES = ("drive", "pose", "prep", "write")
@@ -106,14 +112,23 @@ def phase_samples(frame, rows, *, resident_only=False):
     return result
 
 
-def window_stats(window, inside):
+def window_stats(window, inside, begin, end):
     """Counter deltas include the two bracketing observations."""
     cpus = {row[1] for row in window}
+    left, right = max(zip(window, window[1:]), key=lambda pair: pair[1][0] - pair[0][0])
     result = dict(samples=len(window), cpus=sorted(cpus),
                   thread_states=Counter(row[3] for row in inside),
                   wait_sites=Counter(row[4] for row in inside if row[4] and row[4] != "0"),
                   sample_window_ms=window[-1][0] - window[0][0],
-                  max_sample_gap_ms=max(b[0] - a[0] for a, b in zip(window, window[1:])))
+                  max_sample_gap_ms=right[0] - left[0])
+    # Preserve the full gap and show how much of each part overlaps the
+    # frame or resident. The sampler can be descheduled during either part.
+    if len(right) > 10 and left[0] <= right[10] <= right[0]:
+        read_start = right[10]
+        result["max_sample_gap"] = dict(
+            between_reads_ms=read_start - left[0], read_ms=right[0] - read_start,
+            between_reads_overlap_ms=max(0, min(end, read_start) - max(begin, left[0])),
+            read_overlap_ms=max(0, min(end, right[0]) - max(begin, read_start)))
     # A throttle can affect any cgroup member.
     for column, name in enumerate(("minor_faults", "major_faults", "cgroup_throttles"), 5):
         start, stop = window[0][column], window[-1][column]
@@ -140,7 +155,7 @@ def report(frame, samples, times):
         return
     window = samples[first:last + 1]
     inside = [row for row in window if start <= row[0] <= end]
-    result = dict(frame, phases=phase_samples(frame, inside), **window_stats(window, inside))
+    result = dict(frame, phases=phase_samples(frame, inside), **window_stats(window, inside, start, end))
     if "crowd_resident" in frame:
         # Short updates often fit between observations. Never reuse the
         # containing frame's scheduler deltas for an unsampled resident.
@@ -155,7 +170,7 @@ def report(frame, samples, times):
         j = bisect.bisect_left(times, finish)
         stats = {"interior_samples": j - i}
         if 0 < i < j < len(times):
-            stats.update(window_stats(samples[i - 1:j + 1], samples[i:j]))
+            stats.update(window_stats(samples[i - 1:j + 1], samples[i:j], begin, finish))
         result["resident_window"] = stats
     print("WALK_SAMPLE", json.dumps(result))
     return True
