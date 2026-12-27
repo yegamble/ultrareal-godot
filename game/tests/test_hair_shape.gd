@@ -966,3 +966,58 @@ func test_balding_hair_wraps_behind_both_ears() -> void:
 					younger[side] = edge
 				else:
 					check(younger[side] - edge > 0.02, "recession exposes more scalp with age")
+
+
+func test_short_rear_locks_diverge_without_reversing() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	p.hair_style = BodyParams.HAIR_SHORT
+	for seed_id: int in [0, 31, 62, 94, 126]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		var narrow := INF
+		var wide := -INF
+		for row: int in range(3, 19):
+			for col: int in range(26, 40):
+				var i := 4 * (row * 44 + col) + 2
+				# One unit is the regular angular spacing of two columns.
+				var gap := 44.0 * (m._c0[i] - m._c0[i - 4])
+				narrow = minf(narrow, gap)
+				wide = maxf(wide, gap)
+		check(narrow > 0.1 and wide < 2.0, "locks neither fold nor jump over a column")
+		check(narrow < 0.45 and wide > 1.5, "the rear sweep separates and regroups")
+
+
+func test_nape_transition_width() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(14, 8, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(7, 4)
+	image.fill(Color.GRAY)
+	check_eq(Capture.nape_width(image, centre), 0.0, "missing edge")
+	for reverse: bool in [false, true]:
+		var hair := Color.WHITE if reverse else Color.BLACK
+		var skin := Color.BLACK if reverse else Color.WHITE
+		image.fill(hair)
+		image.fill_rect(Rect2i(0, 4, 14, 4), skin)
+		check_near(Capture.nape_width(image, centre), 0.6, 0.001, "sharp edge")
+		image.fill_rect(Rect2i(0, 3, 14, 1), Color8(204, 204, 204) if reverse else Color8(51, 51, 51))
+		image.fill_rect(Rect2i(0, 4, 14, 1), Color8(51, 51, 51) if reverse else Color8(204, 204, 204))
+		check_near(Capture.nape_width(image, centre), 1.0, 0.001, "two intermediate rows")
+
+
+func test_rear_lock_detail() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(18, 16, false, Image.FORMAT_RGB8)
+	var patch := Rect2i(2, 2, 14, 12)
+	image.fill(Color.BLACK)
+	check_eq(Capture.rear_detail(image, patch), Vector2.ZERO, "solid cap")
+	image.fill(Color.WHITE)
+	image.fill_rect(Rect2i(2, 7, 14, 7), Color.BLACK)
+	check_eq(Capture.rear_detail(image, patch).x, 0.0, "plain edge has only one bright flank")
+	image.fill_rect(Rect2i(2, 9, 14, 5), Color.WHITE)
+	check_eq(Capture.rear_detail(image, patch).x, 14.0, "continuous groove")
+	image.fill_rect(Rect2i(6, 7, 2, 2), Color.WHITE)
+	var broken := Capture.rear_detail(image, patch)
+	check_eq(broken.x, 8.0, "only count the longest section")
+	check(broken.y > 0.045, "retain contrast against neighbouring pixels")

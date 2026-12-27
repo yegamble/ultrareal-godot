@@ -1,8 +1,11 @@
 """Offline checks for the Linux walk sampler. Run with unittest discovery."""
 import io
 import json
+import os
+import sys
 from contextlib import redirect_stdout
-from unittest import TestCase
+from unittest import TestCase, skipUnless
+from unittest.mock import patch
 
 import trace_walk_linux as trace
 
@@ -60,6 +63,62 @@ class WalkTraceTest(TestCase):
         self.assertNotIn("cgroup_throttles", data)
         self.assertNotIn("cpu_steal_ms", data)
         self.assertEqual(data["major_faults"], 0)
+
+    @skipUnless(sys.platform == "linux", "uses procfs")
+    def test_sampler_stage_times_are_not_game_counters(self):
+        # No observation ends inside the 100–200 ms resident. The sampling
+        # thread spent 3 ms of CPU time on a 160 ms wall-clock read.
+        clocks = [(95, 0), (97, 1000000), (99, 2000000),
+                  (259, 5000000), (260, 6000000)]
+        with patch.object(trace, "read_clock", side_effect=clocks):
+            row = trace.sample(os.getpid(), None)
+        rows = [(44, 1, 0, "R", "", 0, 0, None), row, (301, 1, 0, "R", "", 0, 0, None)]
+        resident = dict(start_us=55672, drive_us=60000, pose_us=10000, prep_us=20000, write_us=10000)
+        data = self.report(rows, crowd_resident=resident)
+        self.assertEqual(data["resident_window"], {"interior_samples": 0})
+        gap = data["resident_gap"]["max_sample_gap"]
+        stages = gap["sampler_stages"]
+        self.assertEqual(stages["cgroup"], dict(wall_ms=160, sampler_cpu_ms=3, overlap_ms=100))
+        self.assertEqual(sum(x["wall_ms"] for x in stages.values()), gap["read_ms"])
+        self.assertEqual(sum(x["overlap_ms"] for x in stages.values()), gap["read_overlap_ms"])
+        self.assertEqual(data["max_sample_gap"]["sampler_stages"]["cgroup"]["overlap_ms"], 160)
+
+    def test_short_and_legacy_reads_do_not_invent_stage_timings(self):
+        first = (44, 1, 0, "R", "", 0, 0, None)
+        last = (301, 1, 0, "R", "", 0, 0, None, None, None, 300.8)
+        for row in (last, last + (None,)):
+            gap = self.report([first, row])["max_sample_gap"]
+            self.assertNotIn("sampler_stages", gap)
+            self.assertEqual(gap["read_overlap_ms"], 0)
+
+    def test_read_completed_during_pose_cannot_assign_an_earlier_wait_to_pose(self):
+        frame = dict(unix_ms=200, frame_ms=100, crowd_resident=dict(
+            start_us=0, drive_us=20000, pose_us=80000, prep_us=0, write_us=0))
+        rows = [(155, 2, 0, "S", "futex", 0, 0, None, None, None, 110),
+                (165, 2, 0, "R", "", 0, 0, None, None, None, 161)]
+        pose = trace.phase_samples(frame, rows)[1]
+        self.assertEqual(pose["samples"], 2)
+        self.assertEqual(pose["crossed_start"], 1)
+        self.assertEqual(pose["waits"], {})
+        self.assertEqual(pose["states"], {"R": 1})
+
+    def test_stale_waits_and_end_boundary_are_excluded_from_window_states(self):
+        rows = [(40, 2, 0, "R", "", 0, 0, None, None, None, 39),
+                (70, 2, 0, "S", "futex", 0, 0, None, None, None, 42),
+                (120, 2, 0, "S", "poll", 0, 0, None, None, None, 90),
+                (140, 2, 0, "R", "", 0, 0, None, None, None, 135),
+                (300, 2, 0, "S", "epoll", 2, 0, None, None, None, 298)]
+        data = self.report(rows, longest_physics_start_us=60000, longest_physics_step_us=50000,
+                           crowd_resident=dict(start_us=60000, drive_us=0, pose_us=50000,
+                                               prep_us=0, write_us=0))
+        self.assertEqual(data["wait_sites"], {"poll": 1})
+        self.assertEqual(data["crossed_start"], 1)
+        self.assertEqual(data["minor_faults"], 2)
+        for name in ("physics_step_window", "resident_window"):
+            self.assertEqual(data[name]["interior_samples"], 2)
+            self.assertEqual(data[name]["crossed_start"], 1)
+            self.assertEqual(data[name]["wait_sites"], {})
+            self.assertEqual(data[name]["thread_states"], {"R": 1})
 
     def test_waits_split_across_catch_up_steps(self):
         frame = dict(unix_ms=300, frame_ms=260, process_ms=5, between_ms=2,

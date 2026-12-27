@@ -75,7 +75,8 @@ var _rig_count: int = 0
 var _free_bodies: Array[RID] = []
 var _body_person: Dictionary = {}  # body RID -> Person
 var _mesh_cache: Dictionary = {}   # id -> [ArrayMesh, Skin, PackedVector3Array]
-var _mesh_lru: Array[int] = []
+# Keep every network ID at full width while scanning the short recency list.
+var _mesh_lru := PackedInt64Array()
 var _jobs: Dictionary = {}         # id -> [task id, MeshJob]
 var _floors: Dictionary = {}       # building id -> BuildingFloors
 var _occ_dirty: Dictionary = {}    # building id -> true
@@ -913,15 +914,18 @@ func _release(p: Person) -> void:
 
 ## True when the near mesh is ready; starts a worker build otherwise.
 func _ensure_mesh(p: Person) -> bool:
-	if _mesh_cache.has(p.id):
-		_mesh_lru.erase(p.id)
-		_mesh_lru.append(p.id)
+	var id := p.id
+	if _mesh_cache.has(id):
+		var slot := _mesh_lru.find(id)
+		if slot >= 0:
+			_mesh_lru.remove_at(slot)
+		_mesh_lru.append(id)
 		return true
-	if not _jobs.has(p.id) and _jobs.size() < max_mesh_jobs:
+	if not _jobs.has(id) and _jobs.size() < max_mesh_jobs:
 		var job := MeshJob.new()
 		job.params = p.params
 		var task: int = ThreadGuard.task(PeopleSystem._build_job.bind(job), "person mesh")
-		_jobs[p.id] = [task, job]
+		_jobs[id] = [task, job]
 	return false
 
 
@@ -948,7 +952,8 @@ func _collect_meshes() -> void:
 		_mesh_lru.append(id)
 		stat_meshes_built += 1
 		while _mesh_lru.size() > mesh_cache_size:
-			var old: int = _mesh_lru.pop_front()
+			var old := _mesh_lru[0]
+			_mesh_lru.remove_at(0)
 			var op: Person = people.get(old)
 			if op != null and op.tier == 2:
 				_mesh_lru.append(old)

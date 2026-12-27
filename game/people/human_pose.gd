@@ -40,6 +40,12 @@ const REACT_STUMBLE: int = 2
 
 const ACTIVITY_NAMES: PackedStringArray = ["idle", "walking", "sitting", "sleeping", "working", "talking", "distressed"]
 const G: float = 9.81
+const WALK_MAX: float = 2.0
+const WALK_DUTY: float = 0.62
+const WALK_REACH: float = 0.41
+const RUN_MIN: float = 3.2
+const RUN_DUTY: float = 0.27
+const RUN_REACH: float = 0.5
 
 class Foot:
 	var side: float = 1.0
@@ -323,9 +329,9 @@ func _wants_sit() -> bool:
 func stride_for(v: float) -> float:
 	var vh: float = v / _stride_speed
 	var s: float = 2.55 * pow(maxf(vh, 0.05), 0.56) * leg_len
-	if v <= 2.0:
+	if v <= WALK_MAX:
 		return clampf(s, leg_len * 0.5, leg_len * 1.7)
-	var run: float = smoothstep(2.0, 3.2, v)
+	var run: float = smoothstep(WALK_MAX, RUN_MIN, v)
 	# Running: cadence capped near 2.9 steps/s (1.45 cycles/s).
 	s = lerpf(s, maxf(s, v / 1.45), run)
 	var cap: float = leg_len * lerpf(1.7, 3.9, run)
@@ -333,7 +339,7 @@ func stride_for(v: float) -> float:
 
 
 static func duty_for(v: float) -> float:
-	return lerpf(0.62, 0.27, smoothstep(2.0, 3.2, v))
+	return lerpf(WALK_DUTY, RUN_DUTY, smoothstep(WALK_MAX, RUN_MIN, v))
 
 
 func react(kind: int, from_dir: Vector3, duration: float = -1.0) -> void:
@@ -529,7 +535,7 @@ func _update(dt: float, trace_near: bool = false) -> void:
 	w_lie = lerpf(w_lie, 1.0 if activity == ACT_SLEEP else 0.0, 1.0 - exp(-dt * 2.0))
 	var moving: bool = speed > 0.12 and ds > 0.0
 	w_walk = lerpf(w_walk, 1.0 if moving else 0.0, 1.0 - exp(-dt * 6.0))
-	w_run = lerpf(w_run, smoothstep(2.0, 3.2, speed), 1.0 - exp(-dt * 4.0))
+	w_run = lerpf(w_run, smoothstep(WALK_MAX, RUN_MIN, speed), 1.0 - exp(-dt * 4.0))
 	var target_stride: float = stride_for(maxf(speed, 0.3))
 	stride = lerpf(stride, target_stride, 1.0 - exp(-dt * 3.0))
 	var beta: float = duty_for(speed)
@@ -542,7 +548,7 @@ func _update(dt: float, trace_near: bool = false) -> void:
 	if recover:
 		_feet_stale = false
 		_crowd_settled = false
-		w_run = smoothstep(2.0, 3.2, speed)
+		w_run = smoothstep(WALK_MAX, RUN_MIN, speed)
 		_settling = not moving
 		_still_t = 0.0
 		_was_airborne = false
@@ -852,7 +858,7 @@ func _update(dt: float, trace_near: bool = false) -> void:
 ## extends the trailing reach, while the leading heel approaches flat.
 ## Share the same placement with the analytic crowd gait.
 func _landing_offset(beta: float) -> float:
-	return beta * stride * lerpf(0.41, 0.5, smoothstep(2.0, 3.2, speed))
+	return beta * stride * lerpf(WALK_REACH, RUN_REACH, smoothstep(WALK_MAX, RUN_MIN, speed))
 
 
 func _walk_dip(lead: float) -> float:
@@ -2002,10 +2008,20 @@ func update_crowd(dt: float) -> void:
 	var limit: float = h_des
 	crowd_load = 0.0
 	if w_walk > 0.01:
-		var beta: float = duty_for(speed)
+		# The duty and reach curves share one transition. At walking
+		# speed its weight is exactly zero.
+		# Keep the same multiplication order as _landing_offset.
+		var beta: float
+		var ahead: float
+		if speed <= WALK_MAX:
+			beta = WALK_DUTY
+			ahead = beta * stride * WALK_REACH
+		else:
+			var run := smoothstep(WALK_MAX, RUN_MIN, speed)
+			beta = lerpf(WALK_DUTY, RUN_DUTY, run)
+			ahead = beta * stride * lerpf(WALK_REACH, RUN_REACH, run)
 		# Same mid-stance transfer as the near hips. Fade it out in flight.
 		crowd_load = cos(TAU * (phase - beta * 0.5)) * w_walk * (1.0 - w_sit) * (1.0 - w_lie) * (beta - 0.27) / 0.35
-		var ahead: float = _landing_offset(beta)
 		for side: int in 2:
 			var psi: float = fposmod(phase + (0.0 if side == 0 else 0.5), 1.0)
 			var z: float
