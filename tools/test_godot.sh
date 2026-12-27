@@ -52,8 +52,12 @@ echo "== running tests"
 log="$(mktemp)"
 set +e
 # Output is capped (a runaway error loop must not fill the disk) and the run is time-limited.
+# The limit was 900 s. On 2026-12-27 the CI runner took 691-888 s for 532-538 tests
+# and one run was cut at 900 s with every finished test passing. 1320 s (22 min)
+# leaves room for the suite to grow and still ends before the CI job's 30 minutes
+# (about 2 min of setup before the suite and 2 min of regional walks after it).
 tmo=()
-if command -v timeout >/dev/null 2>&1; then tmo=(timeout "${GODOT_TEST_TIMEOUT:-900}"); fi
+if command -v timeout >/dev/null 2>&1; then tmo=(timeout "${GODOT_TEST_TIMEOUT:-1320}"); fi
 "${tmo[@]}" "$godot" --headless "${godot_log[@]}" --path "$game" -s res://tests/run_tests.gd -- "${1:-}" 2>&1 | head -n 20000 | tee "$log"
 status=${PIPESTATUS[0]}
 set -e
