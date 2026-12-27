@@ -468,6 +468,7 @@ func _short_pan(variant: String) -> bool:
 	var shade: Array[float] = []
 	var balance: Array[float] = []
 	var nape: Array[float] = []
+	var throat: Array[float] = []
 	var depths: Array[float] = []
 	var widths: Array[int] = []
 	var previous: Image
@@ -498,6 +499,7 @@ func _short_pan(variant: String) -> bool:
 			previous = image
 		elif variant == "nape":
 			shade.append(nape_shadow(image, Vector2i(782 - frame, 470)))
+			throat.append(throat_step(image, Vector2i(807 - frame, 496)))
 		else:
 			var patch := Rect2i(787 - frame, 438, 30, 25)
 			var edge: Array[float] = []
@@ -523,6 +525,11 @@ func _short_pan(variant: String) -> bool:
 			return false
 		return shade[0] > 0.075 and shade[4] < 0.122 and peak <= 15
 	if variant == "nape":
+		throat.sort()
+		print("Upper throat step %.2f levels" % throat[4])
+		if throat[4] > 6.0 or throat[4] < -25.0:
+			push_error("Bright seam or heavy band below the jaw")
+			return false
 		print("Nape below crown %.1f%% to %.1f%%" % [100.0 * shade.min(), 100.0 * shade.max()])
 		return shade.min() >= 0.18 and shade.max() <= 0.47 and shade.max() - shade.min() < 0.04
 	print("Largest hairline step %d pixels" % peak)
@@ -530,6 +537,15 @@ func _short_pan(variant: String) -> bool:
 	widths.sort()
 	print("Median forelock depth %.2f px, %d columns within a pixel of the tip" % [depths[4], widths[4]])
 	return peak > 0 and depths[4] > 1.0 and depths[4] < 5.5 and widths[4] <= 9
+
+
+# In the fixed silver profile, compare the recess under the jaw with
+# the upper throat three pixels lower. A bright jump reveals the UV seam.
+static func throat_step(image: Image, start: Vector2i) -> float:
+	var delta := 0.0
+	for x: int in range(start.x, start.x + 6):
+		delta += _luma(image.get_pixel(x, start.y + 3)) - _luma(image.get_pixel(x, start.y))
+	return delta / 6.0
 
 
 # Project each column onto its local hair-to-skin colour axis. This also

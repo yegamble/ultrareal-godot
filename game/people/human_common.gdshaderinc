@@ -141,6 +141,11 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				occl = mix(0.59, 1.0, smoothstep(0.0, 0.006, coord - collar));
 				// The underside of the jaw shields the throat from skylight.
 				occl *= 1.0 - 0.43 * throat * smoothstep(0.006, 0.043, coord - L.collar);
+				// The three upper throat rings share the jaw's vertex shadow.
+				// Carry it across the UV seam, avoiding double darkening where
+				// the collar or throat already blocks more of the sky.
+				// Allow for panel openings, which store values above 0.90.
+				occl = min(occl, 1.12 * ao);
 			}
 		} else if (h > 0.0) {
 			cloth_k = 1.0;
@@ -824,14 +829,13 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 			spec *= 1.0 - 0.58 * bowl;
 			sss *= 1.0 - 0.35 * bowl;
 		} else if (L.detail > 0.5 && uv.y < -0.20) {
-			// The underside of the jaw shelters the neck from the sky.
-			// Follow its rise towards the ear, fading into the existing
-			// chin shadow and back to open skin above the collar.
-			float under = uv.y + 0.31 + 0.66 * around;
-			float shelter = smoothstep(-0.04, 0.035, around) * smoothstep(-0.556, -0.441, uv.y);
-			shelter *= 1.0 - smoothstep(-0.04, 0.08, under);
-			shelter *= 1.0 - smoothstep(0.153, 0.221, around);
-			occl *= 1.0 - 0.12 * shelter;
+			// The jaw rises towards the ear. Move the sheltered side of
+			// this plane back from the chin and into the upper throat.
+			float under = uv.y + 0.296 + 0.89 * around;
+			float shelter = smoothstep(-0.03, 0.055, around) * smoothstep(-0.582, -0.468, uv.y);
+			shelter *= 1.0 - smoothstep(-0.058, 0.06, under);
+			shelter *= 1.0 - smoothstep(0.105, 0.186, around);
+			occl *= 1.0 - 0.24 * shelter;
 			albedo *= 1.0 - 0.25 * shelter;
 		}
 	}

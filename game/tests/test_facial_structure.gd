@@ -864,3 +864,16 @@ func test_neck_curves_forward_below_the_chin() -> void:
 			var next := m._v[i + m._jaw_columns] - m._v[i]
 			check(rad_to_deg(segment.angle_to(next)) < 60.0, "no sharp turn under the jaw")
 			segment = next
+
+
+func test_throat_step_follows_the_neck_across_the_pan() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(9, 6, false, Image.FORMAT_RGB8)
+	var start := Vector2i(2, 1)
+	image.fill(Color8(100, 100, 100))
+	check_eq(Capture.throat_step(image, start), 0.0, "uniform neck")
+	image.fill_rect(Rect2i(2, 4, 6, 1), Color8(85, 85, 85))
+	check_near(Capture.throat_step(image, start), -15.0, 0.01, "sheltered throat")
+	image.set_pixel(2, 4, Color8(235, 235, 235))
+	check_near(Capture.throat_step(image, start), 10.0, 0.01, "bright strip")
+	check_near(Capture.throat_step(image, start + Vector2i.RIGHT), -12.5, 0.01, "one pixel later")
