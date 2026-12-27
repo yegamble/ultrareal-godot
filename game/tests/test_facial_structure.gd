@@ -103,6 +103,24 @@ func test_mouth_profile_ahead_of_the_chin() -> void:
 			check(lead.x < 1.0 and lead.y < 0.0, "a leading chin retains its shape")
 
 
+func test_chin_pad_turns_forward_above_the_throat() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	# Sample the silver walker and a resident with a leading chin.
+	for d: Dictionary in [Capture.AGE_CAST[0], Capture.RESIDENTS[0]]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(d)
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var normals := m._normals()
+		var front := m._jaw_start + m._jaw_columns / 2
+		var lower := normals[front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.033)]
+		var pad := normals[front + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.085)]
+		var tilt := rad_to_deg(atan2(pad.y, pad.z))
+		print("    chin pad elevation %.1f degrees" % tilt)
+		check(tilt > -18.0 and tilt < 6.0, "chin faces forward below the lip hollow")
+		check(lower.z > 0.0 and lower.y < -0.5, "the underside still faces down")
+
+
 func test_mouth_pad_carries_the_moustache() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var m := HumanMesh.new()
@@ -899,3 +917,17 @@ func test_collar_step_checks_the_width_of_the_throat() -> void:
 	check_near(Capture.collar_step(image, start), 17.0, 0.01, "one side")
 	image.fill_rect(Rect2i(7, 14, 6, 1), Color8(114, 114, 114))
 	check_near(Capture.collar_step(image, start), 34.0, 0.01, "band across the neck")
+
+
+func test_chin_shadow_spreads_below_the_pad() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(5, 7, false, Image.FORMAT_RGB8)
+	var top := Vector2i(2, 0)
+	patch.fill(Color.WHITE)
+	check_eq(Capture.chin_step_share(patch, top), 0.0, "missing contour")
+	patch.fill_rect(Rect2i(0, 4, 5, 3), Color.BLACK)
+	check_eq(Capture.chin_step_share(patch, top), 1.0, "hard band")
+	for y: int in 7:
+		var level := 120 - 10 * y
+		patch.fill_rect(Rect2i(0, y, 5, 1), Color8(level, level, level))
+	check_near(Capture.chin_step_share(patch, top), 1.0 / 3.0, 0.001, "even roll")

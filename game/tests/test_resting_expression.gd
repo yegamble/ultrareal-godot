@@ -145,3 +145,16 @@ func test_moving_iris_follows_the_pupil() -> void:
 		check_eq(Capture.moving_iris(patch, centre), 0.0, "lash without a pupil")
 		patch.fill_rect(Rect2i(7 + offset, 3, 2, 2), Color8(35, 35, 35))
 		check_near(Capture.moving_iris(patch, centre), 0.25, 0.001, "core against two flanks")
+
+
+func test_outer_lid_light_follows_lash_and_side() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(7, 13, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(3, 4)
+	patch.fill(Color.BLACK)
+	check_eq(Capture.outer_lid_light(patch, centre, 1), 0.0, "unlit cheek")
+	patch.fill(Color8(100, 100, 100))
+	patch.fill_rect(Rect2i(0, 5, 7, 1), Color8(25, 25, 25))
+	patch.fill_rect(Rect2i(0, 3, 2, 1), Color8(80, 80, 80))
+	check_near(Capture.outer_lid_light(patch, centre, 1), 0.2, 0.001, "shifted lash")
+	check_near(Capture.outer_lid_light(patch, centre, -1), -0.2, 0.001, "other temple")
