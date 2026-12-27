@@ -327,7 +327,7 @@ func _process_body(delta: float) -> void:
 	var loop_start := Time.get_ticks_usec() if probe else 0
 	for p: Person in _order:
 		var tp: int = Time.get_ticks_usec()
-		_drive_pose(p)
+		p.drive_pose(self)
 		var was_hidden: bool = p.tier == 0
 		if was_hidden:
 			# No recent motion or contact sample. Start at today's floor
@@ -489,12 +489,24 @@ static func crowd_timing(counts: Dictionary, frame_start_us: int) -> Dictionary:
 
 
 func _physics_process(delta: float) -> void:
-	var t0: int = FrameProbe.begin()
+	if not FrameProbe.enabled:
+		_physics_process_body(delta)
+		return
+	# Keep the longest callback separate from its catch-up neighbours.
+	# Their combined writes can hide a slow tick with no writes at all.
+	var counts := FrameProbe.counts
+	var reused := int(counts.get(&"people_body_reused", 0))
+	var writes := int(FrameProbe.frame.get(&"people.body_write", 0))
+	var t0 := Time.get_ticks_usec()
 	_physics_process_body(delta)
-	if FrameProbe.enabled:
-		var elapsed := Time.get_ticks_usec() - t0
-		FrameProbe.count(&"people_physics_steps")
-		FrameProbe.counts[&"people_physics_max_us"] = maxi(elapsed, int(FrameProbe.counts.get(&"people_physics_max_us", 0)))
+	var elapsed := Time.get_ticks_usec() - t0
+	FrameProbe.count(&"people_physics_steps")
+	if elapsed > int(counts.get(&"people_physics_max_us", -1)):
+		counts[&"people_physics_max_us"] = elapsed
+		counts[&"people_physics_start_us"] = t0
+		counts[&"people_physics_write_us"] = int(FrameProbe.frame.get(&"people.body_write", 0)) - writes
+		counts[&"people_physics_reused"] = int(counts.get(&"people_body_reused", 0)) - reused
+		counts[&"people_physics_targets"] = stat_bodies
 	FrameProbe.end(&"people_system.phys", t0)
 
 
@@ -615,13 +627,6 @@ func _floors_of(b: SimBuilding) -> BuildingFloors:
 	bf.levels = lv
 	_floors[b.id] = bf
 	return bf
-
-
-## Body support height for the person this frame, and pose inputs.
-func _drive_pose(p: Person) -> void:
-	p.drive_pose(self)
-	if p.activity == HumanPose.ACT_SLEEP and not p.lie_resolved:
-		_resolve_lie(p)
 
 
 # Match only visible nearby speakers, using the existing camera shortlist.
@@ -816,7 +821,7 @@ static func _closer(a: Person, b: Person) -> bool:
 
 
 ## Sleeping: lie along the bed (or sofa) under the spot, head at the wall end.
-func _resolve_lie(p: Person) -> void:
+func resolve_lie(p: Person) -> void:
 	p.lie_resolved = true
 	var pose: HumanPose = p.pose
 	pose.lie_yaw = p.heading + PI
