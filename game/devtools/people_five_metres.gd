@@ -9,6 +9,7 @@ extends "res://devtools/people_preview.gd"
 ## Use "residents Medium check-lid" for the lower eyelid regression.
 ## Use "age Medium check-age" for the cheek. Insert "side" before
 ## "check-age" for the temple and nape pan on Medium or Laptop.
+## Use "age Medium bridge" or "age Laptop bridge" for a frontal nose in diffuse light.
 ## Use "stride" to track the centre walker for another 0.4 s.
 ## Use "turn" for a profile glance while tracking the second walker.
 ## Use "trees" to compare the same walkers against streamed vegetation.
@@ -65,6 +66,8 @@ func _run(mode: String) -> void:
 	var args := OS.get_cmdline_user_args()
 	var variant: String = args[3] if args.size() > 3 else ""
 	var valid := variant in ["", "shade", "side", "pan", "stride", "trees", "turn"]
+	if variant == "bridge":
+		valid = mode == "age" and args[2].capitalize() in ["Laptop", "Medium"]
 	if variant == "check-lid":
 		valid = mode == "residents" and args[2].capitalize() == "Medium"
 	if mode == "gaze":
@@ -103,9 +106,13 @@ func _run(mode: String) -> void:
 		for node in root.get_children():
 			if node is WorldEnvironment:
 				settings.apply_to_environment(node.environment)
+				if variant == "bridge":
+					# Fill from the street around the subject, without direct sun.
+					node.environment.ambient_light_sky_contribution = 0.35
+					node.environment.ambient_light_color = Color.WHITE
 			elif node is DirectionalLight3D:
 				settings.apply_to_sun(node)
-				if variant == "shade":
+				if variant in ["shade", "bridge"]:
 					node.visible = false
 				elif variant in ["side", "turn"]:
 					node.rotation = Vector3(deg_to_rad(-24.0), deg_to_rad(74.0), 0.0)
@@ -122,7 +129,9 @@ func _run(mode: String) -> void:
 		if mode == "residents":
 			d = RESIDENTS[i]
 		elif mode == "age":
-			d = AGE_CAST[i]
+			# Centre the same suburb walker under the frontal camera.
+			var slot: int = 2 - i if variant == "bridge" and i <= 2 else i
+			d = AGE_CAST[slot]
 		else:
 			d = BodyParams.canonical(["male", "female", "male", "female", "elder"][i])
 			d.appearance_seed = [52, 51, 43, 442, 119][i]
@@ -262,7 +271,23 @@ func _run(mode: String) -> void:
 			_report_lids(image, 793, 807, 300)
 	print("draws ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		" primitives ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
-	if verify_age and variant == "side":
+	if variant == "bridge":
+		if image.get_size() != Vector2i(1600, 900):
+			push_error("Nasal bridge check needs 1600×900")
+			quit(1)
+			return
+		for centre: Vector2i in [Vector2i(793, 283), Vector2i(810, 283)]:
+			var shadow := eye_shadow(image, centre)
+			print("Eye core and corner ratio ", shadow)
+			if shadow.x < 0.55 or shadow.y < 0.19 or shadow.y > 0.44:
+				push_error("Eye lost its dark centre or tapered corners")
+				quit(1)
+				return
+		if not await _pan(image, "bridge"):
+			push_error("Missing or harsh nasal side plane in diffuse light")
+			quit(1)
+			return
+	elif verify_age and variant == "side":
 		if not await _pan(image, "age"):
 			push_error("Flickering hair near the ear")
 			quit(1)
@@ -368,6 +393,10 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 	var temple_error := 0.0
 	var peak := 0.0
 	var total := 0.0
+	if target == "bridge":
+		var front := nasal_planes(previous, Vector2i(801, 288))
+		edges.append(front.x)
+		interiors.append(front.y)
 	if target == "mouth":
 		edges.append(profile_crease(previous, Vector2i(330, 302)).x)
 		interiors.append(profile_crease(previous, Vector2i(331, 302)).y)
@@ -377,6 +406,13 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		RenderingServer.force_draw(false, 1.0 / 60)
 		var current := root.get_texture().get_image()
 		BenchUtil.save_image(current, out_dir.path_join("pan%d.png" % frame))
+		if target == "bridge":
+			var planes := nasal_planes(current, Vector2i(801 - frame, 288))
+			edges.append(planes.x)
+			interiors.append(planes.y)
+			peak = maxf(peak, pan_stats(previous, current, Rect2i(793 - frame, 287, 18, 6)).y)
+			previous = current
+			continue
 		if target == "age":
 			var nape := Rect2i(355 - frame, 258, 18, 26)
 			peak = maxf(peak, pan_stats(previous, current, nape).y)
@@ -410,6 +446,12 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		beard_error += beard.x
 		beard_peak = maxf(beard_peak, beard.y)
 		previous = current
+	if target == "bridge":
+		edges.sort()
+		interiors.sort()
+		print("Median nose contrast left %.1f%%, right %.1f%%, peak step %.0f" % [
+			100.0 * edges[4], 100.0 * interiors[4], peak])
+		return minf(edges[4], interiors[4]) >= 0.08 and maxf(edges[4], interiors[4]) <= 0.17 and peak <= 16.0
 	if target == "age":
 		print("Peak luma step from temple to nape ", peak)
 		return peak <= 18.0
@@ -545,6 +587,23 @@ static func cheek_transition(image: Image, start: Vector2i, span: int) -> Vector
 	for i: int in range(2, span):
 		peak = maxf(peak, levels[i - 2] - levels[i])
 	return Vector2(peak, light - shade) / light if light > 0.0 else Vector2.ZERO
+
+
+# Five 2×4 patches above the nostrils. Compare each wall to the mean
+# of the ridge and adjacent cheek so a sideways gradient cancels out.
+static func nasal_planes(image: Image, ridge: Vector2i) -> Vector2:
+	var strips := PackedFloat32Array()
+	for i: int in range(-2, 3):
+		var light := 0.0
+		for y: int in range(ridge.y, ridge.y + 4):
+			var x := ridge.x + 4 * i
+			light += _luma(image.get_pixel(x, y)) + _luma(image.get_pixel(x + 1, y))
+		strips.append(light)
+	var left := strips[0] + strips[2]
+	var right := strips[4] + strips[2]
+	if minf(left, right) <= 0.0:
+		return Vector2.ZERO
+	return Vector2(1.0 - 2.0 * strips[1] / left, 1.0 - 2.0 * strips[3] / right)
 
 
 # On a frontal view, require two darker wings beside the septum. A

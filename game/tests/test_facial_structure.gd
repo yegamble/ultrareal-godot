@@ -305,6 +305,23 @@ func test_cheek_transition_separates_soft_light_from_flat_skin() -> void:
 		check(soft.is_equal_approx(Vector2(0.2, 0.5)), "a soft edge retains the same overall contrast")
 
 
+func test_nasal_planes_ignore_gradients() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(18, 4, false, Image.FORMAT_L8)
+	var ridge := Vector2i(8, 0)
+	image.fill(Color.BLACK)
+	check_eq(Capture.nasal_planes(image, ridge), Vector2.ZERO, "unlit face")
+	for i: int in 5:
+		var n := 100 + 10 * i
+		image.fill_rect(Rect2i(i * 4, 0, 2, 4), Color8(n, n, n))
+	check_eq(Capture.nasal_planes(image, ridge), Vector2.ZERO, "linear falloff")
+	image.fill_rect(Rect2i(4, 0, 2, 4), Color8(99, 99, 99))
+	var left := Capture.nasal_planes(image, ridge)
+	check(left.is_equal_approx(Vector2(0.1, 0.0)), "one visible wall")
+	image.fill_rect(Rect2i(12, 0, 2, 4), Color8(104, 104, 104))
+	check(Capture.nasal_planes(image, ridge).is_equal_approx(Vector2(0.1, 0.2)), "independent planes")
+
+
 func test_nose_separation_requires_two_shadows() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var image := Image.create(6, 7, false, Image.FORMAT_RGB8)
