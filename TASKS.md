@@ -44,10 +44,10 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
    `<view>_mask.png` (white crown) and `SOURCES.md` (source, licence) for `eye_12m`,
    `deg35_25m` and `canopy_up`. Owner supplies frames or approves CC0 photos; then
    tighten `thresholds.json` towards the reference (`docs/references/look/README.md`).
-7. TODO **Damage visuals read as white camouflage.** Replace the pale patches with
-   cracks, spalling and exposed substrate (`game/materials/building.gdshader` damage
-   block). Before/after captures of brick, render and timber walls at 25/50/80 % damage
-   next to real reference photos in `docs/screenshots/damage/`.
+7. WIP **Damage visuals read as white camouflage.** [PR 82](https://github.com/yegamble/ultrareal-godot/pull/82). Each material now breaks in
+   its own way, scored by `game/bench/damage_preview.gd`
+   ([captures](docs/screenshots/damage/README.md)). Left: a reference photo for broken
+   timber and concrete.
 8. TODO **Asset pipeline bootstrap.** Blender 4.5.15 LTS is installed
    (`/Applications/Blender.app`). Add `tools/assets/` with a headless Blender script
    that turns one CC0 scanned tree (Poly Haven / ambientCG) into a Godot-ready glTF
