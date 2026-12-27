@@ -271,17 +271,17 @@ func _process_body(delta: float) -> void:
 	_cand.clear()
 	_rest.clear()
 	stat_hidden = 0
+	var rt := _now - interp_delay
 	for p: Person in _residents:
-		p.wants_rig = false
-		p.visible = p.n > 0 and p.params != null and _sample_visible(p, cp, delta)
-		if p.visible and p.dist < lim:
+		var shown := p.sample_visible(rt, cp, delta, far_range, interior_range)
+		if shown and p.dist < lim:
 			_cand.append(p)
 			continue
 		if p.tier == 2:
 			var release_start := FrameProbe.begin()
 			_rig_release(p)
 			FrameProbe.end(&"people.visibility_release", release_start)
-		if p.visible:
+		if shown:
 			_rest.append(p)
 		else:
 			p.tier = 0
@@ -486,17 +486,6 @@ static func crowd_timing(counts: Dictionary, frame_start_us: int) -> Dictionary:
 		"prep_us": int(counts.crowd_slow_prep_us),
 		"write_us": int(counts.crowd_slow_write_us),
 	}
-
-
-func _sample_visible(p: Person, cp: Vector3, delta: float) -> bool:
-	if p.hold > 0.0:
-		p.hold -= delta
-		p.extra_delay = minf(p.extra_delay + delta, 1.6)
-	elif p.extra_delay > 0.0:
-		p.extra_delay = maxf(0.0, p.extra_delay - delta * 0.5)
-	p.sample(_now - interp_delay - p.extra_delay)
-	p.dist = p.pos.distance_to(cp)
-	return p.dist < far_range and not (p.indoors and p.dist > interior_range) and int(p.place.get("purpose", 0)) != 9
 
 
 func _physics_process(delta: float) -> void:
