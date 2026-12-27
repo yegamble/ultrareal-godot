@@ -757,6 +757,28 @@ func test_short_silver_crown() -> void:
 			check(samples > 20, "sample the rear crown across multiple rows")
 
 
+func test_short_crown_follows_palette_brightness() -> void:
+	var weights: Array[float] = []
+	for shade: int in BodyParams.HAIR_COLORS.size():
+		var d := BodyParams.canonical("male")
+		d.hair_color = shade
+		d.hair_style = BodyParams.HAIR_SHORT
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(d)
+		m._hair_shell(20, BodyParams.HAIR_SHORT, HumanMesh.PART_HAIR)
+		var weight := 0.0
+		for row: int in range(10, 20):
+			var i := row * 44 + 33  # Back centre, away from the lower roots.
+			weight = maxf(weight, m._c0[4 * i + 1] - m._uv[i].y)
+		weights.append(weight)
+	for shade: int in [0, 1, 2]:
+		check_near(weights[shade], 0.0, 0.0001, "preserve dark hair")
+	for shade: int in [3, 5]:
+		check(weights[shade] > 0.0 and weights[shade] < weights[6], "partial blend on lighter brown and red")
+	for shade: int in [4, 6, 7]:
+		check_near(weights[shade], 0.24, 0.0001, "bound the blend on blond, grey and white hair")
+
+
 func test_short_nape_preserves_dark_fibres() -> void:
 	var d := BodyParams.canonical("male")
 	var peaks: Array[float] = []
