@@ -790,6 +790,11 @@ func _corner_shift(v: float, x: float) -> float:
 	return _corner_lift * bend * smoothstep(0.10, 0.166, v) * smoothstep(0.278, 0.22, v)
 
 
+# The height limits of the lateral blends in _trunk_weights, at 1.75 m.
+const THIGH_BLEND_TOP := 0.02
+const ARM_BLEND_DROP := 0.17
+
+
 func _trunk(n: int) -> void:
 	# Keep these traits independent of clothing choices and their random stream.
 	var face_rng := RandomNumberGenerator.new()
@@ -936,9 +941,14 @@ func _trunk(n: int) -> void:
 		# Every vertex above the jaw follows the head alone. Even the
 		# lowest displaced nose row clears the 20 mm neck blending zone.
 		var rigid_head := is_head and v >= 0.27
+		# Between thigh and shoulder influences only height affects the
+		# weights. The folds here change radius, leaving every y identical.
+		var spine_ring := not is_head and ring_c.y >= p.hip_y + THIGH_BLEND_TOP * s and ring_c.y <= p.shoulder_y - ARM_BLEND_DROP * s
 		if rigid_head:
 			_wreset()
 			_wadd(HumanSkeleton.HEAD, 1.0)
+		elif spine_ring:
+			_trunk_weights(ring_c)
 		# The lobe ends 29 mm below the ear centre on a 230 mm head.
 		# Shade the skin beneath the overhang, fading into the upper jaw.
 		var lobe := 0.0
@@ -1006,7 +1016,7 @@ func _trunk(n: int) -> void:
 					# the front of the collar in its original position.
 					var ridge := smoothstep(0.82, 1.35, absf(pos.x) / p.neck_r) * (1.0 - smoothstep(0.56, 0.86, absf(pos.x) / p.shoulder_half))
 					pos.y += 0.011 * s * ridge * _g((yy - p.neck_y) / s + 0.016, 0.024)
-			if not rigid_head:
+			if not rigid_head and not spine_ring:
 				if is_head and not crowd:
 					_face_weights(pos, v, sz)
 				else:
@@ -1247,11 +1257,11 @@ func _trunk_weights(pos: Vector3) -> void:
 	var side_l: bool = pos.x > 0.0
 	var ua: int = HumanSkeleton.L_UPPER_ARM if side_l else HumanSkeleton.R_UPPER_ARM
 	var cl: int = HumanSkeleton.L_SHOULDER if side_l else HumanSkeleton.R_SHOULDER
-	var w_ua: float = smoothstep(p.shoulder_half * 0.62, p.shoulder_half * 0.94, ax) * smoothstep(p.shoulder_y - 0.17 * s, p.shoulder_y - 0.08 * s, y) * (1.0 - smoothstep(p.shoulder_y + 0.0, p.shoulder_y + 0.035 * s, y)) * 0.75
+	var w_ua: float = smoothstep(p.shoulder_half * 0.62, p.shoulder_half * 0.94, ax) * smoothstep(p.shoulder_y - ARM_BLEND_DROP * s, p.shoulder_y - 0.08 * s, y) * (1.0 - smoothstep(p.shoulder_y + 0.0, p.shoulder_y + 0.035 * s, y)) * 0.75
 	var w_cl: float = smoothstep(p.neck_r * 1.1, p.shoulder_half * 0.7, ax) * smoothstep(p.shoulder_y - 0.1 * s, p.shoulder_y, y) * (1.0 - w_head) * 0.6 * (1.0 - w_ua)
 	# Buttocks / groin follow the thighs.
 	var ul: int = HumanSkeleton.L_UPPER_LEG if side_l else HumanSkeleton.R_UPPER_LEG
-	var w_th: float = smoothstep(p.hip_y + 0.02 * s, p.hip_y - 0.09 * s, y) * smoothstep(0.015 * s, p.hip_x * 0.9, ax) * 0.7
+	var w_th: float = smoothstep(p.hip_y + THIGH_BLEND_TOP * s, p.hip_y - 0.09 * s, y) * smoothstep(0.015 * s, p.hip_x * 0.9, ax) * 0.7
 	var rest: float = (1.0 - w_ua) * (1.0 - w_cl) * (1.0 - w_th)
 	_wadd(HumanSkeleton.HIPS, w_hips * rest)
 	_wadd(HumanSkeleton.SPINE, w_spine * rest)

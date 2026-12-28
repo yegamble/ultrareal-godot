@@ -2317,6 +2317,32 @@ func test_strip_matches_individual_triangles() -> void:
 	check_eq(strip._normal_sum, separate._normal_sum, "same order and area weighting")
 
 
+func test_trunk_rings_match_individual_skin_weights() -> void:
+	for kind: String in ["male", "child"]:
+		for crowd: bool in [false, true]:
+			var m := HumanMesh.new()
+			m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+			m.j = HumanSkeleton.joints(m.p)
+			m.crowd = crowd
+			m.detail = HumanMesh.DETAIL_CROWD if crowd else HumanMesh.DETAIL_NEAR
+			m._trunk(14 if crowd else 52)
+			# Recompute each vertex from the pelvis through the shoulder
+			# transition, including both ends of the shared rings.
+			var reference := HumanMesh.new()
+			reference.p = m.p
+			reference.crowd = crowd
+			for point: Vector3 in m._v:
+				if point.y > m.p.shoulder_y:
+					break
+				reference._trunk_weights(point)
+				reference._vert(point, Vector2.ZERO, HumanMesh.PART_TRUNK, 0.0, 0.0)
+			var count := reference._bones.size()
+			check(count > 0 and m._bones.slice(0, count) == reference._bones, "same joints through torso")
+			check(m._w.slice(0, count) == reference._w, "same normalized influences")
+			if crowd:
+				check(m._c1.slice(0, count) == reference._c1, "same crowd segments and weights")
+
+
 func test_limb_weights_change_between_rings() -> void:
 	for crowd: bool in [false, true]:
 		var m := HumanMesh.new()
