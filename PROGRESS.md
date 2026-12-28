@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-28
 
+- [Rounder crowd heads](docs/reports/crowd-crown.md). Moving two existing rows softened the sharp corners on exposed crowns. The fourth head still looks narrow in shade and several short cuts look solid.
+
 - [Glasses through a change of detail](docs/reports/crowd-eyewear.md). Round and rectangular frames keep their finish and track the face during a glance. In profile the crowd frame still sits flush against the cheek.
 
 - [Shadow beneath the chin](docs/reports/crowd-jaw.md). The throat now darkens just below the jaw and catches light again near the collar. In profile the chin still changes shape, and the second walker loses his glasses.

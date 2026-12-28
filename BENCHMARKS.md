@@ -111,6 +111,16 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd skull · 2026-12-28
+
+[Paired five-metre renders and outline measurements](docs/reports/crowd-crown.md) against 7258f56. Only two template rows change height. The near meshes, vertex counts, shader and 20-float instance stride remain unchanged. The new profile regression failed on the previous mesh and passed here. The hair, facial structure and people detail groups passed 162 tests. The scalp and chin renders passed. The Medium front hold matched the selected prototype byte for byte.
+
+Linux EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2, native bridge on ec6b38b. Captures use Vulkan llvmpipe at 1600 × 900 with FSR2 at 0.75 on Laptop and 0.80 on Medium. M2 and MacBook Neo performance and hardware GPU cost remain unverified.
+
+Run python3 tools/trace_walk_linux.py --minute and repeat with --crowd. In the headless Laptop walk, 8,689 measured frames reached 37 visible people, p99 9.103 ms and maximum 40.963 ms. The simulation client took 37.405 ms on that frame, including 18.591 ms sending a tick and 18.088 ms receiving. The external sample gap was 39.510 ms, too wide to establish the cause.
+
+The stress walk submitted all 128 people on each of 8,587 measured frames. The maximum was 71.809 ms, including 17.948 ms in crowd poses and 15.981 ms in people physics. Both minute traces passed the unchanged 100 ms wall check. The historical 255.7 ms hitch remains unresolved.
+
 ## Crowd eyewear · 2026-12-28
 
 [Street replay and paired casts](docs/reports/crowd-eyewear.md) against efebaa2. The crowd shader adds signed appearance decoding and evaluates the frame only on a wearer's head. No added vertices, draws, textures or per-frame pose work. The buffer stays at 20 floats. The 5 m and 22 m captures used Vulkan llvmpipe with Laptop at 0.75 or Medium at 0.80, both with FSR2. Hardware GPU cost and Mac performance are unverified.
