@@ -992,6 +992,12 @@ func _trunk(n: int) -> void:
 				# Keep the lowest ring just beneath the jaw so the front
 				# of the neck can brighten again above the collar.
 				v = -0.025
+			elif crowd and hi == head_rings - 3:
+				# Sample the curved vault at roughly equal angular steps.
+				# Uniform heights leave a long straight edge below the cap.
+				v = 0.803
+			elif crowd and hi == head_rings - 2:
+				v = 0.924
 			yy = p.chin_y + v * p.head_h
 			ring_c = Vector3(0.0, yy, -0.012 * s)
 		else:
