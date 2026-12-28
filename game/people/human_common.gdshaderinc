@@ -62,10 +62,10 @@ void hh_crowd_eyes(vec2 uv, vec2 q, vec2 socket, float orbit, float detail,
 		HumanLook L, inout vec3 albedo, inout float occl, inout float spec) {
 	// Light reaches the lower lid from the cheek while the
 	// inner socket stays below the brow.
-	float lower = hh_ellipse(q, vec2(0.147, -0.037), vec2(0.084, 0.022), 0.77);
+	float lower = hh_ellipse(q, vec2(0.147, -0.049), vec2(0.084, 0.017), 0.77);
 	float inner = hh_ellipse(q, vec2(0.082, 0.032), vec2(0.046, 0.053), 0.82);
 	float lid = orbit * smoothstep(0.018, 0.052, q.y);
-	albedo *= 1.0 + detail * (0.26 * lower + 0.22 * lid - 0.20 * inner);
+	albedo *= 1.0 + detail * (0.14 * lower + 0.34 * lid - 0.20 * inner);
 	occl += detail * (0.42 * orbit - 0.12 * inner);
 	// Match the near brow's fuller inner end and finer temple hairs.
 	float brow_x = (q.x - 0.156) * 10.0;
@@ -81,20 +81,22 @@ void hh_crowd_eyes(vec2 uv, vec2 q, vec2 socket, float orbit, float detail,
 		float x = (q.x - socket.x) / 0.064;
 		float arc = max(0.0, 1.0 - x * x);
 		float y = q.y + 0.003 - 0.004 * x;
-		float upper = y - 0.019 * arc;
-		float opening = smoothstep(-0.012, 0.012, y + 0.014 * arc) - smoothstep(-0.012, 0.012, upper);
-		float lash = (1.0 - smoothstep(0.002, 0.023, abs(upper))) * (1.0 - smoothstep(0.78, 1.12, abs(x)));
+		float upper = y - 0.021 * arc;
+		float opening = smoothstep(-0.012, 0.012, y + 0.017 * arc) - smoothstep(-0.012, 0.012, upper);
+		float lash = (1.0 - smoothstep(0.002, 0.023, abs(upper))) * (1.0 - smoothstep(0.52, 1.10, abs(x)));
 		vec2 offset = q - socket - vec2(sign(uv.x) * L.attention.x, 0.001);
 		float radius = length(offset);
-		vec3 iris = mix(vec3(0.012, 0.008, 0.006), 0.55 * L.iris, smoothstep(0.004, 0.019, radius));
+		vec3 iris = mix(vec3(0.046, 0.016, 0.010), vec3(0.78, 0.61, 0.57) * L.iris, smoothstep(0.004, 0.019, radius));
 		// The two exposed wedges pick up warm light from the lids.
-		vec3 sclera = vec3(1.0, 0.81, 0.67) * (0.093 + 0.28 * L.skin.r);
+		vec3 sclera = vec3(1.08, 0.83, 0.67) * (0.093 + 0.28 * L.skin.r);
 		sclera *= (0.72 + 0.28 * arc + 0.08 * x) * (1.0 - 0.18 * lash);
-		vec3 globe = mix(iris, sclera, smoothstep(0.016, 0.031, radius));
+		float rim = smoothstep(0.016, 0.031, radius);
+		vec3 globe = mix(iris, sclera, rim);
 		opening *= detail * detail;
-		albedo = mix(albedo, globe, 0.84 * opening) * (1.0 - 0.36 * detail * lash);
+		albedo = mix(albedo, globe, 0.84 * opening) * (vec3(1.0) - vec3(0.13, 0.33, 0.46) * detail * lash);
 		occl = mix(occl, 1.0, opening);
-		spec *= 1.0 - 0.30 * detail * lash;
+		// Preserve the dark iris under reflected sky as the pupil moves.
+		spec *= (1.0 - 0.30 * detail * lash) * (1.0 - 0.54 * opening * (1.0 - rim));
 	}
 }
 

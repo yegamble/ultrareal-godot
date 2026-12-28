@@ -507,6 +507,11 @@ func _check_eyes(crowd: CrowdRenderer) -> bool:
 				right / cheek, (lid - brow) / cheek, (corners - centre) / cheek])
 			ok = ok and minf(left, right) > 0.20 * cheek and lid - brow > 0.095 * cheek
 			ok = ok and corners - centre > 0.12 * cheek and corners < 1.05 * cheek
+			# At 180 px per head the old highlight brought the lower
+			# lid almost to cheek brightness, leaving a horizontal slit.
+			var lower := _face_patch(frames[1], x, 230)
+			print("Lower lid %d relative to cheek %.3f" % [x, lower / cheek])
+			ok = ok and lower < 0.91 * cheek and lower - centre > 0.20 * cheek
 	return ok
 
 

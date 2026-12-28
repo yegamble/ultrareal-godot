@@ -61,6 +61,7 @@ var _normal_sum := PackedVector3Array()
 var _hems: Array[Vector2i] = []
 var _hips := PackedInt32Array()
 var _wrists: Array[Vector2i] = []
+var _crowd_face_start := -1
 var _jaw_start := -1
 var _jaw_columns := 0
 var _ear_roots := PackedInt32Array()
@@ -357,6 +358,28 @@ func _cap(s0: int, n: int, center_idx: int, outward: Vector3) -> void:
 		_tri(s0 + i, s0 + (i + 1) % n, center_idx, outward)
 
 
+# A crowd ring is about 27 mm from the next at adult scale. Its
+# area-weighted normals average the cheekbone and the eye socket together.
+# Read the local slope over 8 mm of the same hm08 patch as the near face.
+func _crowd_orbit_normals(normals: PackedVector3Array) -> void:
+	# Head row, columns from centre, lateral and vertical mm from the
+	# eye line on a 230 mm head. Leave the nose and temples unchanged.
+	const TAPS := [Vector4i(3, 2, 44, -48), Vector4i(4, 1, 24, -20),
+		Vector4i(4, 2, 48, -20), Vector4i(5, 1, 24, 4), Vector4i(5, 2, 48, 4)]
+	for tap: Vector4i in TAPS:
+		var j := ((tap.w + 52) / 4) * 14 + (tap.z - 12) / 4
+		var dx := Orbit.DEPTH[j - 1] - Orbit.DEPTH[j + 1]
+		var dy := Orbit.DEPTH[j - 14] - Orbit.DEPTH[j + 14]
+		var centre := _crowd_face_start + tap.x * 14 + 7
+		# The coarse row above the opening includes the upper lid, so
+		# give it some light from the original brow normal.
+		var weight := _orbit_fit * (0.75 if tap.x == 5 else 1.0)
+		for side: int in [-1, 1]:
+			var i := centre + side * tap.y
+			var slope := Vector3(signf(_v[i].x) * dx, dy, 8.0).normalized()
+			normals[i] = normals[i].lerp(slope, weight).normalized()
+
+
 func _normals() -> PackedVector3Array:
 	var n := _normal_sum
 	_normal_sum = PackedVector3Array()
@@ -367,6 +390,8 @@ func _normals() -> PackedVector3Array:
 	for i: int in n.size():
 		var l: float = n[i].length()
 		n[i] = n[i] / l if l > 1e-12 else Vector3.UP
+	if _crowd_face_start >= 0:
+		_crowd_orbit_normals(n)
 	# Keep the large underside triangles from shading the cloth like a dome.
 	for edge: Vector2i in _hems:
 		for i: int in range(edge.x, edge.y):
@@ -997,6 +1022,8 @@ func _trunk(n: int) -> void:
 		var prof: PackedFloat32Array
 		if is_head:
 			var hi: int = ri - ys.size()
+			if hi == 0 and crowd and n == 14 and _orbit_fit > 0.0:
+				_crowd_face_start = start
 			if hi == 0 and not crowd:
 				_jaw_start = start
 				_jaw_columns = n

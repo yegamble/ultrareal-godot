@@ -111,6 +111,27 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd orbit · 2026-12-28
+
+[Five-metre captures](docs/reports/crowd-orbit.md) against 9690c96. The new slope test and the extended eyes mode in crowd_face_preview.gd both fail on the old revision. The 8 mm centred differences use the existing [hm08 facial depth data](game/assets/people/orbit.gd). The average deviation of ten vertex normals from these slopes fell from 15.06° to 6.92° and 15.58° to 7.09° on the adult templates. Child and toddler normals stayed unchanged.
+
+On the shaded gallery the checked eye coordinates in each 112 × 126 crop are (57,47), (52,48), (58,61), (51,51), (61,58) for the crowd and (60,47), (52,48), (60,61), (54,50), (65,59) for the detailed models. Sample cheeks six pixels left and eight below. Measure standard deviation divided by mean in a 9 × 9 patch after 3 × 3 averaging. Take the median over one-pixel offsets on both axes, then over residents 1, 2 and 4 to avoid facial hair. The previous 2.67% rose to 3.48%, against 3.72% on detailed models. Adding baked shadows overshot at 4.84% and 5.30%, so the final test checks that lighting alone drives that gradient.
+
+At 180 px per head, the lower lid five pixels below eye centre changed from 92.9–93.9% to 84.9–87.2% of cheek luma across four eyes. The first two trials failed the existing brow contrast check on the darker template. The final version keeps the original gaze, iris and brow checks.
+
+We checked 13 walking ticks at five metres. The separate nose and lip shadow probe passed all 22 samples. In the separate 22 m test 32 pixels reached a change of six levels or more across the 1600 × 900 frame. The shared normals persist at a distance even as the eye detail fades. In the 17:15 street replay all 20 people remained visible.
+
+Linux x86-64 EPYC 9V74 with a four-CPU quota, Godot 4.5.2 Vulkan on llvmpipe. The [128-person probe](#crowd-nose-and-lips--2026-12-28) repeats the same five appearances at 1600 × 900 with readback after four warmups. Each median covers ten draws. Laptop ran previous first at 0.75 FSR2 and Medium ran revised first at 0.80.
+
+| Preset | Previous median ms | Revised median ms | Draw calls | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop | 722.3 | 859.8 | 15 | 787,974 |
+| Medium | 1,094.5 | 1,100.6 | 25 | 1,313,290 |
+
+In reverse order Laptop was 902.2 → 900.4 ms and Medium 1,060.1 → 1,090.7 ms. The large initial Laptop difference did not repeat. Medium was slightly slower both times. The ranges overlapped. The revision adds arithmetic around the eyes and adjusts ten normals once per adult template, with no extra draws, textures or vertices. These software timings cannot establish performance on a laptop GPU, M2 or MacBook Neo.
+
+The [headless minute](#complete-walk-intervals) on Laptop saw 37 people at peak over 8,642 frames, p99 9.394 ms, maximum 63.017 ms. The stress minute submitted all 128 every frame over 8,621 frames, with a 67.014 ms maximum including 27.922 ms of people physics callbacks and 22.820 ms of people processing. The 255.7 ms hitch remains unresolved.
+
 ## Crowd facial hair · 2026-12-28
 
 [Five-metre captures](docs/reports/crowd-facial-hair.md) against 2fe71d3. Two new headless tests fail on the old code. They cover age and appearance flags and 120 uploads to one slot, including endpoint colours and both frame signs. The existing 20-float layout is unchanged. Encoding adds integer work when the appearance word changes. The flat skin varying gains one component and visible facial hair costs additional arithmetic. No extra textures, mesh surfaces or animation passes.
