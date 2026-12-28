@@ -2287,6 +2287,32 @@ func test_neck_and_jaw_match_individual_vertex_weights() -> void:
 		check(m._w.slice(first, end) == reference._w, "same jaw and neck blends across each row")
 
 
+# Reference path for the same loft and shell. Emit one vertex at a
+# time, including the usual normalization and crowd segment selection.
+class IndividualHead extends HumanMesh:
+	func _reserve_head_ring(_n: int) -> void:
+		_wreset()
+		_wadd(HumanSkeleton.HEAD, 1.0)
+
+	func _head_vert(_index: int, pos: Vector3, uv: Vector2, part: float, coord: float, around: float, ao: float) -> void:
+		_vert(pos, uv, part, coord, around, ao)
+
+
+func test_head_rings_match_individual_vertices() -> void:
+	# The near build switches from 52 to 44 columns and back to ordinary
+	# vertices for the wisps. The crowd uses 14 columns for both surfaces.
+	for crowd: bool in [false, true]:
+		var reference := IndividualHead.new()
+		reference.p = BodyParams.from_identity(BodyParams.canonical("female"))
+		reference.j = HumanSkeleton.joints(reference.p)
+		reference.crowd = crowd
+		reference.detail = HumanMesh.DETAIL_CROWD if crowd else HumanMesh.DETAIL_NEAR
+		var expected := reference._build()
+		var actual := HumanMesh.build(reference.p, crowd)
+		for slot: int in Mesh.ARRAY_MAX:
+			check(var_to_bytes(actual[slot]) == var_to_bytes(expected[slot]), "identical surface array %d, crowd %s" % [slot, crowd])
+
+
 func test_upper_head_follows_one_bone() -> void:
 	for kind: String in ["toddler", "child", "female", "male", "elder"]:
 		for crowd: bool in [false, true]:

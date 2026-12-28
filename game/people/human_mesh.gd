@@ -62,6 +62,10 @@ var _jaw_start := -1
 var _jaw_columns := 0
 var _ear_roots := PackedInt32Array()
 var _nose_base := PackedInt32Array()
+# Rigid skull and scalp rows repeat the same influences.
+var _head_bones := PackedInt32Array()
+var _head_weights := PackedFloat32Array()
+var _head_segments := PackedFloat32Array()
 # scratch weight accumulator (bone, weight) x 4
 var _wb := PackedInt32Array([0, 0, 0, 0])
 var _ww := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
@@ -231,6 +235,46 @@ func _vert(pos: Vector3, uv: Vector2, part: float, coord: float, around: float, 
 				wb = minf(first, second) / (first + second)
 		_c1.append(float(a)); _c1.append(float(b)); _c1.append(wb); _c1.append(0.0)
 	return _v.size() - 1
+
+
+# Reserve a whole row before writing its attributes. The near skull
+# and scalp have different column counts, so rebuild at the switch.
+func _reserve_head_ring(n: int) -> void:
+	var end := _v.size() + n
+	_v.resize(end)
+	_normal_sum.resize(end)
+	_uv.resize(end)
+	_c0.resize(4 * end)
+	if _head_bones.size() != 4 * n:
+		_head_bones.resize(4 * n)
+		_head_weights.resize(4 * n)
+		_head_bones.fill(0)
+		_head_weights.fill(0.0)
+		if crowd:
+			_head_segments.resize(4 * n)
+			_head_segments.fill(0.0)
+		for i: int in range(0, 4 * n, 4):
+			_head_bones[i] = HumanSkeleton.HEAD
+			_head_weights[i] = 1.0
+			if crowd:
+				var segment := float(HumanSkeleton.SEGMENT_OF_BONE[HumanSkeleton.HEAD])
+				_head_segments[i] = segment
+				_head_segments[i + 1] = segment
+	_bones.append_array(_head_bones)
+	_w.append_array(_head_weights)
+	if crowd:
+		_c1.append_array(_head_segments)
+
+
+func _head_vert(index: int, pos: Vector3, uv: Vector2, part: float, coord: float, around: float, ao: float) -> void:
+	_v[index] = pos
+	_normal_sum[index] = Vector3.ZERO
+	_uv[index] = uv
+	var at := 4 * index
+	_c0[at] = part
+	_c0[at + 1] = coord
+	_c0[at + 2] = around
+	_c0[at + 3] = ao
 
 
 ## Front-facing triangle whose outward side is [param outward] (Godot winding:
@@ -945,8 +989,7 @@ func _trunk(n: int) -> void:
 		# weights. The folds here change radius, leaving every y identical.
 		var spine_ring := not is_head and ring_c.y >= p.hip_y + THIGH_BLEND_TOP * s and ring_c.y <= p.shoulder_y - ARM_BLEND_DROP * s
 		if rigid_head:
-			_wreset()
-			_wadd(HumanSkeleton.HEAD, 1.0)
+			_reserve_head_ring(n)
 		elif spine_ring:
 			_trunk_weights(ring_c)
 		# The lobe ends 29 mm below the ear centre on a 230 mm head.
@@ -1047,7 +1090,7 @@ func _trunk(n: int) -> void:
 					if mouth_width != 1.0:
 						uv.x /= mouth_width
 				if not crowd and v >= 0.25 and v < 0.36 and sz > 0.0 and absf(uv.x) < 0.115:
-					_nose_base.append(_v.size())
+					_nose_base.append(start + i)
 			else:
 				around = fposmod(th / TAU, 1.0)
 				# Continuous across the cylindrical seam, also for bag straps.
@@ -1080,9 +1123,12 @@ func _trunk(n: int) -> void:
 			# Above the jaw the skin shader reads age in centuries.
 			# Keep height through the collar and neck transition.
 			var coord: float = float(p.age) * 0.01 if is_head and v > 0.08 else (yy - raised) / p.height
-			if not crowd and yy < p.shirt_y - 0.004 * s:
-				_hips.append(_v.size())
-			_vert(pos, uv, part, coord, around, ao)
+			if rigid_head:
+				_head_vert(start + i, pos, uv, part, coord, around, ao)
+			else:
+				if not crowd and yy < p.shirt_y - 0.004 * s:
+					_hips.append(_v.size())
+				_vert(pos, uv, part, coord, around, ao)
 		if prev_start >= 0:
 			_strip(prev_start, start, n, prev_c, ring_c)
 		else:
@@ -2488,6 +2534,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			var tips := 0.55 * smoothstep(0.40, 0.94, u) if crowd else 0.67 * smoothstep(0.35, 0.89, u)
 			scalp_mix = tips + 0.51 * smoothstep(0.36, 0.11, u)
 		var start: int = _v.size()
+		_reserve_head_ring(n)
 		for i: int in n:
 			var th: float = angles[i]
 			var cx: float = cosines[i]
@@ -2651,7 +2698,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				pos += sweep_lift * crest
 			# Blend the lower roots toward skin. Keep dense fibres
 			# above the material's discard threshold even at minimum noise.
-			_vert(pos, Vector2(th / TAU, hair_uv), part, v, flow / TAU, minf(mask, 1.0 - fade) * density)
+			_head_vert(start + i, pos, Vector2(th / TAU, hair_uv), part, v, flow / TAU, minf(mask, 1.0 - fade) * density)
 		if prev >= 0:
 			_strip(prev, start, n, head_c, head_c)
 		prev = start
