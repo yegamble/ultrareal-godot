@@ -70,6 +70,27 @@ func test_jacket_collar_separation() -> void:
 		check(opening > 0.055 and opening < 0.090, "collar points frame the exposed tee")
 
 
+func test_hood_seam_wraps_the_nape() -> void:
+	const STRIDE := 52
+	for kind: String in ["male", "female", "child"]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+		m.p.top = BodyParams.Top.HOODIE
+		m.j = HumanSkeleton.joints(m.p)
+		var s := m.p.height / 1.75
+		m.p.neckline = 0.025 * s
+		m._trunk(STRIDE)
+		var back := m._jaw_start - STRIDE
+		var front := back + STRIDE / 2
+		var lift := m._v[back].y - m._c0[4 * back + 1] * m.p.height
+		check(lift > 0.012 * s and lift < 0.042 * s, "rear fabric coordinate rises under the hood")
+		check_near(m._c0[4 * front + 1] * m.p.height, m._v[front].y, 0.00001, "zip stays open")
+		for i: int in range(back, 0, -STRIDE):
+			if m._v[i].y < m.p.neck_y - 0.10 * s:
+				break
+			check(m._c0[4 * i + 1] > m._c0[4 * (i - STRIDE) + 1], "no reversal below the hood")
+
+
 func test_hood_roll_follows_shoulders() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	const N := 21
