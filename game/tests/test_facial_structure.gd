@@ -1272,3 +1272,48 @@ func test_crowd_nose_tip_follows_the_detailed_profile() -> void:
 		print("    %s nose depth %.2f mm height %.2f mm" % [kind, gap.x, gap.y])
 		check(near.x > 0.0 and crowd.x > 0.0, kind + " both profiles have a tip")
 		check(gap.x < 1.0 and gap.y < 1.0, kind + " tip stays within a millimetre")
+
+
+func test_crowd_cheek_and_socket_slopes() -> void:
+	# Independent 8 mm differences on hm08. Normal Y turns up at
+	# the cheekbone between the lower cheek and the orbital recess.
+	const CREST := [Vector3(1.03, 2.02, 8.0), Vector3(5.85, 1.39, 8.0)]
+	const SOCKET := [Vector3(-0.59, -1.13, 8.0), Vector3(6.46, -0.51, 8.0)]
+	for kind: String in CrowdRenderer.KINDS:
+		var mesh := HumanMesh.new()
+		mesh.p = BodyParams.from_identity(BodyParams.canonical(kind))
+		mesh.j = HumanSkeleton.joints(mesh.p)
+		mesh.crowd = true
+		mesh.detail = HumanMesh.DETAIL_CROWD
+		mesh._trunk(14)
+		var raw := mesh._normal_sum.duplicate()
+		var normals := mesh._normals()
+		var before := 0.0
+		var after := 0.0
+		var changed := 0
+		for i: int in normals.size():
+			var original := raw[i].normalized()
+			if original.is_equal_approx(normals[i]):
+				continue
+			changed += 1
+			var mm := mesh._uv[i] * 230.0
+			check(mesh._c0[i * 4] == HumanMesh.PART_HEAD and absf(mm.x) > 12.0 and absf(mm.x) < 64.0, "only the frontal patch changes")
+			var col := 1 if absf(mm.x) > 36.0 else 0
+			var target := Vector3(6.04, -2.27, 8.0)
+			if absf(mm.y + 20.0) < 4.0:
+				target = CREST[col]
+			elif absf(mm.y - 4.0) < 4.0:
+				target = SOCKET[col]
+			else:
+				check(col == 1 and absf(mm.y + 48.0) < 4.0, "lower cheek stays clear of the nose")
+			check_near(mesh._c0[i * 4 + 3], 1.0, 0.001, "leave the cheek gradient to dynamic lighting")
+			target.x *= signf(mm.x)
+			before += original.angle_to(target)
+			after += normals[i].angle_to(target)
+			check_near(normals[i].length(), 1.0, 0.00001, "unit surface normal")
+		if mesh.p.age < 18.0:
+			check_eq(changed, 0, kind + " keeps its own profile")
+			continue
+		check_eq(changed, 10, kind + " fits five points on each cheek")
+		print("    %s mean orbit deviation %.2f -> %.2f degrees" % [kind, rad_to_deg(before / 10.0), rad_to_deg(after / 10.0)])
+		check(after < 0.65 * before and after > 0.2 * before, "approach the measured slopes while retaining template shape")
