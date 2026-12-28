@@ -85,6 +85,36 @@ func test_glasses_survive_crowd_slot_reuse() -> void:
 	crowd.free_rids()
 
 
+func test_curls_preserve_shirt_and_glance_in_reused_slot() -> void:
+	var stage := Node3D.new()
+	add(stage)
+	var crowd := CrowdRenderer.new()
+	crowd.setup(stage.get_world_3d().scenario, 1)
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.glasses = true
+	p.seed = 12  # Round brass frames use both other signs.
+	for colour: Color in [Color.BLACK, Color.WHITE]:
+		p.top_color = colour
+		p.hem = 0.45 if colour == Color.BLACK else 1.0
+		p.sleeve = 0.42 if colour == Color.BLACK else 1.0
+		var shirt := 0 if colour == Color.BLACK else 0x3ffff
+		for outdoors: bool in [false, true]:
+			for gaze: int in range(-3, 4):
+				var expected := shirt | (int(outdoors) << 20) | ((gaze & 7) << 21)
+				for curly: bool in [true, false, true]:
+					p.hair_style = BodyParams.HAIR_CURLY if curly else BodyParams.HAIR_SHORT
+					var look := CrowdRenderer.pack_look(p, 0.4)
+					crowd.begin()
+					check(crowd.add(1, Transform3D.IDENTITY, look, outdoors, 0.0,
+						0.0, 0.0, 0.0, 0.0, 0.0, 0.0, gaze / 128.0), "reuse female slot")
+					var start := CrowdRenderer.STRIDE + 12
+					var red := crowd._all[start]
+					check_eq(red < 0.0, curly, "curl flag survives float32")
+					check_eq(int(red + 16777216.0 if red < 0.0 else red), expected, "shirt, sleeves, hem, outdoors and gaze")
+					check(crowd._all[start + 1] < 0.0 and crowd._all[start + 2] < 0.0, "round brass frames retained")
+	crowd.free_rids()
+
+
 func test_wardrobe_silhouette_and_budget() -> void:
 	var ident := BodyParams.canonical("male")
 	ident.appearance_seed = 87

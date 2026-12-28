@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-28
 
+- [Curls on shared crowd heads](docs/reports/crowd-hairline.md). Hair now keeps its width above the temples and extends past the brow on the profile replay. The edge of the fringe is still angular and the eyes stay soft.
+
 - [Rounder crowd heads](docs/reports/crowd-crown.md). Moving two existing rows softened the sharp corners on exposed crowns. The fourth head still looks narrow in shade and several short cuts look solid.
 
 - [Glasses through a change of detail](docs/reports/crowd-eyewear.md). Round and rectangular frames keep their finish and track the face during a glance. In profile the crowd frame still sits flush against the cheek.

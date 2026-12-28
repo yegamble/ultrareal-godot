@@ -209,6 +209,40 @@ func test_crowd_hair_budget() -> void:
 	check_eq(count, 14 * 8 + 1, "no extra scalp vertices on the crowd template")
 
 
+func test_crowd_curl_offsets_follow_the_skull() -> void:
+	for kind: String in CrowdRenderer.KINDS:
+		var p := BodyParams.from_identity(BodyParams.canonical(kind))
+		var mesh := HumanMesh.build(p, true)
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var data: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM1]
+		var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+		var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
+		var span := Vector2.ZERO
+		var curls := Vector2.ZERO
+		var count := 0
+		var slope := 0.0
+		for i: int in points.size():
+			var k := 4 * i
+			if tags[k] != HumanMesh.PART_HAIR:
+				continue
+			var offset := Vector3(data[k], data[k + 1], data[k + 2])
+			# The shader rounds X and Y to segment indices before applying
+			# the offset. A nonzero index would bind a lock to a leg.
+			check(int(offset.x + 0.5) == 0 and int(offset.y + 0.5) == 0, kind + " rigid curl")
+			check(offset.length() < 0.15 * p.head_h, kind + " bounded volume")
+			if count < 28 and absf(sin(tags[k + 2] * TAU)) < 0.40:
+				check(offset.is_zero_approx(), kind + " closed root above ear")
+			if tags[k + 1] > 0.68 and tags[k + 1] < 0.90:
+				var side := 0 if points[i].x < 0.0 else 1
+				span[side] = maxf(span[side], absf(points[i].x))
+				curls[side] = maxf(curls[side], absf(points[i].x + offset.x))
+			slope = maxf(slope, uv[i].length())
+			count += 1
+		for side: int in 2:
+			check(curls[side] > span[side] + 0.024 * p.head_h, kind + " curl fills out temple")
+		check(slope > 0.05 and slope < 0.50, kind + " bounded curl normal tilt")
+
+
 func test_crowd_receding_scalp_coverage() -> void:
 	# The shared template keeps its receding cut on the head. Only the
 	# balding instance uses this mask when its regular shell is hidden.

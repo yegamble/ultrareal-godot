@@ -22,6 +22,8 @@ extends RefCounted
 ##             else (around, coord)
 ##   BONES / WEIGHTS: 4 influences
 ##   CUSTOM1 (crowd templates only) = (segment a, segment b, weight of b, receding hair coverage)
+##   Rigid crowd cap only: CUSTOM1.xyz is the curl offset in metres and
+##   UV stores the change in normal XZ. CUSTOM0.zy retains the cap UV.
 
 const PART_TRUNK: float = 0.0
 const PART_ARM: float = 1.0
@@ -2401,6 +2403,43 @@ func _shade_short_nape(col: int, angle: float, roots: PackedFloat32Array, rear_s
 		_c0[index * 4 + 3] *= 1.0 - cover * shade
 
 
+# Bake the curl shape once per shared cap. Leave its base positions and
+# normals intact for ordinary short, long and tied cuts. The locks turn
+# with the skull, so use head space across the wrap and through the apex.
+func _crowd_curls(start: int, columns: int, centre: Vector3) -> void:
+	const A := Vector3(48.0, 26.0, 19.0)
+	const B := Vector3(-26.0, 27.0, 41.0)
+	var scale := p.head_h / 0.23
+	for i: int in range(start, _v.size()):
+		var k := i * 4
+		var level := _c0[k + 1]
+		var point := (_v[i] - centre) / scale
+		var radial := point.normalized()
+		var a := point.dot(A)
+		var b := point.dot(B)
+		var wave := sin(b)
+		# Keep the first two rings attached above the ears. Let
+		# the fringe drop only where the forehead supports it.
+		if i < start + 2 * columns:
+			var fall := smoothstep(0.40, 0.79, radial.z) * scale
+			_c1[k + 1] = -(0.011 + 0.005 * wave) * fall
+			_c1[k + 2] = 0.016 * fall
+			_uv[i] = Vector2.ZERO
+			continue
+		var volume := smoothstep(0.45, 0.80, level)
+		var lift := volume * (0.013 + 0.004 * sin(a) + 0.003 * wave)
+		# Fill out the temples, then settle into the existing crown.
+		var taper := 1.0 - smoothstep(0.77, 0.98, level)
+		var fringe := smoothstep(0.25, 0.68, radial.z) * (1.0 - smoothstep(0.81, 0.94, level))
+		_c1[k] = radial.x * (lift + 0.008 * volume * taper) * scale
+		_c1[k + 1] = (radial.y * lift * taper - fringe * (0.009 + 0.003 * wave)) * scale
+		_c1[k + 2] = (radial.z * lift + 0.010 * fringe) * scale
+		# Retain the slopes of the locks without another vertex stream.
+		var gradient := A * (0.004 * cos(a)) + B * (0.003 * cos(b))
+		var tilt := radial * radial.dot(gradient) - gradient
+		_uv[i] = Vector2(tilt.x, tilt.z) * volume
+
+
 ## Start each near column at its roots. This follows the visible hairline
 ## with fewer rings and avoids shading a discarded shell over the face.
 func _hair_shell(rings: int, style: int, part: float) -> void:
@@ -2443,7 +2482,12 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 	var head_c := Vector3(0.0, p.chin_y + 0.5 * head_h, -0.012 * p.height / 1.75)
 	# Match _shell's arithmetic order for the offset direction.
 	var shell_c := Vector3(0.0, head_c.y, -0.012 * (p.height / 1.75))
-	var short_cut := not crowd and style == BodyParams.HAIR_SHORT
+	var short_hair := style == BodyParams.HAIR_SHORT
+	var short_cut := not crowd and short_hair
+	var crowd_cap := crowd and short_hair
+	# The shared cap also sits under tied and long hair. Keep a shallower
+	# sweep than the close cut, continuous through the single apex.
+	var crown_scale := 0.65 * hs if crowd_cap else hs
 	var thin := smoothstep(30.0, 65.0, p.age) if short_cut else 0.0
 	var silver := thin * smoothstep(0.355, 0.43, p.hair_color.b)
 	var temple_tint := maxf(silver, 0.45 * thin * smoothstep(0.40, 0.22, p.hair_color.r))
@@ -2498,6 +2542,12 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			scatter += (0.024 if crowd else 0.0075) * smoothstep(0.4, 0.86, sin(th))
 		var root := line + scatter * sin(th * 13.0 + phase)
 		var fringe_cut := 0.0
+		if crowd_cap and sines[i] > 0.40:
+			# The regular 13-wave scatter aliases to a single wave on 14
+			# columns. Let a wider lock fall on the heavy side of the part.
+			var fringe := smoothstep(0.40, 0.78, sines[i])
+			var drop := 0.036 * _g(side * cosines[i] + 0.30, 0.42)
+			root += fringe * (0.012 * sin(5.0 * th - phase) - drop)
 		if not crowd and not bald:
 			# Two uneven breaks at the front leave room for overlapping
 			# wisps. Do not move the sideburns at the ears.
@@ -2803,12 +2853,19 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			# Leave a little space for the sparse roots to be visible before
 			# the opaque locks lift away from the forehead.
 			var amount := thick * lift + lerpf(base, 0.0018, mask) * hs
+			if crowd_cap and ri == 0:
+				# Bury the temple edge so the first visible row touches the skin.
+				amount -= 0.007 * hs * (1.0 - smoothstep(0.10, 0.70, absf(sz)))
+			if crowd_cap and sz > 0.40 and lift < 1.0:
+				# The broad chords of the first visible ring can cut into
+				# the forehead. Leave the transparent tips tucked into skin.
+				amount += 0.0035 * hs * mask * (1.0 - lift) * smoothstep(0.40, 0.78, sz)
 			var radial := scalp - shell_c
 			var length := radial.length()
 			var pos := scalp + (radial / length) * amount if length > 1e-5 else scalp
-			if short_cut and v > 0.82:
+			if short_hair and v > 0.82:
 				var offset := _short_crown(cx * r / hs, sz * r / hs, phase, side, sweep_phase)
-				pos.y += offset * hs * smoothstep(0.82, 0.95, v) * mask
+				pos.y += offset * crown_scale * smoothstep(0.82, 0.95, v) * mask
 			if swept_cut and sz > 0.0 and v > 0.70:
 				var cross := cx * side + 0.48 - 2.7 * (v - 0.84)
 				var crest := sweep_height * _g(cross, 0.64) * smoothstep(0.0, 0.7, sz) * 0.73
@@ -2830,10 +2887,12 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				_normal_sum[index] = _normal_sum[index].normalized().lerp(radial, 0.55)
 	if not bald:
 		var crown := Vector3(0.0, p.height + thick + 0.0018 * hs, head_c.z)
-		if short_cut:
-			crown.y += _short_crown(0.0, 0.0, phase, side, sweep_phase) * hs
+		if short_hair:
+			crown.y += _short_crown(0.0, 0.0, phase, side, sweep_phase) * crown_scale
 		var top: int = _vert(crown, Vector2(0.0, 1.0), part, 1.0, 0.0)
 		_cap(prev, n, top, Vector3.UP)
+		if crowd_cap:
+			_crowd_curls(scalp_start, n, head_c)
 		if not crowd:
 			if curly:
 				# Each ridge represents a bundle of fibres. Spread the light
