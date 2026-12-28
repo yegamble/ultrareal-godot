@@ -1969,7 +1969,8 @@ func update_crowd(dt: float) -> void:
 		var target := 0.0
 		if activity == ACT_WALK:
 			target = clampf(_walking_look(dt, w_walk), -0.48, 0.48)
-		_look_yaw = lerpf(_look_yaw, target, 1.0 - exp(-6.5 * _head_dt(dt)))
+		var neck_dt := dt if _eye_lead == 0.0 else _head_dt(dt)
+		_look_yaw = lerpf(_look_yaw, target, 1.0 - exp(-6.5 * neck_dt))
 		if activity == ACT_WALK:
 			_walk_eyes(target, dt)
 	if activity != ACT_WALK:

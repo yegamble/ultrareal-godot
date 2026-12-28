@@ -62,6 +62,40 @@ void vertex() {
 		pad *= 1.0 - smoothstep(0.024, 0.112, abs(UV.x));
 		VERTEX += lip_travel * pad;
 	}
+	// On a hoodie the shoulder seam runs from the collar to the
+	// armhole. Keep it in the shirt's rest coordinates as the arm lifts.
+	if (v_part == 0.0 && misc.z == 5.0 && CUSTOM0.y < cloth.z && CUSTOM0.y > cloth.z - 0.17) {
+		float drop = 1.75 * (cloth.z - CUSTOM0.y);
+		float x = abs(UV.x);
+		float yoke = smoothstep(0.048, 0.115, x) * smoothstep(0.03, 0.085, abs(UV.y));
+		yoke *= smoothstep(0.032, 0.073, drop) * (1.0 - smoothstep(0.19, 0.29, drop));
+		float seam = x - (0.062 + drop * (0.64 - 0.69 * drop));
+		// Compare skinned depth with the same panel at rest, scaling
+		// both by height. A shoulder moving forward gathers the front
+		// while releasing the back. Limit the response during a bend.
+		float draw = (VERTEX.z * CUSTOM0.y - UV.y * VERTEX.y / 1.75) * sign(UV.y);
+		// Opposite hip flexion draws the fabric diagonally. Pivot the
+		// loose fold near the armhole, leaving the sewn edge in place.
+		// Reverse on the back panel. Equal hip flexion adds no twist.
+		float twist = 0.32 * (folds.z - folds.x) * sign(UV.x * UV.y);
+		float gather = clamp(0.66 + 7.0 * draw + twist, 0.30, 1.0);
+		float pitch = 0.54 + twist;
+		float line = drop + pitch * (x - 0.17) - 0.1712 + 0.023 * gather;
+		// Parallel profiles for the seam, its rolled edge and the fold.
+		vec3 widths = vec3(0.025, 0.032, 0.046);
+		vec3 t = clamp(vec3(seam, seam + 0.024, line) / widths, vec3(-1.0), vec3(1.0));
+		vec3 mask = 1.0 - smoothstep(vec3(0.0), vec3(1.0), abs(t));
+		vec3 height = vec3(-0.0025, 0.003, -0.004 * gather);
+		VERTEX += NORMAL * (yoke * dot(height, mask));
+		v_c0.w -= yoke * (0.58 * mask.x + 0.36 * gather * mask.z);
+		// Negative slopes of the same profiles turn the normal toward
+		// the lowered fabric. Soften on a coarse skinned triangle.
+		vec3 slope = height * (6.0 * t * (1.0 - abs(t))) / widths;
+		vec2 tilt = (slope.x + slope.y) * vec2(1.0, 0.64 - 1.38 * drop);
+		tilt += slope.z * vec2(pitch, -1.0);
+		tilt.x *= sign(UV.x);
+		NORMAL = normalize(NORMAL + vec3(tilt * (0.65 * yoke), 0.0));
+	}
 	// A rising thigh pushes its own front panel out. Fade at the waist
 	// and side seam. The opening and relief follow the same hip load.
 	if (v_part == 0.0 && (misc.z == 4.0 || misc.z == 6.0) && UV.y > 0.0) {

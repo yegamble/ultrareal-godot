@@ -294,11 +294,19 @@ func _process_body(delta: float) -> void:
 	if _cand.size() > 1:
 		_rank_candidates()
 	var slots: int = near_count
+	# Visibility already released rigs outside this list. After the
+	# last holder and the last free slot, the rest can only join the crowd.
+	var unvisited_rigs := _rig_count - _free_rigs.size()
 	for p: Person in _cand:
-		if slots > 0 and (p.tier == 2 or p.dist < near_range) and _ensure_mesh(p):
+		if slots <= 0 and unvisited_rigs == 0:
+			break
+		var held := p.tier == 2
+		if held:
+			unvisited_rigs -= 1
+		if slots > 0 and (held or p.dist < near_range) and _ensure_mesh(p):
 			p.wants_rig = true
 			slots -= 1
-		elif p.tier == 2:
+		elif held:
 			_rig_release(p)
 	_order.clear()
 	_order.append_array(_cand)
@@ -438,8 +446,11 @@ func _process_body(delta: float) -> void:
 		fr[&"people.crowd_max_write"] = maxi(int(fr.get(&"people.crowd_max_write", 0)), longest_write_us)
 		var previous := int(fr.get(&"people.crowd_slowest", 0))
 		fr[&"people.crowd_slowest"] = maxi(previous, longest_us)
+		# Reuse the visibility start. Two scans in one frame contribute a
+		# combined duration, which cannot describe a single interval.
+		var counts := FrameProbe.counts
+		counts[&"visibility_start_us"] = -1 if counts.has(&"visibility_start_us") else ts
 		if longest_us > previous:
-			var counts := FrameProbe.counts
 			counts[&"crowd_slow_start_us"] = slow_start
 			counts[&"crowd_slow_ordinal"] = slow_ordinal
 			counts[&"crowd_slow_hidden"] = int(slow_hidden)
@@ -471,6 +482,14 @@ func _process_body(delta: float) -> void:
 		FrameProbe.end(&"people.occupancy", to)
 	stat_update_ms = float(Time.get_ticks_usec() - t0) * 0.001
 	stat_update_ms_max = maxf(stat_update_ms_max, stat_update_ms)
+
+
+## One scan, relative to the start of a retained trace frame.
+static func visibility_timing(probes: Dictionary, counts: Dictionary, frame_start_us: int) -> Dictionary:
+	var start := int(counts.get(&"visibility_start_us", -1))
+	if start < frame_start_us or not probes.has(&"people.visibility"):
+		return {}
+	return {"start_us": start - frame_start_us, "duration_us": int(probes[&"people.visibility"])}
 
 
 ## Project one captured interval into its containing frame. Only trace
