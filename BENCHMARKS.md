@@ -111,6 +111,14 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Silver hair and glances · 2026-12-28
+
+[Matched renders and measurements](docs/reports/silver-hair-and-glances.md) against 1cda034 on Linux x86-64 EPYC 9V74 with four CPUs of quota. Godot 4.5.2 Forward+ used software Vulkan on llvmpipe at 1600×900 with FSR2, Laptop 0.75 and Medium 0.80. Two shader coefficients changed. There are no new texture reads, operations, materials or vertices. In the two-second five-person replay, Laptop retained 23 draws and 199,734 primitives, Medium 35 and 332,890. All 25 controlled views or sequences and 14 suburb street captures completed. Repeating the oblique pans with the tighter 0.65 alignment limit reproduced all 18 images byte for byte. These timings do not predict hardware GPU or Mac performance.
+
+All four supplemental Linux headless minutes passed. The native walks peaked at 37 people visible. Their p99 times were 8.462 and 8.733 ms and their maxima were 43.193 and 20.368 ms. The first peak had 41.278 ms between callbacks, only 0.389 ms processing people and a 58.740 ms gap in the external samples. There is insufficient timing resolution to assign the gap.
+
+The two stress runs submitted all 128 people on every one of 8,652 and 8,671 frames. Peaks were 38.537 and 34.923 ms. The first included 16.383 ms of people physics and 13.436 ms of crowd poses. The second included 18.014 ms of ranking and 12.563 ms of visibility work. The counter window around visibility reported 16.718 ms of thread execution in 15.528 ms. Counter deltas cannot be treated as exact attribution. The 255.7 ms frame remains unexplained.
+
 ## Mouth corners and limb weights · 2026-12-28
 
 [Five-metre comparisons](docs/reports/mouth-and-limb-weights.md) against 5e3f9bd on Linux x86-64 EPYC 9V74 with four CPUs of quota. Godot 4.5.2 Forward+ used llvmpipe software Vulkan at 1600×900 with FSR2. The revised mouth reuses the corner and speech masks without extra texture reads. Draws and primitives were unchanged at 11 and 72,722 for Laptop shade (0.75 scale), 35 and 363,610 for Medium sun (0.80). Hardware GPU and Mac performance remain unverified.

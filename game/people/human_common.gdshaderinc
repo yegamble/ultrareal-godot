@@ -318,10 +318,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					crown *= 0.64;
 					lock_count = 72.0;
 					bend = 1.65;
-					// Silver locks catch light intermittently above the ear.
+					// Let silver highlights break into shorter runs along a lock.
 					// Vary along existing fibres, keeping the nape sheltered.
 					float temple = smoothstep(0.64, 0.82, coord);
-					lock_y += (coord - 0.77) * 10.0 + (coord - 0.79) * 16.0 * temple;
+					lock_y += (coord - 0.77) * 18.0 + (coord - 0.79) * 25.0 * temple;
 				} else {
 					lock_y += (coord - 0.77) * 17.0;
 				}

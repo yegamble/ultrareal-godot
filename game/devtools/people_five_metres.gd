@@ -69,6 +69,12 @@ const AGE_CAST: Array[Dictionary] = [
 		"top_rgb": Color8(93, 118, 115), "bottom_rgb": Color8(87, 72, 81)},
 ]
 
+# Over two seconds the walkers cover 2.56 m. Keep the tracked path and
+# give the other four room to drift without crossing their neighbours.
+const WALK_SPACING := 0.95
+const WALK_SPEED := 1.28
+const GLANCE_YAWS: Array[float] = [0.26, 0.19, 0.12, 0.33, 0.25]
+
 
 func _run(mode: String) -> void:
 	_env()
@@ -174,9 +180,9 @@ func _run(mode: String) -> void:
 			d.hair_color = [0, 1, 2, 3, 5][i]
 			yaw = [1.90, -1.9, 2.9, -1.42, 1.46][i]
 		if variant == "glance":
-			yaw = [0.26, -0.35, -0.76, 0.33, -1.1][i]
-		var end := Vector3((i - 2) * 0.95, 0, 0)
-		var step := Vector3(sin(yaw), 0, cos(yaw)) * 1.28 / 60.0
+			yaw = GLANCE_YAWS[i]
+		var end := Vector3((i - 2) * WALK_SPACING, 0, 0)
+		var step := Vector3(sin(yaw), 0, cos(yaw)) * WALK_SPEED / 60.0
 		steps.append(step)
 		var ticks := 56 + i * 9
 		if variant == "glance":
@@ -614,7 +620,8 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 		coherence.sort()
 		strength.sort()
 		print("Temple gradient coherence %.3f, RMS %.2f" % [coherence[4], strength[4]])
-		if coherence[4] > 0.78 or strength[4] < 8.0:
+		# Long silver streaks reached 0.675 even on the softer Laptop pan.
+		if coherence[4] > 0.65 or strength[4] < 8.0:
 			push_error("Parallel grooves or lost texture over the ear")
 			return false
 		troughs.sort()
