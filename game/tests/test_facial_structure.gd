@@ -925,6 +925,61 @@ func test_temporal_hollow_above_the_outer_cheek() -> void:
 				check(relief > 0.70 and relief < 2.1, "shallow transition from temple to cheekbone")
 
 
+# Measure the silhouette of a horizontal ring. The near and crowd grids
+# have different angular spacing and share only the last crown height.
+func _vault_width(m: HumanMesh, level: float) -> float:
+	var y := m.p.chin_y + level * m.p.head_h
+	var left := 0.0
+	var right := 0.0
+	for vertex: Vector3 in m._v:
+		if is_equal_approx(vertex.y, y):
+			left = minf(left, vertex.x)
+			right = maxf(right, vertex.x)
+	return right - left
+
+
+func test_crown_taper_above_the_temples() -> void:
+	for kind: String in ["child", "female", "elder"]:
+		var low := INF
+		var high := 0.0
+		for depth: float in [0.97, 1.03]:
+			var m := HumanMesh.new()
+			m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+			m.p.head_d = m.p.head_h * (0.90 if kind == "child" else 0.85) * depth
+			m.j = HumanSkeleton.joints(m.p)
+			m._trunk(52)
+			var width := _vault_width(m, 0.660)
+			check_near(_vault_width(m, 0.700) / m.p.head_w, 0.968, 0.002, "temple width preserved")
+			var ratio := _vault_width(m, 0.900) / width
+			if kind == "child":
+				check_near(ratio, 0.669, 0.002, "preserve the rounder child head")
+			else:
+				# Neutral hm08 retains ~74% of the width at .660.
+				check(ratio > 0.68 and ratio < 0.75, "adult vault retains breadth below the cap")
+				low = minf(low, ratio)
+				high = maxf(high, ratio)
+				var back := m._jaw_start + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.900)
+				var span := m._v[back + m._jaw_columns / 2].z - m._v[back].z
+				check_near(span / m.p.head_d, 0.634, 0.002, "profile depth unchanged")
+			var slope := 0.0
+			for row: int in range(HumanMesh.HEAD_LEVELS.find(0.700), HumanMesh.HEAD_LEVELS.size()):
+				var v := HumanMesh.HEAD_LEVELS[row]
+				var next := _vault_width(m, v)
+				var inward := (width - next) / (v - HumanMesh.HEAD_LEVELS[row - 1])
+				check(inward > slope, "outline turns inward without a shelf")
+				slope = inward
+				width = next
+			var far := HumanMesh.new()
+			far.p = m.p
+			far.j = m.j
+			far.crowd = true
+			far.detail = HumanMesh.DETAIL_CROWD
+			far._trunk(14)
+			check_near(_vault_width(far, 0.992), width, 0.0008, "matching crown at crowd detail")
+		if kind != "child":
+			check(high - low > 0.018, "adult crowns vary with the resident's head proportions")
+
+
 func test_forward_cheek_normals() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var raw_peak := 0.0

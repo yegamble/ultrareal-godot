@@ -302,18 +302,22 @@ func _strip(s0: int, s1: int, n: int, c0: Vector3, c1: Vector3, opening: int = -
 	var at := _idx.size()
 	var quads := n - 1 if opening >= 0 and opening < n else n
 	_idx.resize(at + 6 * quads)
+	# The next quad starts at the end of the current one. Carry the
+	# positions even over an opening, preserving face and normal order.
+	var pb := _v[s0]
+	var pc := _v[s1]
 	for i: int in n:
-		if i == opening:
-			continue
 		var i2: int = (i + 1) % n
 		var a: int = s0 + i
 		var b: int = s0 + i2
 		var c: int = s1 + i2
 		var d: int = s1 + i
-		var pa := _v[a]
-		var pb := _v[b]
-		var pc := _v[c]
-		var pd := _v[d]
+		var pa := pb
+		var pd := pc
+		pb = _v[b]
+		pc = _v[c]
+		if i == opening:
+			continue
 		var outward := (pa + pb + pc + pd) * 0.25 - axis
 		# Both faces share the diagonal. Wind each independently, then
 		# accumulate in triangle order, including the previous rings.
@@ -582,6 +586,7 @@ var _jaw_angle: float
 var _cheek_height: float
 var _temple_depth: float
 var _temple_height: float
+var _vault_breadth: float
 var _cheek_hollow: float
 var _mouth_scale: float
 var _mouth_lift: float
@@ -615,6 +620,11 @@ var _cheek_weight: float
 var _arch_weight: float
 var _jowl_weight: float
 var _corner_weight: float
+var _alar_weight: float
+var _fold_weight: float
+var _chin_profile: float
+var _socket_depth: float
+var _inner_eye_weight: float
 var _lip_profile: float
 var _pad_weight: float
 
@@ -641,6 +651,11 @@ func _head_section(v: float) -> void:
 		width = sqrt(maxf(0.0, 1.0 - q * q))
 		front = width * 0.96 * (1.0 - 0.1 * q)
 		rear = width * 1.03
+		# The upper vault stays wide a little longer on the neutral hm08
+		# head. Ease out from the temples without changing profile depth.
+		if v > 0.70:
+			var rise := (v - 0.70) / 0.30
+			width *= 1.0 + _vault_breadth * rise * rise
 		_front_exp = lerpf(2.42, 2.0, q)
 		_rear_exp = lerpf(2.12, 2.0, q)
 	var adult: float = clampf((p.age - 10.0) / 8.0, 0.0, 1.0)
@@ -683,6 +698,17 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 		_arch_weight = _g(v - 0.39, 0.115)
 		_jowl_weight = _g(v - 0.275, 0.12)
 		_corner_weight = _g(v - 0.196, 0.028)
+		_alar_weight = _g(v - 0.335, 0.035)
+		if not crowd and v > 0.379 and v < 0.66:
+			_socket_depth = _orbit_depth * _g(v - 0.528, 0.026)
+			_inner_eye_weight = _g(v - 0.473, 0.046)
+		if v < 0.48:
+			_fold_weight = _g(v - 0.292, 0.096)
+		if v < 0.26:
+			_chin_profile = 0.0101 * _g(v - 0.054, 0.054) + 0.0019 * _g(v - 0.108, 0.028)
+			# Shift the chin pad with the front of the mandible, blending
+			# into the hollow before reaching the lip.
+			_chin_profile += _chin_projection * smoothstep(0.182, 0.107, v)
 		if v > 0.055 and v < 0.31:
 			var upper: float = (_upper_lip - 0.0007) * _g(v - 0.221, 0.023)
 			var lower: float = (_lower_lip - 0.0004) * _g(v - 0.174, 0.029)
@@ -693,7 +719,7 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 	var bump: float = _nose_projection * _g(x, _nose_width)
 	if _nose_root > 0.0 and x < 0.016:
 		bump += _nose_root * smoothstep(0.016, 0.001, x)
-	bump += 0.0047 * _g(x - _alar_width, 0.0075) * _g(v - 0.335, 0.035)
+	bump += 0.0047 * _g(x - _alar_width, 0.0075) * _alar_weight
 	# A convex nasal wing meets the recessed crease running into the cheek.
 	if not crowd and v > 0.26 and v < 0.42 and x < 0.036:
 		var wing := x - _alar_width
@@ -710,8 +736,8 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 		var across := (eye_x - 0.032) / 0.024
 		var arch := 0.572 + 0.012 * across - 0.030 * across * across
 		var span := _g(across, 1.05)
-		bump += span * (_brow_depth * _g(v - arch, 0.038) - _orbit_depth * _g(v - 0.528, 0.026))
-		bump -= 0.0018 * _g(x - 0.019, 0.010) * _g(v - 0.473, 0.046)
+		bump += span * (_brow_depth * _g(v - arch, 0.038) - _socket_depth)
+		bump -= 0.0018 * _g(x - 0.019, 0.010) * _inner_eye_weight
 	# Carry cheek volume down toward the corner of the jaw. A lean
 	# face retains a hollow, while fuller cheeks soften the bony ridge.
 	bump += _cheek * _g(x - 0.043, 0.023) * _cheek_weight
@@ -724,7 +750,7 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 	if v < 0.48 and x < 0.043:
 		var fold := x - (_alar_width + 0.007 + 0.069 * (0.32 - v))
 		var pad := (0.001 + 0.001 * _fullness) * _g(fold - 0.009, 0.013)
-		bump += (pad - 0.0012 * _g(fold, 0.0065)) * _g(v - 0.292, 0.096) * smoothstep(0.043, 0.029, x)
+		bump += (pad - 0.0012 * _g(fold, 0.0065)) * _fold_weight * smoothstep(0.043, 0.029, x)
 	# Philtrum, mouth corners, lips and chin.
 	# The philtrum fans into the two peaks of the upper lip. Its
 	# central lobe rolls over the seam between them.
@@ -740,11 +766,7 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 			bump += _mouth_pad * _pad_weight * smoothstep(0.040, 0.010, x)
 	bump -= 0.002 * _g(x - 0.026 * _mouth_scale, 0.008) * _corner_weight
 	if v < 0.26 and x < 0.08:
-		var chin := 0.0101 * _g(v - 0.054, 0.054) + 0.0019 * _g(v - 0.108, 0.028)
-		# Shift the chin pad with the front of the mandible, blending
-		# into the hollow before reaching the lip.
-		chin += _chin_projection * smoothstep(0.182, 0.107, v)
-		bump += chin * _g(x, _chin_width)
+		bump += _chin_profile * _g(x, _chin_width)
 	r += hs * bump * smoothstep(0.25, 0.72, sz)
 	if crowd or _orbit_fit <= 0.0 or sz < 0.60 or v <= 0.27 or v >= 0.68:
 		return r
@@ -869,6 +891,11 @@ func _trunk(n: int) -> void:
 	var temple_mm := 0.0 if crowd else (1.65 - 0.65 * _fullness) * smoothstep(18.0, 22.0, p.age)
 	_temple_depth = temple_mm * p.head_h / 230.0
 	_temple_height = 0.463 + 0.45 * (_cheek_height - 0.405)
+	# Use the same resident's depth variation at every detail level.
+	# Remove the age trend in BodyParams before shaping adolescent heads.
+	var growth := clampf((p.age - 12.0) / 6.0, 0.0, 1.0)
+	var depth_ratio := p.head_d / (p.head_h * lerpf(0.90, 0.85, growth))
+	_vault_breadth = smoothstep(0.0, 1.0, growth) * lerpf(0.11, 0.24, smoothstep(0.97, 1.03, depth_ratio))
 	_mouth_scale = face_rng.randf_range(0.94, 1.14)
 	_nose_drop = face_rng.randf_range(-0.014, 0.022) * maturity + 0.008 * smoothstep(42.0, 82.0, p.age)
 	_bridge_depth = face_rng.randf_range(-0.0016, 0.0035) * maturity
@@ -1336,14 +1363,24 @@ func _trunk_weights(pos: Vector3) -> void:
 	var ul: int = HumanSkeleton.L_UPPER_LEG if side_l else HumanSkeleton.R_UPPER_LEG
 	var w_th: float = smoothstep(p.hip_y + THIGH_BLEND_TOP * s, p.hip_y - 0.09 * s, y) * smoothstep(0.015 * s, p.hip_x * 0.9, ax) * 0.7
 	var rest: float = (1.0 - w_ua) * (1.0 - w_cl) * (1.0 - w_th)
-	_wadd(HumanSkeleton.HIPS, w_hips * rest)
-	_wadd(HumanSkeleton.SPINE, w_spine * rest)
-	_wadd(HumanSkeleton.CHEST, w_chest * rest)
-	_wadd(HumanSkeleton.NECK, w_neck * rest)
-	_wadd(HumanSkeleton.HEAD, w_head * rest)
-	_wadd(ua, w_ua)
-	_wadd(cl, w_cl * (1.0 - w_ua))
-	_wadd(ul, w_th * (1.0 - w_ua) * (1.0 - w_cl))
+	# Most points have only one or two influences. Skip zero-weight
+	# calls before evaluating the remaining blend factors.
+	if w_hips > 0.0:
+		_wadd(HumanSkeleton.HIPS, w_hips * rest)
+	if w_spine > 0.0:
+		_wadd(HumanSkeleton.SPINE, w_spine * rest)
+	if w_chest > 0.0:
+		_wadd(HumanSkeleton.CHEST, w_chest * rest)
+	if w_neck > 0.0:
+		_wadd(HumanSkeleton.NECK, w_neck * rest)
+	if w_head > 0.0:
+		_wadd(HumanSkeleton.HEAD, w_head * rest)
+	if w_ua > 0.0:
+		_wadd(ua, w_ua)
+	if w_cl > 0.0:
+		_wadd(cl, w_cl * (1.0 - w_ua))
+	if w_th > 0.0:
+		_wadd(ul, w_th * (1.0 - w_ua) * (1.0 - w_cl))
 
 
 ## Folded shirt / jacket collar. The front points sit lower and further
@@ -2967,6 +3004,26 @@ func _hair_curtain(rings: int, part: float) -> void:
 		# inner radius and distant silhouette unchanged.
 		var taper: float = 0.0 if crowd else smoothstep(0.74, 1.0, u)
 		var drop: float = smoothstep(p.shoulder_y + 0.108 * s, p.shoulder_y - 0.012 * s, yy)
+		# Skinning follows the undeformed height, including at the hem.
+		var neck := smoothstep(p.neck_y + 0.02 * s, p.neck_y - 0.06 * s, yy)
+		var opening := 0.0
+		var fall := 0.0
+		var hem := 0.0
+		var released := 0.0
+		var reach := 0.0
+		var follow := 0.0
+		if crowd:
+			_wreset()
+			_wadd(HumanSkeleton.HEAD, 1.0 - neck)
+			_wadd(HumanSkeleton.CHEST, neck)
+		else:
+			opening = 0.77 + 0.23 * smoothstep(0.0, 0.14, u)
+			fall = smoothstep(0.26, 0.66, u)
+			hem = hs * smoothstep(0.55, 1.0, u)
+			released = neck * smoothstep(p.neck_y - 0.015 * s, y_bot, yy)
+			var t := (p.chin_y + 0.674 * p.head_h - yy) / (0.205 * hs)
+			reach = 1.0 - smoothstep(1.04, 1.35, t)
+			follow = _lock_weight(t, false)
 		var start: int = _v.size()
 		for i: int in n:
 			# Crescent: outer arc from left-front around the back to right-front,
@@ -2987,13 +3044,12 @@ func _hair_curtain(rings: int, part: float) -> void:
 			var coverage := 1.0
 			if not crowd:
 				# Start the curtain inside the scalp to hide the top cap.
-				pos = c.lerp(pos, 0.77 + 0.23 * smoothstep(0.0, 0.14, u))
+				pos = c.lerp(pos, opening)
 				var wave: float = sin(phase + u * 8.0 + 3.0 * a)
 				pos.x += hs * 0.009 * wave
 				pos.z += hs * (0.012 * sin(8.0 * a + u * 4.0) + 0.008 * wave)
 				# Let the shoulder locks fan out in waves. Pair the two
 				# sides of the crescent so a split goes cleanly through it.
-				var fall := smoothstep(0.26, 0.66, u)
 				var curl := sin(phase + 10.0 * a - 11.0 * u)
 				pos.x += cxa * hs * fall * (0.010 * curl + 0.007 * edge)
 				flow = 0.68 * arc + 0.012 * wave + 0.006 * curl
@@ -3004,31 +3060,28 @@ func _hair_curtain(rings: int, part: float) -> void:
 					var tuck: float = smoothstep(0.23, 0.33, v) * smoothstep(-0.065 * hs, -0.022 * hs, pos.z)
 					var limit: float = 0.495 * p.head_w * rr
 					pos.x = lerpf(pos.x, clampf(pos.x, -limit, limit), tuck)
-				pos.y += hs * smoothstep(0.55, 1.0, u) * (0.043 * absf(cxa) + 0.022 * sin(a * 6.0 + phase))
+				pos.y += hem * (0.043 * absf(cxa) + 0.022 * sin(a * 6.0 + phase))
 				# Shorter surface layers expose the lengths underneath.
 				if outer and taper > 0.0:
 					pos.y += hs * taper * (0.010 + 0.004 * sin(phase + 9.0 * a))
 			if not outer:
 				pos.z += 0.002
-			_wreset()
-			var wn: float = smoothstep(p.neck_y + 0.02 * s, p.neck_y - 0.06 * s, yy)
-			var free: float = 0.0
 			if not crowd:
-				free = wn * smoothstep(p.neck_y - 0.015 * s, y_bot, yy) * (0.88 + 0.12 * sin(phase + 4.0 * a))
+				var wn := neck
+				var free := released * (0.88 + 0.12 * sin(phase + 4.0 * a))
 				# Match the lock at the same height on both layers of the front
 				# edge. Fade across the next two columns and below the tip.
 				var distance: float = absf(arc - loose_arc)
 				if distance < 0.2:
-					var t: float = (p.chin_y + 0.674 * p.head_h - yy) / (0.205 * hs)
-					var blend: float = (1.0 - smoothstep(1.04, 1.35, t)) * (1.0 - smoothstep(0.0, 0.2, distance))
-					var follow: float = _lock_weight(t, false)
+					var blend := reach * (1.0 - smoothstep(0.0, 0.2, distance))
 					pos.z = lerpf(pos.z, minf(pos.z, hs * 0.008), blend)
 					wn = lerpf(wn, follow, blend)
 					free = lerpf(free, follow, blend)
 				pos.z -= edge * drop * 0.043 * s
-			_wadd(HumanSkeleton.HEAD, 1.0 - wn)
-			_wadd(HumanSkeleton.CHEST, wn - free)
-			_wadd(HumanSkeleton.LOOSE_HAIR, free)
+				_wreset()
+				_wadd(HumanSkeleton.HEAD, 1.0 - wn)
+				_wadd(HumanSkeleton.CHEST, wn - free)
+				_wadd(HumanSkeleton.LOOSE_HAIR, free)
 			_vert(pos, Vector2(k, u), part, u, flow, coverage)
 		if prev >= 0:
 			_crescent_strip(prev, start, n, prev_c + Vector3(0, 0, -0.03), c + Vector3(0, 0, -0.03))
