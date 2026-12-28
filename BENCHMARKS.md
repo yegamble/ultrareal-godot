@@ -111,6 +111,22 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd heads · 2026-12-28
+
+[Street, lighting and motion comparisons](docs/reports/crowd-head.md) against fd302f8. Linux x86-64, EPYC 9V74 VM, four CPUs of quota, Godot 4.5.2. Laptop and Medium used Vulkan llvmpipe at 1600 × 900 with FSR2 at 0.75 and 0.80. Hardware GPU cost and performance on M2 or MacBook Neo remain unverified.
+
+Each crowd template adds 26 vertices and 36 triangles. The adult template goes from 1,050 to 1,076 vertices. The five near meshes keep their vertex and triangle counts. The instance remains 20 floats. No extra draw, mesh per person, texture or update step. Silver caps use additional filtered fragment arithmetic.
+
+Headless construction probe. In one process, alternate the order of the old and revised HumanMesh.build calls, discarding four warm-up pairs. Across 32 pairs the four canonical crowd templates together took 17.95 → 18.19 ms median at setup. Across 16 pairs the five AGE_CAST near meshes together took 161.1 → 159.2 ms median. Paired differences had wide interquartile ranges of −0.76 to +1.23 ms and −10.8 to +28.2 ms respectively. No reliable speedup. These are CPU construction costs.
+
+Run the windowed unattended res://devtools/people_five_metres.gd with --disable-render-loop, --fixed-fps 60 and a scratch output directory per case. Medium residents check-lid check-rest measured 15.4% median iris contrast and 6.0% minimum. Medium age side check-age measured a 9-level ear-to-nape peak. Laptop residents shade check-socket and both age glance sequences also passed their checks.
+
+Run res://devtools/crowd_face_preview.gd with the same flags and the scalp argument. Changing only hair dye moved the rear scalp by 78.93 luma levels and the crown by 0.07. Changing only shirt dye moved the shirt by 205.06 and the neck by 0.00. Under the same probe the original shader failed with a rear difference of 0.00, and the rejected collar trial failed with a neck difference of 79.63.
+
+On 2a1fa15 run python3 tools/trace_walk_linux.py --minute, then repeat adding --crowd. Both headless native traces passed the unchanged 100 ms maximum. Laptop recorded 8,687 frames with a peak of 37 visible people, p99 of 9.17 ms and a maximum of 26.878 ms. The crowd run submitted all 128 walkers on every one of 8,626 frames. Its peak was 49.768 ms, including 12.443 ms on visibility and 11.226 ms on near poses. A 20.1 ms gap between external samples limits attribution.
+
+During verification of fd302f8, running software captures alongside the local suite gave IPC and Laptop people peaks of 141.0 and 71.6 ms. Repeating the entire suite on that same revision after the capture jobs exited gave 20.0 and 14.9 ms. Each run peaked at 37 visible residents. Keep the timing tests isolated. Neither comparison identifies the cause of the historical 255.7 ms hitch.
+
 ## Crowd heel strike · 2026-12-28
 
 [Matched frames and contact measurements](docs/reports/crowd-step.md) against 644c326. Linux x86-64, EPYC 9V74 VM, four CPUs of quota, Godot 4.5.2. The 1600×900 Forward+ captures used Vulkan llvmpipe with Laptop at 0.75 scale and Medium at 0.80, both FSR2. No physical GPU or Apple hardware was measured. There is no tools/perf_gate.sh in this checkout. Medium frame rate remains unverified.

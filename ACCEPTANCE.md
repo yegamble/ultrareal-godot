@@ -15,7 +15,7 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
-Linux checks PASS for [walking across detail levels](docs/reports/crowd-step.md). The lower sole stayed within 12 mm of the ground on three straight walks. The crowd still loses ears and receding hair. Tier 2 Characters remains open.
+Linux checks PASS for [walking across detail levels](docs/reports/crowd-step.md). The lower sole stayed within 12 mm of the ground on three straight walks. Linux [scalp and ear tests](docs/reports/crowd-head.md) PASS on all four crowd templates. Glasses still vanish and the jaw changes. Tier 2 Characters remains open.
 
 Linux visual checks PASS for [crown proportions](docs/reports/crown-proportions.md). Crown breadth varies by resident up close and by shared body template in the crowd. Five-metre street differences remain small. [Linux measurements](BENCHMARKS.md#crown-proportions--2026-12-28). Tier 2 Characters remains open.
 
