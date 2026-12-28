@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-28
 
+- [Eyelids and cheeks in motion and shade](docs/reports/crowd-orbit.md). Shared faces use the authored brow and cheek surface directions. The hard lower lid softens. Hair still catches the light as a solid cap on more distant walkers.
+
 - [Facial hair across detail levels](docs/reports/crowd-facial-hair.md). The crowd keeps the same stubble level or beard cut. Dark beards still lose definition in shade and the shared jaw lacks beard volume.
 
 - [Long hair at the ear](docs/reports/crowd-hair-at-ear.md). Both partings clear the outer ear during a glance. The loose ends still taper too abruptly on some shoulders.
