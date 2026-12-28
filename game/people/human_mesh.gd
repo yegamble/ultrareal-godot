@@ -1580,6 +1580,11 @@ func _arm(sg: float, n: int) -> int:
 			ww = 0.5
 			along = 0.996
 		var wtop: float = (1.0 - smoothstep(-0.045 * s, 0.01 * s, t)) * 0.45
+		_wreset()
+		_wadd(b0 + 1, (1.0 - we) * (1.0 - wtop))
+		_wadd(b0 + 2, we * (1.0 - ww))
+		_wadd(b0 + 3, ww)
+		_wadd(b0, wtop)
 		for i: int in n:
 			var th: float = -PI * 0.5 + TAU * float(i) / float(n)
 			var pos: Vector3 = c + fr[0] * (cos(th) * r * ls) + fr[1] * (sin(th) * r * fs)
@@ -1596,11 +1601,6 @@ func _arm(sg: float, n: int) -> int:
 				var gather: float = sin(3.0 * th + sg + float(p.seed % 17))
 				pos += (pos - c).normalized() * (0.004 * s * gather)
 				pos += d * (0.005 * s * gather)
-			_wreset()
-			_wadd(b0 + 1, (1.0 - we) * (1.0 - wtop))
-			_wadd(b0 + 2, we * (1.0 - ww))
-			_wadd(b0 + 3, ww)
-			_wadd(b0, wtop)
 			var around := fposmod(th / TAU, 1.0)
 			var uv := Vector2(around, along)
 			if checked:
@@ -1725,15 +1725,15 @@ func _hand(sg: float, n: int, arm: int) -> void:
 			hw = 0.030 * hs
 			ht = 0.0185 * hs
 		var start: int = _v.size()
+		_wreset()
+		var ww: float = 0.5 if ri == 0 and not crowd else smoothstep(-0.01, 0.02 * s, t)
+		_wadd(b0 + 3, ww)
+		_wadd(b0 + 2, 1.0 - ww)
 		for i: int in n:
 			var th: float = -PI * 0.5 + TAU * float(i) / float(n)
 			var pos: Vector3 = c + lat * (_se(cos(th), 2.6) * ht) + fwd * (_se(sin(th), 2.6) * hw)
 			if not crowd:
 				pos -= d * (0.009 * hs * sin(th) * sin(th) * smoothstep(0.35, 0.54, u))
-			_wreset()
-			var ww: float = 0.5 if ri == 0 and not crowd else smoothstep(-0.01, 0.02 * s, t)
-			_wadd(b0 + 3, ww)
-			_wadd(b0 + 2, 1.0 - ww)
 			_vert(pos, Vector2(u, 0.0), PART_HAND, u, fposmod(th / TAU, 1.0))
 		if prev >= 0:
 			if ri == 1:
@@ -1967,6 +1967,11 @@ func _leg(sg: float, n: int) -> void:
 		var wk: float = smoothstep(l1 - 0.045 * s, l1 + 0.04 * s, t)
 		var wa: float = smoothstep(total - 0.025 * s, total + 0.01 * s, t)
 		var wh: float = (1.0 - smoothstep(-0.06 * s, 0.03 * s, t)) * 0.35
+		_wreset()
+		_wadd(l0, (1.0 - wk) * (1.0 - wh))
+		_wadd(l0 + 1, wk * (1.0 - wa))
+		_wadd(l0 + 2, wa)
+		_wadd(HumanSkeleton.HIPS, wh)
 		for i: int in n:
 			var th: float = -PI * 0.5 + TAU * float(i) / float(n)
 			var cs: float = cos(th)
@@ -1994,11 +1999,6 @@ func _leg(sg: float, n: int) -> void:
 				offset = lerpf(-0.012, 0.009, fullness) - sn * (0.003 + 0.010 * fullness)
 			var pos: Vector3 = c + fr[0] * (cs * (rr * 0.96 - side_take)) + fr[1] * (sn * rr - back * s * maxf(-sn, 0.0) * 1.6)
 			pos += d * (offset * s)
-			_wreset()
-			_wadd(l0, (1.0 - wk) * (1.0 - wh))
-			_wadd(l0 + 1, wk * (1.0 - wa))
-			_wadd(l0 + 2, wa)
-			_wadd(HumanSkeleton.HIPS, wh)
 			if not crowd and t < 0.16 * s:
 				_hips.append(_v.size())
 			var around: float = fposmod(th / TAU, 1.0)
@@ -2057,6 +2057,10 @@ func _shoe(sg: float, n: int) -> void:
 		var medial_shift: float = -sg * 0.006 * fs * smoothstep(0.4, 0.9, u)
 		var c: Vector3 = Vector3(A.x, 0.0, A.z) + fwd * along + lat * medial_shift + Vector3(0.0, toe_spring, 0.0)
 		var start: int = _v.size()
+		_wreset()
+		var wt: float = smoothstep(ball_u - 0.06, ball_u + 0.08, u)
+		_wadd(l0 + 2, 1.0 - wt)
+		_wadd(l0 + 3, wt)
 		for i: int in n:
 			var th: float = -PI * 0.5 + TAU * float(i) / float(n)
 			var cs: float = cos(th)
@@ -2064,10 +2068,6 @@ func _shoe(sg: float, n: int) -> void:
 			var e: float = 3.2 if sn < 0.0 else 2.2
 			var y: float = h * 0.5 + _se(sn, e) * h * 0.5
 			var pos: Vector3 = c + lat * (_se(cs, e) * hw) + Vector3(0.0, y, 0.0)
-			_wreset()
-			var wt: float = smoothstep(ball_u - 0.06, ball_u + 0.08, u)
-			_wadd(l0 + 2, 1.0 - wt)
-			_wadd(l0 + 3, wt)
 			_vert(pos, Vector2(u, y / fs), PART_SHOE, u, th / TAU)
 		if prev >= 0:
 			_strip(prev, start, n, prev_c, c + Vector3(0, h * 0.5, 0))

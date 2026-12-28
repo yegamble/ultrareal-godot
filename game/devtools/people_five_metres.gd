@@ -502,6 +502,7 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 	var strength: Array[float] = []
 	var corners: Array[float] = []
 	var troughs: Array[float] = []
+	var lip_ends: Array[float] = []
 	var gaze: Array[float] = []
 	var grain: Array[float] = []
 	var throat: Array[float] = []
@@ -582,6 +583,12 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 			if peak > 6:
 				print("Hairline step %d pixels at frame %d" % [peak, frame])
 				return false
+			# Keep the centre visible as the weaker corner fades.
+			var crease := lip_crease(image, Vector2i(803 - frame, 487))
+			if crease.y < 20.0 or crease.y > 47.0:
+				push_error("Lost or overdrawn contact between the lips")
+				return false
+			lip_ends.append(minf(crease.x, crease.z) / crease.y)
 			var profile := forelock_profile(edge, 16)
 			throat.append(collar_step(image, Vector2i(794 - frame, 496)))
 			chin.append(chin_step_share(image, Vector2i(802 - frame, 494)))
@@ -663,6 +670,11 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 	print("Sharpest two rows carry %.1f%% of chin contrast" % (100.0 * chin[4]))
 	if chin[4] < 0.20 or chin[4] > 0.88:
 		push_error("Flat chin or narrow stripe under the jaw")
+		return false
+	lip_ends.sort()
+	print("Weaker mouth corner %.1f%% of the centre dip" % (100.0 * lip_ends[4]))
+	if lip_ends[4] < 0.10 or lip_ends[4] > 0.70:
+		push_error("Missing corner or untapered lip on the older walker")
 		return false
 	print("Largest hairline step %d pixels" % peak)
 	depths.sort()

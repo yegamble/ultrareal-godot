@@ -620,17 +620,19 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// the hollow above the chin. Leave its edge lit.
 						float shade = 1.0 - smoothstep(0.0, 0.029, abs(dy + 0.055 * fullness));
 						albedo *= 1.0 - 0.48 * still * shade * width * width;
-						// Taper the contact line into the cheek, preserving
-						// the centre when a corner turns away from view.
-						float taper = still * smoothstep(0.48, 1.05, mx);
-						lips *= 1.0 - 0.30 * taper;
+						// The raised corner compresses into the cheek. Let the
+						// opposite end fade earlier as the lip relaxes, leaving
+						// the centre and the opening during speech intact.
+						float compression = clamp(8.0 * lift, -0.15, 0.15);
+						float taper = still * smoothstep(0.16, 0.84, mx - compression);
+						lips *= 1.0 - 0.42 * taper;
 						albedo = mix(albedo, tint, lips);
 						float corner = hh_ellipse(vec2(mx, dy), vec2(0.91, -0.003), vec2(0.22, 0.017), 0.73);
 						// Light falls off into the corners as the lips part.
 						// Reuse the lip and crease masks to keep the centre roll lit.
 						float recess = (1.0 - small) * (1.0 - quiet) * max(lips, corner) * (1.0 - width);
 						occl *= 1.0 - 0.86 * recess;
-						albedo *= 1.0 - 0.38 * corner * (1.0 - taper) - 0.30 * recess;
+						albedo *= 1.0 - 0.38 * corner * (1.0 - taper) - 0.41 * recess;
 						// Let the lower lip drop more than the upper. Only
 						// speech can expose the teeth or open the jaw.
 						float contact = abs(dy + 0.006 * parted) - gap - 0.010 * parted;
