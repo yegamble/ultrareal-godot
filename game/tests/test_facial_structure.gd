@@ -1204,3 +1204,43 @@ func test_chin_shadow_spreads_below_the_pad() -> void:
 		var level := 120 - 10 * y
 		patch.fill_rect(Rect2i(0, y, 5, 1), Color8(level, level, level))
 	check_near(Capture.chin_step_share(patch, top), 1.0 / 3.0, 0.001, "even roll")
+
+
+# Trace both sides of the skull in profile, leaving out the centre fan.
+func _crown_outline(m: HumanMesh, front: bool) -> PackedVector2Array:
+	var line := PackedVector2Array()
+	for v: Vector3 in m._v:
+		var level := (v.y - m.p.chin_y) / m.p.head_h
+		if level < 0.63 or level > 0.994 or absf(v.x) > 0.00001:
+			continue
+		if (v.z > 0.0) == front:
+			line.append(Vector2(v.z, v.y))
+	return line
+
+
+func test_crowd_crown_follows_the_detailed_profile() -> void:
+	for kind: String in CrowdRenderer.KINDS:
+		var near := HumanMesh.new()
+		near.p = BodyParams.from_identity(BodyParams.canonical(kind))
+		near.j = HumanSkeleton.joints(near.p)
+		near._trunk(52)
+		var far := HumanMesh.new()
+		far.p = near.p
+		far.j = near.j
+		far.crowd = true
+		far.detail = HumanMesh.DETAIL_CROWD
+		far._trunk(14)
+		for front: bool in [true, false]:
+			var profile := _crown_outline(far, front)
+			var samples := _crown_outline(near, front)
+			check_eq(profile.size(), 4, "four existing rows above the brow")
+			check_eq(samples.size(), 11, "detailed reference samples")
+			var worst := 0.0
+			for point: Vector2 in samples:
+				var distance := INF
+				for i: int in range(1, profile.size()):
+					var closest := Geometry2D.get_closest_point_to_segment(point, profile[i - 1], profile[i])
+					distance = minf(distance, closest.distance_to(point))
+				worst = maxf(worst, distance)
+			print("    %s front=%s peak %.2f mm" % [kind, front, worst * 1000.0])
+			check(worst < 0.013 * near.p.head_h, kind + " crown follows detailed outline")
