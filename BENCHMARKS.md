@@ -111,6 +111,20 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd curls · 2026-12-28
+
+[Street and cast comparisons](docs/reports/crowd-hairline.md) against d5788a2. The curl offsets and normal changes are computed once on the four 113-vertex caps. No new vertices, textures, draws or instance words. The shader adds a procedural noise sample and a sine on resolved, non-silver cap pixels. The new appearance and geometry tests failed on the previous code. All 169 focused tests passed here, along with the scalp and chin renders. The Medium front hold reproduced the chosen variant byte for byte.
+
+Run the 800 × 450 crowd_face_preview.gd curls check with the render loop disabled. At 180 pixels per head height, dye-isolated widths above the temples were 128.8 px for both cuts before, then 127.8 short and 150.3 curly. An earlier version exposed 225 pixels of sky inside the two silhouettes. Anchoring the first two rows over the ears closed all sampled gaps.
+
+Linux EPYC 9V74 VM, four CPUs of quota, Godot 4.5.2. Laptop and Medium captures use Vulkan llvmpipe and FSR2 at 0.75 and 0.80 of 1600 × 900 respectively. No hardware GPU measurements, M2 or MacBook Neo tests.
+
+At 026fd95 run python3 tools/trace_walk_linux.py --minute, then repeat with --crowd. The first headless Laptop walk FAILED the opt-in 100 ms limit. Over 8,650 frames with up to 37 people visible, p99 was 9.126 ms. Frame 58 reached 143.469 ms, including 54.216 ms in people processing and 78.567 ms across four physics steps. Of the latter, 29.558 ms was in people physics. The main thread recorded 142.967 ms running, no runnable wait and no cgroup throttling. The simulation client took 0.141 ms in process. This spread across callbacks does not isolate one cause.
+
+The first stress walk passed. It submitted 128 walkers on each of 8,634 frames. The longest frame took 76.616 ms with 3.073 ms in people processing and a 21.459 ms sampler gap.
+
+Unchanged repeats passed. Laptop reached 37 visible over 8,693 frames with p99 9.144 ms and peak 25.987 ms. The 128-person repeat preserved every submission for 8,592 frames and peaked at 93.616 ms. Visibility took 78.245 ms. The single sampled CPU registered 80 ms of steal in a 96.74 ms window. These overlapping counters cannot be added or subtracted to infer game cost. The earlier 255.7 ms hitch remains unresolved.
+
 ## Crowd skull · 2026-12-28
 
 [Paired five-metre renders and outline measurements](docs/reports/crowd-crown.md) against 7258f56. Only two template rows change height. The near meshes, vertex counts, shader and 20-float instance stride remain unchanged. The new profile regression failed on the previous mesh and passed here. The hair, facial structure and people detail groups passed 162 tests. The scalp and chin renders passed. The Medium front hold matched the selected prototype byte for byte.
