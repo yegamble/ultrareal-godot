@@ -4,6 +4,7 @@ extends "res://devtools/people_preview.gd"
 ## or "glance" for the full turn and release at the inspection scale.
 ## "dye" checks trouser colour across the skin byte boundary.
 ## "scalp" checks receding hair and collar coverage in profile.
+## "chin" checks the shadow across the jaw and upper throat in skylight.
 ## "shoulder" reverses a glance with the stride frozen at tick 60.
 
 
@@ -21,7 +22,7 @@ func _run(mode: String) -> void:
 		pose.snap(Vector3((i - 1) * 1.04, 0, 0), 0.0)
 		pose.activity = HumanPose.ACT_WALK
 		walkers.append(pose)
-	if mode in ["shoulder", "dye", "scalp"]:
+	if mode in ["shoulder", "dye", "scalp", "chin"]:
 		cam.fov = 14
 		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		root.scaling_3d_scale = 1.0
@@ -31,6 +32,8 @@ func _run(mode: String) -> void:
 			ok = await _check_dye(crowd)
 		elif mode == "scalp":
 			ok = await _check_scalp(crowd)
+		elif mode == "chin":
+			ok = await _check_chin(crowd)
 		else:
 			ok = await _check_shoulders(crowd, walkers[1])
 		crowd.free_rids()
@@ -223,3 +226,48 @@ func _dye_change(a: Image, b: Image, area: Rect2) -> float:
 		for x: int in range(box.position.x, box.end.x):
 			total += absf(_luma(a.get_pixel(x, y)) - _luma(b.get_pixel(x, y)))
 	return total / maxi(1, box.get_area())
+
+
+# Match the scalp control's 180 px per head height, facing the camera.
+# Remove direct sunlight so a cast shadow cannot mask missing occlusion.
+func _check_chin(crowd: CrowdRenderer) -> bool:
+	for child in root.get_children():
+		if child is DirectionalLight3D:
+			child.hide()
+	var p := crowd.templates[0]
+	cam.position = Vector3(0.0, p.chin_y, 5.0)
+	cam.look_at(Vector3.UP * p.chin_y)
+	cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))
+	crowd.begin()
+	crowd.add(0, Transform3D.IDENTITY, CrowdRenderer.pack_look(p, 0.4), true,
+		0.0, 0.0, 0.0, 0.0, 0.0)
+	crowd.commit()
+	await process_frame
+	RenderingServer.force_draw(false, 0.05)
+	var frame := root.get_texture().get_image()
+	BenchUtil.save_image(frame, out_dir.path_join("chin.png"))
+	# Compare both cheeks to the central strip below the chin at y=225.
+	# Check adjacent rows across the join as well as the mean shadow.
+	var cheek := 0.0
+	for y: int in range(150, 157):
+		cheek += (_chin_row(frame, 367, y) + _chin_row(frame, 433, y)) / 14.0
+	var peak_step := 0.0
+	var shade := 0.0
+	# The centre alone misses triangular notches on either side.
+	for x: int in [365, 400, 435]:
+		var previous := _chin_row(frame, x, 209)
+		for y: int in range(210, 243):
+			var row := _chin_row(frame, x, y)
+			peak_step = maxf(peak_step, absf(row - previous))
+			previous = row
+			if x == 400 and y >= 225 and y < 237:
+				shade += row / 12.0
+	print("Cheeks %.1f, under chin %.1f, largest row step %.1f" % [cheek, shade, peak_step])
+	return shade > 0.56 * cheek and shade < 0.88 * cheek and peak_step < 0.09 * cheek
+
+
+func _chin_row(frame: Image, centre: int, y: int) -> float:
+	var total := 0.0
+	for x: int in range(centre - 7, centre + 7):
+		total += _luma(frame.get_pixel(x, y))
+	return total / 14.0

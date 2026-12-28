@@ -126,6 +126,37 @@ func test_ears_and_hair_silhouette() -> void:
 			check(crown > p.height, "hair covers the crown")
 
 
+func test_crowd_chin_shades_the_throat() -> void:
+	for kind: String in CrowdRenderer.KINDS:
+		var p := BodyParams.from_identity(BodyParams.canonical(kind))
+		var mesh := HumanMesh.build(p, true)
+		var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var neck := 1.0
+		var chin := 1.0
+		var sides := 1.0
+		for i: int in points.size():
+			var part := tags[4 * i]
+			if part != HumanMesh.PART_TRUNK and part != HumanMesh.PART_HEAD:
+				continue
+			var level := (points[i].y - p.chin_y) / p.head_h
+			if absf(level) > 0.08:
+				continue
+			var ao := tags[4 * i + 3]
+			var depth := (points[i].z + 0.012 * p.height / 1.75) / p.head_h
+			if depth < 0.03:
+				sides = minf(sides, ao)
+			elif part == HumanMesh.PART_TRUNK:
+				neck = minf(neck, ao)
+				if ao < 0.50:
+					check(level > -0.040 and level < -0.012, kind + " shelter just beneath jaw")
+			else:
+				chin = minf(chin, ao)
+		check(neck > 0.17 and neck < 0.48, kind + " shelter beneath chin")
+		check(chin > neck + 0.2 and chin < 0.90, kind + " shadow fades up the jaw")
+		check(sides > 0.95, kind + " light wraps around the sides")
+
+
 func test_crowd_ears_follow_the_skull() -> void:
 	for kind: String in CrowdRenderer.KINDS:
 		var m := HumanMesh.new()
