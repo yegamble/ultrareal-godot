@@ -620,7 +620,8 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 		coherence.sort()
 		strength.sort()
 		print("Temple gradient coherence %.3f, RMS %.2f" % [coherence[4], strength[4]])
-		if coherence[4] > 0.78 or strength[4] < 8.0:
+		# Long silver streaks reached 0.675 even on the softer Laptop pan.
+		if coherence[4] > 0.65 or strength[4] < 8.0:
 			push_error("Parallel grooves or lost texture over the ear")
 			return false
 		troughs.sort()
