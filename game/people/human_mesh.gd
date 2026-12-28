@@ -759,7 +759,8 @@ func _face_r(cx: float, sz: float, v: float) -> float:
 		var hollow := smoothstep(0.115, 0.0, absf(h - 0.092))
 		r += _temple_depth * arch * (0.32 * crest - hollow)
 	if _cheek_hollow > 0.0 and sz > 0.215 and sz < 0.86 and v > 0.15 and v < 0.469:
-		r -= 0.003 * (p.head_h / 0.23) * _under_arch(sz, v)
+		# A deeper cut leaves a ridge where the lower cheek meets the jaw.
+		r -= 0.0022 * (p.head_h / 0.23) * _under_arch(sz, v)
 	if v >= 0.42:
 		return r
 	var neck: float = _neck_r(cx, sz)
