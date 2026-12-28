@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-28
 
+- [Long hair at the ear](docs/reports/crowd-hair-at-ear.md). Both partings clear the outer ear during a glance. The loose ends still taper too abruptly on some shoulders.
+
 - [Cheeks in backlight](docs/reports/crowd-cheek-light.md). The side of the face now responds to low rear sun. The line across the jaw is still too straight and the ear loses its lower fold.
 
 - [Crowd necklines](docs/reports/crowd-collars.md). Shirts, knits and outer layers now follow the base of the neck on all four templates. The open jackets still lack separate flaps and facial hair disappears at the change of detail.
