@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-28
 
+- [Glasses through a change of detail](docs/reports/crowd-eyewear.md). Round and rectangular frames keep their finish and track the face during a glance. In profile the crowd frame still sits flush against the cheek.
+
 - [Shadow beneath the chin](docs/reports/crowd-jaw.md). The throat now darkens just below the jaw and catches light again near the collar. In profile the chin still changes shape, and the second walker loses his glasses.
 
 - [Heads at five metres](docs/reports/crowd-head.md). The crowd keeps ears and receding hair through a change of detail. Silver hair breaks into shorter locks, and the near eyelids turn up at the outer corners. The eyes, jaw and hoodie still change at the switch.

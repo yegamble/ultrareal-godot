@@ -109,7 +109,19 @@ static func pack_look(p: BodyParams, skin_v: float) -> Vector3i:
 		shoe = 3
 	# Reserve bits 21–23 of the first word for signed eye displacement.
 	var wear: int = shoe | (p.top << 2) | (p.bag << 5)
-	return Vector3i(pack565(p.top_color) | (flags << 16), pack565(p.bottom_color) | (clampi(roundi(skin_v * 255.0), 0, 255) << 16), pack565(p.hair_color) | (wear << 16))
+	var skin_word := pack565(p.bottom_color) | (clampi(roundi(skin_v * 255.0), 0, 255) << 16)
+	var hair_word := pack565(p.hair_color) | (wear << 16)
+	if p.glasses:
+		# The magnitude still fits 24 exact float32 bits. The sign picks
+		# the same light metal frames as HumanRig.apply_look.
+		hair_word |= 1 << 23
+		if (p.seed & 4) != 0:
+			hair_word = -hair_word
+		# The complement also distinguishes black trousers at skin index
+		# zero. The largest magnitude is exactly 2^24 in float32.
+		if posmod(p.seed, 3) == 0:
+			skin_word = ~skin_word
+	return Vector3i(pack565(p.top_color) | (flags << 16), skin_word, hair_word)
 
 
 func begin() -> void:
