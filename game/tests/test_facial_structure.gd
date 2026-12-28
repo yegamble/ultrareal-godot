@@ -1244,3 +1244,31 @@ func test_crowd_crown_follows_the_detailed_profile() -> void:
 				worst = maxf(worst, distance)
 			print("    %s front=%s peak %.2f mm" % [kind, front, worst * 1000.0])
 			check(worst < 0.013 * near.p.head_h, kind + " crown follows detailed outline")
+
+
+# Compare in chin-relative metres so a taller resident cannot disguise a
+# flattened tip. Both meshes include the resident's own vertical nose offset.
+func _profile_tip(p: BodyParams, crowd: bool) -> Vector2:
+	var m := HumanMesh.new()
+	m.p = p
+	m.j = HumanSkeleton.joints(p)
+	m.crowd = crowd
+	m.detail = HumanMesh.DETAIL_CROWD if crowd else HumanMesh.DETAIL_NEAR
+	m._trunk(14 if crowd else 52)
+	var peak := Vector2.ZERO
+	for v: Vector3 in m._v:
+		var y := v.y - p.chin_y
+		if absf(v.x) < 0.00001 and y > 0.26 * p.head_h and y < 0.46 * p.head_h and v.z > peak.x:
+			peak = Vector2(v.z, y)
+	return peak
+
+
+func test_crowd_nose_tip_follows_the_detailed_profile() -> void:
+	for kind: String in CrowdRenderer.KINDS:
+		var p := BodyParams.from_identity(BodyParams.canonical(kind))
+		var near := _profile_tip(p, false)
+		var crowd := _profile_tip(p, true)
+		var gap := (near - crowd).abs() * 1000.0
+		print("    %s nose depth %.2f mm height %.2f mm" % [kind, gap.x, gap.y])
+		check(near.x > 0.0 and crowd.x > 0.0, kind + " both profiles have a tip")
+		check(gap.x < 1.0 and gap.y < 1.0, kind + " tip stays within a millimetre")
