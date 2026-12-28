@@ -7,7 +7,7 @@ extends "res://devtools/people_preview.gd"
 ## "chin" checks the shadow across the jaw and upper throat in skylight.
 ## "glasses" compares dark and brass frames with the same bare face.
 ## "curls" isolates the hair outline by changing only the dye.
-## "eyes" checks gaze across two complexions at five metres.
+## "eyes" checks gaze, nose and lip shadows across two complexions at five metres.
 ## "shoulder" reverses a glance with the stride frozen at tick 60.
 
 
@@ -354,19 +354,20 @@ func _check_eyes(crowd: CrowdRenderer) -> bool:
 			RenderingServer.force_draw(false, 0.05)
 			frames.append(root.get_texture().get_image())
 			BenchUtil.save_image(frames.back(), out_dir.path_join("eyes%d-%d.png" % [kind, code]))
+		ok = _lower_face_visible(frames[1], kind) and ok
 		# Fixed eye centres at 180 pixels per head height on these two
 		# templates. Compare patches on either side of each pupil.
 		for side: int in [-1, 1]:
 			var x := 400 + side * (25 if kind == 0 else 22)
-			var cheek := _eye_patch(frames[1], x, 238)
+			var cheek := _face_patch(frames[1], x, 238)
 			if cheek < 1.0:
 				return false
-			var left := _eye_patch(frames[2], x - 4, 225) - _eye_patch(frames[0], x - 4, 225)
-			var right := _eye_patch(frames[0], x + 4, 225) - _eye_patch(frames[2], x + 4, 225)
-			var brow := _eye_patch(frames[1], x, 210)
-			var lid := _eye_patch(frames[1], x, 217)
-			var centre := _eye_patch(frames[1], x, 225)
-			var corners := 0.5 * (_eye_patch(frames[1], x - 7, 225) + _eye_patch(frames[1], x + 7, 225))
+			var left := _face_patch(frames[2], x - 4, 225) - _face_patch(frames[0], x - 4, 225)
+			var right := _face_patch(frames[0], x + 4, 225) - _face_patch(frames[2], x + 4, 225)
+			var brow := _face_patch(frames[1], x, 210)
+			var lid := _face_patch(frames[1], x, 217)
+			var centre := _face_patch(frames[1], x, 225)
+			var corners := 0.5 * (_face_patch(frames[1], x - 7, 225) + _face_patch(frames[1], x + 7, 225))
 			print("Eye %d gaze %.2f %.2f brow %.2f iris %.2f" % [x, left / cheek,
 				right / cheek, (lid - brow) / cheek, (corners - centre) / cheek])
 			ok = ok and minf(left, right) > 0.20 * cheek and lid - brow > 0.095 * cheek
@@ -374,7 +375,40 @@ func _check_eyes(crowd: CrowdRenderer) -> bool:
 	return ok
 
 
-func _eye_patch(image: Image, x: int, y: int) -> float:
+# Compare the two nostrils with the strip of skin between them.
+# Normalise each strip by its own tip light to allow for side lighting.
+func _lower_face_visible(frame: Image, kind: int) -> bool:
+	var nose_y := 257 if kind == 0 else 255
+	var middle := 0.0
+	var wing := 0.0
+	for x: int in [392, 400, 408]:
+		var tip := _face_patch(frame, x, nose_y - 7)
+		if tip < 1.0:
+			return false
+		var ratio := _face_patch(frame, x, nose_y) / tip
+		if x == 400:
+			middle = ratio
+		else:
+			wing = maxf(wing, ratio)
+	# The lower lip catches light below the seam. Reject both a
+	# featureless mouth and a black bar running into the corners.
+	var lip_y := 281 if kind == 0 else 278
+	var seam := 0.0
+	var outer := 0.0
+	for x: int in [386, 400, 414]:
+		var roll := _face_patch(frame, x, lip_y + 5)
+		if roll < 1.0:
+			return false
+		var contrast := 1.0 - _face_patch(frame, x, lip_y) / roll
+		if x == 400:
+			seam = contrast
+		else:
+			outer = maxf(outer, contrast)
+	print("Nose separation %.2f, lip centre %.2f, corners %.2f" % [middle - wing, seam, outer])
+	return middle - wing > 0.055 and seam > 0.10 and seam < 0.27 and outer < seam - 0.015
+
+
+func _face_patch(image: Image, x: int, y: int) -> float:
 	var total := 0.0
 	for row: int in range(y - 2, y + 2):
 		for col: int in range(x - 2, x + 2):
