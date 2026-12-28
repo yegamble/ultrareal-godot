@@ -4,7 +4,7 @@ extends "res://devtools/people_preview.gd"
 ## or "glance" for the full turn and release at the inspection scale.
 ## "dye" checks trouser colour across the skin byte boundary.
 ## "scalp" checks receding hair and collar coverage in profile.
-## "chin" checks the shadow across the jaw and upper throat in skylight.
+## "chin" checks jaw shadow in skylight and cheek response to a low rear sun.
 ## "glasses" compares dark and brass frames with the same bare face.
 ## "curls" isolates the hair outline by changing only the dye.
 ## "collars" checks the cut of eight necklines on a single template.
@@ -325,7 +325,24 @@ func _check_chin(crowd: CrowdRenderer) -> bool:
 			if x == 400 and y >= 225 and y < 237:
 				shade += row / 12.0
 	print("Cheeks %.1f, under chin %.1f, largest row step %.1f" % [cheek, shade, peak_step])
-	return shade > 0.56 * cheek and shade < 0.88 * cheek and peak_step < 0.09 * cheek
+	var chin_ok := shade > 0.56 * cheek and shade < 0.88 * cheek and peak_step < 0.09 * cheek
+	# A low sun behind the right cheek should reach its edge through
+	# the tissue. The opposite side should retain its skylight level.
+	for child in root.get_children():
+		if child is DirectionalLight3D:
+			child.rotation_degrees = Vector3(-14, 150, 0)
+			child.show()
+	await process_frame
+	RenderingServer.force_draw(false, 0.05)
+	var lit := root.get_texture().get_image()
+	BenchUtil.save_image(lit, out_dir.path_join("backlight.png"))
+	var right := 0.0
+	var left := 0.0
+	for y: int in range(150, 157):
+		right += (_chin_row(lit, 433, y) - _chin_row(frame, 433, y)) / 7.0
+		left += (_chin_row(lit, 367, y) - _chin_row(frame, 367, y)) / 7.0
+	print("Cheek response %.1f facing the light, %.1f in shade" % [right, left])
+	return chin_ok and right > 3.0 and right < 20.0 and absf(left) < 2.0
 
 
 func _chin_row(frame: Image, centre: int, y: int) -> float:
