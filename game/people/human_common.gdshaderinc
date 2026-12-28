@@ -449,6 +449,12 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 	if (skin) {
 		albedo = L.skin;
 		if (part < 0.5) { albedo *= occl; }
+		// The template interpolates one shadow across the jaw and
+		// throat. Use the same skin response on both sides of the seam.
+		bool head = part > 8.5 && part < 9.5;
+		if (head || (part < 0.5 && L.detail < 0.5)) {
+			albedo *= mix(vec3(0.65, 0.44, 0.39), vec3(1.0), ao);
+		}
 		sss = 0.35;
 		rough = 0.5;
 		spec = 0.3;
@@ -461,11 +467,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 		if (part > 2.5 && part < 3.5) {
 			albedo *= mix(vec3(0.84, 0.71, 0.69), vec3(1.0), ao);
 		}
-		if (part > 8.5 && part < 9.5) {
+		if (head) {
 			// UV is in head heights above the eye line. Outside the frontal
 			// arc skip the face work entirely. Ear folds carry their own AO.
 			vec2 q = vec2(abs(uv.x), uv.y);
-			albedo *= mix(vec3(0.65, 0.44, 0.39), vec3(1.0), ao);
 			if (around > 0.06 && around < 0.44 && q.y > -0.46 && q.y < 0.25) {
 				vec2 socket = vec2(0.139, 0.0);
 				float orbit = hh_ellipse(q, socket, vec2(0.085, 0.05), 0.7);

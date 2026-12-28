@@ -988,6 +988,10 @@ func _trunk(n: int) -> void:
 				_jaw_start = start
 				_jaw_columns = n
 			v = lerpf(vstart, 0.992, float(hi) / float(head_rings - 1)) if crowd else HEAD_LEVELS[hi]
+			if crowd and hi == 0:
+				# Keep the lowest ring just beneath the jaw so the front
+				# of the neck can brighten again above the collar.
+				v = -0.025
 			yy = p.chin_y + v * p.head_h
 			ring_c = Vector3(0.0, yy, -0.012 * s)
 		else:
@@ -1150,18 +1154,24 @@ func _trunk(n: int) -> void:
 			if knit_border and not is_head:
 				ao = 0.94
 			if is_head and v < 0.16 and sz > 0.0:
-				# Spread the stronger near shadow over the full chin so no
-				# single ring creates a dark line as the head inclines.
-				var shade := 0.18 * (1.0 - smoothstep(-0.01, 0.11, v)) if crowd else 0.43 * (1.0 - smoothstep(-0.06, 0.16, v))
-				# Where the head joins the neck, let light wrap in from the
-				# sides. The patch ends higher under the ears than the chin.
-				if not crowd and v < 0.0:
-					if v < -0.04:
-						shade *= 0.55 * smoothstep(0.35, 0.95, sz)
-					else:
-						shade *= 0.69 if v < -0.01 else 0.92
-					shade += 0.053 * smoothstep(0.60, 0.98, sz) * (1.0 - smoothstep(-0.035, 0.005, v))
-				ao = 1.0 - shade * smoothstep(0.0, 0.48, sz)
+				if crowd:
+					# The first two template rings straddle the chin. Taper
+					# the shelter up over the jaw and let the sides catch sky.
+					var shelter := 0.78 if v < 0.0 else 0.16
+					ao = 1.0 - shelter * smoothstep(0.10, 0.83, sz)
+				else:
+					# Spread the shadow over the full chin so no single
+					# ring creates a dark line as the head inclines.
+					var shade := 0.43 * (1.0 - smoothstep(-0.06, 0.16, v))
+					# Where the head joins the neck, let light wrap in from the
+					# sides. The patch ends higher under the ears than the chin.
+					if v < 0.0:
+						if v < -0.04:
+							shade *= 0.55 * smoothstep(0.35, 0.95, sz)
+						else:
+							shade *= 0.69 if v < -0.01 else 0.92
+						shade += 0.053 * smoothstep(0.60, 0.98, sz) * (1.0 - smoothstep(-0.035, 0.005, v))
+					ao = 1.0 - shade * smoothstep(0.0, 0.48, sz)
 			elif lobe > 0.0 and absf(sz) < 0.32:
 				var depth := (pos.z - ring_c.z) / p.head_h
 				ao *= 1.0 - lobe * _g(depth + 0.012, 0.050)
