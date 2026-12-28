@@ -111,6 +111,38 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd temple · 2026-12-28
+
+[Five-metre comparisons and video observations](docs/reports/crowd-temple.md) against ae02804. In each profile row locate the rising hair-to-skin luma edge by comparing the means of two pixels on either side. Use eye centres (77,46), (185,47), (301,60) for the detailed heads and (72,46), (179,48), (296,61) for the crowd, relative to the top of the row. Take the median edge position at 11–13 pixels above the eye, then at 5–7 above it. Over those six rows the horizontal retreat was 4/2/3 px on the detailed heads, 10/7/8 previously and 5/5/5 now. An independent review caught the repeated square tip on the first attempt. We shortened the tip, carried its neighbour forward, and moved the texture wrap to the back. The edge is still sharp. The median largest single-pixel rise over those nine rows on the first three profiles increased from 41/32/41 to 50/41/43 display levels.
+
+An early revision had ten intersections with the ear rims across four shared heads and two settings for curls. The final test covers both rims in each setting. The original build fails the new width, tip height and slope checks. At a 230 mm head height, two points now span 15 mm along the upper rim. The outer ear still uses 13 vertices including the attachment and recess. Run crowd_face_preview.gd in temples mode with the render loop disabled at 800 × 450. Switching black hair to auburn at 180 pixels per head height changed the temple patch by 0–0.52 levels before and 8.45–43.62 after across the two adult cuts and both sides. The brow and ear samples stayed at 0.00.
+
+The first broader ear looked hollow on the three sunlit heads. Measure centre brightness in 3 × 3 patches at (45,49), (155,50), (274,63) on the crowd row and (50,49), (158,50), (276,63) on the detailed row. Divide by the 80th percentile luma over the 5 × 4 patch starting three pixels left and six above the centre. This is sensitive to the pose, rim position and shadow.
+
+| Inner ear as a percentage of upper rim luma | Curly | Tied | Short |
+|---|---:|---:|---:|
+| Detailed | 84 | 71 | 69 |
+| Previous crowd | 80 | 45 | 59 |
+| First broad rim | 34 | 23 | 31 |
+| Revised crowd | 79 | 51 | 67 |
+
+The first attached ear left six sky pixels in the curls probe, all on row 121. With the upper attachment level with its rim, the original probe recorded zero. The ten render modes passed along with 118 focused tests. The two 13-tick walking sequences reproduced identical gaze angles across revisions. At 22 m, 51 pixels changed by at least six luma levels in the 1600 × 900 frame. The street replay held all 20 visible people while streaming changed the total active population from 34 to 35.
+
+Linux x86-64 EPYC 9V74 with a four-CPU quota, Godot 4.5.2 Vulkan on llvmpipe. The [128-person probe](#crowd-nose-and-lips--2026-12-28) repeats five appearances at 1600 × 900. Each median covers ten synchronous draws with readback after four warmups. Laptop ran previous first at 0.75 FSR2 and Medium ran revised first at 0.80.
+
+| Preset | Previous median ms | Revised median ms | Draw calls | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop | 810.7 | 847.9 | 15 | 787,974 |
+| Medium | 994.1 | 1,213.3 | 25 | 1,313,290 |
+
+In reverse order Laptop was 680.5 → 747.7 ms, Medium 1,084.2 → 1,053.2 ms. Laptop was 4.6% and 9.9% slower. Medium changed direction, from 22% slower to 2.9% faster. Ranges overlapped. The vertex count, shader, crowd submission and animation work are unchanged. These software measurements leave a possible Laptop regression open and cannot predict M2 or MacBook Neo performance.
+
+On the first [headless minute](#complete-walk-intervals) Laptop saw 37 at peak over 8,668 frames, p99 9.235 ms, maximum 61.060 ms. Stress submitted 128 in all 8,644 frames but **failed** the optional 100 ms wall limit at 105.868 ms. The people update took 102.254 ms, including 33.176 ms on detailed poses and 65.919 ms on crowd poses. One resident accounted for 64.723 ms of pose time. Of six physics steps, the slowest took 0.482 ms.
+
+The 107.24 ms sampling window recorded 105.06 ms of thread runtime and 100 ms of steal on vCPU 1. The 67.28 ms window around that resident included 70 ms of steal and 28 runnable samples. One interval of 2.28 ms recorded a jump of 60.81 ms of thread runtime and 60 ms of steal. Counter updates arrived in bursts. They cannot be subtracted from wall time to infer CPU cost. There were no page faults or cgroup throttles in the frame. This does not isolate the historical 255.7 ms hitch.
+
+Both unchanged repeats passed. Laptop saw 37 at peak over 8,667 frames, p99 8.541 ms and maximum 47.938 ms. The second stress minute submitted all 128 in each of 8,658 frames. Its maximum was still a visible pause at 86.935 ms. This time 81.048 ms landed in leg posing for detailed people. The sampling window recorded 90 ms of steal. Both maxima need a repeat on dedicated hardware.
+
 ## Crowd orbit · 2026-12-28
 
 [Five-metre captures](docs/reports/crowd-orbit.md) against 9690c96. The new slope test and the extended eyes mode in crowd_face_preview.gd both fail on the old revision. The 8 mm centred differences use the existing [hm08 facial depth data](game/assets/people/orbit.gd). The average deviation of ten vertex normals from these slopes fell from 15.06° to 6.92° and 15.58° to 7.09° on the adult templates. Child and toddler normals stayed unchanged.

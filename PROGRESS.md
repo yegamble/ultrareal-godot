@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-28
 
+- [Hair above the ears](docs/reports/crowd-temple.md). The sideburns now turn down in front of a broader ear rim on the shared heads. A hard edge between hair and skin remains visible in sunlight.
+
 - [Eyelids and cheeks in motion and shade](docs/reports/crowd-orbit.md). Shared faces use the authored brow and cheek surface directions. The hard lower lid softens. Hair still catches the light as a solid cap on more distant walkers.
 
 - [Facial hair across detail levels](docs/reports/crowd-facial-hair.md). The crowd keeps the same stubble level or beard cut. Dark beards still lose definition in shade and the shared jaw lacks beard volume.
