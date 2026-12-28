@@ -9,9 +9,29 @@ func test_dark_hair_tracks_the_pan() -> void:
 	image.fill_rect(Rect2i(790, 442, 4, 4), Color8(24, 24, 24))
 	image.fill_rect(Rect2i(803, 442, 4, 4), Color8(16, 16, 16))
 	image.fill_rect(Rect2i(790, 453, 4, 4), Color8(100, 100, 100))
-	check_near(Capture.dark_hair_level(image, false, 8), 0.20, 0.001, "follow the crown and temple")
+	check_near(Capture.dark_hair_patches(image, false, 8).x, 0.20, 0.001, "follow the crown and temple")
+	image.fill_rect(Rect2i(803, 442, 2, 2), Color8(24, 24, 24))
+	var patches := Capture.dark_hair_patches(image, false, 8)
+	check_eq(patches.y, 0.0, "crown remains flat")
+	check(patches.z > 0.065, "only the temple carries texture")
 	image.fill(Color.BLACK)
-	check_eq(Capture.dark_hair_level(image, true, 0), 0.0, "a black frame has no usable detail")
+	check_eq(Capture.dark_hair_patches(image, true, 0).x, 0.0, "a black frame has no usable detail")
+
+
+func test_lock_contrast_removes_skull_lighting() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(4, 4, false, Image.FORMAT_RGB8)
+	var at := Vector2i(2, 2)
+	image.fill(Color.BLACK)
+	check_eq(Capture.lock_profile(image, at).y, 0.0, "unlit patch")
+	for scale: int in [1, 2]:
+		for amplitude: int in [0, 8]:
+			for y: int in 4:
+				for x: int in 4:
+					var luma := 80 + 6 * x - 6 * y + (amplitude if (x + y) % 2 else -amplitude)
+					luma *= scale
+					image.set_pixel(x, y, Color8(luma, luma, luma))
+			check_near(Capture.lock_profile(image, at).y, amplitude / 80.0, 0.0001, "recover texture across a ramp")
 
 
 func test_trim_width_follows_ramp() -> void:
