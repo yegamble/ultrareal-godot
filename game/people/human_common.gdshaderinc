@@ -329,6 +329,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					float temple = smoothstep(0.64, 0.82, coord);
 					lock_y += (coord - 0.77) * 18.0 + (coord - 0.79) * 25.0 * temple;
 				} else {
+					// Soften the ridges on short dark hair.
+					// Keep the fine strands and the cutout at the roots.
+					float dark = 1.0 - smoothstep(0.04, 0.13, L.hair.r);
+					broad *= 1.0 - 0.39 * dark;
 					lock_y += (coord - 0.77) * 17.0;
 				}
 				broad *= 1.0 - max(max(crown, 0.34 * uv.x), 0.55 * tapered);

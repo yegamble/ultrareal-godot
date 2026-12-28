@@ -551,6 +551,8 @@ func _short_pan(variant: String, laptop: bool, dark: bool) -> bool:
 	var tips: Array[float] = []
 	const CROWN_X := {"forelock": 800, "oblique": 802, "nape": 804, "crown": 801}
 	var black_levels: Array[float] = []
+	var lock_variation: Array[float] = []
+	var temples: Array[float] = []
 	var spans: Array[float] = []
 	var apex: Array[float] = []
 	# Keep the shoulder samples inside the red panels, away from the
@@ -578,7 +580,11 @@ func _short_pan(variant: String, laptop: bool, dark: bool) -> bool:
 		if dark:
 			# Black hair disappears into the dark background of the
 			# silver silhouette test. Track interior patches instead.
-			black_levels.append(dark_hair_level(image, variant == "oblique", frame))
+			var patches := dark_hair_patches(image, variant == "oblique", frame)
+			black_levels.append(patches.x)
+			lock_variation.append(patches.y)
+			lock_variation.append(patches.z)
+			temples.append(patches.z)
 			continue
 		var silhouette := crown_silhouette(image, Vector2i(CROWN_X[variant] - frame, 438), laptop)
 		if silhouette.x > 0.0:
@@ -647,6 +653,14 @@ func _short_pan(variant: String, laptop: bool, dark: bool) -> bool:
 	# Report only complete pans. Never turn a missed edge into a perfect hold.
 	if dark:
 		black_levels.sort()
+		lock_variation.sort()
+		temples.sort()
+		var texture := 0.5 * (lock_variation[8] + lock_variation[9])
+		print("Short lock variation %.1f%% overall, %.1f%% at temple" % [100.0 * texture, 100.0 * temples[4]])
+		# A textured crown can conceal a flat temple in the oblique pan.
+		if texture < 0.065 or texture > 0.15 or temples[4] < 0.065:
+			push_error("Short dark locks are flat or carved into ridges")
+			return false
 		print("Dark hair to forehead luma ratio %.3f to %.3f" % [black_levels[0], black_levels[8]])
 		return black_levels[0] > 0.09 and black_levels[8] < 0.34 and black_levels[8] - black_levels[0] < 0.05
 	if spans.size() == 9:
@@ -1027,13 +1041,34 @@ static func crown_contrast(image: Image, patch: Rect2i) -> float:
 
 # The same walker, one output pixel to the left each frame. Normalize
 # against the adjacent forehead to catch crushed blacks and washed-out cuts.
-static func dark_hair_level(image: Image, oblique: bool, frame: int) -> float:
+# Return the relative brightness and the two local contrasts.
+static func dark_hair_patches(image: Image, oblique: bool, frame: int) -> Vector3:
 	var shift := Vector2i(frame, 0)
 	var crown := Vector2i(803, 444) if oblique else Vector2i(800, 444)
 	var temple := Vector2i(789, 455) if oblique else Vector2i(813, 444)
 	var skin := Vector2i(805, 456) if oblique else Vector2i(800, 455)
-	var hair := _lock_luma(image, crown - shift) + _lock_luma(image, temple - shift)
-	return hair * 0.5 / maxf(_lock_luma(image, skin - shift), 1.0)
+	var top := lock_profile(image, crown - shift)
+	var side := lock_profile(image, temple - shift)
+	var level := 0.5 * (top.x + side.x) / maxf(_lock_luma(image, skin - shift), 1.0)
+	return Vector3(level, top.y, side.y)
+
+
+# Variation around the best fitting plane in a 4×4 patch. A smooth
+# change in light across the skull should not count as lock texture.
+static func lock_profile(image: Image, centre: Vector2i) -> Vector2:
+	var total := 0.0
+	var square := 0.0
+	var slope := Vector2.ZERO
+	for y: int in range(-2, 2):
+		for x: int in range(-2, 2):
+			var value := _luma(image.get_pixelv(centre + Vector2i(x, y)))
+			total += value
+			square += value * value
+			slope += Vector2(2 * x + 1, 2 * y + 1) * value
+	# Each centred coordinate has squared sum 4 × (9 + 1 + 1 + 9).
+	var residual := square - total * total / 16.0 - slope.length_squared() / 80.0
+	var contrast := 4.0 * sqrt(maxf(0.0, residual)) / total if total > 0.0 else 0.0
+	return Vector2(total / 16.0, contrast)
 
 
 static func _lock_luma(image: Image, centre: Vector2i) -> float:
