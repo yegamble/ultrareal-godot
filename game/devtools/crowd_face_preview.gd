@@ -3,6 +3,7 @@ extends "res://devtools/people_preview.gd"
 ## --disable-render-loop. Append "wide" for the smaller head sizes,
 ## or "glance" for the full turn and release at the inspection scale.
 ## "dye" checks trouser colour across the skin byte boundary.
+## "scalp" checks receding hair and collar coverage in profile.
 ## "shoulder" reverses a glance with the stride frozen at tick 60.
 
 
@@ -20,7 +21,7 @@ func _run(mode: String) -> void:
 		pose.snap(Vector3((i - 1) * 1.04, 0, 0), 0.0)
 		pose.activity = HumanPose.ACT_WALK
 		walkers.append(pose)
-	if mode == "shoulder" or mode == "dye":
+	if mode in ["shoulder", "dye", "scalp"]:
 		cam.fov = 14
 		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		root.scaling_3d_scale = 1.0
@@ -28,6 +29,8 @@ func _run(mode: String) -> void:
 		var ok: bool
 		if mode == "dye":
 			ok = await _check_dye(crowd)
+		elif mode == "scalp":
+			ok = await _check_scalp(crowd)
 		else:
 			ok = await _check_shoulders(crowd, walkers[1])
 		crowd.free_rids()
@@ -181,3 +184,42 @@ func _check_dye(crowd: CrowdRenderer) -> bool:
 		blue.append(float(total) / count)
 	print("Trouser mean blue %.2f -> %.2f" % [blue[0], blue[1]])
 	return absf(blue[1] - blue[0]) < 1.0
+
+
+# Change one dye at a time on the same paused crowd template. A shared
+# channel once made the collar run across the neck under the jaw.
+func _check_scalp(crowd: CrowdRenderer) -> bool:
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	p.hair_style = BodyParams.HAIR_BALD
+	cam.position = Vector3(-5.0, p.chin_y, 0.0)
+	cam.look_at(Vector3.UP * p.chin_y)
+	cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))
+	var frames: Array[Image] = []
+	for i: int in 3:
+		p.hair_color = Color.BLACK if i == 0 else Color.WHITE
+		p.top_color = Color.WHITE if i == 2 else Color.BLACK
+		crowd.begin()
+		crowd.add(0, Transform3D.IDENTITY, CrowdRenderer.pack_look(p, 0.4), true,
+			0.0, 0.0, 0.0, 0.0, 0.0)
+		crowd.commit()
+		await process_frame
+		RenderingServer.force_draw(false, 0.05)
+		frames.append(root.get_texture().get_image())
+		BenchUtil.save_image(frames.back(), out_dir.path_join("scalp%d.png" % i))
+	var rear := _dye_change(frames[0], frames[1], Rect2(-0.40, -0.62, 0.20, 0.30))
+	var crown := _dye_change(frames[0], frames[1], Rect2(-0.16, -0.98, 0.26, 0.08))
+	var neck := _dye_change(frames[1], frames[2], Rect2(-0.20, -0.05, 0.32, 0.10))
+	var shirt := _dye_change(frames[1], frames[2], Rect2(-0.20, 0.55, 0.32, 0.20))
+	print("Dye change rear %.2f crown %.2f neck %.2f shirt %.2f" % [rear, crown, neck, shirt])
+	return rear > 12.0 and crown < 3.0 and neck < 3.0 and shirt > 12.0
+
+
+# Sample in head heights from the chin plane at frame centre, +Y down.
+func _dye_change(a: Image, b: Image, area: Rect2) -> float:
+	var scale := a.get_height() / 2.5
+	var box := Rect2i(Rect2(Vector2(a.get_size()) * 0.5 + area.position * scale, area.size * scale))
+	var total := 0.0
+	for y: int in range(box.position.y, box.end.y):
+		for x: int in range(box.position.x, box.end.x):
+			total += absf(_luma(a.get_pixel(x, y)) - _luma(b.get_pixel(x, y)))
+	return total / maxi(1, box.get_area())

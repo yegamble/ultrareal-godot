@@ -6,7 +6,7 @@ extends RefCounted
 ##
 ## Construction: lofted generalized cylinders with superellipse cross sections
 ## (trunk + neck + head as one loft, arms, legs, hands, shoes), plus shells
-## for hair and beards. Near meshes add ear contours, individual fingers and
+## for hair and beards. Near meshes add finer ear contours, individual fingers and
 ## tube frames for glasses. Facial landmarks displace the surface, with eye
 ## and lip detail shaded in face coordinates.
 ##
@@ -21,7 +21,7 @@ extends RefCounted
 ##             signed relief in metres), sparse scalp (around, -skin fraction),
 ##             else (around, coord)
 ##   BONES / WEIGHTS: 4 influences
-##   CUSTOM1 (crowd templates only) = (segment a, segment b, weight of b, 0)
+##   CUSTOM1 (crowd templates only) = (segment a, segment b, weight of b, receding hair coverage)
 
 const PART_TRUNK: float = 0.0
 const PART_ARM: float = 1.0
@@ -615,6 +615,7 @@ var _nose_width: float
 var _nose_root: float
 var _socket_weight: float
 var _eye_weight: float
+var _outer_lid: float
 var _brow_weight: float
 var _cheek_weight: float
 var _arch_weight: float
@@ -699,7 +700,11 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 		_jowl_weight = _g(v - 0.275, 0.12)
 		_corner_weight = _g(v - 0.196, 0.028)
 		_alar_weight = _g(v - 0.335, 0.035)
+		_outer_lid = 0.0
 		if not crowd and v > 0.379 and v < 0.66:
+			# The lid curves up towards the outside of the eye. Cache
+			# the change in profile once per row on the adult face.
+			_outer_lid = _orbit_fit * (_g(v - 0.514, 0.030) - _eye_weight)
 			_socket_depth = _orbit_depth * _g(v - 0.528, 0.026)
 			_inner_eye_weight = _g(v - 0.473, 0.046)
 		if v < 0.48:
@@ -728,7 +733,10 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 	# Inset orbit, eyeball, brow arch and zygomatic arch.
 	var eye_x := x - _eye_offset
 	bump -= 0.0076 * _g(eye_x - 0.031, 0.023) * _socket_weight
-	bump += 0.0068 * _g(eye_x - 0.032, 0.017) * _eye_weight
+	var lid := _eye_weight
+	if _outer_lid != 0.0:
+		lid += _outer_lid * smoothstep(0.032, 0.044, eye_x)
+	bump += 0.0068 * _g(eye_x - 0.032, 0.017) * lid
 	bump += (0.0045 if p.sex == BodyParams.SEX_MALE else 0.003) * _g(eye_x - 0.030, 0.023) * _brow_weight
 	if not crowd and v > 0.379 and v < 0.66 and x < 0.069:
 		# Arch the orbital rim over the eye and roll the upper lid back
@@ -1172,6 +1180,15 @@ func _trunk(n: int) -> void:
 				if not crowd and yy < p.shirt_y - 0.004 * s:
 					_hips.append(_v.size())
 				_vert(pos, uv, part, coord, around, ao)
+			if crowd and face_uv and v > 0.05 and v < 0.88 and sz < 0.30:
+				# The receding cut loses the full hair shell in this tier.
+				# Store its remaining hair at the temples and nape on the
+				# shared scalp. The mask follows head turns without a card.
+				var rear := smoothstep(0.0, 0.85, -sz)
+				var root := 0.52 - 0.34 * smoothstep(0.20, 0.90, -sz)
+				var lower := smoothstep(root - 0.04, root + 0.065, v)
+				var upper := 1.0 - smoothstep(0.62 + 0.09 * rear, 0.78 + 0.12 * rear, v)
+				_c1[4 * (start + i) + 3] = lower * upper * (0.48 + 0.42 * rear) * (1.0 - smoothstep(0.0, 0.30, sz))
 		if prev_start >= 0:
 			_strip(prev_start, start, n, prev_c, ring_c)
 		else:
@@ -1183,9 +1200,34 @@ func _trunk(n: int) -> void:
 	_trunk_weights(Vector3(0.0, p.height, 0.0))
 	var top: int = _vert(Vector3(0.0, p.height - 0.0005, -0.012 * s), Vector2(0.0, (p.height - p.eye_y) / p.head_h), PART_HEAD, 1.0, 0.0)
 	_cap(prev_start, n, top, Vector3.UP)
-	if not crowd:
-		_ear(1.0)
-		_ear(-1.0)
+	_ear(1.0)
+	_ear(-1.0)
+
+
+# The crowd only needs the outer silhouette and a shaded recess.
+# Tuck the first ring into the head, sweep the upper rim back, and
+# taper the lobe. These vertices share the head segment and yaw.
+func _crowd_ear(sg: float, c: Vector3, hs: float) -> void:
+	const SIDES := 6
+	var start := _v.size()
+	for ring: int in 2:
+		for i: int in SIDES:
+			var angle := TAU * (i + 0.5) / SIDES
+			var y := 0.030 * sin(angle)
+			var z := 0.018 * cos(angle) * (1.0 + 8.0 * y) - 0.24 * y
+			var x := -0.014 if ring == 0 else 0.010 - 0.30 * z + 0.08 * y
+			var light := 0.74 if ring == 0 else 0.99
+			var point := c + hs * Vector3(sg * x, y, z)
+			_vert(point, Vector2(z, y) / 0.23, PART_HEAD, 0.0, 0.75, light)
+	var recess := c + hs * Vector3(0.006 * sg, -0.003, 0.002)
+	var tip := _vert(recess, Vector2.ZERO, PART_HEAD, 0.0, 0.75, 0.19)
+	_strip(start, start + SIDES, SIDES, c - Vector3(sg * 0.014 * hs, 0, 0), c + Vector3(sg * 0.010 * hs, 0, 0))
+	_cap(start + SIDES, SIDES, tip, Vector3(sg, 0, 0.37))
+	# The large triangles at the attachment otherwise light the rim
+	# like a wedge. Let it follow the side of the skull.
+	var lateral := Vector3(sg, -0.05, 0.21).normalized()
+	for i: int in range(start, tip + 1):
+		_normal_sum[i] = _normal_sum[i].normalized().lerp(lateral, 0.77)
 
 
 ## Nested pinna contours, from the embedded root over the rolled outer edge
@@ -1204,6 +1246,9 @@ func _ear(sg: float) -> void:
 	var normal := Vector3(sg, 0.0, 0.37)
 	_wreset()
 	_wadd(HumanSkeleton.HEAD, 1.0)
+	if crowd:
+		_crowd_ear(sg, c, hs)
+		return
 	_ear_roots.append(_v.size())
 	var phase := float(p.seed % 997) * 1.7
 	var lobe_length := 0.029 + 0.00055 * sin(phase)
@@ -2485,6 +2530,9 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			if not crowd:
 				# Let the thinning patches follow the direction of the cut.
 				temple += 0.38 * temple * (1.0 - temple) * wave
+			# Keep a narrow band of fine hair above the ear. Otherwise the
+			# two fading edges meet in a point before they reach the temple.
+			height += 0.090 * temple
 			# This cut has no fringe. Store the upper boundary, skin
 			# contribution and density in the same per-column buffer.
 			taper.append(Vector3(height, temple, 1.0 - (0.31 + 0.18 * recession) * temple))
