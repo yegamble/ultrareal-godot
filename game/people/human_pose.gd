@@ -99,6 +99,9 @@ var crowd_hip_l: float = 0.0
 var crowd_knee_l: float = 0.0
 var crowd_hip_r: float = 0.0
 var crowd_knee_r: float = 0.0
+var crowd_stride_scale := 1.0
+var _crowd_roll_l := 0
+var _crowd_roll_r := 0
 var crowd_arm: float = 0.0
 var crowd_load := 0.0
 var crowd_yaw := 0.0
@@ -367,6 +370,7 @@ func _rebase_late_walk(dt: float) -> void:
 	_heading_s = heading
 	_last_pos = pos - Vector3(sin(heading), 0.0, cos(heading)) * (speed * dt)
 	w_run = 0.0
+	_pelvis_h = p.hip_y
 	_feet_stale = true
 	_crowd_settled = false
 
@@ -553,7 +557,10 @@ func _update(dt: float, trace_near: bool = false) -> void:
 		_settling = not moving
 		_still_t = 0.0
 		_was_airborne = false
-		_pelvis_h = p.hip_y
+		# Keep the crowd walk's recovery through promotion. Contacts alone
+		# go stale as the camera moves across the detail boundary.
+		if not moving or speed > WALK_MAX or airborne:
+			_pelvis_h = p.hip_y
 		if not moving or w_lie >= 0.5:
 			for f: Foot in feet:
 				_place_foot(f, pos + body_b * Vector3(f.side * p.hip_x * 1.05, 0.0, -0.01), _heading_s)
@@ -689,8 +696,7 @@ func _update(dt: float, trace_near: bool = false) -> void:
 		sway = 0.018 * s * cos(TAU * (phase - beta * 0.5)) * w_walk * (1.0 - w_run)
 		# Lower the hip in anticipation of heel strike. Letting the IK
 		# reach limit do all the work caused a sudden dip on landing.
-		var strike := cos(TAU * (phase + 0.04))
-		bob = -_walk_dip(_landing_offset(beta) + 0.021 * stride * (1.0 - w_run)) * strike * strike * w_walk * (1.0 - w_run)
+		bob = -_strike_dip(_landing_offset(beta), 1.0 - w_run)
 		if w_run > 0.01:
 			# At a run, the hips are lowest under load, highest in flight.
 			# Anticipate contact height to avoid a hard IK correction.
@@ -862,6 +868,11 @@ func _landing_offset(beta: float) -> float:
 	return beta * stride * lerpf(WALK_REACH, RUN_REACH, smoothstep(WALK_MAX, RUN_MIN, speed))
 
 
+func _strike_dip(ahead: float, walk: float) -> float:
+	var strike := cos(TAU * (phase + 0.04))
+	return _walk_dip(ahead + 0.021 * stride * walk) * strike * strike * w_walk * walk
+
+
 func _walk_dip(lead: float) -> float:
 	var reach: float = leg_len * 0.997
 	return maxf(0.0, p.hip_y * 0.985 - ankle_h - sqrt(maxf(0.0, reach * reach - lead * lead)))
@@ -957,8 +968,7 @@ func _swing_pose(f: Foot, beta: float) -> void:
 	# that fixed contact. Ease out of this pattern at running speeds.
 	if not f.timed and u > 0.55 and w_run < 1.0:
 		var walk := 1.0 if w_run < 0.001 else 1.0 - w_run
-		var roll := smoothstep(0.85, 1.0, u)
-		var angle := -0.20 * smoothstep(0.55, 0.82, u) * (1.0 - roll)
+		var angle := _heel_angle(u)
 		f.pitch = lerpf(f.pitch, angle, walk)
 		var yaw := rotate_toward(prior_yaw, _heading_s + f.turn_lead + f.side * 0.06, f.yaw_limit)
 		var pivot := _heel_pivot(f.target, yaw, angle)
@@ -968,8 +978,16 @@ func _swing_pose(f: Foot, beta: float) -> void:
 		f.heel_down = weight == 1.0
 
 
+func _heel_angle(u: float) -> float:
+	return -0.20 * smoothstep(0.55, 0.82, u) * (1.0 - smoothstep(0.85, 1.0, u))
+
+
+func _heel_back() -> float:
+	return p.heel_back + 0.008 * p.foot_len / 0.26
+
+
 func _heel_pivot(target: Vector3, yaw: float, angle: float) -> Vector3:
-	var back := p.heel_back + 0.008 * p.foot_len / 0.26
+	var back := _heel_back()
 	var sn := sin(angle)
 	var dc := cos(angle) - 1.0
 	var dz := back * dc + ankle_h * sn
@@ -2012,6 +2030,10 @@ func update_crowd(dt: float) -> void:
 	var z_r: float = 0.0
 	var y_r: float = ankle_h
 	var limit: float = h_des
+	var roll := 0.0
+	var pace_scale := 1.0
+	_crowd_roll_l = 0
+	_crowd_roll_r = 0
 	crowd_load = 0.0
 	if w_walk > 0.01:
 		# The duty and reach curves share one transition. At walking
@@ -2026,28 +2048,65 @@ func update_crowd(dt: float) -> void:
 			var run := smoothstep(WALK_MAX, RUN_MIN, speed)
 			beta = lerpf(WALK_DUTY, RUN_DUTY, run)
 			ahead = beta * stride * lerpf(WALK_REACH, RUN_REACH, run)
+		# Match the near heel strike only while both feet can share
+		# support. Fade out by the first flight phase (duty below 0.5).
+		var heel_start := 0.5 * beta
+		if beta > 0.5 and not airborne and (activity == ACT_WALK or activity == ACT_IDLE) and w_sit < 0.001 and w_lie < 0.001:
+			var walk := 1.0 if speed <= WALK_MAX else smoothstep(0.5, WALK_DUTY, beta)
+			h_des -= _strike_dip(ahead, walk)
+			# Start rolling over the toes as the opposite heel takes load.
+			heel_start = lerpf(heel_start, 0.5, walk)
+			# Activity can switch to idle before the last foot has landed.
+			# Finish the roll with the same walk weight as the leg.
+			roll = walk
+			pace_scale = lerpf(1.0, crowd_stride_scale, walk)
 		# Same mid-stance transfer as the near hips. Fade it out in flight.
 		crowd_load = cos(TAU * (phase - beta * 0.5)) * w_walk * (1.0 - w_sit) * (1.0 - w_lie) * (beta - 0.27) / 0.35
 		for side: int in 2:
 			var psi: float = fposmod(phase + (0.0 if side == 0 else 0.5), 1.0)
 			var z: float
 			var y: float
+			var a := 0.0
 			if psi < beta:
 				z = ahead - psi * stride
-				# Heel rise toward the end of stance.
 				y = ankle_h
-				if psi > 0.5 * beta:
-					var a: float = 0.7 * smoothstep(0.5 * beta, beta, psi)
-					var ca: float = cos(a)
-					y = ankle_h * ca + ball_vec.z * sin(a)
-					z += ball_vec.z * (1.0 - ca)
-				var hz: float = absf(z)
-				if hz < lr:
-					limit = minf(limit, y + sqrt(lr * lr - hz * hz))
+				if psi > heel_start:
+					a = 0.7 * smoothstep(heel_start, beta, psi)
 			else:
 				var u: float = (psi - beta) / (1.0 - beta)
 				z = lerpf(ahead - beta * stride, ahead, smoothstep(0.0, 1.0, u))
-				y = ankle_h + 0.075 * s * sin(PI * u)
+				y = ankle_h + 0.075 * s * sin(PI * u) * (w_walk if roll > 0.0 else 1.0)
+				# Carry the raised ankle through toe-off and release the pitch
+				# over the first half of swing, as on the near rig.
+				if roll > 0.0:
+					if u < 0.49:
+						a = 0.7 * (1.0 - smoothstep(0.0, 0.49, u))
+					elif u > 0.55:
+						a = _heel_angle(u)
+			z *= pace_scale
+			if a != 0.0:
+				if roll > 0.0:
+					# Fade the ankle and sole together on starting and stopping.
+					# Retain the original stance lift as the run takes over.
+					var pitch := a * roll * w_walk
+					var step := roundi(128.0 * pitch)
+					if side == 0:
+						_crowd_roll_l = step
+					else:
+						_crowd_roll_r = step
+					a = pitch + (a * (1.0 - roll) if psi < beta else 0.0)
+				# The ankle traces an arc about the ball on push-off, then
+				# about the back of the sole as the toes lift before contact.
+				var pivot := ball_vec.z if a > 0.0 else -_heel_back()
+				var dc := cos(a) - 1.0
+				var sa := sin(a)
+				y += ankle_h * dc + pivot * sa
+				z += roll * ankle_h * sa - pivot * dc
+			if psi < beta:
+				# Limit reach using the fading step, not a full stride when stopped.
+				var hz: float = absf(z * w_walk if roll > 0.0 else z)
+				if hz < lr:
+					limit = minf(limit, y + sqrt(lr * lr - hz * hz))
 			z *= w_walk
 			if side == 0:
 				z_l = z
@@ -2056,6 +2115,13 @@ func update_crowd(dt: float) -> void:
 				z_r = z
 				y_r = y
 	var h: float = minf(h_des, limit)
+	if roll > 0.0:
+		# Ease up from contact before solving both knees. Lowering the
+		# root after the solve would push the planted shoe underground.
+		_pelvis_h = lerpf(_pelvis_h, h, 1.0 - exp(-dt * 25.0))
+		h = minf(_pelvis_h, h)
+	else:
+		_pelvis_h = p.hip_y
 	var left: Vector2 = _sagittal_angles(z_l, h - y_l)
 	var right: Vector2 = _sagittal_angles(z_r, h - y_r)
 	var sitting: float = w_sit * (1.0 - w_lie)
@@ -2090,8 +2156,11 @@ func update_crowd(dt: float) -> void:
 ## Write the current gait straight from the pose, including on ticks
 ## that only move the root. The renderer still owns slot packing.
 func add_to_crowd(renderer: CrowdRenderer, kind: int, look: Vector3i, body_scale: Vector3) -> bool:
-	return renderer.add(kind, crowd_root, look, outdoors, crowd_arm, crowd_hip_l, crowd_knee_l,
-			crowd_hip_r, crowd_knee_r, crowd_load, crowd_yaw, attention.x, body_scale)
+	# Signed thigh angles fit inside (-4, 4). Carry the shoe pitch in
+	# whole eight-radian steps without another instance attribute.
+	return renderer.add(kind, crowd_root, look, outdoors, crowd_arm,
+			crowd_hip_l + 8.0 * _crowd_roll_l, crowd_knee_l,
+			crowd_hip_r + 8.0 * _crowd_roll_r, crowd_knee_r, crowd_load, crowd_yaw, attention.x, body_scale)
 
 
 # One exact float32 word per resident, same buffer and draw count as

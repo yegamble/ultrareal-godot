@@ -395,6 +395,14 @@ func _process_body(delta: float) -> void:
 			# Far crowd: gait at 1/2 or 1/3 rate (travel accumulates), root every frame.
 			var pose: HumanPose = p.pose
 			var distance: float = p.dist
+			if p.crowd_scale.y == 0.0:
+				var template: BodyParams = crowd.templates[p.template]
+				var sc: float = p.params.height / template.height
+				var g: float = clampf(sqrt(p.params.girth / template.girth), 0.9, 1.15)
+				p.crowd_scale = Vector3(sc * g, sc, sc * g)
+				# The template also scales forward by girth. Cancel that stretch
+				# on the foot path so planted toes stay in place.
+				pose.crowd_stride_scale = 1.0 / g
 			var dt: float = p.crowd_dt + delta
 			if was_hidden or distance < 40.0 or (_frame + p.id) % (2 if distance < 80.0 else 3) == 0:
 				pose.update_crowd(dt)
@@ -409,11 +417,6 @@ func _process_body(delta: float) -> void:
 				pose_us += pose_end - gait_start
 			p.root_pos = p.pos
 			p.root_floor = pose.floor_y
-			if p.crowd_scale.y == 0.0:
-				var template: BodyParams = crowd.templates[p.template]
-				var sc: float = p.params.height / template.height
-				var g: float = clampf(sqrt(p.params.girth / template.girth), 0.9, 1.15)
-				p.crowd_scale = Vector3(sc * g, sc, sc * g)
 			var write_start := Time.get_ticks_usec() if probe else 0
 			pose.add_to_crowd(crowd, p.template, p.look, p.crowd_scale)
 			stat_crowd += 1
