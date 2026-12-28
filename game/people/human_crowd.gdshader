@@ -6,11 +6,13 @@
 //             hair rgb565 | shoe << 16 | top << 18 | bag << 21 | glasses << 23,
 //             four 6-bit arm angles). Negative blue marks a light brass frame.
 //             Round frames use the bitwise complement of the green word.
+//             Curly hair subtracts 2^24 from the red word.
 //            flags: 1 long sleeves, 2 long trousers, 4..8 hair class
 //            (0 short cap, 1 long, 2 ponytail, 3 bald), 16 outdoors, upper 3 bits signed eye shift
 //   CUSTOM = (left thigh + 8 * foot pitch step, left knee + 4 * signed yaw step,
 //             right thigh + 8 * foot pitch step, right knee + 4 * signed load) rad
 // The template mesh carries CUSTOM1 = (segment a, segment b, weight b, receding hair coverage).
+// The rigid cap stores curl offsets in metres. Both segment IDs still round to zero.
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
@@ -123,7 +125,8 @@ void vertex() {
 	v_c0 = CUSTOM0;
 	v_part = CUSTOM0.x;
 	// Exact integers. Adding 0.5 rounds odd shirt and trouser colours up above 2^23.
-	uint c0 = uint(COLOR.r);
+	bool curly = COLOR.r < 0.0;
+	uint c0 = uint(curly ? COLOR.r + 16777216.0 : COLOR.r);
 	int eyes = int(c0 >> 21u);
 	v_eye_x = float(eyes >= 4 ? eyes - 8 : eyes) / 128.0;
 	bool oval = COLOR.g < 0.0;
@@ -168,6 +171,14 @@ void vertex() {
 		seg_xf(sb, VERTEX, NORMAL, ang, arms, pb, nb);
 		pa = mix(pa, pb, CUSTOM1.z);
 		na = mix(na, nb, CUSTOM1.z);
+	}
+	if (v_part == 5.0) {
+		if (curly) {
+			v_c0.x = 1.0;
+			pa += CUSTOM1.xyz;
+			na.xz += UV;
+		}
+		UV = CUSTOM0.zy;
 	}
 	VERTEX = pa;
 	VERTEX.x += shift;
@@ -273,6 +284,26 @@ void fragment() {
 	float occl;
 	float a;
 	hh_shade(v_part, v_c0.y, v_c0.z, v_c0.w, UV, L, alb, rough, spec, sss, occl, a);
+	// Follow the sweep of the cap, rolling shorter locks back into
+	// the curls. Fade before neighbouring bundles alias at a distance.
+	if (v_part == 5.0 && v_hair.b <= 0.11) {
+		float curl = v_c0.x;
+		float h = v_c0.y;
+		float u = v_c0.z;
+		float root = 1.0 - smoothstep(0.5, 1.0, v_c0.w);
+		float span = fwidth(u) * 18.0 + fwidth(h) * 4.0;
+		float visible = 1.0 - smoothstep(0.26, 0.60, span);
+		float light = 0.0;
+		if (visible > 0.0) {
+			float flow = u * 18.0 + h * (3.5 - 10.0 * curl);
+			float bend = hh_noise(vec2(u * 31.0 + h * 2.0, h * (6.0 + 11.0 * curl)) + v_hair.rg) - 0.5;
+			float ridge = sin(6.2831853 * (flow + (0.56 + 0.74 * curl) * bend));
+			light = visible * mix(0.60, 1.0, smoothstep(0.0, 0.065, v_hair.r)) * (0.67 * bend + (0.16 + 0.12 * curl) * ridge);
+		}
+		alb *= 1.0 + light - 0.16 * root;
+		alb = mix(alb, v_skin, root * (0.30 - 0.31 * light));
+		spec *= (0.84 + 0.5 * light) * (1.0 - root);
+	}
 	if (v_part == 9.0 && v_glasses != 0.0) {
 		vec2 wire = crowd_glasses(UV, v_c0.z, abs(v_glasses) > 1.5);
 		// The frame is flush on the shared mesh. Darken the top rim

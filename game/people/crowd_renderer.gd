@@ -121,7 +121,12 @@ static func pack_look(p: BodyParams, skin_v: float) -> Vector3i:
 		# zero. The largest magnitude is exactly 2^24 in float32.
 		if posmod(p.seed, 3) == 0:
 			skin_word = ~skin_word
-	return Vector3i(pack565(p.top_color) | (flags << 16), skin_word, hair_word)
+	# Shift curls into [-2^24, -1]. The low 24 bits stay intact so
+	# add() can still OR in the outdoor and gaze bits before upload.
+	var shirt_word := pack565(p.top_color) | (flags << 16)
+	if p.hair_style == BodyParams.HAIR_CURLY:
+		shirt_word -= 1 << 24
+	return Vector3i(shirt_word, skin_word, hair_word)
 
 
 func begin() -> void:

@@ -6,6 +6,7 @@ extends "res://devtools/people_preview.gd"
 ## "scalp" checks receding hair and collar coverage in profile.
 ## "chin" checks the shadow across the jaw and upper throat in skylight.
 ## "glasses" compares dark and brass frames with the same bare face.
+## "curls" isolates the hair outline by changing only the dye.
 ## "shoulder" reverses a glance with the stride frozen at tick 60.
 
 
@@ -23,7 +24,7 @@ func _run(mode: String) -> void:
 		pose.snap(Vector3((i - 1) * 1.04, 0, 0), 0.0)
 		pose.activity = HumanPose.ACT_WALK
 		walkers.append(pose)
-	if mode in ["shoulder", "dye", "scalp", "chin", "glasses"]:
+	if mode in ["shoulder", "dye", "scalp", "chin", "glasses", "curls"]:
 		cam.fov = 14
 		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		root.scaling_3d_scale = 1.0
@@ -37,6 +38,8 @@ func _run(mode: String) -> void:
 			ok = await _check_chin(crowd)
 		elif mode == "glasses":
 			ok = await _check_glasses(crowd)
+		elif mode == "curls":
+			ok = await _check_curls(crowd)
 		else:
 			ok = await _check_shoulders(crowd, walkers[1])
 		crowd.free_rids()
@@ -229,6 +232,56 @@ func _dye_change(a: Image, b: Image, area: Rect2) -> float:
 		for x: int in range(box.position.x, box.end.x):
 			total += absf(_luma(a.get_pixel(x, y)) - _luma(b.get_pixel(x, y)))
 	return total / maxi(1, box.get_area())
+
+
+# Measure the width above the temples at 180 px per head height. A dye
+# change excludes the ears, face and background even in shadow.
+func _check_curls(crowd: CrowdRenderer) -> bool:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	cam.position = Vector3(0.0, p.chin_y, 5.0)
+	cam.look_at(Vector3.UP * p.chin_y)
+	cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))
+	var widths := PackedFloat32Array()
+	var gaps := 0
+	for cut: int in [BodyParams.HAIR_SHORT, BodyParams.HAIR_CURLY]:
+		p.hair_style = cut
+		var frames: Array[Image] = []
+		for dye: int in [0, 5]:
+			p.hair_color = BodyParams.HAIR_COLORS[dye]
+			crowd.begin()
+			crowd.add(1, Transform3D.IDENTITY, CrowdRenderer.pack_look(p, 0.4), true,
+				0.0, 0.0, 0.0, 0.0, 0.0)
+			crowd.commit()
+			await process_frame
+			RenderingServer.force_draw(false, 0.05)
+			frames.append(root.get_texture().get_image())
+			BenchUtil.save_image(frames.back(), out_dir.path_join("cut%d-dye%d.png" % [cut, dye]))
+		var span := 0.0
+		for y: int in range(73, 91):
+			var first := 500
+			var last := 300
+			for x: int in range(300, 500):
+				if absf(_luma(frames[0].get_pixel(x, y)) - _luma(frames[1].get_pixel(x, y))) > 8.0:
+					first = mini(first, x)
+					last = x
+			span += maxi(0, last - first + 1) / 18.0
+		widths.append(span)
+		# The sky must not show through between the shell and the ear.
+		var frame := frames[1]
+		for y: int in range(66, 125):
+			var sky := frame.get_pixel(270, y)
+			var inside := false
+			var run := 0
+			for x: int in range(275, 525):
+				var diff := frame.get_pixel(x, y) - sky
+				if Vector3(diff.r, diff.g, diff.b).length_squared() > 0.0036:
+					inside = true
+					gaps += run
+					run = 0
+				elif inside:
+					run += 1
+	print("Short %.1f px, curly %.1f px above temples, sky gaps %d px" % [widths[0], widths[1], gaps])
+	return widths[0] > 90.0 and widths[1] > widths[0] + 9.0 and widths[1] < widths[0] + 42.0 and gaps == 0
 
 
 # Match the scalp control's 180 px per head height, facing the camera.
