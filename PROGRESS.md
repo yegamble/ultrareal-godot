@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-27
 
+- [Nape and temples](docs/reports/nape-taper.md). Curved the lower neck, raised the rear binding of hoodies and softened short dark roots on older residents. The upper nape still looks straight and the sideburn ends in a point.
+
 - [Short dark hair](docs/reports/short-dark-locks.md). Reduced repeated highlights and checked the temple separately from the crown. The fringe still has a triangular edge and the neck looks straight from the side.
 
 - [Eye shadow and cheek colour](docs/reports/cheek-colour.md). Shaded eyes retain more lid colour, cheek flush varies by resident and rigid head rows share their skinning data. At five metres several eyes still look round and the white-haired profile loses contrast.

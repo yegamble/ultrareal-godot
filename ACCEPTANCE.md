@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux visual checks PASS for the [nape and hoodie](docs/reports/nape-taper.md). The dark temple softened in the controlled pans. Camera history still affects street shots. [Linux measurements](BENCHMARKS.md#nape-and-temples--2026-12-28). Tier 2 Characters remains open.
+
 Linux visual checks PASS for [short dark hair](docs/reports/short-dark-locks.md). The frontal pan catches excessive contrast and the oblique pan catches a flat temple. [Linux measurements](BENCHMARKS.md#short-dark-hair--2026-12-28). Tier 2 Characters remains open.
 
 Linux visual checks PASS for [shaded eyes and cheek variation](docs/reports/cheek-colour.md). The previous material failed both colour checks. [Linux measurements](BENCHMARKS.md#eye-shadow-and-cheek-colour--2026-12-28). Tier 2 Characters remains open.
