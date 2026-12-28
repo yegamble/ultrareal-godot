@@ -15,7 +15,8 @@ extends "res://devtools/people_preview.gd"
 ## Use "age Laptop forelock" or "age Medium forelock" for the cropped hairline in a frontal pan.
 ## Use "age Laptop nape" or "age Medium nape" for the same pan in profile.
 ## Use "oblique" or "crown" instead of "nape" for front or rear three-quarter pans.
-## All four short-cut pans report the continuous crown span and vertical movement.
+## Append "check-dark" to forelock or oblique for the black cut instead of silver.
+## The four silver pans report the continuous crown span and vertical movement.
 ## The forelock and oblique pans also check the hooded top for folds and flicker.
 ## Use "age Medium glance" or "age Laptop glance" to check the lip and follow a spontaneous look.
 ## Use "residents Medium trim" in side light or "residents Laptop trim" in shade
@@ -88,6 +89,11 @@ func _run(mode: String) -> void:
 		valid = mode == "residents" and args[2].capitalize() in ["Laptop", "Medium"]
 	if variant == "check-lid":
 		valid = mode == "residents" and args[2].capitalize() == "Medium"
+	var verify_dark := args.has("check-dark")
+	if verify_dark and (mode != "age" or variant not in ["forelock", "oblique"]):
+		push_error("Black hair check needs an age forelock or oblique pan")
+		quit(1)
+		return
 	var verify_rest := args.has("check-rest")
 	if verify_rest and (variant != "check-lid" or not valid):
 		push_error("Resting mouths need residents Medium check-lid")
@@ -148,7 +154,7 @@ func _run(mode: String) -> void:
 			" upscaler ", settings.Upscaler.keys()[settings.effective_upscaler()])
 	RenderingServer.render_loop_enabled = false
 	if variant in ["forelock", "nape", "crown", "oblique"]:
-		var passed := await _short_pan(variant, args[2].capitalize() == "Laptop")
+		var passed := await _short_pan(variant, args[2].capitalize() == "Laptop", verify_dark)
 		if not passed:
 			push_error("Short haircut failed the %s pan" % variant)
 		quit(0 if passed else 1)
@@ -468,10 +474,12 @@ func _run(mode: String) -> void:
 
 # Replay the street walker's glance with the short cut, holding the head
 # still while the camera moves sideways one output pixel at a time.
-func _short_pan(variant: String, laptop: bool) -> bool:
+func _short_pan(variant: String, laptop: bool, dark: bool) -> bool:
 	const DT := 1.0 / 60.0
 	var ident := AGE_CAST[0].duplicate()
 	ident.hair_style = BodyParams.HAIR_SHORT
+	if dark:
+		ident.hair_color = 0
 	_person(ident, Vector3.ZERO, 0.0)
 	var rig := rigs[0]
 	var pose := HumanPose.new(rig.params)
@@ -515,6 +523,7 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 	var depths: Array[float] = []
 	var tips: Array[float] = []
 	const CROWN_X := {"forelock": 800, "oblique": 802, "nape": 804, "crown": 801}
+	var black_levels: Array[float] = []
 	var spans: Array[float] = []
 	var apex: Array[float] = []
 	# Keep the shoulder samples inside the red panels, away from the
@@ -539,6 +548,11 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 		if image.get_size() != Vector2i(1600, 900):
 			return false
 		BenchUtil.save_image(image, out_dir.path_join("%s%d.png" % [variant, frame]))
+		if dark:
+			# Black hair disappears into the dark background of the
+			# silver silhouette test. Track interior patches instead.
+			black_levels.append(dark_hair_level(image, variant == "oblique", frame))
+			continue
 		var silhouette := crown_silhouette(image, Vector2i(CROWN_X[variant] - frame, 438), laptop)
 		if silhouette.x > 0.0:
 			spans.append(silhouette.x)
@@ -602,6 +616,10 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 			widths.append(int(profile.y))
 			tips.append(profile.z)
 	# Report only complete pans. Never turn a missed edge into a perfect hold.
+	if dark:
+		black_levels.sort()
+		print("Dark hair to forehead luma ratio %.3f to %.3f" % [black_levels[0], black_levels[8]])
+		return black_levels[0] > 0.09 and black_levels[8] < 0.34 and black_levels[8] - black_levels[0] < 0.05
 	if spans.size() == 9:
 		spans.sort()
 		print("Crown span %.0f px, vertical range %.2f px" % [spans[4], apex.max() - apex.min()])
@@ -971,6 +989,17 @@ static func crown_contrast(image: Image, patch: Rect2i) -> float:
 			squared += level * level
 			count += 1
 	return sqrt(maxf(0.0, count * squared / (total * total) - 1.0)) if total > 0.0 else 0.0
+
+
+# The same walker, one output pixel to the left each frame. Normalize
+# against the adjacent forehead to catch crushed blacks and washed-out cuts.
+static func dark_hair_level(image: Image, oblique: bool, frame: int) -> float:
+	var shift := Vector2i(frame, 0)
+	var crown := Vector2i(803, 444) if oblique else Vector2i(800, 444)
+	var temple := Vector2i(789, 455) if oblique else Vector2i(813, 444)
+	var skin := Vector2i(805, 456) if oblique else Vector2i(800, 455)
+	var hair := _lock_luma(image, crown - shift) + _lock_luma(image, temple - shift)
+	return hair * 0.5 / maxf(_lock_luma(image, skin - shift), 1.0)
 
 
 static func _lock_luma(image: Image, centre: Vector2i) -> float:

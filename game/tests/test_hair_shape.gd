@@ -1,6 +1,19 @@
 extends TestCase
 
 
+func test_dark_hair_tracks_the_pan() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(860, 480, false, Image.FORMAT_RGB8)
+	image.fill(Color.BLACK)
+	# Only the last frame has both locks and the forehead in place.
+	image.fill_rect(Rect2i(790, 442, 4, 4), Color8(24, 24, 24))
+	image.fill_rect(Rect2i(803, 442, 4, 4), Color8(16, 16, 16))
+	image.fill_rect(Rect2i(790, 453, 4, 4), Color8(100, 100, 100))
+	check_near(Capture.dark_hair_level(image, false, 8), 0.20, 0.001, "follow the crown and temple")
+	image.fill(Color.BLACK)
+	check_eq(Capture.dark_hair_level(image, true, 0), 0.0, "a black frame has no usable detail")
+
+
 func test_trim_width_follows_ramp() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var image := Image.create(16, 9, false, Image.FORMAT_RGB8)

@@ -278,6 +278,12 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 		// Broad locks first, then narrower strands following the flow
 		// coordinate baked by the near mesh. The crowd needs only coverage.
 		albedo = L.hair;
+		if (part < 6.5) {
+			// A dark fibre bundle still scatters light between shafts.
+			// Keep the same base response on both meshes, before the
+			// near shader shades individual locks and the exposed scalp.
+			albedo += vec3(1.0, 0.96, 0.89) * max(0.0, 0.0125 - 0.35 * L.hair.r);
+		}
 		rough = 0.65;
 		spec = 0.28;
 		if (part < 5.5 || part > 6.5) {
