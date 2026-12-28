@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-28
 
+- [Crowd eyes and glances](docs/reports/crowd-lids.md). Tapered lids separate the moving iris from the brow. Fewer shaded eye pixels collapse to black, but the face still flattens across the nose.
+
 - [Curls on shared crowd heads](docs/reports/crowd-hairline.md). Hair now keeps its width above the temples and extends past the brow on the profile replay. The edge of the fringe is still angular and the eyes stay soft.
 
 - [Rounder crowd heads](docs/reports/crowd-crown.md). Moving two existing rows softened the sharp corners on exposed crowns. The fourth head still looks narrow in shade and several short cuts look solid.

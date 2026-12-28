@@ -111,6 +111,18 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd eyes · 2026-12-28
+
+[Matched five-metre glances](docs/reports/crowd-lids.md) against 369a869. The crowd shader shades the brow only on the upper face and the iris inside the small eye opening. Existing UVs, gaze bits, instance buffer, draw and vertex counts stay in place. The additional fragment arithmetic fades with distance. No texture reads were added. The detailed Medium front capture matched the previous revision byte for byte.
+
+Run crowd_face_preview.gd with the eyes option at 800 × 450 with the render loop disabled. At 180 pixels per head height it measures the change in 4 × 4 patches either side of the iris across gaze extremes. In units of cheek brightness the four eyes went from 0.15–0.20 to 0.29–0.47. The previous code failed this guard. The revision passed along with the glasses, chin, curls and 63 focused headless checks.
+
+Linux EPYC 9V74 VM with four CPUs of quota and Godot 4.5.2. Five-metre renders use Vulkan llvmpipe at 1600 × 900 with FSR2 at 0.80 for Medium and 0.75 for Laptop. Hardware GPU cost, M2 and MacBook Neo remain unverified.
+
+Run the two one-minute commands under [Complete walk intervals](#complete-walk-intervals) twice, Laptop first. The first headless walk failed the 100 ms limit on frame 848 at 109.587 ms. People took 30.763 ms, environment updates 19.445 ms and walk bookkeeping 21.747 ms. There were no received frames, chunk uploads or cgroup throttles on that sample. The sampling window included 30 ms of CPU steal. The walk reached 37 visible over 8,660 frames with p99 of 9.324 ms. The first stress run submitted 128 on all 8,659 frames and peaked at 40.321 ms. One pose spanned 34.313 ms in a window with 40 ms of CPU steal. The counters span more than the individual operation and cannot explain it conclusively.
+
+The unchanged repeat passed both limits. Laptop reached 37 visible over 8,686 frames with p99 of 8.871 ms and maximum of 39.134 ms. Stress again submitted 128 on all 8,659 frames with a maximum of 41.224 ms. These timings exercise the CPU without the shader. The earlier 255.7 ms hitch remains unresolved.
+
 ## Crowd curls · 2026-12-28
 
 [Street and cast comparisons](docs/reports/crowd-hairline.md) against d5788a2. The curl offsets and normal changes are computed once on the four 113-vertex caps. No new vertices, textures, draws or instance words. The shader adds a procedural noise sample and a sine on resolved, non-silver cap pixels. The new appearance and geometry tests failed on the previous code. All 169 focused tests passed here, along with the scalp and chin renders. The Medium front hold reproduced the chosen variant byte for byte.
