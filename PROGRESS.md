@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-28
 
+- [Crowd nose and lips](docs/reports/crowd-relief.md). The nose tip now lines up across both levels on all four templates. The lip corners taper, but the chin and facial hair still change at the transition.
+
 - [Crowd eyes and glances](docs/reports/crowd-lids.md). Tapered lids separate the moving iris from the brow. Fewer shaded eye pixels collapse to black, but the face still flattens across the nose.
 
 - [Curls on shared crowd heads](docs/reports/crowd-hairline.md). Hair now keeps its width above the temples and extends past the brow on the profile replay. The edge of the fringe is still angular and the eyes stay soft.
