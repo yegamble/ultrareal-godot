@@ -596,9 +596,15 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float height = (dy > 0.0 ? 0.025 + 0.008 * bow : 0.034 + 0.005 * bow) * fullness * width - gap * 0.72;
 						float lips = 1.0 - smoothstep(-0.004, 0.009, edge_y - height);
 						lips *= 1.0 - smoothstep(0.82, 1.1, mx);
-						float jaw = smoothstep(0.185, 0.3, -q.y) * (1.0 - lips);
-						jaw *= (0.64 + 0.84 * grain) * smoothstep(0.06, 0.12, around);
-						albedo *= 1.0 - jaw * L.stubble * vec3(0.25, 0.21, 0.15);
+						if (L.stubble > 0.0) {
+							// The beard line dips beside the mouth, then climbs
+							// toward the ear. Keep the upper lip and chin covered.
+							float offset = q.x - 0.157;
+							float dip = max(0.0, 1.0 - 45.0 * offset * offset);
+							float jaw = smoothstep(0.185, 0.3, -q.y - 0.106 * dip * dip) * (1.0 - lips);
+							jaw *= (0.64 + 0.84 * grain) * smoothstep(0.06, 0.12, around);
+							albedo *= 1.0 - jaw * L.stubble * vec3(0.25, 0.21, 0.15);
+						}
 						float lower = smoothstep(-0.032, -0.013, dy + gap);
 						// Vary the reflected band across the curved lower lip.
 						float roll = lower * (0.50 + 0.50 * width);

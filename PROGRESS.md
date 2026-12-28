@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-27
 
+- [Facial hair beside the mouth](docs/reports/curved-stubble.md). Curving the stubble line restored light to both cheeks under diffuse light. In profile the upper lip still looks drawn. Skin tone across the cheek remains too uniform.
+
 - [Black hair at five metres](docs/reports/dark-hair-reflections.md). Dark cuts retain visible locks without the blue sheen seen in trials. The angled fringe, shaded ponytail and iris still need work.
 
 - [Forehead and temple](docs/reports/forehead-and-temple-transition.md). The centre of a receding fringe now thins across several rows. Reusing torso weights saved 1.36–1.61 ms per detailed build. Dark eyes and smooth cheeks remain visible at five metres.

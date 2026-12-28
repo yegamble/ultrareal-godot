@@ -12,7 +12,7 @@ extends "res://devtools/people_preview.gd"
 ## Use "age Medium check-age" for the cheek. Insert "side" before
 ## "check-age" for the temple and nape pan on Medium or Laptop.
 ## Use "age Medium bridge" or "age Laptop bridge" for a frontal nose and open eyes in diffuse light.
-## Use "age Laptop forelock" or "age Medium forelock" for the cropped hairline in a frontal pan.
+## Use "age Laptop forelock" or "age Medium forelock" for the cropped hairline and stubble in a frontal pan.
 ## Use "age Laptop nape" or "age Medium nape" for the same pan in profile.
 ## Use "oblique" or "crown" instead of "nape" for front or rear three-quarter pans.
 ## Append "check-dark" to forelock or oblique for the black cut instead of silver.
@@ -517,6 +517,7 @@ func _short_pan(variant: String, laptop: bool, dark: bool) -> bool:
 	var corners: Array[float] = []
 	var troughs: Array[float] = []
 	var lip_ends: Array[float] = []
+	var cheeks: Array[float] = []
 	var gaze: Array[float] = []
 	var grain: Array[float] = []
 	var throat: Array[float] = []
@@ -604,7 +605,9 @@ func _short_pan(variant: String, laptop: bool, dark: bool) -> bool:
 				print("Hairline step %d pixels at frame %d" % [peak, frame])
 				return false
 			# Keep the centre visible as the weaker corner fades.
-			var crease := lip_crease(image, Vector2i(803 - frame, 487))
+			var mouth := Vector2i(803 - frame, 487)
+			cheeks.append(stubble_level(image, mouth))
+			var crease := lip_crease(image, mouth)
 			if crease.y < 20.0 or crease.y > 47.0:
 				push_error("Lost or overdrawn contact between the lips")
 				return false
@@ -695,6 +698,11 @@ func _short_pan(variant: String, laptop: bool, dark: bool) -> bool:
 	print("Sharpest two rows carry %.1f%% of chin contrast" % (100.0 * chin[4]))
 	if chin[4] < 0.20 or chin[4] > 0.88:
 		push_error("Flat chin or narrow stripe under the jaw")
+		return false
+	cheeks.sort()
+	print("Median lower cheek luma %.1f%% of upper cheek on the weaker side" % (100.0 * cheeks[4]))
+	if cheeks[4] < 0.84 or cheeks[4] > 0.97:
+		push_error("Dark stubble band or lost shading beside the mouth")
 		return false
 	lip_ends.sort()
 	print("Weaker mouth corner %.1f%% of the centre dip" % (100.0 * lip_ends[4]))
@@ -1423,6 +1431,19 @@ static func lip_crease(image: Image, centre: Vector2i) -> Vector3:
 				dip -= 2.0 * _luma(image.get_pixel(col, y))
 			dips[i] = maxf(dips[i], dip / 6.0)
 	return dips
+
+
+# At mouth height compare each 3×3 patch to the same cheek above it.
+# A bright cheek on one side must not conceal a dark band on the other.
+static func stubble_level(image: Image, mouth: Vector2i) -> float:
+	var weaker := INF
+	for dx: int in [-11, 11]:
+		var lower := mouth + Vector2i(dx, 0)
+		var upper := hair_sample(image, lower + Vector2i.UP * 11).y
+		if upper <= 0.0:
+			return 0.0
+		weaker = minf(weaker, hair_sample(image, lower).y / upper)
+	return weaker
 
 
 # Three 3×3 patches on an oblique line across cheek, jaw and neck.

@@ -984,6 +984,32 @@ func test_brow_and_cheek_relief() -> void:
 	check(high.x - low.x > 0.5 and high.y - low.y > 0.5, "both contours vary across residents")
 
 
+func test_stubble_tracks_the_weaker_cheek_across_the_pan() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(36, 16, false, Image.FORMAT_RGB8)
+	for frame: int in [0, 8]:
+		var mouth := Vector2i(22 - frame, 13)
+		image.fill(Color.BLACK)
+		check_eq(Capture.stubble_level(image, mouth), 0.0, "no light")
+		for side: int in [-1, 1]:
+			var x := mouth.x + 11 * side
+			var scale := 1 if side < 0 else 2
+			var skin := 100 * scale
+			var shade := 90 * scale
+			image.fill_rect(Rect2i(x - 1, 1, 3, 3), Color8(skin, skin, skin))
+			image.fill_rect(Rect2i(x - 1, 12, 3, 3), Color8(shade, shade, shade))
+		check_near(Capture.stubble_level(image, mouth), 0.90, 0.001, "different light on each cheek")
+		for side: int in [-1, 1]:
+			var x := mouth.x + 11 * side
+			var scale := 1 if side < 0 else 2
+			var strip := Rect2i(x - 1, 12, 1, 3)
+			var dark := 60 * scale
+			var shade := 90 * scale
+			image.fill_rect(strip, Color8(dark, dark, dark))
+			check_near(Capture.stubble_level(image, mouth), 0.80, 0.001, "a dark edge on either cheek")
+			image.fill_rect(strip, Color8(shade, shade, shade))
+
+
 func test_jaw_shadow_separates_shelter_from_light_gradient() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var image := Image.create(17, 17, false, Image.FORMAT_RGB8)
