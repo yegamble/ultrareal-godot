@@ -325,7 +325,12 @@ func _check_beards(crowd: CrowdRenderer) -> bool:
 		var cheek := _dye_change(frames[0], face, Rect2(0.195, 0.23, 0.07, 0.09))
 		print("Mode %d chin %.2f cheek %.2f lip %.2f eye %.2f neck %.2f" % [mode, chin, cheek, lip, eye, neck])
 		ok = ok and chin > 1.0 and maxf(lip, maxf(eye, neck)) < 0.8
-		if mode == 2:
+		if mode == 1:
+			# Stubble here darkened the lower rim into the mouth during a stride.
+			var rim := _dye_change(frames[0], face, Rect2(-0.033, 0.34, 0.067, 0.023))
+			print("Stubble on lower rim %.2f" % rim)
+			ok = ok and rim < 0.8
+		elif mode == 2:
 			trimmed = cheek
 		elif mode == 3:
 			ok = ok and cheek > trimmed + 10.0

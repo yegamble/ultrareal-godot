@@ -143,6 +143,9 @@ void hh_crowd_beard(vec2 q, float around, float mouth, float detail, HumanLook L
 		float offset = q.x - 0.157;
 		float dip = max(0.0, 1.0 - 45.0 * offset * offset);
 		float jaw = smoothstep(0.185, 0.30, -q.y - 0.106 * dip * dip);
+		// Keep light under the lower lip where the rim and stubble
+		// collapse into a single pixel on the shared jaw.
+		jaw *= smoothstep(0.061, 0.087, abs(q.y + 0.318) + 9.0 * q.x * q.x);
 		albedo *= vec3(1.0) - vec3(0.25, 0.21, 0.15) * (skin * jaw * L.stubble);
 	} else {
 		// Match HumanMesh._beard in head heights. The folded arc
