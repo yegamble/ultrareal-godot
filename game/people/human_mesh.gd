@@ -1069,6 +1069,10 @@ func _trunk(n: int) -> void:
 		var face_uv := is_head and v >= 0.0
 		var eye_blend := smoothstep(0.36, 0.46, v) if face_uv else 0.0
 		var mouth_width := lerpf(_mouth_scale, 1.0, smoothstep(0.235, 0.31, v)) if face_uv else 1.0
+		# The crowd rings at 0.291 and 0.408 miss the nose tip.
+		# Lower just the central vertex. Shifting the whole ring
+		# leaves a horizontal crease across both cheeks.
+		var tip_column := n / 2 if crowd and ri == ys.size() + 4 else -1
 		for i: int in n:
 			var th := angles[i]
 			var cx := cosines[i]
@@ -1077,20 +1081,21 @@ func _trunk(n: int) -> void:
 			var raised := 0.0
 			var around: float
 			var panel_edge := opening + signf(cx) * drift if panels else 0.0
+			var level := 0.362 if i == tip_column else v
 			if is_head:
 				# The neutral skull uses abs(x) and signed depth. Opposite
 				# columns have the same radius. Weights, UVs and expression
 				# offsets still evaluate separately on each side.
 				if i <= n / 2:
-					radii[i] = _face_r(cx, sz, v, neck_radii[i])
+					radii[i] = _face_r(cx, sz, level, neck_radii[i])
 				var r := radii[mini(i, n - i)]
-				pos = ring_c + Vector3(cx * r, 0.0, sz * r)
+				pos = ring_c + Vector3(cx * r, (level - v) * p.head_h, sz * r)
 				if not crowd and sz > 0.0 and v > 0.081 and v < 0.30:
 					pos.y += _mouth_shift(v, pos.x) + _corner_shift(v, pos.x)
 				# Move the nasal rings as a unit. Keep the lips, eyes and
 				# side planes fixed, with room for the philtrum in between.
 				if sz > 0.0 and v > 0.234 and v < 0.486:
-					var nose := smoothstep(0.248, 0.369, v) * smoothstep(0.486, 0.363, v)
+					var nose := smoothstep(0.248, 0.369, level) * smoothstep(0.486, 0.363, level)
 					pos.y -= p.head_h * _nose_drop * nose * smoothstep(0.18, 0.06, absf(pos.x) / p.head_h)
 			else:
 				var e: float = prof[5]
@@ -1144,7 +1149,7 @@ func _trunk(n: int) -> void:
 				# interpolated through every frontal skin effect.
 				around = 0.25 - absf(th / TAU - 0.25)
 				# The nostrils follow the displaced tip in rest coordinates.
-				uv = Vector2(pos.x / p.head_h, v - 0.5)
+				uv = Vector2(pos.x / p.head_h, level - 0.5)
 				# Bake landmark placement into rest UVs. The eye aperture
 				# and iris move together without scaling the pupil or gaze.
 				if sz > 0.0:

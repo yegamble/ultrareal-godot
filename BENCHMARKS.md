@@ -111,6 +111,27 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd nose and lips · 2026-12-28
+
+[Matched five-metre renders and rejected trials](docs/reports/crowd-relief.md) against 5a64f9f. Four body templates keep the same geometry budget, instance layout and draw batches. Only the central vertex in one ring moves. The shared shader confines nostril and lip work to small patches on resolved crowd faces. There are no new textures or per-frame CPU operations.
+
+Run test_facial_structure and compare the forward-most centre vertex between 0.26 and 0.46 head heights above the chin on corresponding detailed and crowd heads. All four previously failed. The largest depth error fell from 6.65 to 0.04 mm, and the largest vertical error fell from 10.90 to 0.23 mm. The two templates in crowd_face_preview.gd eyes mode failed the new separation check before the patch. At 180 pixels per head height the brightness ratio under the tip at the centre exceeded the brighter wing by −0.02 and 0.00 before, then 0.11 and 0.18. The walking check uses its original thresholds.
+
+Linux x86-64 EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2. Five-metre renders use Vulkan llvmpipe at 1600 × 900, FSR2 at 0.80 on Medium and 0.75 on Laptop. Hardware GPU cost, M2 and MacBook Neo remain unverified.
+
+The frontal 9 m walk in crowd_face_preview.gd (front, 800 × 450, disabled render loop) saw distinct nose and lip shadows on 22/22 frames before. A trial that faded the crease using horizontal UV derivatives passed the enlarged check but failed the walk at 16/22. Keeping a broad lip tint and reducing the hollow under the lower lip restored 22/22. The chin, curls and glasses render checks and 61 focused headless tests passed. The geometry test and the two-head rendering check both failed on the old code as intended.
+
+A separate software render probe placed 128 posed walkers in eight rows at 7–17.5 m and moved the camera 14 cm with a 42° vertical field of view. With the render loop disabled, force a draw and read the 1600 × 900 image back each time. After four warmups, ten draws per configuration gave the following medians in ms. Laptop ran previous then revised, Medium ran in reverse order.
+
+| Preset | Previous | Revised | Draws in both | Primitives in both |
+|---|---:|---:|---:|---:|
+| Laptop | 911 | 773 | 15 | 789,510 |
+| Medium | 1,097 | 1,087 | 25 | 1,315,850 |
+
+Timing ranges overlapped, with a 4,545 ms outlier in the first Laptop run. The software rasterizer, shader warmup, readback and shared VM preclude inferring a speedup or laptop frame rate. The detailed Medium front control was byte-identical. At 22 m only 25 pixels in the full frame changed by six or more brightness levels.
+
+Both one-minute [headless checks](#complete-walk-intervals) passed. The Laptop walk peaked at 37 visible over 8,672 frames. The 99th percentile was 9.527 ms and the maximum was 44.819 ms. The stress test submitted all 128 on each of 8,630 frames. The longest frame measured 50.374 ms, including 47.980 ms for people. Its sampling window recorded 40 ms of CPU steal. These runs do not isolate or resolve the earlier 255.7 ms hitch.
+
 ## Crowd eyes · 2026-12-28
 
 [Matched five-metre glances](docs/reports/crowd-lids.md) against 369a869. The crowd shader shades the brow only on the upper face and the iris inside the small eye opening. Existing UVs, gaze bits, instance buffer, draw and vertex counts stay in place. The additional fragment arithmetic fades with distance. No texture reads were added. The detailed Medium front capture matched the previous revision byte for byte.

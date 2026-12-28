@@ -98,6 +98,38 @@ void hh_crowd_eyes(vec2 uv, vec2 q, vec2 socket, float orbit, float detail,
 	}
 }
 
+void hh_crowd_nose(vec2 q, float detail, inout vec3 albedo) {
+	// Widen the shaded flanks as the bridge runs into the tip.
+	float span = 1.0 - smoothstep(0.020, 0.065, abs(q.y + 0.105));
+	float ridge = 1.0 - smoothstep(0.0, 0.050, q.x);
+	float wall = 1.0 - smoothstep(0.0, 0.046, abs(q.x - 0.055 + 0.13 * (q.y + 0.110)));
+	// One soft shadow per wing, with a lighter septum between.
+	float tip = hh_ellipse(q, vec2(0.0, -0.136), vec2(0.044, 0.021), 0.78);
+	float nostril = hh_ellipse(q, vec2(0.043, -0.181 + 0.24 * q.x), vec2(0.030, 0.017), 0.85);
+	albedo *= 1.0 + detail * (span * (0.11 * ridge - 0.145 * wall) + 0.15 * tip - 0.57 * nostril);
+}
+
+void hh_crowd_lips(vec2 uv, vec2 q, float detail, HumanLook L, inout vec3 albedo, inout float spec) {
+	// Vary the resting corners without moving the centre of the bow.
+	float trait = hh_hash(L.skin.rg + L.hair.gb);
+	float mx = q.x / (0.096 + 0.020 * trait);
+	float width = max(0.0, 1.0 - mx * mx);
+	float bow = 1.0 - smoothstep(0.0, 0.30, abs(mx - 0.26));
+	float corner = 0.032 * (trait - 0.39) + uv.x * (0.053 - 0.106 * trait);
+	float lift = smoothstep(0.12, 0.91, mx) * corner;
+	float dy = q.y + 0.305 - lift - (0.007 * bow - 0.005) * width;
+	// Break the contact shadow at the bow. Keep the lower roll
+	// lit between the cleft and the hollow above the chin.
+	float taper = 1.0 - smoothstep(0.24, 1.10, mx);
+	float lips = (1.0 - smoothstep(0.47, 1.11, mx)) * (1.0 - smoothstep(0.004, 0.027, abs(dy) - 0.014 * width));
+	float cleft = taper * (0.165 + 0.198 * width - 0.065 * bow) * (1.0 - smoothstep(0.0, 0.022, abs(dy)));
+	float roll = width * (1.0 - smoothstep(0.0, 0.023, abs(dy + 0.022)));
+	float hollow = width * width * (1.0 - smoothstep(0.0, 0.028, abs(dy + 0.055)));
+	albedo = mix(albedo, L.lip * vec3(1.05, 0.78, 0.84), 0.30 * detail * lips);
+	albedo *= 1.0 + detail * (0.19 * roll - cleft - 0.058 * hollow - 0.04 * lips * smoothstep(0.0, 0.015, dy));
+	spec *= 1.0 - 0.72 * detail * cleft;
+}
+
 float hh_checks(float x, float h) {
 	vec2 line = abs(fract(vec2(x, h * 0.57) * 11.0) - 0.5);
 	return 0.62 + 0.27 * smoothstep(0.05, 0.19, line.x) + 0.27 * smoothstep(0.05, 0.19, line.y);
@@ -523,12 +555,19 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					// once the projected head falls below about twenty pixels.
 					float detail = 1.0 - smoothstep(0.032, 0.085, fwidth(uv.y));
 					float eye = hh_ellipse(q, socket, vec2(0.067, 0.023), 0.65);
-					float mouth = hh_ellipse(q, vec2(0.0, -0.305), vec2(0.109, 0.023), 0.68);
-					albedo *= (1.0 - (0.44 - 0.25 * detail) * eye) * (vec3(1.0) - vec3(0.32, 0.49, 0.44) * mouth);
+					albedo *= 1.0 - (0.44 - 0.25 * detail) * eye;
+					// The broad lip tint remains visible under a foreshortened crease.
+					if (abs(q.y + 0.305) < 0.04) {
+						float mouth = hh_ellipse(q, vec2(0.0, -0.305), vec2(0.109, 0.023), 0.68);
+						albedo *= vec3(1.0) - vec3(0.32, 0.49, 0.44) * mouth * (1.0 - 0.25 * detail);
+					}
 					if (detail > 0.0) {
-						float nose = hh_ellipse(q, vec2(0.024, -0.177 + 0.22 * q.x), vec2(0.049, 0.023), 0.82);
-						float bridge = hh_ellipse(q, vec2(0.0, -0.106), vec2(0.041, 0.081), 0.75);
-						albedo *= 1.0 + detail * (0.16 * bridge - 0.35 * nose);
+						if (q.x < 0.112 && q.y > -0.235 && q.y < -0.04) {
+							hh_crowd_nose(q, detail, albedo);
+						}
+						if (q.y < -0.23 && q.y > -0.41 && q.x < 0.14) {
+							hh_crowd_lips(uv, q, detail, L, albedo, spec);
+						}
 						if (q.y > -0.08 && q.y < 0.135 && q.x < 0.26) {
 							hh_crowd_eyes(uv, q, socket, orbit, detail, L, albedo, occl, spec);
 						}
