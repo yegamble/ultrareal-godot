@@ -2345,6 +2345,12 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				# Leave the opposite temple free for the longer wisp.
 				var retreat := thin * fringe
 				root += retreat * (0.031 * _g(across - 0.095, 0.28) - 0.038 * _g(across - 0.51, 0.21))
+				# The heavier side trails over the receding corner. Let the
+				# lowest rows follow that arc into the temple, keeping the
+				# centre of the fringe and the crown anchors in place.
+				if retreat > 0.0 and across < -0.54:
+					var trail := smoothstep(0.54, 0.69, -across)
+					fringe_cut -= 0.022 * retreat * trail * _g(across + 0.67, 0.16)
 				# Leave room for the taper even on a high forehead.
 				fringe_cut = minf(fringe_cut, 0.12 * (0.994 - (root - 0.024)))
 			elif style == BodyParams.HAIR_LONG and sin(th) > 0.8:
@@ -2578,7 +2584,12 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 						# lock ripple to break up the edge without another cutout.
 						if thin > 0.0 and ri < 5 and sz > 0.75:
 							var fade_out := smoothstep(0.75, 0.97, sz) * rim
-							hair_uv = -thin * fade_out * (0.63 + 0.23 * ripple)
+							# Thin the centre over several rows. Keep denser
+							# fibres along the part and over both temples.
+							var gaps := 0.63 + 0.23 * ripple
+							var centre := smoothstep(0.90, 1.0, sz)
+							var sparse_tip := rim * (2.0 - rim) * (0.80 + 0.06 * ripple)
+							hair_uv = -thin * lerpf(fade_out * gaps, sparse_tip, centre)
 						# Bridge the gap between the sideburn and the forelock.
 						# Pale roots reveal the temple through the same lock pattern.
 						if silver > 0.0 and ri < 5 and sz > 0.18 and sz < 0.96:
