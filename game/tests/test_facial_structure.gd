@@ -823,6 +823,39 @@ func test_nasal_bridge_relief_into_the_brow() -> void:
 	check(mean.z > mean.y and mean.z < 12.0, "relief increases towards the tip")
 
 
+func test_cheek_recedes_below_the_arch_with_age() -> void:
+	var identity := BodyParams.canonical("male")
+	var previous := 0.0
+	for years: int in [22, 52, 72]:
+		identity.age_years = years
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(identity)
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var front := m._jaw_start + 26
+		var row := front + 52 * HumanMesh.HEAD_LEVELS.find(0.320)
+		var crest := front + 52 * HumanMesh.HEAD_LEVELS.find(0.420)
+		var angle := HumanMesh._theta(15, 52)
+		var skull := m._head_r(cos(angle), sin(angle), 0.320, true)
+		var inset := (skull - m._v[row - 11].x / cos(angle)) * 230.0 / m.p.head_h
+		var shade := m._c0[4 * (row - 11) + 3]
+		if years == 22:
+			check_near(inset, 0.0, 0.001, "retain young cheek volume")
+			check_near(shade, 1.0, 0.00001, "no hollow on the young cheek")
+		else:
+			check(inset > previous + 0.5 and inset < 3.0, "shallow hollow deepens with age")
+			check(shade > 0.60 and shade < 0.94, "shelter the recessed skin")
+		previous = inset
+		for side: int in [-1, 1]:
+			var i := row + side * 11
+			check_near(absf(m._v[i].x), m._v[row - 11].x, 0.000001, "paired cheek profiles")
+			check_near(m._c0[4 * i + 3], shade, 0.000001, "paired cheek shadows")
+			if years == 72:
+				check(m._c0[4 * (row + side * 13) + 3] < 0.93, "carry the hollow towards the ear")
+			check(m._c0[4 * (crest + side * 11) + 3] > 0.96, "keep the cheekbone bright")
+			check(m._c0[4 * (row + side * 6) + 3] > 0.98, "clear the nose and lip fold")
+
+
 func test_temporal_hollow_above_the_outer_cheek() -> void:
 	# Measure the actual side vertices relative to the unmodified head
 	# section. The ear and the outer eyelid bracket the sampled ray.

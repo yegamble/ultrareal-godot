@@ -28,6 +28,35 @@ class WalkTraceTest(TestCase):
         self.assertEqual(data["wait_sites"], {"io_schedule": 1})
         self.assertNotIn("max_sample_gap", data)
 
+    def test_counter_intervals_preserve_late_accounting_and_brackets(self):
+        rows = [(43, 1, 20, "R", "", 0, 0, None, 1000000, 0, 42),
+                (50, 1, 20, "R", "", 0, 0, None, 2000000, 0, 47),
+                (290, 1, 20, "R", "", 0, 0, None, 2000000, 0, 285),
+                (305, 1, 24, "R", "", 0, 0, None, 26000000, 500000, 299)]
+        with patch.object(os, "sysconf", return_value=100):
+            parts = self.report(rows)["counter_intervals"]
+        self.assertEqual([p["cpu_steal_ms"] for p in parts], [0, 0, 40])
+        self.assertAlmostEqual(parts[0]["begin_ms"], -1.328)
+        self.assertAlmostEqual(parts[-1]["read_start_ms"], 254.672)
+        self.assertAlmostEqual(parts[-1]["end_ms"], 260.672)
+        self.assertEqual(parts[-1]["thread_running_ms"], 24)
+        self.assertEqual(parts[-1]["thread_queued_ms"], 0.5)
+
+    def test_counter_intervals_skip_migration_reset_and_missing_values(self):
+        rows = [(42, 0, 1, "R", "", 0, 0, None, 1000000, None),
+                (50, 1, 25, "R", "", 0, 0, None, 2000000, 0),
+                (120, 1, 21, "R", "", 0, 0, None, 1000000, 0),
+                (305, 1, 21, "R", "", 0, 0, None)]
+        a, b, c = self.report(rows)["counter_intervals"]
+        self.assertNotIn("cpu_steal_ms", a)
+        self.assertEqual(a["thread_running_ms"], 1)
+        self.assertNotIn("thread_queued_ms", a)
+        self.assertNotIn("cpu_steal_ms", b)
+        self.assertNotIn("thread_running_ms", b)
+        self.assertEqual(c["cpu_steal_ms"], 0)
+        self.assertNotIn("read_start_ms", c)
+        self.assertNotIn("thread_running_ms", c)
+
     def test_sample_gap_spans_both_frame_boundaries(self):
         # One 280 ms gap brackets the entire [44.328, 300] frame. Move the
         # start of the second read to either side of each frame boundary.

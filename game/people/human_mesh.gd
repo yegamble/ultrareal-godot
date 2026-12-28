@@ -538,6 +538,7 @@ var _jaw_angle: float
 var _cheek_height: float
 var _temple_depth: float
 var _temple_height: float
+var _cheek_hollow: float
 var _mouth_scale: float
 var _mouth_lift: float
 var _corner_lift: float
@@ -735,6 +736,14 @@ func _neck_r(cx: float, sz: float) -> float:
 	return proj + sqrt(maxf(disc, 0.0))
 
 
+# The soft plane beneath the cheekbone rises toward the ear. End it
+# above the jaw and blend into the pad beside the mouth at the front.
+func _under_arch(sz: float, v: float) -> float:
+	var centre := 0.31 + 0.50 * (_cheek_height - 0.405) + 0.09 * (0.62 - sz)
+	var side := smoothstep(0.215, 0.445, sz) * smoothstep(0.86, 0.62, sz)
+	return _cheek_hollow * side * smoothstep(0.110, 0.0, absf(v - centre))
+
+
 ## Narrow the upper neck towards the jaw while preserving the nape.
 ## The beard and underlying skin must follow the same profile.
 func _face_r(cx: float, sz: float, v: float) -> float:
@@ -749,6 +758,9 @@ func _face_r(cx: float, sz: float, v: float) -> float:
 		var crest := smoothstep(0.100, 0.0, absf(h))
 		var hollow := smoothstep(0.115, 0.0, absf(h - 0.092))
 		r += _temple_depth * arch * (0.32 * crest - hollow)
+	if _cheek_hollow > 0.0 and sz > 0.215 and sz < 0.86 and v > 0.15 and v < 0.469:
+		# A deeper cut leaves a ridge where the lower cheek meets the jaw.
+		r -= 0.0022 * (p.head_h / 0.23) * _under_arch(sz, v)
 	if v >= 0.42:
 		return r
 	var neck: float = _neck_r(cx, sz)
@@ -800,6 +812,7 @@ func _trunk(n: int) -> void:
 	_chin_width = face_rng.randf_range(0.019, 0.033)
 	_jaw_angle = face_rng.randf_range(-0.33, 0.23) * maturity
 	_cheek_height = face_rng.randf_range(0.384, 0.427)
+	_cheek_hollow = 0.0 if crowd else (1.0 - 0.48 * _fullness) * smoothstep(36.0, 68.0, p.age)
 	var temple_mm := 0.0 if crowd else (1.65 - 0.65 * _fullness) * smoothstep(18.0, 22.0, p.age)
 	_temple_depth = temple_mm * p.head_h / 230.0
 	_temple_height = 0.463 + 0.45 * (_cheek_height - 0.405)
@@ -933,6 +946,7 @@ func _trunk(n: int) -> void:
 			lobe = 0.68 * _g(v - 0.350, 0.036)
 		# A little less skylight reaches the hollow above the arch. Set
 		# the falloff once per ring. The deepest temples lose up to 19%.
+		var below_arch := _cheek_hollow > 0.0 and v > 0.15 and v < 0.469
 		var temple := 0.0
 		if temple_mm > 0.0 and v > 0.42 and v < 0.70:
 			temple = 0.112 * temple_mm * smoothstep(0.092, 0.0, absf(v - _temple_height - 0.075))
@@ -1039,6 +1053,9 @@ func _trunk(n: int) -> void:
 			elif temple > 0.0 and sz > 0.17 and sz < 0.68:
 				# The earward end is more sheltered. Keep the cheek crest lit.
 				ao *= 1.0 - temple * smoothstep(0.17, 0.38, sz) * smoothstep(0.68, 0.38, sz)
+			elif below_arch and sz > 0.215 and sz < 0.86:
+				# Keep the recess readable in skylight. The crest stays clear.
+				ao -= 0.38 * _under_arch(sz, v)
 			# Above the jaw the skin shader reads age in centuries.
 			# Keep height through the collar and neck transition.
 			var coord: float = float(p.age) * 0.01 if is_head and v > 0.08 else (yy - raised) / p.height

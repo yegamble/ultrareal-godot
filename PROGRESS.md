@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-27
 
+- [Cheek and lower lid](docs/reports/cheek-and-lower-lid.md). The mature cheek now recedes towards the ear. The lower lid recovers more light in the controlled pan. The street result varies with render order. Linux reports now show individual intervals between CPU counter readings.
+
 - [Hair behind the ear](docs/reports/ear-and-sideburn.md). The short locks follow the ear more closely. The profile diagonal fell from about 4 to 2.2 px on both presets. The cheek still reads as a smooth plane. Rig assignment can finish earlier after the last incumbent is checked.
 
 - [Hood, temple and nape](docs/reports/temple-and-shoulder.md). At five metres the hood follows the shoulder and the overhang in profile fell to 1 px on both Linux presets. The temple change is small and the nape still looks straight. The crowd update skips an expired eye hold. Linux slow frame traces now isolate the visibility interval.
