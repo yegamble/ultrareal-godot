@@ -209,8 +209,9 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 		float back = 0.0;
 		float trim_width = 0.009;
 		if (L.detail < 0.5 && coord > L.collar - 0.060) {
-			// The neckline rises around the sides of the neck and across the back.
-			back = (L.cut >= 4.0 ? 0.004 : 0.014) * (1.0 - smoothstep(-0.05, 0.05, uv.y));
+			// Keep the nape below the last trunk ring. Otherwise the face UVs
+			// can carry shirt dye around the front of a short neck.
+			back = (L.cut == 2.0 || L.cut >= 4.0 ? 0.003 : 0.014) * (1.0 - smoothstep(-0.05, 0.05, uv.y));
 			// The shirt opens to a point. The tee under a jacket stays round.
 			if (L.cut == 2.0) {
 				dip = max(0.0, 0.036 - 0.50 * x);

@@ -350,13 +350,7 @@ func _check_collars(crowd: CrowdRenderer) -> bool:
 	var ok := true
 	for cut: int in BodyParams.Top.size():
 		p.top = cut as BodyParams.Top
-		crowd.begin()
-		crowd.add(0, Transform3D.IDENTITY, CrowdRenderer.pack_look(p, 0.25), true,
-			0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-		crowd.commit()
-		await process_frame
-		RenderingServer.force_draw(false, 0.05)
-		var frame := root.get_texture().get_image()
+		var frame := await _render_collar(crowd, 0, p)
 		BenchUtil.save_image(frame, out_dir.path_join("collar%d.png" % cut))
 		var centre := _cloth_edge(frame, 400)
 		centres.append(centre)
@@ -369,12 +363,40 @@ func _check_collars(crowd: CrowdRenderer) -> bool:
 		print("Cut %d edge %d/%d/%d" % [cut, left, centre, right])
 		if mini(left, right) < 0 or depth < (13 if cut == BodyParams.Top.SHIRT else 4):
 			ok = false
+	# On short necks the rear rise used to reach the face UV seam,
+	# painting a second band of shirt across the underside of the jaw.
+	cam.fov = rad_to_deg(2.0 * atan(0.35 / 5.0))
+	for k: int in [2, 3]:
+		p = BodyParams.from_identity(BodyParams.canonical(CrowdRenderer.KINDS[k]))
+		p.hair_style = BodyParams.HAIR_SHORT
+		p.top_color = Color(0.06, 0.20, 0.88)
+		p.bag = BodyParams.Bag.NONE
+		p.top = BodyParams.Top.SHIRT
+		at = Vector3.UP * p.neck_y
+		cam.position = at + Vector3(0, -0.32, 1).normalized() * 5.0
+		cam.look_at(at)
+		var frame := await _render_collar(crowd, k, p)
+		BenchUtil.save_image(frame, out_dir.path_join("throat%d.png" % k))
+		var first := _cloth_edge(frame, 400, 190)
+		print("Template %d first blue pixel at %d" % [k, first])
+		if first < 222:
+			ok = false
 	return ok and centres[BodyParams.Top.TEE] > centres[BodyParams.Top.KNIT] + 2 \
 		and centres[BodyParams.Top.KNIT] > centres[BodyParams.Top.HOODIE] + 3
 
 
-func _cloth_edge(frame: Image, x: int) -> int:
-	for y: int in range(212, 260):
+func _render_collar(crowd: CrowdRenderer, k: int, p: BodyParams) -> Image:
+	crowd.begin()
+	crowd.add(k, Transform3D.IDENTITY, CrowdRenderer.pack_look(p, 0.25), true,
+		0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+	crowd.commit()
+	await process_frame
+	RenderingServer.force_draw(false, 0.05)
+	return root.get_texture().get_image()
+
+
+func _cloth_edge(frame: Image, x: int, start: int = 212) -> int:
+	for y: int in range(start, 260):
 		var c := frame.get_pixel(x, y)
 		if c.b8 > c.r8:
 			return y
