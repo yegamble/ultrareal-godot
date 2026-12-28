@@ -111,6 +111,16 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Short dark hair · 2026-12-28
+
+[Five-metre renders and method](docs/reports/short-dark-locks.md) against f0a787c. Godot 4.5.2, Linux x86-64, AMD EPYC 9V74 VM with four CPUs of quota. Forward+ on llvmpipe software Vulkan, FSR2 at 1600×900 output, Laptop 0.75 and Medium 0.80. Hardware GPU, M2 and MacBook Neo performance remains unmeasured.
+
+All 25 visual checks or sequences and four dark pans passed. The five-person glance kept 23 draws and 199,734 primitives on Laptop, 35 and 332,890 on Medium. Each of the 16 street comparisons held one near rig and 19 crowd bodies. The material adds scalar arithmetic only to the existing non-silver short hair path. No additional texture reads, geometry or animation work.
+
+Run `python3 tools/trace_walk_linux.py --minute` four times, adding `--crowd` for the middle two. All four headless runs passed. The two native Laptop walks peaked at 37 visible residents across 8,684 and 8,685 frames. Frame p99 was 9.566 and 8.984 ms. Peak frames were 36.664 ms including 25.530 ms of test scheduler accounting and 36.868 ms including 31.011 ms in terrain processing.
+
+The 128-person stress tests submitted everyone on all 8,646 and 8,588 measured frames. The 48.703 ms peak included a 26.491 ms visibility scan. The 57.880 ms peak included 40.299 ms updating one already visible resident, split across drive (13.321 ms), pose (20.996 ms), write (5.968 ms) and preparation (0.014 ms). Virtual CPU steal counters rose 20 and 50 ms in the surrounding windows. The samples cannot establish a single cause. The earlier 255.7 ms hitch remains unresolved.
+
 ## Eye shadow and cheek colour · 2026-12-28
 
 [Five-metre captures](docs/reports/cheek-colour.md) against c7c720f. Linux x86-64, AMD EPYC 9V74, four CPUs of quota. Godot 4.5.2, Forward+ software Vulkan on llvmpipe, 1600×900 with FSR2. Laptop ran at 0.75 scale, Medium at 0.80. No M2, MacBook Neo or hardware GPU timings. Shader changes reuse the existing traits and texture reads.
