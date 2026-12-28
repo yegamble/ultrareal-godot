@@ -783,9 +783,14 @@ func test_crowd_slots_follow_the_current_pose_and_identity() -> void:
 		var pose: HumanPose = who.pose
 		var bs: Basis = pose.crowd_root.basis * Basis.from_scale(Vector3(width, h, width))
 		var pos: Vector3 = pose.crowd_root.origin
+		# Assemble the expected IEEE 754 bits independently of the upload arithmetic.
+		var raw := ~who.look.y if who.look.y < 0 else who.look.y
+		var green := PackedInt32Array([0x40000000 | raw]).to_byte_array().decode_float(0)
+		if who.look.y < 0:
+			green = -green
 		var expected := PackedFloat32Array([
 			bs.x.x, bs.y.x, bs.z.x, pos.x, bs.x.y, bs.y.y, bs.z.y, pos.y, bs.x.z, bs.y.z, bs.z.z, pos.z,
-			who.look.x | (0 if who.indoors else 16 << 16) | ((roundi(pose.attention.x * 128.0) & 7) << 21), who.look.y, who.look.z, pose.crowd_arm,
+			who.look.x | (0 if who.indoors else 16 << 16) | ((roundi(pose.attention.x * 128.0) & 7) << 21), green, who.look.z, pose.crowd_arm,
 			pose.crowd_hip_l + 8.0 * pose._crowd_roll_l, pose.crowd_knee_l + 4.0 * roundi(pose.crowd_yaw * 64.0),
 			pose.crowd_hip_r + 8.0 * pose._crowd_roll_r, pose.crowd_knee_r + 4.0 * roundi(pose.crowd_load * 31.0)])
 		var start: int = who.template * renderer.capacity * CrowdRenderer.STRIDE

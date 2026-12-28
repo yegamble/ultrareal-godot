@@ -109,6 +109,13 @@ static func pack_look(p: BodyParams, skin_v: float) -> Vector3i:
 	# Reserve bits 21–23 of the first word for signed eye displacement.
 	var wear: int = shoe | (p.top << 2) | (p.bag << 5)
 	var skin_word := pack565(p.bottom_color) | (clampi(roundi(skin_v * 255.0), 0, 255) << 16)
+	# Match the near rig's five stubble levels and the two beard shapes.
+	var facial_hair := 0
+	if p.beard:
+		facial_hair = 6 if p.seed % 3 == 0 else 7
+	elif p.sex == BodyParams.SEX_MALE and p.age >= 18.0:
+		facial_hair = 1 + posmod(p.seed, 5)
+	skin_word |= facial_hair << 24
 	var hair_word := pack565(p.hair_color) | (wear << 16)
 	if p.glasses:
 		# The magnitude still fits 24 exact float32 bits. The sign picks
@@ -116,8 +123,7 @@ static func pack_look(p: BodyParams, skin_v: float) -> Vector3i:
 		hair_word |= 1 << 23
 		if (p.seed & 4) != 0:
 			hair_word = -hair_word
-		# The complement also distinguishes black trousers at skin index
-		# zero. The largest magnitude is exactly 2^24 in float32.
+		# The complement distinguishes oval frames even on an all-zero word.
 		if posmod(p.seed, 3) == 0:
 			skin_word = ~skin_word
 	# Shift curls or a right-side loose lock into [-2^24, -1]. The low 24 bits stay intact so
@@ -158,7 +164,12 @@ func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float,
 	if _look[slot] != look:
 		_look[slot] = look
 		_all[o + 12] = float(look.x)
-		_all[o + 13] = float(look.y)
+		# Green carries 27 bits plus the frame sign. Store 23 bits in
+		# the mantissa and the top four in the exponent starting at 128
+		# (2.0). All values are exact, normal float32s below 131072.
+		var raw := ~look.y if look.y < 0 else look.y
+		var mag := float((0x800000 | (raw & 0x7fffff)) << (raw >> 23)) * (1.0 / 4194304.0)
+		_all[o + 13] = -mag if look.y < 0 else mag
 		_all[o + 14] = float(look.z)
 	_all[o + 3] = xf.origin.x
 	_all[o + 7] = xf.origin.y

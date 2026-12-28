@@ -34,8 +34,7 @@ func test_crowd_outfits_round_trip() -> void:
 		var other := BodyParams.from_identity(ident)
 		check(p.top == other.top and p.bag == other.bag and p.cuff == other.cuff, "reproducible clothing")
 		var words := CrowdRenderer.pack_look(p, 0.5)
-		var floats := PackedFloat32Array([words.x, words.y, words.z])
-		var wear: int = int(floats[2])
+		var wear := int(PackedFloat32Array([words.z])[0])
 		check(wear < 1 << 23 and wear == words.z, "fits float32 exactly")
 		check_eq((wear >> 18) & 7, p.top, "style survives packing")
 		check_eq(wear >> 21, p.bag, "bag survives packing")
@@ -47,6 +46,50 @@ func test_crowd_outfits_round_trip() -> void:
 		bags[p.bag] = true
 	check_eq(cuts.size(), BodyParams.Top.size(), "seed sample exercises every top")
 	check_eq(bags.size(), BodyParams.Bag.size(), "seed sample exercises both bags and empty hands")
+
+
+# Mirror floatBitsToUint(abs(COLOR.g)) in the crowd shader.
+func _green_bits(value: float) -> int:
+	return PackedFloat32Array([absf(value)]).to_byte_array().decode_u32(0) & 0x07ffffff
+
+
+func test_crowd_facial_hair_by_age() -> void:
+	for sex: int in [BodyParams.SEX_MALE, BodyParams.SEX_FEMALE]:
+		var ident := BodyParams.canonical("male")
+		ident.sex = sex
+		for age: int in [3, 8, 13, 15, 16, 17, 18, 80]:
+			ident.age_years = age
+			for beard: bool in [false, true]:
+				ident.flags = BodyParams.FLAG_BEARD if beard else 0
+				for code: int in [-3, -1, 0, 1, 2, 3, 4]:
+					ident.appearance_seed = code
+					var p := BodyParams.from_identity(ident)
+					var expected := 0
+					if sex == BodyParams.SEX_MALE and beard and age >= 16:
+						expected = 6 if code in [-3, 0, 3] else 7
+					elif sex == BodyParams.SEX_MALE and age >= 18:
+						expected = 1 + ((code + 5) % 5)
+					check_eq(CrowdRenderer.pack_look(p, 0.0).y >> 24, expected, "match near facial hair at age %d" % age)
+
+
+func test_green_word_survives_crowd_slot_reuse() -> void:
+	var stage := Node3D.new()
+	add(stage)
+	var crowd := CrowdRenderer.new()
+	crowd.setup(stage.get_world_3d().scenario, 1)
+	# Isolate the green word, even for combinations of facial hair and
+	# frames that share a seed. Start on an untouched zero slot.
+	for low: int in [0, 0x7fffff, 0x800000, 0x80a55b, 0xffffff, 0]:
+		for oval: bool in [false, true]:
+			for mode: int in [0, 1, 2, 3, 4, 5, 6, 7, 7, 0]:
+				var raw := (mode << 24) | low
+				var look := Vector3i(0, ~raw if oval else raw, 0)
+				crowd.begin()
+				check(crowd.add(0, Transform3D.IDENTITY, look, false, 0.0, 0.0, 0.0, 0.0, 0.0), "reuse one slot")
+				var green := crowd._all[13]
+				check_eq(green < 0.0, oval, "oval sign survives zero and all bits set")
+				check_eq(_green_bits(green), raw, "all 27 skin, trouser and facial hair bits")
+	crowd.free_rids()
 
 
 func test_glasses_survive_crowd_slot_reuse() -> void:
@@ -70,9 +113,11 @@ func test_glasses_survive_crowd_slot_reuse() -> void:
 				check(crowd.add(0, Transform3D.IDENTITY, look, outdoors, 0.0,
 					0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -2.0 / 128.0), "reuse first slot")
 				var flags := int(crowd._all[12]) >> 16
-				var skin := int(crowd._all[13])
-				check_eq(skin < 0, oval, "round frames")
-				check_eq(~skin if skin < 0 else skin, 0xffffff if outdoors else 0, "skin and trousers")
+				var green := crowd._all[13]
+				check_eq(green < 0.0, oval, "round frames")
+				var skin := _green_bits(green)
+				check_eq(skin & 0xffffff, 0xffffff if outdoors else 0, "skin and trousers")
+				check_eq(skin >> 24, 1 + posmod(p.seed, 5), "frames leave stubble intact")
 				var word := int(crowd._all[14])
 				var wear := absi(word)
 				check_eq(word, look.z, "signed word survives float32 storage")
