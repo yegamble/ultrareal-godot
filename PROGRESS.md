@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-28
 
+- [Cheeks in backlight](docs/reports/crowd-cheek-light.md). The side of the face now responds to low rear sun. The line across the jaw is still too straight and the ear loses its lower fold.
+
 - [Crowd necklines](docs/reports/crowd-collars.md). Shirts, knits and outer layers now follow the base of the neck on all four templates. The open jackets still lack separate flaps and facial hair disappears at the change of detail.
 
 - [Crowd nose and lips](docs/reports/crowd-relief.md). The nose tip now lines up across both levels on all four templates. The lip corners taper, but the chin and facial hair still change at the transition.

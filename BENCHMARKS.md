@@ -111,6 +111,23 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd backlighting · 2026-12-28
+
+[Five-metre comparisons](docs/reports/crowd-cheek-light.md) against 492955e. The crowd material now uses the skin weight already computed by the shared shader. Backlighting adds work per light. The instance data, population, mesh, shadows and CPU simulation are unchanged. No screen-space subsurface scattering was enabled.
+
+Run crowd_face_preview.gd chin at 800 × 450 with the render loop disabled. Skylight alone gives a mean cheek level of 53.8 and 31.0 under the chin. With a low rear sun at −14° pitch and 150° yaw, the cheek facing the light used to change by 0.0 and now gains 9.1 levels. The opposite cheek still changes by 0.0. This check failed on the original material. The eyes, collars, chin, glasses, curls and 22/22 walking frames passed with the revision. At 22 m, 185 pixels in the full frame changed by at least six luma levels.
+
+Linux x86-64 EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2 software Vulkan on llvmpipe. The [128-person probe](#crowd-nose-and-lips--2026-12-28) uses 1600 × 900, FSR2 at 0.75 on Laptop and 0.80 on Medium. Each configuration measures ten draws with image readback after four warmups, previous first on Laptop and revised first on Medium.
+
+Repeat in reverse order. Times are medians in milliseconds. Every draw submitted all 128 people.
+
+| Preset | Previous | Revised | Previous in repeat | Revised in repeat | Draws | Primitives |
+|---|---:|---:|---:|---:|---:|---:|
+| Laptop | 755 | 809 | 852 | 782 | 15 | 789,510 |
+| Medium | 1,027 | 1,034 | 1,109 | 1,162 | 25 | 1,315,850 |
+
+Laptop reversed direction. Medium was 0.7% and 4.7% slower with the new material. Timing ranges overlapped in all four pairs. This small software sample cannot establish the GPU cost on M2, MacBook Neo or an equivalent Linux laptop. The street replay ended with an ObjectDB shutdown warning after all six views were saved. The preceding [minute traces](#crowd-necklines--2026-12-28) cover the unchanged simulation path. The 255.7 ms stall remains unresolved.
+
 ## Crowd necklines · 2026-12-28
 
 [Five-metre comparisons and a rejected trial](docs/reports/crowd-collars.md) against 67c2738. A shader uniform and a local variable shared the name collar. Renaming alone restored curvature but left the template picking the neckline. The material now supplies the base of the neck and each instance already carries the cut. Repositioning four rows reduced the largest vertical step across the neck from 77.0 to 55.8 mm. Trunk builds still have 336, 336, 350 and 364 vertices including the head and ears. Outerwear moves 14 vertices per body. The shader adds a local edge treatment without more textures, per-frame CPU work or extra instance data.
