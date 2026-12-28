@@ -278,6 +278,12 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 		// Broad locks first, then narrower strands following the flow
 		// coordinate baked by the near mesh. The crowd needs only coverage.
 		albedo = L.hair;
+		if (part < 6.5) {
+			// A dark fibre bundle still scatters light between shafts.
+			// Keep the same base response on both meshes, before the
+			// near shader shades individual locks and the exposed scalp.
+			albedo += vec3(1.0, 0.96, 0.89) * max(0.0, 0.0125 - 0.35 * L.hair.r);
+		}
 		rough = 0.65;
 		spec = 0.28;
 		if (part < 5.5 || part > 6.5) {
@@ -318,10 +324,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					crown *= 0.64;
 					lock_count = 72.0;
 					bend = 1.65;
-					// Silver locks catch light intermittently above the ear.
+					// Let silver highlights break into shorter runs along a lock.
 					// Vary along existing fibres, keeping the nape sheltered.
 					float temple = smoothstep(0.64, 0.82, coord);
-					lock_y += (coord - 0.77) * 10.0 + (coord - 0.79) * 16.0 * temple;
+					lock_y += (coord - 0.77) * 18.0 + (coord - 0.79) * 25.0 * temple;
 				} else {
 					lock_y += (coord - 0.77) * 17.0;
 				}
@@ -590,9 +596,15 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float height = (dy > 0.0 ? 0.025 + 0.008 * bow : 0.034 + 0.005 * bow) * fullness * width - gap * 0.72;
 						float lips = 1.0 - smoothstep(-0.004, 0.009, edge_y - height);
 						lips *= 1.0 - smoothstep(0.82, 1.1, mx);
-						float jaw = smoothstep(0.185, 0.3, -q.y) * (1.0 - lips);
-						jaw *= (0.64 + 0.84 * grain) * smoothstep(0.06, 0.12, around);
-						albedo *= 1.0 - jaw * L.stubble * vec3(0.25, 0.21, 0.15);
+						if (L.stubble > 0.0) {
+							// The beard line dips beside the mouth, then climbs
+							// toward the ear. Keep the upper lip and chin covered.
+							float offset = q.x - 0.157;
+							float dip = max(0.0, 1.0 - 45.0 * offset * offset);
+							float jaw = smoothstep(0.185, 0.3, -q.y - 0.106 * dip * dip) * (1.0 - lips);
+							jaw *= (0.64 + 0.84 * grain) * smoothstep(0.06, 0.12, around);
+							albedo *= 1.0 - jaw * L.stubble * vec3(0.25, 0.21, 0.15);
+						}
 						float lower = smoothstep(-0.032, -0.013, dy + gap);
 						// Vary the reflected band across the curved lower lip.
 						float roll = lower * (0.50 + 0.50 * width);

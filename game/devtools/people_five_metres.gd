@@ -12,10 +12,11 @@ extends "res://devtools/people_preview.gd"
 ## Use "age Medium check-age" for the cheek. Insert "side" before
 ## "check-age" for the temple and nape pan on Medium or Laptop.
 ## Use "age Medium bridge" or "age Laptop bridge" for a frontal nose and open eyes in diffuse light.
-## Use "age Laptop forelock" or "age Medium forelock" for the cropped hairline in a frontal pan.
+## Use "age Laptop forelock" or "age Medium forelock" for the cropped hairline and stubble in a frontal pan.
 ## Use "age Laptop nape" or "age Medium nape" for the same pan in profile.
 ## Use "oblique" or "crown" instead of "nape" for front or rear three-quarter pans.
-## All four short-cut pans report the continuous crown span and vertical movement.
+## Append "check-dark" to forelock or oblique for the black cut instead of silver.
+## The four silver pans report the continuous crown span and vertical movement.
 ## The forelock and oblique pans also check the hooded top for folds and flicker.
 ## Use "age Medium glance" or "age Laptop glance" to check the lip and follow a spontaneous look.
 ## Use "residents Medium trim" in side light or "residents Laptop trim" in shade
@@ -69,6 +70,12 @@ const AGE_CAST: Array[Dictionary] = [
 		"top_rgb": Color8(93, 118, 115), "bottom_rgb": Color8(87, 72, 81)},
 ]
 
+# Over two seconds the walkers cover 2.56 m. Keep the tracked path and
+# give the other four room to drift without crossing their neighbours.
+const WALK_SPACING := 0.95
+const WALK_SPEED := 1.28
+const GLANCE_YAWS: Array[float] = [0.26, 0.19, 0.12, 0.33, 0.25]
+
 
 func _run(mode: String) -> void:
 	_env()
@@ -82,6 +89,11 @@ func _run(mode: String) -> void:
 		valid = mode == "residents" and args[2].capitalize() in ["Laptop", "Medium"]
 	if variant == "check-lid":
 		valid = mode == "residents" and args[2].capitalize() == "Medium"
+	var verify_dark := args.has("check-dark")
+	if verify_dark and (mode != "age" or variant not in ["forelock", "oblique"]):
+		push_error("Black hair check needs an age forelock or oblique pan")
+		quit(1)
+		return
 	var verify_rest := args.has("check-rest")
 	if verify_rest and (variant != "check-lid" or not valid):
 		push_error("Resting mouths need residents Medium check-lid")
@@ -142,7 +154,7 @@ func _run(mode: String) -> void:
 			" upscaler ", settings.Upscaler.keys()[settings.effective_upscaler()])
 	RenderingServer.render_loop_enabled = false
 	if variant in ["forelock", "nape", "crown", "oblique"]:
-		var passed := await _short_pan(variant, args[2].capitalize() == "Laptop")
+		var passed := await _short_pan(variant, args[2].capitalize() == "Laptop", verify_dark)
 		if not passed:
 			push_error("Short haircut failed the %s pan" % variant)
 		quit(0 if passed else 1)
@@ -174,9 +186,9 @@ func _run(mode: String) -> void:
 			d.hair_color = [0, 1, 2, 3, 5][i]
 			yaw = [1.90, -1.9, 2.9, -1.42, 1.46][i]
 		if variant == "glance":
-			yaw = [0.26, -0.35, -0.76, 0.33, -1.1][i]
-		var end := Vector3((i - 2) * 0.95, 0, 0)
-		var step := Vector3(sin(yaw), 0, cos(yaw)) * 1.28 / 60.0
+			yaw = GLANCE_YAWS[i]
+		var end := Vector3((i - 2) * WALK_SPACING, 0, 0)
+		var step := Vector3(sin(yaw), 0, cos(yaw)) * WALK_SPEED / 60.0
 		steps.append(step)
 		var ticks := 56 + i * 9
 		if variant == "glance":
@@ -462,10 +474,12 @@ func _run(mode: String) -> void:
 
 # Replay the street walker's glance with the short cut, holding the head
 # still while the camera moves sideways one output pixel at a time.
-func _short_pan(variant: String, laptop: bool) -> bool:
+func _short_pan(variant: String, laptop: bool, dark: bool) -> bool:
 	const DT := 1.0 / 60.0
 	var ident := AGE_CAST[0].duplicate()
 	ident.hair_style = BodyParams.HAIR_SHORT
+	if dark:
+		ident.hair_color = 0
 	_person(ident, Vector3.ZERO, 0.0)
 	var rig := rigs[0]
 	var pose := HumanPose.new(rig.params)
@@ -503,12 +517,14 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 	var corners: Array[float] = []
 	var troughs: Array[float] = []
 	var lip_ends: Array[float] = []
+	var cheeks: Array[float] = []
 	var gaze: Array[float] = []
 	var grain: Array[float] = []
 	var throat: Array[float] = []
 	var depths: Array[float] = []
 	var tips: Array[float] = []
 	const CROWN_X := {"forelock": 800, "oblique": 802, "nape": 804, "crown": 801}
+	var black_levels: Array[float] = []
 	var spans: Array[float] = []
 	var apex: Array[float] = []
 	# Keep the shoulder samples inside the red panels, away from the
@@ -533,6 +549,11 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 		if image.get_size() != Vector2i(1600, 900):
 			return false
 		BenchUtil.save_image(image, out_dir.path_join("%s%d.png" % [variant, frame]))
+		if dark:
+			# Black hair disappears into the dark background of the
+			# silver silhouette test. Track interior patches instead.
+			black_levels.append(dark_hair_level(image, variant == "oblique", frame))
+			continue
 		var silhouette := crown_silhouette(image, Vector2i(CROWN_X[variant] - frame, 438), laptop)
 		if silhouette.x > 0.0:
 			spans.append(silhouette.x)
@@ -584,7 +605,9 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 				print("Hairline step %d pixels at frame %d" % [peak, frame])
 				return false
 			# Keep the centre visible as the weaker corner fades.
-			var crease := lip_crease(image, Vector2i(803 - frame, 487))
+			var mouth := Vector2i(803 - frame, 487)
+			cheeks.append(stubble_level(image, mouth))
+			var crease := lip_crease(image, mouth)
 			if crease.y < 20.0 or crease.y > 47.0:
 				push_error("Lost or overdrawn contact between the lips")
 				return false
@@ -596,6 +619,10 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 			widths.append(int(profile.y))
 			tips.append(profile.z)
 	# Report only complete pans. Never turn a missed edge into a perfect hold.
+	if dark:
+		black_levels.sort()
+		print("Dark hair to forehead luma ratio %.3f to %.3f" % [black_levels[0], black_levels[8]])
+		return black_levels[0] > 0.09 and black_levels[8] < 0.34 and black_levels[8] - black_levels[0] < 0.05
 	if spans.size() == 9:
 		spans.sort()
 		print("Crown span %.0f px, vertical range %.2f px" % [spans[4], apex.max() - apex.min()])
@@ -614,7 +641,8 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 		coherence.sort()
 		strength.sort()
 		print("Temple gradient coherence %.3f, RMS %.2f" % [coherence[4], strength[4]])
-		if coherence[4] > 0.78 or strength[4] < 8.0:
+		# Long silver streaks reached 0.675 even on the softer Laptop pan.
+		if coherence[4] > 0.65 or strength[4] < 8.0:
 			push_error("Parallel grooves or lost texture over the ear")
 			return false
 		troughs.sort()
@@ -670,6 +698,11 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 	print("Sharpest two rows carry %.1f%% of chin contrast" % (100.0 * chin[4]))
 	if chin[4] < 0.20 or chin[4] > 0.88:
 		push_error("Flat chin or narrow stripe under the jaw")
+		return false
+	cheeks.sort()
+	print("Median lower cheek luma %.1f%% of upper cheek on the weaker side" % (100.0 * cheeks[4]))
+	if cheeks[4] < 0.84 or cheeks[4] > 0.97:
+		push_error("Dark stubble band or lost shading beside the mouth")
 		return false
 	lip_ends.sort()
 	print("Weaker mouth corner %.1f%% of the centre dip" % (100.0 * lip_ends[4]))
@@ -964,6 +997,17 @@ static func crown_contrast(image: Image, patch: Rect2i) -> float:
 			squared += level * level
 			count += 1
 	return sqrt(maxf(0.0, count * squared / (total * total) - 1.0)) if total > 0.0 else 0.0
+
+
+# The same walker, one output pixel to the left each frame. Normalize
+# against the adjacent forehead to catch crushed blacks and washed-out cuts.
+static func dark_hair_level(image: Image, oblique: bool, frame: int) -> float:
+	var shift := Vector2i(frame, 0)
+	var crown := Vector2i(803, 444) if oblique else Vector2i(800, 444)
+	var temple := Vector2i(789, 455) if oblique else Vector2i(813, 444)
+	var skin := Vector2i(805, 456) if oblique else Vector2i(800, 455)
+	var hair := _lock_luma(image, crown - shift) + _lock_luma(image, temple - shift)
+	return hair * 0.5 / maxf(_lock_luma(image, skin - shift), 1.0)
 
 
 static func _lock_luma(image: Image, centre: Vector2i) -> float:
@@ -1387,6 +1431,19 @@ static func lip_crease(image: Image, centre: Vector2i) -> Vector3:
 				dip -= 2.0 * _luma(image.get_pixel(col, y))
 			dips[i] = maxf(dips[i], dip / 6.0)
 	return dips
+
+
+# At mouth height compare each 3×3 patch to the same cheek above it.
+# A bright cheek on one side must not conceal a dark band on the other.
+static func stubble_level(image: Image, mouth: Vector2i) -> float:
+	var weaker := INF
+	for dx: int in [-11, 11]:
+		var lower := mouth + Vector2i(dx, 0)
+		var upper := hair_sample(image, lower + Vector2i.UP * 11).y
+		if upper <= 0.0:
+			return 0.0
+		weaker = minf(weaker, hair_sample(image, lower).y / upper)
+	return weaker
 
 
 # Three 3×3 patches on an oblique line across cheek, jaw and neck.
