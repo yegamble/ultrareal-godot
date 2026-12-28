@@ -33,6 +33,31 @@ func test_iris_tint_tracks_colour_across_exposures() -> void:
 		check_near(Capture.iris_tint(patch, centre), 1.0 / 9.0, 0.0001, "same cast in a darker iris")
 
 
+func test_eye_blue_shift_compares_the_core_with_its_surround() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(13, 11, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(6, 5)
+	var eye := Rect2i(4, 4, 5, 3)
+	patch.fill(Color.BLACK)
+	check_eq(Capture.eye_blue_shift(patch, centre), 0.0, "no light")
+	check_eq(Capture.red_share(patch, centre), 0.0, "unlit cheek")
+	var warm := Color8(80, 80, 40)
+	var cool := Color8(20, 20, 60)
+	patch.fill(warm)
+	patch.fill_rect(eye, Color8(20, 20, 10))
+	check_near(Capture.eye_blue_shift(patch, centre), 0.0, 0.0001, "darker eye with the same hue")
+	# Median overlap is 10 of 15 eye pixels. The remaining five join
+	# 79 skin pixels in the surround. Sum each region before dividing.
+	patch.fill_rect(eye, cool)
+	check_near(Capture.red_share(patch, centre), 0.2, 0.0001, "red share in central 3×3")
+	var blue := 800.0 / 2000.0 - 3460.0 / 16300.0
+	check_near(Capture.eye_blue_shift(patch, centre), blue, 0.0001, "blue core in warmer skin")
+	patch.fill(cool)
+	patch.fill_rect(eye, warm)
+	var amber := 700.0 / 2500.0 - 4940.0 / 8900.0
+	check_near(Capture.eye_blue_shift(patch, centre), amber, 0.0001, "warm core in cooler skin")
+
+
 func test_pooled_resting_expression() -> void:
 	var rig := HumanRig.new()
 	add(rig)

@@ -511,8 +511,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					albedo *= vec3(1.0) - vec3(0.13, 0.22, 0.20) * hollow;
 					albedo *= 1.0 + 0.21 * small * orbit;
 					occl += 0.13 * small * orbit;
+					// Vary cheek colour with the resident, even at rest.
+					float warmth = 0.25 + 0.65 * trait + 0.10 * side;
 					float flush = hh_ellipse(q, vec2(0.178, -0.125), vec2(0.101, 0.102), 0.83);
-					albedo *= vec3(1.0) + vec3(0.155, -0.104, -0.146) * (flush * face);
+					albedo *= vec3(1.0) + vec3(0.155, -0.104, -0.146) * (warmth * flush * face);
 					// Gradual colour zones, independent of the light direction.
 					vec3 skin_tint = mix(vec3(0.95, 0.987, 1.02), vec3(1.06, 1.035, 0.925), smoothstep(-0.32, 0.12, q.y));
 					albedo *= mix(vec3(1.0), skin_tint, face);
@@ -823,9 +825,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						color = mix(color, L.skin, 0.045 * small * arc);
 						albedo = mix(albedo, color * (1.0 - (0.32 + 0.24 * (1.0 - rim)) * small), eye);
 						// Seen from the street, the upper lashes share a pixel
-						// with the exposed iris. They shade both skin and eye.
+						// with the exposed iris. Keep some warm lid light
+						// in that shadow when cool skylight dominates.
 						float lash_shadow = small * edge * lash;
-						albedo *= 1.0 - lash_shadow * (0.32 + 0.39 * eye - 0.24 * outer);
+						albedo *= 1.0 - lash_shadow * (vec3(0.09, 0.34, 0.42) + 0.39 * eye - 0.24 * outer);
 						// An open eye exposes a taper of sclera. At a distance
 						// the lashes merge into it before they reach the corners.
 						float taper = open_lid * edge * rim;
@@ -846,14 +849,14 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// the pupil in shadow during glances and hide it on closure.
 						float bounce = smoothstep(0.0, 0.034, upper - q.y);
 						float reflected = (0.85 + centred * (0.60 + 0.64 * mature + 2.80 * bounce)) * core * eye;
-						albedo += vec3(0.014, 0.006, 0.002) * reflected;
+						albedo += vec3(0.028, 0.005, 0.001) * reflected;
 						// Light from the lower lid and exposed corners.
 						// Keep the pupil dark as the iris moves under the lid.
 						float return_light = edge * open_lid * (0.32 + 0.68 * rim);
 						return_light *= (1.0 - eye * (1.0 - rim)) * (1.0 - 0.68 * lash_tip);
 						return_light *= 0.26 * lash + (0.65 + 0.12 * x) * (bounce * eye + margin);
 						occl = mix(occl, 1.0, return_light);
-						albedo += return_light * (vec3(0.063, 0.028, 0.011) + 0.27 * L.skin);
+						albedo += return_light * (vec3(0.101, 0.025, 0.006) + 0.27 * L.skin);
 						spec = mix(spec * (1.0 - 0.64 * lash_shadow), 0.162 + 0.70 * small - 0.84 * core, eye);
 					}
 				}
