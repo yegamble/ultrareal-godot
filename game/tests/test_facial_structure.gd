@@ -394,6 +394,24 @@ func test_hair_sample_separates_brightness_from_blue_cast() -> void:
 	check_near(Capture.hair_sample(patch, centre).x, 7.0 / 27, 0.001, "include the corner")
 
 
+func test_glance_keeps_the_five_walkers_apart() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	check_eq(Capture.GLANCE_YAWS.size(), 5, "retain the full cast")
+	check_eq(Capture.GLANCE_YAWS[0], 0.26, "retain the tracked path")
+	var roots := PackedVector3Array()
+	var steps := PackedVector3Array()
+	for yaw: float in Capture.GLANCE_YAWS:
+		roots.append(Vector3((roots.size() - 2) * Capture.WALK_SPACING, 0, 0))
+		steps.append(Vector3(sin(yaw), 0, cos(yaw)) * Capture.WALK_SPEED / 60.0)
+	var nearest := INF
+	for tick: int in 120:
+		for i: int in roots.size():
+			roots[i] += steps[i]
+			for j: int in i:
+				nearest = minf(nearest, roots[i].distance_to(roots[j]))
+	check(nearest >= 0.60, "allow 30 cm per walker throughout the glance, measured %.3f m" % nearest)
+
+
 func test_lid_contrast_rejects_merged_shadows() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var strip := Image.create(3, 10, false, Image.FORMAT_RGB8)
@@ -964,6 +982,32 @@ func test_brow_and_cheek_relief() -> void:
 	check(mean.x > 1.5 and mean.x < 6.0, "shallow crease below a distinct brow")
 	check(mean.y > 2.0 and mean.y < 5.0, "cheek rises below the lower lid")
 	check(high.x - low.x > 0.5 and high.y - low.y > 0.5, "both contours vary across residents")
+
+
+func test_stubble_tracks_the_weaker_cheek_across_the_pan() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(36, 16, false, Image.FORMAT_RGB8)
+	for frame: int in [0, 8]:
+		var mouth := Vector2i(22 - frame, 13)
+		image.fill(Color.BLACK)
+		check_eq(Capture.stubble_level(image, mouth), 0.0, "no light")
+		for side: int in [-1, 1]:
+			var x := mouth.x + 11 * side
+			var scale := 1 if side < 0 else 2
+			var skin := 100 * scale
+			var shade := 90 * scale
+			image.fill_rect(Rect2i(x - 1, 1, 3, 3), Color8(skin, skin, skin))
+			image.fill_rect(Rect2i(x - 1, 12, 3, 3), Color8(shade, shade, shade))
+		check_near(Capture.stubble_level(image, mouth), 0.90, 0.001, "different light on each cheek")
+		for side: int in [-1, 1]:
+			var x := mouth.x + 11 * side
+			var scale := 1 if side < 0 else 2
+			var strip := Rect2i(x - 1, 12, 1, 3)
+			var dark := 60 * scale
+			var shade := 90 * scale
+			image.fill_rect(strip, Color8(dark, dark, dark))
+			check_near(Capture.stubble_level(image, mouth), 0.80, 0.001, "a dark edge on either cheek")
+			image.fill_rect(strip, Color8(shade, shade, shade))
 
 
 func test_jaw_shadow_separates_shelter_from_light_gradient() -> void:
