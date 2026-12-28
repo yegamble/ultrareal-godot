@@ -7,6 +7,7 @@ extends "res://devtools/people_preview.gd"
 ## "chin" checks the shadow across the jaw and upper throat in skylight.
 ## "glasses" compares dark and brass frames with the same bare face.
 ## "curls" isolates the hair outline by changing only the dye.
+## "collars" checks the cut of eight necklines on a single template.
 ## "eyes" checks gaze, nose and lip shadows across two complexions at five metres.
 ## "shoulder" reverses a glance with the stride frozen at tick 60.
 
@@ -25,7 +26,7 @@ func _run(mode: String) -> void:
 		pose.snap(Vector3((i - 1) * 1.04, 0, 0), 0.0)
 		pose.activity = HumanPose.ACT_WALK
 		walkers.append(pose)
-	if mode in ["shoulder", "dye", "scalp", "chin", "glasses", "curls", "eyes"]:
+	if mode in ["shoulder", "dye", "scalp", "chin", "glasses", "curls", "eyes", "collars"]:
 		cam.fov = 14
 		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		root.scaling_3d_scale = 1.0
@@ -39,6 +40,8 @@ func _run(mode: String) -> void:
 			ok = await _check_chin(crowd)
 		elif mode == "glasses":
 			ok = await _check_glasses(crowd)
+		elif mode == "collars":
+			ok = await _check_collars(crowd)
 		elif mode == "eyes":
 			ok = await _check_eyes(crowd)
 		elif mode == "curls":
@@ -330,6 +333,74 @@ func _chin_row(frame: Image, centre: int, y: int) -> float:
 	for x: int in range(centre - 7, centre + 7):
 		total += _luma(frame.get_pixel(x, y))
 	return total / 14.0
+
+
+# Use the same neck, complexion and blue fabric to isolate the eight
+# garment cuts in the instance buffer. The camera faces the sternum.
+func _check_collars(crowd: CrowdRenderer) -> bool:
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	p.hair_style = BodyParams.HAIR_SHORT
+	p.top_color = Color(0.08, 0.20, 0.58)
+	p.bag = BodyParams.Bag.NONE
+	var at := Vector3.UP * p.neck_y
+	cam.position = at + Vector3.BACK * 5.0
+	cam.look_at(at)
+	cam.fov = rad_to_deg(2.0 * atan(0.5 / 5.0))
+	var centres := PackedInt32Array()
+	var ok := true
+	for cut: int in BodyParams.Top.size():
+		p.top = cut as BodyParams.Top
+		var frame := await _render_collar(crowd, 0, p)
+		BenchUtil.save_image(frame, out_dir.path_join("collar%d.png" % cut))
+		var centre := _cloth_edge(frame, 400)
+		centres.append(centre)
+		# On the open layers the pale lining can have the same hue as skin.
+		if cut == BodyParams.Top.JACKET or cut == BodyParams.Top.OVERSHIRT:
+			continue
+		var left := _cloth_edge(frame, 375)
+		var right := _cloth_edge(frame, 424)
+		var depth := centre - maxi(left, right)
+		print("Cut %d edge %d/%d/%d" % [cut, left, centre, right])
+		if mini(left, right) < 0 or depth < (13 if cut == BodyParams.Top.SHIRT else 4):
+			ok = false
+	# On short necks the rear rise used to reach the face UV seam,
+	# painting a second band of shirt across the underside of the jaw.
+	cam.fov = rad_to_deg(2.0 * atan(0.35 / 5.0))
+	for k: int in [2, 3]:
+		p = BodyParams.from_identity(BodyParams.canonical(CrowdRenderer.KINDS[k]))
+		p.hair_style = BodyParams.HAIR_SHORT
+		p.top_color = Color(0.06, 0.20, 0.88)
+		p.bag = BodyParams.Bag.NONE
+		p.top = BodyParams.Top.SHIRT
+		at = Vector3.UP * p.neck_y
+		cam.position = at + Vector3(0, -0.32, 1).normalized() * 5.0
+		cam.look_at(at)
+		var frame := await _render_collar(crowd, k, p)
+		BenchUtil.save_image(frame, out_dir.path_join("throat%d.png" % k))
+		var first := _cloth_edge(frame, 400, 190)
+		print("Template %d first blue pixel at %d" % [k, first])
+		if first < 222:
+			ok = false
+	return ok and centres[BodyParams.Top.TEE] > centres[BodyParams.Top.KNIT] + 2 \
+		and centres[BodyParams.Top.KNIT] > centres[BodyParams.Top.HOODIE] + 3
+
+
+func _render_collar(crowd: CrowdRenderer, k: int, p: BodyParams) -> Image:
+	crowd.begin()
+	crowd.add(k, Transform3D.IDENTITY, CrowdRenderer.pack_look(p, 0.25), true,
+		0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+	crowd.commit()
+	await process_frame
+	RenderingServer.force_draw(false, 0.05)
+	return root.get_texture().get_image()
+
+
+func _cloth_edge(frame: Image, x: int, start: int = 212) -> int:
+	for y: int in range(start, 260):
+		var c := frame.get_pixel(x, y)
+		if c.b8 > c.r8:
+			return y
+	return -1
 
 
 # Toggle the outermost gaze codes while keeping both skulls still.

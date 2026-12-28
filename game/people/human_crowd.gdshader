@@ -24,7 +24,7 @@ uniform vec3 ankle_l;
 uniform vec3 shoulder_l;
 uniform vec3 elbow_l;
 uniform vec3 head_c;
-uniform float collar = 0.82;
+uniform float neck_base = 0.84;
 uniform float waist = 0.58;
 
 varying vec4 v_c0;
@@ -144,6 +144,19 @@ void vertex() {
 	v_outdoors = (flags & 16u) != 0u ? 1.0 : 0.0;
 	v_cloth.zw = vec2(float((c2 >> 18u) & 7u), float((c2 >> 21u) & 3u) * v_outdoors);
 	uint hair_cls = (flags >> 2u) & 3u;
+	// Reuse the ring at the base of the neck for raised outerwear.
+	// Limit the lift to clear the jaw even on the shortest template.
+	// Fold the front down into the opening, leaving the shirt underneath.
+	if (v_part == 0.0 && CUSTOM0.y > neck_base && CUSTOM0.y < neck_base + 0.009 && v_cloth.z >= 4.0) {
+		float hood = v_cloth.z == 5.0 ? 1.0 : 0.0;
+		float wing = 1.0 - smoothstep(-0.005, 0.041, UV.y);
+		float nape = smoothstep(0.032, 0.077, -UV.y);
+		float spread = wing * (0.54 + 0.12 * hood);
+		VERTEX.x *= 1.0 + spread;
+		VERTEX.z -= nape * shoulder_l.y * (0.013 + 0.010 * hood);
+		VERTEX.y += shoulder_l.y * (0.005 - 0.013 * hood) * nape;
+		UV.x *= 1.0 + spread;
+	}
 	// The flat part index already travels in v_part. Reuse its smooth
 	// copy for scalp coverage, keeping the collar coordinate intact.
 	v_c0.x = hair_cls == 3u ? CUSTOM1.w : 0.0;
@@ -269,7 +282,9 @@ void fragment() {
 	L.satchel_travel = 0.0;
 	L.sleeve = v_cloth.x;
 	L.hem = v_cloth.y;
-	L.collar = collar;
+	// Use the resident's garment instead of the template's wardrobe.
+	bool raised = L.cut >= 2.0 && L.cut != 3.0;
+	L.collar = neck_base + (raised ? 0.007 : -0.005);
 	L.waist = waist;
 	L.stubble = 0.0;
 	L.outdoors = v_outdoors;

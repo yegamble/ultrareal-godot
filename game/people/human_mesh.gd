@@ -942,6 +942,15 @@ func _trunk(n: int) -> void:
 		ys.append(p.shirt_y + 0.002 * s)
 		ys.append(p.shirt_y + 0.017 * s)
 		ys.sort()
+	if crowd:
+		# A uniform 60 mm step can skip the base of the neck entirely.
+		# Anchor the shoulder and the turn into the neck, borrowing the
+		# extra spacing from the shallower upper chest. Leave the jaw fixed.
+		var shoulder := p.shoulder_y + 0.013 * s
+		ys[-4] = lerpf(ys[-5], shoulder, 1.0 / 3.0)
+		ys[-3] = lerpf(ys[-5], shoulder, 2.0 / 3.0)
+		ys[-2] = shoulder
+		ys[-1] = lerpf(p.neck_y, p.chin_y, 0.29)
 	var head_rings: int = HEAD_LEVELS.size() if not crowd else 10
 	var vstart: float = (y_head - p.chin_y) / p.head_h
 	var prev_start: int = -1

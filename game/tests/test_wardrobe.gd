@@ -172,3 +172,36 @@ func test_pale_hair_stays_neutral() -> void:
 			else:
 				check(c.r > c.g and c.g > c.b, "blond and copper retain warmth")
 			check_eq(absi(CrowdRenderer.pack_look(p, 0.5).z) & 65535, CrowdRenderer.pack565(c), "crowd carries the same hair colour")
+
+
+func test_crowd_collar_ring() -> void:
+	# The crowd shader folds just this ring out for a raised collar.
+	for kind: String in CrowdRenderer.KINDS:
+		var p := BodyParams.from_identity(BodyParams.canonical(kind))
+		var mesh := HumanMesh.new()
+		mesh.p = p
+		mesh.j = HumanSkeleton.joints(p)
+		mesh.crowd = true
+		mesh.detail = HumanMesh.DETAIL_CROWD
+		mesh._trunk(14)
+		var base := p.neck_y / p.height
+		var ring := 0
+		var below := 0.0
+		var above := 1.0
+		var jaw := 1.0
+		for i: int in mesh._v.size():
+			if mesh._c0[i * 4] != HumanMesh.PART_TRUNK:
+				continue
+			var coord := mesh._c0[i * 4 + 1]
+			if coord <= base:
+				below = maxf(below, coord)
+			else:
+				above = minf(above, coord)
+				if coord < base + 0.009:
+					ring += 1
+				else:
+					jaw = minf(jaw, coord)
+		check_eq(ring, 14, "%s has one complete ring at the collar" % kind)
+		check(above - below < 0.033, "%s samples the shoulder below the collar" % kind)
+		var lift := 0.005 * mesh.j[HumanSkeleton.L_UPPER_ARM].y
+		check(jaw < 1.0 and (jaw - above) * p.height > lift, "%s raised collar clears the jaw" % kind)
