@@ -48,7 +48,7 @@ struct HumanLook {
 	float hem;        // fraction of the leg covered
 	float collar;     // trunk coord (y / H) of the neckline
 	float waist;      // trunk coord of the shirt / trouser boundary
-	float stubble;    // 0..1 darker lower face (adult men without a beard)
+	float stubble;    // 0 clean, up to 1 stubble, crowd only 2 trimmed or 3 full beard
 	float outdoors;   // 1 = gets wet in rain
 	float detail;     // 1 near (full face), 0 crowd
 	float turn_blink;
@@ -109,7 +109,7 @@ void hh_crowd_nose(vec2 q, float detail, inout vec3 albedo) {
 	albedo *= 1.0 + detail * (span * (0.11 * ridge - 0.145 * wall) + 0.15 * tip - 0.57 * nostril);
 }
 
-void hh_crowd_lips(vec2 uv, vec2 q, float detail, HumanLook L, inout vec3 albedo, inout float spec) {
+float hh_crowd_lips(vec2 uv, vec2 q, float detail, HumanLook L, inout vec3 albedo, inout float spec) {
 	// Vary the resting corners without moving the centre of the bow.
 	float trait = hh_hash(L.skin.rg + L.hair.gb);
 	float mx = q.x / (0.096 + 0.020 * trait);
@@ -128,6 +128,52 @@ void hh_crowd_lips(vec2 uv, vec2 q, float detail, HumanLook L, inout vec3 albedo
 	albedo = mix(albedo, L.lip * vec3(1.05, 0.78, 0.84), 0.30 * detail * lips);
 	albedo *= 1.0 + detail * (0.19 * roll - cleft - 0.058 * hollow - 0.04 * lips * smoothstep(0.0, 0.015, dy));
 	spec *= 1.0 - 0.72 * detail * cleft;
+	// Follow the moving corners and keep the lower lip free of hair.
+	return smoothstep(0.0, 0.32, max(max(lips, roll), 4.0 * cleft));
+}
+
+// Soft coverage on the shared jaw. Fade before the UV chart turns
+// into the neck and keep the natural falloff towards the ears.
+void hh_crowd_beard(vec2 q, float around, float mouth, float detail, HumanLook L,
+		inout vec3 albedo, inout float rough, inout float spec, inout float sss) {
+	float skin = (1.0 - mouth) * smoothstep(0.06, 0.103, around);
+	if (L.stubble < 1.5) {
+		skin *= smoothstep(-0.443, -0.389, q.y);
+		// The same shallow dip beside the mouth as the close rig.
+		float offset = q.x - 0.157;
+		float dip = max(0.0, 1.0 - 45.0 * offset * offset);
+		float jaw = smoothstep(0.185, 0.30, -q.y - 0.106 * dip * dip);
+		// Keep light under the lower lip where the rim and stubble
+		// collapse into a single pixel on the shared jaw.
+		jaw *= smoothstep(0.061, 0.087, abs(q.y + 0.318) + 9.0 * q.x * q.x);
+		albedo *= vec3(1.0) - vec3(0.25, 0.21, 0.15) * (skin * jaw * L.stubble);
+	} else {
+		// Match HumanMesh._beard in head heights. The folded arc
+		// runs from 0 at the ear to 0.25 at the bridge.
+		float v = q.y + 0.5;
+		float side = 1.0 - smoothstep(0.0, 0.25, around);
+		// Round the bottom of the beard into the forward chin, then
+		// let the lower edge rise towards the ear.
+		skin *= smoothstep(0.002, 0.085, v - 0.067 * side * side);
+		float cheek = v - 0.177 - 0.238 * side;
+		float beard = 1.0 - smoothstep(-0.053, 0.073, cheek);
+		beard *= smoothstep(-0.04, 0.016 + 0.25 * side * side, v);
+		if (L.stubble < 2.5) {
+			beard *= 1.0 - smoothstep(0.104, 0.211, q.x + max(0.0, v - 0.16) * 0.56);
+		}
+		float arch = 0.262 - 0.052 * smoothstep(0.043, 0.135, q.x);
+		float upper = 1.0 - smoothstep(0.008, 0.058, abs(v - arch));
+		upper *= 1.0 - smoothstep(0.091, 0.157, q.x);
+		// Preserve the shadow gradient on dark hair. Light fibres
+		// scatter more light and need stronger coverage over skin.
+		float pale = smoothstep(0.10, 0.45, L.hair.g);
+		float density = mix(0.37, 0.55, step(2.5, L.stubble));
+		float cover = skin * max(beard, upper) * mix(density, 0.84, pale) * (0.70 + 0.30 * detail);
+		albedo = mix(albedo, L.hair * (0.80 + 0.32 * pale), cover);
+		rough += 0.16 * cover;
+		spec *= 1.0 - 0.38 * cover;
+		sss *= 1.0 - 0.42 * cover;
+	}
 }
 
 float hh_checks(float x, float h) {
@@ -573,7 +619,8 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 			// UV is in head heights above the eye line. Outside the frontal
 			// arc skip the face work entirely. Ear folds carry their own AO.
 			vec2 q = vec2(abs(uv.x), uv.y);
-			if (around > 0.06 && around < 0.44 && q.y > -0.46 && q.y < 0.25) {
+			float chin = L.stubble > 1.5 ? -0.50 : -0.46;
+			if (around > 0.06 && around < 0.44 && q.y > chin && q.y < 0.25) {
 				vec2 socket = vec2(0.139, 0.0);
 				float orbit = hh_ellipse(q, socket, vec2(0.085, 0.05), 0.7);
 				albedo *= 1.0 - 0.34 * orbit;
@@ -585,8 +632,9 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					float eye = hh_ellipse(q, socket, vec2(0.067, 0.023), 0.65);
 					albedo *= 1.0 - (0.44 - 0.25 * detail) * eye;
 					// The broad lip tint remains visible under a foreshortened crease.
+					float mouth = 0.0;
 					if (abs(q.y + 0.305) < 0.04) {
-						float mouth = hh_ellipse(q, vec2(0.0, -0.305), vec2(0.109, 0.023), 0.68);
+						mouth = hh_ellipse(q, vec2(0.0, -0.305), vec2(0.109, 0.023), 0.68);
 						albedo *= vec3(1.0) - vec3(0.32, 0.49, 0.44) * mouth * (1.0 - 0.25 * detail);
 					}
 					if (detail > 0.0) {
@@ -594,11 +642,15 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 							hh_crowd_nose(q, detail, albedo);
 						}
 						if (q.y < -0.23 && q.y > -0.41 && q.x < 0.14) {
-							hh_crowd_lips(uv, q, detail, L, albedo, spec);
+							float lips = hh_crowd_lips(uv, q, detail, L, albedo, spec);
+							mouth = mix(mouth, max(mouth, lips), detail);
 						}
 						if (q.y > -0.08 && q.y < 0.135 && q.x < 0.26) {
 							hh_crowd_eyes(uv, q, socket, orbit, detail, L, albedo, occl, spec);
 						}
+					}
+					if (L.stubble > 0.0 && q.y < -0.065) {
+						hh_crowd_beard(q, around, mouth, detail, L, albedo, rough, spec, sss);
 					}
 				} else {
 					// Once a head spans roughly 50 pixels, narrow creases and

@@ -4,6 +4,7 @@ extends "res://devtools/people_preview.gd"
 ## or "glance" for the full turn and release at the inspection scale.
 ## "dye" checks trouser colour across the skin byte boundary.
 ## "scalp" checks receding hair and collar coverage in profile.
+## "beards" checks the mouth, chin and cheek across four facial hair states.
 ## "chin" checks jaw shadow in skylight and cheek response to a low rear sun.
 ## "glasses" compares dark and brass frames with the same bare face.
 ## "curls" isolates the hair outline by changing only the dye.
@@ -26,7 +27,7 @@ func _run(mode: String) -> void:
 		pose.snap(Vector3((i - 1) * 1.04, 0, 0), 0.0)
 		pose.activity = HumanPose.ACT_WALK
 		walkers.append(pose)
-	if mode in ["shoulder", "dye", "scalp", "chin", "glasses", "curls", "eyes", "collars"]:
+	if mode in ["shoulder", "dye", "beards", "scalp", "chin", "glasses", "curls", "eyes", "collars"]:
 		cam.fov = 14
 		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		root.scaling_3d_scale = 1.0
@@ -36,6 +37,8 @@ func _run(mode: String) -> void:
 			ok = await _check_dye(crowd)
 		elif mode == "scalp":
 			ok = await _check_scalp(crowd)
+		elif mode == "beards":
+			ok = await _check_beards(crowd)
 		elif mode == "chin":
 			ok = await _check_chin(crowd)
 		elif mode == "glasses":
@@ -290,6 +293,50 @@ func _check_curls(crowd: CrowdRenderer) -> bool:
 	return widths[0] > 90.0 and widths[1] > widths[0] + 9.0 and widths[1] < widths[0] + 42.0 and gaps == 0
 
 
+# Keep the template, pose, pigments and camera fixed. Change only the
+# facial hair code, including a clean comparison on the adult template.
+func _check_beards(crowd: CrowdRenderer) -> bool:
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	p.hair_color = BodyParams.HAIR_COLORS[1]
+	p.glasses = false
+	cam.position = Vector3(0.0, p.eye_y, 5.0)
+	cam.look_at(Vector3.UP * p.eye_y)
+	cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))
+	var frames: Array[Image] = []
+	for mode: int in 4:
+		p.age = 17.0 if mode == 0 else 35.0
+		p.seed = 3 if mode == 2 else 4
+		p.beard = mode >= 2
+		crowd.begin()
+		crowd.add(0, Transform3D.IDENTITY, CrowdRenderer.pack_look(p, 0.25), true, 0.0, 0.0, 0.0, 0.0, 0.0)
+		crowd.commit()
+		await process_frame
+		RenderingServer.force_draw(false, 0.05)
+		frames.append(root.get_texture().get_image())
+		BenchUtil.save_image(frames.back(), out_dir.path_join("beard%d.png" % mode))
+	var ok := true
+	var trimmed := 0.0
+	for mode: int in range(1, 4):
+		var face := frames[mode]
+		var chin := _dye_change(frames[0], face, Rect2(-0.075, 0.36, 0.15, 0.045))
+		var lip := _dye_change(frames[0], face, Rect2(-0.05, 0.302, 0.10, 0.02))
+		var eye := _dye_change(frames[0], face, Rect2(-0.25, -0.07, 0.50, 0.12))
+		var neck := _dye_change(frames[0], face, Rect2(-0.12, 0.46, 0.24, 0.12))
+		var cheek := _dye_change(frames[0], face, Rect2(0.195, 0.23, 0.07, 0.09))
+		print("Mode %d chin %.2f cheek %.2f lip %.2f eye %.2f neck %.2f" % [mode, chin, cheek, lip, eye, neck])
+		ok = ok and chin > 1.0 and maxf(lip, maxf(eye, neck)) < 0.8
+		if mode == 1:
+			# Stubble here darkened the lower rim into the mouth during a stride.
+			var rim := _dye_change(frames[0], face, Rect2(-0.033, 0.34, 0.067, 0.023))
+			print("Stubble on lower rim %.2f" % rim)
+			ok = ok and rim < 0.8
+		elif mode == 2:
+			trimmed = cheek
+		elif mode == 3:
+			ok = ok and cheek > trimmed + 10.0
+	return ok
+
+
 # Match the scalp control's 180 px per head height, facing the camera.
 # Remove direct sunlight so a cast shadow cannot mask missing occlusion.
 func _check_chin(crowd: CrowdRenderer) -> bool:
@@ -511,7 +558,8 @@ func _check_glasses(crowd: CrowdRenderer) -> bool:
 	const STYLES := ["off", "dark", "brass", "round"]
 	var p := BodyParams.from_identity(BodyParams.canonical("male"))
 	p.hair_style = BodyParams.HAIR_BALD
-	const SEEDS := [11, 11, 119, 9]
+	# Keep stubble density (seed modulo five) constant across frame changes.
+	const SEEDS := [11, 11, 31, 51]
 	cam.position = Vector3(0.0, p.eye_y, 5.0)
 	cam.look_at(Vector3.UP * p.eye_y)
 	cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))

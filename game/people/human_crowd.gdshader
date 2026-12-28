@@ -2,10 +2,11 @@
 // child, toddler). Limbs are animated in the vertex shader from four leg
 // words per instance (two-segment skinning about template joint pivots);
 // arms swing opposite to the legs. Per-instance data:
-//   COLOR  = (top rgb565 | flags << 16, bottom rgb565 | skin << 16,
+//   COLOR  = (top rgb565 | flags << 16, bottom rgb565 | skin << 16 | facial hair << 24,
 //             hair rgb565 | shoe << 16 | top << 18 | bag << 21 | glasses << 23,
 //             four 6-bit arm angles). Negative blue marks a light brass frame.
-//             Round frames use the bitwise complement of the green word.
+//             Green stores 27 bits in the mantissa and low exponent bits.
+//             Negative green marks oval frames.
 //             Curls and the alternate long part subtract 2^24 from red.
 //            flags: 1 long sleeves, 2 long trousers, 4..8 hair class
 //            (0 short cap, 1 long, 2 ponytail, 3 bald), 16 outdoors, upper 3 bits signed eye shift
@@ -33,7 +34,7 @@ varying flat float v_eye_x;
 varying flat float v_glasses;
 varying flat vec3 v_top;
 varying flat vec3 v_bottom;
-varying flat vec3 v_skin;
+varying flat vec4 v_skin; // linear skin colour and facial hair
 varying flat vec3 v_hair;
 varying flat vec3 v_shoe;
 varying flat vec4 v_cloth;
@@ -130,13 +131,17 @@ void vertex() {
 	int eyes = int(c0 >> 21u);
 	v_eye_x = float(eyes >= 4 ? eyes - 8 : eyes) / 128.0;
 	bool oval = COLOR.g < 0.0;
-	uint c1 = uint(oval ? -1.0 - COLOR.g : COLOR.g);
+	uint c1 = floatBitsToUint(abs(COLOR.g)) & 0x07ffffffu;
 	uint c2 = uint(abs(COLOR.b));
 	v_glasses = float(c2 >> 23u) * sign(COLOR.b) * (oval ? 2.0 : 1.0);
 	uint flags = c0 >> 16u;
 	v_top = rgb565(c0 & 65535u);
 	v_bottom = rgb565(c1 & 65535u);
-	v_skin = lin(hh_skin_tone(float(c1 >> 16u) / 255.0));
+	// Keep style flat across the join between the jaw and the collar.
+	// Zero is clean, 1..5 stubble, 6 trimmed and 7 full.
+	float style = float(c1 >> 24u);
+	v_skin.w = style > 5.0 ? style - 4.0 : (style > 0.0 ? 0.35 + 0.1625 * (style - 1.0) : 0.0);
+	v_skin.rgb = lin(hh_skin_tone(float((c1 >> 16u) & 255u) / 255.0));
 	v_hair = rgb565(c2 & 65535u);
 	uint shoe = (c2 >> 16u) & 3u;
 	v_shoe = lin(shoe == 0u ? vec3(0.06, 0.055, 0.05) : (shoe == 1u ? vec3(0.16, 0.1, 0.06) : (shoe == 2u ? vec3(0.8, 0.8, 0.78) : vec3(0.22, 0.22, 0.24))));
@@ -272,12 +277,12 @@ vec2 crowd_glasses(vec2 uv, float around, bool oval) {
 
 void fragment() {
 	HumanLook L;
-	L.skin = v_part == 9.0 ? mix(v_skin, v_hair, v_c0.x) : v_skin;
+	L.skin = v_part == 9.0 ? mix(v_skin.rgb, v_hair, v_c0.x) : v_skin.rgb;
 	L.hair = v_hair;
 	L.top = v_top;
 	L.bottom = v_bottom;
 	L.shoe = v_shoe;
-	L.lip = mix(v_skin, lin(vec3(0.55, 0.22, 0.22)), 0.35);
+	L.lip = mix(v_skin.rgb, lin(vec3(0.55, 0.22, 0.22)), 0.35);
 	L.iris = vec3(0.15, 0.1, 0.06);
 	L.frame = vec3(0.05);
 	L.cut = v_cloth.z;
@@ -289,7 +294,7 @@ void fragment() {
 	bool raised = L.cut >= 2.0 && L.cut != 3.0;
 	L.collar = neck_base + (raised ? 0.007 : -0.005);
 	L.waist = waist;
-	L.stubble = 0.0;
+	L.stubble = v_skin.w;
 	L.outdoors = v_outdoors;
 	L.detail = 0.0;
 	L.speech = vec2(0.0);
@@ -319,7 +324,7 @@ void fragment() {
 			light = visible * mix(0.60, 1.0, smoothstep(0.0, 0.065, v_hair.r)) * (0.67 * bend + (0.16 + 0.12 * curl) * ridge);
 		}
 		alb *= 1.0 + light - 0.16 * root;
-		alb = mix(alb, v_skin, root * (0.30 - 0.31 * light));
+		alb = mix(alb, v_skin.rgb, root * (0.30 - 0.31 * light));
 		spec *= (0.84 + 0.5 * light) * (1.0 - root);
 	} else if (v_part == 6.0) {
 		// Both faces of the loose hair share one arc. Keep broader locks
