@@ -111,6 +111,16 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Dark hair reflections · 2026-12-28
+
+[Game captures and method](docs/reports/dark-hair-reflections.md) against face6a4 on Linux x86-64 EPYC 9V74 with four CPUs of quota. Godot 4.5.2 used Forward+ software Vulkan on llvmpipe at 1600×900 with FSR2, Laptop 0.75 and Medium 0.80. The common shader adds a hair material check and linear colour arithmetic on both meshes without new texture reads. No hardware GPU or Mac timings.
+
+Repeating the [paired mesh build](#forehead-and-temple-transition--2026-12-28), all arrays matched across 16 bodies and both levels. Median paired savings from reusing rear neck weights and facial landmark scales were 0.342, 0.180 and 0.401 ms per detailed build. Crowd differences of +53, −8 and −1 μs were inconclusive. Near p95 rose twice, crowd p95 fell three times. This is a small construction saving with no demonstrated frame-time gain.
+
+All 25 standard views or sequences and four extra black hair pans passed across the two presets. The five-person glance stayed at 23 draws and 199,734 primitives on Laptop and 35 draws and 332,890 primitives on Medium. All 16 suburb captures kept one near rig and 19 crowd bodies.
+
+All four Linux headless minutes passed. The two native walks peaked at 37 people visible. P99 times were 8.566 and 8.665 ms, maxima 28.532 and 16.862 ms. Full load submitted all 128 people on every one of 8,657 and 8,688 frames. The 59.616 ms peak included 55.484 ms in near poses, of which 28.220 ms was gait and 26.610 ms was validation. The host steal counter advanced by 60 ms across the enclosing 61.438 ms window. This is a coarse per-CPU measure and attribution remains uncertain. The second peak was 21.959 ms with 7.999 ms for crowd poses. The historical 255.7 ms hitch did not recur and remains unresolved.
+
 ## Forehead and temple transition · 2026-12-28
 
 [Five-metre comparisons](docs/reports/forehead-and-temple-transition.md) against 7d6ddb2 on Linux x86-64 EPYC 9V74 with four CPUs of quota. Godot 4.5.2 Forward+ used software Vulkan on llvmpipe at 1600×900 with FSR2, Laptop 0.75 and Medium 0.80. The short cut still has 7,118 vertices and 13,907 triangles. No additional shader work. These runs cannot predict hardware GPU or Apple laptop performance.
