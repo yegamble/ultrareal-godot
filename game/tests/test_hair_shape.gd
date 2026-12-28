@@ -209,6 +209,52 @@ func test_crowd_hair_budget() -> void:
 	check_eq(count, 14 * 8 + 1, "no extra scalp vertices on the crowd template")
 
 
+func test_crowd_temples_clear_ear_rims() -> void:
+	for kind: String in CrowdRenderer.KINDS:
+		var p := BodyParams.from_identity(BodyParams.canonical(kind))
+		var mesh := HumanMesh.build(p, true)
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var data: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM1]
+		var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+		var rim := PackedVector3Array()
+		var first := -1
+		for i: int in points.size():
+			var k := 4 * i
+			if tags[k] == HumanMesh.PART_HEAD and tags[k + 2] == 0.75 and tags[k + 3] > 0.98:
+				rim.append(points[i] * 1000.0)
+			if first < 0 and tags[k] == HumanMesh.PART_HAIR:
+				first = i
+		if not check(first >= 0 and rim.size() == 12, kind + " scalp and both ear rims"):
+			continue
+		# A broad helix above the eye avoids a single pointed corner.
+		for side: float in [-1.0, 1.0]:
+			var front := -INF
+			var back := INF
+			for point: Vector3 in rim:
+				if point.x * side > 0.0 and point.y > (p.eye_y + 0.05 * p.head_h) * 1000.0:
+					front = maxf(front, point.z)
+					back = minf(back, point.z)
+			check((front - back) * 0.001 > 0.05 * p.head_h, kind + " upper ear breadth")
+		for curl: int in 2:
+			var posed := points.duplicate()
+			for i: int in range(first, first + 14 * 8 + 1):
+				var k := 4 * i
+				posed[i] = (points[i] + curl * Vector3(data[k], data[k + 1], data[k + 2])) * 1000.0
+			var hits := _rim_crossings(posed, mesh[Mesh.ARRAY_INDEX], tags, rim, HumanMesh.PART_HAIR)
+			check_eq(hits, 0, "%s temple clears ear rims, curl %d" % [kind, curl])
+			for col: int in [0, 7]:
+				# In profile the half-coverage edge should meet the ear
+				# near eye level, then climb towards the forelock.
+				var i := first + col
+				var j := i + (1 if col == 0 else -1)
+				var t := inverse_lerp(tags[4 * i + 3], tags[4 * (i + 14) + 3], 0.5)
+				var u := inverse_lerp(tags[4 * j + 3], tags[4 * (j + 14) + 3], 0.5)
+				var tip := posed[i].lerp(posed[i + 14], t)
+				var rise := posed[j].lerp(posed[j + 14], u) - tip
+				check(absf(tip.y * 0.001 - p.eye_y) < 0.05 * p.head_h, kind + " sideburn height")
+				check(rise.z > 0.25 * rise.y and rise.z < 0.90 * rise.y, kind + " temple slope")
+
+
 func test_crowd_curl_offsets_follow_the_skull() -> void:
 	for kind: String in CrowdRenderer.KINDS:
 		var p := BodyParams.from_identity(BodyParams.canonical(kind))
@@ -1411,11 +1457,11 @@ func test_crowd_long_hair_clears_ear_rims() -> void:
 
 
 func _rim_crossings(posed: PackedVector3Array, indices: PackedInt32Array,
-		tags: PackedFloat32Array, rim: PackedVector3Array) -> int:
+		tags: PackedFloat32Array, rim: PackedVector3Array, part: float = HumanMesh.PART_HAIR_LONG) -> int:
 	var hits := 0
 	for j: int in range(0, indices.size(), 3):
 		var a := indices[j]
-		if tags[4 * a] != HumanMesh.PART_HAIR_LONG:
+		if tags[4 * a] != part:
 			continue
 		var b := indices[j + 1]
 		var c := indices[j + 2]

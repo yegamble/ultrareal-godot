@@ -7,6 +7,7 @@ extends "res://devtools/people_preview.gd"
 ## "beards" checks the mouth, chin and cheek across four facial hair states.
 ## "chin" checks jaw shadow in skylight and cheek response to a low rear sun.
 ## "glasses" compares dark and brass frames with the same bare face.
+## "temples" checks where short and curly hair meet the ear on both profiles.
 ## "curls" isolates the hair outline by changing only the dye.
 ## "collars" checks the cut of eight necklines on a single template.
 ## "eyes" checks gaze, nose and lip shadows across two complexions at five metres.
@@ -27,7 +28,7 @@ func _run(mode: String) -> void:
 		pose.snap(Vector3((i - 1) * 1.04, 0, 0), 0.0)
 		pose.activity = HumanPose.ACT_WALK
 		walkers.append(pose)
-	if mode in ["shoulder", "dye", "beards", "scalp", "chin", "glasses", "curls", "eyes", "collars"]:
+	if mode in ["shoulder", "dye", "beards", "scalp", "chin", "glasses", "curls", "temples", "eyes", "collars"]:
 		cam.fov = 14
 		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		root.scaling_3d_scale = 1.0
@@ -47,6 +48,8 @@ func _run(mode: String) -> void:
 			ok = await _check_collars(crowd)
 		elif mode == "eyes":
 			ok = await _check_eyes(crowd)
+		elif mode == "temples":
+			ok = await _check_temples(crowd)
 		elif mode == "curls":
 			ok = await _check_curls(crowd)
 		else:
@@ -241,6 +244,43 @@ func _dye_change(a: Image, b: Image, area: Rect2) -> float:
 		for x: int in range(box.position.x, box.end.x):
 			total += absf(_luma(a.get_pixel(x, y)) - _luma(b.get_pixel(x, y)))
 	return total / maxi(1, box.get_area())
+
+
+# Switch dye on the same profile to locate the hairline independently of
+# the ear, skin tone and which side catches the light.
+func _check_temples(crowd: CrowdRenderer) -> bool:
+	var ok := true
+	for kind: int in [0, 1]:
+		var p := BodyParams.from_identity(BodyParams.canonical(CrowdRenderer.KINDS[kind]))
+		p.hair_style = BodyParams.HAIR_CURLY if kind == 1 else BodyParams.HAIR_SHORT
+		cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))
+		for side: int in [-1, 1]:
+			cam.position = Vector3(5.0 * side, p.chin_y, 0.0)
+			cam.look_at(Vector3.UP * p.chin_y)
+			var frames: Array[Image] = []
+			for dye: int in [0, 5]:
+				p.hair_color = BodyParams.HAIR_COLORS[dye]
+				crowd.begin()
+				crowd.add(kind, Transform3D.IDENTITY, CrowdRenderer.pack_look(p, 0.4), true,
+					0.0, 0.0, 0.0, 0.0, 0.0)
+				crowd.commit()
+				await process_frame
+				RenderingServer.force_draw(false, 0.05)
+				frames.append(root.get_texture().get_image())
+				BenchUtil.save_image(frames.back(), out_dir.path_join("temple%d-%d-%d.png" % [kind, side, dye]))
+			# Offsets in head heights from the chin. Follow the projected
+			# hairline just above the ear for each cut.
+			var top := -0.65 if kind == 0 else -0.59
+			var corner := Vector2(-0.033 if side > 0 else 0.0, top)
+			var patch := Rect2(corner, Vector2(0.033, 0.033))
+			var tip := _dye_change(frames[0], frames[1], patch)
+			patch.position = corner + Vector2(-side * 0.11, 0.0)
+			var brow := _dye_change(frames[0], frames[1], patch)
+			patch.position = corner + Vector2(side * 0.11, 0.11)
+			var ear := _dye_change(frames[0], frames[1], patch)
+			print("Profile %d side %d dye at temple %.2f brow %.2f ear %.2f" % [kind, side, tip, brow, ear])
+			ok = ok and tip > 4.0 and brow < 2.0 and ear < 2.0
+	return ok
 
 
 # Measure the width above the temples at 180 px per head height. A dye

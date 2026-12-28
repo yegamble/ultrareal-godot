@@ -1269,26 +1269,32 @@ func _trunk(n: int) -> void:
 # Tuck the first ring into the head, sweep the upper rim back, and
 # taper the lobe. These vertices share the head segment and yaw.
 func _crowd_ear(sg: float, c: Vector3, hs: float) -> void:
-	const SIDES := 6
+	# Forward and up from the ear centre. Two samples share the broad
+	# upper helix, which sweeps back above the narrower, forward lobe.
+	const RIM := [Vector2(0.005, 0.024), Vector2(-0.010, 0.028), Vector2(-0.018, 0.015),
+			Vector2(-0.008, -0.019), Vector2(0.008, -0.029), Vector2(0.015, -0.006)]
 	var start := _v.size()
 	for ring: int in 2:
-		for i: int in SIDES:
-			var angle := TAU * (i + 0.5) / SIDES
-			var y := 0.030 * sin(angle)
-			var z := 0.018 * cos(angle) * (1.0 + 8.0 * y) - 0.24 * y
-			var x := -0.014 if ring == 0 else 0.010 - 0.30 * z + 0.08 * y
-			var light := 0.74 if ring == 0 else 0.99
-			var point := c + hs * Vector3(sg * x, y, z)
-			_vert(point, Vector2(z, y) / 0.23, PART_HEAD, 0.0, 0.75, light)
+		for edge: Vector2 in RIM:
+			# Set the upper attachment level with the rim so the helix
+			# meets the scalp in front view. Tuck only the lobe inward.
+			var yz := edge * (0.84 if ring == 0 and edge.y < 0.0 else 1.0)
+			var x := -0.014 if ring == 0 else 0.0115 - 0.34 * yz.x + 0.13 * yz.y
+			var light := 0.74 - 0.34 * smoothstep(0.0, 0.012, -yz.x) if ring == 0 else 0.99
+			var point := c + hs * Vector3(sg * x, yz.y, yz.x)
+			_vert(point, yz / 0.23, PART_HEAD, 0.0, 0.75, light)
 	var recess := c + hs * Vector3(0.006 * sg, -0.003, 0.002)
-	var tip := _vert(recess, Vector2.ZERO, PART_HEAD, 0.0, 0.75, 0.19)
-	_strip(start, start + SIDES, SIDES, c - Vector3(sg * 0.014 * hs, 0, 0), c + Vector3(sg * 0.010 * hs, 0, 0))
-	_cap(start + SIDES, SIDES, tip, Vector3(sg, 0, 0.37))
-	# The large triangles at the attachment otherwise light the rim
-	# like a wedge. Let it follow the side of the skull.
-	var lateral := Vector3(sg, -0.05, 0.21).normalized()
-	for i: int in range(start, tip + 1):
-		_normal_sum[i] = _normal_sum[i].normalized().lerp(lateral, 0.77)
+	var tip := _vert(recess, Vector2.ZERO, PART_HEAD, 0.0, 0.75, 0.26)
+	var sides := RIM.size()
+	_strip(start, start + sides, sides, c - Vector3(sg * 0.014 * hs, 0, 0), c + Vector3(sg * 0.010 * hs, 0, 0))
+	_cap(start + sides, sides, tip, Vector3(sg, 0, 0.37))
+	# The long attachment triangles would give the lip a hard crease.
+	# Roll its normal out of the shaded bowl towards the outer contour.
+	for i: int in sides:
+		var edge: Vector2 = RIM[i]
+		_normal_sum[start + i] = Vector3(sg, -0.08, 0.18)
+		_normal_sum[start + sides + i] = Vector3(sg, 9.0 * edge.y - 0.045, 0.24 + 12.0 * edge.x)
+	_normal_sum[tip] = Vector3(sg, -0.055, 0.22)
 
 
 ## Nested pinna contours, from the embedded root over the rolled outer edge
@@ -2753,6 +2759,17 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			var root: float = minf(roots[i], 0.58) if bald else roots[i]
 			var v := 0.0 if bald else lerpf(root - 0.024, 0.994, rise)
 			var fade := 0.0
+			if crowd_cap and ri < 4 and sz > -0.5 and sz < 0.01:
+				# Bow the side roots towards the cheek. Carry the next
+				# column along so the chord stays outside the temple.
+				var bend := 1.0 - smoothstep(1.0, 4.0, ri)
+				var tip := sz > -0.01
+				th += signf(cx) * (0.185 if tip else 0.127) * bend
+				cx = cos(th)
+				sz = sin(th)
+				var drop := (0.067 + 0.009 * cx * side if tip else 0.016) * bend
+				root -= drop
+				v -= drop
 			if rim > 0.0:
 				var cut := taper[i] * rim
 				root += cut.x
@@ -2772,7 +2789,9 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				else:
 					mask = smoothstep(root - 0.025, root + mask_end, v)
 				lift = smoothstep(root + 0.014, root + 0.135, v)
-			var flow: float = th
+			# Keep adjacent locks continuous on both sides of the head.
+			# Put the angular wrap at the back, away from the temple.
+			var flow: float = th - TAU if crowd_cap and th > 1.5 * PI else th
 			var hair_uv := v
 			var density := 1.0
 			if bald:
@@ -2898,7 +2917,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			var amount := thick * lift + lerpf(base, 0.0018, mask) * hs
 			if crowd_cap and ri == 0:
 				# Bury the temple edge so the first visible row touches the skin.
-				amount -= 0.007 * hs * (1.0 - smoothstep(0.10, 0.70, absf(sz)))
+				amount -= 0.004 * hs * (1.0 - smoothstep(0.10, 0.70, absf(sz)))
+			if crowd_cap and ri == 1 and absf(sz) < 0.40:
+				# The first dense locks pass underneath the rolled ear rim.
+				amount = minf(amount, 0.006 * hs)
 			if crowd_cap and sz > 0.40 and lift < 1.0:
 				# The broad chords of the first visible ring can cut into
 				# the forehead. Leave the transparent tips tucked into skin.
