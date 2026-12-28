@@ -111,6 +111,33 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd facial hair · 2026-12-28
+
+[Five-metre captures](docs/reports/crowd-facial-hair.md) against 2fe71d3. Two new headless tests fail on the old code. They cover age and appearance flags and 120 uploads to one slot, including endpoint colours and both frame signs. The existing 20-float layout is unchanged. Encoding adds integer work when the appearance word changes. The flat skin varying gains one component and visible facial hair costs additional arithmetic. No extra textures, mesh surfaces or animation passes.
+
+Run crowd_face_preview.gd in beards mode at 800 × 450 with the render loop disabled. At a fixed 180 pixels per head height, measure mean absolute luma changes from the bare face. The original failed with zero chin response. The first trial changed the throat by 34.94 levels and failed the new spill check. The final dark dye check gave the following changes on a 0–255 scale.
+
+| Mode | Chin | Side of cheek | Lip | Eye | Throat |
+|---|---:|---:|---:|---:|---:|
+| Stubble | 4.44 | 1.33 | 0 | 0 | 0 |
+| Trimmed | 21.65 | 0.01 | 0 | 0 | 0 |
+| Full | 36.74 | 33.23 | 0 | 0 | 0 |
+
+The first taper kept the mouth clear in the still but the moving probe fell from 22/22 to 19/22 distinct nose and lip shadows. Stubble darkened the patch just below the mouth by 5.57 levels. Tightening coverage around the lower lip restored 22/22 with zero measured change in this patch. A trial with a deeper crease failed the spill check by changing the lip itself by 6.90 levels. The dye, glasses, eyes, chin, scalp, collar and curl probes also passed. The three gallery frames matched the reviewed trial byte for byte and the detailed front view was unchanged.
+
+Linux x86-64 EPYC 9V74, four CPUs of VM quota, Godot 4.5.2 with Vulkan on llvmpipe. The [128-person probe](#crowd-nose-and-lips--2026-12-28) repeats five resident appearances, one with a beard and one with stubble, at 1600 × 900. Medians cover ten synchronous draws with readback after four warmups. Laptop runs previous first with 0.75 FSR2, Medium revised first with 0.80.
+
+| Preset | Previous median ms | Revised median ms | Draw calls | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop | 811.8 | 836.0 | 15 | 787,974 |
+| Medium | 1,065.3 | 1,177.4 | 25 | 1,313,290 |
+
+In reverse order Laptop medians were 810.4 → 807.8 ms and Medium 1,118.6 → 991.1 ms. Both comparisons changed direction, with overlapping timing ranges. The counts stayed fixed at all 128 people with the same draw calls and primitives. These software measurements do not establish a speedup or predict M2, MacBook Neo or laptop GPU performance.
+
+The first [headless minute](#complete-walk-intervals) on Laptop saw 37 people at peak in 8,631 frames, p99 9.681 ms, maximum 97.175 ms. Stress submitted 128 each frame for 8,573 frames and **failed** the optional 100 ms wall limit at 125.494 ms. Crowd drive took 35.137 ms and pose 28.824 ms. Five physics steps included 20.700 ms in people callbacks. The slowest resident spent 12.845 ms in drive. The sampling window logged 30 ms of CPU steal on the same virtual CPU with no cgroup throttling or major faults. The sampler itself lost 37 ms between readings. The cause cannot be assigned to one operation.
+
+With the same simulation code and revised fragment shading, both repeats passed. Laptop saw 37 at peak over 8,683 frames with p99 8.625 ms, maximum 44.745 ms. Stress submitted all 128 over 8,669 frames with a 45.668 ms maximum, including 17.678 ms in pose. The 255.7 ms hitch remains unexplained.
+
 ## Crowd hair at the ear · 2026-12-28
 
 [Five-metre comparison](docs/reports/crowd-hair-at-ear.md) against e1014c8. Count intersections of six outer rim segments per ear with long hair on each of four templates. The original had four per pose in all 84 cases. Neither revised parting had any across the same 21 yaw steps from −40/64 to 40/64 radians per template. The two new regression tests fail on the old code and pass on the revision. The clearance test covers neutral and both extremes. It checks the rims, leaving contact inside the ear unmeasured.
