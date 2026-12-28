@@ -111,6 +111,18 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd eyewear · 2026-12-28
+
+[Street replay and paired casts](docs/reports/crowd-eyewear.md) against efebaa2. The crowd shader adds signed appearance decoding and evaluates the frame only on a wearer's head. No added vertices, draws, textures or per-frame pose work. The buffer stays at 20 floats. The 5 m and 22 m captures used Vulkan llvmpipe with Laptop at 0.75 or Medium at 0.80, both with FSR2. Hardware GPU cost and Mac performance are unverified.
+
+Run the unattended 800 × 450 res://devtools/crowd_face_preview.gd with --fixed-fps 60 --disable-render-loop, a scratch output directory and glasses. Mean absolute luma differences at 180 pixels per head height were 4.76 between dark and brass and 9.37 between square and round. Arm differences against no glasses were 13.62 dark and 9.57 brass. All iris, cheek and rear checks read 0.00. The inspection view uses the dark round frame. The third adult in the five-person cast uses round brass. The original model failed the new image and slot reuse checks. All 173 focused tests and the scalp and chin probes passed here.
+
+The preceding jaw revision passed all 610 Godot tests on the complete rerun after two initial local timing failures. IPC and native people peaks were 61.056 and 75.771 ms on that first run, then 17.919 and 52.286 ms on the unchanged rerun. The first native peak included 44.035 ms of pose and 29.174 ms of rig work. Neither passing a retry nor staying below the 100 ms walk limit resolves the historical 255.7 ms hitch.
+
+On Linux x86-64, EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2 headless, native bridge at eedb14e, run python3 tools/trace_walk_linux.py --minute and repeat with --crowd. Laptop had 8,687 frames, up to 37 visible people, p99 9.363 ms and maximum 36.479 ms. Of that maximum, 34.421 ms fell in the receive loop outside the native call. The call took 0.038 ms and no frames arrived. The Linux sampler recorded 30 ms of CPU steal on the same virtual CPU during the window. Those counters are coarse and cannot assign the entire delay to one cause.
+
+The crowd test submitted all 128 residents in each of 8,613 measured frames. Its 70.250 ms peak included 20.863 ms in near poses, 14.661 ms applying those poses and 10.245 ms driving crowd movement. Both traces passed the existing 100 ms wall limit. These peaks vary between runs and do not establish a speedup.
+
 ## Crowd chin · 2026-12-28
 
 [Matched street views and feedback](docs/reports/crowd-jaw.md) against ae120ae. The four templates keep their existing vertex counts and 20 floats per person. The two lowest head rows carry the shadow, with an additional tint on exposed crowd neck skin. No new draw, texture or per-frame pose work. The chin and scalp probes passed with the new shader. Shirt dye changed neck luma by 0.00. The three focused test groups passed 161 checks.
