@@ -111,6 +111,16 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Curved stubble · 2026-12-28
+
+[Five-metre game captures](docs/reports/curved-stubble.md) against 84cf732 on x86-64 Linux, EPYC 9V74 with four CPUs of quota. Godot 4.5.2, Forward+ software Vulkan via llvmpipe, FSR2 at 1600×900, Laptop 0.75 and Medium 0.80. No Mac or hardware GPU timings. The near shader skips the old stubble calculation when absent. Stubbled faces add a quadratic falloff with no new samples. No frame-time gain established.
+
+All 25 visual checks or sequences passed. The five-person glance held at 23 draws and 199,734 primitives on Laptop and 35 draws and 332,890 on Medium. The first replay lost its virtual display during shutdown. A separate clean run supplied all 16 suburb captures, each with one near rig and 19 crowd bodies.
+
+Four one-minute headless traces passed. Two native walks reached 37 visible people and p99 frame times of 8.389 and 8.510 ms, peaking at 82.279 and 25.649 ms. The longer frame included three physics steps spanning 21.609 ms, 23.752 ms of people processing including 9.712 ms in visibility, and 0.499 ms of simulation client processing. A 19.067 ms sampler gap overlapped visibility. No steal increment, major faults or throttling were recorded for this window. The slowdown affected several systems and remains unattributed.
+
+Both load tests submitted all 128 people on every one of 8,673 and 8,690 frames. Peaks of 43.824 and 29.516 ms included 38.321 ms in crowd buffer preparation and 20.036 ms in leg poses respectively. The per-CPU steal counters rose by 40 and 30 ms within the surrounding windows, too coarse to isolate a cause. The historical 255.7 ms hitch did not recur.
+
 ## Dark hair reflections · 2026-12-28
 
 [Game captures and method](docs/reports/dark-hair-reflections.md) against face6a4 on Linux x86-64 EPYC 9V74 with four CPUs of quota. Godot 4.5.2 used Forward+ software Vulkan on llvmpipe at 1600×900 with FSR2, Laptop 0.75 and Medium 0.80. The common shader adds a hair material check and linear colour arithmetic on both meshes without new texture reads. No hardware GPU or Mac timings.
