@@ -6,7 +6,7 @@
 //             hair rgb565 | shoe << 16 | top << 18 | bag << 21 | glasses << 23,
 //             four 6-bit arm angles). Negative blue marks a light brass frame.
 //             Round frames use the bitwise complement of the green word.
-//             Curly hair subtracts 2^24 from the red word.
+//             Curls and the alternate long part subtract 2^24 from red.
 //            flags: 1 long sleeves, 2 long trousers, 4..8 hair class
 //            (0 short cap, 1 long, 2 ponytail, 3 bald), 16 outdoors, upper 3 bits signed eye shift
 //   CUSTOM = (left thigh + 8 * foot pitch step, left knee + 4 * signed yaw step,
@@ -125,8 +125,8 @@ void vertex() {
 	v_c0 = CUSTOM0;
 	v_part = CUSTOM0.x;
 	// Exact integers. Adding 0.5 rounds odd shirt and trouser colours up above 2^23.
-	bool curly = COLOR.r < 0.0;
-	uint c0 = uint(curly ? COLOR.r + 16777216.0 : COLOR.r);
+	bool alternate = COLOR.r < 0.0;
+	uint c0 = uint(alternate ? COLOR.r + 16777216.0 : COLOR.r);
 	int eyes = int(c0 >> 21u);
 	v_eye_x = float(eyes >= 4 ? eyes - 8 : eyes) / 128.0;
 	bool oval = COLOR.g < 0.0;
@@ -186,12 +186,15 @@ void vertex() {
 		na = mix(na, nb, CUSTOM1.z);
 	}
 	if (v_part == 5.0) {
-		if (curly) {
+		if (alternate && hair_cls == 0u) {
 			v_c0.x = 1.0;
 			pa += CUSTOM1.xyz;
 			na.xz += UV;
 		}
 		UV = CUSTOM0.zy;
+	} else if (v_part == 6.0 && alternate) {
+		// Only the loose temple rings have a nonzero offset.
+		pa.x += UV.x;
 	}
 	VERTEX = pa;
 	VERTEX.x += shift;
@@ -318,6 +321,21 @@ void fragment() {
 		alb *= 1.0 + light - 0.16 * root;
 		alb = mix(alb, v_skin, root * (0.30 - 0.31 * light));
 		spec *= (0.84 + 0.5 * light) * (1.0 - root);
+	} else if (v_part == 6.0) {
+		// Both faces of the loose hair share one arc. Keep broader locks
+		// through the bend, fading them where a pixel spans a whole lock.
+		float arc = v_c0.z;
+		float fall = v_c0.y;
+		float span = 22.0 * fwidth(arc) + 4.0 * fwidth(fall);
+		if (span < 0.98) {
+			float visible = 1.0 - smoothstep(0.36, 0.98, span);
+			float flow = arc * 22.0 + 0.54 * sin(16.0 * arc + 7.0 * fall);
+			float bundle = hh_noise(vec2(flow, 2.9 * fall) + 7.0 * v_hair.rg);
+			float ridge = visible * (smoothstep(0.12, 0.88, bundle) - 0.5);
+			alb *= 1.0 + 0.91 * ridge;
+			rough -= 0.13 * ridge;
+			spec *= 1.0 + 0.78 * ridge;
+		}
 	}
 	if (v_part == 9.0 && v_glasses != 0.0) {
 		vec2 wire = crowd_glasses(UV, v_c0.z, abs(v_glasses) > 1.5);

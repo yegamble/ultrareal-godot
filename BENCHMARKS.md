@@ -111,6 +111,23 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd hair at the ear · 2026-12-28
+
+[Five-metre comparison](docs/reports/crowd-hair-at-ear.md) against e1014c8. Count intersections of six outer rim segments per ear with long hair on each of four templates. The original had four per pose in all 84 cases. Neither revised parting had any across the same 21 yaw steps from −40/64 to 40/64 radians per template. The two new regression tests fail on the old code and pass on the revision. The clearance test covers neutral and both extremes. It checks the rims, leaving contact inside the ear unmeasured.
+
+All four gallery views matched the reviewed revision pixel for pixel. The detailed profile was unchanged. The rendered collar, eyes, glasses, chin, curl and walk probes passed, including 22/22 moving frames with distinct lip and nose shadows. In 13 ticks of the separate glance, 314–364 pixels of the middle head and shoulders changed by more than six luma levels against the previous version. At 22 m just 207 pixels in the whole five-person frame changed by at least six levels.
+
+Linux x86-64 EPYC 9V74, four CPUs of VM quota, Godot 4.5.2 with Vulkan on llvmpipe. The [128-person probe](#crowd-nose-and-lips--2026-12-28) repeats five resident looks, one with long hair, and measures ten draws with readback after four warmups at 1600 × 900. Laptop runs previous first with 0.75 FSR2, Medium revised first with 0.80. Times include software rasterization and readback.
+
+| Preset | Previous median ms | Revised median ms | Draw calls | Previous primitives | Revised primitives |
+|---|---:|---:|---:|---:|---:|
+| Laptop | 844.7 | 814.7 | 15 | 789,510 | 787,974 |
+| Medium | 1,189.1 | 1,083.8 | 25 | 1,315,850 | 1,313,290 |
+
+All 128 submitted on both presets. The shared template uses the same 100 long-hair vertices and four fewer triangles per instance. The filtered lock shading costs extra fragment work on visible long cuts. Both timing ranges overlap. M2, MacBook Neo and comparable Linux laptop GPUs remain untested.
+
+Both [minute traces](#complete-walk-intervals) passed the 100 ms wall limit. The Laptop walk had 8,645 frames, 37 visible at peak, p99 9.111 ms and maximum 65.762 ms. World processing took 34.195 ms and people 11.567 ms on that frame. Stress submitted 128 every frame for 8,629 frames. Its maximum of 46.249 ms included 33.478 ms in crowd buffering. The scheduler reported 50 ms of CPU steal around that frame, which cannot be assigned to any individual call. The 255.7 ms stall remains unresolved.
+
 ## Crowd backlighting · 2026-12-28
 
 [Five-metre comparisons](docs/reports/crowd-cheek-light.md) against 492955e. The crowd material now uses the skin weight already computed by the shared shader. Backlighting adds work per light. The instance data, population, mesh, shadows and CPU simulation are unchanged. No screen-space subsurface scattering was enabled.
