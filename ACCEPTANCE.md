@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux visual checks PASS for [mouth corners and speech](docs/reports/mouth-and-limb-weights.md). The weaker corner retained 64.9% of the centre shadow on Laptop and 58.2% on Medium in the frontal pan. The profile speech check counted 115 dark samples. See [Linux timings](BENCHMARKS.md#mouth-corners-and-limb-weights--2026-12-28). Tier 2 Characters remains open.
+
 Linux visual checks PASS for [cheek and lower lid](docs/reports/cheek-and-lower-lid.md). Three rows below the near eye the controlled pan retains 28.7% of the eye shadow on Laptop and 24.0% on Medium. The initial 1.076° ridge on the older face failed the 1° limit. The revised cheek measured 0.936°. The lid effect in the reverse street comparison is small. See [timings](BENCHMARKS.md#cheek-and-lower-lid--2026-12-27). Tier 2 Characters remains open.
 
 Linux visual checks PASS for [hair behind the ear](docs/reports/ear-and-sideburn.md). Both street render orders show a shorter diagonal in profile. The three-quarter effect is uncertain. A sharper point remains at the neck. See [timings](BENCHMARKS.md#hair-behind-the-ear--2026-12-27). Tier 2 Characters remains open.

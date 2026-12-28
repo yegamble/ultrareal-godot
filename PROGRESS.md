@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-27
 
+- [Mouth corners at five metres](docs/reports/mouth-and-limb-weights.md). The relaxed side of the mouth fades towards the cheek, and the open mouth retains more shadow in profile. Arm and leg rings share skinning weights during construction. The staged two-second glance still brings another walker through the jaw.
+
 - [Cheek and lower lid](docs/reports/cheek-and-lower-lid.md). The mature cheek now recedes towards the ear. The lower lid recovers more light in the controlled pan. The street result varies with render order. Linux reports now show individual intervals between CPU counter readings.
 
 - [Hair behind the ear](docs/reports/ear-and-sideburn.md). The short locks follow the ear more closely. The profile diagonal fell from about 4 to 2.2 px on both presets. The cheek still reads as a smooth plane. Rig assignment can finish earlier after the last incumbent is checked.
