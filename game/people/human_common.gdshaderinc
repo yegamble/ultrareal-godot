@@ -56,6 +56,48 @@ struct HumanLook {
 	vec4 attention;   // pupil shift, brow response, paired
 };
 
+// The crowd has no separate eye geometry. Only run this on the
+// part of the face where the lids and brows are still resolved.
+void hh_crowd_eyes(vec2 uv, vec2 q, vec2 socket, float orbit, float detail,
+		HumanLook L, inout vec3 albedo, inout float occl, inout float spec) {
+	// Light reaches the lower lid from the cheek while the
+	// inner socket stays below the brow.
+	float lower = hh_ellipse(q, vec2(0.147, -0.037), vec2(0.084, 0.022), 0.77);
+	float inner = hh_ellipse(q, vec2(0.082, 0.032), vec2(0.046, 0.053), 0.82);
+	float lid = orbit * smoothstep(0.018, 0.052, q.y);
+	albedo *= 1.0 + detail * (0.26 * lower + 0.22 * lid - 0.20 * inner);
+	occl += detail * (0.42 * orbit - 0.12 * inner);
+	// Match the near brow's fuller inner end and finer temple hairs.
+	float brow_x = (q.x - 0.156) * 10.0;
+	float brow_y = 0.089 + 0.008 * uv.x - 0.023 * brow_x * brow_x;
+	float brow_tail = smoothstep(0.140, 0.254, q.x);
+	float brow = smoothstep(0.038, 0.078, q.x) * (1.0 - brow_tail);
+	brow *= 1.0 - smoothstep(0.005, 0.032, abs(q.y - brow_y) + 0.007 * brow_tail);
+	// Even silver hairs shade the skin beneath.
+	albedo = mix(albedo, min(L.hair * 0.85, albedo * 0.45), 0.58 * detail * brow);
+	// Taper both lids to the same corners. Keep the lash on
+	// the skull while the iris leads a glance.
+	if (abs(q.y) < 0.045 && abs(q.x - socket.x) < 0.072) {
+		float x = (q.x - socket.x) / 0.064;
+		float arc = max(0.0, 1.0 - x * x);
+		float y = q.y + 0.003 - 0.004 * x;
+		float upper = y - 0.019 * arc;
+		float opening = smoothstep(-0.012, 0.012, y + 0.014 * arc) - smoothstep(-0.012, 0.012, upper);
+		float lash = (1.0 - smoothstep(0.002, 0.023, abs(upper))) * (1.0 - smoothstep(0.78, 1.12, abs(x)));
+		vec2 offset = q - socket - vec2(sign(uv.x) * L.attention.x, 0.001);
+		float radius = length(offset);
+		vec3 iris = mix(vec3(0.012, 0.008, 0.006), 0.55 * L.iris, smoothstep(0.004, 0.019, radius));
+		// The two exposed wedges pick up warm light from the lids.
+		vec3 sclera = vec3(1.0, 0.81, 0.67) * (0.093 + 0.28 * L.skin.r);
+		sclera *= (0.72 + 0.28 * arc + 0.08 * x) * (1.0 - 0.18 * lash);
+		vec3 globe = mix(iris, sclera, smoothstep(0.016, 0.031, radius));
+		opening *= detail * detail;
+		albedo = mix(albedo, globe, 0.84 * opening) * (1.0 - 0.36 * detail * lash);
+		occl = mix(occl, 1.0, opening);
+		spec *= 1.0 - 0.30 * detail * lash;
+	}
+}
+
 float hh_checks(float x, float h) {
 	vec2 line = abs(fract(vec2(x, h * 0.57) * 11.0) - 0.5);
 	return 0.62 + 0.27 * smoothstep(0.05, 0.19, line.x) + 0.27 * smoothstep(0.05, 0.19, line.y);
@@ -482,16 +524,14 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					float detail = 1.0 - smoothstep(0.032, 0.085, fwidth(uv.y));
 					float eye = hh_ellipse(q, socket, vec2(0.067, 0.023), 0.65);
 					float mouth = hh_ellipse(q, vec2(0.0, -0.305), vec2(0.109, 0.023), 0.68);
-					albedo *= (1.0 - 0.44 * eye) * (vec3(1.0) - vec3(0.32, 0.49, 0.44) * mouth);
+					albedo *= (1.0 - (0.44 - 0.25 * detail) * eye) * (vec3(1.0) - vec3(0.32, 0.49, 0.44) * mouth);
 					if (detail > 0.0) {
-						float arch = q.x - 0.155;
-						float brow = hh_ellipse(q, vec2(0.143, 0.074 - 1.55 * arch * arch), vec2(0.094, 0.021), 0.78);
-						vec2 pupil = socket + vec2(sign(uv.x) * L.attention.x, 0.0);
-						float iris = hh_ellipse(q, pupil, vec2(0.026, 0.024), 0.7);
 						float nose = hh_ellipse(q, vec2(0.024, -0.177 + 0.22 * q.x), vec2(0.049, 0.023), 0.82);
 						float bridge = hh_ellipse(q, vec2(0.0, -0.106), vec2(0.041, 0.081), 0.75);
-						albedo = mix(albedo, L.hair, 0.52 * detail * brow);
-						albedo *= 1.0 + detail * (0.16 * bridge - 0.35 * nose - 0.49 * iris);
+						albedo *= 1.0 + detail * (0.16 * bridge - 0.35 * nose);
+						if (q.y > -0.08 && q.y < 0.135 && q.x < 0.26) {
+							hh_crowd_eyes(uv, q, socket, orbit, detail, L, albedo, occl, spec);
+						}
 					}
 				} else {
 					// Once a head spans roughly 50 pixels, narrow creases and
