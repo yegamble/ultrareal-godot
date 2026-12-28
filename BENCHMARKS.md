@@ -111,6 +111,33 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crown proportions · 2026-12-28
+
+[Five-metre evidence](docs/reports/crown-proportions.md) against a5ce2e3. Linux x86-64, EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2. Forward+ used llvmpipe Vulkan software rendering at 1600×900, FSR2 scale 0.75 on Laptop and 0.80 on Medium. This cannot establish hardware GPU frame rate or performance on Apple M2 or MacBook Neo.
+
+### Mesh builds
+
+The two detail levels retain their topology and skinning. The builder reuses shared quad endpoints and facial and long-hair terms at each height. It skips zero-weight calls. All 13 array fields were byte-identical to the shape-only build for 60 comparisons (16 identities, four beard variants and ten forced long cuts, each at both detail levels). Against main, array lengths, indices, bones and weights matched. No extra shader or per-frame pose work.
+
+Time `HumanMesh._build()` headless with the previous builder in the same project. After ten warm-up pairs, alternate the order for 100 pairs per group. Run three times, reversing the starting order for run two. Use the same short-haired adult with and without a beard, cycle ten residents with forced long hair, and cycle the 16 crowd identities. All times in milliseconds. The paired column is the median of the within-pair differences, revision minus baseline.
+
+| Group | Baseline median | Revised median | Paired change | Baseline p95 | Revised p95 |
+|---|---|---|---|---|---|
+| Short | 30.94 / 31.68 / 34.90 | 29.78 / 30.13 / 33.76 | −1.03 / −1.57 / −1.12 | 39.61 / 38.86 / 44.28 | 39.60 / 37.53 / 44.14 |
+| Beard | 39.58 / 38.42 / 38.60 | 38.19 / 37.70 / 36.80 | −1.14 / −0.89 / −1.50 | 47.78 / 52.09 / 52.43 | 47.25 / 53.15 / 50.98 |
+| Long | 35.06 / 36.99 / 36.84 | 34.83 / 35.48 / 35.76 | −0.44 / −1.67 / −1.00 | 46.21 / 51.64 / 48.47 | 49.30 / 51.94 / 50.42 |
+| Crowd | 4.77 / 5.19 / 4.92 | 4.49 / 4.66 / 4.59 | −0.18 / −0.52 / −0.27 | 5.94 / 7.50 / 7.61 | 5.94 / 6.60 / 7.18 |
+
+The shape-only trial raised short-hair p95 in five of six runs. The combined revision improved medians in all groups but long-hair p95 rose on all three runs. These are isolated builds. They do not predict the worst gameplay frame.
+
+### Render and walk checks
+
+All 25 controls and motion sequences plus four dark-hair pans passed. The five-person glance held 23 draws and 199,734 primitives on Laptop and 35 draws and 332,890 primitives on Medium, matching a5ce2e3. All 12 paired street holds kept one near rig and 19 crowd bodies. The separate forced detail comparisons used the production near rig and shared templates, with the same gait state and identity in each pair.
+
+Run `python3 tools/trace_walk_linux.py --minute` four times in sequence, adding `--crowd` on runs two and three. All four headless runs passed the strict 100 ms wall limit. The native Laptop routes each peaked at 37 visible residents, with 8,676 and 8,691 measured frames and p99 of 9.411 and 9.237 ms. The first peak of 50.833 ms included 23.727 ms in building_pump, 11.610 ms in world_pending and 10.093 ms in people. The second peak of 30.371 ms included 23.127 ms after physics, with nine samples in a futex wait during the surrounding window.
+
+The stress runs submitted all 128 people on every one of 8,665 and 8,672 frames. The first peak of 41.952 ms included 10.685 ms for near poses and 10.640 ms on near rigs. The second peak of 38.772 ms included 20.631 ms driving one previously visible resident and 11.629 ms on visibility. The second window had 30 ms of virtual CPU steal, too coarse to attribute either delay. The historical 255.7 ms frame did not recur and remains unexplained.
+
 ## Nape and temples · 2026-12-28
 
 [Five-metre captures and method](docs/reports/nape-taper.md) against ae91b4f. Linux x86-64 on a four-CPU quota EPYC 9V74 VM. Godot 4.5.2 Forward+ on llvmpipe software Vulkan, 1600×900 FSR2 output, Laptop at 0.75 and Medium at 0.80. No hardware GPU, Apple M2 or MacBook Neo measurements.
