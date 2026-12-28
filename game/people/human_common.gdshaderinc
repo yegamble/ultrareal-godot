@@ -205,14 +205,30 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 		float front = step(0.0, uv.y);
 		// Wrap the neckline around the throat without a step at the side.
 		float throat = smoothstep(-0.035, 0.035, uv.y);
-		float collar = L.collar - throat * (1.0 - smoothstep(0.0, 0.085, x)) * 0.021;
+		float dip = 0.021 * (1.0 - smoothstep(0.0, 0.085, x));
+		float back = 0.0;
+		float trim_width = 0.009;
+		if (L.detail < 0.5 && coord > L.collar - 0.060) {
+			// The neckline rises around the sides of the neck and across the back.
+			back = (L.cut >= 4.0 ? 0.004 : 0.014) * (1.0 - smoothstep(-0.05, 0.05, uv.y));
+			// The shirt opens to a point. The tee under a jacket stays round.
+			if (L.cut == 2.0) {
+				dip = max(0.0, 0.036 - 0.50 * x);
+				trim_width = 0.017;
+			} else if (L.cut == 3.0 || L.cut == 5.0 || L.cut == 7.0) {
+				// Knit and outer layers sit higher with a heavier rolled edge.
+				dip *= 0.68;
+				trim_width = 0.015;
+			}
+		}
+		float neck_edge = L.collar - throat * dip + back;
 		float h = (coord - L.waist) / (L.collar - L.waist);
-		if (coord > collar) {
+		if (coord > neck_edge) {
 			skin = true;
 			// Height is normalized by stature. Keep contact local to the
 			// first centimetre above the sewn edge on the near rig.
 			if (L.detail > 0.5) {
-				occl = mix(0.59, 1.0, smoothstep(0.0, 0.006, coord - collar));
+				occl = mix(0.59, 1.0, smoothstep(0.0, 0.006, coord - neck_edge));
 				// The underside of the jaw shields the throat from skylight.
 				occl *= 1.0 - 0.43 * throat * smoothstep(0.006, 0.043, coord - L.collar);
 				// The three upper throat rings share the jaw's vertex shadow.
@@ -220,12 +236,15 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				// the collar or throat already blocks more of the sky.
 				// Allow for panel openings, which store values above 0.90.
 				occl = min(occl, 1.12 * ao);
+			} else {
+				occl -= 0.31 * throat * (1.0 - smoothstep(0.0, 0.009, coord - neck_edge));
 			}
 		} else if (h > 0.0) {
 			cloth_k = 1.0;
 			albedo = L.top;
 			if (L.cut == 4.0 || L.cut == 6.0) {
-				float opening = L.detail > 0.5 ? 1.0 - ao : 0.052 + 0.038 * smoothstep(0.54, 0.98, h);
+				float opening = L.detail > 0.5 ? 1.0 - ao : 0.052 + 0.038 * smoothstep(0.54, 0.98, h)
+					- 0.034 * smoothstep(0.84, 1.0, h);
 				float lapel = x - opening;
 				if (L.detail > 0.5 && L.cut == 6.0) {
 					albedo *= hh_checks(uv.x, h);
@@ -277,7 +296,15 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					if (L.cut != 2.0 && x < 0.003) { albedo = vec3(0.12); }
 				}
 			}
-			albedo *= 0.68 + 0.32 * smoothstep(0.007, 0.011, collar - coord);
+			float drop = neck_edge - coord;
+			float trim = 0.68 + 0.32 * smoothstep(0.007, 0.011, drop);
+			if (L.detail < 0.5 && drop < 0.024 && throat > 0.0) {
+				// Light on the fold, shade just below it. Keep the nape unchanged.
+				float rim = 1.0 - smoothstep(0.0, trim_width, drop);
+				float seam = 1.0 - smoothstep(0.0, 0.007, abs(drop - trim_width));
+				trim = mix(trim, 0.98 + 0.10 * rim - 0.26 * seam, throat);
+			}
+			albedo *= trim;
 			albedo *= 0.77 + 0.23 * smoothstep(0.025, 0.045, h);
 			if (L.bag > 0.5 && (L.detail < 0.5 || L.bag > 1.5)) {
 				float strap = (L.bag < 1.5) ? abs(x - (0.173 - 0.067 * h)) : abs(uv.x - (0.163 - h * 0.29));
