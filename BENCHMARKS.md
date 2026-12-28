@@ -111,6 +111,16 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Mouth corners and limb weights · 2026-12-28
+
+[Five-metre comparisons](docs/reports/mouth-and-limb-weights.md) against 5e3f9bd on Linux x86-64 EPYC 9V74 with four CPUs of quota. Godot 4.5.2 Forward+ used llvmpipe software Vulkan at 1600×900 with FSR2. The revised mouth reuses the corner and speech masks without extra texture reads. Draws and primitives were unchanged at 11 and 72,722 for Laptop shade (0.75 scale), 35 and 363,610 for Medium sun (0.80). Hardware GPU and Mac performance remain unverified.
+
+Arms, palms, legs and shoes now compute joint weights once per ring. Compared the serialized bytes of every mesh array for 16 bodies at both detail levels, including five canonical shapes, two casts and the short-haired older walker. All 32 pairs were identical. For each of three headless launches, alternate build order with ten warm-up pairs and 100 measured pairs. Time only mesh generation with joints prepared. Use the older walker for near detail and rotate through the cohort for crowd detail.
+
+Median paired savings per build were 1.399, 1.356 and 1.803 ms near the camera, and 0.214, 0.220 and 0.278 ms for crowd meshes. Near p95 changed from 49.531 to 46.373, 42.249 to 43.403 and 50.753 to 44.487 ms. Crowd p95 fell in all three runs. These are one-time construction costs and exclude scheduling, animation and rendering.
+
+Four supplemental Linux headless minutes passed. The two native walks peaked at 37 visible residents with p99 of 9.276 and 9.138 ms and maxima of 27.051 and 29.839 ms. At full load all 128 people were submitted on every one of 8,633 and 8,675 frames. Peaks were 49.495 and 33.964 ms. The first included 16.289 ms driving the crowd. The second included 28.113 ms in visibility checks. The enclosing 30.001 ms counter interval reported 27.864 ms of thread execution and 30 ms of CPU steal, too coarse to attribute the delay. The historical 255.7 ms stall remains unresolved.
+
 ## Cheek and lower lid · 2026-12-27
 
 [Game renders and procedure](docs/reports/cheek-and-lower-lid.md) against 0d7892e on Linux x86-64 EPYC 9V74 with four CPUs of quota. Godot 4.5.2 Forward+ used llvmpipe software Vulkan and FSR2 at 1600×900. The silver walker retained 7,118 vertices and 13,907 triangles. The lid change uses existing shader inputs with extra arithmetic inside the eye area. The light band and socket edge share a single falloff. No added texture reads. Laptop 0.75 shade retained 11 draws and 72,722 primitives. Medium 0.80 sun retained 35 and 363,610. Hardware GPU and M2 or MacBook Neo performance remain unverified.
