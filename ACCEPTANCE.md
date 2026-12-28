@@ -15,6 +15,14 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux visual checks PASS for the [curved stubble line](docs/reports/curved-stubble.md). The original material failed the new diffuse cheek check on Laptop and Medium. See [Linux results](BENCHMARKS.md#curved-stubble--2026-12-28). Tier 2 Characters remains open.
+
+Linux visual checks PASS for [dark hair reflections](docs/reports/dark-hair-reflections.md). Four black hair pans retained visible detail through translation. The temple edge still loses contrast in two strips. See [Linux measurements](BENCHMARKS.md#dark-hair-reflections--2026-12-28). Tier 2 Characters remains open.
+
+Linux visual checks PASS for [forehead and temple](docs/reports/forehead-and-temple-transition.md). Front forelock depth fell to 2.62 px on Laptop and 2.75 px on Medium. The oblique street effect was weaker. See [Linux measurements](BENCHMARKS.md#forehead-and-temple-transition--2026-12-28). Tier 2 Characters remains open.
+
+Linux visual checks PASS for [silver hair and glances](docs/reports/silver-hair-and-glances.md). Oblique gradient alignment fell to 0.539 on Laptop and 0.589 on Medium without losing the required texture contrast. The staged walkers now stay at least 75 cm apart at the root over 120 ticks. See [Linux timings](BENCHMARKS.md#silver-hair-and-glances--2026-12-28). Tier 2 Characters remains open.
+
 Linux visual checks PASS for [mouth corners and speech](docs/reports/mouth-and-limb-weights.md). The weaker corner retained 64.9% of the centre shadow on Laptop and 58.2% on Medium in the frontal pan. The profile speech check counted 115 dark samples. See [Linux timings](BENCHMARKS.md#mouth-corners-and-limb-weights--2026-12-28). Tier 2 Characters remains open.
 
 Linux visual checks PASS for [cheek and lower lid](docs/reports/cheek-and-lower-lid.md). Three rows below the near eye the controlled pan retains 28.7% of the eye shadow on Laptop and 24.0% on Medium. The initial 1.076° ridge on the older face failed the 1° limit. The revised cheek measured 0.936°. The lid effect in the reverse street comparison is small. See [timings](BENCHMARKS.md#cheek-and-lower-lid--2026-12-27). Tier 2 Characters remains open.

@@ -790,6 +790,11 @@ func _corner_shift(v: float, x: float) -> float:
 	return _corner_lift * bend * smoothstep(0.10, 0.166, v) * smoothstep(0.278, 0.22, v)
 
 
+# The height limits of the lateral blends in _trunk_weights, at 1.75 m.
+const THIGH_BLEND_TOP := 0.02
+const ARM_BLEND_DROP := 0.17
+
+
 func _trunk(n: int) -> void:
 	# Keep these traits independent of clothing choices and their random stream.
 	var face_rng := RandomNumberGenerator.new()
@@ -936,9 +941,14 @@ func _trunk(n: int) -> void:
 		# Every vertex above the jaw follows the head alone. Even the
 		# lowest displaced nose row clears the 20 mm neck blending zone.
 		var rigid_head := is_head and v >= 0.27
+		# Between thigh and shoulder influences only height affects the
+		# weights. The folds here change radius, leaving every y identical.
+		var spine_ring := not is_head and ring_c.y >= p.hip_y + THIGH_BLEND_TOP * s and ring_c.y <= p.shoulder_y - ARM_BLEND_DROP * s
 		if rigid_head:
 			_wreset()
 			_wadd(HumanSkeleton.HEAD, 1.0)
+		elif spine_ring:
+			_trunk_weights(ring_c)
 		# The lobe ends 29 mm below the ear centre on a 230 mm head.
 		# Shade the skin beneath the overhang, fading into the upper jaw.
 		var lobe := 0.0
@@ -950,13 +960,18 @@ func _trunk(n: int) -> void:
 		var temple := 0.0
 		if temple_mm > 0.0 and v > 0.42 and v < 0.70:
 			temple = 0.112 * temple_mm * smoothstep(0.092, 0.0, absf(v - _temple_height - 0.075))
+		# The landmark falloffs depend on rest height, including on
+		# rows where the nose or mouth moves the visible surface.
+		var face_uv := is_head and v >= 0.0
+		var eye_blend := smoothstep(0.36, 0.46, v) if face_uv else 0.0
+		var mouth_width := lerpf(_mouth_scale, 1.0, smoothstep(0.235, 0.31, v)) if face_uv else 1.0
 		for i: int in n:
 			var th := angles[i]
 			var cx := cosines[i]
 			var sz := sines[i]
 			var pos: Vector3
 			var raised := 0.0
-			var around: float = fposmod(th / TAU, 1.0)
+			var around: float
 			var panel_edge := opening + signf(cx) * drift if panels else 0.0
 			if is_head:
 				# The neutral skull uses abs(x) and signed depth. Opposite
@@ -1006,15 +1021,18 @@ func _trunk(n: int) -> void:
 					# the front of the collar in its original position.
 					var ridge := smoothstep(0.82, 1.35, absf(pos.x) / p.neck_r) * (1.0 - smoothstep(0.56, 0.86, absf(pos.x) / p.shoulder_half))
 					pos.y += 0.011 * s * ridge * _g((yy - p.neck_y) / s + 0.016, 0.024)
-			if not rigid_head:
+			if not rigid_head and not spine_ring:
 				if is_head and not crowd:
-					_face_weights(pos, v, sz)
+					# Behind the jaw the neck blend only depends on y.
+					# Refresh at the seam and on leaving the front arc.
+					if i == 0 or sz > 0.0 or sines[i - 1] > 0.0:
+						_face_weights(pos, v, sz)
 				else:
 					_trunk_weights(pos)
 			var uv: Vector2
 			var part: float = PART_TRUNK
 			# Never interpolate the face UVs into a triangle at the collar.
-			if is_head and v >= 0.0:
+			if face_uv:
 				part = PART_HEAD
 				# Fold at the nose. The old 1-to-0 wrap at the temple
 				# interpolated through every frontal skin effect.
@@ -1024,11 +1042,14 @@ func _trunk(n: int) -> void:
 				# Bake landmark placement into rest UVs. The eye aperture
 				# and iris move together without scaling the pupil or gaze.
 				if sz > 0.0:
-					uv.x -= signf(uv.x) * (_eye_offset / 0.23) * smoothstep(0.0, 0.07, absf(uv.x)) * smoothstep(0.36, 0.46, v)
-					uv.x /= lerpf(_mouth_scale, 1.0, smoothstep(0.235, 0.31, v))
+					if eye_blend > 0.0:
+						uv.x -= signf(uv.x) * (_eye_offset / 0.23) * smoothstep(0.0, 0.07, absf(uv.x)) * eye_blend
+					if mouth_width != 1.0:
+						uv.x /= mouth_width
 				if not crowd and v >= 0.25 and v < 0.36 and sz > 0.0 and absf(uv.x) < 0.115:
 					_nose_base.append(_v.size())
 			else:
+				around = fposmod(th / TAU, 1.0)
 				# Continuous across the cylindrical seam, also for bag straps.
 				uv = Vector2(pos.x, pos.z) / s
 			var ao: float = 1.0 - panel_edge
@@ -1247,11 +1268,11 @@ func _trunk_weights(pos: Vector3) -> void:
 	var side_l: bool = pos.x > 0.0
 	var ua: int = HumanSkeleton.L_UPPER_ARM if side_l else HumanSkeleton.R_UPPER_ARM
 	var cl: int = HumanSkeleton.L_SHOULDER if side_l else HumanSkeleton.R_SHOULDER
-	var w_ua: float = smoothstep(p.shoulder_half * 0.62, p.shoulder_half * 0.94, ax) * smoothstep(p.shoulder_y - 0.17 * s, p.shoulder_y - 0.08 * s, y) * (1.0 - smoothstep(p.shoulder_y + 0.0, p.shoulder_y + 0.035 * s, y)) * 0.75
+	var w_ua: float = smoothstep(p.shoulder_half * 0.62, p.shoulder_half * 0.94, ax) * smoothstep(p.shoulder_y - ARM_BLEND_DROP * s, p.shoulder_y - 0.08 * s, y) * (1.0 - smoothstep(p.shoulder_y + 0.0, p.shoulder_y + 0.035 * s, y)) * 0.75
 	var w_cl: float = smoothstep(p.neck_r * 1.1, p.shoulder_half * 0.7, ax) * smoothstep(p.shoulder_y - 0.1 * s, p.shoulder_y, y) * (1.0 - w_head) * 0.6 * (1.0 - w_ua)
 	# Buttocks / groin follow the thighs.
 	var ul: int = HumanSkeleton.L_UPPER_LEG if side_l else HumanSkeleton.R_UPPER_LEG
-	var w_th: float = smoothstep(p.hip_y + 0.02 * s, p.hip_y - 0.09 * s, y) * smoothstep(0.015 * s, p.hip_x * 0.9, ax) * 0.7
+	var w_th: float = smoothstep(p.hip_y + THIGH_BLEND_TOP * s, p.hip_y - 0.09 * s, y) * smoothstep(0.015 * s, p.hip_x * 0.9, ax) * 0.7
 	var rest: float = (1.0 - w_ua) * (1.0 - w_cl) * (1.0 - w_th)
 	_wadd(HumanSkeleton.HIPS, w_hips * rest)
 	_wadd(HumanSkeleton.SPINE, w_spine * rest)
@@ -2335,6 +2356,12 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				# Leave the opposite temple free for the longer wisp.
 				var retreat := thin * fringe
 				root += retreat * (0.031 * _g(across - 0.095, 0.28) - 0.038 * _g(across - 0.51, 0.21))
+				# The heavier side trails over the receding corner. Let the
+				# lowest rows follow that arc into the temple, keeping the
+				# centre of the fringe and the crown anchors in place.
+				if retreat > 0.0 and across < -0.54:
+					var trail := smoothstep(0.54, 0.69, -across)
+					fringe_cut -= 0.022 * retreat * trail * _g(across + 0.67, 0.16)
 				# Leave room for the taper even on a high forehead.
 				fringe_cut = minf(fringe_cut, 0.12 * (0.994 - (root - 0.024)))
 			elif style == BodyParams.HAIR_LONG and sin(th) > 0.8:
@@ -2568,7 +2595,12 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 						# lock ripple to break up the edge without another cutout.
 						if thin > 0.0 and ri < 5 and sz > 0.75:
 							var fade_out := smoothstep(0.75, 0.97, sz) * rim
-							hair_uv = -thin * fade_out * (0.63 + 0.23 * ripple)
+							# Thin the centre over several rows. Keep denser
+							# fibres along the part and over both temples.
+							var gaps := 0.63 + 0.23 * ripple
+							var centre := smoothstep(0.90, 1.0, sz)
+							var sparse_tip := rim * (2.0 - rim) * (0.80 + 0.06 * ripple)
+							hair_uv = -thin * lerpf(fade_out * gaps, sparse_tip, centre)
 						# Bridge the gap between the sideburn and the forelock.
 						# Pale roots reveal the temple through the same lock pattern.
 						if silver > 0.0 and ri < 5 and sz > 0.18 and sz < 0.96:

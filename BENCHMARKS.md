@@ -130,6 +130,46 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Curved stubble · 2026-12-28
+
+[Five-metre game captures](docs/reports/curved-stubble.md) against 84cf732 on x86-64 Linux, EPYC 9V74 with four CPUs of quota. Godot 4.5.2, Forward+ software Vulkan via llvmpipe, FSR2 at 1600×900, Laptop 0.75 and Medium 0.80. No Mac or hardware GPU timings. The near shader skips the old stubble calculation when absent. Stubbled faces add a quadratic falloff with no new samples. No frame-time gain established.
+
+All 25 visual checks or sequences passed. The five-person glance held at 23 draws and 199,734 primitives on Laptop and 35 draws and 332,890 on Medium. The first replay lost its virtual display during shutdown. A separate clean run supplied all 16 suburb captures, each with one near rig and 19 crowd bodies.
+
+Four one-minute headless traces passed. Two native walks reached 37 visible people and p99 frame times of 8.389 and 8.510 ms, peaking at 82.279 and 25.649 ms. The longer frame included three physics steps spanning 21.609 ms, 23.752 ms of people processing including 9.712 ms in visibility, and 0.499 ms of simulation client processing. A 19.067 ms sampler gap overlapped visibility. No steal increment, major faults or throttling were recorded for this window. The slowdown affected several systems and remains unattributed.
+
+Both load tests submitted all 128 people on every one of 8,673 and 8,690 frames. Peaks of 43.824 and 29.516 ms included 38.321 ms in crowd buffer preparation and 20.036 ms in leg poses respectively. The per-CPU steal counters rose by 40 and 30 ms within the surrounding windows, too coarse to isolate a cause. The historical 255.7 ms hitch did not recur.
+
+## Dark hair reflections · 2026-12-28
+
+[Game captures and method](docs/reports/dark-hair-reflections.md) against face6a4 on Linux x86-64 EPYC 9V74 with four CPUs of quota. Godot 4.5.2 used Forward+ software Vulkan on llvmpipe at 1600×900 with FSR2, Laptop 0.75 and Medium 0.80. The common shader adds a hair material check and linear colour arithmetic on both meshes without new texture reads. No hardware GPU or Mac timings.
+
+Repeating the [paired mesh build](#forehead-and-temple-transition--2026-12-28), all arrays matched across 16 bodies and both levels. Median paired savings from reusing rear neck weights and facial landmark scales were 0.342, 0.180 and 0.401 ms per detailed build. Crowd differences of +53, −8 and −1 μs were inconclusive. Near p95 rose twice, crowd p95 fell three times. This is a small construction saving with no demonstrated frame-time gain.
+
+All 25 standard views or sequences and four extra black hair pans passed across the two presets. The five-person glance stayed at 23 draws and 199,734 primitives on Laptop and 35 draws and 332,890 primitives on Medium. All 16 suburb captures kept one near rig and 19 crowd bodies.
+
+All four Linux headless minutes passed. The two native walks peaked at 37 people visible. P99 times were 8.566 and 8.665 ms, maxima 28.532 and 16.862 ms. Full load submitted all 128 people on every one of 8,657 and 8,688 frames. The 59.616 ms peak included 55.484 ms in near poses, of which 28.220 ms was gait and 26.610 ms was validation. The host steal counter advanced by 60 ms across the enclosing 61.438 ms window. This is a coarse per-CPU measure and attribution remains uncertain. The second peak was 21.959 ms with 7.999 ms for crowd poses. The historical 255.7 ms hitch did not recur and remains unresolved.
+
+## Forehead and temple transition · 2026-12-28
+
+[Five-metre comparisons](docs/reports/forehead-and-temple-transition.md) against 7d6ddb2 on Linux x86-64 EPYC 9V74 with four CPUs of quota. Godot 4.5.2 Forward+ used software Vulkan on llvmpipe at 1600×900 with FSR2, Laptop 0.75 and Medium 0.80. The short cut still has 7,118 vertices and 13,907 triangles. No additional shader work. These runs cannot predict hardware GPU or Apple laptop performance.
+
+For each level, 10 warm-up pairs then 100 timed pairs alternating which build ran first. Time HumanMesh._build with joints ready, using the 61-year-old short cut for near and rotating through 16 bodies for crowd. Hold the new fringe fixed and vary only torso weight reuse. Every mesh array matched byte for byte on 16 bodies at both levels. Across three runs, median paired savings were 1.433, 1.363 and 1.610 ms for near and 0.165, 0.209 and 0.228 ms for crowd. The 95th percentile rose in two of three runs at each level. These are construction costs. They do not explain the historical 255.7 ms hitch.
+
+The five-person glance held at 23 draws and 199,734 primitives on Laptop, 35 and 332,890 on Medium. The 16 paused street images held one detailed rig and 19 crowd bodies. All 25 controlled captures or sequences completed, plus four additional dark hair pans.
+
+All four Linux headless minutes passed. The two native walks peaked at 37 people visible, with p99 of 7.973 and 8.285 ms and maxima of 60.585 and 46.464 ms. In frame 79 of the first walk, people took 25.292 ms and the client 17.973 ms, including 16.895 ms receiving. One external sample gap lasted 21.016 ms. In frame 42 of the second walk, one crowd pose took 32.979 ms. Its 34.044 ms sample window showed 14 running states and no faults or quota throttles, but recorded 45.184 ms thread runtime and 40 ms of steal time. The counters overshoot the interval. Host contention may contribute, but exact attribution is unresolved.
+
+At full load all 128 people were submitted on every one of 8,678 and 8,675 frames. The first peak of 39.064 ms included 23.686 ms scanning visibility. The second peak of 44.421 ms included 30.675 ms posing nearby people. The 255.7 ms hitch did not recur.
+
+## Silver hair and glances · 2026-12-28
+
+[Matched renders and measurements](docs/reports/silver-hair-and-glances.md) against 1cda034 on Linux x86-64 EPYC 9V74 with four CPUs of quota. Godot 4.5.2 Forward+ used software Vulkan on llvmpipe at 1600×900 with FSR2, Laptop 0.75 and Medium 0.80. Two shader coefficients changed. There are no new texture reads, operations, materials or vertices. In the two-second five-person replay, Laptop retained 23 draws and 199,734 primitives, Medium 35 and 332,890. All 25 controlled views or sequences and 14 suburb street captures completed. Repeating the oblique pans with the tighter 0.65 alignment limit reproduced all 18 images byte for byte. These timings do not predict hardware GPU or Mac performance.
+
+All four supplemental Linux headless minutes passed. The native walks peaked at 37 people visible. Their p99 times were 8.462 and 8.733 ms and their maxima were 43.193 and 20.368 ms. The first peak had 41.278 ms between callbacks, only 0.389 ms processing people and a 58.740 ms gap in the external samples. There is insufficient timing resolution to assign the gap.
+
+The two stress runs submitted all 128 people on every one of 8,652 and 8,671 frames. Peaks were 38.537 and 34.923 ms. The first included 16.383 ms of people physics and 13.436 ms of crowd poses. The second included 18.014 ms of ranking and 12.563 ms of visibility work. The counter window around visibility reported 16.718 ms of thread execution in 15.528 ms. Counter deltas cannot be treated as exact attribution. The 255.7 ms frame remains unexplained.
+
 ## Mouth corners and limb weights · 2026-12-28
 
 [Five-metre comparisons](docs/reports/mouth-and-limb-weights.md) against 5e3f9bd on Linux x86-64 EPYC 9V74 with four CPUs of quota. Godot 4.5.2 Forward+ used llvmpipe software Vulkan at 1600×900 with FSR2. The revised mouth reuses the corner and speech masks without extra texture reads. Draws and primitives were unchanged at 11 and 72,722 for Laptop shade (0.75 scale), 35 and 363,610 for Medium sun (0.80). Hardware GPU and Mac performance remain unverified.

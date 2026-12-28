@@ -4,6 +4,14 @@ Only verified facts go here, newest first.
 
 ## 2026-12-27
 
+- [Facial hair beside the mouth](docs/reports/curved-stubble.md). Curving the stubble line restored light to both cheeks under diffuse light. In profile the upper lip still looks drawn. Skin tone across the cheek remains too uniform.
+
+- [Black hair at five metres](docs/reports/dark-hair-reflections.md). Dark cuts retain visible locks without the blue sheen seen in trials. The angled fringe, shaded ponytail and iris still need work.
+
+- [Forehead and temple](docs/reports/forehead-and-temple-transition.md). The centre of a receding fringe now thins across several rows. Reusing torso weights saved 1.36–1.61 ms per detailed build. Dark eyes and smooth cheeks remain visible at five metres.
+
+- [Silver hair and glances](docs/reports/silver-hair-and-glances.md). Shorter highlights interrupt the parallel streaks above the ear. The five-person capture keeps the tracked jaw clear for two seconds. The stiff front hairline and uniform cheek still stand out.
+
 - [Mouth corners at five metres](docs/reports/mouth-and-limb-weights.md). The relaxed side of the mouth fades towards the cheek, and the open mouth retains more shadow in profile. Arm and leg rings share skinning weights during construction. The staged two-second glance still brings another walker through the jaw.
 
 - [Cheek and lower lid](docs/reports/cheek-and-lower-lid.md). The mature cheek now recedes towards the ear. The lower lid recovers more light in the controlled pan. The street result varies with render order. Linux reports now show individual intervals between CPU counter readings.

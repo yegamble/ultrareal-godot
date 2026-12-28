@@ -1,6 +1,19 @@
 extends TestCase
 
 
+func test_dark_hair_tracks_the_pan() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(860, 480, false, Image.FORMAT_RGB8)
+	image.fill(Color.BLACK)
+	# Only the last frame has both locks and the forehead in place.
+	image.fill_rect(Rect2i(790, 442, 4, 4), Color8(24, 24, 24))
+	image.fill_rect(Rect2i(803, 442, 4, 4), Color8(16, 16, 16))
+	image.fill_rect(Rect2i(790, 453, 4, 4), Color8(100, 100, 100))
+	check_near(Capture.dark_hair_level(image, false, 8), 0.20, 0.001, "follow the crown and temple")
+	image.fill(Color.BLACK)
+	check_eq(Capture.dark_hair_level(image, true, 0), 0.0, "a black frame has no usable detail")
+
+
 func test_trim_width_follows_ramp() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var image := Image.create(16, 9, false, Image.FORMAT_RGB8)
@@ -89,6 +102,11 @@ func test_short_fringe_shows_scalp_only_at_the_tips() -> void:
 			else:
 				check(tip >= -0.86 and tip < root and root < 0.0, "scalp fades along the lock")
 			check(m._uv[5 * 44 + col].y > 0.0, "the crown retains full colour")
+		# Through the middle of a thinning fringe, skin is still
+		# visible on the third row without replacing all the fibres.
+		if age == 65:
+			var scalp := -m._uv[3 * 44 + 11].y
+			check(scalp > 0.50 and scalp < 0.70, "soften the centre without a bald patch")
 
 
 func test_short_lock_image_gradients() -> void:
@@ -688,6 +706,26 @@ func test_receding_forelock_taper() -> void:
 		peaks.append((temple - lowest) / p.head_h)
 		check(steepest < 1.75, "forelock tapers toward both temples")
 	check(peaks[0] > 0.055 and peaks.min() < 0.025, "retain both peaked and flatter cuts")
+
+
+func test_receding_fringe_rounds_into_the_temple() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var p := BodyParams.from_identity(Capture.AGE_CAST[0])
+	p.hair_style = BodyParams.HAIR_SHORT
+	# Both part directions, including a naturally flatter crop. Measure
+	# the local point on the heavy side apart from the central sweep.
+	for seed_id: int in [p.seed, 51, 52, 73, 442]:
+		p.seed = seed_id
+		var m := HumanMesh.new()
+		m.p = p
+		m._hair_shell(20, p.hair_style, HumanMesh.PART_HAIR)
+		var column := 16 if seed_id & 1 else 6
+		var i := 4 * (2 * 44 + column) + 1
+		var point := m._c0[i] - 0.5 * (m._c0[i - 4] + m._c0[i + 4])
+		check(absf(point) < 0.018, "no spike or notch on the first visible ring at the temple")
+		for row: int in 4:
+			check(m._c0[i + 4 * 44] > m._c0[i], "locks rise toward the crown")
+			i += 4 * 44
 
 
 func test_short_locks_stay_below_crest_and_separate() -> void:
