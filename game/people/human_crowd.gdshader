@@ -338,4 +338,7 @@ void fragment() {
 	SPECULAR = spec;
 	AO = occl;
 	AO_LIGHT_AFFECT = 0.3;
+	// Thin outer ear tissue passes more light than the recessed bowl.
+	float through = v_part == 9.0 && v_c0.z > 0.5 ? 0.25 + 0.18 * v_c0.w : 0.25;
+	BACKLIGHT = (sss * through) * alb;
 }
