@@ -111,6 +111,23 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd necklines · 2026-12-28
+
+[Five-metre comparisons and a rejected trial](docs/reports/crowd-collars.md) against 67c2738. A shader uniform and a local variable shared the name collar. Renaming alone restored curvature but left the template picking the neckline. The material now supplies the base of the neck and each instance already carries the cut. Repositioning four rows reduced the largest vertical step across the neck from 77.0 to 55.8 mm. Trunk builds still have 336, 336, 350 and 364 vertices including the head and ears. Outerwear moves 14 vertices per body. The shader adds a local edge treatment without more textures, per-frame CPU work or extra instance data.
+
+Run test_crowd_collar_ring for the four templates. The old mesh had no row in the interval above neck height used by the vertex shader. All four now have one row with room below the jaw. In crowd_face_preview.gd collars mode at 800 × 450 with the render loop disabled, the old blue fabric began at row 219 across the neck on six closed tops. The centre now falls 12 px below the sides for tees, 21 for shirts and 8 for knits, hoodies and vests. Inspect both open layers visually because the lining is too pale for the dye check. A separate up-angle test catches shirt dye under the chin. All 13 focused headless checks passed.
+
+Linux x86-64 EPYC 9V74 VM, four CPUs of quota, Godot 4.5.2 and Vulkan llvmpipe. The large images use a 1600 × 900 viewport and FSR2 at 0.75 on Laptop and 0.80 on Medium. The [128-person render probe](#crowd-nose-and-lips--2026-12-28) repeats the camera movement and order from the previous pass. Times below include software rasterization and image readback, with four warmups followed by ten measured draws each.
+
+| Preset | Previous median (range), ms | Revised median (range), ms | Draws in both | Primitives in both |
+|---|---:|---:|---:|---:|
+| Laptop | 931 (793–1,234) | 822 (701–1,018) | 15 | 789,510 |
+| Medium | 1,103 (975–1,310) | 1,204 (1,017–1,407) | 25 | 1,315,850 |
+
+The medians moved in opposite directions and both ranges overlap. Hardware GPU cost, M2 and MacBook Neo remain unverified. In crowd_face_preview.gd the eyes, chin, glasses and curls checks passed and the walk retained readable nose and lip shadows on 22/22 frames. The detailed Medium front control was byte-identical. At 22 m, 552 pixels changed by at least six luma levels in the full image.
+
+Both [one-minute headless traces](#complete-walk-intervals) passed. Laptop reached 37 visible in 8,636 frames with p99 9.225 ms. Frame 1,380 took 69.634 ms, including 25.333 ms physics and 2.114 ms people processing. The scheduler sample recorded 13.074 ms runnable wait. Stress submitted all 128 every frame for 8,605 frames. The 51.778 ms maximum included 34.531 ms of people physics, of which 11.909 ms went into body writes. These checks do not explain or resolve the earlier 255.7 ms hitch.
+
 ## Crowd nose and lips · 2026-12-28
 
 [Matched five-metre renders and rejected trials](docs/reports/crowd-relief.md) against 5a64f9f. Four body templates keep the same geometry budget, instance layout and draw batches. Only the central vertex in one ring moves. The shared shader confines nostril and lip work to small patches on resolved crowd faces. There are no new textures or per-frame CPU operations.

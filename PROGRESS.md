@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-28
 
+- [Crowd necklines](docs/reports/crowd-collars.md). Shirts, knits and outer layers now follow the base of the neck on all four templates. The open jackets still lack separate flaps and facial hair disappears at the change of detail.
+
 - [Crowd nose and lips](docs/reports/crowd-relief.md). The nose tip now lines up across both levels on all four templates. The lip corners taper, but the chin and facial hair still change at the transition.
 
 - [Crowd eyes and glances](docs/reports/crowd-lids.md). Tapered lids separate the moving iris from the brow. Fewer shaded eye pixels collapse to black, but the face still flattens across the nose.
