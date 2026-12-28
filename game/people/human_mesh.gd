@@ -23,8 +23,9 @@ extends RefCounted
 ##   BONES / WEIGHTS: 4 influences
 ##   CUSTOM1 (crowd templates only) = (segment a, segment b, weight of b, receding hair coverage)
 ##   The crowd curtain reserves UV.x for the loose lock offset to the other cheek.
-##   Rigid crowd cap only: CUSTOM1.xyz is the curl offset in metres and
-##   UV stores the change in normal XZ. CUSTOM0.zy retains the cap UV.
+##   Rigid crowd cap only: CUSTOM1.xyz is the curl offset in metres.
+##   The ponytail reverses part of the YZ offset on the two root rings.
+##   UV stores the curl normal change in XZ. CUSTOM0.zy retains the cap UV.
 
 const PART_TRUNK: float = 0.0
 const PART_ARM: float = 1.0
@@ -378,6 +379,17 @@ func _crowd_orbit_normals(normals: PackedVector3Array) -> void:
 			var i := centre + side * tap.y
 			var slope := Vector3(signf(_v[i].x) * dx, dy, 8.0).normalized()
 			normals[i] = normals[i].lerp(slope, weight).normalized()
+	# Ease the steepest turn between the fitted cheek and the ear.
+	# Carry half the correction into the next column. If the curve
+	# already turns evenly, neither normal needs to move.
+	for row: int in [3, 4]:
+		var centre := _crowd_face_start + row * 14 + 7
+		for side: int in [-1, 1]:
+			var i := centre + side * 3
+			var mid := (normals[i - side] + normals[i + side]).normalized()
+			var correction := (mid - normals[i]) * _orbit_fit
+			normals[i] = (normals[i] + correction).normalized()
+			normals[i + side] = (normals[i + side] + 0.5 * correction).normalized()
 
 
 func _normals() -> PackedVector3Array:
@@ -2471,8 +2483,16 @@ func _crowd_curls(start: int, columns: int, centre: Vector3) -> void:
 		# the fringe drop only where the forehead supports it.
 		if i < start + 2 * columns:
 			var fall := smoothstep(0.40, 0.79, radial.z) * scale
+			# Round a short curl forward of each pinned ear. The tied
+			# style draws these same roots back towards the temples.
+			var col := (i - start) % columns
+			if col == 1 or col == columns / 2 - 1:
+				fall += (0.22 + 0.045 * radial.x) * scale
 			_c1[k + 1] = -(0.011 + 0.005 * wave) * fall
-			_c1[k + 2] = 0.016 * fall
+			# Follow the forehead at the root and lift out into the curl.
+			var reach := 0.001 if i < start + columns else 0.008
+			reach = lerpf(0.016, reach, smoothstep(0.42, 0.63, radial.z))
+			_c1[k + 2] = reach * fall
 			_uv[i] = Vector2.ZERO
 			continue
 		var volume := smoothstep(0.45, 0.80, level)
@@ -2764,7 +2784,9 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				# column along so the chord stays outside the temple.
 				var bend := 1.0 - smoothstep(1.0, 4.0, ri)
 				var tip := sz > -0.01
-				th += signf(cx) * (0.185 if tip else 0.127) * bend
+				# Follow the part a little further on the heavier side.
+				var reach := 0.212 + 0.012 * cx * side if tip else 0.127
+				th += signf(cx) * reach * bend
 				cx = cos(th)
 				sz = sin(th)
 				var drop := (0.067 + 0.009 * cx * side if tip else 0.016) * bend
@@ -2918,6 +2940,8 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			if crowd_cap and ri == 0:
 				# Bury the temple edge so the first visible row touches the skin.
 				amount -= 0.004 * hs * (1.0 - smoothstep(0.10, 0.70, absf(sz)))
+				# Draw the transparent first ring inside the forehead.
+				amount -= 0.009 * hs * smoothstep(0.49, 0.86, sz)
 			if crowd_cap and ri == 1 and absf(sz) < 0.40:
 				# The first dense locks pass underneath the rolled ear rim.
 				amount = minf(amount, 0.006 * hs)

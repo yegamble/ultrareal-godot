@@ -195,6 +195,10 @@ void vertex() {
 			v_c0.x = 1.0;
 			pa += CUSTOM1.xyz;
 			na.xz += UV;
+		} else if (hair_cls == 2u && CUSTOM1.x == 0.0) {
+			// Only the two root rings carry a YZ offset with zero X.
+			// Draw the same fringe up and back for a tied cut.
+			pa.yz -= vec2(0.5, 0.2) * CUSTOM1.yz;
 		}
 		UV = CUSTOM0.zy;
 	} else if (v_part == 6.0 && alternate) {
