@@ -364,6 +364,32 @@ func _run(mode: String) -> void:
 					quit(1)
 					return
 				if verify_socket:
+					var shifts: Array[float] = []
+					for at: Vector2i in EYES:
+						shifts.append(eye_blue_shift(image, at))
+					shifts.sort()
+					var shift := 0.5 * (shifts[2] + shifts[3])
+					print("Median eye minus surround blue share %.2f pp" % (100.0 * shift))
+					# In the same diffuse light, some cheeks are barely
+					# flushed and others carry noticeably more red.
+					const CHEEKS := [Vector2i(353, 332), Vector2i(574, 339), Vector2i(789, 304),
+						Vector2i(1028, 344), Vector2i(1240, 314)]
+					const BRIDGES := [364, 564, 799, 1037, 1229]
+					var colour: Array[float] = []
+					for i: int in CHEEKS.size():
+						var cheek: Vector2i = CHEEKS[i]
+						var bridge := Vector2i(BRIDGES[i], cheek.y)
+						colour.append(red_share(image, cheek) - red_share(image, bridge))
+					colour.sort()
+					print("Cheek minus bridge red share %.2f to %.2f pp" % [100.0 * colour.front(), 100.0 * colour.back()])
+					if colour.front() > 0.015 or colour.back() < 0.022:
+						push_error("Missing muted or flushed cheeks in the shaded cast")
+						quit(1)
+						return
+					if shift < -0.035 or shift > 0.006:
+						push_error("Eye too warm or blue relative to the surrounding skin in shade")
+						quit(1)
+						return
 					# The two frontal eyes face the same light. Check each
 					# outer lid separately so one cannot cancel the other.
 					var left := outer_lid_light(image, EYES[2], -1)
@@ -1732,6 +1758,40 @@ static func iris_tint(image: Image, centre: Vector2i) -> float:
 			red += pixel.r8
 			blue += pixel.b8
 	return (blue - red) / (blue + red) if blue + red > 0.0 else 0.0
+
+
+# Use a small patch to stay above the beard and below the eye.
+static func red_share(image: Image, centre: Vector2i) -> float:
+	var red := 0
+	var total := 0
+	for y: int in range(-1, 2):
+		for x: int in range(-1, 2):
+			var c := image.get_pixelv(centre + Vector2i(x, y))
+			red += c.r8
+			total += c.r8 + c.g8 + c.b8
+	return float(red) / total if total > 0 else 0.0
+
+
+# Compare the blue share of the 5×3 eye to its 11×9 surround, excluding
+# the eye itself. Take the median across one-pixel shifts in both axes.
+static func eye_blue_shift(image: Image, centre: Vector2i) -> float:
+	var samples: Array[float] = []
+	for dy: int in range(-1, 2):
+		for dx: int in range(-1, 2):
+			var at := centre + Vector2i(dx, dy)
+			var core := Vector2.ZERO
+			var surround := Vector2.ZERO
+			for y: int in range(-4, 5):
+				for x: int in range(-5, 6):
+					var c := image.get_pixel(at.x + x, at.y + y)
+					var light := Vector2(c.b8, c.r8 + c.g8 + c.b8)
+					if absi(x) <= 2 and absi(y) <= 1:
+						core += light
+					else:
+						surround += light
+			samples.append(core.x / core.y - surround.x / surround.y if core.y > 0 and surround.y > 0 else 0.0)
+	samples.sort()
+	return samples[4]
 
 
 # Align the 7×3 shadow sample to the darkest row near the eye. Use
