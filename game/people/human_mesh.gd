@@ -536,6 +536,9 @@ var _orbit_fit: float
 var _chin_width: float
 var _jaw_angle: float
 var _cheek_height: float
+var _temple_depth: float
+var _temple_height: float
+var _cheek_hollow: float
 var _mouth_scale: float
 var _mouth_lift: float
 var _corner_lift: float
@@ -733,10 +736,31 @@ func _neck_r(cx: float, sz: float) -> float:
 	return proj + sqrt(maxf(disc, 0.0))
 
 
+# The soft plane beneath the cheekbone rises toward the ear. End it
+# above the jaw and blend into the pad beside the mouth at the front.
+func _under_arch(sz: float, v: float) -> float:
+	var centre := 0.31 + 0.50 * (_cheek_height - 0.405) + 0.09 * (0.62 - sz)
+	var side := smoothstep(0.215, 0.445, sz) * smoothstep(0.86, 0.62, sz)
+	return _cheek_hollow * side * smoothstep(0.110, 0.0, absf(v - centre))
+
+
 ## Narrow the upper neck towards the jaw while preserving the nape.
 ## The beard and underlying skin must follow the same profile.
 func _face_r(cx: float, sz: float, v: float) -> float:
 	var r: float = _head_r(cx, sz, maxf(0.0, v), true)
+	# Above the outer cheek the temple recedes before meeting the skull.
+	# Twelve rays off centre on the 52-point ring, hm08 projects about 1 mm
+	# farther at eye height minus 7 mm than at eye height plus 9 mm.
+	# Fade out before the ear and the fitted frontal orbit.
+	if _temple_depth > 0.0 and sz > 0.17 and sz < 0.68 and v > 0.33 and v < 0.70:
+		var arch := smoothstep(0.17, 0.46, sz) * smoothstep(0.68, 0.46, sz)
+		var h := v - (_temple_height + 0.04 * (0.46 - sz))
+		var crest := smoothstep(0.100, 0.0, absf(h))
+		var hollow := smoothstep(0.115, 0.0, absf(h - 0.092))
+		r += _temple_depth * arch * (0.32 * crest - hollow)
+	if _cheek_hollow > 0.0 and sz > 0.215 and sz < 0.86 and v > 0.15 and v < 0.469:
+		# A deeper cut leaves a ridge where the lower cheek meets the jaw.
+		r -= 0.0022 * (p.head_h / 0.23) * _under_arch(sz, v)
 	if v >= 0.42:
 		return r
 	var neck: float = _neck_r(cx, sz)
@@ -788,6 +812,10 @@ func _trunk(n: int) -> void:
 	_chin_width = face_rng.randf_range(0.019, 0.033)
 	_jaw_angle = face_rng.randf_range(-0.33, 0.23) * maturity
 	_cheek_height = face_rng.randf_range(0.384, 0.427)
+	_cheek_hollow = 0.0 if crowd else (1.0 - 0.48 * _fullness) * smoothstep(36.0, 68.0, p.age)
+	var temple_mm := 0.0 if crowd else (1.65 - 0.65 * _fullness) * smoothstep(18.0, 22.0, p.age)
+	_temple_depth = temple_mm * p.head_h / 230.0
+	_temple_height = 0.463 + 0.45 * (_cheek_height - 0.405)
 	_mouth_scale = face_rng.randf_range(0.94, 1.14)
 	_nose_drop = face_rng.randf_range(-0.014, 0.022) * maturity + 0.008 * smoothstep(42.0, 82.0, p.age)
 	_bridge_depth = face_rng.randf_range(-0.0016, 0.0035) * maturity
@@ -916,6 +944,12 @@ func _trunk(n: int) -> void:
 		var lobe := 0.0
 		if not crowd and rigid_head and v < 0.42:
 			lobe = 0.68 * _g(v - 0.350, 0.036)
+		# A little less skylight reaches the hollow above the arch. Set
+		# the falloff once per ring. The deepest temples lose up to 19%.
+		var below_arch := _cheek_hollow > 0.0 and v > 0.15 and v < 0.469
+		var temple := 0.0
+		if temple_mm > 0.0 and v > 0.42 and v < 0.70:
+			temple = 0.112 * temple_mm * smoothstep(0.092, 0.0, absf(v - _temple_height - 0.075))
 		for i: int in n:
 			var th := angles[i]
 			var cx := cosines[i]
@@ -1016,6 +1050,12 @@ func _trunk(n: int) -> void:
 			elif lobe > 0.0 and absf(sz) < 0.32:
 				var depth := (pos.z - ring_c.z) / p.head_h
 				ao *= 1.0 - lobe * _g(depth + 0.012, 0.050)
+			elif temple > 0.0 and sz > 0.17 and sz < 0.68:
+				# The earward end is more sheltered. Keep the cheek crest lit.
+				ao *= 1.0 - temple * smoothstep(0.17, 0.38, sz) * smoothstep(0.68, 0.38, sz)
+			elif below_arch and sz > 0.215 and sz < 0.86:
+				# Keep the recess readable in skylight. The crest stays clear.
+				ao -= 0.38 * _under_arch(sz, v)
 			# Above the jaw the skin shader reads age in centuries.
 			# Keep height through the collar and neck transition.
 			var coord: float = float(p.age) * 0.01 if is_head and v > 0.08 else (yy - raised) / p.height
@@ -1079,7 +1119,13 @@ func _ear(sg: float) -> void:
 			if k == 1 or k == 2:
 				x -= (0.005 if k == 1 else 0.003) * smoothstep(0.72, 1.0, front)
 			var light: float = profile.z
-			if k == 3:
+			if k == 0:
+				# The base turns away from skylight behind the rim.
+				light -= 0.34 * smoothstep(0.0, 0.012, -z)
+			elif k == 1:
+				# Round the lip into the lobe without lifting the canal.
+				light += 0.10
+			elif k == 3:
 				x -= 0.0035 * GROOVE[i]
 				light -= 0.64 * GROOVE[i]
 			elif k == 4:
@@ -1102,6 +1148,34 @@ func _ear(sg: float) -> void:
 				_tri(a - SIDES, b, a, out)
 	var tip: int = _vert(c + Vector3(sg * 0.004, -0.003, 0.002) * hs, Vector2.ZERO, PART_HEAD, float(p.age) * 0.01, 0.75, 0.045)
 	_cap(tip - SIDES, SIDES, tip, normal)
+	if _jaw_start >= 0:
+		_shade_ear_attachment(sg, _ear_roots[-1] + SIDES, hs)
+
+
+# The helix stands clear of the head. Follow its actual rear edge from
+# the lobe to the top of the outer ring. Shade the skin under that edge,
+# keeping the stronger of this shelter and the existing lobe shadow.
+func _shade_ear_attachment(sg: float, rim: int, hs: float) -> void:
+	var lower := rim + 9
+	# Only the lateral arc of the head can lie under the pinna.
+	var first := floori(0.11 * _jaw_columns)
+	var last := ceili(0.20 * _jaw_columns)
+	for row: int in range(HEAD_LEVELS.bsearch(0.349), HEAD_LEVELS.bsearch(0.565)):
+		var level := HEAD_LEVELS[row]
+		var y := p.chin_y + level * p.head_h
+		while lower > rim + 4 and _v[lower - 1].y < y:
+			lower -= 1
+		var a := _v[lower]
+		var b := _v[lower - 1]
+		var rear := lerpf(a.z, b.z, inverse_lerp(a.y, b.y, y))
+		var shade := 0.50 * smoothstep(0.335, 0.380, level) * smoothstep(0.565, 0.486, level)
+		var start := _jaw_start + row * _jaw_columns
+		for i: int in range(first, last):
+			var index := start + (i if sg > 0.0 else _jaw_columns - i)
+			var distance := absf((_v[index].z - rear) / hs + 0.002)
+			if distance < 0.015:
+				var ao := 4 * index + 3
+				_c0[ao] = minf(_c0[ao], 1.0 - shade * smoothstep(0.015, 0.0, distance))
 
 
 func _bottom_center(c: Vector3) -> int:
@@ -1212,8 +1286,22 @@ func _collar() -> void:
 			var r: float = widths[row] * s + p.neck_r * 0.46
 			var drop: float = front * (0.016 + 0.033 * front)
 			if hood:
-				r += s * (0.028 + 0.052 * back) * sin(PI * float(row) / 3.0)
+				# Keep the neckline and lower seam anchored. Let the lower
+				# roll hang over the back and turn the lip inward above it.
 				drop += back * 0.048
+				if row == 1:
+					r += s * (0.024 + 0.036 * back * back)
+					drop += 0.019 * back * back
+				elif row == 2:
+					# A rounded crest over each shoulder eases down to the
+					# zipper in front and lies below the hair at the nape.
+					r += s * (0.012 + 0.012 * front * front + 0.022 * back * back)
+					drop = 0.016 + 0.035 * front * front + 0.043 * back * back
+				# Ease the two free rows back onto the chest by the zip.
+				# A full roll here leaves the cut ends hanging in midair.
+				if front > 0.46 and (row == 1 or row == 2):
+					var seat := p.chest_d * 0.37 + (p.ease - 0.022) * s if row == 1 else maxf(0.052 * s, p.chest_d * 0.26)
+					r = lerpf(r, seat, smoothstep(0.46, 0.945, front))
 			if not hood and p.hair_style == BodyParams.HAIR_LONG:
 				# The raised lip folds under long hair at the nape. Retain
 				# the open front and the seam where it joins the shirt.
@@ -2095,11 +2183,13 @@ static func _short_crown(x: float, z: float, phase: float, side: float, sweep_ph
 # The outer locks block skylight above the brow. Follow their actual
 # root heights, including the part and the irregular spacing at the ears.
 # Reuse the skin occlusion channel even when screen-space AO is off.
-func _shade_hairline(angles: PackedFloat32Array, roots: PackedFloat32Array) -> void:
+func _shade_hairline(angles: PackedFloat32Array, roots: PackedFloat32Array, rear_shade: float) -> void:
 	var right := 1
 	for col: int in _jaw_columns:
 		var angle := _theta(col, _jaw_columns)
 		if angle < 0.0 or angle > PI:
+			if rear_shade > 0.0:
+				_shade_short_nape(col, angle, roots, rear_shade)
 			continue
 		while angles[right] < angle:
 			right += 1
@@ -2110,6 +2200,24 @@ func _shade_hairline(angles: PackedFloat32Array, roots: PackedFloat32Array) -> v
 		for row: int in range(HEAD_LEVELS.bsearch(root_y - 0.09), HEAD_LEVELS.size()):
 			var index := _jaw_start + _jaw_columns * row + col
 			_c0[index * 4 + 3] *= 1.0 - strength * smoothstep(-0.09, 0.008, HEAD_LEVELS[row] - root_y)
+
+
+# The short locks stand clear of the neck. Fade their shade over the
+# first 20 mm of exposed skin at adult scale. Keep the ear and collar clear.
+func _shade_short_nape(col: int, angle: float, roots: PackedFloat32Array, rear_shade: float) -> void:
+	var cover := rear_shade * smoothstep(0.62, 0.90, -sin(angle))
+	if cover <= 0.0:
+		return
+	# Only the front columns have irregular spacing. Wrap the negative
+	# head angles into the corresponding arc of the hair shell.
+	var u := (angle + TAU if angle < 0.0 else angle) * roots.size() / TAU
+	var left := int(u)
+	var root_y := lerpf(roots[left], roots[left + 1], u - left)
+	for row: int in range(HEAD_LEVELS.bsearch(root_y - 0.087), HEAD_LEVELS.bsearch(root_y + 0.060)):
+		var h := HEAD_LEVELS[row] - root_y
+		var shade := smoothstep(-0.087, -0.018, h) * smoothstep(0.048, 0.0, h)
+		var index := _jaw_start + row * _jaw_columns + col
+		_c0[index * 4 + 3] *= 1.0 - cover * shade
 
 
 ## Start each near column at its roots. This follows the visible hairline
@@ -2267,6 +2375,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				cut.x = edge * lerpf(0.027 * wisp, 0.029 * curl - 0.016, tip)
 				if absf(depth) < 0.01:
 					cut.x = maxf(cut.x, 0.0)
+				# The longer ends of a feathered cut follow the back of the
+				# ear before turning into the neckline. Leave the rim clear.
+				if feather > 0.0 and depth < -0.22:
+					cut.x -= feather * (0.085 + 0.014 * curl) * _g(depth + 0.436, 0.119)
 				cut.y = edge * (0.175 + 0.018 * wisp) * (1.0 if cropped else 0.70)
 				# Curve forward at the tip and back into the temple.
 				if depth > 0.04:
@@ -2317,7 +2429,9 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		for col: int in n:
 			outline[col] += taper[col].z
 			heights[col] += taper[col].x
-		_shade_hairline(outline, heights)
+		# Dark cuts already blend the skin through their roots. Keep that
+		# transition and extend the stronger silver shelter onto the neck.
+		_shade_hairline(outline, heights, feather * (0.06 + 0.29 * shelter))
 	var sweep_phase := 0.6 * phase_sin
 	var sweep_lift := Vector3(-0.35 * side, 1.0, 0.38)
 	var mask_end := 0.023 if crowd else 0.035

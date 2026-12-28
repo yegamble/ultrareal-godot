@@ -15,6 +15,12 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux visual checks PASS for [cheek and lower lid](docs/reports/cheek-and-lower-lid.md). Three rows below the near eye the controlled pan retains 28.7% of the eye shadow on Laptop and 24.0% on Medium. The initial 1.076° ridge on the older face failed the 1° limit. The revised cheek measured 0.936°. The lid effect in the reverse street comparison is small. See [timings](BENCHMARKS.md#cheek-and-lower-lid--2026-12-27). Tier 2 Characters remains open.
+
+Linux visual checks PASS for [hair behind the ear](docs/reports/ear-and-sideburn.md). Both street render orders show a shorter diagonal in profile. The three-quarter effect is uncertain. A sharper point remains at the neck. See [timings](BENCHMARKS.md#hair-behind-the-ear--2026-12-27). Tier 2 Characters remains open.
+
+Linux visual checks PASS for [hood, temple and nape](docs/reports/temple-and-shoulder.md). The first Medium neckline failed the 2.10 px limit. The revised edge measured 2.04 px. The hood stayed down during a glance. The staged walkers still overlap. See [timing limits](BENCHMARKS.md#hood-temple-and-nape--2026-12-27). Tier 2 Characters remains open.
+
 Linux visual checks PASS for the [short crown](docs/reports/short-crown-profile.md). The first version failed the new forward drop check. Both presets passed with the revision. Street measurements depend on draw order. [Minute traces](BENCHMARKS.md#short-crown-at-five-metres--2026-12-27) are separate. Tier 2 Characters stays open.
 
 Linux visual checks PASS for the [receding fringe and profile eye](docs/reports/fringe-and-profile.md). Both presets now pass the off-centre tip, temple texture and profile checks. The paired street replay supports the fringe change. Street striping is inconclusive. The flat crown and cheek remain visible. Tier 2 Characters stays open.

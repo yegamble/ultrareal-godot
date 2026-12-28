@@ -778,6 +778,32 @@ func test_short_crown_profile_span() -> void:
 		check(fall > 0.045 and fall < 0.16, "roll the upper locks down toward the brow")
 
 
+func test_short_cut_follows_back_of_ear() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var falls: Array[float] = []
+	for square: bool in [false, true]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(Capture.AGE_CAST[0])
+		m.p.hair_style = BodyParams.HAIR_SHORT
+		# Keep the same face, part and sweep phase across the two trims.
+		if square:
+			m.p.seed += 254
+		m._hair_shell(20, m.p.hair_style, HumanMesh.PART_HAIR)
+		for step: int in [-1, 1]:
+			# First visible ring, descending behind the left and right ear.
+			var col := 44 + (42 if step < 0 else 24)
+			var top := m._c0[4 * col + 1]
+			var bend := m._c0[4 * (col + step) + 1]
+			var base := m._c0[4 * (col + 2 * step) + 1]
+			check(top > bend and bend > base, "continuous descent into the nape")
+			if not square:
+				falls.append(top - bend)
+				check(top - bend > bend - base, "steeper behind the ear than at the neck")
+			else:
+				var gain := falls[0 if step < 0 else 1] - (top - bend)
+				check(gain > 0.035 and gain < 0.09, "roughly two to five pixels more fall at five metres")
+
+
 func test_short_nape_root_coverage() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	# Rear resident, older street walker and one square-cut control.
@@ -813,6 +839,41 @@ func test_short_nape_root_coverage() -> void:
 			var skin := m._face_r(cos(angle), sin(angle), m._c0[4 * i + 1])
 			var radius := Vector2(m._v[i].x, m._v[i].z - centre_z).length()
 			check(radius > skin + 0.0003, "visible transition clears the nape")
+
+
+func test_short_nape_contact_shade() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for slot: int in 4:
+		var m := HumanMesh.new()
+		var d := Capture.AGE_CAST[1 if slot == 1 else 0].duplicate()
+		if slot == 3:
+			d.hair_color = 1
+		m.p = BodyParams.from_identity(d)
+		m.p.hair_style = BodyParams.HAIR_MEDIUM if slot == 2 else BodyParams.HAIR_SHORT
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var first := m._v.size()
+		m._hair_shell(20, m.p.hair_style, HumanMesh.PART_HAIR)
+		# Check the centre and both sides across the head's rear seam.
+		# Column zero on the head corresponds to hair column 33.
+		for col: int in [0, 2, m._jaw_columns - 2]:
+			var angle := HumanMesh._theta(col, m._jaw_columns)
+			var u := (angle + TAU if angle < 0.0 else angle) * 44.0 / TAU
+			var left := 4 * (first + int(u)) + 1
+			var root_y := lerpf(m._c0[left], m._c0[left + 4], u - int(u)) + 0.024
+			var near_row := HumanMesh.HEAD_LEVELS.bsearch(root_y - 0.030)
+			var far_row := HumanMesh.HEAD_LEVELS.bsearch(root_y - 0.075)
+			var index := m._jaw_start + col
+			var near_light := m._c0[4 * (index + m._jaw_columns * near_row) + 3]
+			var far_light := m._c0[4 * (index + m._jaw_columns * far_row) + 3]
+			if slot == 0:
+				check(near_light > 0.78 and near_light < 0.90, "skin stays partly lit under the cut")
+				check(far_light > near_light + 0.045 and far_light < 1.0, "shade fades down the neck")
+			elif slot == 3:
+				check(near_light > 0.90 and near_light < 1.0, "dark roots keep their softer gradient")
+			else:
+				check_eq(near_light, 1.0, "leave square trims and longer styles alone")
+			check_eq(m._c0[4 * (index + 4 * m._jaw_columns) + 3], 1.0, "lower neck stays clear")
 
 
 func test_short_nape_shelter() -> void:
