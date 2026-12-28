@@ -16,6 +16,7 @@ extends "res://devtools/people_preview.gd"
 ## Use "age Laptop nape" or "age Medium nape" for the same pan in profile.
 ## Use "oblique" or "crown" instead of "nape" for front or rear three-quarter pans.
 ## All four short-cut pans report the continuous crown span and vertical movement.
+## The forelock and oblique pans also check the hooded top for folds and flicker.
 ## Use "age Medium glance" or "age Laptop glance" to check the lip and follow a spontaneous look.
 ## Use "residents Medium trim" in side light or "residents Laptop trim" in shade
 ## for five cropped styles. Track the centre neckline across a nine-frame pan.
@@ -500,6 +501,7 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 	var coherence: Array[float] = []
 	var strength: Array[float] = []
 	var corners: Array[float] = []
+	var troughs: Array[float] = []
 	var gaze: Array[float] = []
 	var grain: Array[float] = []
 	var throat: Array[float] = []
@@ -508,6 +510,15 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 	const CROWN_X := {"forelock": 800, "oblique": 802, "nape": 804, "crown": 801}
 	var spans: Array[float] = []
 	var apex: Array[float] = []
+	# Keep the shoulder samples inside the red panels, away from the
+	# neckline, centre zipper, moving outline and sleeve edge.
+	var shoulders: Array[Vector2i] = []
+	if variant == "forelock":
+		shoulders = [Vector2i(754, 526), Vector2i(814, 526)]
+	elif variant == "oblique":
+		shoulders = [Vector2i(765, 528)]
+	var fabric: Array[float] = []
+	var fabric_peak := 0.0
 	var widths: Array[int] = []
 	var previous: Image
 	for frame: int in range(-9, 9):
@@ -525,9 +536,19 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 		if silhouette.x > 0.0:
 			spans.append(silhouette.x)
 			apex.append(silhouette.y)
+		for shoulder: Vector2i in shoulders:
+			var origin := shoulder - Vector2i(frame, 0)
+			fabric.append(shoulder_contrast(image, origin))
+			if previous != null:
+				var panel := Rect2i(origin, Vector2i(24, 24))
+				fabric_peak = maxf(fabric_peak, pan_stats(previous, image, panel).y)
+		if not shoulders.is_empty():
+			previous = image
 		if variant == "oblique":
 			seams.append(temple_seam(image, Vector2i(798 - frame, 453)))
-			corners.append(eye_spread(image, Vector2i(810 - frame, 470)))
+			var eye := Vector2i(810 - frame, 470)
+			corners.append(eye_spread(image, eye))
+			troughs.append(lower_lid_shadow(image, _eye_row(image, eye), 3).x)
 			var locks := temple_texture(image, Vector2i(790 - frame, 454))
 			coherence.append(locks.x)
 			strength.append(locks.y)
@@ -573,6 +594,13 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 		print("Crown span %.0f px, vertical range %.2f px" % [spans[4], apex.max() - apex.min()])
 	else:
 		print("Crown span unavailable (%d/9 usable frames)" % spans.size())
+	if not fabric.is_empty():
+		print("Shoulder contrast %.2f%% to %.2f%%, peak step %.0f" % [
+			100.0 * fabric.min(), 100.0 * fabric.max(), fabric_peak])
+		var minimum := 0.015 if variant == "oblique" else 0.018
+		if fabric.min() < minimum or fabric.max() > 0.05 or fabric_peak > 7.0:
+			push_error("Flat, striped or flickering hoodie shoulder")
+			return false
 	if variant == "oblique":
 		seams.sort()
 		corners.sort()
@@ -581,6 +609,11 @@ func _short_pan(variant: String, laptop: bool) -> bool:
 		print("Temple gradient coherence %.3f, RMS %.2f" % [coherence[4], strength[4]])
 		if coherence[4] > 0.78 or strength[4] < 8.0:
 			push_error("Parallel grooves or lost texture over the ear")
+			return false
+		troughs.sort()
+		print("Shadow three rows below the near eye %.1f%%" % (100.0 * troughs[4]))
+		if troughs[4] < 0.02 or troughs[4] > 0.31:
+			push_error("Washed out or merging lower lid on the older walker")
 			return false
 		print("Temple depression %.1f%%, near eye spread %.2f px" % [100.0 * seams[4], corners[4]])
 		if seams[4] > 0.125 or corners[4] < 0.96 or corners[4] > 1.65:
@@ -689,6 +722,33 @@ static func crown_silhouette(image: Image, centre: Vector2i, laptop: bool) -> Ve
 	spans.sort()
 	tops.sort()
 	return Vector2(spans[1], tops[1])
+# Within a 24×24 panel, average 3×3 so the weave alone cannot pass.
+# Subtract four neighbours a fold-width away to cancel broad shading,
+# then normalize RMS by mean luma for the two lighting presets.
+static func shoulder_contrast(image: Image, origin: Vector2i) -> float:
+	const SIDE := 22
+	const STEP := 4
+	var levels := PackedFloat32Array()
+	levels.resize(SIDE * SIDE)
+	var total := 0.0
+	for y: int in SIDE:
+		for x: int in SIDE:
+			var level := 0.0
+			for dy: int in 3:
+				for dx: int in 3:
+					level += _luma(image.get_pixel(origin.x + x + dx, origin.y + y + dy))
+			levels[y * SIDE + x] = level
+			total += level
+	var squares := 0.0
+	for y: int in range(STEP, SIDE - STEP):
+		for x: int in range(STEP, SIDE - STEP):
+			var i := y * SIDE + x
+			var neighbours := levels[i - STEP] + levels[i + STEP] + levels[i - STEP * SIDE] + levels[i + STEP * SIDE]
+			var delta := levels[i] - 0.25 * neighbours
+			squares += delta * delta
+	# Both terms use box sums, so the 3×3 area cancels in the ratio.
+	var mean := total / levels.size()
+	return sqrt(squares) / ((SIDE - 2 * STEP) * mean) if mean > 0.0 else 0.0
 
 
 # A diagonal patch inside the short cut. Subtract the mean gradient to
@@ -1643,20 +1703,20 @@ static func dark_eye_pixels(image: Image, centre: Vector2i) -> int:
 	return count
 
 
-# Fraction of the eye's darkness left two pixels below its fixed centre,
+# Fraction of the eye's darkness left two or three rows below the centre,
 # paired with the original contrast. Track the darkest nearby row only
 # for contrast so a tie between two lash rows cannot move the sample.
-static func lower_lid_shadow(image: Image, centre: Vector2i) -> Vector2:
+static func lower_lid_shadow(image: Image, centre: Vector2i, offset: int = 2) -> Vector2:
 	var core := INF
 	var lid := 0.0
 	var cheek := 0.0
-	for dy: int in [-1, 0, 1, 2, 5, 6]:
+	for dy: int in [-1, 0, 1, offset, 5, 6]:
 		var row := 0.0
 		for dx: int in range(-3, 4):
 			row += _luma(image.get_pixelv(centre + Vector2i(dx, dy)))
 		if dy < 2:
 			core = minf(core, row)
-		elif dy == 2:
+		elif dy == offset:
 			lid = row
 		else:
 			cheek += 0.5 * row

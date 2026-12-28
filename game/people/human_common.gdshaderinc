@@ -768,11 +768,16 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float fold_y = upper + 0.012 + 0.012 * trait + 0.021 * closing + 0.0053 * arch;
 						float crease = (1.0 - 0.78 * blink) * (1.0 - smoothstep(0.001, 0.009, abs(q.y - fold_y)));
 						float bag = 1.0 - smoothstep(0.0, 0.018, abs(q.y - lower + 0.023));
-						// The lower lid catches sky even without a pronounced
-						// bag. Keep its nasal end sheltered and follow the lid
-						// as the cheek rises, fading before the tear trough.
-						float roll = 1.0 - smoothstep(0.0, 0.032, abs(q.y - lower + 0.020));
-						float lower_roll = open_lid * arc * roll * (0.94 + 0.15 * x);
+						// A mature lower lid rolls into the tear trough farther
+						// below the lash. Broaden the lit arc as it descends.
+						// Follow the cheek up and ease back during a blink.
+						float softening = mature * (1.0 - blink);
+						float shelf = softening * (1.0 - 0.60 * smile);
+						// Taper to zero at the socket boundary (y = -0.080)
+						// with the same smoothstep as the arc.
+						float distance_to_roll = abs(q.y - lower + 0.020 + 0.017 * shelf);
+						float roll = 1.0 - smoothstep(0.0, 0.032, max(distance_to_roll, -2.0 * q.y - 0.128));
+						float lower_roll = open_lid * mix(arc, 1.0, 0.72 * shelf) * roll * (0.94 + 0.15 * x);
 						// The rounded margin of a younger lid catches sky closer
 						// to the opening. Fade before the trough and as it shuts.
 						float margin = open_lid * (1.0 - age) * (1.0 - above_lower);
@@ -789,9 +794,6 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float cover = small * edge * (0.16 * lid + 0.14 * corner);
 						occl *= 1.0 - cover;
 						albedo *= 1.0 + (0.24 + 0.14 * small) * edge * lid;
-						// On a small, deep-set eye the filtered lash covers both
-						// corners. Let some light through there as the lid opens.
-						float softening = mature * (1.0 - blink);
 						// Keep a narrow lash visible out to the temple without
 						// widening the shadow above or below the corner.
 						float lash_tip = softening * smoothstep(0.29, 0.71, x) * lash;
@@ -800,7 +802,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// ambient light for the rest so sunlit skin stays soft.
 						albedo *= 1.0 - edge * ((0.87 - 0.16 * small - 0.14 * outer) * lash
 								+ (0.34 - 0.27 * small) * crease + (0.09 + 0.23 * age + 0.20 * open_lid) * bag
-								- (0.012 + 0.288 * age) * lower_roll);
+								- (0.012 + 0.288 * age + 0.11 * shelf) * lower_roll);
 						albedo *= 1.0 + 0.30 * edge * margin;
 						// Resolve the reflected lid at subpixel apertures.
 						// Keep the iris darker than the exposed corners during a turn.

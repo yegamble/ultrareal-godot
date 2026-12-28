@@ -269,6 +269,35 @@ func test_ear_bowl_and_tragus() -> void:
 				check((c - a).cross(b - a).dot(outward) > 0.0, "bowl faces out")
 
 
+func test_shadow_tracks_the_back_of_the_ear() -> void:
+	for kind: String in ["child", "female", "male", "elder"]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var hs := m.p.head_h / 0.23
+		var section := m._jaw_start + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.469)
+		for root: int in m._ear_roots:
+			var edge := m._v[root + 12 + 6]
+			var trough := 1.0
+			var depth := 0.0
+			for i: int in range(section, section + m._jaw_columns):
+				var v := m._v[i]
+				if v.x * edge.x <= 0.0 or v.z > edge.z + 0.014 * hs:
+					continue
+				var light := m._c0[4 * i + 3]
+				if v.z < edge.z - 0.022 * hs:
+					check_eq(light, 1.0, "ear shadow clears the nape")
+				if light < trough:
+					trough = light
+					depth = (v.z - edge.z) / hs
+			check(trough >= 0.49 and trough < 0.80, "partial shelter behind each ear")
+			check(absf(depth) < 0.012, "shelter follows the rolled edge")
+			var underside := m._c0[4 * (root + 6) + 3]
+			var lip := m._c0[4 * (root + 12 + 6) + 3]
+			check(underside > 0.0 and underside < 0.6 * lip, "rim turns into shade at its root")
+
+
 func test_ear_lobe_shades_only_the_attachment() -> void:
 	for kind: String in ["child", "female", "male", "elder"]:
 		var m := HumanMesh.new()
@@ -792,6 +821,71 @@ func test_nasal_bridge_relief_into_the_brow() -> void:
 	check(mean.x > 2.0 and mean.x < 5.0, "the bridge blends into the brow")
 	check(mean.y > 5.5 and mean.y < 9.0, "bridge projects between the eyes")
 	check(mean.z > mean.y and mean.z < 12.0, "relief increases towards the tip")
+
+
+func test_cheek_recedes_below_the_arch_with_age() -> void:
+	var identity := BodyParams.canonical("male")
+	var previous := 0.0
+	for years: int in [22, 52, 72]:
+		identity.age_years = years
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(identity)
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var front := m._jaw_start + 26
+		var row := front + 52 * HumanMesh.HEAD_LEVELS.find(0.320)
+		var crest := front + 52 * HumanMesh.HEAD_LEVELS.find(0.420)
+		var angle := HumanMesh._theta(15, 52)
+		var skull := m._head_r(cos(angle), sin(angle), 0.320, true)
+		var inset := (skull - m._v[row - 11].x / cos(angle)) * 230.0 / m.p.head_h
+		var shade := m._c0[4 * (row - 11) + 3]
+		if years == 22:
+			check_near(inset, 0.0, 0.001, "retain young cheek volume")
+			check_near(shade, 1.0, 0.00001, "no hollow on the young cheek")
+		else:
+			check(inset > previous + 0.5 and inset < 3.0, "shallow hollow deepens with age")
+			check(shade > 0.60 and shade < 0.94, "shelter the recessed skin")
+		previous = inset
+		for side: int in [-1, 1]:
+			var i := row + side * 11
+			check_near(absf(m._v[i].x), m._v[row - 11].x, 0.000001, "paired cheek profiles")
+			check_near(m._c0[4 * i + 3], shade, 0.000001, "paired cheek shadows")
+			if years == 72:
+				check(m._c0[4 * (row + side * 13) + 3] < 0.93, "carry the hollow towards the ear")
+			check(m._c0[4 * (crest + side * 11) + 3] > 0.96, "keep the cheekbone bright")
+			check(m._c0[4 * (row + side * 6) + 3] > 0.98, "clear the nose and lip fold")
+
+
+func test_temporal_hollow_above_the_outer_cheek() -> void:
+	# Measure the actual side vertices relative to the unmodified head
+	# section. The ear and the outer eyelid bracket the sampled ray.
+	for kind: String in ["male", "female", "elder", "child"]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var scale := 230.0 / m.p.head_h
+		for col: int in [8, 12, 15]:
+			var angle := HumanMesh._theta(26 - col, 52)
+			var relief := 0.0
+			for level: float in [0.469, 0.540]:
+				var front := m._jaw_start + 52 * HumanMesh.HEAD_LEVELS.find(level) + 26
+				var x := m._v[front - col].x
+				check_near(x, -m._v[front + col].x, 0.000001, "matching left and right arches")
+				var skull := m._head_r(cos(angle), sin(angle), level, true)
+				var change := scale * (x / cos(angle) - skull)
+				var ao := m._c0[4 * (front - col) + 3]
+				check_near(ao, m._c0[4 * (front + col) + 3], 0.000001, "even shade on the neutral mesh")
+				if kind == "child" or col != 12:
+					check_near(change, 0.0, 0.001, "ear, eye and young cheeks unchanged")
+					check_near(ao, 1.0, 0.000001, "no extra shade outside the recess")
+				elif level < 0.5:
+					check(ao > 0.95, "the raised arch still catches light")
+				else:
+					check(ao > 0.81 and ao < 0.93, "the hollow is slightly sheltered")
+				relief += change if level < 0.5 else -change
+			if col == 12 and kind != "child":
+				check(relief > 0.70 and relief < 2.1, "shallow transition from temple to cheekbone")
 
 
 func test_forward_cheek_normals() -> void:
