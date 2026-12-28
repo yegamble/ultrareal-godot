@@ -126,6 +126,45 @@ func test_ears_and_hair_silhouette() -> void:
 			check(crown > p.height, "hair covers the crown")
 
 
+func test_crowd_ears_follow_the_skull() -> void:
+	for kind: String in CrowdRenderer.KINDS:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+		m.j = HumanSkeleton.joints(m.p)
+		m.crowd = true
+		m.detail = HumanMesh.DETAIL_CROWD
+		m._trunk(14)
+		var normals := m._normals()
+		for side: float in [-1.0, 1.0]:
+			var count := 0
+			var inner := INF
+			var outer := -INF
+			var low := INF
+			var high := -INF
+			var recess := 1.0
+			var rim := 0.0
+			for i: int in m._v.size():
+				var k := 4 * i
+				var point := m._v[i]
+				if m._c0[k] != HumanMesh.PART_HEAD or m._c0[k + 2] != 0.75 or point.x * side <= 0.0:
+					continue
+				count += 1
+				check(normals[i].x * side > 0.78, kind + " ear faces outward through the lobe")
+				inner = minf(inner, absf(point.x))
+				outer = maxf(outer, absf(point.x))
+				low = minf(low, point.y)
+				high = maxf(high, point.y)
+				recess = minf(recess, m._c0[k + 3])
+				rim = maxf(rim, m._c0[k + 3])
+				check(m._bones[k] == HumanSkeleton.HEAD and m._w[k] == 1.0, kind + " rigid ear")
+			if not check(count > 0 and count <= 13, kind + " compact ear on each side"):
+				continue
+			check(inner < 0.44 * m.p.head_w and outer > 0.54 * m.p.head_w, kind + " embedded root and raised rim")
+			check_near((high - low) / m.p.head_h, 0.26, 0.025, kind + " ear scales with head")
+			check_near((0.5 * (high + low) - m.p.chin_y) / m.p.head_h, 0.46, 0.025, kind + " ear beside eye")
+			check(recess < 0.35 and rim > 0.80, kind + " shaded recess inside the rim")
+
+
 func test_ear_fold_relief() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("female"))
 	var mesh := HumanMesh.build(p)

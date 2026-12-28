@@ -209,6 +209,39 @@ func test_crowd_hair_budget() -> void:
 	check_eq(count, 14 * 8 + 1, "no extra scalp vertices on the crowd template")
 
 
+func test_crowd_receding_scalp_coverage() -> void:
+	# The shared template keeps its receding cut on the head. Only the
+	# balding instance uses this mask when its regular shell is hidden.
+	for kind: String in CrowdRenderer.KINDS:
+		var p := BodyParams.from_identity(BodyParams.canonical(kind))
+		var mesh := HumanMesh.build(p, true)
+		var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var segments: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM1]
+		var nape := 0.0
+		var temples := Vector2.ZERO
+		var spill := 0
+		for i: int in points.size():
+			var k := 4 * i
+			var coverage := segments[k + 3]
+			if coverage == 0.0:
+				continue
+			var v := (points[i].y - p.chin_y) / p.head_h
+			var depth := (points[i].z + 0.012 * p.height / 1.75) / p.head_h
+			if tags[k] != HumanMesh.PART_HEAD or tags[k + 2] == 0.75 or v <= 0.05 or v >= 0.9 or depth > 0.12:
+				spill += 1
+			check(coverage > 0.0 and coverage <= 1.0, kind + " bounded hair blend")
+			if v < 0.40 and depth < -0.25:
+				nape = maxf(nape, coverage)
+			if v > 0.50 and v < 0.70 and absf(depth) < 0.09:
+				var side := 0 if points[i].x > 0.0 else 1
+				temples[side] = maxf(temples[side], coverage)
+		check_eq(spill, 0, kind + " bare forehead, crown, ears and neck")
+		check(nape > 0.75, kind + " dense at the nape")
+		for side: int in 2:
+			check(temples[side] > 0.10 and temples[side] < 0.55, kind + " sparse above each ear")
+
+
 func test_partial_parting_and_wisp_width() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("female"))
 	for seed_id: int in [51, 52, 442, 445]:
@@ -1216,6 +1249,14 @@ func test_balding_hair_wraps_behind_both_ears() -> void:
 			for side: int in 2:
 				var col := 41 if side == 0 else 25
 				var step := -1 if side == 0 else 1
+				# The two middle rows immediately above the ear must still
+				# span a visible band where the upper and lower fades meet.
+				var flank := col - 2 * step
+				var lo := 2 * 44 + flank
+				var hi := 4 * 44 + flank
+				var width := (m._v[hi].y - m._v[lo].y) / p.head_h
+				check(width > 0.025 and width < 0.060, "narrow band above ear without a pinched tip")
+				check(minf(m._c0[4 * lo + 3], m._c0[4 * hi + 3]) > 0.5, "temple core survives both fades")
 				# At the lower edge, follow the ear before turning back
 				# towards the neck. A straight diagonal reads as a wedge.
 				var behind_ear := (m._v[col - step].y - m._v[col].y) / p.head_h

@@ -8,7 +8,7 @@
 //            (0 short cap, 1 long, 2 ponytail, 3 bald), 16 outdoors, upper 3 bits signed eye shift
 //   CUSTOM = (left thigh + 8 * foot pitch step, left knee + 4 * signed yaw step,
 //             right thigh + 8 * foot pitch step, right knee + 4 * signed load) rad
-// The template mesh carries CUSTOM1 = (segment a, segment b, weight b).
+// The template mesh carries CUSTOM1 = (segment a, segment b, weight b, receding hair coverage).
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
@@ -136,6 +136,9 @@ void vertex() {
 	v_outdoors = (flags & 16u) != 0u ? 1.0 : 0.0;
 	v_cloth.zw = vec2(float((c2 >> 18u) & 7u), float(c2 >> 21u) * v_outdoors);
 	uint hair_cls = (flags >> 2u) & 3u;
+	// The flat part index already travels in v_part. Reuse its smooth
+	// copy for scalp coverage, keeping the collar coordinate intact.
+	v_c0.x = hair_cls == 3u ? CUSTOM1.w : 0.0;
 	vec4 ang = INSTANCE_CUSTOM;
 	float turn_step = floor(ang.y * 0.25);
 	ang.y -= 4.0 * turn_step;
@@ -204,7 +207,7 @@ void vertex() {
 
 void fragment() {
 	HumanLook L;
-	L.skin = v_skin;
+	L.skin = v_part == 9.0 ? mix(v_skin, v_hair, v_c0.x) : v_skin;
 	L.hair = v_hair;
 	L.top = v_top;
 	L.bottom = v_bottom;

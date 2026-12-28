@@ -829,6 +829,27 @@ func _face_depth_mm(m: HumanMesh, x_mm: float, y_mm: float) -> float:
 	return NAN
 
 
+# At 44 mm on the 230 mm reference head the neutral hm08 outer lid
+# faces slightly down. Permit a softer roll, without tipping the whole
+# corner into the skylight. Sample the same rest UV on different heads.
+func test_outer_lid_at_eye_height() -> void:
+	const U := 44.0 / 230.0
+	for kind: String in ["male", "female", "elder"]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var normals := m._normals()
+		var start := m._jaw_start + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.503)
+		var tilt := NAN
+		for i: int in range(start + m._jaw_columns / 2, start, -1):
+			if m._uv[i].x <= U and U < m._uv[i - 1].x:
+				var t := inverse_lerp(m._uv[i].x, m._uv[i - 1].x, U)
+				tilt = normals[i].lerp(normals[i - 1], t).normalized().y
+				break
+		check(absf(tilt) < 0.18, "%s outer lid normal y %.3f" % [kind, tilt])
+
+
 func test_nasal_bridge_relief_into_the_brow() -> void:
 	const SEEDS := [3228521558039840543, 119, 51, 442]
 	var total := Vector3.ZERO

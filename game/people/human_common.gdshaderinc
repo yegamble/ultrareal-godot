@@ -276,7 +276,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 		}
 	} else if (part < 7.5) {
 		// Broad locks first, then narrower strands following the flow
-		// coordinate baked by the near mesh. The crowd needs only coverage.
+		// coordinate baked by the near mesh. Crowd caps share a simpler root mask.
 		albedo = L.hair;
 		if (part < 6.5) {
 			// A dark fibre bundle still scatters light between shafts.
@@ -403,6 +403,21 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				float root = 1.0 - smoothstep(0.40, 0.96, ao);
 				albedo = mix(albedo, L.skin, max(scalp, root * (0.53 - 0.31 * strands)));
 			}
+		} else if (part < 5.5 && L.hair.b > 0.11) {
+			// Keep some skin in the lower silver cap and its first ring.
+			// Coverage runs from 0.5 at the cut to 1.0 inside the shell.
+			float root = 1.0 - smoothstep(0.5, 1.0, ao);
+			float pale = smoothstep(0.11, 0.40, L.hair.b);
+			float scalp = 0.28 * pale * (1.0 - smoothstep(0.35, 0.88, coord));
+			// Break the sweep into uneven bundles only while resolved.
+			// Measure before fract so the 16-to-0 seam also fades out.
+			float flow = around * 16.0 + coord * 3.5;
+			float resolved = clamp(1.7 - 2.6 * fwidth(flow), 0.0, 1.0);
+			float bend = abs(fract(around * 6.0 - coord * 5.9 + L.hair.r) - 0.5) - 0.25;
+			float lock = abs(fract(flow + 0.94 * bend) - 0.5) - 0.25;
+			albedo *= 1.0 - 0.18 * root + resolved * (0.69 * lock + 0.41 * bend);
+			albedo = mix(albedo, L.skin, max(scalp, 0.34 * root));
+			spec = 0.19 * (1.0 - root);
 		}
 	} else if (part < 8.5) {
 		albedo = L.frame;
