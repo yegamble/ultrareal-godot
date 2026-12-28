@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-27
 
+- [Black hair at five metres](docs/reports/dark-hair-reflections.md). Dark cuts retain visible locks without the blue sheen seen in trials. The angled fringe, shaded ponytail and iris still need work.
+
 - [Forehead and temple](docs/reports/forehead-and-temple-transition.md). The centre of a receding fringe now thins across several rows. Reusing torso weights saved 1.36–1.61 ms per detailed build. Dark eyes and smooth cheeks remain visible at five metres.
 
 - [Silver hair and glances](docs/reports/silver-hair-and-glances.md). Shorter highlights interrupt the parallel streaks above the ear. The five-person capture keeps the tracked jaw clear for two seconds. The stiff front hairline and uniform cheek still stand out.

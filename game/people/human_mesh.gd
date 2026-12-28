@@ -960,13 +960,18 @@ func _trunk(n: int) -> void:
 		var temple := 0.0
 		if temple_mm > 0.0 and v > 0.42 and v < 0.70:
 			temple = 0.112 * temple_mm * smoothstep(0.092, 0.0, absf(v - _temple_height - 0.075))
+		# The landmark falloffs depend on rest height, including on
+		# rows where the nose or mouth moves the visible surface.
+		var face_uv := is_head and v >= 0.0
+		var eye_blend := smoothstep(0.36, 0.46, v) if face_uv else 0.0
+		var mouth_width := lerpf(_mouth_scale, 1.0, smoothstep(0.235, 0.31, v)) if face_uv else 1.0
 		for i: int in n:
 			var th := angles[i]
 			var cx := cosines[i]
 			var sz := sines[i]
 			var pos: Vector3
 			var raised := 0.0
-			var around: float = fposmod(th / TAU, 1.0)
+			var around: float
 			var panel_edge := opening + signf(cx) * drift if panels else 0.0
 			if is_head:
 				# The neutral skull uses abs(x) and signed depth. Opposite
@@ -1018,13 +1023,16 @@ func _trunk(n: int) -> void:
 					pos.y += 0.011 * s * ridge * _g((yy - p.neck_y) / s + 0.016, 0.024)
 			if not rigid_head and not spine_ring:
 				if is_head and not crowd:
-					_face_weights(pos, v, sz)
+					# Behind the jaw the neck blend only depends on y.
+					# Refresh at the seam and on leaving the front arc.
+					if i == 0 or sz > 0.0 or sines[i - 1] > 0.0:
+						_face_weights(pos, v, sz)
 				else:
 					_trunk_weights(pos)
 			var uv: Vector2
 			var part: float = PART_TRUNK
 			# Never interpolate the face UVs into a triangle at the collar.
-			if is_head and v >= 0.0:
+			if face_uv:
 				part = PART_HEAD
 				# Fold at the nose. The old 1-to-0 wrap at the temple
 				# interpolated through every frontal skin effect.
@@ -1034,11 +1042,14 @@ func _trunk(n: int) -> void:
 				# Bake landmark placement into rest UVs. The eye aperture
 				# and iris move together without scaling the pupil or gaze.
 				if sz > 0.0:
-					uv.x -= signf(uv.x) * (_eye_offset / 0.23) * smoothstep(0.0, 0.07, absf(uv.x)) * smoothstep(0.36, 0.46, v)
-					uv.x /= lerpf(_mouth_scale, 1.0, smoothstep(0.235, 0.31, v))
+					if eye_blend > 0.0:
+						uv.x -= signf(uv.x) * (_eye_offset / 0.23) * smoothstep(0.0, 0.07, absf(uv.x)) * eye_blend
+					if mouth_width != 1.0:
+						uv.x /= mouth_width
 				if not crowd and v >= 0.25 and v < 0.36 and sz > 0.0 and absf(uv.x) < 0.115:
 					_nose_base.append(_v.size())
 			else:
+				around = fposmod(th / TAU, 1.0)
 				# Continuous across the cylindrical seam, also for bag straps.
 				uv = Vector2(pos.x, pos.z) / s
 			var ao: float = 1.0 - panel_edge

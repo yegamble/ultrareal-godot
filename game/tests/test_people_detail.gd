@@ -2264,6 +2264,29 @@ func test_trouser_knee_shape() -> void:
 	check(widths.x > 0.095 and widths.y - widths.x > 0.004, "side seam narrows around the knee")
 
 
+func test_neck_and_jaw_match_individual_vertex_weights() -> void:
+	for kind: String in ["child", "elder"]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var reference := HumanMesh.new()
+		reference.p = m.p
+		# Walk both sides of the rear seam and the transitions into
+		# and out of the moving jaw, including the shifted lip rows.
+		for row: int in HumanMesh.HEAD_LEVELS.bsearch(0.27):
+			var start := m._jaw_start + row * m._jaw_columns
+			for col: int in m._jaw_columns:
+				var point := m._v[start + col]
+				var depth := sin(HumanMesh._theta(col, m._jaw_columns))
+				reference._face_weights(point, HumanMesh.HEAD_LEVELS[row], depth)
+				reference._vert(point, Vector2.ZERO, HumanMesh.PART_HEAD, 0.0, 0.0)
+		var first := 4 * m._jaw_start
+		var end := first + reference._bones.size()
+		check(m._bones.slice(first, end) == reference._bones, "same joints on both sides of the jaw")
+		check(m._w.slice(first, end) == reference._w, "same jaw and neck blends across each row")
+
+
 func test_upper_head_follows_one_bone() -> void:
 	for kind: String in ["toddler", "child", "female", "male", "elder"]:
 		for crowd: bool in [false, true]:
