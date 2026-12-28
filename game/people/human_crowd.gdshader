@@ -3,7 +3,9 @@
 // words per instance (two-segment skinning about template joint pivots);
 // arms swing opposite to the legs. Per-instance data:
 //   COLOR  = (top rgb565 | flags << 16, bottom rgb565 | skin << 16,
-//             hair rgb565 | shoe << 16 | top << 18 | bag << 21, four 6-bit arm angles)
+//             hair rgb565 | shoe << 16 | top << 18 | bag << 21 | glasses << 23,
+//             four 6-bit arm angles). Negative blue marks a light brass frame.
+//             Round frames use the bitwise complement of the green word.
 //            flags: 1 long sleeves, 2 long trousers, 4..8 hair class
 //            (0 short cap, 1 long, 2 ponytail, 3 bald), 16 outdoors, upper 3 bits signed eye shift
 //   CUSTOM = (left thigh + 8 * foot pitch step, left knee + 4 * signed yaw step,
@@ -26,6 +28,7 @@ uniform float waist = 0.58;
 varying vec4 v_c0;
 varying flat float v_part;
 varying flat float v_eye_x;
+varying flat float v_glasses;
 varying flat vec3 v_top;
 varying flat vec3 v_bottom;
 varying flat vec3 v_skin;
@@ -123,8 +126,10 @@ void vertex() {
 	uint c0 = uint(COLOR.r);
 	int eyes = int(c0 >> 21u);
 	v_eye_x = float(eyes >= 4 ? eyes - 8 : eyes) / 128.0;
-	uint c1 = uint(COLOR.g);
-	uint c2 = uint(COLOR.b);
+	bool oval = COLOR.g < 0.0;
+	uint c1 = uint(oval ? -1.0 - COLOR.g : COLOR.g);
+	uint c2 = uint(abs(COLOR.b));
+	v_glasses = float(c2 >> 23u) * sign(COLOR.b) * (oval ? 2.0 : 1.0);
 	uint flags = c0 >> 16u;
 	v_top = rgb565(c0 & 65535u);
 	v_bottom = rgb565(c1 & 65535u);
@@ -134,7 +139,7 @@ void vertex() {
 	v_shoe = lin(shoe == 0u ? vec3(0.06, 0.055, 0.05) : (shoe == 1u ? vec3(0.16, 0.1, 0.06) : (shoe == 2u ? vec3(0.8, 0.8, 0.78) : vec3(0.22, 0.22, 0.24))));
 	v_cloth.xy = vec2((flags & 1u) != 0u ? 1.0 : 0.42, (flags & 2u) != 0u ? 1.0 : 0.45);
 	v_outdoors = (flags & 16u) != 0u ? 1.0 : 0.0;
-	v_cloth.zw = vec2(float((c2 >> 18u) & 7u), float(c2 >> 21u) * v_outdoors);
+	v_cloth.zw = vec2(float((c2 >> 18u) & 7u), float((c2 >> 21u) & 3u) * v_outdoors);
 	uint hair_cls = (flags >> 2u) & 3u;
 	// The flat part index already travels in v_part. Reuse its smooth
 	// copy for scalp coverage, keeping the collar coordinate intact.
@@ -205,6 +210,39 @@ void vertex() {
 	}
 }
 
+// A wire narrower than a pixel covers at most its diameter in pixels.
+float wire_coverage(float dist, float radius, float pixel) {
+	return clamp(0.5 + (radius - abs(dist)) / pixel, 0.0, min(1.0, 2.0 * radius / pixel));
+}
+
+vec2 crowd_glasses(vec2 uv, float around, bool oval) {
+	// HumanMesh._glasses, in head heights. The frame stays on the skull
+	// as the pupils lead a glance. Measure the signed edge before folding it.
+	vec2 q = vec2(abs(uv.x), uv.y);
+	// Lift the inside corner and soften the squared lower corners.
+	float inset = 1.0 - smoothstep(0.025, 0.130, q.x);
+	vec2 d = abs(q - vec2(0.139, 0.010 * inset));
+	d -= oval ? vec2(0.026, 0.0) : vec2(0.059, 0.017);
+	float edge = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - (oval ? 0.087 : 0.054);
+	float pixel = max(fwidth(uv.y), 0.0001);
+	float width = max(fwidth(edge), 0.5 * pixel);
+	// The pinna uses its own UV chart at around = 0.75.
+	if (around > 0.5 || around < -0.045 || pixel >= 0.085 || abs(q.y) > 0.12) {
+		return vec2(0.0);
+	}
+	float hinge = smoothstep(0.17, 0.25, q.x);
+	float upper = max(hinge, smoothstep(-0.054, 0.040, q.y));
+	float rim = wire_coverage(edge, mix(0.0032, oval ? 0.0055 : 0.0075, upper), width);
+	float arch = 0.034 - 6.0 * q.x * q.x;
+	float bridge = wire_coverage(q.y - arch, 0.0048, pixel) * (1.0 - smoothstep(0.025, 0.038, q.x));
+	float front = max(rim, bridge) * smoothstep(0.055, 0.10, around);
+	// Turn the arm back towards the top of the ear.
+	float rise = smoothstep(0.0, 0.115, around);
+	float arm = wire_coverage(q.y - mix(0.036, 0.017, rise), mix(0.005, 0.008, rise), pixel);
+	arm *= smoothstep(0.235, 0.250, q.x) * smoothstep(-0.045, -0.010, around);
+	return vec2(max(front, arm) * (1.0 - smoothstep(0.032, 0.085, pixel)), upper);
+}
+
 void fragment() {
 	HumanLook L;
 	L.skin = v_part == 9.0 ? mix(v_skin, v_hair, v_c0.x) : v_skin;
@@ -235,6 +273,18 @@ void fragment() {
 	float occl;
 	float a;
 	hh_shade(v_part, v_c0.y, v_c0.z, v_c0.w, UV, L, alb, rough, spec, sss, occl, a);
+	if (v_part == 9.0 && v_glasses != 0.0) {
+		vec2 wire = crowd_glasses(UV, v_c0.z, abs(v_glasses) > 1.5);
+		// The frame is flush on the shared mesh. Darken the top rim
+		// and hinge where the separate near frame shades the skin.
+		vec3 brass = vec3(0.263, 0.214, 0.147) * mix(0.78, 0.33, wire.y);
+		vec3 frame = v_glasses < 0.0 ? brass : vec3(0.0039, 0.0035, 0.0031);
+		float cover = wire.x * (v_glasses < 0.0 ? 1.0 : 0.90);
+		alb = mix(alb, frame, cover);
+		rough = mix(rough, 0.36, cover);
+		spec = mix(spec, 0.52, cover);
+		occl *= 1.0 - 0.18 * cover;
+	}
 	ALPHA = a;
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 	ALBEDO = alb;

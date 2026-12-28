@@ -49,6 +49,42 @@ func test_crowd_outfits_round_trip() -> void:
 	check_eq(bags.size(), BodyParams.Bag.size(), "seed sample exercises both bags and empty hands")
 
 
+func test_glasses_survive_crowd_slot_reuse() -> void:
+	var stage := Node3D.new()
+	add(stage)
+	var crowd := CrowdRenderer.new()
+	crowd.setup(stage.get_world_3d().scenario, 1)
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	p.hair_color = Color.WHITE  # All low bits set, including the last bit of blue.
+	p.top = BodyParams.Top.VEST
+	for bag: int in BodyParams.Bag.values():
+		p.bag = bag as BodyParams.Bag
+		for outdoors: bool in [true, false]:
+			for frame: int in [0, 1, -1, 2, -2, 0]:
+				p.glasses = frame != 0
+				var oval := absi(frame) == 2
+				p.seed = (12 if frame < 0 else 9) if oval else (119 if frame < 0 else 11)
+				p.bottom_color = Color.WHITE if outdoors else Color.BLACK
+				var look := CrowdRenderer.pack_look(p, 1.0 if outdoors else 0.0)
+				crowd.begin()
+				check(crowd.add(0, Transform3D.IDENTITY, look, outdoors, 0.0,
+					0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -2.0 / 128.0), "reuse first slot")
+				var flags := int(crowd._all[12]) >> 16
+				var skin := int(crowd._all[13])
+				check_eq(skin < 0, oval, "round frames")
+				check_eq(~skin if skin < 0 else skin, 0xffffff if outdoors else 0, "skin and trousers")
+				var word := int(crowd._all[14])
+				var wear := absi(word)
+				check_eq(word, look.z, "signed word survives float32 storage")
+				check_eq((wear >> 23) * signi(word), signi(frame), "clear, dark or brass frame")
+				check_eq((wear >> 21) & 3, bag, "frame leaves bag intact")
+				check_eq((wear >> 18) & 7, p.top, "frame leaves top intact")
+				check_eq(wear & 65535, 65535, "preserve all hair bits")
+				check_eq(flags >> 5, 6, "preserve signed gaze")
+				check_eq((flags >> 4) & 1, int(outdoors), "preserve outdoor visibility")
+	crowd.free_rids()
+
+
 func test_wardrobe_silhouette_and_budget() -> void:
 	var ident := BodyParams.canonical("male")
 	ident.appearance_seed = 87
@@ -105,4 +141,4 @@ func test_pale_hair_stays_neutral() -> void:
 				check(maxf(c.r, maxf(c.g, c.b)) - minf(c.r, minf(c.g, c.b)) < 0.105, "grey and white stay near neutral")
 			else:
 				check(c.r > c.g and c.g > c.b, "blond and copper retain warmth")
-			check_eq(CrowdRenderer.pack_look(p, 0.5).z & 65535, CrowdRenderer.pack565(c), "crowd carries the same hair colour")
+			check_eq(absi(CrowdRenderer.pack_look(p, 0.5).z) & 65535, CrowdRenderer.pack565(c), "crowd carries the same hair colour")

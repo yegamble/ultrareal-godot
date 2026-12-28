@@ -5,6 +5,7 @@ extends "res://devtools/people_preview.gd"
 ## "dye" checks trouser colour across the skin byte boundary.
 ## "scalp" checks receding hair and collar coverage in profile.
 ## "chin" checks the shadow across the jaw and upper throat in skylight.
+## "glasses" compares dark and brass frames with the same bare face.
 ## "shoulder" reverses a glance with the stride frozen at tick 60.
 
 
@@ -22,7 +23,7 @@ func _run(mode: String) -> void:
 		pose.snap(Vector3((i - 1) * 1.04, 0, 0), 0.0)
 		pose.activity = HumanPose.ACT_WALK
 		walkers.append(pose)
-	if mode in ["shoulder", "dye", "scalp", "chin"]:
+	if mode in ["shoulder", "dye", "scalp", "chin", "glasses"]:
 		cam.fov = 14
 		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		root.scaling_3d_scale = 1.0
@@ -34,6 +35,8 @@ func _run(mode: String) -> void:
 			ok = await _check_scalp(crowd)
 		elif mode == "chin":
 			ok = await _check_chin(crowd)
+		elif mode == "glasses":
+			ok = await _check_glasses(crowd)
 		else:
 			ok = await _check_shoulders(crowd, walkers[1])
 		crowd.free_rids()
@@ -217,7 +220,7 @@ func _check_scalp(crowd: CrowdRenderer) -> bool:
 	return rear > 12.0 and crown < 3.0 and neck < 3.0 and shirt > 12.0
 
 
-# Sample in head heights from the chin plane at frame centre, +Y down.
+# Sample in head heights from frame centre, +Y down.
 func _dye_change(a: Image, b: Image, area: Rect2) -> float:
 	var scale := a.get_height() / 2.5
 	var box := Rect2i(Rect2(Vector2(a.get_size()) * 0.5 + area.position * scale, area.size * scale))
@@ -271,3 +274,58 @@ func _chin_row(frame: Image, centre: int, y: int) -> float:
 	for x: int in range(centre - 7, centre + 7):
 		total += _luma(frame.get_pixel(x, y))
 	return total / 14.0
+
+
+# Keep the same exposed temples and eye line at five metres. Toggle
+# only the frame bits after the appearance has been generated.
+func _check_glasses(crowd: CrowdRenderer) -> bool:
+	const VIEWS := ["front", "profile", "rear"]
+	const STYLES := ["off", "dark", "brass", "round"]
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	p.hair_style = BodyParams.HAIR_BALD
+	const SEEDS := [11, 11, 119, 9]
+	cam.position = Vector3(0.0, p.eye_y, 5.0)
+	cam.look_at(Vector3.UP * p.eye_y)
+	cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))
+	var ok := true
+	for view: int in VIEWS.size():
+		var xf := Transform3D(Basis(Vector3.UP, view * PI * 0.5), Vector3.ZERO)
+		var frames: Array[Image] = []
+		for style: int in STYLES.size():
+			p.glasses = style != 0
+			p.seed = SEEDS[style]
+			crowd.begin()
+			crowd.add(0, xf, CrowdRenderer.pack_look(p, 0.4), true, 0.0, 0.0, 0.0, 0.0, 0.0)
+			crowd.commit()
+			await process_frame
+			RenderingServer.force_draw(false, 0.05)
+			frames.append(root.get_texture().get_image())
+			var filename := "glasses-%s-%s.png" % [VIEWS[view], STYLES[style]]
+			BenchUtil.save_image(frames.back(), out_dir.path_join(filename))
+		for style: int in range(1, STYLES.size()):
+			var a := frames[0]
+			var b := frames[style]
+			var spill := _dye_change(a, b, Rect2(-0.24, 0.13, 0.48, 0.15))
+			if view == 0:
+				# Require both rims but leave a clear centre over each iris.
+				for x: float in [-0.139, 0.139]:
+					var rim := _dye_change(a, b, Rect2(x - 0.12, -0.10, 0.24, 0.20))
+					var iris := _dye_change(a, b, Rect2(x - 0.04, -0.03, 0.08, 0.06))
+					print("%s rim %.2f iris %.2f" % [STYLES[style], rim, iris])
+					ok = ok and rim > 0.8
+					spill = maxf(spill, iris)
+			elif view == 1:
+				# Between the ear and the lens, away from the front rim.
+				var arm := _dye_change(a, b, Rect2(0.06, -0.075, 0.15, 0.09))
+				print("%s arm %.2f" % [STYLES[style], arm])
+				ok = ok and arm > 0.8
+			else:
+				spill = maxf(spill, _dye_change(a, b, Rect2(-0.30, -0.12, 0.60, 0.24)))
+			print("%s %s spill %.2f" % [VIEWS[view], STYLES[style], spill])
+			ok = ok and spill < 0.8
+		if view == 0:
+			var finish := _dye_change(frames[1], frames[2], Rect2(-0.26, -0.10, 0.52, 0.20))
+			var shape := _dye_change(frames[1], frames[3], Rect2(-0.26, -0.10, 0.52, 0.20))
+			print("Dark to brass %.2f, square to round %.2f" % [finish, shape])
+			ok = ok and finish > 1.0 and shape > 1.0
+	return ok
