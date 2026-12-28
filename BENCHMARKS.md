@@ -111,6 +111,14 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd chin · 2026-12-28
+
+[Matched street views and feedback](docs/reports/crowd-jaw.md) against ae120ae. The four templates keep their existing vertex counts and 20 floats per person. The two lowest head rows carry the shadow, with an additional tint on exposed crowd neck skin. No new draw, texture or per-frame pose work. The chin and scalp probes passed with the new shader. Shirt dye changed neck luma by 0.00. The three focused test groups passed 161 checks.
+
+On bc37fc2 run python3 tools/trace_walk_linux.py --minute, then repeat with --crowd. Linux EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2 headless, native bridge. The Laptop route recorded 8,685 frames, 37 visible residents at peak, p99 8.957 ms and maximum 50.225 ms. Of that frame 39.569 ms fell inside people physics, with zero time recorded in body writes, acquisitions or releases. The external sampler went 37.54 ms between samples. This leaves the reason for the delay unresolved.
+
+The crowd test submitted all 128 walkers on each of 8,618 frames. It peaked at 68.455 ms with 24.920 ms in near poses, including 15.931 ms in gait. Both runs passed the unchanged 100 ms wall limit. Neither reproduced the historical 255.7 ms hitch. These two minutes cannot establish a trend. The Laptop and Medium captures used Vulkan llvmpipe at 1600 × 900. Hardware GPU cost and Mac performance remain unverified.
+
 ## Crowd heads · 2026-12-28
 
 [Street, lighting and motion comparisons](docs/reports/crowd-head.md) against fd302f8. Linux x86-64, EPYC 9V74 VM, four CPUs of quota, Godot 4.5.2. Laptop and Medium used Vulkan llvmpipe at 1600 × 900 with FSR2 at 0.75 and 0.80. Hardware GPU cost and performance on M2 or MacBook Neo remain unverified.

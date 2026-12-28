@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-28
 
+- [Shadow beneath the chin](docs/reports/crowd-jaw.md). The throat now darkens just below the jaw and catches light again near the collar. In profile the chin still changes shape, and the second walker loses his glasses.
+
 - [Heads at five metres](docs/reports/crowd-head.md). The crowd keeps ears and receding hair through a change of detail. Silver hair breaks into shorter locks, and the near eyelids turn up at the outer corners. The eyes, jaw and hoodie still change at the switch.
 
 - [Crowd heel strike](docs/reports/crowd-step.md). Walkers roll over the toes and lift them before heel contact. The head stays closer to the near rig through the change of detail. The face and hair still change abruptly.
