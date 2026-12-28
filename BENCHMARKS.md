@@ -111,6 +111,20 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Nape and temples · 2026-12-28
+
+[Five-metre captures and method](docs/reports/nape-taper.md) against ae91b4f. Linux x86-64 on a four-CPU quota EPYC 9V74 VM. Godot 4.5.2 Forward+ on llvmpipe software Vulkan, 1600×900 FSR2 output, Laptop at 0.75 and Medium at 0.80. No hardware GPU, Apple M2 or MacBook Neo measurements.
+
+All 25 views or sequences and four dark-hair pans passed. The five-person glance held 23 draws and 199,734 primitives on Laptop and 35 draws and 332,890 primitives on Medium. The 16 street views kept one near rig and 24 crowd bodies throughout the paired launch. The separate camera-order controls each had one near rig and 19 crowd bodies.
+
+The mesh builder reuses neck radii and beard calculations across rows. No new surfaces, shader work or pose updates. For 16 identities and four forced beard variants, all 13 crowd array fields matched. Near meshes kept the same indices, field lengths and bone indices. Weight changes were confined to displaced beard vertices with zero coverage.
+
+Time 100 alternating pairs of headless mesh builds after ten warm-ups. Repeat three times, reversing the initial order for the middle run. For one adult with a beard, the median paired build took 0.485, 0.566 and 0.498 ms less, from baseline medians of 38.0, 38.0 and 37.0 ms. Changes for the same adult without a beard were −0.118, +0.234 and −0.022 ms. Cycling the crowd identities gave +0.010, +0.044 and −0.005 ms. Only the bearded near case showed a consistent saving.
+
+Run `python3 tools/trace_walk_linux.py --minute` four times in sequence with `--crowd` on the middle two. All four strict headless traces passed. The two native Laptop walks peaked at 37 visible people across 8,681 and 8,674 frames. Frame p99 was 9.191 and 9.397 ms. The 51.968 ms first peak included 45.394 ms after physics. The surrounding window showed 20 samples in a futex wait. The second peak of 54.438 ms included 32.915 ms on grass, 12.112 ms on environment and 6.280 ms on people. The camera interpolation warning persists.
+
+The stress tests submitted all 128 residents on every one of 8,639 and 8,627 measured frames. The first peak of 41.741 ms included two physics steps with 17.655 ms in people physics and 15.256 ms in people processing. The second peak of 41.723 ms included only 4.221 ms in people processing. Virtual CPU steal counters rose 30 and 20 ms in the surrounding windows. Neither sample establishes a cause for the historical 255.7 ms pause. It did not recur.
+
 ## Short dark hair · 2026-12-28
 
 [Five-metre renders and method](docs/reports/short-dark-locks.md) against f0a787c. Godot 4.5.2, Linux x86-64, AMD EPYC 9V74 VM with four CPUs of quota. Forward+ on llvmpipe software Vulkan, FSR2 at 1600×900 output, Laptop 0.75 and Medium 0.80. Hardware GPU, M2 and MacBook Neo performance remains unmeasured.

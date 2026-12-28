@@ -764,6 +764,25 @@ func test_silver_temple_tapers_without_moving_the_cut() -> void:
 		check(silver > 0.30 and cuts[2]._uv[5 * 44 + col].y >= 0.0, "temple taper ends below the crown")
 
 
+func test_dark_temple_thins_below_the_crown() -> void:
+	for age: float in [30.0, 47.5, 65.0]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical("elder"))
+		m.p.hair_style = BodyParams.HAIR_SHORT
+		m.p.hair_color = BodyParams.HAIR_COLORS[0]
+		m.p.age = age
+		m._hair_shell(20, m.p.hair_style, HumanMesh.PART_HAIR)
+		for col: int in [5, 17]:
+			var skin := maxf(0.0, -m._uv[44 + col].y)
+			if age == 30.0:
+				check(skin == 0.0, "young dark roots cover the temple")
+			elif age == 47.5:
+				check(skin > 0.14 and skin < 0.27, "some skin shows at middle age")
+			else:
+				check(skin > 0.31 and skin < 0.49, "dark tips still partially cover older temples")
+			check(m._uv[5 * 44 + col].y >= 0.0, "full coverage above the temple")
+
+
 func test_bald_temple_and_ear_profile() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("male"))
 	var widths: Array[float] = []
@@ -1025,6 +1044,24 @@ func test_jaw_shadow_separates_shelter_from_light_gradient() -> void:
 	check_near(Capture.jaw_dip(image, centre, -axis), 0.125, 0.001, "opposite direction")
 
 
+# Follow the skin below the short cut, including the columns that
+# become the outline as the head turns. The nape should flare gently
+# towards the shoulders, without a shelf where the trunk loft begins.
+func _check_nape_profile(m: HumanMesh) -> void:
+	var stride := m._jaw_columns
+	for column: int in [0, 2, stride - 2]:
+		var base := m._jaw_start + column
+		var low := m._v[base + stride * HumanMesh.HEAD_LEVELS.find(0.033)]
+		var mid := m._v[base + stride * HumanMesh.HEAD_LEVELS.find(0.113)]
+		var high := m._v[base + stride * HumanMesh.HEAD_LEVELS.find(0.196)]
+		var run := (high.z - low.z) * 230.0 / m.p.head_h
+		check(run > 1.4 and run < 5.5, "visible nape tapers by a few millimetres")
+		var upper := (high.z - mid.z) / (high.y - mid.y)
+		var lower := (mid.z - low.z) / (mid.y - low.y)
+		check(upper > 0.0 and lower > upper, "curve steepens towards the collar")
+		check(m._v[base - stride].z < m._v[base].z and m._v[base].z < low.z, "no ledge at the trunk join")
+
+
 func test_neck_curves_forward_below_the_chin() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	for d: Dictionary in Capture.AGE_CAST + Capture.RESIDENTS:
@@ -1032,6 +1069,7 @@ func test_neck_curves_forward_below_the_chin() -> void:
 		m.p = BodyParams.from_identity(d)
 		m.j = HumanSkeleton.joints(m.p)
 		m._trunk(52)
+		_check_nape_profile(m)
 		var i := m._jaw_start + m._jaw_columns / 2
 		# Sample the three upper throat rings from collar towards chin.
 		var bottom := m._c0[4 * i + 3]

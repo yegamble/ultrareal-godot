@@ -771,8 +771,8 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 	return r + _orbit_fit * blend * sz * clampf(z - r * sz, -0.006 * hs, 0.006 * hs)
 
 
-func _neck_r(cx: float, sz: float) -> float:
-	## Distance from the head centre to the neck cylinder along (cx, sz).
+## The neck axis only shifts in Z, so the ray's Z component is sufficient.
+func _neck_r(sz: float) -> float:
 	var s: float = p.height / 1.75
 	var dz: float = -0.022 * s - (-0.012 * s)   # neck centre - head centre (z)
 	var proj: float = sz * dz
@@ -790,7 +790,7 @@ func _under_arch(sz: float, v: float) -> float:
 
 ## Narrow the upper neck towards the jaw while preserving the nape.
 ## The beard and underlying skin must follow the same profile.
-func _face_r(cx: float, sz: float, v: float) -> float:
+func _face_r(cx: float, sz: float, v: float, neck_radius: float = -1.0) -> float:
 	var r: float = _head_r(cx, sz, maxf(0.0, v), true)
 	# Above the outer cheek the temple recedes before meeting the skull.
 	# Twelve rays off centre on the 52-point ring, hm08 projects about 1 mm
@@ -807,9 +807,13 @@ func _face_r(cx: float, sz: float, v: float) -> float:
 		r -= 0.0022 * (p.head_h / 0.23) * _under_arch(sz, v)
 	if v >= 0.42:
 		return r
-	var neck: float = _neck_r(cx, sz)
+	var neck: float = neck_radius if neck_radius >= 0.0 else _neck_r(sz)
 	var taper: float = smoothstep(-0.095, 0.055, v) * smoothstep(-0.95, -0.05, sz)
 	neck *= (1.0 - 0.23 * taper) * smoothstep(0.42, 0.30, v)
+	# The nape flares into the shoulders. Stay tangent at the hairline.
+	if not crowd and v < 0.25 and sz < -0.48:
+		var drop := 0.25 - v
+		neck += p.neck_r * drop * drop * smoothstep(-0.48, -0.96, sz)
 	# The throat recedes below the jaw. Turn it forward into the chin
 	# across two rings. The beard follows the same surface.
 	if not crowd and v < -0.006 and sz > 0.60:
@@ -930,8 +934,13 @@ func _trunk(n: int) -> void:
 		angles.append(angle)
 		cosines.append(cos(angle))
 		sines.append(sin(angle))
+	# The neck cylinder has the same radius along a ray at every
+	# height. Apply the throat and jaw tapers separately for each row.
 	var radii := PackedFloat64Array()
 	radii.resize(n / 2 + 1)
+	var neck_radii := PackedFloat64Array()
+	for column: int in radii.size():
+		neck_radii.append(_neck_r(sines[column]))
 	for ri: int in total:
 		var start: int = _v.size()
 		var is_head: bool = ri >= ys.size()
@@ -971,6 +980,11 @@ func _trunk(n: int) -> void:
 		var lift := 0.0
 		if crew and not is_head:
 			lift = smoothstep(p.shoulder_y - 0.056 * s, p.neck_y - 0.010 * s, yy)
+		# Ease the hood binding up the nape. Spread the rise over enough
+		# rows to keep the fabric coordinate increasing even on a deep cut.
+		var hood_rise := 0.0
+		if not is_head and not crowd and p.top == BodyParams.Top.HOODIE:
+			hood_rise = (p.neckline + 0.014 * s) * smoothstep(p.neck_y - 0.082 * s, p.neck_y - 0.013 * s, yy)
 		var opening := 0.0
 		var drift := 0.0
 		if panels and not is_head:
@@ -1021,7 +1035,7 @@ func _trunk(n: int) -> void:
 				# columns have the same radius. Weights, UVs and expression
 				# offsets still evaluate separately on each side.
 				if i <= n / 2:
-					radii[i] = _face_r(cx, sz, v)
+					radii[i] = _face_r(cx, sz, v, neck_radii[i])
 				var r := radii[mini(i, n - i)]
 				pos = ring_c + Vector3(cx * r, 0.0, sz * r)
 				if not crowd and sz > 0.0 and v > 0.081 and v < 0.30:
@@ -1058,6 +1072,8 @@ func _trunk(n: int) -> void:
 					throat *= 1.0 - smoothstep(0.0, 0.085, absf(dir.x * rl) / s)
 					var seam := p.neck_y + raised - p.neckline - 0.021 * p.height * throat
 					rl += binding * _g(yy - seam + 0.008 * s, 0.014 * s)
+				elif hood_rise > 0.0:
+					raised = hood_rise * smoothstep(0.15, -0.64, sz)
 				pos = Vector3(dir.x * rl, yy, prof[4] + dir.y * rl)
 				if not crowd and yy > p.shoulder_y - 0.032 * s:
 					# A shallow trapezius ridge rises toward the nape. Keep
@@ -2332,6 +2348,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 	var short_cut := not crowd and style == BodyParams.HAIR_SHORT
 	var thin := smoothstep(30.0, 65.0, p.age) if short_cut else 0.0
 	var silver := thin * smoothstep(0.355, 0.43, p.hair_color.b)
+	var temple_tint := maxf(silver, 0.45 * thin * smoothstep(0.40, 0.22, p.hair_color.r))
 	var trim := smoothstep(0.0, 1.0, phase_cos) if short_cut else 0.0
 	var swept_cut := not crowd and not bald and not curly
 	var roots := PackedFloat32Array()
@@ -2649,10 +2666,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 							var sparse_tip := rim * (2.0 - rim) * (0.80 + 0.06 * ripple)
 							hair_uv = -thin * lerpf(fade_out * gaps, sparse_tip, centre)
 						# Bridge the gap between the sideburn and the forelock.
-						# Pale roots reveal the temple through the same lock pattern.
-						if silver > 0.0 and ri < 5 and sz > 0.18 and sz < 0.96:
+						# Dark roots leave smaller gaps than silver ones.
+						if temple_tint > 0.0 and ri < 5 and sz > 0.18 and sz < 0.96:
 							var temple := smoothstep(0.18, 0.42, sz) * (1.0 - smoothstep(0.76, 0.96, sz))
-							hair_uv = minf(hair_uv, -silver * temple * rim * (0.90 + 0.08 * ripple))
+							hair_uv = minf(hair_uv, -temple_tint * temple * rim * (0.90 + 0.08 * ripple))
 						# The skull and collar shelter the lower rear locks from
 						# skylight. Store the excess over height only at the back,
 						# away from the exposed tips and the angular UV seam.
@@ -3162,6 +3179,23 @@ func _beard(rings: int) -> void:
 	var full: bool = (p.seed % 3) != 0
 	var thick: float = (0.005 if full else 0.003) * hs
 	var head_c := Vector3(0.0, 0.0, -0.012 * s)
+	# Keep the beard's angular grid and taper limits in full precision.
+	# The skin still follows the jaw shape at each height.
+	var cosines := PackedFloat64Array()
+	var sines := PackedFloat64Array()
+	var around := PackedFloat64Array()
+	var neck_radii := PackedFloat64Array()
+	var chin_end := PackedFloat64Array()
+	var edge := PackedFloat64Array()
+	for column: int in n:
+		var th := _theta(column, n)
+		cosines.append(cos(th))
+		sines.append(sin(th))
+		var side := absf(cosines[column])
+		around.append(fposmod(th / TAU, 1.0))
+		neck_radii.append(_neck_r(sines[column]))
+		chin_end.append(0.047 + 0.25 * pow(side, 4.0))
+		edge.append(0.177 + 0.238 * pow(side, 2.3))
 	var prev: int = -1
 	var prev_c: Vector3
 	for ri: int in rings:
@@ -3170,17 +3204,14 @@ func _beard(rings: int) -> void:
 		var c := Vector3(head_c.x, yy, head_c.z)
 		var start: int = _v.size()
 		for i: int in n:
-			var th: float = _theta(i, n)
-			var cx: float = cos(th)
-			var sz: float = sin(th)
-			var r: float = _face_r(cx, sz, v)
+			var cx := cosines[i]
+			var sz := sines[i]
+			var r := _face_r(cx, sz, v, neck_radii[i])
 			# The beard tapers into the sideburns and grows denser
 			# below the mouth, with a separate arch on the upper lip.
 			var x: float = absf(cx * r) / hs
-			var side: float = absf(cx)
-			var chin: float = smoothstep(-0.04, 0.047 + 0.25 * pow(side, 4.0), v)
-			var edge: float = 0.177 + 0.238 * pow(side, 2.3)
-			var m: float = chin * smoothstep(edge + 0.04, edge - 0.041, v)
+			var chin := smoothstep(-0.04, chin_end[i], v)
+			var m := chin * smoothstep(edge[i] + 0.04, edge[i] - 0.041, v)
 			m *= 1.0 - _g(x, 0.026) * _g(v - 0.193, 0.056)
 			if not full:
 				m *= smoothstep(0.055, 0.033, x)
@@ -3199,7 +3230,7 @@ func _beard(rings: int) -> void:
 				rest_y = pos.y
 				pos.y += _corner_shift(v, cx * r)
 			_face_weights(pos, v, sz)
-			_vert(pos, Vector2(pos.x / p.head_h, (rest_y - p.eye_y) / p.head_h), PART_BEARD, v, fposmod(th / TAU, 1.0), m)
+			_vert(pos, Vector2(pos.x / p.head_h, (rest_y - p.eye_y) / p.head_h), PART_BEARD, v, around[i], m)
 		if prev >= 0:
 			_strip(prev, start, n, prev_c, c)
 		prev = start
