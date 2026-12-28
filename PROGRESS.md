@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-28
 
+- [Fringe contact at five metres](docs/reports/crowd-hair-roots.md). Six close profiles now show continuous hair against the forehead. Two sunlit cheeks turn more gradually towards the light. The tied ends still bend into the jacket.
+
 - [Hair above the ears](docs/reports/crowd-temple.md). The sideburns now turn down in front of a broader ear rim on the shared heads. A hard edge between hair and skin remains visible in sunlight.
 
 - [Eyelids and cheeks in motion and shade](docs/reports/crowd-orbit.md). Shared faces use the authored brow and cheek surface directions. The hard lower lid softens. Hair still catches the light as a solid cap on more distant walkers.
