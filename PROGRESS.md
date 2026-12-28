@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-27
 
+- [Forehead and temple](docs/reports/forehead-and-temple-transition.md). The centre of a receding fringe now thins across several rows. Reusing torso weights saved 1.36–1.61 ms per detailed build. Dark eyes and smooth cheeks remain visible at five metres.
+
 - [Silver hair and glances](docs/reports/silver-hair-and-glances.md). Shorter highlights interrupt the parallel streaks above the ear. The five-person capture keeps the tracked jaw clear for two seconds. The stiff front hairline and uniform cheek still stand out.
 
 - [Mouth corners at five metres](docs/reports/mouth-and-limb-weights.md). The relaxed side of the mouth fades towards the cheek, and the open mouth retains more shadow in profile. Arm and leg rings share skinning weights during construction. The staged two-second glance still brings another walker through the jaw.
