@@ -111,6 +111,24 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd heel strike · 2026-12-28
+
+[Matched frames and contact measurements](docs/reports/crowd-step.md) against 644c326. Linux x86-64, EPYC 9V74 VM, four CPUs of quota, Godot 4.5.2. The 1600×900 Forward+ captures used Vulkan llvmpipe with Laptop at 0.75 scale and Medium at 0.80, both FSR2. No physical GPU or Apple hardware was measured. There is no tools/perf_gate.sh in this checkout. Medium frame rate remains unverified.
+
+For the pose cost alone, call update_crowd at 60 Hz for 128 simultaneous walkers cycling through the two five-person casts at 0.85–1.85 m/s. Alternate build order, warm up for 120 pairs and time 1,000 pairs. Reverse the initial order on run two. The three baseline medians were 0.696 / 0.723 / 0.741 ms. The change raised them to 0.889 / 0.909 / 0.937 ms. Median paired differences were +0.183 / +0.177 / +0.192 ms for all 128. This excludes instance packing and rendering.
+
+The shader now skips the second segment transform for 915/1,050, 917/1,050, 935/1,064 and 933/1,078 vertices on the four templates, including every shoe vertex. This is a count of redundant calculations by vertex, not a GPU timing. Each instance still uses 20 floats. No ranges, population limits, mesh counts, render scale or pose update cadence changed.
+
+Run python3 tools/trace_walk_linux.py --minute four times on 10537b0. Add --crowd on the middle two runs. All times below are milliseconds for the native bridge, headless.
+
+| Route | Frames | Visible peak or submitted minimum | p99 | Longest |
+|---|---:|---:|---:|---:|
+| Laptop 1 | 8,689 | 37 peak | 8.461 | 27.160 |
+| Crowd 1 | 8,631 | 128 minimum | — | 83.449 |
+| Crowd 2 | 8,653 | 128 minimum | — | 46.864 |
+| Laptop 2 | 8,693 | 37 peak | 8.788 | 32.836 |
+
+Both crowd runs submitted all 128 walkers on every measured frame. On the first peak, one pose call took 73.636 ms of the 74.777 ms spent posing the crowd. The main thread was runnable on CPU 1 in 33 samples within that resident's update. No queue time, faults or throttles were recorded. The wider 87.6 ms sample window included 80 ms of host CPU steal. The second peak spent 22.637 ms applying rig materials and 16.585 ms on near poses, with 40 ms of steal in the surrounding window. Guest counters can post late. These observations do not explain individual stalls or resolve the historical 255.7 ms frame.
 ## Crown proportions · 2026-12-28
 
 [Five-metre evidence](docs/reports/crown-proportions.md) against a5ce2e3. Linux x86-64, EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2. Forward+ used llvmpipe Vulkan software rendering at 1600×900, FSR2 scale 0.75 on Laptop and 0.80 on Medium. This cannot establish hardware GPU frame rate or performance on Apple M2 or MacBook Neo.

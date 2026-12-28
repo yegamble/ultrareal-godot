@@ -1,12 +1,13 @@
 // Mid-tier people: one MultiMesh per body template (adult male / female,
 // child, toddler). Limbs are animated in the vertex shader from four leg
-// angles per instance (two-segment skinning about template joint pivots);
+// words per instance (two-segment skinning about template joint pivots);
 // arms swing opposite to the legs. Per-instance data:
 //   COLOR  = (top rgb565 | flags << 16, bottom rgb565 | skin << 16,
 //             hair rgb565 | shoe << 16 | top << 18 | bag << 21, four 6-bit arm angles)
 //            flags: 1 long sleeves, 2 long trousers, 4..8 hair class
 //            (0 short cap, 1 long, 2 ponytail, 3 bald), 16 outdoors, upper 3 bits signed eye shift
-//   CUSTOM = (left thigh angle, left knee + 4 * signed yaw step, right thigh, right knee + 4 * signed load) rad
+//   CUSTOM = (left thigh + 8 * foot pitch step, left knee + 4 * signed yaw step,
+//             right thigh + 8 * foot pitch step, right knee + 4 * signed load) rad
 // The template mesh carries CUSTOM1 = (segment a, segment b, weight b).
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
@@ -61,6 +62,8 @@ void seg_xf(int id, vec3 p, vec3 n, vec4 ang, vec4 arms, out vec3 po, out vec3 n
 		vec3 K = knee_l * m;
 		vec3 A = ankle_l * m;
 		float hip = left ? ang.x : ang.z;
+		float pitch_step = floor(hip * 0.125 + 0.5);
+		hip -= 8.0 * pitch_step;
 		float knee = left ? ang.y : ang.w;
 		int k = left ? id : id - 3;
 		vec3 k1 = rotx(K - H, -hip) + H;
@@ -72,7 +75,20 @@ void seg_xf(int id, vec3 p, vec3 n, vec4 ang, vec4 arms, out vec3 po, out vec3 n
 			no = rotx(n, -(hip - knee));
 		} else {
 			vec3 a1 = rotx(A - K, -(hip - knee)) + k1;
-			po = p - A + a1;
+			vec3 v = p - A;
+			if (pitch_step != 0.0) {
+				float pitch = pitch_step * (1.0 / 128.0);
+				// The crowd has no separate toe segment. Keep the last
+				// two rings level beyond the ball so the tip clears the ground.
+				vec3 ball = vec3(0.0, -A.y, 2.2 * A.y);
+				if (pitch > 0.0 && v.z > ball.z) {
+					v += rotx(ball, pitch) - ball;
+				} else {
+					v = rotx(v, pitch);
+					no = rotx(n, pitch);
+				}
+			}
+			po = v + a1;
 		}
 		return;
 	}
@@ -136,13 +152,18 @@ void vertex() {
 	int sb = int(CUSTOM1.y + 0.5);
 	vec3 pa;
 	vec3 na;
-	vec3 pb;
-	vec3 nb;
 	seg_xf(sa, VERTEX, NORMAL, ang, arms, pa, na);
-	seg_xf(sb, VERTEX, NORMAL, ang, arms, pb, nb);
-	VERTEX = mix(pa, pb, CUSTOM1.z);
+	// Most vertices, including the entire shoe, follow a single segment.
+	if (sa != sb && CUSTOM1.z > 0.0) {
+		vec3 pb;
+		vec3 nb;
+		seg_xf(sb, VERTEX, NORMAL, ang, arms, pb, nb);
+		pa = mix(pa, pb, CUSTOM1.z);
+		na = mix(na, nb, CUSTOM1.z);
+	}
+	VERTEX = pa;
 	VERTEX.x += shift;
-	NORMAL = normalize(mix(na, nb, CUSTOM1.z));
+	NORMAL = normalize(na);
 	// Turn the face and hair about the neck together. Let the ends of
 	// long hair stay closer to the shoulders as the head turns.
 	// Small looks stay in the neck. Recruit the shoulders progressively

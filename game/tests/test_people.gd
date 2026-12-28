@@ -209,6 +209,154 @@ func test_walk_after_crowd_at_slow_and_normal_rates() -> void:
 			check(hip_velocity < 0.8, "%s hip vertical velocity %.2f m/s" % [tag, hip_velocity])
 
 
+# Decode the submitted leg as in human_crowd.gdshader::seg_xf. The two
+# legs share YZ pivots on this straight walk. Track a fixed point at the
+# ball for slide, but use every shoe vertex for ground clearance.
+class CrowdFoot:
+	var points := PackedVector3Array()
+	var planted_z := INF
+	var slide := 0.0
+	var supported_roll := 0.0
+	var toe_up_frames := 0
+
+	func sample(data: PackedFloat32Array, start: int, side: int, j: PackedVector3Array, phase: float, floor_y: float) -> float:
+		var index := start + 16 + 2 * side
+		var steps := floorf(data[index] * 0.125 + 0.5)
+		var hip := data[index] - 8.0 * steps
+		var knee := fposmod(data[index + 1], 4.0)
+		var pitch := steps / 128.0
+		var h := j[HumanSkeleton.L_UPPER_LEG]
+		var k := j[HumanSkeleton.L_LOWER_LEG]
+		var a := j[HumanSkeleton.L_FOOT]
+		var ankle := h + (k - h).rotated(Vector3.RIGHT, -hip) + (a - k).rotated(Vector3.RIGHT, knee - hip)
+		var ball := Vector3(0.0, -a.y, 2.2 * a.y)
+		var spin := Basis(Vector3.RIGHT, pitch)
+		var pivot := spin * ball
+		var low := INF
+		for v: Vector3 in points:
+			low = minf(low, v.y + pivot.y - ball.y if pitch > 0.0 and v.z > ball.z else (spin * v).y)
+		var gap := data[start + 7] + data[start + 5] * (ankle.y + low) - floor_y
+		var cycle := fposmod(phase + side * 0.5, 1.0)
+		if cycle < HumanPose.WALK_DUTY:
+			var z := data[start + 11] + data[start + 10] * (ankle.z + pivot.z)
+			if is_inf(planted_z):
+				planted_z = z
+			slide = maxf(slide, absf(z - planted_z))
+			if absf(gap) < 0.015:
+				supported_roll = maxf(supported_roll, pitch)
+		else:
+			planted_z = INF
+			if cycle > (1.0 + HumanPose.WALK_DUTY) * 0.5 and pitch < -deg_to_rad(2.0):
+				toe_up_frames += 1
+		return gap
+
+
+func _check_walk_handoff(identity: Dictionary, pace: float) -> void:
+	const DT := 1.0 / 60.0
+	const ENTER := 122
+	const RETURN_NEAR := 272
+	var sys := _system()
+	sys.set_process(false)
+	sys._on_identity([identity])
+	var walker: Person = sys.people[identity.id]
+	var kind := walker.template
+	var template := sys.crowd.templates[kind]
+	var joints := HumanSkeleton.joints(template)
+	var mesh := HumanMesh.build(template, true)
+	var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+	var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+	var segments: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM1]
+	var feet: Array[CrowdFoot] = [CrowdFoot.new(), CrowdFoot.new()]
+	for i: int in points.size():
+		if tags[4 * i] == HumanMesh.PART_SHOE:
+			var side := 0 if segments[4 * i] == 3.0 else 1
+			feet[side].points.append(points[i] - joints[HumanSkeleton.L_FOOT])
+	var start := kind * sys.crowd.capacity * CrowdRenderer.STRIDE
+	# Prime the mesh so the two tier changes do not depend on a worker.
+	var rig := HumanSkeleton.joints(walker.params)
+	sys._mesh_cache[walker.id] = [HumanMesh.to_mesh(HumanMesh.build(walker.params)), HumanSkeleton.make_skin(rig), rig]
+	var step := Vector3.BACK * pace * DT
+	var control := HumanPose.new(walker.params)
+	control.activity = HumanPose.ACT_WALK
+	control.outdoors = true
+	control.reported_speed = pace
+	control.floor_y = 1.25
+	control.snap(Vector3.UP * control.floor_y - step * ENTER, 0.0)
+	var previous := 0.0
+	var peak := 0.0
+	var jump := 0.0
+	var contact_error := 0.0
+	var penetration := 0.0
+	for tick: int in RETURN_NEAR + 9:
+		var crowd := tick >= ENTER and tick < RETURN_NEAR
+		sys.near_count = 0 if crowd else 1
+		if tick > 0:
+			control.pos += step
+		control.update(DT)
+		walker.push(0.0, control.pos, 0.0, pace, HumanPose.ACT_WALK, 2)
+		sys._process_body(DT)
+		if not check_eq(walker.tier, 1 if crowd else 2, "tier at tick %d" % tick):
+			return
+		var height := walker.pose.root.origin.y + walker.pose.hips_pos.y
+		if crowd:
+			var data := sys.crowd._all
+			height = data[start + 7] + template.hip_y * data[start + 5]
+			var lower := INF
+			for side: int in 2:
+				var gap := feet[side].sample(data, start, side, joints, walker.pose.phase, control.floor_y)
+				lower = minf(lower, gap)
+			contact_error = maxf(contact_error, absf(lower))
+			penetration = maxf(penetration, -lower)
+		if tick >= ENTER:
+			peak = maxf(peak, absf(height - (control.root.origin.y + control.hips_pos.y)))
+			jump = maxf(jump, absf(height - previous))
+		previous = height
+	var tag := "%s %.2f m/s" % [CrowdRenderer.KINDS[kind], pace]
+	for foot: CrowdFoot in feet:
+		check(foot.toe_up_frames >= 2, "%s raises toes before landing" % tag)
+		check(foot.slide < 0.010, "%s planted ball travels %.1f mm" % [tag, 1000.0 * foot.slide])
+		check(foot.supported_roll > 0.5, "%s rolls while supported %.2f rad" % [tag, foot.supported_roll])
+	check(contact_error < 0.012, "%s lower sole deviates from ground by %.1f mm" % [tag, 1000.0 * contact_error])
+	check(penetration < 0.002, "%s sole penetration %.1f mm" % [tag, 1000.0 * penetration])
+	check(peak < 0.030, "%s peak hip difference from near %.1f mm" % [tag, 1000.0 * peak])
+	check(jump < 0.022, "%s largest one-frame hip step %.1f mm" % [tag, 1000.0 * jump])
+
+
+func test_crowd_walk_height_through_handoff() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	_check_walk_handoff(Capture.AGE_CAST[0], 1.49225807189941)
+	_check_walk_handoff(BodyParams.canonical("female"), 1.05)
+	_check_walk_handoff(BodyParams.canonical("child"), 1.15)
+
+
+func test_crowd_last_step_settles() -> void:
+	# Stop at toe-off, mid-swing or heel approach. The phase no longer
+	# advances, but the foot must lower before the idle pose is cached.
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	for phase: float in [0.62, 0.81, 0.94]:
+		var pose := HumanPose.new(p)
+		pose.activity = HumanPose.ACT_WALK
+		pose.snap(Vector3.ZERO, 0.0)
+		pose.speed = 1.4
+		pose.stride = pose.stride_for(pose.speed)
+		pose.w_walk = 1.0
+		pose.phase = phase
+		var previous := Vector3.ZERO
+		var peak := Vector3.ZERO
+		for tick: int in 65:
+			if tick == 1:
+				pose.activity = HumanPose.ACT_IDLE
+			pose.update_crowd(0.0 if tick == 0 else 1.0 / 60.0)
+			var hip := pose.crowd_root.origin.y + p.hip_y
+			var ankle := hip - pose.l_thigh * cos(pose.crowd_hip_l) - pose.l_shin * cos(pose.crowd_hip_l - pose.crowd_knee_l)
+			var current := Vector3(hip, ankle, pose._crowd_roll_l / 128.0)
+			if tick > 0:
+				peak = peak.max((current - previous).abs())
+			previous = current
+		check(peak.x < 0.015 and peak.y < 0.015 and peak.z < 0.10, "phase %.2f hip/ankle/pitch step %s" % [phase, peak])
+		check(absf(previous.y - p.ankle_y) < 0.002 and previous.z == 0.0, "phase %.2f foot rests flat" % phase)
+
+
 func test_stopped_crowd_promotion_is_silent_and_grounded() -> void:
 	var pose := HumanPose.new(BodyParams.from_identity(BodyParams.canonical("female")))
 	pose.snap(Vector3.ZERO, 0.0)
@@ -638,7 +786,8 @@ func test_crowd_slots_follow_the_current_pose_and_identity() -> void:
 		var expected := PackedFloat32Array([
 			bs.x.x, bs.y.x, bs.z.x, pos.x, bs.x.y, bs.y.y, bs.z.y, pos.y, bs.x.z, bs.y.z, bs.z.z, pos.z,
 			who.look.x | (0 if who.indoors else 16 << 16) | ((roundi(pose.attention.x * 128.0) & 7) << 21), who.look.y, who.look.z, pose.crowd_arm,
-			pose.crowd_hip_l, pose.crowd_knee_l + 4.0 * roundi(pose.crowd_yaw * 64.0), pose.crowd_hip_r, pose.crowd_knee_r + 4.0 * roundi(pose.crowd_load * 31.0)])
+			pose.crowd_hip_l + 8.0 * pose._crowd_roll_l, pose.crowd_knee_l + 4.0 * roundi(pose.crowd_yaw * 64.0),
+			pose.crowd_hip_r + 8.0 * pose._crowd_roll_r, pose.crowd_knee_r + 4.0 * roundi(pose.crowd_load * 31.0)])
 		var start: int = who.template * renderer.capacity * CrowdRenderer.STRIDE
 		check(renderer._all.slice(start, start + CrowdRenderer.STRIDE) == expected, "all 20 floats match on tick %d" % tick)
 		check_eq(renderer.count(), 2 if tick < 3 else 1, "all visible people submitted")

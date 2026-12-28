@@ -2,6 +2,10 @@
 
 Only verified facts go here, newest first.
 
+## 2026-12-28
+
+- [Crowd heel strike](docs/reports/crowd-step.md). Walkers roll over the toes and lift them before heel contact. The head stays closer to the near rig through the change of detail. The face and hair still change abruptly.
+
 ## 2026-12-27
 
 - [Crown proportions](docs/reports/crown-proportions.md). Adult heads now vary in breadth above the temples. The difference is clearer in the controlled views than on the street. The shaded scalp still has a pale band.
