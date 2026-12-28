@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-27
 
+- [Eye shadow and cheek colour](docs/reports/cheek-colour.md). Shaded eyes retain more lid colour, cheek flush varies by resident and rigid head rows share their skinning data. At five metres several eyes still look round and the white-haired profile loses contrast.
+
 - [Facial hair beside the mouth](docs/reports/curved-stubble.md). Curving the stubble line restored light to both cheeks under diffuse light. In profile the upper lip still looks drawn. Skin tone across the cheek remains too uniform.
 
 - [Black hair at five metres](docs/reports/dark-hair-reflections.md). Dark cuts retain visible locks without the blue sheen seen in trials. The angled fringe, shaded ponytail and iris still need work.

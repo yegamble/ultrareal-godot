@@ -15,6 +15,8 @@ contradicted carry a **[V2]** note.
 
 ## Five-metre variation · 2026-12-26
 
+Linux visual checks PASS for [shaded eyes and cheek variation](docs/reports/cheek-colour.md). The previous material failed both colour checks. [Linux measurements](BENCHMARKS.md#eye-shadow-and-cheek-colour--2026-12-28). Tier 2 Characters remains open.
+
 Linux visual checks PASS for the [curved stubble line](docs/reports/curved-stubble.md). The original material failed the new diffuse cheek check on Laptop and Medium. See [Linux results](BENCHMARKS.md#curved-stubble--2026-12-28). Tier 2 Characters remains open.
 
 Linux visual checks PASS for [dark hair reflections](docs/reports/dark-hair-reflections.md). Four black hair pans retained visible detail through translation. The temple edge still loses contrast in two strips. See [Linux measurements](BENCHMARKS.md#dark-hair-reflections--2026-12-28). Tier 2 Characters remains open.

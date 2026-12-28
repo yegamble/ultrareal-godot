@@ -111,6 +111,29 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Eye shadow and cheek colour · 2026-12-28
+
+[Five-metre captures](docs/reports/cheek-colour.md) against c7c720f. Linux x86-64, AMD EPYC 9V74, four CPUs of quota. Godot 4.5.2, Forward+ software Vulkan on llvmpipe, 1600×900 with FSR2. Laptop ran at 0.75 scale, Medium at 0.80. No M2, MacBook Neo or hardware GPU timings. Shader changes reuse the existing traits and texture reads.
+
+All 25 visual checks or sequences passed. The five-person glance used 23 draws and 199,734 primitives on Laptop, 35 and 332,890 on Medium, unchanged. The 16 comparison shots in the suburb held one near rig and 19 crowd bodies. The separate camera cut experiment held the same subject and pose throughout each run.
+
+Rigid head and scalp rows now reuse their bone weights within each build. Every surface array matched byte for byte on both detail levels for the ten capture subjects, five canonical bodies and one short-haired variant. Each run below uses ten warm-up pairs and 100 measured pairs of `_build()` in alternating order with one short-haired adult for near detail and all 16 cycling for crowd. Timing excludes joint setup. Negative paired changes mean less work on the new path.
+
+| Detail | Median before → after (ms) | Paired change (ms) | p95 before → after (ms) |
+| --- | ---: | ---: | ---: |
+| Near A | 32.822 → 31.847 | -0.686 | 41.750 → 39.593 |
+| Crowd A | 4.950 → 4.772 | -0.068 | 6.693 → 6.914 |
+| Near B | 32.445 → 31.301 | -0.758 | 40.590 → 40.210 |
+| Crowd B | 4.804 → 4.767 | -0.012 | 6.501 → 6.806 |
+| Near C | 31.138 → 31.389 | +0.182 | 43.927 → 39.424 |
+| Crowd C | 4.640 → 4.649 | +0.038 | 6.623 → 6.607 |
+
+Near p95 fell in all three runs. Paired median time improved in two of three. The smaller crowd builds showed no consistent gain and their p95 rose in two runs. These build measurements do not establish a frame-rate improvement.
+
+Four one-minute headless traces passed. The native walks reached 37 visible people. Frame p99 was 9.566 and 10.032 ms, peaks 55.835 and 35.095 ms. The longer frame included 50.121 ms in the test's route and camera update, 1.210 ms in people processing and 0.135 ms in the simulation client. The second peak included 20.587 ms in world processing.
+
+The stress runs submitted all 128 people on all 8,667 and 8,618 frames. Peaks were 30.587 and 53.248 ms. The slower peak included 21.895 ms in crowd buffer preparation with a 16.537 ms maximum write. Steal counters rose by 30 and 40 ms respectively in the surrounding windows. They cannot isolate a cause. The historical 255.7 ms frame remains unresolved.
+
 ## Curved stubble · 2026-12-28
 
 [Five-metre game captures](docs/reports/curved-stubble.md) against 84cf732 on x86-64 Linux, EPYC 9V74 with four CPUs of quota. Godot 4.5.2, Forward+ software Vulkan via llvmpipe, FSR2 at 1600×900, Laptop 0.75 and Medium 0.80. No Mac or hardware GPU timings. The near shader skips the old stubble calculation when absent. Stubbled faces add a quadratic falloff with no new samples. No frame-time gain established.
