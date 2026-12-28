@@ -22,6 +22,7 @@ extends RefCounted
 ##             else (around, coord)
 ##   BONES / WEIGHTS: 4 influences
 ##   CUSTOM1 (crowd templates only) = (segment a, segment b, weight of b, receding hair coverage)
+##   The crowd curtain reserves UV.x for the loose lock offset to the other cheek.
 ##   Rigid crowd cap only: CUSTOM1.xyz is the curl offset in metres and
 ##   UV stores the change in normal XZ. CUSTOM0.zy retains the cap UV.
 
@@ -121,7 +122,8 @@ func _build() -> Array:
 		_shoe(sg, 14 if near else 6)
 	if crowd:
 		_hair_shell(8, BodyParams.HAIR_SHORT, PART_HAIR)
-		_hair_curtain(10, PART_HAIR_LONG)
+		_hair_curtain(8, PART_HAIR_LONG)
+		_crowd_temple()
 		_ponytail()
 	else:
 		match p.hair_style:
@@ -3110,6 +3112,37 @@ func _temple_locks(phase: float, parting: float) -> void:
 	_wadd(HumanSkeleton.HEAD, 1.0)
 
 
+# One loose section hangs in front of the ear. The other side
+# stays tucked. Trade two curtain rows for five narrow rings.
+func _crowd_temple() -> void:
+	const PATH := [
+		Vector3(0.41, 0.72, 0.094), Vector3(0.484, 0.579, 0.124),
+		Vector3(0.505, 0.364, 0.142), Vector3(0.485, 0.169, 0.083),
+		Vector3(0.492, 0.027, 0.004),
+	]
+	_wreset()
+	_wadd(HumanSkeleton.HEAD, 1.0)
+	var prev := Vector3.ZERO
+	for j: int in PATH.size():
+		var pt: Vector3 = PATH[j]
+		var c := Vector3(-pt.x * p.head_w, p.chin_y + pt.y * p.head_h, pt.z * p.head_h)
+		var u := float(j) / (PATH.size() - 1)
+		var r := p.head_h * (0.030 + 0.012 * sin(PI * u) - 0.023 * u)
+		var start := _v.size()
+		for i: int in 4:
+			var th := TAU * i / 4.0
+			var pos := c + Vector3(cos(th) * r, 0.0, sin(th) * r * 1.5)
+			# Translate each ring without reversing its winding.
+			_vert(pos, Vector2(-2.0 * c.x, u), PART_HAIR_LONG, u, 0.11 + 0.05 * sin(th))
+		if j > 0:
+			_strip(start - 4, start, 4, prev, c)
+		if j == 0 or j == PATH.size() - 1:
+			var up := Vector3.UP if j == 0 else Vector3.DOWN
+			_tri(start, start + 1, start + 2, up)
+			_tri(start, start + 2, start + 3, up)
+		prev = c
+
+
 ## Long hair falling behind the head and over the upper back: a closed
 ## crescent loft from the occiput down to below the shoulders.
 func _hair_curtain(rings: int, part: float) -> void:
@@ -3150,6 +3183,11 @@ func _hair_curtain(rings: int, part: float) -> void:
 		var reach := 0.0
 		var follow := 0.0
 		if crowd:
+			# Start inside the short cap. Let the lock rest behind the
+			# pinna, then sweep forwards below the lobe and onto the back.
+			opening = 0.89 + 0.11 * smoothstep(0.0, 0.17, u)
+			fall = smoothstep(0.39, 0.09, v)
+			hem = hs * smoothstep(0.59, 1.0, u)
 			_wreset()
 			_wadd(HumanSkeleton.HEAD, 1.0 - neck)
 			_wadd(HumanSkeleton.CHEST, neck)
@@ -3179,7 +3217,20 @@ func _hair_curtain(rings: int, part: float) -> void:
 			var pos := Vector3(c.x + cxa * spread * rr, yy, c.z + sza * depth * rr)
 			var flow := k
 			var coverage := 1.0
-			if not crowd:
+			if crowd:
+				# Both faces of the edge follow the same lock. Keep its
+				# thickness as the lower ends spread across the shoulders.
+				flow = arc
+				pos = c.lerp(pos, opening)
+				var wave := sin(phase + 7.0 * u + a * 3.0)
+				pos.x += hs * fall * (0.007 * wave + 0.006 * edge * cxa)
+				pos.z += hs * (0.006 * wave - edge * (0.046 - 0.032 * fall))
+				pos.z -= 0.046 * s * edge * drop
+				if edge > 0.5:
+					var limit := 0.469 * p.head_w * rr
+					pos.x = lerpf(clampf(pos.x, -limit, limit), pos.x, fall)
+				pos.y += hem * (0.043 * absf(cxa) + 0.016 * wave)
+			else:
 				# Start the curtain inside the scalp to hide the top cap.
 				pos = c.lerp(pos, opening)
 				var wave: float = sin(phase + u * 8.0 + 3.0 * a)
@@ -3219,7 +3270,7 @@ func _hair_curtain(rings: int, part: float) -> void:
 				_wadd(HumanSkeleton.HEAD, 1.0 - wn)
 				_wadd(HumanSkeleton.CHEST, wn - free)
 				_wadd(HumanSkeleton.LOOSE_HAIR, free)
-			_vert(pos, Vector2(k, u), part, u, flow, coverage)
+			_vert(pos, Vector2(0.0 if crowd else k, u), part, u, flow, coverage)
 		if prev >= 0:
 			_crescent_strip(prev, start, n, prev_c + Vector3(0, 0, -0.03), c + Vector3(0, 0, -0.03))
 		else:

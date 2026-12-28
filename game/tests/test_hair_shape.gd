@@ -1359,3 +1359,80 @@ func test_rear_lock_detail() -> void:
 	var broken := Capture.rear_detail(image, patch)
 	check_eq(broken.x, 8.0, "only count the longest section")
 	check(broken.y > 0.045, "retain contrast against neighbouring pixels")
+
+
+func test_crowd_long_hair_clears_ear_rims() -> void:
+	for kind: String in CrowdRenderer.KINDS:
+		var p := BodyParams.from_identity(BodyParams.canonical(kind))
+		var mesh := HumanMesh.build(p, true)
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = mesh[Mesh.ARRAY_INDEX]
+		var rim := PackedVector3Array()
+		var count := 0
+		var shortest := -INF
+		var longest := INF
+		for i: int in points.size():
+			var k := 4 * i
+			if tags[k] == HumanMesh.PART_HEAD and tags[k + 2] == 0.75 and tags[k + 3] > 0.98:
+				rim.append(points[i] * 1000.0)
+			if tags[k] == HumanMesh.PART_HAIR_LONG:
+				count += 1
+				if tags[k + 1] == 1.0 and points[i].y < p.shoulder_y:
+					shortest = maxf(shortest, points[i].y)
+					longest = minf(longest, points[i].y)
+		check(count > 0 and count <= 100, kind + " stays inside the long hair budget")
+		check(shortest - longest > 0.07 * p.head_h, kind + " lengths vary over the shoulders")
+		if not check_eq(rim.size(), 12, kind + " has two six-point ear rims"):
+			continue
+		# Check both partings at rest and at the extremes of a glance.
+		# Transform the hair into skull space as in human_crowd.gdshader.
+		var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
+		var pivot := Vector3(0.0, p.eye_y, -0.01)
+		for side: float in [0.0, 1.0]:
+			for step: int in [-40, 0, 40]:
+				var yaw := step / 64.0
+				var follow := signf(yaw) * maxf(absf(step) - 5.0, 0.0) / 256.0
+				var posed := points.duplicate()
+				var lock := 0
+				for i: int in points.size():
+					if tags[4 * i] != HumanMesh.PART_HAIR_LONG:
+						continue
+					if uv[i].x != 0.0:
+						posed[i].x += side * uv[i].x
+						check(posed[i].x * (2.0 * side - 1.0) > 0.0, kind + " loose side")
+						lock += 1
+					var angle := lerpf(follow, yaw, smoothstep(-0.23, -0.055, points[i].y - p.eye_y))
+					# Millimetres keep the short edges well above the solver tolerance.
+					posed[i] = (pivot + (posed[i] - pivot).rotated(Vector3.UP, angle - yaw)) * 1000.0
+				check(lock > 0 and lock < count, kind + " separate lock and curtain")
+				var hits := _rim_crossings(posed, indices, tags, rim)
+				check_eq(hits, 0, "%s long hair clears ear rims at side %.0f turn %d" % [kind, side, step])
+
+
+func _rim_crossings(posed: PackedVector3Array, indices: PackedInt32Array,
+		tags: PackedFloat32Array, rim: PackedVector3Array) -> int:
+	var hits := 0
+	for j: int in range(0, indices.size(), 3):
+		var a := indices[j]
+		if tags[4 * a] != HumanMesh.PART_HAIR_LONG:
+			continue
+		var b := indices[j + 1]
+		var c := indices[j + 2]
+		for i: int in rim.size():
+			var end := i - 5 if i % 6 == 5 else i + 1
+			if Geometry3D.segment_intersects_triangle(rim[i], rim[end], posed[a], posed[b], posed[c]) != null:
+				hits += 1
+	return hits
+
+
+func test_crowd_long_hair_keeps_the_parting_side() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.hair_style = BodyParams.HAIR_LONG
+	p.glasses = false
+	p.seed = 10
+	var right := CrowdRenderer.pack_look(p, 0.4)
+	p.seed = 11
+	var left := CrowdRenderer.pack_look(p, 0.4)
+	check(right.x < 0 and left.x >= 0, "the loose lock stays opposite the part")
+	check_eq(right.x + (1 << 24), left.x, "shirt and hair class survive the sign change")
