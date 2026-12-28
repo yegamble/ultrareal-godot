@@ -2317,6 +2317,41 @@ func test_strip_matches_individual_triangles() -> void:
 	check_eq(strip._normal_sum, separate._normal_sum, "same order and area weighting")
 
 
+func test_limb_weights_change_between_rings() -> void:
+	for crowd: bool in [false, true]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical("male"))
+		m.j = HumanSkeleton.joints(m.p)
+		m.crowd = crowd
+		m.detail = HumanMesh.DETAIL_CROWD if crowd else HumanMesh.DETAIL_NEAR
+		var arm := 6 if crowd else HumanMesh.ARM_SIDES
+		var hand := 5 if crowd else HumanMesh.HAND_SIDES
+		var leg := 7 if crowd else 16
+		var shoe := 6 if crowd else 14
+		var wrist := m._arm(1.0, arm)
+		var palm := m._v.size()
+		m._hand(1.0, hand, wrist)
+		var hip := m._v.size()
+		m._leg(1.0, leg)
+		var heel := m._v.size()
+		m._shoe(1.0, shoe)
+		# Sample the actual ring vertices. The two caps follow the last shoe ring.
+		var toe := m._v.size() - shoe - 2
+		for sample: Vector3i in [
+			Vector3i(0, arm, HumanSkeleton.L_UPPER_ARM),
+			Vector3i(palm, hand, HumanSkeleton.L_HAND),
+			Vector3i(hip, leg, HumanSkeleton.L_UPPER_LEG),
+			Vector3i(heel, shoe, HumanSkeleton.L_FOOT),
+			Vector3i(toe, shoe, HumanSkeleton.L_TOES),
+		]:
+			var first := 4 * sample.x
+			check_eq(m._bones[first], sample.z, "refresh the blend at each joint")
+			for i: int in range(1, sample.y):
+				var at := first + 4 * i
+				check_eq(m._bones.slice(at, at + 4), m._bones.slice(first, first + 4), "same joints across the ring")
+				check_eq(m._w.slice(at, at + 4), m._w.slice(first, first + 4), "same weights across the ring")
+
+
 func test_surface_winding_and_weights() -> void:
 	var m := HumanMesh.new()
 	m.p = BodyParams.from_identity(BodyParams.canonical("male"))
