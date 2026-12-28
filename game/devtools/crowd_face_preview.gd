@@ -7,6 +7,7 @@ extends "res://devtools/people_preview.gd"
 ## "chin" checks the shadow across the jaw and upper throat in skylight.
 ## "glasses" compares dark and brass frames with the same bare face.
 ## "curls" isolates the hair outline by changing only the dye.
+## "eyes" checks gaze across two complexions at five metres.
 ## "shoulder" reverses a glance with the stride frozen at tick 60.
 
 
@@ -24,7 +25,7 @@ func _run(mode: String) -> void:
 		pose.snap(Vector3((i - 1) * 1.04, 0, 0), 0.0)
 		pose.activity = HumanPose.ACT_WALK
 		walkers.append(pose)
-	if mode in ["shoulder", "dye", "scalp", "chin", "glasses", "curls"]:
+	if mode in ["shoulder", "dye", "scalp", "chin", "glasses", "curls", "eyes"]:
 		cam.fov = 14
 		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		root.scaling_3d_scale = 1.0
@@ -38,6 +39,8 @@ func _run(mode: String) -> void:
 			ok = await _check_chin(crowd)
 		elif mode == "glasses":
 			ok = await _check_glasses(crowd)
+		elif mode == "eyes":
+			ok = await _check_eyes(crowd)
 		elif mode == "curls":
 			ok = await _check_curls(crowd)
 		else:
@@ -327,6 +330,56 @@ func _chin_row(frame: Image, centre: int, y: int) -> float:
 	for x: int in range(centre - 7, centre + 7):
 		total += _luma(frame.get_pixel(x, y))
 	return total / 14.0
+
+
+# Toggle the outermost gaze codes while keeping both skulls still.
+func _check_eyes(crowd: CrowdRenderer) -> bool:
+	var ok := true
+	for kind: int in [0, 1]:
+		var p := BodyParams.from_identity(BodyParams.canonical(CrowdRenderer.KINDS[kind]))
+		p.hair_style = BodyParams.HAIR_SHORT
+		p.glasses = false
+		var at := Vector3.UP * p.eye_y
+		cam.position = at + Vector3.BACK * 5.0
+		cam.look_at(at)
+		cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))
+		var look := CrowdRenderer.pack_look(p, 0.24 if kind == 0 else 0.78)
+		var frames: Array[Image] = []
+		for code: int in [-3, 0, 3]:
+			crowd.begin()
+			crowd.add(kind, Transform3D.IDENTITY, look, true, 0.0, 0.0, 0.0, 0.0, 0.0,
+				0.0, 0.0, code / 128.0)
+			crowd.commit()
+			await process_frame
+			RenderingServer.force_draw(false, 0.05)
+			frames.append(root.get_texture().get_image())
+			BenchUtil.save_image(frames.back(), out_dir.path_join("eyes%d-%d.png" % [kind, code]))
+		# Fixed eye centres at 180 pixels per head height on these two
+		# templates. Compare patches on either side of each pupil.
+		for side: int in [-1, 1]:
+			var x := 400 + side * (25 if kind == 0 else 22)
+			var cheek := _eye_patch(frames[1], x, 238)
+			if cheek < 1.0:
+				return false
+			var left := _eye_patch(frames[2], x - 4, 225) - _eye_patch(frames[0], x - 4, 225)
+			var right := _eye_patch(frames[0], x + 4, 225) - _eye_patch(frames[2], x + 4, 225)
+			var brow := _eye_patch(frames[1], x, 210)
+			var lid := _eye_patch(frames[1], x, 217)
+			var centre := _eye_patch(frames[1], x, 225)
+			var corners := 0.5 * (_eye_patch(frames[1], x - 7, 225) + _eye_patch(frames[1], x + 7, 225))
+			print("Eye %d gaze %.2f %.2f brow %.2f iris %.2f" % [x, left / cheek,
+				right / cheek, (lid - brow) / cheek, (corners - centre) / cheek])
+			ok = ok and minf(left, right) > 0.20 * cheek and lid - brow > 0.095 * cheek
+			ok = ok and corners - centre > 0.12 * cheek and corners < 1.05 * cheek
+	return ok
+
+
+func _eye_patch(image: Image, x: int, y: int) -> float:
+	var total := 0.0
+	for row: int in range(y - 2, y + 2):
+		for col: int in range(x - 2, x + 2):
+			total += _luma(image.get_pixel(col, row))
+	return total / 16.0
 
 
 # Keep the same exposed temples and eye line at five metres. Toggle
