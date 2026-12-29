@@ -485,6 +485,71 @@ func test_ponytail_spreads_below_the_tie() -> void:
 		check(spans[9].x < 0.55 * middle.x and spans[9].y < 0.55 * middle.y, "tips taper in both views")
 
 
+func test_crowd_ponytail_length_flag() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.hair_style = BodyParams.HAIR_PONYTAIL
+	p.glasses = true
+	p.seed = 12  # Short, oval brass frames.
+	var short := CrowdRenderer.pack_look(p, 0.4)
+	p.seed = 36  # Same frames, long.
+	check_eq(CrowdRenderer.pack_look(p, 0.4), short - Vector3i(1 << 24, 0, 0), "only the length flag changes")
+	for phase: int in 43:
+		p.seed = phase - 43
+		var look := CrowdRenderer.pack_look(p, 0.4)
+		var length := 0.235 + 0.064 * cos(TAU * phase / 43.0)
+		check_eq(look.x < 0, length > 0.235, "nearest length for phase %d" % phase)
+		# Mimic the outdoor and signed gaze bits set after packing.
+		var flags := (1 << 20) | (7 << 21)
+		var red := PackedFloat32Array([look.x | flags])[0]
+		check_eq(int(red) & 0xffffff, short.x | flags, "preserve shirt, hair class and gaze")
+
+
+func test_crowd_ponytail_profile() -> void:
+	for kind: String in CrowdRenderer.KINDS:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+		m.crowd = true
+		m.detail = HumanMesh.DETAIL_CROWD
+		m._ponytail()
+		if not check_eq(m._v.size(), 27, kind + " five rings and two caps"):
+			continue
+		var s := m.p.height / 1.75
+		var hs := m.p.head_h / 0.23
+		var root := m._v[25] - Vector3.UP * 0.006
+		check_eq(m._uv[25], Vector2.ZERO, kind + " tie stays fixed")
+		check_eq(m._uv[26], m._uv[20], kind + " tip follows final ring")
+		var span: Array[Vector2] = []
+		for row: int in 5:
+			var start := 5 * row
+			var low := Vector3.INF
+			var high := -Vector3.INF
+			var adjust := m._uv[start]
+			var centre_y := 0.0
+			for i: int in range(start, start + 5):
+				check_eq(m._uv[i], adjust, kind + " one offset per section")
+				low = low.min(m._v[i])
+				high = high.max(m._v[i])
+				centre_y += m._v[i].y * 0.2
+			span.append(Vector2(high.x - low.x, high.z - low.z) / hs)
+			var u := m._c0[4 * start + 1]
+			# Use the centroid to ignore the two staggered ends.
+			var drop := root.y - centre_y
+			check_near(drop / s, 0.194 * u, 0.0001, kind + " short fall")
+			check_near((drop + adjust.y) / s, 0.276 * u, 0.0001, kind + " long fall")
+			# The extremes of the pentagon are symmetric in depth.
+			var sweep := root.z - 0.5 * (low.z + high.z)
+			var hood := 0.072 * (1.0 - pow(1.0 - u, 2.4))
+			check(adjust.x >= 0.0, kind + " never pull the ends into the hood")
+			check_near((sweep + adjust.x) / s, maxf(sweep / s, hood), 0.0001, kind + " clear the shared hood")
+			if row == 4:
+				check(high.y - low.y > 0.015 * hs, kind + " ends fall at different heights")
+			if row >= 3:
+				check(sweep > 0.035 * hs, kind + " no hook back into the collar")
+		check(span[2].x > 1.4 * span[1].x, kind + " fan opens under the tie")
+		check(span[2].y > 0.60 * span[2].x and span[2].y < 0.90 * span[2].x, kind + " oval profile")
+		check(span[4].length() < 0.50 * span[2].length(), kind + " taper towards the end")
+
+
 func test_tail_locks_follow_the_bundle() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("female"))
 	p.top = BodyParams.Top.HOODIE

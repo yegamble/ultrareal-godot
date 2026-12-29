@@ -126,12 +126,17 @@ static func pack_look(p: BodyParams, skin_v: float) -> Vector3i:
 		# The complement distinguishes oval frames even on an all-zero word.
 		if posmod(p.seed, 3) == 0:
 			skin_word = ~skin_word
-	# Shift curls or a right-side loose lock into [-2^24, -1]. The low 24 bits stay intact so
+	# Shift the alternate cut into [-2^24, -1]. The low 24 bits stay intact so
 	# add() can still OR in the outdoor and gaze bits before upload.
 	var shirt_word := pack565(p.top_color) | (flags << 16)
 	# Match HumanMesh._temple_locks, where the loose side opposes the part.
 	var right_lock := hair_cls == 1 and (p.seed & 1) == 0
-	if p.hair_style == BodyParams.HAIR_CURLY or right_lock:
+	# The long half of the near ponytail's 43-phase cosine.
+	var long_tail := false
+	if hair_cls == 2:
+		var phase := posmod(p.seed, 43)
+		long_tail = phase <= 10 or phase >= 33
+	if p.hair_style == BodyParams.HAIR_CURLY or right_lock or long_tail:
 		shirt_word -= 1 << 24
 	return Vector3i(shirt_word, skin_word, hair_word)
 
