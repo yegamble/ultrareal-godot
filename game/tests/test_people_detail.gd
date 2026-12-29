@@ -2505,6 +2505,61 @@ func test_crowd_fingers() -> void:
 				check(tips[i + 1].x - tips[i].x > 0.08, "separate fingertips in silhouette")
 
 
+# Sample the projected shirt and sleeve together. A flat arm cap used
+# to push the outline sideways by up to 24 mm in one 4 mm row.
+func test_crowd_shoulder_slope() -> void:
+	for kind: String in CrowdRenderer.KINDS:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+		m.j = HumanSkeleton.joints(m.p)
+		m.crowd = true
+		m.detail = HumanMesh.DETAIL_CROWD
+		m._trunk(14)
+		for sg: float in [-1.0, 1.0]:
+			var first := m._v.size()
+			m._arm(sg, 6)
+			check_eq(m._v.size() - first, 50, "reuse the eight sleeve sections and caps")
+			for swing: float in [-0.5, 0.0, 0.5]:
+				var edge := _shoulder_outline(m, sg, swing)
+				var peak := 0.0
+				for i: int in range(1, edge.size()):
+					peak = maxf(peak, edge[i] - edge[i - 1])
+				check(peak < 12.0, "%s sleeve follows the shoulder through arm swing" % kind)
+				check(edge[-1] - edge[0] > 45.0, "keep the rounded deltoid outside the shirt")
+				if swing == 0.0:
+					# From 60 to 144 mm below the shoulder, avoid a
+					# vertical side wall in place of the upper arm.
+					check(edge[-1] - edge[18] > 5.0, "sleeve widens toward the biceps")
+
+
+func _shoulder_outline(m: HumanMesh, sg: float, swing: float) -> PackedFloat32Array:
+	var bone := HumanSkeleton.L_UPPER_ARM if sg > 0.0 else HumanSkeleton.R_UPPER_ARM
+	var segment := HumanSkeleton.SEGMENT_OF_BONE[bone]
+	var pivot := m.j[bone]
+	var mm := 1750.0 / m.p.height
+	var points := PackedVector2Array()
+	for i: int in m._v.size():
+		var pos := m._v[i]
+		var blend := m._c1[4 * i + 2]
+		var w := 1.0 - blend if m._c1[4 * i] == segment else 0.0
+		if m._c1[4 * i + 1] == segment:
+			w += blend
+		pos = pos.lerp(pivot + (pos - pivot).rotated(Vector3.RIGHT, -swing), w)
+		points.append(Vector2(pos.x * sg, m.p.shoulder_y - pos.y) * mm)
+	var outline := PackedFloat32Array()
+	outline.resize(40)
+	for i: int in m._idx.size():
+		var a := points[m._idx[i]]
+		var b := points[m._idx[i - 2 if i % 3 == 2 else i + 1]]
+		if maxf(a.x, b.x) < 100.0 or a.y == b.y:
+			continue
+		for k: int in outline.size():
+			var t := inverse_lerp(a.y, b.y, k * 4.0 - 12.0)
+			if t >= 0.0 and t <= 1.0:
+				outline[k] = maxf(outline[k], lerpf(a.x, b.x, t))
+	return outline
+
+
 func test_limb_weights_change_between_rings() -> void:
 	for crowd: bool in [false, true]:
 		var m := HumanMesh.new()

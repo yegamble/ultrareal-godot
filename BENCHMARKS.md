@@ -111,6 +111,31 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd hairline and shoulders · 2026-12-29
+
+[Five-metre images and limitations](docs/reports/crowd-hairline-shoulders.md) compared with 012ecba. Repeat the first five walkers in `people_five_metres.gd` at tick 122, 1600 × 900, 42° vertical field of view. Each crop starts 42 pixels above the projected eye.
+
+For both shoulders in front and reverse light on Medium, measure the largest outward contour step between adjacent rows 90–121 at least 32 px from centre. Require two adjacent pixels differing by over 12 levels in any channel from that side’s median background at 65–74 px. The mean peak step fell from 5.15 to 2.05 px and the count reaching 4 px fell from 17/20 to 0/20. The detailed rig averaged 3.05 px with 4/20 reaching 4 px. The blue polo in MOT17-09 at 4 s gave 3 and 4 px and the unobstructed side of the purple jacket in MOT17-02 at 12.9 s gave 4 px. Garments and image scales differ. The first revision had the same mean but left a 19-row vertical edge on the red sleeve from behind. The final slope leaves eight rows.
+
+Measure the maximum positive adjacent-row jump in luma (0.299 R + 0.587 G + 0.114 B) per column within ±8 px of centre, using row intervals [26,40), [28,40), [38,51), [29,41) on four foreheads. Across 68 columns, the median fell from 60.5 to 45.8 in front light, 42.1 to 33.2 in reverse and 21.0 to 13.2 in shade. The detailed rig measured 37.0, 23.1 and 14.0. In front light 51 columns exceeded 55 levels before, 15 after and nine on the detailed rig.
+
+In 13 × 13 patches divide the mean of those column peaks by the mean column range. At 960 × 540, MOT17-02 at 12.9 and 13.2 s from (516,214) and (517,215) gave 37% and 28%. MOT17-09 at 14.9 and 15.2 s from (227,104) and (126,87) gave 32% and 31%. For walker two, starting six pixels left and 16 above the projected eye, the ratios went from 59% to 48% in front, 59% to 38% in shade and 60% to 55% in reverse. The long-lens `parting` check in `crowd_face_preview.gd` uses dark dye at 800 × 450 and about 180 px per head. The peak step was 35.6–37.0 over spans of 124–129 levels on the two templates and seeds.
+
+Sample the sagittal profile at rest every 1% of head height from 4% to 36% above the chin. Against the corresponding detailed mesh, mean absolute depth error fell from 1.32 to 0.85 mm and 1.72 to 0.69 mm on the two templates. The upper lip at 21% now projects 3.27 and 2.54 mm beyond the hollow at 26%. Both lip and nose were distinguishable in 22/22 sampled walk frames.
+
+The [128-person render probe](#crowd-nose-and-lips--2026-12-28) uses four warmups and ten synchronous draws with readback at 1600 × 900. Linux EPYC 9V74 with four CPUs of quota, Vulkan llvmpipe and Godot 4.5.2. Repeat both orders and pool 20 samples per revision per preset.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 832.3 (702–1,096) | 893.7 (762–1,129) | 15 | 787,974 |
+| Medium, 0.80 FSR2 | 1,194.8 (1,067–1,485) | 1,194.6 (1,059–1,445) | 25 | 1,313,290 |
+
+The pooled Laptop median rose 7.4%. Medium moved less than 0.1%. With the previous build first, median times went from 861 to 844 ms on Laptop and 1,211 to 1,149 ms on Medium. With the revision first, the previous and revised medians were 789 and 945 ms on Laptop, 1,158 and 1,221 on Medium. The order reverses the direction on both presets. The possible Laptop cost needs a repeat on a hardware GPU. This synchronous software rendering and readback test cannot predict M2 or MacBook Neo frame rates.
+
+The first of the [headless minutes](#complete-walk-intervals) failed the optional 60 ms people limit. The Laptop walk covered 8,638 frames with 37 visible at peak, p99 9.691 ms and maximum 86.819 ms (frame 427, 47.123 ms on people). A different frame, 1,678, took 66.325 ms including 63.806 ms on people. Two detailed poses took 49.228 ms, including 25.945 ms on the upper body. In the 69.31 ms window, Linux recorded 66.66 ms of main-thread runtime, no queue time, faults or quota throttles, and six 10 ms steal ticks on CPU 1. These counters overlap. They cannot separate guest work from host delays or attribute the stall to a particular pose operation.
+
+The immediate repeat and stress run passed. The repeat recorded 8,693 frames with 37 visible at peak and p99 9.286 ms. Its 25.282 ms peak included 0.307 ms on people and 0.199 ms in physics. The stress run submitted all 128 people on each of 8,627 frames. Its peak was 51.352 ms with 49.523 ms on people. The historical 255.7 ms pause remains unresolved.
+
 ## Crowd posture and long hair · 2026-12-29
 
 [Five-metre captures and limitations](docs/reports/crowd-temple-edge.md) against 0f8b709. For both five-person casts in `people_five_metres.gd`, advance straight at 1.49226 m/s or stand outdoors at 60 Hz. For ticks 87–181 transform the rest point (0, eye height, −10 mm) with the detailed head joint. Measure the absolute forward difference to the shared eye pivot with the same root travel and height and girth scales. The new estimate includes the shader’s saturated chin displacement, (1 + 1.3 × bend) percent of template stature times the depth scale. This isolates forward placement. It excludes vertical error, lateral sway and facial shape.

@@ -332,8 +332,9 @@ func test_crowd_curl_offsets_follow_the_skull() -> void:
 				var col := count % 14
 				if col < 2 or col > 5:
 					check(uv[i] == Vector2.ZERO, kind + " part leaves ears and nape fixed")
-				else:
-					check(offset.y != 0.0, kind + " fringe carries the root flag")
+				# The soft edge extends one column beyond either side of
+				# the parted forehead and fades out before the ears.
+				check((offset.y != 0.0) == (col >= 1 and col <= 6), kind + " fringe carries the root flag")
 				if absf(sin(tags[k + 2] * TAU)) < 0.40:
 					check(offset.is_zero_approx(), kind + " closed root above ear")
 			elif offset.x == 0.0:
