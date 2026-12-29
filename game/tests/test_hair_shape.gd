@@ -1706,6 +1706,31 @@ func test_narrow_hair_tips_keep_their_order() -> void:
 	check(stagger > 0.05 * p.head_h, "the ends do not repeat in short groups")
 
 
+func test_short_layers_rise_over_a_hood_but_not_a_flat_knit() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var p := BodyParams.from_identity(Capture.AGE_CAST[0])
+	p.hair_style = BodyParams.HAIR_LONG
+	var knit := HumanMesh.new()
+	knit.p = p
+	knit.detail = HumanMesh.DETAIL_NEAR
+	p.top = BodyParams.Top.KNIT
+	knit._hair_curtain(28, HumanMesh.PART_HAIR_LONG)
+	var hood := HumanMesh.new()
+	hood.p = p
+	hood.detail = HumanMesh.DETAIL_NEAR
+	p.top = BodyParams.Top.HOODIE
+	hood._hair_curtain(28, HumanMesh.PART_HAIR_LONG)
+	var scale := p.height / 1.75
+	var stride := 24
+	var lift := hood._v[16 * stride + 3].y - knit._v[16 * stride + 3].y
+	check(lift > 0.009 * scale and lift < 0.020 * scale, "the hair rises over the hood before turning down")
+	check(hood._v[27 * stride + 3].y < knit._v[27 * stride + 3].y - 0.006 * scale, "the ends hang over the roll")
+	var step := INF
+	for i: int in range(stride, 28 * stride):
+		step = minf(step, hood._v[i - stride].y - hood._v[i].y)
+	check(step > 0.001 * scale, "the rise must not fold the surface back on itself")
+
+
 func test_short_hair_waves_clear_the_shoulder_line() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	# At this phase, a high wave and the outside stagger coincide.

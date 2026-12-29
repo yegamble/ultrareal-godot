@@ -3422,7 +3422,9 @@ func _hair_curtain(rings: int, part: float) -> void:
 	var tip_scale := minf(p.head_h, y_top - y_bot) / 0.23
 	# Short layers can curl back above the shoulder where the outside
 	# stagger meets a high wave. Let both ends hang a little farther.
-	var short_cut := smoothstep(0.090 * s, 0.045 * s, p.shoulder_y - y_bot)
+	var short_cut := 0.0
+	if not crowd and p.top == BodyParams.Top.HOODIE:
+		short_cut = smoothstep(0.090 * s, 0.045 * s, p.shoulder_y - y_bot)
 	var head_c := Vector3(0.0, 0.0, -0.012 * s)
 	var prev: int = -1
 	var prev_c: Vector3
@@ -3497,7 +3499,11 @@ func _hair_curtain(rings: int, part: float) -> void:
 			var t := (p.chin_y + 0.674 * p.head_h - yy) / (0.205 * hs)
 			reach = 1.0 - smoothstep(1.04, 1.35, t)
 			follow = _lock_weight(t, false)
-		var tip_drop := 0.012 * tip_scale * short_cut * taper * settle
+		# Clear the hood as the hair crosses its upper fold. Guide the
+		# ends down the far side of the fold.
+		if short_cut > 0.0:
+			var crest := smoothstep(0.30, 0.60, u) * (1.0 - smoothstep(0.60, 0.88, u))
+			yy += tip_scale * short_cut * (0.016 * crest - 0.012 * taper * settle)
 		var start: int = _v.size()
 		for i: int in n:
 			# Crescent: outer arc from left-front around the back to right-front,
@@ -3571,7 +3577,7 @@ func _hair_curtain(rings: int, part: float) -> void:
 					# A regular wave repeated nearly every third column.
 					# Vary the spacing with the bend of each shoulder lock.
 					var tip := cos(7.3 * a + phase - 0.5 * bend)
-					pos.y += hem * (0.025 * absf(cxa) - 0.016 * tip) - tip_drop
+					pos.y += hem * (0.025 * absf(cxa) - 0.016 * tip)
 					# Shorter surface layers expose the lengths underneath.
 					if outer and taper > 0.0:
 						pos.y += tip_scale * taper * (0.010 + 0.004 * sin(phase + 9.0 * a))
