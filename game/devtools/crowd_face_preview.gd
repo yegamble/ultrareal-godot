@@ -7,7 +7,7 @@ extends "res://devtools/people_preview.gd"
 ## "beards" checks the mouth, chin and cheek across four facial hair states.
 ## "chin" checks jaw shadow in skylight and cheek response to a low rear sun.
 ## "glasses" compares dark and brass frames with the same bare face.
-## "temples" checks where short and curly hair meet the ear on both profiles.
+## "temples" checks the fit of the fringe and the exposed ear on both profiles.
 ## "curls" isolates the hair outline by changing only the dye.
 ## "collars" checks the cut of eight necklines on a single template.
 ## "eyes" checks gaze, nose and lip shadows across two complexions at five metres.
@@ -257,17 +257,8 @@ func _check_temples(crowd: CrowdRenderer) -> bool:
 		for side: int in [-1, 1]:
 			cam.position = Vector3(5.0 * side, p.chin_y, 0.0)
 			cam.look_at(Vector3.UP * p.chin_y)
-			var frames: Array[Image] = []
-			for dye: int in [0, 5]:
-				p.hair_color = BodyParams.HAIR_COLORS[dye]
-				crowd.begin()
-				crowd.add(kind, Transform3D.IDENTITY, CrowdRenderer.pack_look(p, 0.4), true,
-					0.0, 0.0, 0.0, 0.0, 0.0)
-				crowd.commit()
-				await process_frame
-				RenderingServer.force_draw(false, 0.05)
-				frames.append(root.get_texture().get_image())
-				BenchUtil.save_image(frames.back(), out_dir.path_join("temple%d-%d-%d.png" % [kind, side, dye]))
+			var frames := await _temple_dyes(crowd, kind, side, p)
+			var holes := _fringe_gaps(frames[1], side)
 			# Offsets in head heights from the chin. Follow the projected
 			# hairline just above the ear for each cut.
 			var top := -0.65 if kind == 0 else -0.59
@@ -280,7 +271,64 @@ func _check_temples(crowd: CrowdRenderer) -> bool:
 			var ear := _dye_change(frames[0], frames[1], patch)
 			print("Profile %d side %d dye at temple %.2f brow %.2f ear %.2f" % [kind, side, tip, brow, ear])
 			ok = ok and tip > 4.0 and brow < 2.0 and ear < 2.0
+			if kind == 0:
+				# Same head and dye. A ponytail pulls the front roots
+				# back relative to the short cut, leaving more skin.
+				p.hair_style = BodyParams.HAIR_PONYTAIL
+				var tied := await _temple_dyes(crowd, kind, side, p)
+				p.hair_style = BodyParams.HAIR_SHORT
+				holes += _fringe_gaps(tied[1], side)
+				var retreat := _temple_width(frames, side) - _temple_width(tied, side)
+				print("Tied hair pulls back %.2f px" % retreat)
+				ok = ok and retreat > 0.25 and retreat < 4.0
+			print("Sky pixels within the fringe ", holes)
+			ok = ok and holes == 0
 	return ok
+
+
+func _temple_dyes(crowd: CrowdRenderer, kind: int, side: int, p: BodyParams) -> Array[Image]:
+	var frames: Array[Image] = []
+	for dye: int in [0, 5]:
+		p.hair_color = BodyParams.HAIR_COLORS[dye]
+		crowd.begin()
+		crowd.add(kind, Transform3D.IDENTITY, CrowdRenderer.pack_look(p, 0.4), true,
+			0.0, 0.0, 0.0, 0.0, 0.0)
+		crowd.commit()
+		await process_frame
+		RenderingServer.force_draw(false, 0.05)
+		frames.append(root.get_texture().get_image())
+		var prefix := "tied" if p.hair_style == BodyParams.HAIR_PONYTAIL else "temple"
+		BenchUtil.save_image(frames.back(), out_dir.path_join("%s%d-%d-%d.png" % [prefix, kind, side, dye]))
+	return frames
+
+
+# At 180 px per head height, count dye-sensitive pixels across a
+# 20-row strip of the temple between the ear and the forehead.
+func _temple_width(frames: Array[Image], side: int) -> float:
+	var count := 0
+	for y: int in range(92, 112):
+		for offset: int in 38:
+			var x := 400 - side * offset
+			if absf(_luma(frames[0].get_pixel(x, y)) - _luma(frames[1].get_pixel(x, y))) > 8.0:
+				count += 1
+	return count / 20.0
+
+
+# Scan from the forehead towards the sky. Only count a gap if
+# the hair silhouette comes back beyond it, floating off the face.
+func _fringe_gaps(frame: Image, side: int) -> int:
+	var gaps := 0
+	for y: int in range(58, 119):
+		var sky := frame.get_pixel(270, y)
+		var run := 0
+		for offset: int in range(30, 85):
+			var diff := frame.get_pixel(400 - side * offset, y) - sky
+			if Vector3(diff.r, diff.g, diff.b).length_squared() < 0.0022:
+				run += 1
+			else:
+				gaps += run
+				run = 0
+	return gaps
 
 
 # Measure the width above the temples at 180 px per head height. A dye

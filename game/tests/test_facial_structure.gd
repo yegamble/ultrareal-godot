@@ -1291,12 +1291,33 @@ func test_crowd_cheek_and_socket_slopes() -> void:
 		var before := 0.0
 		var after := 0.0
 		var changed := 0
+		var lateral := 0
+		var raw_turn := 0.0
+		var turn := 0.0
 		for i: int in normals.size():
 			var original := raw[i].normalized()
 			if original.is_equal_approx(normals[i]):
 				continue
-			changed += 1
 			var mm := mesh._uv[i] * 230.0
+			var around := mesh._c0[i * 4 + 2]
+			if mesh._c0[i * 4] == HumanMesh.PART_HEAD and around > 0.0 and around < 0.125:
+				lateral += 1
+				check(absf(mm.y + 48.0) < 4.0 or absf(mm.y + 21.0) < 4.0, "keep the turn below the eye")
+				check_near(normals[i].length(), 1.0, 0.00001, "unit side normal")
+				if around < 0.06:
+					check(original.angle_to(normals[i]) < deg_to_rad(9.0), "retain the plane by the ear")
+					continue
+				# Start at the fitted cheek. Include the last interval past
+				# the join so a steep change simply moved back still counts.
+				var step := -1 if mm.x > 0.0 else 1
+				var inner := normals[i - step]
+				var outer := normals[i + 2 * step]
+				var side := raw[i + step].normalized()
+				raw_turn += maxf(inner.angle_to(original), maxf(original.angle_to(side), side.angle_to(outer)))
+				side = normals[i + step]
+				turn += maxf(inner.angle_to(normals[i]), maxf(normals[i].angle_to(side), side.angle_to(outer)))
+				continue
+			changed += 1
 			check(mesh._c0[i * 4] == HumanMesh.PART_HEAD and absf(mm.x) > 12.0 and absf(mm.x) < 64.0, "only the frontal patch changes")
 			var col := 1 if absf(mm.x) > 36.0 else 0
 			var target := Vector3(6.04, -2.27, 8.0)
@@ -1311,9 +1332,11 @@ func test_crowd_cheek_and_socket_slopes() -> void:
 			before += original.angle_to(target)
 			after += normals[i].angle_to(target)
 			check_near(normals[i].length(), 1.0, 0.00001, "unit surface normal")
+		check_eq(lateral, 0 if mesh.p.age < 18.0 else 8, kind + " only adults round both cheek rows")
 		if mesh.p.age < 18.0:
 			check_eq(changed, 0, kind + " keeps its own profile")
 			continue
+		check(turn < raw_turn * 0.95, kind + " soften the sharpest turn across the cheek")
 		check_eq(changed, 10, kind + " fits five points on each cheek")
 		print("    %s mean orbit deviation %.2f -> %.2f degrees" % [kind, rad_to_deg(before / 10.0), rad_to_deg(after / 10.0)])
 		check(after < 0.65 * before and after > 0.2 * before, "approach the measured slopes while retaining template shape")

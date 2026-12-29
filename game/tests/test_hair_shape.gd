@@ -235,13 +235,24 @@ func test_crowd_temples_clear_ear_rims() -> void:
 					front = maxf(front, point.z)
 					back = minf(back, point.z)
 			check((front - back) * 0.001 > 0.05 * p.head_h, kind + " upper ear breadth")
-		for curl: int in 2:
+		for cut: int in [BodyParams.HAIR_SHORT, BodyParams.HAIR_CURLY, BodyParams.HAIR_PONYTAIL]:
 			var posed := points.duplicate()
 			for i: int in range(first, first + 14 * 8 + 1):
 				var k := 4 * i
-				posed[i] = (points[i] + curl * Vector3(data[k], data[k + 1], data[k + 2])) * 1000.0
+				var delta := Vector3(data[k], data[k + 1], data[k + 2])
+				if cut == BodyParams.HAIR_CURLY:
+					posed[i] += delta
+				elif cut == BodyParams.HAIR_PONYTAIL and delta.x == 0.0:
+					posed[i] -= delta * Vector3(0.0, 0.5, 0.2)
+				posed[i] *= 1000.0
 			var hits := _rim_crossings(posed, mesh[Mesh.ARRAY_INDEX], tags, rim, HumanMesh.PART_HAIR)
-			check_eq(hits, 0, "%s temple clears ear rims, curl %d" % [kind, curl])
+			check_eq(hits, 0, "%s temple clears ear rims, cut %d" % [kind, cut])
+			for col: int in range(2, 6):
+				var i := first + col
+				var t := inverse_lerp(tags[4 * i + 3], tags[4 * (i + 14) + 3], 0.5)
+				var edge := posed[i].lerp(posed[i + 14], t)
+				check(_touches_forehead(mesh, edge, 5.0 * p.head_h / 0.23),
+					"%s cut %d root %d meets forehead" % [kind, cut, col])
 			for col: int in [0, 7]:
 				# In profile the half-coverage edge should meet the ear
 				# near eye level, then climb towards the forelock.
@@ -253,6 +264,23 @@ func test_crowd_temples_clear_ear_rims() -> void:
 				var rise := posed[j].lerp(posed[j + 14], u) - tip
 				check(absf(tip.y * 0.001 - p.eye_y) < 0.05 * p.head_h, kind + " sideburn height")
 				check(rise.z > 0.25 * rise.y and rise.z < 0.90 * rise.y, kind + " temple slope")
+
+
+# The half-coverage boundary can show a narrow fringe but cannot float
+# a centimetre ahead of the face. Test the actual forehead triangles in mm.
+func _touches_forehead(mesh: Array, edge: Vector3, tolerance: float) -> bool:
+	var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+	var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+	var indices: PackedInt32Array = mesh[Mesh.ARRAY_INDEX]
+	var reach := Vector3.BACK * tolerance
+	for j: int in range(0, indices.size(), 3):
+		var a := indices[j]
+		if tags[4 * a] != HumanMesh.PART_HEAD:
+			continue
+		if Geometry3D.segment_intersects_triangle(edge + reach, edge - reach, points[a] * 1000.0,
+				points[indices[j + 1]] * 1000.0, points[indices[j + 2]] * 1000.0) != null:
+			return true
+	return false
 
 
 func test_crowd_curl_offsets_follow_the_skull() -> void:
@@ -276,8 +304,13 @@ func test_crowd_curl_offsets_follow_the_skull() -> void:
 			# the offset. A nonzero index would bind a lock to a leg.
 			check(int(offset.x + 0.5) == 0 and int(offset.y + 0.5) == 0, kind + " rigid curl")
 			check(offset.length() < 0.15 * p.head_h, kind + " bounded volume")
-			if count < 28 and absf(sin(tags[k + 2] * TAU)) < 0.40:
-				check(offset.is_zero_approx(), kind + " closed root above ear")
+			# The tied style shares only the two YZ-only root rings.
+			if count < 28:
+				check(offset.x == 0.0, kind + " root can pull back for the ponytail")
+				if absf(sin(tags[k + 2] * TAU)) < 0.40:
+					check(offset.is_zero_approx(), kind + " closed root above ear")
+			elif offset.x == 0.0:
+				check(offset.is_zero_approx(), kind + " tied crown stays in place")
 			if tags[k + 1] > 0.68 and tags[k + 1] < 0.90:
 				var side := 0 if points[i].x < 0.0 else 1
 				span[side] = maxf(span[side], absf(points[i].x))

@@ -111,6 +111,39 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd hair roots · 2026-12-28
+
+[Game captures against d8202f3 and video observations](docs/reports/crowd-hair-roots.md). On each shared head, sample columns 2–5 of the fringe where interpolated coverage reaches 0.5. Cast along the head's Z axis into the forehead triangles. Normalize distances to a 230 mm head height. The old curly edge stood 8.5–17.2 mm forward across 16 samples, mean 14.1 mm. The revised range is −2.3 to +0.7 mm, mean absolute distance 0.93 mm. All 48 revised samples across short, tied and curly cuts meet the 5 mm limit and both ear rims stay clear. The previous mesh fails the new test.
+
+At 800 × 450 the temples mode of crowd_face_preview.gd scans rows 58–118 outward from the forehead, counting sky only where the silhouette resumes. Across six profiles at 180 px per head it counted 200 px before and zero after. Dye changes measured 0.55 and 1.30 px less temple coverage on tied hair than short hair, previously zero on both sides. Brow and ear patches stayed unchanged. At five metres the [six-row temple retreat](#crowd-temple--2026-12-28) went from 5/5/5 to 3/3/4 px. The detailed profiles measure 4/2/3.
+
+For the cheek, take three-row mean luma 8–12 px below each eye. Over the 17 px leading up to the eye, divide the steepest three-pixel rise by the luma range. Median percentages on residents 1, 2, 3 and 5 follow. Hair covers the fourth cheek. Use the eye centres from the temple comparison and (537,56) detailed or (529,58) crowd for the fifth.
+
+| Sunlit cheek | 1 | 2 | 3 | 5 |
+|---|---:|---:|---:|---:|
+| Detailed | 30.7 | 32.1 | 32.9 | 33.5 |
+| Previous crowd | 30.2 | 46.1 | 35.1 | 44.7 |
+| Revised crowd | 31.4 | 40.3 | 35.5 | 40.7 |
+
+Extending the scan from three pixels ahead of the ear to the eye and 4–16 px below it highlights a tradeoff. The largest three-pixel rise on resident 1 increased from 23.7 to 32 display levels in the trial and settled at 27.7. On resident 3 the same figures were 32, 37 and 33.
+
+All 118 focused tests and ten render modes passed. Two 13-tick glances retained their gaze angles. The detailed shade frame matched byte for byte. At 22 m, 27 pixels changed by at least six luma levels. The street replay retained all 20 visible walkers as the active count changed from 34 to 35.
+
+Linux EPYC 9V74, four-CPU quota, Godot 4.5.2 Vulkan on llvmpipe. The [128-person probe](#crowd-nose-and-lips--2026-12-28) used four warmups then ten synchronous draws with readback at 1600 × 900. Each pair lists previous → revised medians in ms. The second run reversed the order. Laptop uses 0.75 FSR2 and Medium 0.80.
+
+| Preset | First pair | Reverse pair | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop | 717.0 → 795.0 | 735.4 → 748.1 | 15 | 787,974 |
+| Medium | 1,006.7 → 1,054.4 | 1,076.9 → 953.0 | 25 | 1,313,290 |
+
+The first pair drew the previous Laptop and revised Medium first. Laptop took 10.9% and 1.7% longer. Medium took 4.7% longer then 11.5% less time. Ranges overlap in each pair. The 113-vertex cap, attributes and draw counts are unchanged. Tied roots add a conditional vertex offset. A Laptop slowdown remains possible. Software rendering cannot predict results on M2 or MacBook Neo hardware.
+
+The [headless Laptop minute](#complete-walk-intervals) passed over 8,655 frames with 37 people visible at peak. The p99 frame took 8.331 ms. Frame 803 peaked at 56.424 ms. People took 22.681 ms including 10.630 ms on visibility. SimWorld took 9.448 ms and 0.411 ms went to the simulation client's process callback.
+
+The first 128-person minute kept every resident for 8,640 frames. The underlying Godot test passed but the optional 100 ms wall limit **failed** at 108.011 ms. People took 94.938 ms including 37.662 ms preparing the crowd poses and 15.297 ms updating them. The slowest resident took 14.262 ms. The longest of six physics steps was 3.216 ms. The enclosing 110.630 ms sample window spanned two CPUs, 90.552 ms running and 19.229 ms queued. There were no cgroup throttles or faults. Only one sample fell inside the slowest resident's update.
+
+The unchanged repeat passed with 128 submitted in all 8,657 frames, peaking at 53.612 ms with 40.538 ms on people. The 108.011 ms miss remains. Neither run isolates the earlier 255.7 ms hitch.
+
 ## Crowd temple · 2026-12-28
 
 [Five-metre comparisons and video observations](docs/reports/crowd-temple.md) against ae02804. In each profile row locate the rising hair-to-skin luma edge by comparing the means of two pixels on either side. Use eye centres (77,46), (185,47), (301,60) for the detailed heads and (72,46), (179,48), (296,61) for the crowd, relative to the top of the row. Take the median edge position at 11–13 pixels above the eye, then at 5–7 above it. Over those six rows the horizontal retreat was 4/2/3 px on the detailed heads, 10/7/8 previously and 5/5/5 now. An independent review caught the repeated square tip on the first attempt. We shortened the tip, carried its neighbour forward, and moved the texture wrap to the back. The edge is still sharp. The median largest single-pixel rise over those nine rows on the first three profiles increased from 41/32/41 to 50/41/43 display levels.
