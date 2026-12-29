@@ -591,6 +591,19 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				// Coherent gaps at loose edges and ends. The two faces
 				// share their flow coordinate, including through the hem.
 				alpha = ao + 0.74 * (locks - 0.5) + 0.14 * (strands - 0.5);
+				// The narrow cheek locks have full coverage and flow below
+				// 0.08. Only the shoulder curtain needs broader groups when
+				// several of the 48 finer locks fall into one pixel.
+				float panel = max(around - 0.08, 0.99 - ao);
+				float footprint = max(15.0 * span, 24.0 * fwidth(coord));
+				if (panel > 0.0 && coord > 0.20 && footprint < 1.0) {
+					float visible = smoothstep(0.0, 0.05, panel) * smoothstep(0.20, 0.44, coord);
+					visible *= (1.0 - smoothstep(0.55, 1.0, footprint)) * (1.0 - 0.65 * broad);
+					float group = hh_noise(vec2(around * 15.0 + 0.36 * coord, lock_y));
+					float relief = (group - 0.5) * visible;
+					albedo *= 1.0 + 0.82 * relief;
+					spec *= 1.0 + relief;
+				}
 			} else if (part > 6.5) {
 				alpha += (strands - 0.5) * 0.075;
 				float root = 1.0 - smoothstep(0.40, 0.84, ao);

@@ -1562,6 +1562,67 @@ func test_rear_lock_detail() -> void:
 	check(broken.y > 0.045, "retain contrast against neighbouring pixels")
 
 
+func test_long_hair_follows_the_shoulders_without_folding() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for identity: Dictionary in Capture.RESIDENTS:
+		var p := BodyParams.from_identity(identity)
+		p.hair_style = BodyParams.HAIR_LONG
+		var mesh := HumanMesh.build(p)
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var vertices: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+		var hair := PackedVector3Array()
+		for i: int in vertices.size():
+			if tags[4 * i] == HumanMesh.PART_HAIR_LONG:
+				hair.append(vertices[i])
+		if not check_eq(hair.size(), 98 + 28 * 24, "two cheek locks and the full curtain"):
+			continue
+
+		# Measure the last eight rings relative to the back, including
+		# the bend above the hem. A hooked tip alone can hide a large gap.
+		var scale := p.height / 1.75
+		var clearance := 0.0
+		var length := 0.0
+		var drop := INF
+		var thickness := INF
+		for row: int in range(20, 28):
+			var start := 98 + row * 24
+			for col: int in 24:
+				var point := hair[start + col]
+				drop = minf(drop, hair[start + col - 24].y - point.y)
+				if col < 12:
+					clearance = maxf(clearance, -point.z - 0.5 * p.chest_d)
+					length = maxf(length, p.shoulder_y - point.y)
+					if row == 27:
+						thickness = minf(thickness, hair[start + 23 - col].z - point.z)
+		var label := "resident %d " % identity.id
+		check(clearance > 0.017 * scale and clearance < 0.065 * scale, label + "follows the garment")
+		check(length > 0.028 * scale, label + "tips fall below the shoulder")
+		check(drop > 0.001 * scale, label + "both layers descend to the hem")
+		check(thickness > 0.003 * scale, label + "tips keep an inner and outer layer")
+
+
+func test_narrow_hair_tips_keep_their_order() -> void:
+	var d := BodyParams.canonical("female")
+	d.build = 0
+	var p := BodyParams.from_identity(d)
+	p.hair_style = BodyParams.HAIR_LONG
+	var spacing := INF
+	# All 37 starting phases of the waves, on the narrowest adult cut.
+	for phase: int in 37:
+		p.seed = phase
+		var m := HumanMesh.new()
+		m.p = p
+		m.detail = HumanMesh.DETAIL_NEAR
+		m._hair_curtain(28, HumanMesh.PART_HAIR_LONG)
+		var hem := 27 * 24
+		for col: int in 11:
+			var outer := hem + col
+			var inner := hem + 23 - col
+			spacing = minf(spacing, m._v[outer].x - m._v[outer + 1].x)
+			spacing = minf(spacing, m._v[inner].x - m._v[inner - 1].x)
+	check(spacing > 0.0, "waves keep adjacent tips in order on both layers")
+
+
 func test_crowd_long_hair_rests_on_the_back() -> void:
 	for kind: String in CrowdRenderer.KINDS:
 		var p := BodyParams.from_identity(BodyParams.canonical(kind))

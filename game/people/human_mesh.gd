@@ -3430,13 +3430,17 @@ func _hair_curtain(rings: int, part: float) -> void:
 		var settle := smoothstep(0.44, 0.95, u) if crowd else 0.0
 		var drop: float = smoothstep(p.shoulder_y + 0.108 * s, p.shoulder_y - 0.012 * s, yy)
 		# Skinning follows the undeformed height, including at the hem.
-		var neck := smoothstep(p.neck_y + 0.02 * s, p.neck_y - 0.06 * s, yy)
+		# Spread the change of bone influence over the detailed nape.
+		# A short hinge at the collar pinches the hair during a nod.
+		var neck := smoothstep(p.neck_y + (0.020 if crowd else 0.064) * s, p.neck_y - 0.060 * s, yy)
 		var opening := 0.0
 		var fall := 0.0
 		var hem := 0.0
 		var released := 0.0
 		var reach := 0.0
 		var follow := 0.0
+		var back_depth := 0.0
+		var lateral := 0.0
 		if crowd:
 			# Start inside the short cap. Let the lock rest behind the
 			# pinna, then sweep forwards below the lobe and onto the back.
@@ -3450,6 +3454,19 @@ func _hair_curtain(rings: int, part: float) -> void:
 			opening = 0.77 + 0.23 * smoothstep(0.0, 0.14, u)
 			fall = smoothstep(0.26, 0.66, u)
 			hem = hs * smoothstep(0.55, 1.0, u)
+			# A short cut ends over the shallow shoulder. Only the longer
+			# lengths need room for the full chest depth and the garment.
+			# Start bending below the ear so that the locks round the
+			# collar before the shoulder takes their weight.
+			settle = smoothstep(p.neck_y + 0.074 * s, p.shoulder_y - 0.012 * s, yy)
+			# Narrow cuts have less space between adjacent locks.
+			lateral = lerpf(hs, minf(hs, 9.0 * (spread - thick)), settle)
+			var below := smoothstep(p.shoulder_y, p.shoulder_y - 0.096 * s, yy)
+			back_depth = p.chest_d * (0.405 + 0.095 * below) + (0.030 + p.ease) * s
+			if p.top == BodyParams.Top.HOODIE:
+				# Follow the rolled hood until the ends clear its lower seam.
+				var roll := (0.161 - 0.032 * below) * s + 0.46 * p.neck_r
+				back_depth = maxf(back_depth, roll)
 			released = neck * smoothstep(p.neck_y - 0.015 * s, y_bot, yy)
 			var t := (p.chin_y + 0.674 * p.head_h - yy) / (0.205 * hs)
 			reach = 1.0 - smoothstep(1.04, 1.35, t)
@@ -3498,12 +3515,23 @@ func _hair_curtain(rings: int, part: float) -> void:
 				# Start the curtain inside the scalp to hide the top cap.
 				pos = c.lerp(pos, opening)
 				var wave: float = sin(phase + u * 8.0 + 3.0 * a)
-				pos.x += hs * 0.009 * wave
+				pos.x += lateral * 0.009 * wave
 				pos.z += hs * (0.012 * sin(8.0 * a + u * 4.0) + 0.008 * wave)
 				# Let the shoulder locks fan out in waves. Pair the two
 				# sides of the crescent so a split goes cleanly through it.
 				var curl := sin(phase + 10.0 * a - 11.0 * u)
-				pos.x += cxa * hs * fall * (0.010 * curl + 0.007 * edge)
+				# Stagger the turn across neighbouring locks, keeping the
+				# two layers together. The roots and settled tips stay put.
+				var bend := sin(phase + 4.0 * a)
+				var drape := settle + settle * (1.0 - settle) * 0.78 * bend
+				pos.x += cxa * lateral * fall * (0.010 * curl + 0.007 * edge) * (1.0 - 0.60 * drape)
+				if drape > 0.0:
+					# Unroll the crescent across the back. Both layers follow
+					# the same bend, preserving the thinner outside ends.
+					var across := 1.0 - 2.0 * arc
+					pos.x += drape * (across - cxa) * spread * rr
+					var surface := -back_depth * (1.0 - 0.24 * across * across)
+					pos.z = lerpf(pos.z, surface + inset * thick + 0.009 * hs * curl, drape)
 				flow = 0.68 * arc + 0.012 * wave + 0.006 * curl
 				coverage -= 0.46 * maxf(taper, edge * fall)
 				# Tuck the front edges against the scalp beneath the ear rim.
@@ -3512,7 +3540,7 @@ func _hair_curtain(rings: int, part: float) -> void:
 					var tuck: float = smoothstep(0.23, 0.33, v) * smoothstep(-0.065 * hs, -0.022 * hs, pos.z)
 					var limit: float = 0.495 * p.head_w * rr
 					pos.x = lerpf(pos.x, clampf(pos.x, -limit, limit), tuck)
-				pos.y += hem * (0.043 * absf(cxa) + 0.022 * sin(a * 6.0 + phase))
+				pos.y += hem * (0.025 * absf(cxa) + 0.017 * sin(a * 6.0 + phase))
 				# Shorter surface layers expose the lengths underneath.
 				if outer and taper > 0.0:
 					pos.y += hs * taper * (0.010 + 0.004 * sin(phase + 9.0 * a))
@@ -3529,7 +3557,7 @@ func _hair_curtain(rings: int, part: float) -> void:
 					pos.z = lerpf(pos.z, minf(pos.z, hs * 0.008), blend)
 					wn = lerpf(wn, follow, blend)
 					free = lerpf(free, follow, blend)
-				pos.z -= edge * drop * 0.043 * s
+				pos.z -= edge * drop * 0.043 * s * (1.0 - settle)
 				_wreset()
 				_wadd(HumanSkeleton.HEAD, 1.0 - wn)
 				_wadd(HumanSkeleton.CHEST, wn - free)
