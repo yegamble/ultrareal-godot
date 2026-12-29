@@ -25,6 +25,10 @@ func test_pooled_short_locks() -> void:
 
 
 func test_crowd_outfits_round_trip() -> void:
+	var stage := Node3D.new()
+	add(stage)
+	var crowd := CrowdRenderer.new()
+	crowd.setup(stage.get_world_3d().scenario, 1)
 	var cuts := {}
 	var bags := {}
 	for k in 256:
@@ -34,16 +38,25 @@ func test_crowd_outfits_round_trip() -> void:
 		var other := BodyParams.from_identity(ident)
 		check(p.top == other.top and p.bag == other.bag and p.cuff == other.cuff, "reproducible clothing")
 		var words := CrowdRenderer.pack_look(p, 0.5)
-		var wear := int(PackedFloat32Array([words.z])[0])
-		check(wear < 1 << 23 and wear == words.z, "fits float32 exactly")
+		crowd.begin()
+		check(crowd.add(0, Transform3D.IDENTITY, words, false, 0.0, 0.0, 0.0, 0.0, 0.0), "reuse outfit slot")
+		var wear := _blue_bits(crowd._all[14])
+		check_eq(wear, words.z, "all unsigned outfit and expression bits survive float32")
+		check_eq((wear >> 23) & 1, 0, "resting expression cannot add glasses")
 		check_eq((wear >> 18) & 7, p.top, "style survives packing")
-		check_eq(wear >> 21, p.bag, "bag survives packing")
+		check_eq((wear >> 21) & 3, p.bag, "bag survives packing")
 		check_eq(wear & 65535, CrowdRenderer.pack565(p.hair_color), "does not overwrite hair")
+		var rest := HumanRig.resting_expression(p.seed)
+		var mouth := float((wear >> 24) & 7) * (2.0 / 7.0) - 1.0
+		var bias := float(wear >> 27) * 0.5 - 0.75
+		check_near(mouth, rest.x * 2.0 - 1.0, 1.0 / 7.0, "nearest signed mouth height")
+		check_near(bias, rest.z * 2.0 - 1.0, 0.25, "signed bias stays in its bin")
 		check_eq((words.x >> 16) & 1, int(p.sleeve > 0.9), "sleeve survives packing")
 		if p.top >= BodyParams.Top.JACKET:
 			check(p.sleeve == 1.0 and p.shirt_y < p.hip_y, "outer layer covers hip and arm")
 		cuts[p.top] = true
 		bags[p.bag] = true
+	crowd.free_rids()
 	check_eq(cuts.size(), BodyParams.Top.size(), "seed sample exercises every top")
 	check_eq(bags.size(), BodyParams.Bag.size(), "seed sample exercises both bags and empty hands")
 
@@ -51,6 +64,29 @@ func test_crowd_outfits_round_trip() -> void:
 # Mirror floatBitsToUint(abs(COLOR.g)) in the crowd shader.
 func _green_bits(value: float) -> int:
 	return PackedFloat32Array([absf(value)]).to_byte_array().decode_u32(0) & 0x07ffffff
+
+
+func _blue_bits(value: float) -> int:
+	return PackedFloat32Array([absf(value)]).to_byte_array().decode_u32(0) & 0x1fffffff
+
+
+func test_blue_word_survives_crowd_slot_reuse() -> void:
+	var stage := Node3D.new()
+	add(stage)
+	var crowd := CrowdRenderer.new()
+	crowd.setup(stage.get_world_3d().scenario, 1)
+	# Change only the five expression bits, crossing the split exponent
+	# and returning to neutral clothing after the largest possible word.
+	for low: int in [0, 0x7fffff, 0x800000, -0x800000, 0xffffff, -0xffffff, 0]:
+		for code: int in 32:
+			var raw := absi(low) | (code << 24)
+			var look := Vector3i(0, 0, -raw if low < 0 else raw)
+			crowd.begin()
+			check(crowd.add(0, Transform3D.IDENTITY, look, false, 0.0, 0.0, 0.0, 0.0, 0.0), "reuse one slot")
+			var blue := crowd._all[14]
+			check(is_finite(blue) and (blue < 0.0) == (low < 0), "finite blue with original frame sign")
+			check_eq(_blue_bits(blue), raw, "all 29 colour, clothing, frame and expression bits")
+	crowd.free_rids()
 
 
 func test_crowd_facial_hair_by_age() -> void:
@@ -118,10 +154,10 @@ func test_glasses_survive_crowd_slot_reuse() -> void:
 				var skin := _green_bits(green)
 				check_eq(skin & 0xffffff, 0xffffff if outdoors else 0, "skin and trousers")
 				check_eq(skin >> 24, 1 + posmod(p.seed, 5), "frames leave stubble intact")
-				var word := int(crowd._all[14])
-				var wear := absi(word)
-				check_eq(word, look.z, "signed word survives float32 storage")
-				check_eq((wear >> 23) * signi(word), signi(frame), "clear, dark or brass frame")
+				var blue := crowd._all[14]
+				var wear := _blue_bits(blue)
+				check_eq(-wear if blue < 0.0 else wear, look.z, "signed word survives float32 storage")
+				check_eq(((wear >> 23) & 1) * signi(look.z), signi(frame), "clear, dark or brass frame")
 				check_eq((wear >> 21) & 3, bag, "frame leaves bag intact")
 				check_eq((wear >> 18) & 7, p.top, "frame leaves top intact")
 				check_eq(wear & 65535, 65535, "preserve all hair bits")

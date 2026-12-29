@@ -116,10 +116,14 @@ static func pack_look(p: BodyParams, skin_v: float) -> Vector3i:
 	elif p.sex == BodyParams.SEX_MALE and p.age >= 18.0:
 		facial_hair = 1 + posmod(p.seed, 5)
 	skin_word |= facial_hair << 24
-	var hair_word := pack565(p.hair_color) | (wear << 16)
+	# The near rig derives both controls from the wearer's seed. Keep
+	# eight mouth heights and the centres of four left/right bias bins.
+	var rest := HumanRig.resting_expression(p.seed)
+	var mouth := roundi(7.0 * rest.x)
+	var bias := mini(3, floori(4.0 * rest.z))
+	var hair_word := pack565(p.hair_color) | (wear << 16) | (mouth << 24) | (bias << 27)
 	if p.glasses:
-		# The magnitude still fits 24 exact float32 bits. The sign picks
-		# the same light metal frames as HumanRig.apply_look.
+		# The sign picks the same light metal frames as HumanRig.apply_look.
 		hair_word |= 1 << 23
 		if (p.seed & 4) != 0:
 			hair_word = -hair_word
@@ -166,16 +170,25 @@ func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float,
 		look.x |= 16 << 16
 	if eye_x != 0.0:
 		look.x |= (clampi(roundi(eye_x * 128.0), -3, 3) & 7) << 21
-	if _look[slot] != look:
+	var last := _look[slot]
+	if last != look:
 		_look[slot] = look
 		_all[o + 12] = float(look.x)
-		# Green carries 27 bits plus the frame sign. Store 23 bits in
-		# the mantissa and the top four in the exponent starting at 128
-		# (2.0). All values are exact, normal float32s below 131072.
-		var raw := ~look.y if look.y < 0 else look.y
-		var mag := float((0x800000 | (raw & 0x7fffff)) << (raw >> 23)) * (1.0 / 4194304.0)
-		_all[o + 13] = -mag if look.y < 0 else mag
-		_all[o + 14] = float(look.z)
+		# A gaze shift changes only the first word.
+		if look.y != last.y or look.z != last.z:
+			# Green carries 27 bits plus the frame sign. Store 23 bits in
+			# the mantissa and the top four in the exponent starting at 128
+			# (2.0). All values are exact, normal float32s below 131072.
+			var raw := ~look.y if look.y < 0 else look.y
+			var mag := float((0x800000 | (raw & 0x7fffff)) << (raw >> 23)) * (1.0 / 4194304.0)
+			_all[o + 13] = -mag if look.y < 0 else mag
+			# Blue uses six exponent bits and the full mantissa. Split
+			# the 0..63 shift at 32 to keep the integer within 55 bits.
+			# Its float32 magnitude has bits 0x40000000 | blue.
+			var blue := absi(look.z)
+			var scale := 1024.0 if blue >= 0x10000000 else 1.0 / 4194304.0
+			var value := float((0x800000 | (blue & 0x7fffff)) << ((blue >> 23) & 31)) * scale
+			_all[o + 14] = -value if look.z < 0 else value
 	_all[o + 3] = xf.origin.x
 	_all[o + 7] = xf.origin.y
 	_all[o + 11] = xf.origin.z

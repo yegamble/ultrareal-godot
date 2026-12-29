@@ -11,6 +11,7 @@ extends "res://devtools/people_preview.gd"
 ## "temples" checks the fit of the fringe and the exposed ear on both profiles.
 ## "curls" isolates the hair outline by changing only the dye.
 ## "collars" checks the cut of eight necklines on a single template.
+## "expression" checks the resting mouth and its lateral bias at five metres.
 ## "eyes" checks gaze, nose and lip shadows across two complexions at five metres.
 ## "shoulder" reverses a glance with the stride frozen at tick 60.
 
@@ -29,7 +30,7 @@ func _run(mode: String) -> void:
 		pose.snap(Vector3((i - 1) * 1.04, 0, 0), 0.0)
 		pose.activity = HumanPose.ACT_WALK
 		walkers.append(pose)
-	if mode in ["shoulder", "dye", "beards", "scalp", "chin", "glasses", "curls", "temples", "ponytail", "eyes", "collars"]:
+	if mode in ["shoulder", "dye", "beards", "scalp", "chin", "glasses", "curls", "temples", "ponytail", "eyes", "expression", "collars"]:
 		cam.fov = 14
 		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		root.scaling_3d_scale = 1.0
@@ -47,6 +48,8 @@ func _run(mode: String) -> void:
 			ok = await _check_glasses(crowd)
 		elif mode == "collars":
 			ok = await _check_collars(crowd)
+		elif mode == "expression":
+			ok = await _check_expression(crowd)
 		elif mode == "eyes":
 			ok = await _check_eyes(crowd)
 		elif mode == "ponytail":
@@ -429,7 +432,8 @@ func _check_beards(crowd: CrowdRenderer) -> bool:
 	var frames: Array[Image] = []
 	for mode: int in 4:
 		p.age = 17.0 if mode == 0 else 35.0
-		p.seed = 3 if mode == 2 else 4
+		# Seeds 84 and 4 share the same resting mouth and side bias.
+		p.seed = 84 if mode == 2 else 4
 		p.beard = mode >= 2
 		crowd.begin()
 		crowd.add(0, Transform3D.IDENTITY, CrowdRenderer.pack_look(p, 0.25), true, 0.0, 0.0, 0.0, 0.0, 0.0)
@@ -591,6 +595,65 @@ func _cloth_edge(frame: Image, x: int, start: int = 212) -> int:
 	return -1
 
 
+# Change only the expression on a clean face. In order, lowered, near
+# neutral, raised, then the same neutral mouth with opposite side bias.
+func _check_expression(crowd: CrowdRenderer) -> bool:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.hair_style = BodyParams.HAIR_SHORT
+	p.glasses = false
+	var at := Vector3.UP * p.eye_y
+	cam.position = at + Vector3.BACK * 5.0
+	cam.look_at(at)
+	cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))
+	var shape: Array[Vector3] = []
+	var neutral: Image
+	for seed_id: int in [57, 9, 3, 2, 24]:
+		p.seed = seed_id
+		crowd.begin()
+		crowd.add(1, Transform3D.IDENTITY, CrowdRenderer.pack_look(p, 0.4), true,
+			0.0, 0.0, 0.0, 0.0, 0.0)
+		crowd.commit()
+		await process_frame
+		RenderingServer.force_draw(false, 0.05)
+		var frame := root.get_texture().get_image()
+		BenchUtil.save_image(frame, out_dir.path_join("mouth%d.png" % seed_id))
+		if seed_id == 9:
+			neutral = frame
+		elif seed_id == 3:
+			# The cheek highlight should rise on both sides of the
+			# smile while the upper lash stays at the same height.
+			for x: int in [378, 422]:
+				var lid := _face_patch(frame, x, 229) - _face_patch(neutral, x, 229)
+				var cheek := _face_patch(frame, x, 237) - _face_patch(neutral, x, 237)
+				var lash := _face_patch(frame, x, 221) - _face_patch(neutral, x, 221)
+				print("Eye %d lid %.2f cheek %.2f lash %.2f" % [x, lid, cheek, lash])
+				if lid < 1.0 or cheek > -0.5 or absf(lash) > 0.5:
+					return false
+		var left := _lip_row(frame, 388)
+		var centre := _lip_row(frame, 400)
+		var right := _lip_row(frame, 412)
+		if minf(left, minf(centre, right)) < 0.0:
+			return false
+		var curve := centre - 0.5 * (left + right)
+		print("Seed %d centre %.2f lift %.2f bias %.2f" % [seed_id, centre, curve, left - right])
+		shape.append(Vector3(centre, curve, left - right))
+	return (shape[0].y < shape[1].y - 0.35 and shape[2].y > shape[1].y + 0.7
+		and absf(shape[0].x - shape[2].x) < 0.5 and shape[3].z < -1.0 and shape[4].z > 1.0)
+
+
+# At 180 px per head locate the lip seam by its contrast with the
+# tissue above and below. Smooth over four columns to mute skin grain.
+func _lip_row(frame: Image, x: int) -> float:
+	var mass := 0.0
+	var moment := 0.0
+	for y: int in range(271, 286):
+		var surround := 0.5 * (_face_patch(frame, x, y - 5) + _face_patch(frame, x, y + 5))
+		var dip := maxf(0.0, surround - _face_patch(frame, x, y))
+		mass += dip
+		moment += y * dip
+	return moment / mass if mass > 1.0 else -1.0
+
+
 # Toggle the outermost gaze codes while keeping both skulls still.
 func _check_eyes(crowd: CrowdRenderer) -> bool:
 	var ok := true
@@ -687,8 +750,8 @@ func _check_glasses(crowd: CrowdRenderer) -> bool:
 	const STYLES := ["off", "dark", "brass", "round"]
 	var p := BodyParams.from_identity(BodyParams.canonical("male"))
 	p.hair_style = BodyParams.HAIR_BALD
-	# Keep stubble density (seed modulo five) constant across frame changes.
-	const SEEDS := [11, 11, 31, 51]
+	# Keep the same resting expression and stubble density across frames.
+	const SEEDS := [11, 11, 301, 216]
 	cam.position = Vector3(0.0, p.eye_y, 5.0)
 	cam.look_at(Vector3.UP * p.eye_y)
 	cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))

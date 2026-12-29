@@ -492,7 +492,12 @@ func test_crowd_ponytail_length_flag() -> void:
 	p.seed = 12  # Short, oval brass frames.
 	var short := CrowdRenderer.pack_look(p, 0.4)
 	p.seed = 36  # Same frames, long.
-	check_eq(CrowdRenderer.pack_look(p, 0.4), short - Vector3i(1 << 24, 0, 0), "only the length flag changes")
+	# Different seeds can change the five resting expression bits.
+	var longer := CrowdRenderer.pack_look(p, 0.4)
+	check_eq(longer.x, short.x - (1 << 24), "only the length flag changes in the shirt word")
+	check_eq(longer.y, short.y, "skin and frame shape unchanged")
+	check(short.z < 0 and longer.z < 0, "both frames stay brass")
+	check_eq(absi(longer.z) & 0xffffff, absi(short.z) & 0xffffff, "preserve hair, outfit and frames")
 	for phase: int in 43:
 		p.seed = phase - 43
 		var look := CrowdRenderer.pack_look(p, 0.4)
