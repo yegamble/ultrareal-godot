@@ -4,6 +4,7 @@ extends "res://devtools/people_preview.gd"
 ## or "glance" for the full turn and release at the inspection scale.
 ## "dye" checks trouser colour across the skin byte boundary.
 ## "scalp" checks receding hair and collar coverage in profile.
+## "silver" checks for a repeated diagonal stamp inside the silver crown.
 ## "beards" checks the mouth, chin and cheek across four facial hair states.
 ## "chin" checks jaw shadow in skylight and cheek response to a low rear sun.
 ## "glasses" compares dark and brass frames with the same bare face.
@@ -34,7 +35,7 @@ func _run(mode: String) -> void:
 		pose.snap(Vector3((i - 1) * 1.04, 0, 0), 0.0)
 		pose.activity = HumanPose.ACT_WALK
 		walkers.append(pose)
-	if mode in ["shoulder", "dye", "beards", "scalp", "chin", "glasses", "curls", "parting", "temples", "ponytail", "eyes", "expression", "speech", "elevation", "collars", "posture"]:
+	if mode in ["shoulder", "dye", "beards", "scalp", "silver", "chin", "glasses", "curls", "parting", "temples", "ponytail", "eyes", "expression", "speech", "elevation", "collars", "posture"]:
 		cam.fov = 14
 		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		root.scaling_3d_scale = 1.0
@@ -44,6 +45,8 @@ func _run(mode: String) -> void:
 			ok = await _check_dye(crowd)
 		elif mode == "scalp":
 			ok = await _check_scalp(crowd)
+		elif mode == "silver":
+			ok = await _check_silver(crowd)
 		elif mode == "beards":
 			ok = await _check_beards(crowd)
 		elif mode == "chin":
@@ -250,6 +253,52 @@ func _check_scalp(crowd: CrowdRenderer) -> bool:
 	var shirt := _dye_change(frames[1], frames[2], Rect2(-0.20, 0.55, 0.32, 0.20))
 	print("Dye change rear %.2f crown %.2f neck %.2f shirt %.2f" % [rear, crown, neck, shirt])
 	return rear > 12.0 and crown < 3.0 and neck < 3.0 and shirt > 12.0
+
+
+# Match the pixel scale of a 900p, 42 degree street shot. Use a fixed
+# profile and avoid the silhouette, hairline and ear in the sample.
+func _check_silver(crowd: CrowdRenderer) -> bool:
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	p.hair_style = BodyParams.HAIR_PONYTAIL
+	p.hair_color = Color(0.47, 0.455, 0.42)
+	var eye := Vector3(0.0, p.eye_y, 0.01 * p.height)
+	cam.position = eye + Vector3.RIGHT * 5.0
+	cam.look_at(eye)
+	cam.fov = rad_to_deg(2.0 * atan(0.5 * tan(deg_to_rad(21.0))))
+	crowd.begin()
+	crowd.add(0, Transform3D.IDENTITY, CrowdRenderer.pack_look(p, 0.45), true,
+		0.0, 0.0, 0.0, 0.0, 0.0)
+	crowd.commit()
+	await process_frame
+	RenderingServer.force_draw(false, 0.05)
+	var frame := root.get_texture().get_image()
+	BenchUtil.save_image(frame, out_dir.path_join("silver.png"))
+	# Compare horizontal luma differences so a broad lighting gradient
+	# cannot pass for texture. A flat patch must also fail.
+	var edges := PackedFloat32Array()
+	var energy := 0.0
+	for y: int in range(204, 216):
+		for x: int in range(389, 410):
+			var edge := _luma(frame.get_pixel(x + 1, y)) - _luma(frame.get_pixel(x, y))
+			edges.append(edge)
+			energy += edge * edge
+	var peak := 0.0
+	for dx: int in range(3, 11):
+		for dy: int in range(-5, 6):
+			var dot := 0.0
+			var aa := 0.0
+			var bb := 0.0
+			for y: int in range(maxi(0, -dy), mini(12, 12 - dy)):
+				for x: int in 21 - dx:
+					var a := edges[y * 21 + x]
+					var b := edges[(y + dy) * 21 + x + dx]
+					dot += a * b
+					aa += a * a
+					bb += b * b
+			peak = maxf(peak, dot / sqrt(maxf(aa * bb, 0.001)))
+	var rms := sqrt(energy / edges.size())
+	print("Silver profile edge RMS %.2f, peak repeat %.3f" % [rms, peak])
+	return rms > 4.0 and peak < 0.60
 
 
 # Sample in head heights from frame centre, +Y down.
