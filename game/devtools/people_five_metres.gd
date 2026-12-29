@@ -12,6 +12,7 @@ extends "res://devtools/people_preview.gd"
 ## Use "residents Laptop shade check-socket" for the shadow area, tint and return to skin in shade.
 ## Use "age Medium check-age" for the cheek. Insert "side" before
 ## "check-age" for the temple and nape pan on Medium or Laptop.
+## Use "age Laptop receding" or "age Medium receding" to look for dark slots in thinning hair.
 ## Use "age Medium bridge" or "age Laptop bridge" for a frontal nose and open eyes in diffuse light.
 ## Use "age Laptop forelock" or "age Medium forelock" for the cropped hairline and stubble in a frontal pan.
 ## Use "age Laptop nape" or "age Medium nape" for the same pan in profile.
@@ -84,7 +85,7 @@ func _run(mode: String) -> void:
 	var args := OS.get_cmdline_user_args()
 	var variant: String = args[3] if args.size() > 3 else ""
 	var valid := variant in ["", "shade", "side", "pan", "stride", "trees", "turn"]
-	if variant in ["bridge", "glance", "forelock", "nape", "crown", "oblique"]:
+	if variant in ["bridge", "glance", "receding", "forelock", "nape", "crown", "oblique"]:
 		valid = mode == "age" and args[2].capitalize() in ["Laptop", "Medium"]
 	if variant == "trim":
 		valid = mode == "residents" and args[2].capitalize() in ["Laptop", "Medium"]
@@ -143,19 +144,25 @@ func _run(mode: String) -> void:
 		for node in root.get_children():
 			if node is WorldEnvironment:
 				settings.apply_to_environment(node.environment)
-				if variant in ["bridge", "forelock", "nape", "crown", "oblique"]:
+				if variant in ["bridge", "receding", "forelock", "nape", "crown", "oblique"]:
 					# Fill from the street around the subject, without direct sun.
 					node.environment.ambient_light_sky_contribution = 0.35
 					node.environment.ambient_light_color = Color.WHITE
 			elif node is DirectionalLight3D:
 				settings.apply_to_sun(node)
-				if variant in ["shade", "speech", "bridge", "forelock", "nape", "crown", "oblique"] or (variant == "trim" and args[2].capitalize() == "Laptop"):
+				if variant in ["shade", "speech", "bridge", "receding", "forelock", "nape", "crown", "oblique"] or (variant == "trim" and args[2].capitalize() == "Laptop"):
 					node.visible = false
 				elif variant in ["side", "turn", "trim"]:
 					node.rotation = Vector3(deg_to_rad(-24.0), deg_to_rad(74.0), 0.0)
 		print("Preset ", settings.PRESET_NAMES[preset], " scale ", root.scaling_3d_scale,
 			" upscaler ", settings.Upscaler.keys()[settings.effective_upscaler()])
 	RenderingServer.render_loop_enabled = false
+	if variant == "receding":
+		var passed := await _receding()
+		if not passed:
+			push_error("Repeated dark notches in the receding hair behind the ear")
+		quit(0 if passed else 1)
+		return
 	if variant == "speech":
 		var passed := await _speech()
 		if not passed:
@@ -1535,6 +1542,57 @@ static func hair_sample(image: Image, centre: Vector2i) -> Vector2:
 	var total := sum.x + sum.y + sum.z
 	var luma := Vector3(sum).dot(Vector3(0.299, 0.587, 0.114)) / 9.0
 	return Vector2(float(sum.z - sum.x) / maxi(1, total), luma)
+
+
+# Match the pose and view of the speaking resident in suburb 7. Diffuse
+# light keeps the test independent of streaming, weather and shutters.
+func _receding() -> bool:
+	const DT := 1.0 / 60.0
+	const HEADING := 0.80598828
+	_person(AGE_CAST[0], Vector3.ZERO, 0.0)
+	var rig := rigs[0]
+	var pose := HumanPose.new(rig.params)
+	pose.activity = HumanPose.ACT_TALK
+	pose.outdoors = true
+	pose.snap(Vector3.ZERO, HEADING)
+	for tick: int in 49:
+		pose.talk_phase = float(tick) / 480.0
+		pose.look_at_dir = Vector3(0, 0.31, 1.3)
+		pose.update(DT)
+	rig.global_transform = pose.root
+	rig.apply_pose(pose)
+	var pivot := Vector3.UP * rig.params.eye_y
+	cam.fov = 42.0
+	cam.position = pivot + Vector3.BACK.rotated(Vector3.UP, HEADING + pose._look_yaw + 1.57) * 5.0
+	cam.look_at(pivot)
+	for frame: int in 12:
+		await process_frame
+		RenderingServer.force_draw(false, DT)
+	var image := root.get_texture().get_image()
+	if image.get_size() != Vector2i(1600, 900):
+		return false
+	BenchUtil.save_image(image, out_dir.path_join("profile.png"))
+	var excess := hairline_variation(image, Vector2i(806, 451))
+	print("Median excess luma behind ear ", excess)
+	# Reject a blank capture. The side check also requires texture.
+	return excess > 0.0 and excess < 50.0
+
+
+# A gradient around the skull can be steep. Subtract its net change
+# and count only the reversals. One isolated wisp should not dominate.
+static func hairline_variation(image: Image, at: Vector2i) -> float:
+	var rows := PackedFloat32Array()
+	for y: int in 7:
+		var first := _luma(image.get_pixel(at.x, at.y + y))
+		var previous := first
+		var total := 0.0
+		for x: int in range(1, 16):
+			var current := _luma(image.get_pixel(at.x + x, at.y + y))
+			total += absf(current - previous)
+			previous = current
+		rows.append(total - absf(previous - first))
+	rows.sort()
+	return rows[3]
 
 
 # Hold the same syllable under skylight. Each eye line is five metres

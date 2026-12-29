@@ -787,6 +787,20 @@ func test_reused_head_radii_match_direct_profile() -> void:
 	check(worst < 0.000001, "reused radii match the direct solve to a micrometre")
 
 
+func test_hairline_variation_ignores_gradients_and_isolated_strands() -> void:
+	const Capture := preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(16, 7, false, Image.FORMAT_RGB8)
+	for x: int in 16:
+		var value := 80 + x
+		patch.fill_rect(Rect2i(x, 0, 1, 7), Color8(value, value, value))
+	check_eq(Capture.hairline_variation(patch, Vector2i.ZERO), 0.0, "skull falloff")
+	for x: int in [4, 9]:
+		patch.fill_rect(Rect2i(x, 0, 1, 3), Color.BLACK)
+	check_eq(Capture.hairline_variation(patch, Vector2i.ZERO), 0.0, "three isolated rows")
+	patch.set_pixel(4, 3, Color8(70, 70, 70))
+	check_eq(Capture.hairline_variation(patch, Vector2i.ZERO), 26.0, "down thirteen levels and back")
+
+
 func test_temple_bands_distinguish_stripes_from_short_tufts() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var patch := Image.create(12, 10, false, Image.FORMAT_RGB8)
