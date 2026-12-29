@@ -4,6 +4,7 @@ Only verified facts go here, newest first.
 
 ## 2026-12-29
 
+- [Fringe direction and chin lighting](docs/reports/crowd-parting.md). The hair now falls to the same side as on the detailed resident. Tied cuts pull back further. The chin catches more light in front, though the hollow below the lip still disappears.
 - [Resting mouths at five metres](docs/reports/crowd-expression.md). The shared head now uses each resident's resting lip lift and left–right bias. The lower lid responds to smiles. The corners still seal on every expression.
 - [Ponytails and nose lighting](docs/reports/crowd-ponytail.md). The shared heads retain more of the tied length and clear a raised hood. The nose tip catches more light during a glance. The hair still comes to one angular end.
 

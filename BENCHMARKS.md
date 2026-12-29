@@ -111,6 +111,41 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd parting · 2026-12-29
+
+[Game images and real street comparisons](docs/reports/crowd-parting.md) against 9841167. In the new parting mode of crowd_face_preview.gd the adult templates are fixed at 180 pixels per head. Age 17 disables stubble. For x 380–387 and 412–419 average the last row between 145 and 201 where changing dye moves luma by more than five levels. The seeds have the same expression. Larger values are lower.
+
+| Cut and seed | Previous left / right | Revised left / right |
+|---|---:|---:|
+| Short 140 | 184.12 / 168.50 | 171.38 / 180.75 |
+| Short 9 | 184.12 / 168.50 | 182.88 / 169.62 |
+| Curly 140 | 181.75 / 191.88 | 181.75 / 193.00 |
+| Curly 9 | 181.75 / 191.88 | 191.88 / 182.88 |
+
+At native scale the fourth resident's lowest forelock moved from x 390 to 382.5 in front and 403.5 to 395.5 in shade. Three of four cuts previously peaked four pixels to the right of centre in front. Now the offsets are +3.5, +4, −4.5 and −3.5. Use the strongest positive vertical luma gradient over y −9 to +4 around (50,35), (159,35), (281,49), (386,39) in each 126 px front strip. For the fourth shade sample use (400,39). Smooth columns with weights 1,2,1. Locate each edge by weighting positive gradients within one row of the strongest, smooth across three columns again and average positions within two pixels of the deepest point and 0.24 rows of its value. A two-row gradient gives the same direction. This measures the visible lock, not the scalp part.
+
+On the first head, compare the central 3×3 chin patch 22 px below the eye line to one six pixels towards the light. The anchors are (48,46) for detailed and (49,47) for shared. Mirror the reverse shot. Take the median ratio over nine one-pixel shifts. To check for a hard edge, take the strongest two-pixel rise between x −4 and +10 divided by the brightest value on each row 18–24 below the eyes, then the median.
+
+| Light | Central chin / flank, previous → revised (detailed) | Two-pixel rise, previous → revised (detailed) |
+|---|---:|---:|
+| Front | 49 → 60% (80%) | 36 → 37% (23%) |
+| Reverse | 81 → 62% (44%) | 51 → 36% (30%) |
+
+The central fit started at 60%. At 87% with slightly stronger flanks the front ratio reached 67% but lip contrast was 0.2716 against a 0.27 limit. At 72% centre and 45% flanks, contrast was 0.2688. Front edge steepness remains a regression. In the street replay, the shadow below the mouth also remains weak. Across columns 57–62, mean luma on rows 84 and 89 minus rows 86–87 of each 125 px strip was +0.4 before and −0.8 after, against +16.9 detailed. Both runs had 34 active and 20 visible. The interior behind the walker streamed at different times.
+
+All 131 focused tests and 13 render modes passed. The previous build failed the seed, root direction and chin checks and the new render control. At 230 mm head height the signed fall spanned 3.96–16.73 mm with 96 forehead contacts in tolerance. The 22-frame walking probe retained distinct lip and nose shadows. Both 13-tick glances kept the original yaw samples and the detailed shade frame matched byte for byte. Across the whole 1600 × 900 frame, 208 pixels in shade, 727 in front sun and 60 at 22 m changed by at least six luma levels. The five-metre images show the residual repetition better than the counts.
+
+The [128-person probe](#crowd-nose-and-lips--2026-12-28) ran on a Linux EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2 and Vulkan llvmpipe at 1600 × 900. Four warmups followed by ten synchronous draws with readback, repeated in reverse build and preset order. No change to the 20 floats per slot, geometry counts or population.
+
+| Preset | Previous → revised median ms | Reverse pair | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 858.2 → 838.9 | 847.0 → 831.8 | 15 | 787,974 |
+| Medium, 0.80 FSR2 | 976.7 → 1,026.6 | 1,025.2 → 1,060.5 | 25 | 1,313,290 |
+
+Laptop medians fell around 2%. Medium rose 3–5% in both pairs, a possible cost to recheck. The ranges overlapped on both presets. The work adds a bit test and a displacement on the shared cap, with the chin fit done once per mesh. These are software measurements, with no validation on a laptop GPU, M2 or MacBook Neo.
+
+Both [headless minutes](#complete-walk-intervals) passed. The Laptop walk covered 8,672 frames with 37 visible at peak and p99 8.116 ms. Frame 666 peaked at 51.256 ms with 9.605 ms on people and 4.849 ms across four physics steps. The stress run submitted all 128 people on every one of 8,689 frames. Its 37.138 ms peak included 24.994 ms on people, with 12.855 ms on visibility. The scratch street replay showed an ObjectDB exit warning on the previous build only. These samples did not reproduce or explain the historical 255.7 ms pause.
+
 ## Crowd expression · 2026-12-29
 
 [Five-metre captures and street observations](docs/reports/crowd-expression.md) against 90d2339. The expression mode of crowd_face_preview.gd holds one face still at 180 pixels per head. Use the canonical female template with short hair, no glasses, skin 0.4, then change the seed after constructing the body. In each four-column strip at x = 388, 400, 412 measure the centroid of positive luma dips over rows 271–285 relative to patches five rows above and below.
