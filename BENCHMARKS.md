@@ -111,6 +111,38 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd lip shadow · 2026-12-29
+
+[Five-metre images and two street clips](docs/reports/crowd-lip-shadow.md) compared with d2f15b4. Repeat the previous [parting probe](#crowd-parting--2026-12-29) at 180 pixels per head height. For each column use the last row of dye difference above five luma levels. Search columns 378–422 for the lowest three-column mean, then take the smaller rise 18 px either side. The weaker slope helps distinguish a point from a broad lock.
+
+| Hair and seed | Previous rise, px | Revised rise, px |
+|---|---:|---:|
+| Short 140 | 3.67 | 1.00 |
+| Short 9 | 5.67 | 3.00 |
+| Curly 140 | 7.33 | 5.00 |
+| Curly 9 | 7.00 | 6.67 |
+
+Mean rise fell from 5.92 to 3.92 px. At the two measurement strips the edge still moves in opposite directions by at least 10 px. The render test uses the same eight-column strips as the parting check and compares the lower one with another 18 px farther out. The largest rise there fell from 8.38 to 5.38 px. At native scale in the [front panel](docs/screenshots/realism/crowd-lip-shadow-front.png), the smaller rise four pixels from the fourth peak went from 1.7 to 0.9 px using the previous method. In shade the first head has an ambiguous edge.
+
+In expression mode, locate the rounded crease row as in the [expression check](#crowd-expression--2026-12-29). Compare the 4×4 luma patch at x 400, ten rows below the crease, with the mean of the patches five and fifteen rows below. Over five expressions the dip was about 1.4% before, 10.1–10.2% at a shadow strength of 0.32, 6.6% at 0.22 and 5.1% at the final 0.18. The mouth remained darker than the hollow by 13.7% of the lower lip brightness. The separate two-tone eye probe gave seam contrasts of 19.4% and 26.5%.
+
+The two new render checks failed on the previous shading and root positions. In the frontal walk, the minimum lip contrast over the 22 frames was 16.5 luma levels before. Strengths 0.32 and 0.22 dropped it to 4.9 and 9.6 respectively. Only 18/22 and 21/22 frames retained clear lip and nose shadows. At 0.18 the minimum was 11.4 and all 22 frames cleared both thresholds again. The shadow still has less contrast margin in motion. All 119 focused tests and 13 final render probes passed. The signed fall across the fringe spanned 3.98–16.78 mm on a 230 mm head.
+
+The 1600 × 900 street replay had 34 active and 20 visible on both runs. Take three two-row bands at y 489, 491, 493 and compare the centre band's Rec. 709 luma with the average of its neighbours. For the frontal view average columns 796–800. For the oblique view centre three columns at 810 for shared and 812 for detailed. The frontal dip went from −1.1% to +1.1% against +15.3% on the detailed reference. The oblique dip went from 2.1% to 3.0% against 9.5%. With one-pixel shifts in both axes the median revised oblique dip fell to 0.9%. This is a small change relative to alignment and lighting differences. The detailed face still has much more relief.
+
+The detailed shade frame was byte-identical. Two 13-tick glances kept all yaw samples. The first and last rows of the fringe controls use identical dye, templates and pose. The dotted hairline above the ear persists through the oblique view. Check the temple against the face silhouette through a turn before further changes to colour.
+
+The [128-person render probe](#crowd-nose-and-lips--2026-12-28) uses four warmups and ten synchronous draws with readback at 1600 × 900. One pair per preset on Linux EPYC 9V74 with four CPUs of quota and Vulkan llvmpipe, Godot 4.5.2. Laptop ran previous first, Medium ran revised first. The mesh edit changes existing vertex positions at build time and the shader reuses the existing mask.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 730.7 (664–897) | 763.3 (701–864) | 15 | 787,974 |
+| Medium, 0.80 FSR2 | 988.9 (917–1,139) | 991.7 (902–1,117) | 25 | 1,313,290 |
+
+The Laptop median rose about 4.5% and Medium about 0.3%. Ranges overlap. The earlier Medium increase still needs an independent hardware check. These are Linux software renders, with no evidence of a speedup or validation on M2 or MacBook Neo.
+
+Both [headless minutes](#complete-walk-intervals) passed. The Laptop walk recorded 8,657 frames with 37 visible at peak and p99 8.930 ms. Its 54.148 ms peak included 10.747 ms on people and 1.949 ms in physics. The stress run submitted all 128 people on each of 8,670 frames. Its peak was 48.226 ms with 26.987 ms on people. The historical 255.7 ms pause remains unresolved.
+
 ## Crowd parting · 2026-12-29
 
 [Game images and real street comparisons](docs/reports/crowd-parting.md) against 9841167. In the new parting mode of crowd_face_preview.gd the adult templates are fixed at 180 pixels per head. Age 17 disables stubble. For x 380–387 and 412–419 average the last row between 145 and 201 where changing dye moves luma by more than five levels. The seeds have the same expression. Larger values are lower.
