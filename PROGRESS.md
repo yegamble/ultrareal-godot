@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-29
 
+- [Grey hair and eyebrows](docs/reports/crowd-grey-fringe.md). A finer sweep removed the grooves but failed both side-light checks. The revised cut keeps short tufts behind the ear and the brow leaves a strip of skin above the lid. The smooth crown and wedge at the nape still stand out. [Linux measurements](BENCHMARKS.md#short-grey-hair--2026-12-29) include all 128 residents.
+
 - [Speaking faces at five metres](docs/reports/crowd-speaking-lips.md). A first trial nearly erased the lip opening under a moustache. The revision keeps it visible and reduces the largest jump in the Laptop profile pan from 23 to 13 luma levels. [Linux timing](BENCHMARKS.md#speaking-at-five-metres--2026-12-29) shows savings for seated and reclining people. The heavy eye shadows, pointed grey fringe and historical hitch remain open.
 
 - [Hair over the hood](docs/reports/crowd-shoulder-light.md). The sharpest two-pixel drop in the blond lock fell from 22–24 to 11–15 luma levels through a turn. Both eyelid trials lost contrast in shade. The existing eye shader stays in place. [Linux costs](BENCHMARKS.md#light-over-the-hood--2026-12-29). The lower locks still bunch together.
