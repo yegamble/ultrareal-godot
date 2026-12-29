@@ -333,6 +333,18 @@ class WalkTraceTest(TestCase):
         resident = dict(start_us=55672, drive_us=5, pose_us=5, prep_us=2, write_us=9600)
         self.assertNotIn("crowd_write_window", self.report(rows, crowd_resident=resident))
 
+    def test_individual_rig_excludes_other_updates(self):
+        rows = [(40, 1, 0, "R", "", 0, 0, None), (95, 1, 1, "R", "", 3, 0, None),
+                (110, 1, 2, "S", "rig", 4, 0, None), (130, 1, 2, "S", "next", 5, 0, None),
+                (301, 2, 7, "R", "", 9, 0, None)]
+        totals = {"people.near_rig": 60000}
+        rig = dict(start_us=55672, duration_us=30000, ordinal=2)
+        window = self.report(rows, near_rig=rig, steps_us=totals)["near_rig_window"]
+        self.assertEqual(window["interior_samples"], 1)
+        self.assertEqual(window["wait_sites"], {"rig": 1})
+        self.assertNotIn("near_rig_window", self.report(rows, steps_us=totals))
+        self.assertNotIn("near_rig_window", self.report(rows, near_rig={}))
+
     def test_visibility_in_one_gap_preserves_only_timing(self):
         rows = [(40, 1, 0, "R", "", 0, 0, None), (301, 1, 1, "S", "later", 3, 0, None)]
         scan = self.report(rows, visibility=dict(start_us=55672, duration_us=40826))["visibility_window"]

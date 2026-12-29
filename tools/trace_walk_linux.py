@@ -268,7 +268,9 @@ def report(frame, samples, times):
         result["resident_window"] = stats
     visibility = frame.get("visibility", {})
     write = frame.get("crowd_write", {})
+    rig = frame.get("near_rig", {})
     for name, offset, duration in (
+        ("near_rig_window", rig.get("start_us"), rig.get("duration_us")),
         ("crowd_write_window", write.get("start_us"), write.get("duration_us")),
         ("visibility_window", visibility.get("start_us"), visibility.get("duration_us")),
         ("physics_step_window", frame.get("longest_physics_start_us"), frame.get("longest_physics_step_us")),

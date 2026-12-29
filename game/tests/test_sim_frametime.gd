@@ -270,6 +270,22 @@ func test_crowd_timing_within_walk_frame() -> void:
 	check(PeopleSystem.crowd_write_timing(probes, {}, 2950).is_empty(), "missing write interval")
 
 
+func test_individual_rig_interval_excludes_neighbours() -> void:
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	PeopleSystem._record_rig(3060, 15, 1)
+	PeopleSystem._record_rig(3190, 126, 2)
+	PeopleSystem._record_rig(3430, 28, 3)
+	var totals := FrameProbe.take()
+	var counts := FrameProbe.take_counts()
+	FrameProbe.set_enabled(probing)
+	check_eq(totals[&"people.near_rig"], 169, "retain all rig time")
+	check_eq(PeopleSystem.rig_timing(counts, 3000), {"ordinal": 2, "start_us": 190, "duration_us": 126},
+		"keep the start and duration of the same rig")
+	check(PeopleSystem.rig_timing(counts, 3300).is_empty(), "reject a stale rig")
+	check(PeopleSystem.rig_timing({}, 3000).is_empty(), "no interval without a detailed rig")
+
+
 func test_walk_timing_series() -> void:
 	var timings := WalkTimings.new()
 	var total := timings.record({&"people_system.proc": 2400, &"people.near_watch": 90, &"people.rank": 400, &"sim_client.proc": 120})
@@ -510,6 +526,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 		var parts: Dictionary
 		var resident: Dictionary
 		var peak_write: Dictionary
+		var peak_rig: Dictionary
 		var batch: Dictionary
 		if not sample.is_empty() or people_us > peak_people_us:
 			batch = {
@@ -524,6 +541,10 @@ func _walk(transport: String, preset: String = "High") -> void:
 				resident = PeopleSystem.crowd_timing(cnt, frame_start)
 				if not sample.is_empty():
 					sample["crowd_resident"] = resident
+			if cnt.has(&"near_rig_start_us"):
+				peak_rig = PeopleSystem.rig_timing(cnt, frame_start)
+				if not sample.is_empty():
+					sample["near_rig"] = peak_rig
 			if trace_slow and cnt.has(&"crowd_write_start_us"):
 				peak_write = PeopleSystem.crowd_write_timing(fr, cnt, frame_start)
 				if not sample.is_empty():
@@ -599,6 +620,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 			for key: String in ["collect_ms", "visibility_ms", "rank_ms", "near_ms", "crowd_ms", "batch_overhead_ms", "contact_finish_ms", "crowd_commit_ms", "occupancy_ms"]:
 				outside -= float(people_peak[key])
 			people_peak["outside_ms"] = outside
+			if not peak_rig.is_empty():
+				people_peak["near_rig"] = peak_rig
 			if trace_slow:
 				people_peak["visibility"] = PeopleSystem.visibility_timing(fr, cnt, frame_start)
 				if not resident.is_empty():
