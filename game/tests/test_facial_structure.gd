@@ -1308,6 +1308,38 @@ func test_crowd_lip_projection_between_chin_and_nose() -> void:
 		check(relief > 2.0 and relief < 6.0, kind + " upper lip projects ahead of the philtrum")
 
 
+func test_crowd_mandible_follows_detailed_cheek() -> void:
+	for kind: String in ["male", "female"]:
+		var p := BodyParams.from_identity(BodyParams.canonical(kind))
+		var near := _profile_mesh(p, false)
+		var shared := _profile_mesh(p, true)
+		var target := near._normals()
+		var normals := shared._normals()
+		var error := 0.0
+		var centre := shared._crowd_face_start + 2 * 14 + 7
+		# The lateral samples at 17.4% of head height fall between two
+		# detailed rows. Interpolate their normals at the same bearing.
+		var stride := near._jaw_columns
+		var start := near._jaw_start + HumanMesh.HEAD_LEVELS.find(0.160) * stride
+		for offset: int in [-3, -2, -1, 1, 2, 3]:
+			var angle := HumanMesh._theta(7 + offset, 14)
+			var j := 0
+			while HumanMesh._theta(j + 1, stride) < angle:
+				j += 1
+			var t := inverse_lerp(HumanMesh._theta(j, stride), HumanMesh._theta(j + 1, stride), angle)
+			var i := start + j
+			var lo := target[i].lerp(target[i + 1], t)
+			var hi := target[i + stride].lerp(target[i + stride + 1], t)
+			var level := shared._uv[centre + offset].y + 0.5
+			var u := inverse_lerp(0.160, 0.177, level)
+			check(u >= 0.0 and u <= 1.0, "bracket the jaw without extrapolating")
+			var gap := rad_to_deg(normals[centre + offset].angle_to(lo.lerp(hi, u)))
+			check(gap < 9.0, kind + " cheek remains close on both sides")
+			error += gap
+		print("    %s mean jaw deviation %.2f degrees" % [kind, error / 6.0])
+		check(error / 6.0 < 4.0, kind + " follow the jaw into the mouth corner")
+
+
 func test_crowd_cheek_and_socket_slopes() -> void:
 	# Independent 8 mm differences on hm08. Normal Y turns up at
 	# the cheekbone between the lower cheek and the orbital recess.
@@ -1328,6 +1360,7 @@ func test_crowd_cheek_and_socket_slopes() -> void:
 		var lateral := 0
 		var tips := 0
 		var chin := 0
+		var jaw := 0
 		var raw_turn := 0.0
 		var turn := 0.0
 		for i: int in normals.size():
@@ -1336,6 +1369,11 @@ func test_crowd_cheek_and_socket_slopes() -> void:
 				continue
 			var mm := mesh._uv[i] * 230.0
 			var around := mesh._c0[i * 4 + 2]
+			var column := absi(i - (mesh._crowd_face_start + 2 * 14 + 7))
+			if mesh._crowd_face_start >= 0 and column >= 1 and column <= 3:
+				jaw += 1
+				check_near(normals[i].length(), 1.0, 0.00001, "unit jaw normal")
+				continue
 			if mesh._c0[i * 4] == HumanMesh.PART_HEAD and around > 0.19 and absf(mm.y + 102.0) < 2.0:
 				chin += 1
 				# Let the chin turn forward below the lower lip without
@@ -1390,6 +1428,7 @@ func test_crowd_cheek_and_socket_slopes() -> void:
 			after += normals[i].angle_to(target)
 			check_near(normals[i].length(), 1.0, 0.00001, "unit surface normal")
 		check_eq(chin, 0 if mesh.p.age < 18.0 else 3, kind + " fit only the adult chin pad")
+		check_eq(jaw, 0 if mesh.p.age < 18.0 else 6, kind + " only the six lateral adult jaw samples")
 		check_eq(tips, 0 if mesh.p.age < 18.0 else 1, kind + " fit only the adult nose tip")
 		check_eq(lateral, 0 if mesh.p.age < 18.0 else 8, kind + " only adults round both cheek rows")
 		if mesh.p.age < 18.0:

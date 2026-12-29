@@ -246,16 +246,18 @@ func test_crowd_temples_clear_ear_rims() -> void:
 				if cut == BodyParams.HAIR_CURLY:
 					posed[i] += delta
 				elif cut == BodyParams.HAIR_PONYTAIL and delta.x == 0.0:
-					posed[i] -= delta * Vector3(0.0, 0.5, 0.2)
+					var brow := absf(tags[k + 2] - 0.25) < 0.15
+					posed[i] -= delta * (Vector3(0.0, 0.5, 0.2) if brow else Vector3(0.0, 0.9, 0.58))
 				posed[i] *= 1000.0
 			# Short and long cuts use the same scalp. The sideburns
 			# above the ears stay fixed when the front locks reverse.
 			var scale := p.head_h / 0.23
 			for part: float in [-1.0, 1.0]:
 				var parted := posed.duplicate()
-				var sweep := part * (0.45 if cut == BodyParams.HAIR_PONYTAIL else 1.0)
 				for i: int in range(first, first + 28):
 					if data[4 * i] == 0.0 and data[4 * i + 1] != 0.0:
+						var held := cut == BodyParams.HAIR_PONYTAIL and absf(tags[4 * i + 2] - 0.25) < 0.15
+						var sweep := part * (0.45 if held else 1.0)
 						parted[i] += Vector3(0.0, uv[i].x, uv[i].y) * (sweep * 1000.0)
 				var hits := _rim_crossings(parted, mesh[Mesh.ARRAY_INDEX], tags, rim, HumanMesh.PART_HAIR)
 				check_eq(hits, 0, "%s temple clears ear rims, cut %d part %d" % [kind, cut, part])
@@ -274,17 +276,20 @@ func test_crowd_temples_clear_ear_rims() -> void:
 				shallowest = minf(shallowest, slope)
 				steepest = maxf(steepest, slope)
 				check(slope > 3.0 and slope < 21.0, "%s cut %d part %d fall %.2f mm" % [kind, cut, part, slope])
-			for col: int in [0, 7]:
-				# In profile the half-coverage edge should meet the ear
-				# near eye level, then climb towards the forelock.
-				var i := first + col
-				var j := i + (1 if col == 0 else -1)
-				var t := inverse_lerp(tags[4 * i + 3], tags[4 * (i + 14) + 3], 0.5)
-				var u := inverse_lerp(tags[4 * j + 3], tags[4 * (j + 14) + 3], 0.5)
-				var tip := posed[i].lerp(posed[i + 14], t)
-				var rise := posed[j].lerp(posed[j + 14], u) - tip
-				check(absf(tip.y * 0.001 - p.eye_y) < 0.05 * p.head_h, kind + " sideburn height")
-				check(rise.z > 0.25 * rise.y and rise.z < 0.90 * rise.y, kind + " temple slope")
+				for col: int in [0, 7]:
+					# In profile the half-coverage edge should meet the ear
+					# near eye level, then climb towards the forelock.
+					var i := first + col
+					var j := i + (1 if col == 0 else -1)
+					var t := inverse_lerp(tags[4 * i + 3], tags[4 * (i + 14) + 3], 0.5)
+					var u := inverse_lerp(tags[4 * j + 3], tags[4 * (j + 14) + 3], 0.5)
+					var tip := parted[i].lerp(parted[i + 14], t)
+					var corner := parted[j].lerp(parted[j + 14], u)
+					var rise := corner - tip
+					check(absf(tip.y * 0.001 - p.eye_y) < 0.05 * p.head_h, kind + " sideburn height")
+					check(rise.z > 0.25 * rise.y and rise.z < 0.90 * rise.y, kind + " temple slope %.2f" % (rise.z / rise.y))
+					var shift := (corner - posed[j].lerp(posed[j + 14], u)) * signf(tip.x) / (part * scale)
+					check(shift.y > 3.5 and shift.y < 6.0 and shift.z < 0.0, kind + " sweep lifts and retreats at temple")
 	print("    fall across the fringe %.2f to %.2f mm on a 230 mm head" % [shallowest, steepest])
 
 
@@ -330,10 +335,11 @@ func test_crowd_curl_offsets_follow_the_skull() -> void:
 			if count < 28:
 				check(offset.x == 0.0, kind + " root can pull back for the ponytail")
 				var col := count % 14
-				if col < 2 or col > 5:
+				if col < 1 or col > 6:
 					check(uv[i] == Vector2.ZERO, kind + " part leaves ears and nape fixed")
-				# The soft edge extends one column beyond either side of
-				# the parted forehead and fades out before the ears.
+				# The shader thins all eight front columns. Only the inner
+				# six move as the part changes direction.
+				check((absf(tags[k + 2] - 0.25) < 0.23) == (col <= 7), kind + " temple fade includes tips")
 				check((offset.y != 0.0) == (col >= 1 and col <= 6), kind + " fringe carries the root flag")
 				if absf(sin(tags[k + 2] * TAU)) < 0.40:
 					check(offset.is_zero_approx(), kind + " closed root above ear")

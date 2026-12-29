@@ -194,9 +194,13 @@ void vertex() {
 		// The two root rings use UV for the fall towards the heavy
 		// side of the part. Higher rings store the curl normal tilt.
 		bool roots = CUSTOM1.x == 0.0 && CUSTOM1.y != 0.0;
+		float arc = abs(CUSTOM0.z - 0.25);
 		if (roots) {
 			vec2 fall = (c1 & 0x08000000u) != 0u ? UV : -UV;
-			pa.yz += hair_cls == 2u ? 0.45 * fall : fall;
+			// Pull the fringe tight on a tied cut, keeping the part
+			// at each temple so both sides retreat above the ears.
+			bool held = hair_cls == 2u && arc < 0.15;
+			pa.yz += held ? 0.45 * fall : fall;
 		}
 		if (alternate && hair_cls == 0u) {
 			v_c0.x = 1.0;
@@ -207,11 +211,15 @@ void vertex() {
 		} else if (hair_cls == 2u && CUSTOM1.x == 0.0) {
 			// Only the two root rings carry a YZ offset with zero X.
 			// Draw the same fringe up and back for a tied cut.
-			pa.yz -= vec2(0.5, 0.2) * CUSTOM1.yz;
+			// Above the ears the roots lie much closer to the scalp.
+			vec2 tension = arc < 0.15 ? vec2(0.5, 0.2) : vec2(0.9, 0.58);
+			pa.yz -= tension * CUSTOM1.yz;
 		}
-		// The cap uses the varying height and arc for shading. The
-		// free UV tapers scalp visibility into the first dense ring.
-		UV = vec2(CUSTOM0.z, roots ? 0.17 : 0.0);
+		// The two lower rings have zero lateral offset. Thin the
+		// pinned tips in front of the ears more than the fringe.
+		// The nape and crown fall outside this forward arc.
+		bool front = CUSTOM1.x == 0.0 && arc < 0.23;
+		UV = vec2(CUSTOM0.z, front ? (roots ? 0.17 : 0.32) : 0.0);
 	} else if (v_part == 6.0 && alternate) {
 		// Only the loose temple rings have a nonzero offset.
 		pa.x += UV.x;
