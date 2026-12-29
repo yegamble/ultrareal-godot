@@ -497,6 +497,8 @@ func _process_body(delta: float) -> void:
 	var tcc: int = FrameProbe.begin()
 	crowd.commit()
 	FrameProbe.end(&"people.crowd_commit", tcc)
+	if probe:
+		FrameProbe.count(&"crowd_uploads", crowd.stat_uploads)
 	stat_near_ms = float(near_us) * 0.001
 	stat_crowd_ms = float(crowd_us) * 0.001
 	_t_occ -= delta
@@ -531,7 +533,7 @@ static func crowd_write_timing(probes: Dictionary, counts: Dictionary, frame_sta
 		"basis": bool(flags & CrowdRenderer.WRITE_BASIS),
 		"look": bool(flags & CrowdRenderer.WRITE_LOOK),
 		"tilt": bool(flags & CrowdRenderer.WRITE_TILT),
-		"reused": bool(flags & CrowdRenderer.WRITE_REUSED),
+		"frame_uploads": int(counts.get(&"crowd_uploads", 0)),
 		"full": bool(flags & CrowdRenderer.WRITE_FULL),
 	}
 

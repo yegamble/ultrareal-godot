@@ -83,39 +83,49 @@ func test_crowd_reuses_unchanged_template_buffers() -> void:
 				# Non-binary angles and packed knees repeat exactly after float32 rounding.
 				check(crowd.add(kind, xf, look, true, 31.0, 0.3, 0.4, 0.5, 0.6,
 						-0.7, 0.2, 0.0, Vector3.ONE, 0.2, 0.1), "submit every slot")
-				var flags := CrowdRenderer.WRITE_REUSED if frame else CrowdRenderer.WRITE_BASIS | CrowdRenderer.WRITE_LOOK
+				var flags := 0 if frame else CrowdRenderer.WRITE_BASIS | CrowdRenderer.WRITE_LOOK
 				check_eq(crowd.last_write_flags, flags | CrowdRenderer.WRITE_TILT, "trace exact cache path")
 			check(not crowd.add(kind, xf, look, true, 31.0, 0.3, 0.4, 0.5, 0.6), "capacity retained")
 			check_eq(crowd.last_write_flags, CrowdRenderer.WRITE_FULL, "trace rejected slot")
-		check_eq(crowd._pending_upload, 0 if frame else 15, "only first frame dirties four buffers")
 		crowd.commit()
 		check_eq(crowd.stat_instances, 8, "reused slots stay visible")
-		check_eq(crowd._pending_upload, 0, "committed all visible buffers")
+		check_eq(crowd.stat_uploads, 0 if frame else 4, "only first frame needs uploads")
 	# A single float32 step in the second slot must dirty just its template.
 	var next := 0.5 + pow(2.0, -24)
 	crowd.begin()
 	for hip: float in [0.5, next]:
 		crowd.add(2, xf, look, true, 31.0, 0.3, 0.4, hip, 0.6, -0.7, 0.2, 0.0, Vector3.ONE, 0.2, 0.1)
-		check_eq(crowd._pending_upload, 0 if hip == 0.5 else 4, "preserve one-bit pose changes")
 	check_eq(crowd._all[5 * CrowdRenderer.STRIDE + 18], next, "update the changed hip")
 	# Abandon the frame, hide everyone, then show the changed slots.
 	crowd.begin()
 	crowd.commit()
 	check_eq(crowd.stat_instances, 0, "empty templates hidden")
-	check_eq(crowd._pending_upload, 4, "empty commit cannot acknowledge a pending change")
+	check_eq(crowd._uploaded[2][CrowdRenderer.STRIDE + 18], 0.5, "empty commit must keep last submission")
 	for hip: float in [0.5, next]:
 		crowd.add(2, xf, look, true, 31.0, 0.3, 0.4, hip, 0.6, -0.7, 0.2, 0.0, Vector3.ONE, 0.2, 0.1)
-		check_eq(crowd.last_write_flags, CrowdRenderer.WRITE_TILT, "skip comparisons after first change")
+		check_eq(crowd.last_write_flags, CrowdRenderer.WRITE_TILT, "unchanged basis and appearance")
 	crowd.commit()
-	check_eq(crowd._pending_upload, 0, "upload pending change when visible")
+	check_eq(crowd.stat_uploads, 1, "upload pending change when visible")
+	check_eq(crowd._uploaded[2][CrowdRenderer.STRIDE + 18], next, "one-bit change reaches the upload")
 	crowd.begin()
 	crowd.add(2, xf, look, true, 31.0, 0.3, 0.4, 0.5, 0.6, -0.7, 0.2, 0.0, Vector3.ONE, 0.2, 0.1)
 	crowd.commit()
+	check_eq(crowd.stat_uploads, 0, "identical prefix reuses uploaded data")
 	check_eq(crowd._last[2], 1, "shrink visibility even without uploading")
 	crowd.begin()
 	crowd.add(2, xf, look, true, 31.0, 0.3, 0.4, 0.5, 0.6, -0.7, 0.2, 0.01, Vector3.ONE, 0.2, 0.1)
 	check_eq(crowd.last_write_flags, CrowdRenderer.WRITE_LOOK | CrowdRenderer.WRITE_TILT, "gaze alone changes the look")
-	check_eq(crowd._pending_upload, 4, "submit a gaze-only change")
+	crowd.commit()
+	check_eq(crowd.stat_uploads, 1, "submit a gaze-only change")
+	# With a zero payload oval glasses flip only the sign of the
+	# smallest green word. Approximate comparison would lose this bit.
+	var green := crowd._uploaded[2][13]
+	crowd.begin()
+	look.y = ~look.y
+	crowd.add(2, xf, look, true, 31.0, 0.3, 0.4, 0.5, 0.6, -0.7, 0.2, 0.01, Vector3.ONE, 0.2, 0.1)
+	crowd.commit()
+	check_eq(crowd.stat_uploads, 1, "upload a sign-only change")
+	check(green > 0.0 and crowd._uploaded[2][13] == -green, "preserve the frame shape bit")
 	FrameProbe.set_enabled(probing)
 	crowd.free_rids()
 

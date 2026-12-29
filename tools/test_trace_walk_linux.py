@@ -323,7 +323,7 @@ class WalkTraceTest(TestCase):
     def test_peak_write_uses_its_own_bracket_even_in_a_sample_gap(self):
         rows = [(40, 1, 0, "R", "", 0, 0, None), (95, 1, 1, "R", "", 3, 0, None),
                 (110, 1, 2, "S", "later", 4, 0, None), (301, 1, 7, "R", "", 9, 0, None)]
-        write = dict(start_us=55672, duration_us=9600, ordinal=7, reused=True)
+        write = dict(start_us=55672, duration_us=9600, ordinal=7, frame_uploads=2)
         data = self.report(rows, crowd_write=write)
         window = data["crowd_write_window"]
         self.assertEqual(window["interior_samples"], 0)

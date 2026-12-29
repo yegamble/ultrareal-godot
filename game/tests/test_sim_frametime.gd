@@ -260,10 +260,11 @@ func test_crowd_timing_within_walk_frame() -> void:
 	check(PeopleSystem.crowd_timing({}, 4000).is_empty(), "no stale interval")
 	var probes := {&"people.crowd_max_write": 40}
 	counts[&"crowd_write_ordinal"] = 3
+	counts[&"crowd_uploads"] = 2
 	counts[&"crowd_write_start_us"] = 3000
 	counts[&"crowd_write_flags"] = CrowdRenderer.WRITE_BASIS | CrowdRenderer.WRITE_TILT
 	check_eq(PeopleSystem.crowd_write_timing(probes, counts, 2950), {"ordinal": 3, "start_us": 50,
-		"duration_us": 40, "basis": true, "look": false, "tilt": true, "reused": false, "full": false},
+		"duration_us": 40, "basis": true, "look": false, "tilt": true, "frame_uploads": 2, "full": false},
 		"longest write has its own interval and renderer path")
 	check(PeopleSystem.crowd_write_timing(probes, counts, 3010).is_empty(), "write predates retained frame")
 	check(PeopleSystem.crowd_write_timing(probes, {}, 2950).is_empty(), "missing write interval")
