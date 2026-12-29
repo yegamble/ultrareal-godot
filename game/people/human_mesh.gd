@@ -2643,7 +2643,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			# Centre the four forehead columns between the two partings.
 			# Use the wearer's part to set the direction of fall.
 			var opposite := _hairline(style, cosines[i], sines[i], -parting)
-			root = 0.5 * (line + opposite) - 0.015 + 0.007 * sin(5.0 * th - phase)
+			# Carry the heavy lock towards the temple to keep
+			# the fringe from peaking just beside the part.
+			var fall := 0.005 if i == 3 or i == 4 else 0.027
+			root = 0.5 * (line + opposite) - fall + 0.007 * sin(5.0 * th - phase)
 		if not crowd and not bald:
 			# Two uneven breaks at the front leave room for overlapping
 			# wisps. Do not move the sideburns at the ears.
