@@ -53,12 +53,12 @@ struct HumanLook {
 	float detail;     // 1 near (full face), 0 crowd
 	float turn_blink;
 	vec2 speech;      // jaw opening, lip rounding
-	vec4 attention;   // near: gaze, brow, paired. Crowd: horizontal gaze, lip lift, bias, unused
+	vec4 attention;   // near: gaze, brow, paired. Crowd: horizontal gaze, lip lift, bias, resting brow
 };
 
 // The crowd has no separate eye geometry. Only run this on the
 // part of the face where the lids and brows are still resolved.
-void hh_crowd_eyes(vec2 uv, vec2 q, vec2 socket, float orbit, float detail,
+void hh_crowd_eyes(vec2 uv, vec2 q, vec2 socket, float orbit, float detail, float pixel,
 		HumanLook L, inout vec3 albedo, inout float occl, inout float spec) {
 	// The cheek rises under the lower lid on a smile. Keep the
 	// upper lash and iris in place, including during a glance.
@@ -71,6 +71,8 @@ void hh_crowd_eyes(vec2 uv, vec2 q, vec2 socket, float orbit, float detail,
 	// Match the near brow's fuller inner end and finer temple hairs.
 	float brow_x = (q.x - 0.156) * 10.0;
 	float brow_y = 0.089 + 0.008 * uv.x - 0.023 * brow_x * brow_x;
+	// As on the detailed rig, lift the inner end more than the tail.
+	brow_y += (0.016 * L.attention.w + 0.004 * sign(uv.x) * L.attention.z) * clamp(0.42 - 0.84 * brow_x, 0.0, 1.0);
 	float brow_tail = smoothstep(0.140, 0.254, q.x);
 	float brow = smoothstep(0.038, 0.078, q.x) * (1.0 - brow_tail);
 	brow *= 1.0 - smoothstep(0.005, 0.032, abs(q.y - brow_y) + 0.007 * brow_tail);
@@ -94,6 +96,10 @@ void hh_crowd_eyes(vec2 uv, vec2 q, vec2 socket, float orbit, float detail,
 		float rim = smoothstep(0.016, 0.031, radius);
 		vec3 globe = mix(iris, sclera, rim);
 		opening *= detail * detail;
+		// Keep reflected skylight on the cornea as the dark lash and
+		// iris merge into one or two pixels at street scale.
+		float sky = 0.008 + 0.021 * smoothstep(0.008, 0.025, pixel);
+		globe += sky * (1.0 - rim);
 		albedo = mix(albedo, globe, 0.84 * opening) * (vec3(1.0) - vec3(0.13, 0.33, 0.46) * detail * lash);
 		occl = mix(occl, 1.0, opening);
 		// Preserve the dark iris under reflected sky as the pupil moves.
@@ -124,7 +130,7 @@ float hh_crowd_lips(vec2 uv, vec2 q, float detail, HumanLook L, inout vec3 albed
 	float rest = L.attention.y;
 	float smile = smoothstep(0.22, 0.92, rest);
 	float trait = hh_hash(L.skin.rg + L.hair.gb);
-	float mx = q.x / ((0.096 + 0.020 * trait) * (1.0 + 0.08 * smile));
+	float mx = q.x / ((0.102 + 0.014 * trait) * (1.0 + 0.08 * smile));
 	float width = max(0.0, 1.0 - mx * mx);
 	float bow = 1.0 - smoothstep(0.0, 0.30, abs(mx - 0.26));
 	float corner = 0.013 * rest + 0.019 * sign(uv.x) * L.attention.z + 0.012 * smile;
@@ -138,9 +144,11 @@ float hh_crowd_lips(vec2 uv, vec2 q, float detail, HumanLook L, inout vec3 albed
 	// earlier on the relaxed side, keeping the ends inside the lip.
 	float compression = clamp(8.0 * lift, -0.15, 0.15);
 	float fullness = width * (1.0 + compression);
-	float taper = 1.0 - smoothstep(0.24, 1.10, mx - compression * width);
+	// Keep the contact line visible across the outer third at street
+	// scale. Fade it before the cheek without darkening the centre.
+	float taper = 1.0 - smoothstep(0.41, 1.10, mx - compression * width);
 	float lips = (1.0 - smoothstep(0.47, 1.11, mx)) * (1.0 - smoothstep(0.004, 0.027, abs(dy) - 0.014 * fullness));
-	float cleft = taper * (0.165 + 0.181 * width - 0.065 * bow) * (1.0 - smoothstep(0.0, 0.022, abs(dy)));
+	float cleft = taper * (0.224 + 0.122 * width - 0.065 * bow) * (1.0 - smoothstep(0.0, 0.022, abs(dy)));
 	float roll = fullness * (1.0 - smoothstep(0.0, 0.023, abs(dy + 0.022)));
 	float hollow = width * width * (1.0 - smoothstep(0.0, 0.028, abs(dy + 0.055)));
 	albedo = mix(albedo, L.lip * vec3(1.05, 0.78, 0.84), 0.30 * detail * lips);
@@ -647,7 +655,8 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				if (L.detail < 0.5) {
 					// Let fine landmarks merge into the socket and lip shadows
 					// once the projected head falls below about twenty pixels.
-					float detail = 1.0 - smoothstep(0.032, 0.085, fwidth(uv.y));
+					float pixel = fwidth(uv.y);
+					float detail = 1.0 - smoothstep(0.032, 0.085, pixel);
 					float eye = hh_ellipse(q, socket, vec2(0.067, 0.023), 0.65);
 					albedo *= 1.0 - (0.44 - 0.25 * detail) * eye;
 					// The broad lip tint remains visible under a foreshortened crease.
@@ -662,7 +671,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 							hh_crowd_nose(q, detail, albedo);
 						}
 						if (q.y > -0.08 && q.y < 0.135 && q.x < 0.26) {
-							hh_crowd_eyes(uv, q, socket, orbit, detail, L, albedo, occl, spec);
+							hh_crowd_eyes(uv, q, socket, orbit, detail, pixel, L, albedo, occl, spec);
 						}
 					}
 					if (L.stubble > 0.0 && q.y < -0.065) {

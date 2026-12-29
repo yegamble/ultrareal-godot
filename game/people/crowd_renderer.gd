@@ -8,9 +8,9 @@ extends RefCounted
 
 const SHADER: Shader = preload("res://people/human_crowd.gdshader")
 const KINDS: PackedStringArray = ["male", "female", "child", "toddler"]
-# The green exponent starts at 64. Each posture advances by 32
-# exponents, leaving 23 bits for the mantissa and 5 for the low exponent.
-const GREEN_SCALE: Array[float] = [pow(2.0, -86), pow(2.0, -54), pow(2.0, -22), pow(2.0, 10)]
+# Green and blue use exponents 64..191. The top two bits select
+# a range of 32 exponents, leaving 23 bits for the mantissa.
+const WORD_SCALE: Array[float] = [pow(2.0, -86), pow(2.0, -54), pow(2.0, -22), pow(2.0, 10)]
 const STRIDE: int = 20   # 12 transform + 4 colour + 4 custom
 
 var capacity: int = 160
@@ -134,7 +134,10 @@ static func pack_look(p: BodyParams, skin_v: float) -> Vector3i:
 	var rest := HumanRig.resting_expression(p.seed)
 	var mouth := roundi(7.0 * rest.x)
 	var bias := mini(3, floori(4.0 * rest.z))
-	var hair_word := pack565(p.hair_color) | (wear << 16) | (mouth << 24) | (bias << 27)
+	# Preserve the direction of the resting brow lift independently
+	# of a smile or gaze shift.
+	var brow := int(rest.y >= 0.5)
+	var hair_word := pack565(p.hair_color) | (wear << 16) | (mouth << 24) | (bias << 27) | (brow << 29)
 	if p.glasses:
 		# The sign picks the same light metal frames as HumanRig.apply_look.
 		hair_word |= 1 << 23
@@ -192,14 +195,11 @@ func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float,
 			# All 30 bits round-trip in a normal float32 with exponent
 			# 64..191. Keep the oval frame sign independent of posture.
 			var raw := ~look.y if look.y < 0 else look.y
-			var mag := float((0x800000 | (raw & 0x7fffff)) << ((raw >> 23) & 31)) * GREEN_SCALE[raw >> 28]
+			var mag := float((0x800000 | (raw & 0x7fffff)) << ((raw >> 23) & 31)) * WORD_SCALE[raw >> 28]
 			_all[o + 13] = -mag if look.y < 0 else mag
-			# Blue uses six exponent bits and the full mantissa. Split
-			# the 0..63 shift at 32 to keep the integer within 55 bits.
-			# Its float32 magnitude has bits 0x40000000 | blue.
+			# The brass frame uses the sign. Its frame bit ensures nonzero magnitude.
 			var blue := absi(look.z)
-			var scale := 1024.0 if blue >= 0x10000000 else 1.0 / 4194304.0
-			var value := float((0x800000 | (blue & 0x7fffff)) << ((blue >> 23) & 31)) * scale
+			var value := float((0x800000 | (blue & 0x7fffff)) << ((blue >> 23) & 31)) * WORD_SCALE[blue >> 28]
 			_all[o + 14] = -value if look.z < 0 else value
 	_all[o + 3] = xf.origin.x
 	_all[o + 7] = xf.origin.y

@@ -281,6 +281,12 @@ func _check_parting(crowd: CrowdRenderer) -> bool:
 			var sides := Vector2(_fringe_row(frames, 380), _fringe_row(frames, 412))
 			print("Template %d seed %d forehead edge %.2f / %.2f" % [kind, seed_id, sides.x, sides.y])
 			ok = ok and minf(sides.x, sides.y) > 150.0 and maxf(sides.x, sides.y) < 201.0
+			# Hair sweeps down from the higher side of the fringe. Measure
+			# inside the crown so moving the hairline alone cannot pass.
+			for frame: Image in frames:
+				var lean := _crown_lean(frame)
+				print("Crown lean %.3f" % lean)
+				ok = ok and lean * signf(sides.x - sides.y) > 0.10
 			# A broad lock continues towards the temple. Compare the
 			# lower strip with one a tenth of a head farther out.
 			var outer := _fringe_row(frames, 362 if sides.x > sides.y else 430)
@@ -291,6 +297,20 @@ func _check_parting(crowd: CrowdRenderer) -> bool:
 		var shift := edge[1] - edge[0]
 		ok = ok and shift.x > 3.0 and shift.y < -3.0
 	return ok
+
+
+# Signed diagonal component of the image gradient tensor. With image
+# Y down, positive values mean the brighter locks lean down to the left.
+func _crown_lean(frame: Image) -> float:
+	var diagonal := 0.0
+	var energy := 0.0
+	for y: int in range(137, 151):
+		for x: int in range(373, 427):
+			var dx := _luma(frame.get_pixel(x + 1, y)) - _luma(frame.get_pixel(x - 1, y))
+			var dy := _luma(frame.get_pixel(x, y + 1)) - _luma(frame.get_pixel(x, y - 1))
+			diagonal += 2.0 * dx * dy
+			energy += dx * dx + dy * dy
+	return diagonal / maxf(energy, 1.0)
 
 
 # A hard cap puts most of the change from dark hair to forehead in
@@ -542,13 +562,20 @@ func _check_beards(crowd: CrowdRenderer) -> bool:
 	cam.look_at(Vector3.UP * p.eye_y)
 	cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))
 	var frames: Array[Image] = []
+	var clean := Vector3i.ZERO
 	for mode: int in 4:
 		p.age = 17.0 if mode == 0 else 35.0
-		# Seeds 84 and 4 share the same resting mouth and side bias.
-		p.seed = 84 if mode == 2 else 4
+		# Both seeds have the same part, resting mouth, bias and brow.
+		p.seed = 870 if mode == 2 else 4
 		p.beard = mode >= 2
+		var look := CrowdRenderer.pack_look(p, 0.25)
+		if mode == 0:
+			clean = look
+		elif look.x != clean.x or look.z != clean.z or (look.y & ~(7 << 24)) != clean.y:
+			push_error("Facial hair comparison changed another appearance trait")
+			return false
 		crowd.begin()
-		crowd.add(0, Transform3D.IDENTITY, CrowdRenderer.pack_look(p, 0.25), true, 0.0, 0.0, 0.0, 0.0, 0.0)
+		crowd.add(0, Transform3D.IDENTITY, look, true, 0.0, 0.0, 0.0, 0.0, 0.0)
 		crowd.commit()
 		await process_frame
 		RenderingServer.force_draw(false, 0.05)
@@ -732,6 +759,19 @@ func _check_expression(crowd: CrowdRenderer) -> bool:
 		BenchUtil.save_image(frame, out_dir.path_join("mouth%d.png" % seed_id))
 		if seed_id == 9:
 			neutral = frame
+			# The neutral seam should stay legible out to about 20 mm
+			# on each side, then fade into the skin before the cheek.
+			var middle := _lip_contrast(frame, 400)
+			var wings := 0.0
+			for side: int in [-1, 1]:
+				var wing := _lip_contrast(frame, 400 + 16 * side)
+				var edge := _lip_contrast(frame, 400 + 20 * side)
+				print("Lip side %d centre %.3f wing %.3f edge %.3f" % [side, middle, wing, edge])
+				if wing < 0.065 or edge > 0.65 * wing:
+					return false
+				wings += wing
+			if wings < 0.9 * middle or wings > 1.4 * middle:
+				return false
 		elif seed_id == 3:
 			# The cheek highlight should rise on both sides of the
 			# smile while the upper lash stays at the same height.
@@ -767,6 +807,17 @@ func _check_expression(crowd: CrowdRenderer) -> bool:
 		and absf(shape[0].x - shape[2].x) < 0.5 and shape[3].z < -1.0 and shape[4].z > 1.0)
 
 
+# The seam bends away from the centre row. Track the strongest
+# local dip relative to the surrounding tissue in each column.
+func _lip_contrast(frame: Image, x: int) -> float:
+	var peak := 0.0
+	for y: int in range(271, 286):
+		var surround := 0.5 * (_face_patch(frame, x, y - 5) + _face_patch(frame, x, y + 5))
+		if surround > 1.0:
+			peak = maxf(peak, 1.0 - _face_patch(frame, x, y) / surround)
+	return peak
+
+
 # At 180 px per head locate the lip seam by its contrast with the
 # tissue above and below. Smooth over four columns to mute skin grain.
 func _lip_row(frame: Image, x: int) -> float:
@@ -775,6 +826,18 @@ func _lip_row(frame: Image, x: int) -> float:
 	for y: int in range(271, 286):
 		var surround := 0.5 * (_face_patch(frame, x, y - 5) + _face_patch(frame, x, y + 5))
 		var dip := maxf(0.0, surround - _face_patch(frame, x, y))
+		mass += dip
+		moment += y * dip
+	return moment / mass if mass > 1.0 else -1.0
+
+
+# Locate the moving inner brow by its shadow on the forehead.
+func _brow_row(image: Image, x: int) -> float:
+	var mass := 0.0
+	var moment := 0.0
+	for y: int in range(203, 217):
+		var surround := 0.5 * (_face_patch(image, x, y - 6) + _face_patch(image, x, y + 6))
+		var dip := maxf(0.0, surround - _face_patch(image, x, y))
 		mass += dip
 		moment += y * dip
 	return moment / mass if mass > 1.0 else -1.0
@@ -793,7 +856,11 @@ func _check_eyes(crowd: CrowdRenderer) -> bool:
 		cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))
 		var look := CrowdRenderer.pack_look(p, 0.24 if kind == 0 else 0.78)
 		var frames: Array[Image] = []
-		for code: int in [-3, 0, 3]:
+		for code: int in [-3, 0, 3, 0]:
+			var flip := frames.size() == 3
+			if flip:
+				# These templates have no frames. Change only the brow.
+				look.z ^= 1 << 29
 			crowd.begin()
 			crowd.add(kind, Transform3D.IDENTITY, look, true, 0.0, 0.0, 0.0, 0.0, 0.0,
 				0.0, 0.0, code / 128.0)
@@ -801,12 +868,20 @@ func _check_eyes(crowd: CrowdRenderer) -> bool:
 			await process_frame
 			RenderingServer.force_draw(false, 0.05)
 			frames.append(root.get_texture().get_image())
-			BenchUtil.save_image(frames.back(), out_dir.path_join("eyes%d-%d.png" % [kind, code]))
+			var filename := "brow%d.png" % kind if flip else "eyes%d-%d.png" % [kind, code]
+			BenchUtil.save_image(frames.back(), out_dir.path_join(filename))
 		ok = _lower_face_visible(frames[1], kind) and ok
 		# Fixed eye centres at 180 pixels per head height on these two
 		# templates. Compare patches on either side of each pupil.
 		for side: int in [-1, 1]:
 			var x := 400 + side * (25 if kind == 0 else 22)
+			var inner := x - 6 * side
+			var before := _brow_row(frames[1], inner)
+			var after := _brow_row(frames[3], inner)
+			var rise := (before - after) * (1.0 if look.z >> 29 else -1.0)
+			var drift := absf(_face_patch(frames[1], x, 225) - _face_patch(frames[3], x, 225))
+			print("Brow %d lift %.2f px, pupil luma change %.2f" % [x, rise, drift])
+			ok = ok and before > 0.0 and after > 0.0 and rise > 1.0 and rise < 4.0 and drift < 0.5
 			var cheek := _face_patch(frames[1], x, 238)
 			if cheek < 1.0:
 				return false
