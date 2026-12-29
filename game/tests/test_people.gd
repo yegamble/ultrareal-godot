@@ -788,7 +788,7 @@ func test_crowd_slots_follow_the_current_pose_and_identity() -> void:
 		var green := PackedInt32Array([0x20000000 + raw]).to_byte_array().decode_float(0)
 		if who.look.y < 0:
 			green = -green
-		var blue := PackedInt32Array([0x40000000 | absi(who.look.z)]).to_byte_array().decode_float(0)
+		var blue := PackedInt32Array([0x20000000 + absi(who.look.z)]).to_byte_array().decode_float(0)
 		if who.look.z < 0:
 			blue = -blue
 		var expected := PackedFloat32Array([

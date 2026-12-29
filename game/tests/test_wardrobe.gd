@@ -40,7 +40,7 @@ func test_crowd_outfits_round_trip() -> void:
 		var words := CrowdRenderer.pack_look(p, 0.5)
 		crowd.begin()
 		check(crowd.add(0, Transform3D.IDENTITY, words, false, 0.0, 0.0, 0.0, 0.0, 0.0), "reuse outfit slot")
-		var wear := _blue_bits(crowd._all[14])
+		var wear := _word_bits(crowd._all[14])
 		check_eq(wear, words.z, "all unsigned outfit and expression bits survive float32")
 		check_eq((wear >> 23) & 1, 0, "resting expression cannot add glasses")
 		check_eq((wear >> 18) & 7, p.top, "style survives packing")
@@ -48,7 +48,8 @@ func test_crowd_outfits_round_trip() -> void:
 		check_eq(wear & 65535, CrowdRenderer.pack565(p.hair_color), "does not overwrite hair")
 		var rest := HumanRig.resting_expression(p.seed)
 		var mouth := float((wear >> 24) & 7) * (2.0 / 7.0) - 1.0
-		var bias := float(wear >> 27) * 0.5 - 0.75
+		var bias := float((wear >> 27) & 3) * 0.5 - 0.75
+		check_eq(wear >> 29, int(rest.y >= 0.5), "brow follows the detailed rig")
 		check_near(mouth, rest.x * 2.0 - 1.0, 1.0 / 7.0, "nearest signed mouth height")
 		check_near(bias, rest.z * 2.0 - 1.0, 0.25, "signed bias stays in its bin")
 		check_eq((words.x >> 16) & 1, int(p.sleeve > 0.9), "sleeve survives packing")
@@ -61,13 +62,9 @@ func test_crowd_outfits_round_trip() -> void:
 	check_eq(bags.size(), BodyParams.Bag.size(), "seed sample exercises both bags and empty hands")
 
 
-# Mirror floatBitsToUint(abs(COLOR.g)) in the crowd shader.
-func _green_bits(value: float) -> int:
+# Both shader words have the same exponent bias.
+func _word_bits(value: float) -> int:
 	return PackedFloat32Array([absf(value)]).to_byte_array().decode_u32(0) - 0x20000000
-
-
-func _blue_bits(value: float) -> int:
-	return PackedFloat32Array([absf(value)]).to_byte_array().decode_u32(0) & 0x1fffffff
 
 
 func test_blue_word_survives_crowd_slot_reuse() -> void:
@@ -75,17 +72,17 @@ func test_blue_word_survives_crowd_slot_reuse() -> void:
 	add(stage)
 	var crowd := CrowdRenderer.new()
 	crowd.setup(stage.get_world_3d().scenario, 1)
-	# Change only the five expression bits, crossing the split exponent
+	# Change only the six expression bits, crossing the split exponent
 	# and returning to neutral clothing after the largest possible word.
 	for low: int in [0, 0x7fffff, 0x800000, -0x800000, 0xffffff, -0xffffff, 0]:
-		for code: int in 32:
+		for code: int in 64:
 			var raw := absi(low) | (code << 24)
 			var look := Vector3i(0, 0, -raw if low < 0 else raw)
 			crowd.begin()
 			check(crowd.add(0, Transform3D.IDENTITY, look, false, 0.0, 0.0, 0.0, 0.0, 0.0), "reuse one slot")
 			var blue := crowd._all[14]
 			check(is_finite(blue) and (blue < 0.0) == (low < 0), "finite blue with original frame sign")
-			check_eq(_blue_bits(blue), raw, "all 29 colour, clothing, frame and expression bits")
+			check_eq(_word_bits(blue), raw, "all 30 colour, clothing, frame and expression bits")
 	crowd.free_rids()
 
 
@@ -128,7 +125,7 @@ func test_green_word_survives_crowd_slot_reuse() -> void:
 				var green := crowd._all[13]
 				check_eq(green < 0.0, oval, "oval sign survives zero and all bits set")
 				check(is_finite(green) and green != 0.0, "normal green magnitude")
-				check_eq(_green_bits(green), raw, "all 30 skin, trouser, facial hair, part and posture bits")
+				check_eq(_word_bits(green), raw, "all 30 skin, trouser, facial hair, part and posture bits")
 	crowd.free_rids()
 
 
@@ -155,12 +152,12 @@ func test_glasses_survive_crowd_slot_reuse() -> void:
 				var flags := int(crowd._all[12]) >> 16
 				var green := crowd._all[13]
 				check_eq(green < 0.0, oval, "round frames")
-				var skin := _green_bits(green)
+				var skin := _word_bits(green)
 				check_eq(skin & 0xffffff, 0xffffff if outdoors else 0, "skin and trousers")
 				check_eq((skin >> 27) & 1, p.seed & 1, "frame shape leaves part unchanged")
 				check_eq((skin >> 24) & 7, 1 + posmod(p.seed, 5), "frames leave stubble intact")
 				var blue := crowd._all[14]
-				var wear := _blue_bits(blue)
+				var wear := _word_bits(blue)
 				check_eq(-wear if blue < 0.0 else wear, look.z, "signed word survives float32 storage")
 				check_eq(((wear >> 23) & 1) * signi(look.z), signi(frame), "clear, dark or brass frame")
 				check_eq((wear >> 21) & 3, bag, "frame leaves bag intact")
