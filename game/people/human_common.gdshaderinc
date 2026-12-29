@@ -944,8 +944,12 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 							rough = mix(rough, 0.85, fold);
 							spec *= 1.0 - 0.71 * fold;
 							occl *= 1.0 - 0.41 * fold;
-							albedo *= 1.0 - 0.24 * fold;
-							albedo += L.skin * rim * 0.48 * (1.0 - smoothstep(0.0, 0.024, abs(dy + 0.033)));
+							// Keep the crease narrow. Share the reflected light
+							// between the wet rim and the hollow below it when
+							// the stubble and the lip fall in the same pixel.
+							albedo *= 1.0 - 0.40 * fold;
+							albedo *= 1.0 + 0.45 * rim * shade;
+							albedo += L.skin * rim * 0.34 * (1.0 - smoothstep(0.0, 0.024, abs(dy + 0.033)));
 						}
 						if (gap > 0.0 && mouth > 0.0) {
 							float inside = opening * mouth;

@@ -162,6 +162,23 @@ func test_chin_pad_turns_forward_above_the_throat() -> void:
 		check(lower.z > 0.0 and lower.y < -0.5, "the underside still faces down")
 
 
+func test_lower_lip_roll_preserves_the_chin_hollow() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var m := HumanMesh.new()
+	m.p = BodyParams.from_identity(Capture.AGE_CAST[0])
+	m.j = HumanSkeleton.joints(m.p)
+	m._trunk(52)
+	var chin := m._head_r(0.0, 1.0, 0.085, true)
+	var hollow := m._head_r(0.0, 1.0, 0.139, true)
+	var pad := m._mouth_pad
+	m._mouth_pad = 0.0
+	var scale := 0.23 / m.p.head_h
+	var shift := (chin - m._head_r(0.0, 1.0, 0.085, true)) * scale
+	var roll := (hollow - m._head_r(0.0, 1.0, 0.139, true)) * scale
+	check(shift > 0.0003 and shift < 0.0005, "chin takes less than half a millimetre of the full pad")
+	check_near(roll - shift, pad * smoothstep(0.108, 0.177, 0.139), 0.00001, "hollow keeps its depth")
+
+
 func test_mouth_pad_carries_the_moustache() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var m := HumanMesh.new()

@@ -823,6 +823,12 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 			var hollow: float = 0.07 * _lower_lip * _g(v - 0.138, 0.017)
 			_lip_profile = upper + lower - hollow
 			_pad_weight = smoothstep(0.108, 0.177, v) * smoothstep(0.31, 0.225, v)
+			# Carry part of the pad down to the chin. Move the .139
+			# hollow and .085 chin together so the lip still stands
+			# clear in profile. Limit the shift on fuller mouths.
+			if _mouth_pad > 0.0 and v < 0.177:
+				var support := minf(0.43, 0.00048 / _mouth_pad)
+				_pad_weight += support * smoothstep(0.055, 0.085, v) * smoothstep(0.177, 0.139, v)
 	var bump: float = _nose_projection * _g(x, _nose_width)
 	if _nose_root > 0.0 and x < 0.016:
 		bump += _nose_root * smoothstep(0.016, 0.001, x)
