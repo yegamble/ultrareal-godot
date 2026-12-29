@@ -328,6 +328,9 @@ func _process_body(delta: float) -> void:
 	var longest_us: int = 0
 	var buffer_us := 0
 	var longest_write_us := 0
+	var peak_write_start := 0
+	var peak_write_ordinal := 0
+	var peak_write_flags := 0
 	var pose_end := 0
 	var slow_start := 0
 	var slow_ordinal := 0
@@ -436,7 +439,11 @@ func _process_body(delta: float) -> void:
 				# Subset of crowd_pack including cached basis scaling.
 				var write_us := tp + elapsed - write_start
 				buffer_us += write_us
-				longest_write_us = maxi(longest_write_us, write_us)
+				if stat_crowd == 1 or write_us > longest_write_us:
+					longest_write_us = write_us
+					peak_write_start = write_start
+					peak_write_ordinal = stat_crowd
+					peak_write_flags = crowd.last_write_flags
 				# Keep one resident's split. The largest write can be someone else's.
 				if elapsed > longest_us:
 					longest_us = elapsed
@@ -456,13 +463,18 @@ func _process_body(delta: float) -> void:
 		fr[&"people.crowd_pose"] = int(fr.get(&"people.crowd_pose", 0)) + pose_us
 		fr[&"people.crowd_pack"] = int(fr.get(&"people.crowd_pack", 0)) + crowd_us - drive_us - pose_us
 		fr[&"people.crowd_buffer"] = int(fr.get(&"people.crowd_buffer", 0)) + buffer_us
-		fr[&"people.crowd_max_write"] = maxi(int(fr.get(&"people.crowd_max_write", 0)), longest_write_us)
+		var previous_write := int(fr.get(&"people.crowd_max_write", 0))
+		fr[&"people.crowd_max_write"] = maxi(previous_write, longest_write_us)
 		var previous := int(fr.get(&"people.crowd_slowest", 0))
 		fr[&"people.crowd_slowest"] = maxi(previous, longest_us)
 		# Reuse the visibility start. Two scans in one frame contribute a
 		# combined duration, which cannot describe a single interval.
 		var counts := FrameProbe.counts
 		counts[&"visibility_start_us"] = -1 if counts.has(&"visibility_start_us") else ts
+		if stat_crowd > 0 and (longest_write_us > previous_write or not counts.has(&"crowd_write_start_us")):
+			counts[&"crowd_write_start_us"] = peak_write_start
+			counts[&"crowd_write_ordinal"] = peak_write_ordinal
+			counts[&"crowd_write_flags"] = peak_write_flags
 		if longest_us > previous:
 			counts[&"crowd_slow_start_us"] = slow_start
 			counts[&"crowd_slow_ordinal"] = slow_ordinal
@@ -503,6 +515,25 @@ static func visibility_timing(probes: Dictionary, counts: Dictionary, frame_star
 	if start < frame_start_us or not probes.has(&"people.visibility"):
 		return {}
 	return {"start_us": start - frame_start_us, "duration_us": int(probes[&"people.visibility"])}
+
+
+## The longest CPU buffer write may belong to a different resident than
+## the longest whole pose update. Preserve its own interval and cache path.
+static func crowd_write_timing(probes: Dictionary, counts: Dictionary, frame_start_us: int) -> Dictionary:
+	var start := int(counts.get(&"crowd_write_start_us", -1))
+	if start < frame_start_us or not probes.has(&"people.crowd_max_write"):
+		return {}
+	var flags := int(counts.crowd_write_flags)
+	return {
+		"ordinal": int(counts.crowd_write_ordinal),
+		"start_us": start - frame_start_us,
+		"duration_us": int(probes[&"people.crowd_max_write"]),
+		"basis": bool(flags & CrowdRenderer.WRITE_BASIS),
+		"look": bool(flags & CrowdRenderer.WRITE_LOOK),
+		"tilt": bool(flags & CrowdRenderer.WRITE_TILT),
+		"reused": bool(flags & CrowdRenderer.WRITE_REUSED),
+		"full": bool(flags & CrowdRenderer.WRITE_FULL),
+	}
 
 
 ## Project one captured interval into its containing frame. Only trace

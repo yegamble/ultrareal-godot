@@ -258,6 +258,15 @@ func test_crowd_timing_within_walk_frame() -> void:
 	check_eq(PeopleSystem.crowd_timing(counts, 3000), {"ordinal": 8, "was_hidden": true,
 		"start_us": 25, "drive_us": 500, "pose_us": 72, "prep_us": 2, "write_us": 4}, "relative start and phase split")
 	check(PeopleSystem.crowd_timing({}, 4000).is_empty(), "no stale interval")
+	var probes := {&"people.crowd_max_write": 40}
+	counts[&"crowd_write_ordinal"] = 3
+	counts[&"crowd_write_start_us"] = 3000
+	counts[&"crowd_write_flags"] = CrowdRenderer.WRITE_BASIS | CrowdRenderer.WRITE_TILT
+	check_eq(PeopleSystem.crowd_write_timing(probes, counts, 2950), {"ordinal": 3, "start_us": 50,
+		"duration_us": 40, "basis": true, "look": false, "tilt": true, "reused": false, "full": false},
+		"longest write has its own interval and renderer path")
+	check(PeopleSystem.crowd_write_timing(probes, counts, 3010).is_empty(), "write predates retained frame")
+	check(PeopleSystem.crowd_write_timing(probes, {}, 2950).is_empty(), "missing write interval")
 
 
 func test_walk_timing_series() -> void:
@@ -499,6 +508,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 		var people_us: int = int(fr.get(&"people_system.proc", 0))
 		var parts: Dictionary
 		var resident: Dictionary
+		var peak_write: Dictionary
 		var batch: Dictionary
 		if not sample.is_empty() or people_us > peak_people_us:
 			batch = {
@@ -513,6 +523,10 @@ func _walk(transport: String, preset: String = "High") -> void:
 				resident = PeopleSystem.crowd_timing(cnt, frame_start)
 				if not sample.is_empty():
 					sample["crowd_resident"] = resident
+			if trace_slow and cnt.has(&"crowd_write_start_us"):
+				peak_write = PeopleSystem.crowd_write_timing(fr, cnt, frame_start)
+				if not sample.is_empty():
+					sample["crowd_write"] = peak_write
 			# Keep substeps tied to this frame, including when the slowest
 			# frame and the peak people update are different.
 			parts = {"steps": int(cnt.get(&"near_steps", 0))}
@@ -588,6 +602,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 				people_peak["visibility"] = PeopleSystem.visibility_timing(fr, cnt, frame_start)
 				if not resident.is_empty():
 					people_peak["crowd_resident"] = resident
+				if not peak_write.is_empty():
+					people_peak["crowd_write"] = peak_write
 				people_peak["unix_ms"] = Time.get_unix_time_from_system() * 1000.0 - (Time.get_ticks_usec() - now) * 0.001
 		var o: float = timings.record(fr)
 		own.append(o)

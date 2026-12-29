@@ -320,6 +320,19 @@ class WalkTraceTest(TestCase):
         self.assertIn("cpu_steal_ms", scan)
         self.assertNotIn("cpu_steal_ms", data)
 
+    def test_peak_write_uses_its_own_bracket_even_in_a_sample_gap(self):
+        rows = [(40, 1, 0, "R", "", 0, 0, None), (95, 1, 1, "R", "", 3, 0, None),
+                (110, 1, 2, "S", "later", 4, 0, None), (301, 1, 7, "R", "", 9, 0, None)]
+        write = dict(start_us=55672, duration_us=9600, ordinal=7, reused=True)
+        data = self.report(rows, crowd_write=write)
+        window = data["crowd_write_window"]
+        self.assertEqual(window["interior_samples"], 0)
+        self.assertAlmostEqual(window["max_sample_gap_overlap_ms"], 9.6)
+        self.assertNotIn("wait_sites", window)
+        self.assertNotIn("cpu_steal_ms", window)
+        resident = dict(start_us=55672, drive_us=5, pose_us=5, prep_us=2, write_us=9600)
+        self.assertNotIn("crowd_write_window", self.report(rows, crowd_resident=resident))
+
     def test_visibility_in_one_gap_preserves_only_timing(self):
         rows = [(40, 1, 0, "R", "", 0, 0, None), (301, 1, 1, "S", "later", 3, 0, None)]
         scan = self.report(rows, visibility=dict(start_us=55672, duration_us=40826))["visibility_window"]

@@ -803,12 +803,18 @@ func test_crowd_slots_follow_the_current_pose_and_identity() -> void:
 	var probing := FrameProbe.enabled
 	FrameProbe.set_enabled(true)
 	sys._process_body(1.0 / 60.0)
-	FrameProbe.take()
-	check_eq(FrameProbe.take_counts().get(&"crowd_slow_ordinal", 0), 1, "one visible walker")
+	var probes := FrameProbe.take()
+	var counts := FrameProbe.take_counts()
+	check_eq(counts.get(&"crowd_slow_ordinal", 0), 1, "one visible walker")
+	var write := PeopleSystem.crowd_write_timing(probes, counts, 0)
+	check_eq(write.get("ordinal", 0), 1, "one buffer write")
+	check_eq(write.get("duration_us", -1), counts.get(&"crowd_slow_write_us", -2), "same resident and write")
 	b.place["purpose"] = 9
 	sys._process_body(1.0 / 60.0)
 	check_eq(FrameProbe.take().get(&"people.crowd_slowest", -1), 0, "empty crowd")
-	check(not FrameProbe.take_counts().has(&"crowd_slow_start_us"), "empty frame clears resident trace")
+	counts = FrameProbe.take_counts()
+	check(not counts.has(&"crowd_slow_start_us"), "empty frame clears resident trace")
+	check(not counts.has(&"crowd_write_start_us"), "empty frame clears write trace")
 	FrameProbe.set_enabled(probing)
 
 
@@ -1002,6 +1008,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 				"frame_ms": frame_peak_us / 1000.0, "steps_us": frame_probes,
 				"visibility": PeopleSystem.visibility_timing(frame_probes, frame_counts, frame_peak_end - frame_peak_us),
 				"crowd_resident": frame_resident,
+				"crowd_write": PeopleSystem.crowd_write_timing(frame_probes, frame_counts, frame_peak_end - frame_peak_us),
 				"heartbeat_late_ms": hb.max_late_ms(frame_peak_end - frame_peak_us, frame_peak_end),
 				"physics_steps": frame_counts.get(&"people_physics_steps", 0),
 				"longest_physics_step_us": frame_counts.get(&"people_physics_max_us", 0),
@@ -1017,6 +1024,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 				"frame_ms": (peak_end - peak_start) / 1000.0, "steps_us": peak_probes,
 				"visibility": PeopleSystem.visibility_timing(peak_probes, peak_counters, peak_start),
 				"crowd_resident": peak_resident, "heartbeat_late_ms": peak_late,
+				"crowd_write": PeopleSystem.crowd_write_timing(peak_probes, peak_counters, peak_start),
 			}))
 		check_eq(submitted, n, "every measured frame includes every walker")
 		var parts: int = int(peak_probes.get(&"people.crowd_drive", 0)) + int(peak_probes.get(&"people.crowd_pose", 0)) + int(peak_probes.get(&"people.crowd_pack", 0))
