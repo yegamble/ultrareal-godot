@@ -22,6 +22,23 @@ func _landmarks(p: BodyParams) -> Vector3:
 	return Vector3(_span(m, 0.503, 0.139), _span(m, 0.196, 0.106), setback)
 
 
+func test_upper_lid_catches_light_beside_the_inner_crease() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for identity: Dictionary in Capture.RESIDENTS:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(identity)
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var normals := m._normals()
+		for level: float in [0.540, 0.565]:
+			var centre := m._jaw_start + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(level) + 26
+			for side: int in [-1, 1]:
+				var lid := normals[centre + side * 5]
+				var inner := normals[centre + side * 2]
+				check(lid.y > -0.21 and lid.y < 0.0, "the upper lid slopes gently downwards")
+				check(inner.y < lid.y - 0.14, "preserve the deeper fold against the nose")
+
+
 func test_landmark_variation_on_fixed_skull() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("female"))
 	var low := Vector3.INF
