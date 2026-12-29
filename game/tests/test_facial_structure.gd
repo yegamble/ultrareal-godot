@@ -38,6 +38,12 @@ func test_lid_roll_returns_to_the_brow() -> void:
 			check(roll > normals[at + m._jaw_columns].y + 0.28, "roll turns back under the brow")
 			check(normals[at - side].y > 0.10, "curvature extends inward across the aperture")
 			check(normals[centre + side * 2].y < 0.0, "inner crease stays recessed")
+			# Follow the raised crease towards the temple at 9 mm above
+			# eye height. Measure the exposed skin, then the fold above.
+			var outer := at + side + m._jaw_columns
+			check(normals[outer].y > normals[outer + m._jaw_columns].y + 0.04,
+					"the outer lid turns towards the sky below the brow arch")
+			check(normals[outer].y < roll, "the strongest roll stays over the globe")
 
 
 func test_upper_lid_catches_light_beside_the_inner_crease() -> void:
@@ -154,6 +160,23 @@ func test_chin_pad_turns_forward_above_the_throat() -> void:
 		print("    chin pad elevation %.1f degrees" % tilt)
 		check(tilt > -18.0 and tilt < 6.0, "chin faces forward below the lip hollow")
 		check(lower.z > 0.0 and lower.y < -0.5, "the underside still faces down")
+
+
+func test_lower_lip_roll_preserves_the_chin_hollow() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var m := HumanMesh.new()
+	m.p = BodyParams.from_identity(Capture.AGE_CAST[0])
+	m.j = HumanSkeleton.joints(m.p)
+	m._trunk(52)
+	var chin := m._head_r(0.0, 1.0, 0.085, true)
+	var hollow := m._head_r(0.0, 1.0, 0.139, true)
+	var pad := m._mouth_pad
+	m._mouth_pad = 0.0
+	var scale := 0.23 / m.p.head_h
+	var shift := (chin - m._head_r(0.0, 1.0, 0.085, true)) * scale
+	var roll := (hollow - m._head_r(0.0, 1.0, 0.139, true)) * scale
+	check(shift > 0.0003 and shift < 0.0005, "chin takes less than half a millimetre of the full pad")
+	check_near(roll - shift, pad * smoothstep(0.108, 0.177, 0.139), 0.00001, "hollow keeps its depth")
 
 
 func test_mouth_pad_carries_the_moustache() -> void:

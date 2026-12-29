@@ -525,16 +525,22 @@ func _normals() -> PackedVector3Array:
 		# At 4.8 mm above the eye line, skin over a 12 mm globe
 		# would face up by about 24 degrees. Ease that slope for lid
 		# thickness and narrow the roll as the brow takes over.
+		var outer_rise := lerpf(0.29, 0.20, smoothstep(0.0015, 0.004, _brow_depth))
 		for row: int in range(28, 31):
 			var centre := _jaw_start + row * stride + stride / 2
-			var rise := 0.37 if row == 28 else 0.0
 			var fold := 0.11 if row == 28 else 0.135
 			for side: int in [-1, 1]:
 				for col: int in range(2, 9):
 					var at := centre + side * col
+					var u := _uv[at].x
+					var rise := 0.37 if row == 28 else 0.0
+					# The crease climbs under the outer arch. Carry the
+					# exposed lid one ring higher there, less under a
+					# prominent brow. Keep the centre and inner fold deep.
+					if row == 29:
+						rise = outer_rise * smoothstep(0.150, 0.171, absf(u))
 					if n[at].y >= rise:
 						continue
-					var u := _uv[at].x
 					var weight := smoothstep(0.085, fold, absf(u)) * smoothstep(0.22, 0.16, absf(u))
 					var plane := Vector3(u * 2.7, rise, 1)
 					n[at] = n[at].lerp(plane, 0.92 * weight).normalized()
@@ -817,6 +823,12 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 			var hollow: float = 0.07 * _lower_lip * _g(v - 0.138, 0.017)
 			_lip_profile = upper + lower - hollow
 			_pad_weight = smoothstep(0.108, 0.177, v) * smoothstep(0.31, 0.225, v)
+			# Carry part of the pad down to the chin. Move the .139
+			# hollow and .085 chin together so the lip still stands
+			# clear in profile. Limit the shift on fuller mouths.
+			if _mouth_pad > 0.0 and v < 0.177:
+				var support := minf(0.43, 0.00048 / _mouth_pad)
+				_pad_weight += support * smoothstep(0.055, 0.085, v) * smoothstep(0.177, 0.139, v)
 	var bump: float = _nose_projection * _g(x, _nose_width)
 	if _nose_root > 0.0 and x < 0.016:
 		bump += _nose_root * smoothstep(0.016, 0.001, x)
@@ -3614,6 +3626,20 @@ func _hair_curtain(rings: int, part: float) -> void:
 		prev_c = c
 	_crescent_cap(first, n, Vector3.UP)
 	_crescent_cap(prev, n, Vector3.DOWN)
+	if short_cut > 0.0:
+		# Over the roll of a hood the surface bends sharply in a few rows.
+		# Follow each lock over a longer span without smoothing across locks.
+		# Keep the side edges, inner layer and cut ends on their own normals.
+		for row: int in range(ceili(0.42 * (rings - 1)), rings - 1):
+			var along := float(row) / float(rings - 1)
+			var weight := 0.88 * short_cut * smoothstep(0.42, 0.60, along) * smoothstep(1.0, 0.80, along)
+			var upper := first + maxi(0, row - 6) * n
+			var lower := first + mini(rings - 1, row + 5) * n
+			for col: int in range(1, n / 2 - 1):
+				var index := first + row * n + col
+				var strand := (_v[lower + col] - _v[upper + col]).normalized()
+				var normal := _normal_sum[index]
+				_normal_sum[index] = normal - strand * (weight * normal.dot(strand))
 
 
 ## Strip for a closed crescent ring (vertices 0..n/2-1 outer arc, n/2..n-1
