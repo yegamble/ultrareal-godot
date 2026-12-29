@@ -1967,19 +1967,17 @@ func _hand(sg: float, n: int, arm: int) -> void:
 	var lat: Vector3 = fr[0]     # thickness direction (palm faces the thigh)
 	var fwd: Vector3 = fr[1]     # width direction (thumb forward)
 	var medial: Vector3 = Vector3(-sg, 0.0, 0.0)
-	var rings: int = 6 if detail == DETAIL_NEAR else 5
+	var rings := 2 if crowd else 6
 	var widths := PackedFloat32Array([0.027, 0.036, 0.042, 0.044, 0.041, 0.037, 0.03, 0.02])
 	var thick := PackedFloat32Array([0.017, 0.017, 0.016, 0.015, 0.013, 0.011, 0.0095, 0.007])
 	var prev: int = -1
 	var prev_c: Vector3
 	var root: int = -1
 	var first_start: int = -1
-	var first_c: Vector3
 	for ri: int in rings:
-		var u: float = float(ri) / float(rings - 1) * (1.0 if crowd else 0.445)
+		var u: float = ri * 0.25 if crowd else float(ri) / float(rings - 1) * 0.445
 		var t: float = lerpf(-0.012, 1.0, u) * p.hand_len
-		var curl: float = maxf(0.0, u - 0.5) * 2.0
-		var c: Vector3 = W + d * t + medial * (0.022 * hs * curl * curl) + fwd * (0.004 * hs)
+		var c: Vector3 = W + d * t + fwd * (0.004 * hs)
 		var hw: float = _cr(widths, u) * hs
 		var ht: float = _cr(thick, u) * hs * (1.0 if crowd else 1.0 - 0.24 * smoothstep(0.38, 0.54, u))
 		if ri == 0 and not crowd:
@@ -2004,7 +2002,6 @@ func _hand(sg: float, n: int, arm: int) -> void:
 			_strip(prev, start, n, prev_c, c, (5 if sg > 0.0 else 6) if web else -1)
 		else:
 			first_start = start
-			first_c = c
 			if not crowd:
 				# The entire ring shares the same wrist weights.
 				_join_wrist(arm, start, W, d)
@@ -2013,14 +2010,13 @@ func _hand(sg: float, n: int, arm: int) -> void:
 	_wreset()
 	_wadd(b0 + 3, 1.0)
 	if crowd:
-		var tip: int = _vert(prev_c + d * 0.006 * hs, Vector2.RIGHT, PART_HAND, 1.0, 0.0)
-		_cap(prev, n, tip, d)
-		var base: int = _vert(first_c - d * 0.006, Vector2(0.0, 0.0), PART_HAND, 0.0, 0.0)
-		_cap(first_start, n, base, -d)
+		for i: int in range(1, n - 1):
+			_tri(first_start, first_start + i, first_start + i + 1, -d)
+		_crowd_digits(prev, W, d, lat, fwd, medial)
+		return
 	var palm: int = prev
-	# Near thumbs share the palm opening. The crowd keeps a separate tube.
 	var finger: int = HumanSkeleton.L_DIGITS if sg > 0.0 else HumanSkeleton.R_DIGITS
-	var tn: int = 7 if detail == DETAIL_NEAR else 4
+	var tn: int = 7
 	var t0: Vector3 = W + d * (0.03 * hs) + fwd * (0.026 * hs)
 	var td: Vector3 = (d * 0.78 + fwd * 0.36 + medial * 0.33).normalized()
 	var tfr: Array[Vector3] = _frame(td)
@@ -2033,38 +2029,95 @@ func _hand(sg: float, n: int, arm: int) -> void:
 	# the palm before narrowing into the existing strap-contact rings.
 	const PAD := [Vector3(22, 32, 43), Vector3(17, 43, 42), Vector3(10, 48, 50),
 			Vector3(8, 47, 62), Vector3(13, 39, 68), Vector3(20, 32, 62), Vector3(23, 26, 54)]
-	for ri: int in range(0 if crowd else 1, 5):
+	for ri: int in range(1, 5):
 		var u: float = float(ri) / 4.0
-		var station: float = u if crowd else THUMB_STATIONS[ri]
+		var station: float = THUMB_STATIONS[ri]
 		var c: Vector3 = t0 + td * (station * tl) + (medial - fwd) * (smoothstep(0.55, 1.0, station) * hs * 0.006)
-		var r: float = (lerpf(0.0145, 0.0085, u) if crowd else float(THUMB_RADII[ri])) * hs
+		var r: float = float(THUMB_RADII[ri]) * hs
 		var start: int = _v.size()
-		var thumb: float = 0.0 if crowd else smoothstep(0.0, 0.45, u)
+		var thumb: float = smoothstep(0.0, 0.45, u)
 		_wreset()
 		_wadd(b0 + 3, 1.0 - thumb)
 		_wadd(finger + 4, thumb)
 		for i: int in tn:
-			var sample: int = i if crowd or sg > 0.0 else posmod(3 - i, tn)
+			var sample: int = i if sg > 0.0 else posmod(3 - i, tn)
 			var th: float = TAU * float(sample) / float(tn)
 			var pos: Vector3 = c + tfr[0] * (cos(th) * r) + tfr[1] * (sin(th) * r)
-			if not crowd and ri == 1:
+			if ri == 1:
 				var q: Vector3 = PAD[i]
 				pos = W + (medial * q.x + fwd * q.y + d * q.z) * (0.001 * hs)
 			_vert(pos, Vector2(u, 0.0), PART_HAND, 0.5, 0.0)
 		if prev >= 0:
 			_strip(prev, start, tn, prev_c, c)
-		elif not crowd:
+		else:
 			_thumb_web(root, start, sg)
 		prev = start
 		prev_c = c
-	var cap_height: float = 0.008 * hs if crowd else 0.076 * hs - THUMB_STATIONS.back() * tl
+	var cap_height: float = 0.076 * hs - THUMB_STATIONS.back() * tl
 	var ttip: int = _vert(prev_c + td * cap_height, Vector2(1.0, 0.0), PART_HAND, 1.0, 0.0)
 	_cap(prev, tn, ttip, td)
-	if not crowd:
-		_wreset()
-		_wadd(b0 + 3, 1.0)
-		var roots: int = _knuckles(palm, W, d, lat, fwd, hs)
-		_fingers(W, d, fwd, medial, finger, roots)
+	_wreset()
+	_wadd(b0 + 3, 1.0)
+	var roots: int = _knuckles(palm, W, d, lat, fwd, hs)
+	_fingers(W, d, fwd, medial, finger, roots)
+
+
+# Reuse the crowd hand's 86 triangles. The palm opens into four shared
+# webs and the thumb grows out of its forward edge. All five digits
+# follow the original forearm segment. Dimensions use a 190 mm hand.
+func _crowd_digits(palm: int, wrist: Vector3, down: Vector3, lat: Vector3, fwd: Vector3, medial: Vector3) -> void:
+	var mm := p.hand_len / 190.0
+	var roots := _v.size()
+	const DEPTH := [94, 102, 105, 104, 94]
+	const HALF := [5, 8, 9, 9, 6]
+	for i: int in 10:
+		var k := i if i < 5 else 9 - i
+		var offset: Vector3 = down * DEPTH[k] + lat * (HALF[k] if i < 5 else -HALF[k]) + fwd * (4 + 19 * (k - 2))
+		var shade := 0.90 if k > 0 and k < 4 else 1.0
+		_vert(wrist + offset * mm, Vector2(0.5, 0.0), PART_HAND, 0.5, 0.0, shade)
+	# Advance two knuckles per palm edge. Leave the quad above the
+	# index finger for the thumb. The rim has explicit winding.
+	for i: int in 5:
+		var a := palm + i
+		var b := palm + (i + 1) % 5
+		var c := roots + 2 * i
+		_tri(a, c, roots + (2 * i + 9) % 10, Vector3.ZERO)
+		if i != 2:
+			_tri(a, b, c + 1, Vector3.ZERO)
+			_tri(a, c + 1, c, Vector3.ZERO)
+	# Little finger to index. The outer pair curl into the palm,
+	# bringing the ring and middle pads closer than their knuckles.
+	const REACH := [151, 168, 176, 166]
+	const CURL := [37, 33, 27, 21]
+	const SPAN := [-22, -4, 12, 31]
+	const PAD := [5.8, 6.8, 6.9, 6.5]
+	for i: int in 4:
+		var rim: Array[int] = [roots + i + 1, roots + 8 - i, roots + 9 - i, roots + i]
+		var end: Vector3 = down * REACH[i] + medial * CURL[i] + fwd * SPAN[i]
+		var ray := (down + medial * (1.12 - 0.21 * i)).normalized()
+		_crowd_digit(rim, wrist + end * mm, ray, ray.cross(fwd).normalized(), mm * PAD[i])
+	var edge: Array[int] = [palm + 2, palm + 3, roots + 5, roots + 4]
+	var thumb := (down * 0.64 + fwd * 0.34 + medial * 0.69).normalized()
+	var tip := wrist + (down * 95.0 + fwd * 55.0 + medial * 33.0) * mm
+	# Lead each long triangle to the nearest side of the thumb pad.
+	# Rotating the square 45 degrees keeps the diagonal clear of the web.
+	var axis := down.cross(thumb)
+	_crowd_digit(edge, tip, thumb, (axis + thumb.cross(axis)).normalized(), 7.0 * mm)
+
+
+func _crowd_digit(rim: Array[int], tip: Vector3, ray: Vector3, axis: Vector3, radius: float) -> void:
+	var pad := tip - ray * (1.5 * radius)
+	var along := ray.cross(axis)
+	var start := _v.size()
+	for i: int in 4:
+		var offset := (axis if i == 0 or i == 3 else -axis) + (-along if i < 2 else along)
+		_vert(pad + offset * radius, Vector2(0.9, 0.0), PART_HAND, 0.9, 0.0)
+	var end := _vert(tip, Vector2.RIGHT, PART_HAND, 1.0, 0.0)
+	for i: int in 4:
+		var k := (i + 1) % 4
+		_tri(rim[i], rim[k], start + k, Vector3.ZERO)
+		_tri(rim[i], start + k, start + i, Vector3.ZERO)
+		_tri(start + i, start + k, end, Vector3.ZERO)
 
 
 ## Join the 12-point palm to two rows of nine points, from little finger
@@ -3253,6 +3306,7 @@ func _hair_curtain(rings: int, part: float) -> void:
 	var hs: float = p.head_h / 0.23
 	var n: int = 24 if detail == DETAIL_NEAR else 10
 	var loose_arc: float = 1.0 if p.seed & 1 else 0.0
+	var narrowing := 0.12 if crowd else 0.25
 	var y_top: float = p.chin_y + 0.55 * p.head_h
 	var phase: float = TAU * float(posmod(p.seed, 37)) / 37.0
 	var y_bot: float = p.shoulder_y - (0.106 + 0.067 * sin(phase)) * s
@@ -3268,14 +3322,14 @@ func _hair_curtain(rings: int, part: float) -> void:
 		# shoulders, then tapering at the ends.
 		var vh: float = clampf(v, 0.0, 0.55)
 		var r_head: float = _head_r(1.0, 0.0, maxf(vh, 0.3), false)
-		var spread: float = lerpf(r_head + 0.012 * hs, p.neck_r * 2.1, smoothstep(0.15, 0.75, u)) * (1.0 - 0.25 * smoothstep(0.8, 1.0, u))
+		var spread: float = lerpf(r_head + 0.012 * hs, p.neck_r * 2.1, smoothstep(0.15, 0.75, u)) * (1.0 - narrowing * smoothstep(0.8, 1.0, u))
 		var depth: float = lerpf(_head_r(0.0, -1.0, maxf(vh, 0.3), false) + 0.014 * hs, p.chest_d * 0.5 + 0.03 * s, smoothstep(0.2, 0.8, u))
 		var zc: float = head_c.z + lerpf(0.0, -0.035 * s, smoothstep(0.3, 1.0, u))
 		var c := Vector3(0.0, yy, zc)
 		var thick: float = lerpf(0.02, 0.012, u) * hs
-		# Shed thickness on the outside over the final quarter. Keep the
-		# inner radius and distant silhouette unchanged.
-		var taper: float = 0.0 if crowd else smoothstep(0.74, 1.0, u)
+		# Shed thickness on the outside over the final quarter.
+		var taper: float = smoothstep(0.74, 1.0, u)
+		var settle := smoothstep(0.44, 0.95, u) if crowd else 0.0
 		var drop: float = smoothstep(p.shoulder_y + 0.108 * s, p.shoulder_y - 0.012 * s, yy)
 		# Skinning follows the undeformed height, including at the hem.
 		var neck := smoothstep(p.neck_y + 0.02 * s, p.neck_y - 0.06 * s, yy)
@@ -3314,15 +3368,14 @@ func _hair_curtain(rings: int, part: float) -> void:
 			var sza: float = -sin(a)
 			var edge: float = 1.0 - smoothstep(0.0, 0.28, minf(arc, 1.0 - arc))
 			var inset: float = 0.0 if outer else 1.0
-			if outer and not crowd:
-				inset = 0.74 * maxf(taper, edge * drop)
+			if outer:
+				inset = 0.70 * taper if crowd else 0.74 * maxf(taper, edge * drop)
 			var rr: float = 1.0 - inset * thick / maxf(spread, 0.02)
 			var pos := Vector3(c.x + cxa * spread * rr, yy, c.z + sza * depth * rr)
 			var flow := k
 			var coverage := 1.0
 			if crowd:
-				# Both faces of the edge follow the same lock. Keep its
-				# thickness as the lower ends spread across the shoulders.
+				# Both faces of the edge follow the same lock.
 				flow = arc
 				pos = c.lerp(pos, opening)
 				var wave := sin(phase + 7.0 * u + a * 3.0)
@@ -3332,7 +3385,17 @@ func _hair_curtain(rings: int, part: float) -> void:
 				if edge > 0.5:
 					var limit := 0.469 * p.head_w * rr
 					pos.x = lerpf(clampf(pos.x, -limit, limit), pos.x, fall)
-				pos.y += hem * (0.043 * absf(cxa) + 0.016 * wave)
+				# Unroll the crescent onto the shallower curve of the
+				# upper back. Space the five locks across the shoulders
+				# instead of gathering the longest ends into a single tip.
+				if settle > 0.0:
+					var across := 1.0 - 2.0 * arc
+					var back := (0.50 * p.chest_d + 0.041 * s) * (1.0 - 0.23 * across * across)
+					pos.x += settle * (across - cxa) * spread * rr
+					pos.z = lerpf(pos.z, -back + inset * thick + 0.005 * hs * wave, settle)
+					pos.y += hem * (0.023 + 0.014 * across * across - 0.019 * absf(sin(TAU * arc)) + 0.009 * wave)
+					if outer:
+						pos.y += hs * taper * (0.006 + 0.003 * wave)
 			else:
 				# Start the curtain inside the scalp to hide the top cap.
 				pos = c.lerp(pos, opening)

@@ -2,10 +2,10 @@
 // child, toddler). Limbs are animated in the vertex shader from four leg
 // words per instance (two-segment skinning about template joint pivots);
 // arms swing opposite to the legs. Per-instance data:
-//   COLOR  = (top rgb565 | flags << 16, bottom rgb565 | skin << 16 | facial hair << 24 | parting << 27,
+//   COLOR  = (top rgb565 | flags << 16, bottom rgb565 | skin << 16 | facial hair << 24 | parting << 27 | stoop << 28,
 //             hair rgb565 | shoe << 16 | top << 18 | bag << 21 | glasses << 23 | mouth << 24 | bias << 27,
 //             four 6-bit arm angles). Negative blue marks a light brass frame.
-//             Green and blue store 28 and 29 bits in the mantissa and low exponent bits.
+//             Green and blue store 30 and 29 bits in the mantissa and low exponent bits.
 //             Negative green marks oval frames.
 //             Curls, the alternate long part and the longer ponytail subtract 2^24 from red.
 //            flags: 1 long sleeves, 2 long trousers, 4..8 hair class
@@ -25,6 +25,7 @@ uniform vec3 ankle_l;
 uniform vec3 shoulder_l;
 uniform vec3 elbow_l;
 uniform vec3 head_c;
+uniform vec3 posture;
 uniform float neck_base = 0.84;
 uniform float waist = 0.58;
 
@@ -129,7 +130,7 @@ void vertex() {
 	bool alternate = COLOR.r < 0.0;
 	uint c0 = uint(alternate ? COLOR.r + 16777216.0 : COLOR.r);
 	bool oval = COLOR.g < 0.0;
-	uint c1 = floatBitsToUint(abs(COLOR.g)) & 0x0fffffffu;
+	uint c1 = floatBitsToUint(abs(COLOR.g)) - 0x20000000u;
 	uint c2 = floatBitsToUint(abs(COLOR.b)) & 0x1fffffffu;
 	v_face = (c0 >> 21u) | ((c2 >> 24u) << 3u);
 	v_glasses = float((c2 >> 23u) & 1u) * sign(COLOR.b) * (oval ? 2.0 : 1.0);
@@ -250,6 +251,18 @@ void vertex() {
 		VERTEX.xz = pivot + twist * (VERTEX.xz - pivot);
 		NORMAL.xz = twist * NORMAL.xz;
 	}
+	// Bend from waist to chin. Arms follow the shoulder even at the
+	// bottom of a swing. Translate the turned skull as one piece.
+	bool arm = v_part == 1.0 || v_part == 3.0;
+	float height = arm ? shoulder_l.y : VERTEX.y;
+	float rise = clamp((height - posture.x) * posture.y, 0.0, 1.0);
+	float reach = posture.z * (1.0 + 1.30 * float(c1 >> 28u));
+	VERTEX.z += reach * rise * rise * (3.0 - 2.0 * rise);
+	if (!arm) {
+		// Inverse transpose of the local shear on fabric and neck.
+		NORMAL.y -= 6.0 * reach * rise * (1.0 - rise) * posture.y * NORMAL.z;
+	}
+
 	// Hair parts not worn by this instance collapse into the head.
 	float part = CUSTOM0.x;
 	bool drop = (part > 5.5 && part < 6.5 && hair_cls != 1u) || (part == 10.0 && hair_cls != 2u) || (part == 11.0 && UV.x != v_cloth.w) || (part > 4.5 && part < 5.5 && hair_cls == 3u);

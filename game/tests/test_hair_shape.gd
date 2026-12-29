@@ -1537,6 +1537,31 @@ func test_rear_lock_detail() -> void:
 	check(broken.y > 0.045, "retain contrast against neighbouring pixels")
 
 
+func test_crowd_long_hair_rests_on_the_back() -> void:
+	for kind: String in CrowdRenderer.KINDS:
+		var p := BodyParams.from_identity(BodyParams.canonical(kind))
+		var mesh := HumanMesh.build(p, true)
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+		var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
+		var tips := PackedVector3Array()
+		for i: int in points.size():
+			if tags[4 * i] == HumanMesh.PART_HAIR_LONG and tags[4 * i + 1] == 1.0 and uv[i].x == 0.0:
+				tips.append(points[i])
+		if not check_eq(tips.size(), 10, kind + " five paired ends behind the shoulders"):
+			continue
+		# The outer and inner arcs run in opposite directions. The
+		# outside layer ends first, leaving a thin, closed lower edge.
+		for i: int in 5:
+			var offset := tips[i] - tips[9 - i]
+			var thickness := Vector2(offset.x, offset.z).length() / p.head_h
+			check(thickness > 0.01 and thickness < 0.04, kind + " tapered ends")
+			check(offset.y > 0.01 * p.head_h, kind + " staggered layers")
+		var clearance := -tips[2].z - 0.5 * p.chest_d
+		check(clearance > 0.01 * p.height and clearance < 0.025 * p.height, kind + " centre follows the back")
+		check(tips[2].y > minf(tips[1].y, tips[3].y) - 0.06 * p.head_h, kind + " no single long centre point")
+
+
 func test_crowd_long_hair_clears_ear_rims() -> void:
 	for kind: String in CrowdRenderer.KINDS:
 		var p := BodyParams.from_identity(BodyParams.canonical(kind))

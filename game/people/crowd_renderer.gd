@@ -8,6 +8,9 @@ extends RefCounted
 
 const SHADER: Shader = preload("res://people/human_crowd.gdshader")
 const KINDS: PackedStringArray = ["male", "female", "child", "toddler"]
+# The green exponent starts at 64. Each posture advances by 32
+# exponents, leaving 23 bits for the mantissa and 5 for the low exponent.
+const GREEN_SCALE: Array[float] = [pow(2.0, -86), pow(2.0, -54), pow(2.0, -22), pow(2.0, 10)]
 const STRIDE: int = 20   # 12 transform + 4 colour + 4 custom
 
 var capacity: int = 160
@@ -35,6 +38,8 @@ func setup(scenario: RID, cap: int = 160) -> void:
 	_scale.resize(4 * capacity)
 	_basis.fill(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO))
 	_look.resize(4 * capacity)
+	# A valid zero word must still be encoded on its first use.
+	_look.fill(Vector3i(0, 0, 1 << 30))
 	for k: int in KINDS.size():
 		var p: BodyParams = BodyParams.from_identity(BodyParams.canonical(KINDS[k]))
 		templates.append(p)
@@ -48,6 +53,9 @@ func setup(scenario: RID, cap: int = 160) -> void:
 		mat.set_shader_parameter(&"ankle_l", j[HumanSkeleton.L_FOOT])
 		mat.set_shader_parameter(&"shoulder_l", j[HumanSkeleton.L_UPPER_ARM])
 		mat.set_shader_parameter(&"elbow_l", j[HumanSkeleton.L_LOWER_ARM])
+		# Waist to jaw in template space. The third component is one
+		# percent of stature, the relaxed head offset on the near rig.
+		mat.set_shader_parameter(&"posture", Vector3(p.spine_y, 1.0 / (p.chin_y - p.spine_y), 0.01 * p.height))
 		mat.set_shader_parameter(&"head_c", Vector3(0.0, p.eye_y, -0.01))
 		mat.set_shader_parameter(&"neck_base", p.neck_y / p.height)
 		mat.set_shader_parameter(&"waist", p.hip_y / p.height)
@@ -118,6 +126,9 @@ static func pack_look(p: BodyParams, skin_v: float) -> Vector3i:
 	skin_word |= facial_hair << 24
 	# HumanMesh._hair_shell places the part on positive X for odd seeds.
 	skin_word |= (p.seed & 1) << 27
+	# The near spine adds about 5% of stature at full stoop. Four
+	# positions 1.3% apart track it up to the shared rig limit.
+	skin_word |= clampi(roundi(3.8 * p.stoop), 0, 3) << 28
 	# The near rig derives both controls from the wearer's seed. Keep
 	# eight mouth heights and the centres of four left/right bias bins.
 	var rest := HumanRig.resting_expression(p.seed)
@@ -178,11 +189,10 @@ func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float,
 		_all[o + 12] = float(look.x)
 		# A gaze shift changes only the first word.
 		if look.y != last.y or look.z != last.z:
-			# Green carries 28 bits plus the frame sign. Store 23 bits in
-			# the mantissa and the top five in the exponent starting at 128
-			# (2.0). All values are exact, normal float32s below 2^33.
+			# All 30 bits round-trip in a normal float32 with exponent
+			# 64..191. Keep the oval frame sign independent of posture.
 			var raw := ~look.y if look.y < 0 else look.y
-			var mag := float((0x800000 | (raw & 0x7fffff)) << (raw >> 23)) * (1.0 / 4194304.0)
+			var mag := float((0x800000 | (raw & 0x7fffff)) << ((raw >> 23) & 31)) * GREEN_SCALE[raw >> 28]
 			_all[o + 13] = -mag if look.y < 0 else mag
 			# Blue uses six exponent bits and the full mantissa. Split
 			# the 0..63 shift at 32 to keep the integer within 55 bits.
