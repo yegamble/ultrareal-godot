@@ -317,6 +317,7 @@ func _dye_change(a: Image, b: Image, area: Rect2) -> float:
 # of the brows, at 180 pixels per head height.
 func _check_parting(crowd: CrowdRenderer) -> bool:
 	var ok := true
+	var spread := 0.0
 	for kind: int in [0, 1]:
 		var p := BodyParams.from_identity(BodyParams.canonical(CrowdRenderer.KINDS[kind]))
 		p.glasses = false
@@ -331,6 +332,7 @@ func _check_parting(crowd: CrowdRenderer) -> bool:
 			p.seed = seed_id
 			var frames := await _hair_dyes(crowd, kind, p, "part%d-%d" % [kind, seed_id])
 			var contrast := _fringe_contrast(frames[0])
+			spread += contrast.z
 			print("Dark fringe mean step %.2f over range %.2f" % [contrast.x, contrast.y])
 			ok = ok and contrast.y > 90.0 and contrast.x < 0.40 * contrast.y
 			var sides := Vector2(_fringe_row(frames, 380), _fringe_row(frames, 412))
@@ -351,7 +353,10 @@ func _check_parting(crowd: CrowdRenderer) -> bool:
 			edge.append(sides)
 		var shift := edge[1] - edge[0]
 		ok = ok and shift.x > 3.0 and shift.y < -3.0
-	return ok
+	# Average over both parts and templates at this fixed field of view.
+	spread *= 0.25
+	print("Fringe transition spread %.2f px" % spread)
+	return ok and spread > 5.0 and spread < 8.0
 
 
 # Signed diagonal component of the image gradient tensor. With image
@@ -370,20 +375,35 @@ func _crown_lean(frame: Image) -> float:
 
 # A hard cap puts most of the change from dark hair to forehead in
 # one row. Keep the full light range while softening the largest jump.
-func _fringe_contrast(frame: Image) -> Vector2:
-	var total := Vector2.ZERO
+func _fringe_contrast(frame: Image) -> Vector3:
+	var total := Vector3.ZERO
 	for x: int in range(380, 420):
 		var previous := _luma(frame.get_pixel(x, 145))
 		var low := previous
 		var high := previous
 		var peak := 0.0
+		var energy := 0.0
+		var first := 0.0
+		var second := 0.0
 		for y: int in range(146, 202):
 			var value := _luma(frame.get_pixel(x, y))
-			peak = maxf(peak, value - previous)
+			# A solid edge concentrates the rise into too few rows.
+			# Weight by squared positive steps to suppress quantisation.
+			var rise := maxf(0.0, value - previous)
+			var weight := rise * rise
+			var row := y - 146
+			energy += weight
+			first += row * weight
+			second += row * row * weight
+			peak = maxf(peak, rise)
 			low = minf(low, value)
 			high = maxf(high, value)
 			previous = value
-		total += Vector2(peak, high - low)
+		if energy == 0.0:
+			return Vector3.ZERO
+		var mean := first / energy
+		var spread := sqrt(maxf(0.0, second / energy - mean * mean))
+		total += Vector3(peak, high - low, spread)
 	return total / 40.0
 
 
@@ -1026,6 +1046,10 @@ func _check_eyes(crowd: CrowdRenderer) -> bool:
 				right / cheek, (lid - brow) / cheek, (corners - centre) / cheek])
 			ok = ok and minf(left, right) > 0.20 * cheek and lid - brow > 0.095 * cheek
 			ok = ok and corners - centre > 0.12 * cheek and corners < 1.05 * cheek
+			# Even on the shaded side the exposed eye corners should
+			# pick up light from the lid, independently of iris contrast.
+			print("Eye %d corners relative to cheek %.3f" % [x, corners / cheek])
+			ok = ok and corners > 0.74 * cheek
 			# At 180 px per head the old highlight brought the lower
 			# lid almost to cheek brightness, leaving a horizontal slit.
 			var lower := _face_patch(frames[1], x, 230)

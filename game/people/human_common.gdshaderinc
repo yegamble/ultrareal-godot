@@ -64,10 +64,14 @@ void hh_crowd_eyes(vec2 uv, vec2 q, vec2 socket, float orbit, float detail, floa
 	// The cheek rises under the lower lid on a smile. Keep the
 	// upper lash and iris in place, including during a glance.
 	float cheek = smoothstep(0.22, 0.92, L.attention.y) * (0.84 + 0.20 * sign(uv.x) * L.attention.z);
-	float lower = hh_ellipse(q, vec2(0.147, -0.049 + 0.010 * cheek), vec2(0.084, 0.017), 0.77);
+	// The rounded lower lid shares a pixel with the opening at street
+	// distance. Carry its lit plane up to the margin as the cheek rises.
+	float small = smoothstep(0.008, 0.025, pixel);
+	float lower = hh_ellipse(q, vec2(0.147, -0.049 + 0.012 * small + 0.010 * cheek),
+			vec2(0.084, 0.017 + 0.007 * small), 0.77);
 	float inner = hh_ellipse(q, vec2(0.082, 0.032), vec2(0.046, 0.053), 0.82);
 	float lid = orbit * smoothstep(0.018, 0.052, q.y);
-	albedo *= 1.0 + detail * (0.14 * lower + 0.34 * lid - 0.20 * inner);
+	albedo *= 1.0 + detail * ((0.14 + 0.16 * small) * lower + 0.34 * lid - 0.20 * inner);
 	occl += detail * (0.42 * orbit - 0.12 * inner);
 	// Match the near brow's fuller inner end and finer temple hairs.
 	float brow_x = (q.x - 0.156) * 10.0;
@@ -96,10 +100,13 @@ void hh_crowd_eyes(vec2 uv, vec2 q, vec2 socket, float orbit, float detail, floa
 		sclera *= (0.72 + 0.28 * arc + 0.08 * x) * (1.0 - 0.18 * lash);
 		float rim = smoothstep(0.016, 0.031, radius);
 		vec3 globe = mix(iris, sclera, rim);
+		// Bounce from the lower lid reaches the exposed corners. Follow
+		// the moving iris with a darker centre sheltered by the upper lash.
+		globe += L.skin * ((0.06 + 0.22 * rim) * (1.0 - lash));
 		opening *= detail * detail;
 		// Keep reflected skylight on the cornea as the dark lash and
 		// iris merge into one or two pixels at street scale.
-		float sky = 0.008 + 0.021 * smoothstep(0.008, 0.025, pixel);
+		float sky = 0.008 + 0.021 * small;
 		globe += sky * (1.0 - rim);
 		albedo = mix(albedo, globe, 0.84 * opening) * (vec3(1.0) - vec3(0.13, 0.33, 0.46) * detail * lash);
 		occl = mix(occl, 1.0, opening);
@@ -608,9 +615,6 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				albedo = mix(albedo, L.skin, max(scalp, root * (0.53 - 0.31 * strands)));
 			}
 		} else if (part < 5.5 && L.hair.b > 0.11) {
-			// Keep some skin in the lower silver cap and its first ring.
-			// Coverage runs from 0.5 at the cut to 1.0 inside the shell.
-			float root = 1.0 - smoothstep(0.5, 1.0, ao);
 			float pale = smoothstep(0.11, 0.40, L.hair.b);
 			float scalp = 0.28 * pale * (1.0 - smoothstep(0.35, 0.88, coord));
 			// Follow the part in rest space. Let highlights run farther
@@ -625,8 +629,13 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				float visible = 1.0 - smoothstep(0.52, 1.55, span);
 				light = visible * (smoothstep(0.14, 0.86, bundle) - 0.5);
 			}
+			// Let the scalp show farther between locks than under them.
+			// UV.y tapers off above the fringe. Keep the cutout fixed.
+			float root = 1.0 - smoothstep(0.5, 1.0, ao - uv.y * (1.32 - 1.45 * light));
 			albedo *= 1.0 - 0.18 * root + 0.68 * light;
-			albedo = mix(albedo, L.skin, max(scalp, 0.34 * root));
+			albedo = mix(albedo, L.skin, mix(scalp, 0.76, root));
+			occl *= 1.0 - 0.16 * root;
+			sss = 0.22 * root;
 			spec = (0.19 + 0.15 * light) * (1.0 - root);
 		}
 	} else if (part < 8.5) {
