@@ -9,6 +9,7 @@ extends "res://devtools/people_preview.gd"
 ## "glasses" compares dark and brass frames with the same bare face.
 ## "ponytail" checks length selection and clearance over a hood.
 ## "parting" checks the side of the fringe on two adult templates.
+## "posture" checks head travel and foot contact during slot reuse.
 ## "temples" checks the fit of the fringe and the exposed ear on both profiles.
 ## "curls" isolates the hair outline by changing only the dye.
 ## "collars" checks the cut of eight necklines on a single template.
@@ -31,7 +32,7 @@ func _run(mode: String) -> void:
 		pose.snap(Vector3((i - 1) * 1.04, 0, 0), 0.0)
 		pose.activity = HumanPose.ACT_WALK
 		walkers.append(pose)
-	if mode in ["shoulder", "dye", "beards", "scalp", "chin", "glasses", "curls", "parting", "temples", "ponytail", "eyes", "expression", "collars"]:
+	if mode in ["shoulder", "dye", "beards", "scalp", "chin", "glasses", "curls", "parting", "temples", "ponytail", "eyes", "expression", "collars", "posture"]:
 		cam.fov = 14
 		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		root.scaling_3d_scale = 1.0
@@ -57,6 +58,8 @@ func _run(mode: String) -> void:
 			ok = await _check_ponytail(crowd)
 		elif mode == "parting":
 			ok = await _check_parting(crowd)
+		elif mode == "posture":
+			ok = await _check_posture(crowd)
 		elif mode == "temples":
 			ok = await _check_temples(crowd)
 		elif mode == "curls":
@@ -221,8 +224,7 @@ func _check_dye(crowd: CrowdRenderer) -> bool:
 func _check_scalp(crowd: CrowdRenderer) -> bool:
 	var p := BodyParams.from_identity(BodyParams.canonical("male"))
 	p.hair_style = BodyParams.HAIR_BALD
-	cam.position = Vector3(-5.0, p.chin_y, 0.0)
-	cam.look_at(Vector3.UP * p.chin_y)
+	_profile(p, -1)
 	cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))
 	var frames: Array[Image] = []
 	for i: int in 3:
@@ -301,6 +303,47 @@ func _fringe_row(frames: Array[Image], start: int) -> float:
 	return total / 8.0
 
 
+# Keep dye patches centred on the upright chin after the neck offset.
+func _profile(p: BodyParams, side: int) -> void:
+	var chin := Vector3(0.0, p.chin_y, 0.01 * p.height)
+	cam.position = chin + Vector3.RIGHT * (5.0 * side)
+	cam.look_at(chin)
+
+
+# Observe the real shader with a fixed side camera. Reuse the same
+# instance at maximum bend, then check the upright pose comes back.
+func _check_posture(crowd: CrowdRenderer) -> bool:
+	var ok := true
+	for k: int in [0, 1]:
+		var p := BodyParams.from_identity(BodyParams.canonical(CrowdRenderer.KINDS[k]))
+		p.hair_style = BodyParams.HAIR_SHORT
+		var at := Vector3.UP * (0.5 * p.height)
+		cam.position = at + Vector3.LEFT * 5.0
+		cam.look_at(at)
+		cam.fov = rad_to_deg(2.0 * atan(0.6 * p.height / 5.0))
+		var first := Vector2i.ZERO
+		for step: int in [0, 1, 2, 3, 0]:
+			p.stoop = step * 0.25
+			var frame := await _render_collar(crowd, k, p)
+			BenchUtil.save_image(frame, out_dir.path_join("posture%d-%d.png" % [k, step]))
+			var edges := Vector2i(_front_edge(frame, 62), _front_edge(frame, 398))
+			if first == Vector2i.ZERO:
+				first = edges
+			var travel := edges - first
+			print("Template %d bend %d head and shoe edges %s shift %s" % [k, step, edges, travel])
+			# A 1.3% step at 375 px per body height. Allow for perspective.
+			ok = ok and edges.x > 0 and edges.y > 0 and travel.y == 0 and absf(travel.x - 4.875 * step) < 1.5
+	return ok
+
+
+func _front_edge(frame: Image, y: int) -> int:
+	var sky := frame.get_pixel(600, y)
+	for x: int in range(550, 300, -1):
+		if absf(_luma(frame.get_pixel(x, y)) - _luma(sky)) > 8.0:
+			return x
+	return -1
+
+
 # Switch dye on the same profile to locate the hairline independently of
 # the ear, skin tone and which side catches the light.
 func _check_temples(crowd: CrowdRenderer) -> bool:
@@ -310,8 +353,7 @@ func _check_temples(crowd: CrowdRenderer) -> bool:
 		p.hair_style = BodyParams.HAIR_CURLY if kind == 1 else BodyParams.HAIR_SHORT
 		cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))
 		for side: int in [-1, 1]:
-			cam.position = Vector3(5.0 * side, p.chin_y, 0.0)
-			cam.look_at(Vector3.UP * p.chin_y)
+			_profile(p, side)
 			var frames := await _hair_dyes(crowd, kind, p, "temple%d-%d" % [kind, side])
 			var holes := _fringe_gaps(frames[1], side)
 			# Offsets in head heights from the chin. Follow the projected
@@ -349,8 +391,7 @@ func _check_ponytail(crowd: CrowdRenderer) -> bool:
 	p.glasses = false
 	p.beard = false
 	cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))
-	cam.position = Vector3(-5.0, p.chin_y, 0.0)
-	cam.look_at(Vector3.UP * p.chin_y)
+	_profile(p, -1)
 	var ok := true
 	for phase: int in [24, 0]:
 		p.seed = phase

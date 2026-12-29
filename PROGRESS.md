@@ -4,6 +4,7 @@ Only verified facts go here, newest first.
 
 ## 2026-12-29
 
+- [Crowd posture, long hair and fingers](docs/reports/crowd-temple-edge.md). Shoulders follow the forward bend into the neck. Long hair spreads over the back and the raised hand has separate fingertips. A dotted line at the temple persists briefly when the model changes.
 - [Forehead sweep and lip shadow](docs/reports/crowd-lip-shadow.md). Short hair follows a wider arc across the forehead. A short shadow now separates the lower lip and chin. The curl still forms a sharp peak on one side.
 - [Fringe direction and chin lighting](docs/reports/crowd-parting.md). The hair now falls to the same side as on the detailed resident. Tied cuts pull back further. The chin catches more light in front, though the hollow below the lip still disappears.
 - [Resting mouths at five metres](docs/reports/crowd-expression.md). The shared head now uses each resident's resting lip lift and left–right bias. The lower lid responds to smiles. The corners still seal on every expression.

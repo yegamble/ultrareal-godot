@@ -2462,6 +2462,49 @@ func test_trunk_rings_match_individual_skin_weights() -> void:
 				check(m._c1.slice(0, count) == reference._c1, "same crowd segments and weights")
 
 
+func test_crowd_fingers() -> void:
+	for kind: String in CrowdRenderer.KINDS:
+		for side: float in [-1.0, 1.0]:
+			var m := HumanMesh.new()
+			m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+			m.j = HumanSkeleton.joints(m.p)
+			m.crowd = true
+			m.detail = HumanMesh.DETAIL_CROWD
+			m._hand(side, 5, -1)
+			check(m._idx.size() <= 86 * 3 and m._v.size() <= 48, kind + " original crowd hand budget")
+			var edges: Dictionary = {}
+			for i: int in range(0, m._idx.size(), 3):
+				for k: int in 3:
+					edges[Vector2i(m._idx[i + k], m._idx[i + (k + 1) % 3])] = true
+			check_eq(edges.size(), m._idx.size(), "no repeated directed edge")
+			var open := 0
+			for edge: Vector2i in edges:
+				if not edges.has(Vector2i(edge.y, edge.x)):
+					open += 1
+			check_eq(open, 0, "closed palm and webs with consistent winding")
+			var hand := HumanSkeleton.L_HAND if side > 0.0 else HumanSkeleton.R_HAND
+			var wrist := m.j[hand]
+			var down := (wrist - m.j[hand - 1]).normalized()
+			var forward := Vector3.BACK.slide(down).normalized()
+			var inward := down.cross(forward) * side
+			# Sort from the little finger to the thumb in the palm frame.
+			var tips: Array[Vector3] = []
+			for i: int in m._v.size():
+				if m._c0[4 * i + 1] == 1.0:
+					var delta := (m._v[i] - wrist) / m.p.hand_len
+					tips.append(Vector3(delta.dot(forward), delta.dot(inward), delta.dot(down)))
+					check_eq(m._c1[i * 4], HumanSkeleton.SEGMENT_OF_BONE[hand], "same crowd segment")
+			check_eq(tips.size(), 5, kind + " five digits")
+			if tips.size() != 5:
+				continue
+			tips.sort()
+			check(tips[4].z < 0.60 and tips[4].y > tips[3].y, "opposed thumb")
+			check(tips[2].z > tips[1].z and tips[1].z > tips[3].z and tips[3].z > tips[0].z, "staggered reach")
+			for i: int in 4:
+				check(tips[i].z > 0.75 and tips[i].y > 0.06, "fingers curl into palm")
+				check(tips[i + 1].x - tips[i].x > 0.08, "separate fingertips in silhouette")
+
+
 func test_limb_weights_change_between_rings() -> void:
 	for crowd: bool in [false, true]:
 		var m := HumanMesh.new()

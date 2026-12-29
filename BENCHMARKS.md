@@ -111,6 +111,30 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd posture and long hair · 2026-12-29
+
+[Five-metre captures and limitations](docs/reports/crowd-temple-edge.md) against 0f8b709. For both five-person casts in `people_five_metres.gd`, advance straight at 1.49226 m/s or stand outdoors at 60 Hz. For ticks 87–181 transform the rest point (0, eye height, −10 mm) with the detailed head joint. Measure the absolute forward difference to the shared eye pivot with the same root travel and height and girth scales. The new estimate includes the shader’s saturated chin displacement, (1 + 1.3 × bend) percent of template stature times the depth scale. This isolates forward placement. It excludes vertical error, lateral sway and facial shape.
+
+| Sample | Median before → after | 95th percentile before → after |
+|---|---:|---:|
+| 950 walking poses | 18.73 → 3.30 mm | 54.50 → 9.20 mm |
+| 950 resting poses | 18.68 → 3.39 mm | 54.50 → 9.21 mm |
+
+For a separate calibration, vary 28 adult seeds at every other age from 58 through 90 and sample four walking poses each. The 95th percentile fell from 93.29 to 16.10 mm. A first trial with four bend steps per unit stoop reached 17.47 mm. The final factor of 3.8 approximates the measured slope of 5.04% of stature per unit stoop with 1.3% spacing. The four positions saturate for strong stoops.
+
+Run `res://devtools/crowd_face_preview.gd` at 800 × 450 with an output directory and `posture`. With a fixed profile camera at five metres, successive bends moved the hair edge by 0, 5, 10, 15, 0 px on one adult and 0, 5, 9, 14, 0 px on the other. Both shoe edges stayed fixed. Recentring the dye profiles on the forward chin restored the original sampling patches. All 14 render checks passed, including the original chin limits after changing the bend to a smooth curve.
+
+The [128-person render probe](#crowd-nose-and-lips--2026-12-28) uses four warmups and ten synchronous draws with readback at 1600 × 900. Linux EPYC 9V74 with four CPUs of quota, Vulkan llvmpipe and Godot 4.5.2. Repeat both orders and pool 20 samples per revision per preset.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 855.2 (686–1,112) | 810.7 (675–974) | 15 | 787,974 |
+| Medium, 0.80 FSR2 | 1,043.1 (925–1,267) | 1,115.9 (926–1,378) | 25 | 1,313,290 |
+
+The pooled Laptop median fell 5.2% and Medium rose 7.0%. With the previous build first, the medians went from 879 to 777 ms on Laptop and 1,019 to 1,147 on Medium. With the revised build first, the previous and revised medians were 783 and 823 ms on Laptop, 1,090 and 1,088 on Medium. The ranges overlap substantially. The possible Medium cost needs another check on a hardware GPU. This Linux software renderer cannot establish M2 or MacBook Neo performance. The hand now uses 45 vertices instead of 48 at the same 86 triangles. The bend adds vertex arithmetic without adding instances or draw calls.
+
+Both [headless minutes](#complete-walk-intervals) passed. The Laptop walk recorded 8,635 frames with 37 visible at peak and p99 9.364 ms. Its 66.178 ms peak included 23.788 ms on people and 17.726 ms in physics. The stress run submitted all 128 people on each of 8,581 frames. Its peak was 58.853 ms with 51.477 ms on people. The surrounding 61.43 ms sample window recorded 49.46 ms running and 11.78 ms queued on the main thread. There were no page faults or quota throttles in that window. The historical 255.7 ms pause remains unresolved.
+
 ## Crowd lip shadow · 2026-12-29
 
 [Five-metre images and two street clips](docs/reports/crowd-lip-shadow.md) compared with d2f15b4. Repeat the previous [parting probe](#crowd-parting--2026-12-29) at 180 pixels per head height. For each column use the last row of dye difference above five luma levels. Search columns 378–422 for the lowest three-column mean, then take the smaller rise 18 px either side. The weaker slope helps distinguish a point from a broad lock.
