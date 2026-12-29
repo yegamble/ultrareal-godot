@@ -190,19 +190,20 @@ func sample(rt: float) -> void:
 		return
 	# At 5 Hz the usual 240 ms render delay puts the target in one of
 	# the last two intervals. Walk back through older samples only on holds.
-	var b: int = last
-	for j: int in n - 1:
-		var a: int = (b + RING - 1) % RING
-		if t[a] <= rt:
-			var f: float = clampf((rt - t[a]) / maxf(t[b] - t[a], 1e-4), 0.0, 1.0)
+	# Walk from the newest pair. Packed arrays accept negative indices,
+	# so the oldest pair still wraps without reducing each index modulo RING.
+	for a: int in range(last - 1, last - n, -1):
+		var ta := t[a]
+		if ta <= rt:
+			var b := a + 1
+			var f := clampf((rt - ta) / maxf(t[b] - ta, 1e-4), 0.0, 1.0)
 			pos = px[a].lerp(px[b], f)
 			heading = lerp_angle(hd[a], hd[b], f)
 			speed = lerpf(sp[a], sp[b], f)
-			var k2: int = a if f < 0.5 else b
+			var k2 := a if f < 0.5 else b
 			activity = act[k2]
 			indoors = (fl[k2] & 1) != 0
 			return
-		b = a
 
 
 func shift(d: Vector3) -> void:

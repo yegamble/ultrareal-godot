@@ -466,6 +466,29 @@ func test_delayed_activity_across_wrapped_history() -> void:
 	check_near(person.pos.z, 0.3, 0.0001, "extrapolation still stops after a quarter second")
 
 
+func test_interpolation_uses_both_sides_of_a_tied_arrival() -> void:
+	var p := Person.new()
+	# The interval leading to the tied arrivals crosses the end of the ring.
+	for i: int in Person.RING + 1:
+		p.push(float(i), Vector3.RIGHT * i, 3.0, 1.0, HumanPose.ACT_WALK, 0)
+	var at := float(Person.RING)
+	p.push(at, Vector3.RIGHT * 20.0, -3.0, 3.0, HumanPose.ACT_TALK, 1)
+	p.push(at + 1.0, Vector3.RIGHT * 24.0, 3.0, 1.0, HumanPose.ACT_WALK, 0)
+	p.sample(at)
+	check(p.pos.x == 20.0 and p.indoors and p.speed == 3.0, "select the last tied arrival")
+	p.sample(at - 0.5)
+	check(p.pos.x == at - 0.5 and not p.indoors, "rewind across the wrap to the first tied arrival")
+	p.sample(at + 0.5)
+	check(p.pos.x == 22.0 and p.speed == 2.0 and not p.indoors, "midpoint chooses the later flags")
+	check_eq(p.activity, HumanPose.ACT_WALK, "later activity")
+	check_near(p.heading, lerp_angle(-3.0, 3.0, 0.5), 0.000001, "short turn across the angle seam")
+	# A sub-100 us interval keeps the same denominator floor.
+	p.push(at + 1.00005, Vector3.RIGHT * 28.0, 0.0, 0.0, HumanPose.ACT_IDLE, 1)
+	p.sample(at + 1.000025)
+	check_near(p.pos.x, 25.0, 0.0001, "do not amplify tiny arrival differences")
+	check(not p.indoors and p.activity == HumanPose.ACT_WALK, "tiny interval keeps the earlier state")
+
+
 func test_interpolation_continuity() -> void:
 	var person := Person.new()
 	person.set_identity(_ident(1, 1, 30, 1.8))
