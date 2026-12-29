@@ -897,6 +897,49 @@ func test_loose_lock_tapers_below_the_ear() -> void:
 				check(previous > 0.75 and previous < 1.0, "free end retains breadth without a deep profile")
 
 
+func test_long_layers_overlap_behind_the_ear() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for identity: Dictionary in Capture.RESIDENTS:
+		var p := BodyParams.from_identity(identity)
+		p.hair_style = BodyParams.HAIR_LONG
+		var m := HumanMesh.new()
+		m.p = p
+		m.detail = HumanMesh.DETAIL_NEAR
+		m._hair_curtain(28, HumanMesh.PART_HAIR_LONG)
+		var axis := Vector2(0.0, -0.012 * p.height / 1.75)
+		var emergence := 0
+		# The two columns at either end follow the ears. Between them
+		# the hanging layer starts inside the skull and must emerge
+		# before the cap rolls under the back of the head.
+		for row: int in 9:
+			for col: int in range(2, 10):
+				var point := m._v[row * 24 + col]
+				var height := (point.y - p.chin_y) / p.head_h
+				var radial := Vector2(point.x, point.z) - axis
+				var dir := radial.normalized()
+				var gap := (radial.length() - m._head_r(dir.x, dir.y, height, false)) / p.head_h
+				if row == 0:
+					check(gap < -0.02, "roots start under the crown")
+				elif height > 0.25 and height < 0.36:
+					emergence += 1
+					check(gap > 0.01, "locks cover the nape without patches of scalp")
+		check(emergence >= 8, "sample a full arc behind the ears")
+
+
+func test_long_forehead_roots_show_skin_between_dense_locks() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for identity: Dictionary in Capture.RESIDENTS:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(identity)
+		m.p.hair_style = BodyParams.HAIR_LONG
+		m._hair_shell(20, m.p.hair_style, HumanMesh.PART_HAIR)
+		for col: int in range(7, 16):
+			var outer := -m._uv[44 + col].y
+			var inner := -m._uv[3 * 44 + col].y
+			check(outer > inner and outer < 0.7 and inner > 0.0, "scalp fades beneath the forelock")
+			check(m._uv[5 * 44 + col].y > 0.0, "full coverage returns before the crown")
+
+
 func test_long_fringe_shares_light_with_the_temple() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	for identity: Dictionary in Capture.RESIDENTS:

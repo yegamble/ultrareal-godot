@@ -3050,6 +3050,11 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 						mask *= 1.0 - split * part_depth * (1.0 + 0.19 * sin(v * 81.0 + phase))
 						crest += 0.08 * front - 0.41 * split
 						lift *= 1.0 - 0.34 * front * (1.0 - smoothstep(0.70, 0.92, v))
+					if style == BodyParams.HAIR_LONG and rim > 0.0 and sz > 0.30:
+						# Show the underlying skin through the fine roots between
+						# thicker locks. Keep the part and temple tips attached.
+						var gap := smoothstep(0.30, 0.66, sz) * rim * (0.43 - 0.21 * ripple)
+						hair_uv = minf(hair_uv, -gap)
 					if style == BodyParams.HAIR_SHORT:
 						crest -= 0.45 * smoothstep(0.78, 0.47, v)
 						# Let scalp show between the shortest tips. Follow the
@@ -3445,6 +3450,7 @@ func _hair_curtain(rings: int, part: float) -> void:
 		var follow := 0.0
 		var back_depth := 0.0
 		var lateral := 0.0
+		var slack := 0.0
 		if crowd:
 			# Start inside the short cap. Let the lock rest behind the
 			# pinna, then sweep forwards below the lobe and onto the back.
@@ -3455,7 +3461,11 @@ func _hair_curtain(rings: int, part: float) -> void:
 			_wadd(HumanSkeleton.HEAD, 1.0 - neck)
 			_wadd(HumanSkeleton.CHEST, neck)
 		else:
-			opening = 0.77 + 0.23 * smoothstep(0.0, 0.14, u)
+			# Fit the upper rows by skull height. A shoulder-length
+			# wave at the roots breaks through the cap as a bright
+			# ridge, or tucks underneath and exposes skin in the bend.
+			opening = 0.77 + 0.23 * smoothstep(0.55, 0.35, v)
+			slack = smoothstep(0.46, 0.08, v)
 			fall = smoothstep(0.26, 0.66, u)
 			hem = hs * smoothstep(0.55, 1.0, u)
 			# A short cut ends over the shallow shoulder. Only the longer
@@ -3519,8 +3529,8 @@ func _hair_curtain(rings: int, part: float) -> void:
 				# Start the curtain inside the scalp to hide the top cap.
 				pos = c.lerp(pos, opening)
 				var wave: float = sin(phase + u * 8.0 + 3.0 * a)
-				pos.x += lateral * 0.009 * wave
-				pos.z += hs * (0.012 * sin(8.0 * a + u * 4.0) + 0.008 * wave)
+				pos.x += lateral * slack * 0.009 * wave
+				pos.z += hs * slack * (0.012 * sin(8.0 * a + u * 4.0) + 0.008 * wave)
 				# Let the shoulder locks fan out in waves. Pair the two
 				# sides of the crescent so a split goes cleanly through it.
 				var curl := sin(phase + 10.0 * a - 11.0 * u)
