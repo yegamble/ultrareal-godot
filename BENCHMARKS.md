@@ -111,6 +111,55 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd speaking jaw · 2026-12-29
+
+[Five-metre game captures](docs/reports/crowd-speaking-jaw.md) against 511f91b. To measure a lip shadow, average luma over three columns. Take the darkest relative dip across three rows, using the mean three rows above and below as the local reference. Report the median over nine placements displaced by up to one pixel on either axis.
+
+| Image | First | Second | Third |
+|---|---:|---:|---:|
+| MOT17-09 at 4.1, 4.2, 4.4 s | 0.564 | 0.256 | 0.574 |
+| MOT17-02 at 12.9, 13.2, 13.3 s | 0.283 | 0.373 | 0.457 |
+| Fourth front crop, previous, first opening, revised | 0.304 | 0.687 | 0.631 |
+| Fifth front crop, previous, first opening, revised | 0.443 | 0.800 | 0.744 |
+
+The darkest two mouths still exceed these samples. Wider filtering also weakened the second face from 0.396 to 0.267. Exposure, angle, motion and compression differ. These are observations from two short turns, too few to define a target.
+
+In the speech mode of `res://devtools/crowd_face_preview.gd`, compare the shadow centroid at the centre and five pixels to each side. The centre dropped 1.15, 1.38 and 0.96 px below the sides on the first trial. Relaxing the lip corners and smoothing the open seam brought this to 0.39, 0.44 and 0.15 px on the three templates. Eye and return changes were zero. In the native Laptop profiles, 49, 49, 39, 19 and 47 pixels moved by more than six luma levels in crop rows 64–73. None did in rows 0–53.
+
+For each of three 480-tick turns at 60 Hz, the detailed and shared jaws crossed 5% opening on the same 169, 167 and 165 ticks respectively before packing. The previous shared rig never opened. The largest four-bit hinge error was 0.00270 rad rounded up. The slot test covers 340 arm and aperture combinations. On the paired replay, the two jaws exceeded 5% on 134 and 132 ticks. No tick had both open. The search takes the first 16 eligible crowd speakers in camera distance order within the existing shortlist. It checks rooms indoors. It can miss obstructions outside, and groups need not pair reciprocally. Unmatched speakers keep their individual clocks.
+
+On Linux with Godot 4.5.2, submit 128 shared residents to PeopleSystem at 60 Hz. Use a grid of 64 pairs, 60 warmup ticks and 480 measured ticks per case in each run. These headless timings include visibility, ranking, animation and submission. Entries are medians in ms, in execution order.
+
+| People talking | Previous | Revised | Revised | Previous |
+|---|---:|---:|---:|---:|
+| 0 | 0.889 | 1.057 | 0.945 | 1.320 |
+| 8 | 0.870 | 1.126 | 1.074 | 1.098 |
+| 128 | 1.043 | 1.609 | 1.442 | 1.302 |
+
+The all-speaking case adds about 0.35 ms comparing the means of the two medians. The worst individual tick was 62.486 ms with eight speakers on the first revised run, 5.065 ms on the repeat. This probe did not sample scheduler counters. The worst case merits a separate look at how many candidates are visited per speaker.
+
+The [128-person render probe](#crowd-nose-and-lips--2026-12-28) holds everyone in a speaking turn at phase 0.31. The camera moves while the poses stay fixed. Four warmup frames then ten synchronous draws with readback at 1600 × 900, repeated in reverse order. The machine is a Linux EPYC 9V74 VM with four CPUs of quota and Vulkan llvmpipe. These include software rendering and readback. They cannot predict M2 or MacBook Neo frame times.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 1,109.3 (895–21,022) | 1,095.6 (886–15,551) | 15 | 787,974 |
+| Medium, 0.80 FSR2 | 1,325.0 (1,120–8,297) | 1,415.0 (1,268–8,781) | 25 | 1,313,290 |
+
+The Laptop median decreased 1.2%. Medium increased 6.8%, and a separate Medium repeat in both orders increased 6.6% from 1,258.8 to 1,341.6 ms. Large readback outliers on both revisions and shared CPU time limit the estimates. A trial baking jaw weights into unused head segment data still cost 7.3% over its matching Medium control. It changed just one channel level on one pixel over nine enlarged speech captures, with no clear performance benefit. We kept the simpler shader path. Crowd density, geometry and draws stay fixed. Medium cost still needs work.
+
+One-minute headless traces with the original 100 ms limit gave mixed results.
+
+| Run | Frames | People | Peak ms | Result |
+|---|---:|---:|---:|---|
+| Street walk | 8,545 | 37 peak | 111.261 | FAIL |
+| Street repeat | 8,492 | 37 peak | 91.623 | PASS |
+| Crowd | 7,930 | 128 minimum | 123.863 | FAIL |
+| Crowd repeat | 7,891 | 128 minimum | 64.737 | PASS |
+
+Street p99 was 12.710 ms and 14.505 ms. The first peak at frame 1,113 spent 36.993 ms in people, 20.467 ms in environment and 14.300 ms in world processing. Seven physics steps used 7.593 ms. The second peak had only 0.164 ms of people processing and 25.083 ms of physics.
+
+The first crowd peak included 51.459 ms of visibility and 22.390 ms of ranking. The sampler missed 90.769 ms spanning those stages, with 40 ms of CPU steal and 85.011 ms counted as thread execution within that gap. Those counters overlap. No quota throttles were observed there. The repeat spent 0.735 ms in visibility at its peak. Neither run isolates a cause for the historic 255.7 ms frame.
+
 ## Crowd gaze and part · 2026-12-29
 
 [Five-metre comparisons](docs/reports/crowd-gaze-and-part.md) against 3932aac. On the five adult crops at tick 122 (Medium, 1600 × 900, 42° vertical, yaw −0.13 radians), compare the strength of each eye and the mouth. Use the darkest relative dip in three adjacent rows, relative to the mean three rows above and below. Average across three columns for each eye and five for the mouth. Take the median across nine placements shifted by up to one pixel each way, then across faces. The last column uses the ratio on each face before taking medians.
