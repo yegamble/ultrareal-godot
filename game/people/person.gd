@@ -225,25 +225,29 @@ func shift(d: Vector3) -> void:
 
 
 ## Read the current sample and its floor cache locally for both tiers.
-func drive_pose(floors: PeopleSystem) -> void:
+## Report only a fresh support query, before any foot sampling in snap().
+func drive_pose(floors: PeopleSystem) -> bool:
+	var queried := false
 	# Reuse the inputs only. Both tiers still animate at their usual rate.
 	if not _steady_driven or not floor_valid or pose.floor_y != floor_cache:
 		pose.heading = heading
 		pose.activity = activity
 		pose.reported_speed = speed
 		pose.outdoors = not indoors
-		ground_pose(floors)
+		queried = ground_pose(floors)
 		_steady_driven = _steady_sampled and pos.is_finite() and is_finite(heading) and is_finite(floor_cache)
 	# A place update can require a new bed direction between snapshots.
 	if activity == HumanPose.ACT_SLEEP and not lie_resolved:
 		floors.resolve_lie(self)
+	return queried
 
 
 ## Entry also needs the floor and seat before the pose is snapped.
-func ground_pose(floors: PeopleSystem) -> void:
+func ground_pose(floors: PeopleSystem) -> bool:
 	# Measure from the last floor query, so even small steps accumulate.
-	if not (floor_valid and floor_indoor == indoors and absf(pos.x - floor_at_pos.x) < 0.02
-			and absf(pos.z - floor_at_pos.z) < 0.02 and absf(pos.y - floor_at_pos.y) < 0.02):
+	var cached := (floor_valid and floor_indoor == indoors and absf(pos.x - floor_at_pos.x) < 0.02
+			and absf(pos.z - floor_at_pos.z) < 0.02 and absf(pos.y - floor_at_pos.y) < 0.02)
+	if not cached:
 		floor_cache = floors.floor_at(self, pos.x, pos.z, pos.y)
 		if is_nan(floor_cache):
 			floor_cache = pos.y
@@ -259,6 +263,7 @@ func ground_pose(floors: PeopleSystem) -> void:
 	if above < 0.2 and (activity == HumanPose.ACT_WALK or activity == HumanPose.ACT_IDLE or activity == HumanPose.ACT_DISTRESS):
 		support.y = floor_cache
 	pose.pos = support
+	return not cached
 
 
 ## HumanPose ground callback: floor / terrain height under a foot.

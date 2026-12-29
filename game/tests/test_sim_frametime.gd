@@ -270,6 +270,22 @@ func test_crowd_timing_within_walk_frame() -> void:
 	check(PeopleSystem.crowd_write_timing(probes, {}, 2950).is_empty(), "missing write interval")
 
 
+func test_individual_drive_interval_keeps_its_own_support_and_snap() -> void:
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	PeopleSystem._record_drive(3060, 15, 1, false, true)
+	PeopleSystem._record_drive(3190, 126, 2, true, false)
+	PeopleSystem._record_drive(3430, 28, 3, false, true)
+	var totals := FrameProbe.take()
+	var counts := FrameProbe.take_counts()
+	FrameProbe.set_enabled(probing)
+	check_eq(totals[&"people.near_drive"], 169, "retain all preparation time")
+	check_eq(PeopleSystem.drive_timing(counts, 3000), {"ordinal": 2, "start_us": 190, "duration_us": 126,
+		"was_hidden": true, "floor_query": false}, "keep the matching snap and support lookup")
+	check(PeopleSystem.drive_timing(counts, 3300).is_empty(), "reject a stale preparation")
+	check(PeopleSystem.drive_timing({}, 3000).is_empty(), "no preparation without a detailed resident")
+
+
 func test_individual_rig_interval_excludes_neighbours() -> void:
 	var probing := FrameProbe.enabled
 	FrameProbe.set_enabled(true)
@@ -526,6 +542,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 		var parts: Dictionary
 		var resident: Dictionary
 		var peak_write: Dictionary
+		var peak_drive: Dictionary
 		var peak_rig: Dictionary
 		var batch: Dictionary
 		if not sample.is_empty() or people_us > peak_people_us:
@@ -541,6 +558,10 @@ func _walk(transport: String, preset: String = "High") -> void:
 				resident = PeopleSystem.crowd_timing(cnt, frame_start)
 				if not sample.is_empty():
 					sample["crowd_resident"] = resident
+			if cnt.has(&"near_drive_start_us"):
+				peak_drive = PeopleSystem.drive_timing(cnt, frame_start)
+				if not sample.is_empty():
+					sample["near_drive"] = peak_drive
 			if cnt.has(&"near_rig_start_us"):
 				peak_rig = PeopleSystem.rig_timing(cnt, frame_start)
 				if not sample.is_empty():
@@ -620,6 +641,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 			for key: String in ["collect_ms", "visibility_ms", "rank_ms", "near_ms", "crowd_ms", "batch_overhead_ms", "contact_finish_ms", "crowd_commit_ms", "occupancy_ms"]:
 				outside -= float(people_peak[key])
 			people_peak["outside_ms"] = outside
+			if not peak_drive.is_empty():
+				people_peak["near_drive"] = peak_drive
 			if not peak_rig.is_empty():
 				people_peak["near_rig"] = peak_rig
 			if trace_slow:

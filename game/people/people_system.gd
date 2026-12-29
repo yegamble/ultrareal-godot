@@ -346,7 +346,7 @@ func _process_body(delta: float) -> void:
 	var loop_start := Time.get_ticks_usec() if probe else 0
 	for p: Person in _order:
 		var tp: int = Time.get_ticks_usec()
-		p.drive_pose(self)
+		var queried := p.drive_pose(self)
 		var was_hidden: bool = p.tier == 0
 		if was_hidden:
 			# No recent motion or contact sample. Start at today's floor
@@ -355,7 +355,7 @@ func _process_body(delta: float) -> void:
 			p.crowd_dt = 0.0
 		if p.wants_rig:
 			if probe:
-				FrameProbe.end(&"people.near_drive", tp)
+				_record_drive(tp, Time.get_ticks_usec() - tp, stat_near + 1, was_hidden, queried)
 			p.pose.look_at_dir = Vector3.ZERO
 			p.pose.talk_phase = -1.0
 			if p.activity == HumanPose.ACT_TALK:
@@ -520,6 +520,33 @@ static func visibility_timing(probes: Dictionary, counts: Dictionary, frame_star
 	if start < frame_start_us or not probes.has(&"people.visibility"):
 		return {}
 	return {"start_us": start - frame_start_us, "duration_us": int(probes[&"people.visibility"])}
+
+
+# Include a returning resident's snap in the same interval as before.
+# A fresh support lookup and the snap's foot samples are distinct work.
+static func _record_drive(start: int, elapsed: int, ordinal: int, hidden: bool, queried: bool) -> void:
+	var fr := FrameProbe.frame
+	fr[&"people.near_drive"] = int(fr.get(&"people.near_drive", 0)) + elapsed
+	var counts := FrameProbe.counts
+	if elapsed > int(counts.get(&"near_drive_max_us", -1)):
+		counts[&"near_drive_start_us"] = start
+		counts[&"near_drive_max_us"] = elapsed
+		counts[&"near_drive_ordinal"] = ordinal
+		counts[&"near_drive_hidden"] = hidden
+		counts[&"near_drive_queried"] = queried
+
+
+static func drive_timing(counts: Dictionary, frame_start_us: int) -> Dictionary:
+	var start := int(counts.get(&"near_drive_start_us", -1))
+	if start < frame_start_us:
+		return {}
+	return {
+		"ordinal": int(counts.near_drive_ordinal),
+		"start_us": start - frame_start_us,
+		"duration_us": int(counts.near_drive_max_us),
+		"was_hidden": bool(counts.near_drive_hidden),
+		"floor_query": bool(counts.near_drive_queried),
+	}
 
 
 # Keep the frame sum and the longest individual interval on one clock

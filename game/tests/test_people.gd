@@ -1008,6 +1008,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 				"frame_ms": frame_peak_us / 1000.0, "steps_us": frame_probes,
 				"visibility": PeopleSystem.visibility_timing(frame_probes, frame_counts, frame_peak_end - frame_peak_us),
 				"crowd_resident": frame_resident,
+				"near_drive": PeopleSystem.drive_timing(frame_counts, frame_peak_end - frame_peak_us),
 				"near_rig": PeopleSystem.rig_timing(frame_counts, frame_peak_end - frame_peak_us),
 				"crowd_write": PeopleSystem.crowd_write_timing(frame_probes, frame_counts, frame_peak_end - frame_peak_us),
 				"heartbeat_late_ms": hb.max_late_ms(frame_peak_end - frame_peak_us, frame_peak_end),
@@ -1025,6 +1026,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 				"frame_ms": (peak_end - peak_start) / 1000.0, "steps_us": peak_probes,
 				"visibility": PeopleSystem.visibility_timing(peak_probes, peak_counters, peak_start),
 				"crowd_resident": peak_resident, "heartbeat_late_ms": peak_late,
+				"near_drive": PeopleSystem.drive_timing(peak_counters, peak_start),
 				"near_rig": PeopleSystem.rig_timing(peak_counters, peak_start),
 				"crowd_write": PeopleSystem.crowd_write_timing(peak_probes, peak_counters, peak_start),
 			}))
@@ -1100,7 +1102,7 @@ func test_stationary_drive_keeps_floor_and_delayed_inputs_current() -> void:
 	check(p.sample_visible(1.25, seat, 0.0, 10.0, 0.5), "now at the seat")
 	p.drive_pose(sys)
 	check(p._steady_driven and p.pose.seated_by_height and p.pose.pos == seat, "first visible frame supplies the pose")
-	p.drive_pose(sys)
+	check(not p.drive_pose(sys), "steady seat reuses support")
 	p.hold = 0.25
 	p.sample_visible(1.25, Vector3.ZERO, 0.25, 10.0, 0.5)
 	p.drive_pose(sys)
@@ -1130,7 +1132,7 @@ func test_stationary_drive_keeps_floor_and_delayed_inputs_current() -> void:
 	p.drive_pose(sys)
 	check(p.pose.seated_by_height and p.pose.floor_y == -0.4, "changed support reaches the same sample")
 	p.floor_valid = false
-	p.drive_pose(sys)
+	check(p.drive_pose(sys), "trace the invalidated support query")
 	check(p.floor_valid and p.pose.floor_y == p.pos.y, "floor invalidation survives a stationary sample")
 	for i: int in 2:
 		p.push(3.0, Vector3.LEFT, INF, 0.0, HumanPose.ACT_IDLE, 1)
@@ -2165,7 +2167,11 @@ func test_recycle_talking_rig_before_promoting_a_neighbour() -> void:
 	sys._process_body(0.016)
 	var elapsed := Time.get_ticks_usec() - start
 	var times := FrameProbe.take()
-	var rig := PeopleSystem.rig_timing(FrameProbe.take_counts(), start)
+	var counts := FrameProbe.take_counts()
+	var rig := PeopleSystem.rig_timing(counts, start)
+	var drive := PeopleSystem.drive_timing(counts, start)
+	check_eq(drive.get("duration_us"), times.get(&"people.near_drive", -1), "one resident covers all preparation")
+	check_eq(drive.get("was_hidden"), false, "visible promotion needs no snap")
 	check_eq(rig.get("ordinal"), 1, "reassigned rig has the sole near slot")
 	check_eq(rig.get("duration_us"), times.get(&"people.near_rig", -1), "one rig covers the entire sum")
 	check(not rig.is_empty() and rig.start_us + rig.duration_us <= elapsed, "rig belongs to measured update")
