@@ -58,6 +58,7 @@ func setup(scenario: RID, cap: int = 160) -> void:
 		mat.set_shader_parameter(&"posture", Vector3(p.spine_y, 1.0 / (p.chin_y - p.spine_y), 0.01 * p.height))
 		mat.set_shader_parameter(&"head_c", Vector3(0.0, p.eye_y, -0.01))
 		mat.set_shader_parameter(&"jaw_pivot", j[HumanSkeleton.JAW])
+		mat.set_shader_parameter(&"head_hinge", j[HumanSkeleton.HEAD])
 		mat.set_shader_parameter(&"neck_base", p.neck_y / p.height)
 		mat.set_shader_parameter(&"waist", p.hip_y / p.height)
 		materials.append(mat)
@@ -168,7 +169,7 @@ func begin() -> void:
 
 
 ## Adds one instance; [param look] from [method pack_look]; returns false when full.
-func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float, hl: float, kl: float, hr: float, kr: float, load_side: float = 0.0, head_yaw: float = 0.0, eye_x: float = 0.0, body_scale: Vector3 = Vector3.ONE, jaw: float = 0.0) -> bool:
+func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float, hl: float, kl: float, hr: float, kr: float, load_side: float = 0.0, head_yaw: float = 0.0, eye_x: float = 0.0, body_scale: Vector3 = Vector3.ONE, jaw: float = 0.0, head_pitch: float = 0.0, eye_y: float = 0.0) -> bool:
 	var n: int = _count[kind]
 	if n >= capacity:
 		return false
@@ -187,10 +188,25 @@ func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float,
 		look.x |= 16 << 16
 	if eye_x != 0.0:
 		look.x |= (clampi(roundi(eye_x * 128.0), -3, 3) & 7) << 21
+	# Reserve 25 signed bits in the cache key for the shirt, cut and
+	# lateral gaze. Each of 19 neck angles has three vertical eye steps.
+	var shirt := look.x
+	var tilt := 0
+	if head_pitch != 0.0 or eye_y != 0.0:
+		tilt = 3 * clampi(roundi(head_pitch * 40.0), -9, 9) + clampi(roundi(eye_y * 128.0), -1, 1)
+		look.x += tilt << 25
 	var last := _look[slot]
 	if last != look:
 		_look[slot] = look
-		_all[o + 12] = float(look.x)
+		if tilt == 0:
+			_all[o + 12] = float(shirt)
+		else:
+			# Use normal floats strictly between zero and one. Offset the
+			# green word exponent by -60, yielding 0x02000000 + payload.
+			var payload := (shirt & 0xffffff) | ((tilt + 28) << 24)
+			var bits := (0x800000 | (payload & 0x7fffff)) << ((payload >> 23) & 31)
+			var red := float(bits) * WORD_SCALE[payload >> 28] * pow(2.0, -60)
+			_all[o + 12] = -red if shirt < 0 else red
 		# A gaze shift changes only the first word.
 		if look.y != last.y or look.z != last.z:
 			# All 30 bits round-trip in a normal float32 with exponent

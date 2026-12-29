@@ -668,13 +668,15 @@ func _partner_turn(p: Person) -> float:
 	var partner: Person
 	const RADIUS := 3.0
 	var best := RADIUS * RADIUS
-	# Candidates are in camera distance order. Beyond this point no
-	# remaining person can be within conversation range of the speaker.
-	var limit := p.dist + RADIUS
 	var facing := Vector3(sin(p.heading), 0.0, cos(p.heading))
 	for other: Person in _cand:
-		if other.dist > limit:
-			break
+		# Camera distance difference bounds separation from below. Once
+		# past the best match, the sorted remainder cannot beat it.
+		var gap := other.dist - p.dist
+		if gap * gap > best + 0.0001:
+			if gap > 0.0:
+				break
+			continue
 		if other == p or other.activity != HumanPose.ACT_TALK or other.indoors != p.indoors:
 			continue
 		var d: Vector3 = other.pos - p.pos
@@ -689,14 +691,11 @@ func _partner_turn(p: Person) -> float:
 		best = dist
 	if partner == null:
 		return -1.0
-	if p.wants_rig:
+	# Leave the first frame after demotion free of the old rig's target.
+	if p.wants_rig or p.tier != 2:
 		var line: Vector3 = partner.pos - p.pos
 		line.y += _eye_offset(partner) - _eye_offset(p)
 		p.pose.look_at_dir = line
-	elif p.tier != 2:
-		# The shared head only turns about Y. On the handoff frame
-		# release the full rig's gaze before acquiring a new target.
-		p.pose.look_at_dir = partner.pos - p.pos
 	# Shared clock avoids both participants gesturing after a tier change.
 	var offset: float = float(posmod(p.id ^ partner.id, 127)) / 127.0
 	return fposmod(_talk_clock / (6.5 + 3.0 * offset) + offset + (0.5 if p.id > partner.id else 0.0), 1.0)
@@ -927,9 +926,7 @@ func _to_near(p: Person) -> void:
 	rig.visible = true
 	var c: Array = _mesh_cache[p.id]
 	rig.assign(p.id, p.params, c[0], c[1], c[2])
-	if p.activity == HumanPose.ACT_TALK:
-		p.pose.speech.x = p.pose.crowd_jaw
-	p.pose.crowd_jaw = 0.0
+	p.pose.resume_near_face()
 	p.rig = rig
 	p.tier = 2
 
@@ -938,12 +935,10 @@ func _rig_release(p: Person) -> void:
 	if p.rig != null:
 		# Keep the opening through the switch. Resolve the partner again
 		# from this frame's visible candidates, never from the old rig.
-		var opening := p.pose.speech.x if p.activity == HumanPose.ACT_TALK else 0.0
+		p.pose.rest_face(p.activity == HumanPose.ACT_TALK)
 		p.pose.talk_phase = -1.0
 		p.watch_until = 0.0
 		p.watch_car = null
-		p.pose.rest_face()
-		p.pose.crowd_jaw = opening
 		p.pose.rest_hands()
 		p.pose.look_at_dir = Vector3.ZERO
 		p.rig.visible = false

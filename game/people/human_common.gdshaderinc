@@ -53,6 +53,7 @@ struct HumanLook {
 	float detail;     // 1 near (full face), 0 crowd
 	float turn_blink;
 	vec2 speech;      // jaw opening, lip rounding
+	float crowd_eye_y;
 	vec4 attention;   // near: gaze, brow, paired. Crowd: horizontal gaze, lip lift, bias, resting brow
 };
 
@@ -87,7 +88,7 @@ void hh_crowd_eyes(vec2 uv, vec2 q, vec2 socket, float orbit, float detail, floa
 		float upper = y - 0.021 * arc;
 		float opening = smoothstep(-0.012, 0.012, y + (0.017 - 0.005 * cheek) * arc) - smoothstep(-0.012, 0.012, upper);
 		float lash = (1.0 - smoothstep(0.002, 0.023, abs(upper))) * (1.0 - smoothstep(0.52, 1.10, abs(x)));
-		vec2 offset = q - socket - vec2(sign(uv.x) * L.attention.x, 0.001);
+		vec2 offset = q - socket - vec2(sign(uv.x) * L.attention.x, 0.001 + L.crowd_eye_y);
 		float radius = length(offset);
 		vec3 iris = mix(vec3(0.046, 0.016, 0.010), vec3(0.78, 0.61, 0.57) * L.iris, smoothstep(0.004, 0.019, radius));
 		// The two exposed wedges pick up warm light from the lids.

@@ -15,6 +15,7 @@ extends "res://devtools/people_preview.gd"
 ## "collars" checks the cut of eight necklines on a single template.
 ## "expression" checks the resting mouth and its lateral bias at five metres.
 ## "speech" checks a shared jaw opening and returning to rest.
+## "elevation" separates vertical pupil motion from head pitch.
 ## "eyes" checks gaze, nose and lip shadows across two complexions at five metres.
 ## "shoulder" reverses a glance with the stride frozen at tick 60.
 
@@ -33,7 +34,7 @@ func _run(mode: String) -> void:
 		pose.snap(Vector3((i - 1) * 1.04, 0, 0), 0.0)
 		pose.activity = HumanPose.ACT_WALK
 		walkers.append(pose)
-	if mode in ["shoulder", "dye", "beards", "scalp", "chin", "glasses", "curls", "parting", "temples", "ponytail", "eyes", "expression", "speech", "collars", "posture"]:
+	if mode in ["shoulder", "dye", "beards", "scalp", "chin", "glasses", "curls", "parting", "temples", "ponytail", "eyes", "expression", "speech", "elevation", "collars", "posture"]:
 		cam.fov = 14
 		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		root.scaling_3d_scale = 1.0
@@ -55,6 +56,8 @@ func _run(mode: String) -> void:
 			ok = await _check_expression(crowd)
 		elif mode == "speech":
 			ok = await _check_speech(crowd)
+		elif mode == "elevation":
+			ok = await _check_elevation(crowd)
 		elif mode == "eyes":
 			ok = await _check_eyes(crowd)
 		elif mode == "ponytail":
@@ -882,6 +885,43 @@ func _check_speech(crowd: CrowdRenderer) -> bool:
 		print("Speech %d lip %.2f chin %.2f eye %.2f rest %.2f notch %.2f" % [kind, lips, chin, eyes, rest, notch])
 		ok = ok and lips > 4.0 and chin > 1.0 and eyes < 0.8 and rest < 0.8
 		ok = ok and center > 0.0 and notch < 0.85
+	return ok
+
+
+# Isolate the first part of a look, then compare the two directions
+# of neck motion with the pupils centred. Hold jaw and shoulders still.
+func _check_elevation(crowd: CrowdRenderer) -> bool:
+	var ok := true
+	for kind: int in [0, 1]:
+		var p := BodyParams.from_identity(BodyParams.canonical(CrowdRenderer.KINDS[kind]))
+		p.glasses = false
+		var at := Vector3.UP * p.eye_y
+		cam.position = at + Vector3.BACK * 5.0
+		cam.look_at(at)
+		cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))
+		var look := CrowdRenderer.pack_look(p, 0.24 if kind == 0 else 0.78)
+		var frames: Array[Image] = []
+		for step: int in [-1, 1, -3, 3]:
+			var pitch := step / 40.0 if absi(step) == 3 else 0.0
+			var gaze := step / 128.0 if absi(step) == 1 else 0.0
+			crowd.begin()
+			crowd.add(kind, Transform3D.IDENTITY, look, true, 0.0, 0.0, 0.0, 0.0, 0.0,
+					0.0, 0.0, 0.0, Vector3.ONE, 0.0, pitch, gaze)
+			crowd.commit()
+			await process_frame
+			RenderingServer.force_draw(false, 0.05)
+			frames.append(root.get_texture().get_image())
+			BenchUtil.save_image(frames.back(), out_dir.path_join("elevation%d-%d.png" % [kind, step]))
+		for side: int in [-1, 1]:
+			var x := 400 + side * (25 if kind == 0 else 22)
+			var upper := _face_patch(frames[0], x, 223) - _face_patch(frames[1], x, 223)
+			var lower := _face_patch(frames[1], x, 227) - _face_patch(frames[0], x, 227)
+			print("Pupil %d upper %.2f lower %.2f" % [x, upper, lower])
+			ok = ok and upper > 1.0 and lower > 1.0
+		var drift := _dye_change(frames[0], frames[1], Rect2(-0.16, 0.15, 0.32, 0.25))
+		var rise := _lip_row(frames[3], 400) - _lip_row(frames[2], 400)
+		print("Elevation %d mouth drift %.2f pitch travel %.2f px" % [kind, drift, rise])
+		ok = ok and drift < 0.5 and rise > 3.0
 	return ok
 
 

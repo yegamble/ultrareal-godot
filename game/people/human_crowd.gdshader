@@ -27,13 +27,14 @@ uniform vec3 shoulder_l;
 uniform vec3 elbow_l;
 uniform vec3 head_c;
 uniform vec3 jaw_pivot;
+uniform vec3 head_hinge;
 uniform vec3 posture;
 uniform float neck_base = 0.84;
 uniform float waist = 0.58;
 
 varying vec4 v_c0;
 varying flat float v_part;
-varying flat uint v_face; // signed gaze (3 bits), mouth (3), lateral bias (2), brow (1), jaw (4)
+varying flat uint v_face; // signed gaze (3 bits), mouth (3), lateral bias (2), brow (1), jaw (4), vertical gaze (2)
 varying flat float v_glasses;
 varying flat vec3 v_top;
 varying flat vec3 v_bottom;
@@ -130,7 +131,18 @@ void vertex() {
 	v_part = CUSTOM0.x;
 	// Exact integers. Adding 0.5 rounds odd shirt and trouser colours up above 2^23.
 	bool alternate = COLOR.r < 0.0;
-	uint c0 = uint(alternate ? COLOR.r + 16777216.0 : COLOR.r);
+	// Nonzero magnitudes below one carry a signed neck angle and
+	// vertical eye lead as well as the full 24-bit shirt word.
+	float red = abs(COLOR.r);
+	uint tilt = 28u;
+	uint c0;
+	if (red > 0.0 && red < 1.0) {
+		uint payload = floatBitsToUint(red) - 0x02000000u;
+		tilt = payload >> 24u;
+		c0 = payload & 0xffffffu;
+	} else {
+		c0 = uint(alternate ? COLOR.r + 16777216.0 : COLOR.r);
+	}
 	bool oval = COLOR.g < 0.0;
 	uint c1 = floatBitsToUint(abs(COLOR.g)) - 0x20000000u;
 	uint c2 = floatBitsToUint(abs(COLOR.b)) - 0x20000000u;
@@ -179,7 +191,7 @@ void vertex() {
 	// HumanPose._pack_arms: left shoulder, elbow, right shoulder, elbow.
 	uint word = COLOR.a < 0.0 ? floatBitsToUint(-COLOR.a) - 0x4b000000u : uint(COLOR.a);
 	uint jaw = word >> 24u;
-	v_face |= jaw << 9u;
+	v_face |= (jaw << 9u) | ((tilt % 3u) << 13u);
 	uvec4 bits = uvec4(word) >> uvec4(0u, 6u, 12u, 18u);
 	vec4 arms = vec4(bits & uvec4(63u)) / 24.0 - vec4(1.0, 0.0, 1.0, 0.0);
 	int sa = int(CUSTOM1.x + 0.5);
@@ -276,10 +288,23 @@ void vertex() {
 	// Small looks stay in the neck. Recruit the shoulders progressively
 	// beyond 4.5 degrees, reaching about one fifth of a full glance.
 	float follow = sign(turn_step) * max(abs(turn_step) - 5.0, 0.0) / 256.0;
-	if (turn_step != 0.0 && v_part >= 5.0 && v_part <= 10.0) {
+	int pitch_step = int(tilt / 3u) - 9;
+	if ((turn_step != 0.0 || pitch_step != 0) && v_part >= 5.0 && v_part <= 10.0) {
 		float yaw = turn_step * (1.0 / 64.0);
+		float attachment = 1.0;
 		if (v_part == 6.0 || v_part == 10.0) {
-			yaw = mix(follow, yaw, smoothstep(-0.23, -0.055, VERTEX.y - head_c.y));
+			attachment = smoothstep(-0.23, -0.055, VERTEX.y - head_c.y);
+			yaw = mix(follow, yaw, attachment);
+		}
+		if (pitch_step != 0) {
+			// Pitch about the atlas in the head’s own frame before yaw.
+			// Third-order sine keeps tip error below 0.04 mm at 0.3 m.
+			float pitch = attachment * float(pitch_step) * (1.0 / 40.0);
+			float pc = 1.0 - 0.5 * pitch * pitch;
+			float ps = pitch * (1.0 - pitch * pitch / 6.0);
+			mat2 nod = mat2(vec2(pc, ps), vec2(-ps, pc));
+			VERTEX.yz = head_hinge.yz + nod * (VERTEX.yz - head_hinge.yz);
+			NORMAL.yz = nod * NORMAL.yz;
 		}
 		float c = cos(yaw);
 		float s = sin(yaw);
@@ -377,6 +402,7 @@ void fragment() {
 	L.outdoors = v_outdoors;
 	L.detail = 0.0;
 	L.speech = vec2(0.0);
+	L.crowd_eye_y = 0.0;
 	L.turn_blink = 0.0;
 	L.attention = vec4(0.0);
 	if (v_part == 9.0) {
@@ -385,7 +411,8 @@ void fragment() {
 		L.attention.y = float((v_face >> 3u) & 7u) * (2.0 / 7.0) - 1.0;
 		L.attention.z = float((v_face >> 6u) & 3u) * 0.5 - 0.75;
 		L.attention.w = float((v_face >> 8u) & 1u) - 0.5;
-		L.speech.x = float(v_face >> 9u) * (1.0 / 15.0);
+		L.speech.x = float((v_face >> 9u) & 15u) * (1.0 / 15.0);
+		L.crowd_eye_y = (float(v_face >> 13u) - 1.0) / 128.0;
 	}
 	vec3 alb;
 	float rough;
@@ -438,6 +465,13 @@ void fragment() {
 			alb *= 1.0 + 0.91 * ridge;
 			rough -= 0.13 * ridge;
 			spec *= 1.0 + 0.78 * ridge;
+		}
+		// The loose lock crosses the cheek. Let skin show through
+		// its thinning tips without cutting holes in the curtain.
+		if (UV.x != 0.0) {
+			float veil = smoothstep(0.29, 0.98, fall);
+			alb = mix(alb, v_skin.rgb, 0.44 * veil);
+			spec *= 0.86 - 0.48 * veil;
 		}
 	}
 	if (v_part == 9.0 && v_glasses != 0.0) {

@@ -67,6 +67,39 @@ func _word_bits(value: float) -> int:
 	return PackedFloat32Array([absf(value)]).to_byte_array().decode_u32(0) - 0x20000000
 
 
+func test_vertical_looks_reuse_the_shirt_word() -> void:
+	var stage := Node3D.new()
+	add(stage)
+	var crowd := CrowdRenderer.new()
+	crowd.setup(stage.get_world_3d().scenario, 1)
+	for kind: int in CrowdRenderer.KINDS.size():
+		var pivot := HumanSkeleton.joints(crowd.templates[kind])[HumanSkeleton.HEAD]
+		check_eq(crowd.materials[kind].get_shader_parameter(&"head_hinge"), pivot, "pitch about atlas")
+	# Alternate between the integer and fractional formats in one slot.
+	# Include the two extreme signed shirts, even the zero-payload case.
+	for low: int in [0, 1, 0x0fffff, 0x055aab]:
+		for cut: int in [0, -1, 0]:
+			var look := Vector3i(low + (cut << 24), 0, 0)
+			for x: int in [-3, 0, 3]:
+				for outside: bool in [false, true]:
+					var shirt := look.x | (int(outside) << 20) | ((x & 7) << 21)
+					for key: int in range(57) + [28, 28]:
+						var pitch := key / 3 - 9
+						var y := key % 3 - 1
+						crowd.begin()
+						crowd.add(0, Transform3D.IDENTITY, look, outside, 0.0, 0.0, 0.0, 0.0, 0.0,
+								0.0, 0.0, x / 128.0, Vector3.ONE, 0.0, pitch / 40.0, y / 128.0)
+						var red := crowd._all[12]
+						if key == 28:
+							check_eq(red, float(shirt), "return to the original integer")
+						else:
+							check(is_finite(red) and absf(red) < 1.0 and (red < 0.0) == (cut < 0), "signed tilt")
+							var decoded := PackedFloat32Array([absf(red)]).to_byte_array().decode_u32(0) - 0x02000000
+							check_eq(decoded >> 24, key, "neck and eye direction")
+							check_eq(decoded & 0xffffff, shirt & 0xffffff, "shirt, sleeves, cut, light and gaze")
+	crowd.free_rids()
+
+
 func test_speech_keeps_all_arm_angles_and_releases_the_slot() -> void:
 	var stage := Node3D.new()
 	add(stage)
