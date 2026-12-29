@@ -3,9 +3,9 @@
 // words per instance (two-segment skinning about template joint pivots);
 // arms swing opposite to the legs. Per-instance data:
 //   COLOR  = (top rgb565 | flags << 16, bottom rgb565 | skin << 16 | facial hair << 24,
-//             hair rgb565 | shoe << 16 | top << 18 | bag << 21 | glasses << 23,
+//             hair rgb565 | shoe << 16 | top << 18 | bag << 21 | glasses << 23 | mouth << 24 | bias << 27,
 //             four 6-bit arm angles). Negative blue marks a light brass frame.
-//             Green stores 27 bits in the mantissa and low exponent bits.
+//             Green and blue store 27 and 29 bits in the mantissa and low exponent bits.
 //             Negative green marks oval frames.
 //             Curls, the alternate long part and the longer ponytail subtract 2^24 from red.
 //            flags: 1 long sleeves, 2 long trousers, 4..8 hair class
@@ -30,7 +30,7 @@ uniform float waist = 0.58;
 
 varying vec4 v_c0;
 varying flat float v_part;
-varying flat float v_eye_x;
+varying flat uint v_face; // signed gaze (3 bits), mouth (3), lateral bias (2)
 varying flat float v_glasses;
 varying flat vec3 v_top;
 varying flat vec3 v_bottom;
@@ -128,12 +128,11 @@ void vertex() {
 	// Exact integers. Adding 0.5 rounds odd shirt and trouser colours up above 2^23.
 	bool alternate = COLOR.r < 0.0;
 	uint c0 = uint(alternate ? COLOR.r + 16777216.0 : COLOR.r);
-	int eyes = int(c0 >> 21u);
-	v_eye_x = float(eyes >= 4 ? eyes - 8 : eyes) / 128.0;
 	bool oval = COLOR.g < 0.0;
 	uint c1 = floatBitsToUint(abs(COLOR.g)) & 0x07ffffffu;
-	uint c2 = uint(abs(COLOR.b));
-	v_glasses = float(c2 >> 23u) * sign(COLOR.b) * (oval ? 2.0 : 1.0);
+	uint c2 = floatBitsToUint(abs(COLOR.b)) & 0x1fffffffu;
+	v_face = (c0 >> 21u) | ((c2 >> 24u) << 3u);
+	v_glasses = float((c2 >> 23u) & 1u) * sign(COLOR.b) * (oval ? 2.0 : 1.0);
 	uint flags = c0 >> 16u;
 	v_top = rgb565(c0 & 65535u);
 	v_bottom = rgb565(c1 & 65535u);
@@ -307,7 +306,13 @@ void fragment() {
 	L.detail = 0.0;
 	L.speech = vec2(0.0);
 	L.turn_blink = 0.0;
-	L.attention = vec4(v_eye_x, 0.0, 0.0, 0.0);
+	L.attention = vec4(0.0);
+	if (v_part == 9.0) {
+		int eyes = int(v_face & 7u);
+		L.attention.x = float(eyes >= 4 ? eyes - 8 : eyes) / 128.0;
+		L.attention.y = float((v_face >> 3u) & 7u) * (2.0 / 7.0) - 1.0;
+		L.attention.z = float(v_face >> 6u) * 0.5 - 0.75;
+	}
 	vec3 alb;
 	float rough;
 	float spec;

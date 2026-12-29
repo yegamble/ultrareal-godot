@@ -111,6 +111,46 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd expression · 2026-12-29
+
+[Five-metre captures and street observations](docs/reports/crowd-expression.md) against 90d2339. The expression mode of crowd_face_preview.gd holds one face still at 180 pixels per head. Use the canonical female template with short hair, no glasses, skin 0.4, then change the seed after constructing the body. In each four-column strip at x = 388, 400, 412 measure the centroid of positive luma dips over rows 271–285 relative to patches five rows above and below.
+
+| Corner lift in pixels | Lowered | Neutral | Raised | Difference between sides on the last two poses |
+|---|---:|---:|---:|---:|
+| Previous | 1.15 | 1.15 | 1.15 | −0.17, −0.17 |
+| Crease only | −0.48 | 0.16 | 2.41 | −1.66, 2.19 |
+| Full tint movement | −1.48 | 0.03 | 3.20 | −3.62, 4.00 |
+| Revised | −1.20 | 0.05 | 2.79 | −2.90, 3.41 |
+
+The revised centre stayed at y = 280.70–280.71. Between neutral and raised, mean luma in the 4 × 4 patches centred on x = 378 and 422 gained 5.00 and 3.70 at y = 229, lost 2.08 and 2.09 at y = 237 and stayed fixed at y = 221. At 54 px per head only one pixel above row 48 across the five crops varied by more than three display levels, versus 38 in rows 48–57. The lower lid responds, but at normal size the midface still looks stiff.
+
+At tick 122 on Laptop in shade, use the 112 × 126 tiles centred on eyes five metres away at 1600 × 900 and 42°. Sample a 9 × 5 luma patch per mouth. In each outer three-column strip, weight the three inner rows by positive darkness relative to the mean of the top and bottom rows. Measure the absolute vertical difference between the two centroids. Detailed centres on the full 568 px strip are (67,63), (174,65), (295,79), (401,66), (528,77). Crowd centres are (63,63), (172,64), (294,78), (399,66), (524,76).
+
+The median difference was 0.40 px detailed and 0.06 on the previous crowd. Moving the crease gave 0.41, moving all the tint gave 0.80 and the final result gave 0.69. The trials used the same light and pose. Ten MOT17 street crops of three walkers at 960 × 540 gave 0.71 px using the same patch. The samples cover 02 at 12.7, 12.9, 13.0 and 13.2 s, and 09 at 5.8, 6.1, 14.7, 14.9, 15.0 and 15.2 s. Head angles, scales and speaking differ. Matching a median cannot establish natural expression.
+
+In the [street replay](docs/reports/crowd-expression.md) both runs had 34 active and 20 visible. At (798,487) use three-column strips centred four pixels either side and at the mouth centre. Weight rows 485–489 by positive luma dip relative to two rows above and below. Repeat one pixel to either side and take the median. Centre row minus mean outer row went from 0.24 to 0.31 px against 0.46 detailed. Signed right minus left tilt went from 0.01 to 0.49 against 0.37. The tilt overshoots and the one-pixel sensitivity ranges overlap. The detailed rig also relaxes one corner during the glance.
+
+On Linux EPYC 9V74 with four CPUs of quota, Godot 4.5.2 headless, time 400 loops of begin and add on 128 adult female slots with fixed transforms, no commit or draw. Use appearance seeds 3001 + 23457i. Discard one block then take the median of seven. Repeat in reverse build order. Times in microseconds per 128 submissions include the loop.
+
+| Slot contents | Previous | New packing alone | Reuse fixed words on gaze changes |
+|---|---:|---:|---:|
+| Same gaze | 87.9 / 89.3 | 102.3 / 88.4 | 91.6 / 90.7 |
+| Cycle all seven gaze codes | 123.4 / 124.4 | 149.4 / 130.4 | 108.7 / 111.2 |
+| Rotate all identities every frame | 118.3 / 114.5 | 134.8 / 126.7 | 130.3 / 143.5 |
+
+The saving is specific to changing gaze. Replacing all occupants costs another 12–29 µs. All 32 expression codes fit the existing 20-float instance. The [128-person render probe](#crowd-nose-and-lips--2026-12-28) uses Vulkan llvmpipe at 1600 × 900, four warmups and ten synchronous draws with readback. Previous → revised medians in ms, then a repeat in reverse order.
+
+| Preset | First pair | Reverse pair | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 707.8 → 783.6 | 761.0 → 721.7 | 15 | 787,974 |
+| Medium, 0.80 FSR2 | 1,143.7 → 1,098.1 | 966.3 → 1,038.3 | 25 | 1,313,290 |
+
+The order reversed the direction of the difference for both presets. All ranges overlap. This is software rendering on a Linux VM and cannot establish a gain on M2 or MacBook Neo.
+
+All 131 focused tests and 12 render modes passed. The original renderer fails the blue word and expression checks. The frontal tracking check retained contrast in 22/22 walking frames. Both 13-tick glances retained their yaw samples. The detailed shade image matched byte for byte. Across the entire five-person shade frame, 30 pixels changed by at least six luma levels. The rear view and the 22 m frame each had zero at that threshold. The scratch street replay logged an ObjectDB warning on exit on both versions.
+
+Both [headless minutes](#complete-walk-intervals) passed. The Laptop walk covered 8,660 frames, p99 8.645 ms, with 37 visible at peak. Frame 503 peaked at 66.318 ms with 7.560 ms on people and four physics steps. The stress run submitted 128 people on every one of 8,640 frames. Its 57.209 ms peak included 54.413 ms on people, with 23.249 ms on detailed poses and 17.554 ms on rigs. The surrounding sample window included 50 ms of CPU steal ticks. That counter cannot identify the cause of a specific slow stage. The historical 255.7 ms stall remains unresolved.
+
 ## Crowd ponytail · 2026-12-29
 
 [Five-metre comparisons and street observations](docs/reports/crowd-ponytail.md) against 8102f0c. Same cast at tick 122, 1600 × 900, 42° field, 09:00. Laptop covers profile and oblique shade. Medium covers front, reversed sun X and rear. The suburb:7 street replay at 17:15 matches walk phase on a 61-year-old resident with silver hair. Both runs showed 20 people while the active count changed from 35 to 34.
