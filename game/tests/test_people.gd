@@ -1084,6 +1084,61 @@ func test_pose_support_preserves_the_sample_and_floor_cache() -> void:
 	sys.free()
 
 
+func test_stationary_drive_keeps_floor_and_delayed_inputs_current() -> void:
+	var sys := _system()
+	var identity := _ident(1, 0, 38, 1.65)
+	sys._on_identity([identity])
+	var p: Person = sys.people[1]
+	var seat := Vector3(2.0, 0.45, 0.0)
+	p.push(1.0, Vector3.ZERO, 0.0, 0.0, HumanPose.ACT_IDLE, 2)
+	for i: int in 2:
+		p.push(1.0, seat, 0.5, 0.0, HumanPose.ACT_TALK, 1)
+	check(not p.sample_visible(1.25, Vector3.ZERO, 0.0, 10.0, 0.5), "first sample hidden")
+	p.floor_valid = true
+	p.floor_indoor = true
+	p.floor_at_pos = seat
+	check(p.sample_visible(1.25, seat, 0.0, 10.0, 0.5), "now at the seat")
+	p.drive_pose(sys)
+	check(p._steady_driven and p.pose.seated_by_height and p.pose.pos == seat, "first visible frame supplies the pose")
+	p.drive_pose(sys)
+	p.hold = 0.25
+	p.sample_visible(1.25, Vector3.ZERO, 0.25, 10.0, 0.5)
+	p.drive_pose(sys)
+	check(p.pose.pos == Vector3.ZERO and p.pose.activity == HumanPose.ACT_IDLE and p.pose.outdoors, "rewind to oldest tie")
+	p.sample_visible(1.5, seat, 0.25, 10.0, 0.5)
+	p.drive_pose(sys)
+	check(p.pose.pos == seat and not p.pose.outdoors, "release into the same indoor sample")
+	p.shift(Vector3.UP)
+	p.drive_pose(sys)
+	check_eq(p.pose.floor_y, p.pos.y, "vertical origin shift refreshes floor")
+	sys._on_identity([identity])
+	p.drive_pose(sys)
+	check(p.pose.heading == 0.5 and p.pose.activity == HumanPose.ACT_TALK, "replacement pose needs current inputs")
+	p.push(2.0, Vector3.LEFT, 0.25, 0.0, HumanPose.ACT_SLEEP, 3)
+	for i: int in 2:
+		p.push(2.0, Vector3.LEFT, 0.25, 0.0, HumanPose.ACT_SLEEP, 1)
+	p.sample(2.1)
+	p.drive_pose(sys)
+	check(p._steady_driven and p.lie_resolved and p.pose.pos == Vector3.LEFT, "fresh stationary suffix after re-entry")
+	sys._on_place([{"id": 1, "building": 77}])
+	p.drive_pose(sys)
+	check(p.lie_resolved and p.pose.lie_yaw == 0.25 + PI, "place change refreshes sleep direction")
+	sys._on_identity([identity])
+	p.drive_pose(sys)
+	check(p.pose.lie_yaw == 0.25 + PI, "replacement pose still faces along the bed")
+	p.floor_cache = -0.4
+	p.drive_pose(sys)
+	check(p.pose.seated_by_height and p.pose.floor_y == -0.4, "changed support reaches the same sample")
+	p.floor_valid = false
+	p.drive_pose(sys)
+	check(p.floor_valid and p.pose.floor_y == p.pos.y, "floor invalidation survives a stationary sample")
+	for i: int in 2:
+		p.push(3.0, Vector3.LEFT, INF, 0.0, HumanPose.ACT_IDLE, 1)
+	p.sample(3.1)
+	p.drive_pose(sys)
+	check(not p._steady_driven, "never reuse inputs the solver may repair")
+
+
 func test_converted_workplace_and_stair_heights() -> void:
 	var sys: PeopleSystem = _system()
 	var w := SimWorld.new()

@@ -32,6 +32,8 @@ var head: int = 0                # index of the oldest sample
 # available for delayed reactions and rewinds.
 var _steady_from: float = INF
 var _steady_sampled: bool = false
+# Hidden residents can sample or rewind without driving the pose.
+var _steady_driven: bool = false
 
 # render state (interpolated)
 var pos := Vector3.ZERO
@@ -85,6 +87,8 @@ func set_identity(d: Dictionary) -> void:
 	params = BodyParams.from_identity(d)
 	capsule_offset = Vector3(0.0, params.height * 0.5, 0.0)
 	pose = HumanPose.new(params)
+	lie_resolved = false
+	_steady_driven = false
 	# Only residents attached to a PeopleSystem can query its floor.
 	# That system clears the callback on release. Standalone poses use
 	# floor_y directly and must not keep their owner alive.
@@ -120,6 +124,7 @@ func push(time: float, p: Vector3, heading_rad: float, speed_ms: float, activity
 	else:
 		_steady_from = INF
 		_steady_sampled = false
+		_steady_driven = false
 
 
 func newest() -> int:
@@ -161,6 +166,7 @@ func sample(rt: float) -> void:
 		_steady_sampled = true
 	elif _steady_sampled:
 		_steady_sampled = false
+		_steady_driven = false
 	var first: int = head
 	var last: int = _last
 	if _steady_sampled or n == 1 or rt <= t[first]:
@@ -205,6 +211,7 @@ func shift(d: Vector3) -> void:
 	pos -= d
 	root_pos -= d
 	floor_valid = false
+	_steady_driven = false
 	if pose != null:
 		pose.crowd_root.origin -= d
 		pose.root.origin -= d
@@ -219,11 +226,15 @@ func shift(d: Vector3) -> void:
 
 ## Read the current sample and its floor cache locally for both tiers.
 func drive_pose(floors: PeopleSystem) -> void:
-	pose.heading = heading
-	pose.activity = activity
-	pose.reported_speed = speed
-	pose.outdoors = not indoors
-	ground_pose(floors)
+	# Reuse the inputs only. Both tiers still animate at their usual rate.
+	if not _steady_driven or not floor_valid or pose.floor_y != floor_cache:
+		pose.heading = heading
+		pose.activity = activity
+		pose.reported_speed = speed
+		pose.outdoors = not indoors
+		ground_pose(floors)
+		_steady_driven = _steady_sampled and pos.is_finite() and is_finite(heading) and is_finite(floor_cache)
+	# A place update can require a new bed direction between snapshots.
 	if activity == HumanPose.ACT_SLEEP and not lie_resolved:
 		floors.resolve_lie(self)
 
