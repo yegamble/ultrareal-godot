@@ -3614,6 +3614,20 @@ func _hair_curtain(rings: int, part: float) -> void:
 		prev_c = c
 	_crescent_cap(first, n, Vector3.UP)
 	_crescent_cap(prev, n, Vector3.DOWN)
+	if short_cut > 0.0:
+		# Over the roll of a hood the surface bends sharply in a few rows.
+		# Follow each lock over a longer span without smoothing across locks.
+		# Keep the side edges, inner layer and cut ends on their own normals.
+		for row: int in range(ceili(0.42 * (rings - 1)), rings - 1):
+			var along := float(row) / float(rings - 1)
+			var weight := 0.88 * short_cut * smoothstep(0.42, 0.60, along) * smoothstep(1.0, 0.80, along)
+			var upper := first + maxi(0, row - 6) * n
+			var lower := first + mini(rings - 1, row + 5) * n
+			for col: int in range(1, n / 2 - 1):
+				var index := first + row * n + col
+				var strand := (_v[lower + col] - _v[upper + col]).normalized()
+				var normal := _normal_sum[index]
+				_normal_sum[index] = normal - strand * (weight * normal.dot(strand))
 
 
 ## Strip for a closed crescent ring (vertices 0..n/2-1 outer arc, n/2..n-1

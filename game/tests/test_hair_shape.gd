@@ -1706,6 +1706,34 @@ func test_narrow_hair_tips_keep_their_order() -> void:
 	check(stagger > 0.05 * p.head_h, "the ends do not repeat in short groups")
 
 
+func test_short_layers_turn_gradually_over_the_hood() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for identity: Dictionary in [Capture.RESIDENTS[3], Capture.AGE_CAST[0]]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(identity)
+		m.p.top = BodyParams.Top.HOODIE
+		m.p.hair_style = BodyParams.HAIR_LONG
+		m.detail = HumanMesh.DETAIL_NEAR
+		m._hair_curtain(28, HumanMesh.PART_HAIR_LONG)
+		var normals := m._normals()
+		# A sharp turn across a whole row creates a horizontal band in sun.
+		# Measure the ten outer locks between the side seams, above the hem.
+		var peak := 0.0
+		var relief := INF
+		for row: int in range(12, 25):
+			var along := 0.0
+			var across := 0.0
+			for col: int in range(1, 11):
+				var i := row * 24 + col
+				along += normals[i].angle_to(normals[i + 24])
+				if col < 10:
+					across += normals[i].angle_to(normals[i + 1])
+			peak = maxf(peak, along / 10.0)
+			relief = minf(relief, across / 9.0)
+		check(peak < deg_to_rad(8.0), "gradual roll along the hair (%.2f degrees)" % rad_to_deg(peak))
+		check(relief > deg_to_rad(10.0), "separate locks across the back (%.2f degrees)" % rad_to_deg(relief))
+
+
 func test_short_layers_rise_over_a_hood_but_not_a_flat_knit() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var p := BodyParams.from_identity(Capture.AGE_CAST[0])
