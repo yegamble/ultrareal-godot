@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-29
 
+- [Hair at the jaw](docs/reports/crowd-jaw-locks.md). The copper tip cleared the chin in all 13 turn samples. A second pass rounded a straight ledge below the ear. [Linux replays](BENCHMARKS.md#hair-at-the-cheek-and-rig-updates--2026-12-29) matched 15,120 rig poses with fewer writes during hand release. Deep eye shadows, blunt tips and the long hitch remain open.
+
 - [Long hair over the shoulders](docs/reports/crowd-shoulder-locks.md). The silver profile went from 20 background pixels between coat and tips to zero. The rear view caught a hard bend in the blond cut. Staggering the locks helped, but the shaded ends still merge. Both new tests failed on the previous version. All 181 focused tests and three resident preview modes passed. [Linux timings](BENCHMARKS.md#long-hair-at-the-shoulders--2026-12-29) include five detailed and 123 shared figures. Tier 2 Characters remains open.
 
 - [Temple shadows and eyelids at five metres](docs/reports/crowd-temple-shadows.md). The swept blond roots lost the black diagonal. In sun, two of five detailed faces still had six and eight dark rows. Tied and short cuts separate at both temples. All 18 shared and six detailed preview configurations passed on software Vulkan. The [Linux measurements](BENCHMARKS.md#temple-and-eyelid-shadows--2026-12-29) include 128 speakers and separate walk traces. One staged street capture warned of leaked objects at exit. Tier 2 Characters remains open.

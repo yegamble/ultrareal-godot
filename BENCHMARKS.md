@@ -111,6 +111,47 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Hair at the cheek and rig updates · 2026-12-29
+
+[Matched five-metre game views](docs/reports/crowd-jaw-locks.md) compare 1bcc9f0, a711018 and ad500c3 on the shoulder branch. The Linux x86-64 EPYC 9V74 VM has five vCPUs and four CPUs of quota. Godot 4.5.2 used Vulkan llvmpipe. No Apple measurements or hardware equivalence.
+
+**Recheck the pixels.** Use eight-bit channels, inclusive bounds and zero-based coordinates. These colour tests track the same hair and lighting only.
+
+- In the middle street tile, x=138…153 and y=112…136, count G−B ≥26, R−B ≥67 and B <73. Copper covered 25 rows before and 14 after. Of those, 14 then zero rows had five or more such pixels. The selected active population was 35 then 34. Each view submitted all 20 visible people.
+- In the first 112 × 126 motion tile, use x=73…81 and y=71…79, R−B ≥75, G−B ≥26 and B <70. Frames 24 through 36 had 142 matches under the chin in total before and zero after. The sheet shows 24, 30 and 36. For the same frames, the longest run below the ear with copper below a non-copper pixel fell from 8–9 to 2–5 px. Use x=46…62 and y=44…57, R−B >82, G−B >31 and B <80.
+- In four turn fixtures the final upper lock cleared the cheek by 1.45–4.88 mm. The first cut missed one cheek on seed 442. The next version reached 7.29 mm and looked nearly detached in shade. Reining in the free end allowed tightening the furthest row’s limit from 10 to 6 mm. No curtain intersections along the tested edges in 16 seeds × 44 frames. The shape and under-ear regressions each failed against their respective prior mesh.
+- All 57 hair, 58 face, 67 detail and four focused visibility and timing cases passed, plus 27 Python trace cases. The integrated build also passed the three detailed resident checks in the shoulder report (Medium lid and rest, Laptop shaded socket, Medium side jaw and temple).
+
+**Linux timing investigation.** The incoming 1bcc9f0 passed all nine GitHub checks. The complete local run passed 641 of 644 Godot tests with zero skips. IPC High, native High and native Laptop reached 90.403, 71.953 and 104.951 ms for people against the 60 ms limit. The first and last spent 88.651 and 89.299 ms in visibility, with heartbeat delays of 71.103 and 93.290 ms. Native High spent 39.213 ms in poses and 11.834 ms updating five rigs. None reported a mesh job at the peak. Across that run the VM reported about 14% stolen CPU time. Neither the heartbeat nor that average identifies a single cause.
+
+The rig trace now keeps the longest individual rig’s ordinal, offset and duration in addition to the frame sum. Both measurements use the same end timestamp. Only probes record the interval. The external Linux reader can compare scheduler samples within that one update. It does not assign changes in frame-wide counters to an unobserved interval.
+
+**Visibility.** Evaluate 128 residents at 60 Hz for 960 steps with arrivals at 5 Hz and 240 ms delay. Discard the first 120 samples, alternate measurement order and compare position, distance, visibility, heading, speed and indoor state at each step. For zero, half and all stationary, median scan times went from 165 to 162, 126 to 116 and 73 to 54 µs. The moving group’s p95 went from 495 to 504 µs. The other two went from 767 to 564 and 427 to 270 µs. A cached interpolation bracket did not consistently help. Only repeated stationary samples skip a call. Camera movement, purpose changes and reaction delays still take effect each frame.
+
+**Rig writes.** Alternate update order with identical poses for 420 ticks per group at 60 Hz. Reassign every 140 ticks. Compare all 43 bone positions and rotations and 12 cached controls after every pose. All 15,120 poses matched. Medians and p95 below cover the last 360 group updates in microseconds. Write counts cover all 420. The release case alternates hand shapes with different periods. Five outer rotations per hand can stay put while the middle and ring fingers finish moving.
+
+| Group | Median before → after | p95 before → after | Finger writes before → after |
+|---|---:|---:|---:|
+| 6 walking | 30 → 28 | 121 → 83 | 30,168 → 30,168 |
+| 10 mixed | 35 → 34 | 97 → 78 | 9,189 → 8,839 |
+| 10 talking | 54 → 50 | 419 → 399 | 17,721 → 13,326 |
+| 10 releasing | 40 → 32 | 142 → 168 | 67,392 → 30,997 |
+
+An exploratory run comparing several implementations reached 100.875 ms in a single mixed group. The comparison with the chosen implementation alone peaked at 0.347 ms for that group. These microsecond savings cannot explain or close the historical 255.672 ms hitch.
+
+**128 speaking residents.** Repeat the two-order, ten-readback test in the shoulder section on CPUs 0–3 with five detailed and 123 shared figures. Laptop shifted +0.53% overall and changed direction between orders. Medium shifted −11.83%. Readback on this shared software renderer varies too much to claim a hardware speedup. Across the five detailed bodies the totals remained 40,720 vertices and 239,085 indices. In two runs per build the median of 30 timed five-body batches, divided by five, was 53.347 → 52.211 ms per mesh. Each run skipped two warm-up batches. These are construction costs, separate from frame updates.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 1,226.8 (1,056–1,849) | 1,233.2 (994–1,661) | 35 | 996,279 |
+| Medium, 0.80 FSR2 | 1,997.4 (1,603–2,916) | 1,761.1 (1,423–2,403) | 45 | 1,501,075 |
+
+**One-minute Linux traces.** With the same affinity, the Laptop route passed at 8,311 frames, p99 19.188 ms and maximum 86.206 ms. Its longest frame spent 69.591 ms in vegetation. The people peak of 30.430 ms included a 9.552 ms rig update entirely between samples. No scheduler cause is assigned to it.
+
+The 128-person run **failed** the separate 100 ms guard at 259.161 ms. All 6,472 measured frames submitted 128 figures. The peak people update took 244.140 ms with ten detailed and 118 shared figures and no mesh job. Detailed posing accounted for 94.137 ms and driving shared poses for 51.486 ms. The longest of ten rig updates was 4.594 ms out of 11.480 ms combined. The longest physics callback took 2.762 ms in an eight-step catch-up. There were 38 interior samples of the runnable main thread on CPU 3 with no observed wait site, page fault or cgroup throttle. The bracket recorded 170 ms of CPU steal in ten separate counter increments and a 49.749 ms maximum sampling gap. Steal counters are coarse and overlap the callback timers. Subtracting them would not produce a valid corrected frame time.
+
+A second controlled crowd minute on CPUs 0, 1, 2 and 4 **failed** at 209.843 ms with 200 ms of steal recorded around that frame on CPU 0. It retained all 128 figures through 5,909 frames. The largest cost moved to detailed posing (137.716 ms), and no single rig exceeded 10.237 ms on this frame. The measurements show substantial host interference across CPUs. They do not isolate the historic stall. Repeat on a less contended Linux worker before attributing the tail to the game or declaring a fix.
+
 ## Long hair at the shoulders · 2026-12-29
 
 [Matched game frames](docs/reports/crowd-shoulder-locks.md) compare 04a8ca5 with f96dc7e. Godot 4.5.2, Linux x86-64 EPYC 9V74 VM, four CPUs of quota, Vulkan llvmpipe. These timings do not establish M2 or MacBook Neo performance.
