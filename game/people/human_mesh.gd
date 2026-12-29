@@ -523,20 +523,20 @@ func _normals() -> PackedVector3Array:
 					var u := inverse_lerp(INNER, OUTER, col)
 					n[at] = n[at].lerp(inner.lerp(outer, u), weight).normalized()
 		# At 4.8 mm above the eye line, skin over a 12 mm globe
-		# faces up by about 24 degrees. Fit that arc over the aperture
-		# and taper towards the inner crease as the brow takes over.
+		# would face up by about 24 degrees. Ease that slope for lid
+		# thickness and narrow the roll as the brow takes over.
 		for row: int in range(28, 31):
 			var centre := _jaw_start + row * stride + stride / 2
-			var rise := 0.46 if row == 28 else 0.0
-			var fold := 0.135 if row == 30 else 0.11
+			var rise := 0.37 if row == 28 else 0.0
+			var fold := 0.11 if row == 28 else 0.135
 			for side: int in [-1, 1]:
 				for col: int in range(2, 9):
 					var at := centre + side * col
 					if n[at].y >= rise:
 						continue
 					var u := _uv[at].x
-					var weight := smoothstep(0.075, fold, absf(u)) * smoothstep(0.22, 0.16, absf(u))
-					var plane := Vector3(u * (2.7 if row == 30 else 3.5), rise, 1)
+					var weight := smoothstep(0.085, fold, absf(u)) * smoothstep(0.22, 0.16, absf(u))
+					var plane := Vector3(u * 2.7, rise, 1)
 					n[at] = n[at].lerp(plane, 0.92 * weight).normalized()
 	# The steep underside of the nose has only a few samples. Blend its
 	# downward normals towards the adjacent skin, retaining the side planes.
