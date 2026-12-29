@@ -38,6 +38,12 @@ func test_lid_roll_returns_to_the_brow() -> void:
 			check(roll > normals[at + m._jaw_columns].y + 0.28, "roll turns back under the brow")
 			check(normals[at - side].y > 0.10, "curvature extends inward across the aperture")
 			check(normals[centre + side * 2].y < 0.0, "inner crease stays recessed")
+			# Follow the raised crease towards the temple at 9 mm above
+			# eye height. Measure the exposed skin, then the fold above.
+			var outer := at + side + m._jaw_columns
+			check(normals[outer].y > normals[outer + m._jaw_columns].y + 0.04,
+					"the outer lid turns towards the sky below the brow arch")
+			check(normals[outer].y < roll, "the strongest roll stays over the globe")
 
 
 func test_upper_lid_catches_light_beside_the_inner_crease() -> void:
