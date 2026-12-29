@@ -3417,6 +3417,9 @@ func _hair_curtain(rings: int, part: float) -> void:
 	var y_top: float = p.chin_y + 0.55 * p.head_h
 	var phase: float = TAU * float(posmod(p.seed, 37)) / 37.0
 	var y_bot: float = p.shoulder_y - (0.106 + 0.067 * sin(phase)) * s
+	# Short cuts on small bodies have less room than a head height.
+	# Limit both layers together so the last rows still descend.
+	var tip_scale := minf(p.head_h, y_top - y_bot) / 0.23
 	var head_c := Vector3(0.0, 0.0, -0.012 * s)
 	var prev: int = -1
 	var prev_c: Vector3
@@ -3467,7 +3470,7 @@ func _hair_curtain(rings: int, part: float) -> void:
 			opening = 0.77 + 0.23 * smoothstep(0.55, 0.35, v)
 			slack = smoothstep(0.46, 0.08, v)
 			fall = smoothstep(0.26, 0.66, u)
-			hem = hs * smoothstep(0.55, 1.0, u)
+			hem = tip_scale * smoothstep(0.55, 1.0, u)
 			# A short cut ends over the shallow shoulder. Only the longer
 			# lengths need room for the full chest depth and the garment.
 			# Start bending below the ear so that the locks round the
@@ -3554,10 +3557,14 @@ func _hair_curtain(rings: int, part: float) -> void:
 					var tuck: float = smoothstep(0.23, 0.33, v) * smoothstep(-0.065 * hs, -0.022 * hs, pos.z)
 					var limit: float = 0.495 * p.head_w * rr
 					pos.x = lerpf(pos.x, clampf(pos.x, -limit, limit), tuck)
-				pos.y += hem * (0.025 * absf(cxa) + 0.017 * sin(a * 6.0 + phase))
-				# Shorter surface layers expose the lengths underneath.
-				if outer and taper > 0.0:
-					pos.y += hs * taper * (0.010 + 0.004 * sin(phase + 9.0 * a))
+				if hem > 0.0:
+					# A regular wave repeated nearly every third column.
+					# Vary the spacing with the bend of each shoulder lock.
+					var tip := cos(7.3 * a + phase - 0.5 * bend)
+					pos.y += hem * (0.025 * absf(cxa) - 0.016 * tip)
+					# Shorter surface layers expose the lengths underneath.
+					if outer and taper > 0.0:
+						pos.y += tip_scale * taper * (0.010 + 0.004 * sin(phase + 9.0 * a))
 			if not outer:
 				pos.z += 0.002
 			if not crowd:

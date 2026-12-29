@@ -1675,6 +1675,7 @@ func test_narrow_hair_tips_keep_their_order() -> void:
 	var p := BodyParams.from_identity(d)
 	p.hair_style = BodyParams.HAIR_LONG
 	var spacing := INF
+	var stagger := INF
 	# All 37 starting phases of the waves, on the narrowest adult cut.
 	for phase: int in 37:
 		p.seed = phase
@@ -1688,7 +1689,36 @@ func test_narrow_hair_tips_keep_their_order() -> void:
 			var inner := hem + 23 - col
 			spacing = minf(spacing, m._v[outer].x - m._v[outer + 1].x)
 			spacing = minf(spacing, m._v[inner].x - m._v[inner - 1].x)
+		# The longer inner ends define the silhouette. Compare the
+		# rise between neighbouring tips to the rise a few locks away.
+		# A repeating cut gives nearly identical slopes along the hem.
+		for period: int in [2, 3, 4]:
+			var difference := 0.0
+			for col: int in range(11 - period):
+				var a := hem + 23 - col
+				var b := a - period
+				var rise := m._v[a].y - m._v[a - 1].y
+				var next_rise := m._v[b].y - m._v[b - 1].y
+				difference += absf(rise - next_rise)
+			stagger = minf(stagger, difference / (11 - period))
 	check(spacing > 0.0, "waves keep adjacent tips in order on both layers")
+	# About three pixels for an adult at five metres, 900p, 42°.
+	check(stagger > 0.05 * p.head_h, "the ends do not repeat in short groups")
+
+
+func test_short_curtain_still_descends_below_the_shoulders() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("toddler"))
+	p.hair_style = BodyParams.HAIR_LONG
+	var drop := INF
+	for phase: int in [28, 29]:
+		p.seed = phase
+		var m := HumanMesh.new()
+		m.p = p
+		m.detail = HumanMesh.DETAIL_NEAR
+		m._hair_curtain(28, HumanMesh.PART_HAIR_LONG)
+		for i: int in range(20 * 24, 28 * 24):
+			drop = minf(drop, m._v[i - 24].y - m._v[i].y)
+	check(drop > 0.001 * p.height / 1.75, "short lengths leave both layers room to taper")
 
 
 func test_crowd_long_hair_rests_on_the_back() -> void:
