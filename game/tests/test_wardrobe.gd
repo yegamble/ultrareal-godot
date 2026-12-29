@@ -67,6 +67,59 @@ func _word_bits(value: float) -> int:
 	return PackedFloat32Array([absf(value)]).to_byte_array().decode_u32(0) - 0x20000000
 
 
+func test_crowd_reuses_unchanged_template_buffers() -> void:
+	var stage := Node3D.new()
+	add(stage)
+	var crowd := CrowdRenderer.new()
+	crowd.setup(stage.get_world_3d().scenario, 2)
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	var xf := Transform3D.IDENTITY
+	var look := Vector3i.ZERO
+	for frame: int in 2:
+		crowd.begin()
+		for kind: int in CrowdRenderer.KINDS.size():
+			for slot: int in 2:
+				# Non-binary angles and packed knees repeat exactly after float32 rounding.
+				check(crowd.add(kind, xf, look, true, 31.0, 0.3, 0.4, 0.5, 0.6,
+						-0.7, 0.2, 0.0, Vector3.ONE, 0.2, 0.1), "submit every slot")
+				var flags := CrowdRenderer.WRITE_REUSED if frame else CrowdRenderer.WRITE_BASIS | CrowdRenderer.WRITE_LOOK
+				check_eq(crowd.last_write_flags, flags | CrowdRenderer.WRITE_TILT, "trace exact cache path")
+			check(not crowd.add(kind, xf, look, true, 31.0, 0.3, 0.4, 0.5, 0.6), "capacity retained")
+			check_eq(crowd.last_write_flags, CrowdRenderer.WRITE_FULL, "trace rejected slot")
+		check_eq(crowd._pending_upload, 0 if frame else 15, "only first frame dirties four buffers")
+		crowd.commit()
+		check_eq(crowd.stat_instances, 8, "reused slots stay visible")
+		check_eq(crowd._pending_upload, 0, "committed all visible buffers")
+	# A single float32 step in the second slot must dirty just its template.
+	var next := 0.5 + pow(2.0, -24)
+	crowd.begin()
+	for hip: float in [0.5, next]:
+		crowd.add(2, xf, look, true, 31.0, 0.3, 0.4, hip, 0.6, -0.7, 0.2, 0.0, Vector3.ONE, 0.2, 0.1)
+		check_eq(crowd._pending_upload, 0 if hip == 0.5 else 4, "preserve one-bit pose changes")
+	check_eq(crowd._all[5 * CrowdRenderer.STRIDE + 18], next, "update the changed hip")
+	# Abandon the frame, hide everyone, then show the changed slots.
+	crowd.begin()
+	crowd.commit()
+	check_eq(crowd.stat_instances, 0, "empty templates hidden")
+	check_eq(crowd._pending_upload, 4, "empty commit cannot acknowledge a pending change")
+	for hip: float in [0.5, next]:
+		crowd.add(2, xf, look, true, 31.0, 0.3, 0.4, hip, 0.6, -0.7, 0.2, 0.0, Vector3.ONE, 0.2, 0.1)
+		check_eq(crowd.last_write_flags, CrowdRenderer.WRITE_TILT, "skip comparisons after first change")
+	crowd.commit()
+	check_eq(crowd._pending_upload, 0, "upload pending change when visible")
+	crowd.begin()
+	crowd.add(2, xf, look, true, 31.0, 0.3, 0.4, 0.5, 0.6, -0.7, 0.2, 0.0, Vector3.ONE, 0.2, 0.1)
+	crowd.commit()
+	check_eq(crowd._last[2], 1, "shrink visibility even without uploading")
+	crowd.begin()
+	crowd.add(2, xf, look, true, 31.0, 0.3, 0.4, 0.5, 0.6, -0.7, 0.2, 0.01, Vector3.ONE, 0.2, 0.1)
+	check_eq(crowd.last_write_flags, CrowdRenderer.WRITE_LOOK | CrowdRenderer.WRITE_TILT, "gaze alone changes the look")
+	check_eq(crowd._pending_upload, 4, "submit a gaze-only change")
+	FrameProbe.set_enabled(probing)
+	crowd.free_rids()
+
+
 func test_vertical_looks_reuse_the_shirt_word() -> void:
 	var stage := Node3D.new()
 	add(stage)

@@ -1,7 +1,7 @@
 class_name CrowdRenderer
 extends RefCounted
 ## Mid-tier people: one RenderingServer MultiMesh per body template, its
-## buffer rewritten once per frame from the people currently in this tier.
+## buffer uploaded once per frame if any visible slot changed.
 ## Templates: adult male, adult female, child (5-12), toddler (< 5); each
 ## instance is scaled to the person's height and tinted / posed through its
 ## colour and custom data (see human_crowd.gdshader). No nodes.
@@ -12,6 +12,11 @@ const KINDS: PackedStringArray = ["male", "female", "child", "toddler"]
 # a range of 32 exponents, leaving 23 bits for the mantissa.
 const WORD_SCALE: Array[float] = [pow(2.0, -86), pow(2.0, -54), pow(2.0, -22), pow(2.0, 10)]
 const STRIDE: int = 20   # 12 transform + 4 colour + 4 custom
+const WRITE_BASIS := 1
+const WRITE_LOOK := 2
+const WRITE_TILT := 4
+const WRITE_REUSED := 8
+const WRITE_FULL := 16
 
 var capacity: int = 160
 var templates: Array[BodyParams] = []
@@ -27,12 +32,16 @@ var _scale := PackedVector3Array()
 var _look: Array[Vector3i] = []
 var _count := PackedInt32Array([0, 0, 0, 0])
 var _last := PackedInt32Array([0, 0, 0, 0])
+# One bit per template. A skipped commit must leave this set until upload.
+var _pending_upload := 0
+var last_write_flags := 0   # Only sampled while FrameProbe is enabled.
 var _shadows: bool = true
 var stat_instances: int = 0
 
 
 func setup(scenario: RID, cap: int = 160) -> void:
 	capacity = cap
+	_pending_upload = 0
 	_all.resize(4 * capacity * STRIDE)
 	_basis.resize(4 * capacity)
 	_scale.resize(4 * capacity)
@@ -172,12 +181,15 @@ func begin() -> void:
 func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float, hl: float, kl: float, hr: float, kr: float, load_side: float = 0.0, head_yaw: float = 0.0, eye_x: float = 0.0, body_scale: Vector3 = Vector3.ONE, jaw: float = 0.0, head_pitch: float = 0.0, eye_y: float = 0.0) -> bool:
 	var n: int = _count[kind]
 	if n >= capacity:
+		if FrameProbe.enabled:
+			last_write_flags = WRITE_FULL
 		return false
 	var slot: int = kind * capacity + n
 	var o: int = slot * STRIDE
 	# Translation changes every step. Only rescale the axes on a turn
 	# or a change of occupant or body dimensions.
-	if _basis[slot] != xf.basis or _scale[slot] != body_scale:
+	var basis_changed := _basis[slot] != xf.basis or _scale[slot] != body_scale
+	if basis_changed:
 		_basis[slot] = xf.basis
 		_scale[slot] = body_scale
 		var bs := xf.scaled_local(body_scale).basis
@@ -196,7 +208,10 @@ func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float,
 		tilt = 3 * clampi(roundi(head_pitch * 40.0), -9, 9) + clampi(roundi(eye_y * 128.0), -1, 1)
 		look.x += tilt << 25
 	var last := _look[slot]
-	if last != look:
+	var look_changed := last != look
+	if FrameProbe.enabled:
+		last_write_flags = (WRITE_BASIS if basis_changed else 0) | (WRITE_LOOK if look_changed else 0) | (WRITE_TILT if tilt != 0 else 0)
+	if look_changed:
 		_look[slot] = look
 		if tilt == 0:
 			_all[o + 12] = float(shirt)
@@ -218,32 +233,46 @@ func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float,
 			var blue := absi(look.z)
 			var value := float((0x800000 | (blue & 0x7fffff)) << ((blue >> 23) & 31)) * WORD_SCALE[blue >> 28]
 			_all[o + 14] = -value if look.z < 0 else value
-	_all[o + 3] = xf.origin.x
-	_all[o + 7] = xf.origin.y
-	_all[o + 11] = xf.origin.z
 	# Keep all four 6-bit arm angles exact. Speech uses the negative
 	# range, with the high arm bit and four jaw bits in the exponent.
 	# Magnitude starts at 2^23 (float32 bits 0x4b000000).
 	if jaw >= 0.5 / 15.0:
 		var word := int(arm) | (mini(15, roundi(15.0 * jaw)) << 24)
 		arm = -float((0x800000 | (word & 0x7fffff)) << (word >> 23))
-	_all[o + 15] = arm
-	_all[o + 16] = hl
 	# Encode the head turn in the left knee word at 1/64 radian.
-	_all[o + 17] = kl + 4.0 * roundi(64.0 * head_yaw)
-	_all[o + 18] = hr
+	kl += 4.0 * roundi(64.0 * head_yaw)
 	# Knee flexion stays in [0, PI]. Each 4-radian interval carries
 	# one load level. Float32 knee error stays below 0.00001 radians.
-	_all[o + 19] = kr + 4.0 * roundi(31.0 * load_side)
+	kr += 4.0 * roundi(31.0 * load_side)
 	_count[kind] = n + 1
+	# Stop comparing once any slot requires the whole template to upload.
+	# Compare all eight remaining words at float32 precision, without an epsilon.
+	var mask := 1 << kind
+	if (_pending_upload & mask) == 0:
+		if (not basis_changed and not look_changed
+				and Vector4(xf.origin.x, xf.origin.y, xf.origin.z, arm) == Vector4(_all[o + 3], _all[o + 7], _all[o + 11], _all[o + 15])
+				and Vector4(hl, kl, hr, kr) == Vector4(_all[o + 16], _all[o + 17], _all[o + 18], _all[o + 19])):
+			if FrameProbe.enabled:
+				last_write_flags |= WRITE_REUSED
+			return true
+		_pending_upload |= mask
+	_all[o + 3] = xf.origin.x
+	_all[o + 7] = xf.origin.y
+	_all[o + 11] = xf.origin.z
+	_all[o + 15] = arm
+	_all[o + 16] = hl
+	_all[o + 17] = kl
+	_all[o + 18] = hr
+	_all[o + 19] = kr
 	return true
 
 
 func commit() -> void:
 	var total: int = 0
 	for k: int in 4:
-		if _count[k] > 0:
+		if _count[k] > 0 and (_pending_upload & (1 << k)) != 0:
 			RenderingServer.multimesh_set_buffer(_mm[k], _all.slice(k * capacity * STRIDE, (k + 1) * capacity * STRIDE))
+			_pending_upload &= ~(1 << k)
 		if _last[k] != _count[k]:
 			RenderingServer.multimesh_set_visible_instances(_mm[k], _count[k])
 			_last[k] = _count[k]
