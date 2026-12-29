@@ -22,6 +22,24 @@ func _landmarks(p: BodyParams) -> Vector3:
 	return Vector3(_span(m, 0.503, 0.139), _span(m, 0.196, 0.106), setback)
 
 
+func test_lid_roll_returns_to_the_brow() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for identity: Dictionary in Capture.RESIDENTS:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(identity)
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var normals := m._normals()
+		var centre := m._jaw_start + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.521) + m._jaw_columns / 2
+		for side: int in [-1, 1]:
+			var at := centre + side * 5
+			var roll := normals[at].y
+			check(roll > 0.27 and roll < 0.42, "rounded upper lid where skin curves over the globe")
+			check(roll > normals[at + m._jaw_columns].y + 0.28, "roll turns back under the brow")
+			check(normals[at - side].y > 0.10, "curvature extends inward across the aperture")
+			check(normals[centre + side * 2].y < 0.0, "inner crease stays recessed")
+
+
 func test_upper_lid_catches_light_beside_the_inner_crease() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	for identity: Dictionary in Capture.RESIDENTS:
