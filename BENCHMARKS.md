@@ -111,6 +111,57 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Temple and eyelid shadows · 2026-12-29
+
+[Matched images and limitations](docs/reports/crowd-temple-shadows.md). Compare 25d4654 to 746d195. Linux x86-64 EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2, software Vulkan llvmpipe. Apple hardware and M2 equivalence remain unverified.
+
+For the native crops use Rec.601 luma in eight-bit levels. In the front detailed panel start at (400,40), advance 0.75 px horizontally per row for eight rows, round to the nearest even integer at ties and take a five-pixel horizontal minimum. The median rose from 19 to 70, with 16/40 pixels below 35 before and none after. Turning off cast shadows or blending wisp normals alone gave 19. Eye centres in this panel were (43,41), (171,53), (302,37), (387,52) and (532,46). Count dark rows from −6 to +4 inclusive, using the median of the same five columns from +4 to +6 as cheek. Reference centres on raw video frames 435 and 450 in MOT17-09 were (326,145) and (202,128), and on frame 360 in MOT17-02 were (510,230).
+
+In the shared shade comparison the first eye at (63,39) rose from 73% to 86% of cheek brightness two rows below the lash, with 35% to 38% at the centre. The equivalent return in two MOT17-09 crops was about 78–88%. For the first four shared hairlines take 12 × 11 patches at source coordinates (255,442), (525,441), (795,401), (1065,457). Average the strongest absolute vertical step in each column.
+
+| Lighting | Curly | Tied | Short | Long |
+|---|---:|---:|---:|---:|
+| Laptop shade | 19.75 → 14.05 | 14.16 → 11.52 | 17.38 → 11.69 | 8.52 → 7.99 |
+| Medium sun | 33.82 → 29.88 | 53.04 → 48.69 | 45.11 → 40.99 | 46.86 → 45.36 |
+
+**Checks.** Both new headless regressions failed on the old mesh. The revised build passed 55 hair and 58 facial tests. The first eye trial raised lower lids to 91.1–93.1% of cheek at the diagnostic zoom. A screen-dependent response kept them at 86.3–88.5%, below the original 91% ceiling. Minimum exposed corner brightness rose from 71.9% to 76.6%. In the separate shared parting diagnostic, RMS spread about each column's mean transition row, weighted by squared positive luma steps, averaged 4.40 → 5.92 px across four cut and part combinations. The first treatment lost the tied hairline retreat on one side. The final retreat is 3.15 and 0.80 px with no sky holes. In the detailed Laptop shade check the overly broad eye adjustment gave 10.7% left and 17.3% right lift over the inner crease. Final lift is 15.1% and 24.5%, inside the original 13.5–32% bounds.
+
+All 18 shared preview modes passed on the combined shaders. Six detailed preview configurations passed, including the side jaw and temple, lid and resting mouth, shaded socket, cheek, bridge and 120-frame glance checks. Run each with the unattended 800 × 450 window and a fresh output directory as described in AGENTS.md. The shared script is `res://devtools/crowd_face_preview.gd`, with modes listed in that file. Detailed checks in `res://devtools/people_five_metres.gd` used these arguments after the directory.
+
+```text
+residents Medium check-lid check-rest
+residents Laptop shade check-socket
+residents Medium side check-jaw check-temple
+age Medium check-age
+age Laptop bridge
+age Medium glance
+```
+
+In the motion sheet, use a 29 × 25 px patch starting at (42,25) relative to the fourth 112 px tile, a 15 × 14 patch at (69,38) in the fifth, then 38 × 30 at (37,17) in the fourth and 26 × 18 at (50,32) in the second. Measure mean absolute luma difference between consecutive draws in screen space. The still interval measures temporal noise. The turn includes genuine motion, so smaller changes alone would not imply more natural motion.
+
+| Patch | Held, before → after | Turning, before → after |
+|---|---:|---:|
+| Detailed temple | 0.41 → 0.33 | 1.86 → 1.60 |
+| Detailed eye | 0.28 → 0.28 | 4.31 → 4.32 |
+| Shared crown | 0.35 → 0.35 | 1.43 → 1.43 |
+| Shared eye | 0.38 → 0.39 | 1.79 → 1.78 |
+
+**Cost.** Repeat the [128-person readback](#silver-hair-and-crowd-submission--2026-12-29) on CPUs 0–3 in opposite orders. Every third speaker has silver hair. Draw and read back 1600 × 900 on a moving camera after four warmup frames, ten measured draws per run and two runs per version and preset. These are software renderer times with a synchronous copy.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 1,080.6 (930–1,388) | 1,102.5 (885–16,299) | 15 | 787,974 |
+| Medium, 0.80 FSR2 | 1,571.3 (1,350–1,873) | 1,555.8 (1,303–8,747) | 25 | 1,313,290 |
+
+Laptop median changed by +2.03% and Medium by −0.98%. The first revised Laptop run included 9.31 and 16.30 second outliers, and Medium one of 8.75 seconds. The reverse runs peaked at 1.40 and 2.34 seconds respectively. No pipeline counters were collected to distinguish compilation from other stalls. All samples are retained. Neither an improvement on Apple silicon nor a fix for the earlier 255.7 ms game hitch can be inferred from these copies.
+
+In a separate headless test call `HumanMesh.build` on the same five detailed residents in order, discard two rounds, then time 15 more with `Time.get_ticks_usec` and divide each by five. Repeat in reverse build order. Both versions built 37,154 vertices and 218,160 indices per round. Previous, revised, revised, previous medians in ms per person were 45.05, 51.13, 43.05, 44.56. Pooled median rose from 44.80 to 49.34 ms with the direction reversing between pairs. The lighting fix adds some work to cached mesh creation on a worker. No added pose work, geometry, textures, slots or material passes.
+
+**Separate headless minutes.** The [walk and crowd commands](#complete-walk-intervals) ran on CPUs 0–3 with their original thresholds. Both underlying Godot tests passed. The optional 100 ms limit failed on the walk and passed for the crowd.
+
+- Walk covered 8,446 frames with 37 visible at peak and p99 16.181 ms. Frame 1,500 lasted 109.882 ms, including 100.658 ms charged to recording the previous sample and 1.849 ms to people processing. The sampler stayed on CPU 2 and saw 100 ms of CPU steal in its bracket. These clocks overlap. This does not isolate the earlier 255.672 ms hitch.
+- The crowd submitted at least 128 people on all 7,826 measured frames. The 98.306 ms peak included 71.617 ms in people, 24.416 ms of it in visibility. The frame bracket saw 40 ms of steal on CPU 0. Its largest individual instance write took 0.431 ms. The 100 ms margin is small.
+
 ## Silver hair and crowd submission · 2026-12-29
 
 [Four iterations with native crops](docs/reports/crowd-conversation-height.md#silver-hair-and-facial-depth-in-the-shared-model) after c2b5bdf. Linux x86-64, four CPUs of quota on an EPYC 9V74 VM, Godot 4.5.2. Vulkan uses llvmpipe software rendering. M2 Air and MacBook Neo remain unverified.

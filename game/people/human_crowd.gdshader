@@ -249,7 +249,9 @@ void vertex() {
 		// pinned tips in front of the ears more than the fringe.
 		// The nape and crown fall outside this forward arc.
 		bool front = CUSTOM1.x == 0.0 && arc < 0.23;
-		UV = vec2(CUSTOM0.z, front ? (roots ? 0.17 : 0.32) : 0.0);
+		// A pulled-back part exposes a little more scalp at each temple.
+		float retreat = hair_cls == 2u ? 0.046 * smoothstep(0.12, 0.20, arc) : 0.0;
+		UV = vec2(CUSTOM0.z, front ? (roots ? 0.17 : 0.32) + retreat : 0.0);
 	} else if (v_part == 6.0 && alternate) {
 		// Only the loose temple rings have a nonzero offset.
 		pa.x += UV.x;
@@ -427,7 +429,6 @@ void fragment() {
 		float curl = v_c0.x;
 		float h = v_c0.y;
 		float u = v_c0.z;
-		float root = 1.0 - smoothstep(0.5, 1.0, v_c0.w - UV.y);
 		float span = fwidth(u) * 18.0 + fwidth(h) * 4.0;
 		float visible = 1.0 - smoothstep(0.26, 0.60, span);
 		float light = 0.0;
@@ -437,20 +438,16 @@ void fragment() {
 			float ridge = sin(6.2831853 * (flow + (0.56 + 0.74 * curl) * bend));
 			light = visible * mix(0.60, 1.0, smoothstep(0.0, 0.065, v_hair.r)) * (0.67 * bend + (0.16 + 0.12 * curl) * ridge);
 		}
+		// Thin the fringe farther up the scalp between resolved locks.
+		// Leave the cutout and the pinned tips in place as the head turns.
+		float root = 1.0 - smoothstep(0.5, 1.0, v_c0.w - UV.y * (1.42 - 1.50 * light));
 		alb *= 1.0 + light - 0.16 * root;
-		// Expose scalp between the last fibres. Keep the same coverage
-		// and vary density with the resolved locks instead of cutting holes.
 		float skin = root * (0.71 - 0.39 * light);
 		alb = mix(alb, v_skin.rgb, skin);
 		sss = 0.35 * skin;
-		// Break up the sheen along the same resolved ridges as the dye.
+		// Keep a little skin sheen where the fibre highlight fades.
 		rough -= 0.10 * light;
-		spec *= (0.84 + 0.76 * light) * (1.0 - root);
-	} else if (v_part == 5.0) {
-		// Silver roots already expose 34% scalp in hh_shade.
-		float root = 1.0 - smoothstep(0.5, 1.0, v_c0.w - UV.y);
-		alb = mix(alb, v_skin.rgb, 0.49 * root);
-		sss = 0.22 * root;
+		spec = spec * (0.84 + 0.76 * light) * (1.0 - root) + 0.20 * skin;
 	} else if (v_part == 6.0) {
 		// Both faces of the loose hair share one arc. Keep broader locks
 		// through the bend, fading them where a pixel spans a whole lock.

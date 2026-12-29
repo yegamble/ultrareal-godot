@@ -522,6 +522,20 @@ func _normals() -> PackedVector3Array:
 					var at := centre + side * col
 					var u := inverse_lerp(INNER, OUTER, col)
 					n[at] = n[at].lerp(inner.lerp(outer, u), weight).normalized()
+		# The underside of the brow turns sharply down above the lashes.
+		# Roll it onto the frontal plane over the eye, leaving the inner
+		# crease, bridge and upward-facing lid in relief. Follow fitted UVs.
+		for row: int in range(28, 31):
+			var centre := _jaw_start + row * stride + stride / 2
+			for side: int in [-1, 1]:
+				for col: int in range(2, 9):
+					var at := centre + side * col
+					if n[at].y >= 0.0:
+						continue
+					var u := _uv[at].x
+					var weight := smoothstep(0.085, 0.135, absf(u)) * smoothstep(0.22, 0.16, absf(u))
+					var plane := Vector3(u * 2.7, 0, 1)
+					n[at] = n[at].lerp(plane, 0.92 * weight).normalized()
 	# The steep underside of the nose has only a few samples. Blend its
 	# downward normals towards the adjacent skin, retaining the side planes.
 	for i: int in _nose_base:
@@ -3143,6 +3157,16 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 						var radial := (_v[index] - head_c).normalized()
 						var face := _normal_sum[index].normalized()
 						_normal_sum[index] = face.lerp(radial, weight * smoothstep(0.995, 0.92, height))
+			if style == BodyParams.HAIR_LONG:
+				# The swept ridges fold back on themselves near the part.
+				# Share light with the skull at the roots, tapering into
+				# the original ridges well before the crown.
+				for row: int in 12:
+					var weight := 0.72 * smoothstep(12.0, 5.0, row)
+					for col: int in range(2, 21):
+						var i := scalp_start + row * n + col
+						var radial := (_v[i] - head_c).normalized()
+						_normal_sum[i] = _normal_sum[i].normalized().lerp(radial, weight)
 			_hair_wisps(scalp_start, n, head_c, hs, phase, parting, brushed, thin)
 	if not crowd and style == BodyParams.HAIR_LONG:
 		_temple_locks(phase, parting)

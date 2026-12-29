@@ -888,6 +888,24 @@ func test_loose_lock_tapers_below_the_ear() -> void:
 				check(previous > 0.75 and previous < 1.0, "free end retains breadth without a deep profile")
 
 
+func test_long_fringe_shares_light_with_the_temple() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for identity: Dictionary in Capture.RESIDENTS:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(identity)
+		m.p.hair_style = BodyParams.HAIR_LONG
+		m._hair_shell(20, m.p.hair_style, HumanMesh.PART_HAIR)
+		var normals := m._normals()
+		var head := Vector3(0.0, m.p.chin_y + 0.5 * m.p.head_h, -0.012 * m.p.height / 1.75)
+		var relief := 0.0
+		for row: int in 5:
+			for col: int in range(2, 21):
+				var at := row * 44 + col
+				relief = maxf(relief, normals[at].angle_to(m._v[at] - head))
+		check(relief < deg_to_rad(26.0), "swept roots avoid a black stripe in grazing sun")
+		check(relief > deg_to_rad(8.0), "locks still turn away from the scalp")
+
+
 func test_short_fringe_sweep() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	const SHELL := 44 * 20 + 1

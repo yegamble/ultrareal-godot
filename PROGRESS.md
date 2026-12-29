@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-29
 
+- [Temple shadows and eyelids at five metres](docs/reports/crowd-temple-shadows.md). The swept blond roots lost the black diagonal. In sun, two of five detailed faces still had six and eight dark rows. Tied and short cuts separate at both temples. All 18 shared and six detailed preview configurations passed on software Vulkan. The [Linux measurements](BENCHMARKS.md#temple-and-eyelid-shadows--2026-12-29) include 128 speakers and separate walk traces. One staged street capture warned of leaked objects at exit. Tier 2 Characters remains open.
+
 - [Silver hair in a paused conversation](docs/reports/crowd-conversation-height.md#silver-hair-and-facial-depth-in-the-shared-model). The crown reads less like stamped waves and the bridge picks up shadow in diffuse light. The forehead edge is still solid. The shared renderer now skips unchanged template uploads and traces the longest CPU write separately.
 - [Eye height during a conversation](docs/reports/crowd-conversation-height.md). Shared heads follow a taller or shorter partner. A cheek lock now tapers, but the forehead edge stays sharp and the pair hold their gaze too long.
 - [Speaking turns at five metres](docs/reports/crowd-speaking-jaw.md). Shared faces open at the chin as the hands gesture. Partners look toward one another but still miss each other’s eye height.
