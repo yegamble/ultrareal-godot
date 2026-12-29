@@ -1121,7 +1121,7 @@ func _check_cheek_drape(seed_id: int) -> void:
 			high[k] = maxf(high[k], gap)
 	print("    cheek gaps mm ", seed_id, " ", low, " to ", high)
 	check(low[low.min_axis_index()] > 0, "strand stays outside skin")
-	check(high.x < 6 and high.y < 6 and high.z < 10, "upper lock follows cheek")
+	check(high.x < 6 and high.y < 6 and high.z < 6, "upper lock follows cheek down to the lower edge")
 
 
 func test_jaw_lock_clearance() -> void:

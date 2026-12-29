@@ -3321,14 +3321,14 @@ func _temple_locks(phase: float, parting: float) -> void:
 				var taper := 1.0 - t
 				r = hs * (0.0036 + 0.0041 * taper * taper * taper)
 			if not tucked and k >= 1 and k <= 4:
-				var gap: float = hs * (0.0016 + 0.006 * smoothstep(0.28, 0.6, t))
+				var gap: float = hs * (0.0016 + 0.0034 * smoothstep(0.28, 0.6, t))
 				var target: float = _cheek_x(c.y, c.z) + r + gap
 				var fit: float = smoothstep(0.01, 0.285, t)
 				c.x = sg * lerpf(absf(c.x), target, fit)
 			elif not tucked and k > 4:
-				# Below the cheekbone, hang under gravity instead of following
-				# the face inward under the jaw.
-				c.x = prev_c.x + sg * hs * (0.0015 * (k - 5) - 0.0008)
+				# Round the cheekbone gently and let the tip hang nearly
+				# vertically instead of kicking out from the jaw.
+				c.x = prev_c.x - sg * hs * (0.0018 - 0.0007 * (k - 5))
 			# Match the shoulder curtain's follow-through at this height.
 			var loose := _lock_weight(t if tucked else fall * reach, tucked)
 			_wreset()
@@ -3559,6 +3559,12 @@ func _hair_curtain(rings: int, part: float) -> void:
 					pos.z = lerpf(pos.z, minf(pos.z, hs * 0.008), blend)
 					wn = lerpf(wn, follow, blend)
 					free = lerpf(free, follow, blend)
+				elif distance > 0.8 and v > 0.035:
+					# Sweep the other side behind the lobe. Draw the longest
+					# forward waves back the most, easing both layers out
+					# under the ear so they don't emerge as a square edge.
+					var sweep := 0.56 * smoothstep(0.035, 0.36, v)
+					pos.z -= sweep * maxf(0.0, pos.z + 0.032 * hs)
 				pos.z -= edge * drop * 0.043 * s * (1.0 - settle)
 				_wreset()
 				_wadd(HumanSkeleton.HEAD, 1.0 - wn)

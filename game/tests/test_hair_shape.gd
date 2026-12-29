@@ -1586,6 +1586,22 @@ func test_long_hair_follows_the_shoulders_without_folding() -> void:
 		if not check_eq(hair.size(), 98 + 28 * 24, "two cheek locks and the full curtain"):
 			continue
 
+		# The tucked edge must round the ear before falling towards
+		# the jaw. Either layer can expose a square corner in profile.
+		var tucked := 0 if p.seed & 1 else 11
+		for col: int in [tucked, 23 - tucked]:
+			var lobe := -INF
+			var jaw := -INF
+			for row: int in 28:
+				var point := hair[98 + 24 * row + col]
+				var height := (point.y - p.chin_y) / p.head_h
+				if height >= 0.33 and height <= 0.46:
+					lobe = maxf(lobe, point.z)
+				if height >= 0.08 and height <= 0.17:
+					jaw = maxf(jaw, point.z)
+			check(is_finite(lobe) and lobe < 0.015 * p.head_h, "tucked edge stays behind ear")
+			check(jaw - lobe > 0.025 * p.head_h, "hair sweeps forward below lobe")
+
 		# Measure the last eight rings relative to the back, including
 		# the bend above the hem. A hooked tip alone can hide a large gap.
 		var scale := p.height / 1.75
