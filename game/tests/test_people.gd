@@ -1111,6 +1111,16 @@ func test_converted_workplace_and_stair_heights() -> void:
 	p.indoors = true
 	check_near(sys.floor_at(p, 1.1, 0.0, 0.0), 0.0, 0.001, "walking below the flight")
 	check_near(sys.floor_at(p, 1.1, 0.0, 2.3), 2.4, 0.001, "walking up the flight")
+	for i: int in 2:
+		p.push(float(i), Vector3(1.1, 2.3, 0.0), 0.0, 0.0, HumanPose.ACT_IDLE, 1)
+	p.sample(1.0)
+	p.drive_pose(sys)
+	check_near(p.pose.floor_y, 2.4, 0.001, "stationary support on a tread")
+	sys._on_place([{"id": 1, "building": 77, "room": 2}])
+	check(p.floor_valid, "changing rooms keeps the same building floor")
+	sys._on_place([{"id": 1, "building": 78}])
+	p.drive_pose(sys)
+	check_eq(p.pose.floor_y, p.pos.y, "the old building cannot support the same sample in a new one")
 	sys.world = null
 	bs.free()
 	w.free()

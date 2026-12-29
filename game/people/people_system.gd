@@ -195,10 +195,13 @@ func _on_place(list: Array) -> void:
 		if p == null:
 			p = _add_resident(id)
 		var old_b: int = int(p.place.get("building", 0))
+		var new_b: int = int((d as Dictionary).get("building", 0))
 		p.place = d
 		p.lie_resolved = false
+		if old_b != new_b:
+			p.floor_valid = false
 		_mark_occ(old_b)
-		_mark_occ(int((d as Dictionary).get("building", 0)))
+		_mark_occ(new_b)
 
 
 func _on_batch(m: Dictionary) -> void:
