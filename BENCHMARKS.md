@@ -111,6 +111,56 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Hood contact and snapshot interpolation · 2026-12-29
+
+[Five-metre renders](docs/reports/crowd-nape-and-lids.md#how-hair-falls-over-a-hood) compare 32645c6 with ee881eb on the [same Linux VM](#hair-roots-and-pose-preparation--2026-12-29). Only the detailed long cut on hoodies changes. There are no extra simulation steps, material passes or strands.
+
+**Shoulder contact.** Replay the suburb speaker with the original hoodie and again with 30 mm of ease. For each garment skin the hair and clothing on the CPU at speech ticks 37, 49, 61 and at ticks 24, 48, 72, 96, 120 of both walking at 1.492 m/s and sitting at 0.44 m. Count each of the 406 hair triangles in rows 19–27 once per pose if its edges intersect the torso, collar or sleeves, or vice versa. Probe the last four rows along +Z from behind the shoulder at 96 vertices per pose. A negative depth means the hair went inside the garment.
+
+| Shape | Hair triangles touching cloth across 26 poses, out of 10,556 | Worst sampled depth, mm | Triangles crossing at street tick 49, out of 406 |
+|---|---:|---:|---:|
+| Original | 2,664 | −24.72 | 101 |
+| Lower ends only | 2,879 | −28.79 | 106 |
+| More room at the back | 190 | −4.19 | 8 |
+| Flatter curve around the hood | 44 | +0.25 | 8 |
+| Lift before the fold | 0 | +0.25 | 0 |
+
+At street tick 49, the closest depth changed from −23.82 to +5.42 mm. The shortest outer lock at rest moved from 5.56 mm above shoulder height to 6.75 mm below. These samples exclude shader motion and accessories. Small clearances can still close between samples or on another body.
+
+**Pixels.** In the [street panel](docs/screenshots/realism/crowd-nape-and-lids-hood-final.png), take the first copper pixel (R−B ≥ 37, G−B ≥ 13, B < 85) per column x745–772 at row-relative y132–167. The longest level run changed from 11 to six pixels. In the [Medium turn](docs/screenshots/realism/crowd-nape-and-lids-hood-turn.png), count luma below 15 with values above 25 both above and below it within y90–108, testing x18–29 and y95–102 in the third 112 × 126 tile. Frames 24–36 gave 13–22 such pixels before. One pixel remained at frame 25, zero elsewhere. The panel shows every sixth frame. This is a local check for the dark break in the hair.
+
+**Visibility.** At 32645c6 the full local suite passed 651/653 Godot checks with no skips. IPC High and native Laptop spent 104.422 and 85.146 ms in visibility alone against a 60 ms budget for all people. Neither peak included rig release or mesh jobs. The new sampler walks pairs in the packed history directly across the wrap. Across two launches, all 983,040 paired resident samples agreed, including activity, visibility, delay, position, heading, distance, speed, indoor state, rig requests and stationary flags.
+
+Measure 128 residents over 960 frames at 60 Hz with 5 Hz snapshots and 240 ms of delay, alternating the order within each run. Exclude the first 120 frames from timing. The last case includes holds, shifts of the local origin and tied arrivals. Times below cover sampling and visibility, excluding the scene, rigs and transport.
+
+| Residents | Launch 1 median µs before → after | Launch 2 median µs before → after | Launch 1 p95 µs | Launch 2 p95 µs |
+|---|---:|---:|---:|---:|
+| All moving | 197 → 184 | 165 → 152.5 | 702 → 709 | 446 → 435 |
+| Half stationary | 111 → 111 | 112 → 105.5 | 401 → 367 | 319 → 326 |
+| All stationary | 59 → 59 | 56 → 55 | 209 → 223 | 237 → 214 |
+| Delayed | 302 → 257 | 248 → 207 | 1,028 → 878 | 603 → 507 |
+
+The moving scans still peaked at 235.763 ms on the revised code in launch 1 and 106.596 ms on the original in launch 2. A separate replay with individual timers and the Linux sampler found 11 scans of at least 12 ms. The slowest original and revised scans took 120.631 and 89.038 ms. Their longest individual calls were 11.581 and 8.136 ms. Neither call contained an interior scheduler sample. This evidence cannot attribute the stalls to a particular operation or the VM. The original 255.672 ms hitch remains open.
+
+**128 speaking residents.** Use the same [two orders](#hair-roots-and-pose-preparation--2026-12-29) with five detailed long cuts on hoodies and 123 shared residents. Pool ten forced image readbacks per order after four warm-ups at 1600 × 900 on llvmpipe. Median times changed −1.40% on Laptop and +0.31% on Medium. These shifts are small relative to the spread. The counts below held on both revisions.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 1,245.9 (1,005–1,948) | 1,228.5 (1,046–1,638) | 35 | 997,023 |
+| Medium, 0.80 FSR2 | 1,612.0 (1,387–2,061) | 1,617.1 (1,304–3,204) | 45 | 1,501,819 |
+
+The five detailed meshes retained 40,888 vertices and 239,829 indices in total. The median five-body construction time divided by five rose from 48.290 to 50.311 ms over 30 batches per revision. The ranges were 39.249–100.255 and 35.996–170.929 ms. Construction is separate from animation. No Apple hardware or comparable laptop GPU was available.
+
+**Separate Linux traces.** Run `python3 -B tools/trace_walk_linux.py` with each flag set below. All three Godot cases passed internally. The extra 100 ms frame limit applies to the two minute runs. The 128-walker trace failed that limit.
+
+| Flags | Frames | Longest frame ms | People on longest frame ms | Peak people ms | Largest sampler gap on longest frame ms |
+|---|---:|---:|---:|---:|---:|
+| `--ipc` | 3,482 | 136.351 | 38.779 | 51.627 | 48.248 |
+| `--minute` | 8,393 | 93.951 | 2.053 | 56.364 | 85.129 |
+| `--minute --crowd` | 6,236 | 140.279 | 133.129 | 133.129 | 90.397 |
+
+Every stress frame submitted 128 people. On the longest frame, shared poses took 126.151 ms, including 71.116 ms in one pose at slot 71, already visible. Visibility took 1.531 ms. The individual interval contained just one scheduler sample. The surrounding frame sample window overlapped 150 ms of reported virtual CPU steal and no cgroup throttles. These windows extend past the work. No time has been deducted from the results.
+
 ## Hair roots and pose preparation · 2026-12-29
 
 [Five-metre comparison](docs/reports/crowd-nape-and-lids.md) from ceec780 to the mesh in 40dae85 and profiling code in f4a433f. All timings below use Linux x86-64, EPYC 9V74 VM, five vCPUs with four CPUs of quota, Godot 4.5.2. The paired runs used CPUs 0–3. Vulkan used llvmpipe. There is no hardware GPU or Mac result.

@@ -4,7 +4,7 @@ At five metres a light mark behind the fourth resident’s ear followed the head
 
 In [MOT17-02, 14.77–15.13 s](https://motchallenge.net/sequenceVideos/MOT17-02-DPM-raw.mp4#t=14.77,15.13), blond hair sweeps past the neck into soft, uneven ends. In [MOT17-09, 13.33–15.27 s](https://motchallenge.net/sequenceVideos/MOT17-09-DPM-raw.mp4#t=13.33,15.27), dark locks separate over a light shirt. A narrow lighter lid separates the lashes from the brow. [Tree shade in the first sequence](https://motchallenge.net/sequenceVideos/MOT17-02-DPM-raw.mp4#t=11.9,12.1) leaves very little light around the eye. The videos have different exposures and unknown camera distances. They inform the comparison without setting a target brightness.
 
-These are native game crops from 1600 × 900 renders. For the controlled views the five speaking residents wear the long cut to expose the same seams across different builds, ages and colours. Each eye anchor is five metres from the camera at tick 132 with a 42° vertical field of view. Each pair or group shows [ceec780](crowd-jaw-locks.md) above the revision.
+These are native game crops from 1600 × 900 renders. For the controlled views the five speaking residents wear the long cut to expose the same seams across different builds, ages and colours. Each eye anchor is five metres from the camera at tick 132 with a 42° vertical field of view. The first comparison shows [ceec780](crowd-jaw-locks.md) above 32645c6.
 
 ## Behind the ear
 
@@ -36,6 +36,28 @@ The side and walking views show how subtle the change is at this distance. The c
 
 ![Laptop replay of a resident facing forward, turning away and in profile](../screenshots/realism/crowd-nape-and-lids-street.png)
 
-A staged Laptop replay on suburb seed 7 holds a 61-year-old resident at tick 49 with the same hair, pose, gaze, location and five-metre camera offsets. Active population at selection was 34 then 35. Each view submitted one detailed and 19 shared residents. The upturned tip above the red jacket still looks stiff. A useful next check is whether that edge rests against the shoulder as the torso turns.
+A staged Laptop replay on suburb seed 7 holds a 61-year-old resident at tick 49 with the same hair, pose, gaze, location and five-metre camera offsets. Active population at selection was 34 then 35. Each view submitted one detailed and 19 shared residents. The upturned tip above the red jacket still looks stiff.
 
-[Pixel checks, CPU traces and costs](../../BENCHMARKS.md#hair-roots-and-pose-preparation--2026-12-29). Tier 2 Characters remains open.
+## How hair falls over a hood
+
+![Five-metre street replay before and after fitting the shorter layers over the hood](../screenshots/realism/crowd-nape-and-lids-hood-final.png)
+
+The references above show hair bending down as it clears the shoulder. Neither clip shows this exact hood. In the game the short ends turned up and disappeared into the jacket. The second comparison shows 32645c6 above ee881eb. The same street replay selected from 35 then 34 active residents and submitted the same 20 in both.
+
+![Profile from the original shape through three changes to the ends](../screenshots/realism/crowd-nape-and-lids-hood-stages.png)
+
+From left to right, the original, lower ends, more depth behind the hood, then a higher curve over the fold. Lowering the ends alone made more triangles cut into the cloth. Giving them room behind the hood still left a flat ledge. Raising the hair just before the fold shortened that ledge from 11 to six pixels. An early trial left a dark dot on a silver cut without a hood. Limiting the change to hoodies restored that rear view pixel for pixel.
+
+![Medium rear turn at frames 24, 30 and 36 before and after](../screenshots/realism/crowd-nape-and-lids-hood-turn.png)
+
+All five speakers wear hoodies for this comparison. Watch the dark break in the third resident’s silver hair. Across 13 frames it fell from 13–22 pixels to at most one. The fourth resident’s blond tips still have a sharp horizontal shadow and move together too much.
+
+![Laptop profile in sunlight](../screenshots/realism/crowd-nape-and-lids-hood-p.png)
+
+![Laptop three-quarter view in shade](../screenshots/realism/crowd-nape-and-lids-hood-o.png)
+
+![Medium front view in sunlight](../screenshots/realism/crowd-nape-and-lids-hood-f.png)
+
+The side view still shows a thick edge under the silver cut. The deep eye shadows are most apparent in the last two pairs. These people remain visibly synthetic at five metres.
+
+[First comparison](../../BENCHMARKS.md#hair-roots-and-pose-preparation--2026-12-29) · [Hood contact and Linux timings](../../BENCHMARKS.md#hood-contact-and-snapshot-interpolation--2026-12-29). Tier 2 Characters remains open.
