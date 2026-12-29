@@ -3335,24 +3335,35 @@ func _temple_locks(phase: float, parting: float) -> void:
 # stays tucked. Trade two curtain rows for five narrow rings.
 func _crowd_temple() -> void:
 	const PATH := [
-		Vector3(0.41, 0.72, 0.094), Vector3(0.484, 0.579, 0.124),
-		Vector3(0.505, 0.364, 0.142), Vector3(0.485, 0.169, 0.083),
-		Vector3(0.492, 0.027, 0.004),
+		Vector3(0.41, 0.72, 0.094), Vector3(0.495, 0.579, 0.130),
+		Vector3(0.505, 0.372, 0.142), Vector3(0.485, 0.166, 0.081),
+		Vector3(0.487, 0.015, 0.054),
+	]
+	# Half-width and depth in head heights, then roll in radians. Flatten
+	# the bundle at the cheek and let it turn back under the jaw.
+	const SECTIONS := [
+		Vector3(0.030, 0.045, 0.10), Vector3(0.027, 0.041, 0.29),
+		Vector3(0.023, 0.031, -0.17), Vector3(0.019, 0.021, -0.47),
+		Vector3(0.007, 0.009, -0.66),
 	]
 	_wreset()
 	_wadd(HumanSkeleton.HEAD, 1.0)
 	var prev := Vector3.ZERO
 	for j: int in PATH.size():
 		var pt: Vector3 = PATH[j]
+		var section: Vector3 = SECTIONS[j]
 		var c := Vector3(-pt.x * p.head_w, p.chin_y + pt.y * p.head_h, pt.z * p.head_h)
 		var u := float(j) / (PATH.size() - 1)
-		var r := p.head_h * (0.030 + 0.012 * sin(PI * u) - 0.023 * u)
 		var start := _v.size()
 		for i: int in 4:
 			var th := TAU * i / 4.0
-			var pos := c + Vector3(cos(th) * r, 0.0, sin(th) * r * 1.5)
+			var offset := Vector2(cos(th) * section.x, sin(th) * section.y).rotated(section.z)
+			var pos := c + Vector3(offset.x, 0.0, offset.y) * p.head_h
+			if j == PATH.size() - 1:
+				# Stagger the ends across the cut, as on the detailed lock.
+				pos.y += p.head_h * (0.011 * sin(th) - 0.007 * cos(th))
 			# Translate each ring without reversing its winding.
-			_vert(pos, Vector2(-2.0 * c.x, u), PART_HAIR_LONG, u, 0.11 + 0.05 * sin(th))
+			_vert(pos, Vector2(-2.0 * c.x, u), PART_HAIR_LONG, u, 0.11 + 0.05 * sin(th + section.z))
 		if j > 0:
 			_strip(start - 4, start, 4, prev, c)
 		if j == 0 or j == PATH.size() - 1:

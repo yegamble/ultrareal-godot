@@ -803,12 +803,18 @@ func test_crowd_slots_follow_the_current_pose_and_identity() -> void:
 	var probing := FrameProbe.enabled
 	FrameProbe.set_enabled(true)
 	sys._process_body(1.0 / 60.0)
-	FrameProbe.take()
-	check_eq(FrameProbe.take_counts().get(&"crowd_slow_ordinal", 0), 1, "one visible walker")
+	var probes := FrameProbe.take()
+	var counts := FrameProbe.take_counts()
+	check_eq(counts.get(&"crowd_slow_ordinal", 0), 1, "one visible walker")
+	var write := PeopleSystem.crowd_write_timing(probes, counts, 0)
+	check_eq(write.get("ordinal", 0), 1, "one buffer write")
+	check_eq(write.get("duration_us", -1), counts.get(&"crowd_slow_write_us", -2), "same resident and write")
 	b.place["purpose"] = 9
 	sys._process_body(1.0 / 60.0)
 	check_eq(FrameProbe.take().get(&"people.crowd_slowest", -1), 0, "empty crowd")
-	check(not FrameProbe.take_counts().has(&"crowd_slow_start_us"), "empty frame clears resident trace")
+	counts = FrameProbe.take_counts()
+	check(not counts.has(&"crowd_slow_start_us"), "empty frame clears resident trace")
+	check(not counts.has(&"crowd_write_start_us"), "empty frame clears write trace")
 	FrameProbe.set_enabled(probing)
 
 
@@ -1002,6 +1008,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 				"frame_ms": frame_peak_us / 1000.0, "steps_us": frame_probes,
 				"visibility": PeopleSystem.visibility_timing(frame_probes, frame_counts, frame_peak_end - frame_peak_us),
 				"crowd_resident": frame_resident,
+				"crowd_write": PeopleSystem.crowd_write_timing(frame_probes, frame_counts, frame_peak_end - frame_peak_us),
 				"heartbeat_late_ms": hb.max_late_ms(frame_peak_end - frame_peak_us, frame_peak_end),
 				"physics_steps": frame_counts.get(&"people_physics_steps", 0),
 				"longest_physics_step_us": frame_counts.get(&"people_physics_max_us", 0),
@@ -1017,6 +1024,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 				"frame_ms": (peak_end - peak_start) / 1000.0, "steps_us": peak_probes,
 				"visibility": PeopleSystem.visibility_timing(peak_probes, peak_counters, peak_start),
 				"crowd_resident": peak_resident, "heartbeat_late_ms": peak_late,
+				"crowd_write": PeopleSystem.crowd_write_timing(peak_probes, peak_counters, peak_start),
 			}))
 		check_eq(submitted, n, "every measured frame includes every walker")
 		var parts: int = int(peak_probes.get(&"people.crowd_drive", 0)) + int(peak_probes.get(&"people.crowd_pose", 0)) + int(peak_probes.get(&"people.crowd_pack", 0))
@@ -1533,6 +1541,7 @@ func test_talkers_turn_to_each_other() -> void:
 	check(gaze > 210, "both faces aim within ten degrees for %d / 300 frames" % gaze)
 	sys.near_count = 0
 	sys._process_body(1.0 / 30.0)
+	check(a.pose.crowd_pitch < -0.08 and b.pose.crowd_pitch > 0.08, "keep neck inclination on demotion")
 	check(a.pose.talk_phase < 0.0 and b.pose.talk_phase < 0.0, "crowd tier has no stale paired phase")
 	check(a.pose.speech == Vector2.ZERO and b.pose.speech == Vector2.ZERO, "no stale mouth on demotion")
 	check(a.pose.attention == Vector4.ZERO and b.pose.attention == Vector4.ZERO, "clear paired gaze on demotion")
@@ -1631,16 +1640,25 @@ func test_crowd_speech_eyes_lead_the_head_and_release() -> void:
 			p.place = {"building": 4, "storey": 0, "room": 3}
 		a.push(0.0, Vector3.ZERO, 0.0, 0.0, HumanPose.ACT_TALK, 3)
 		b.push(0.0, Vector3(side, 0.0, 1.0), PI, 0.0, HumanPose.ACT_TALK, 3)
+		var elevation := atan2(b.params.eye_y - a.params.eye_y, sqrt(2.0))
 		for tick: int in 60:
 			var before := a.pose.crowd_yaw
+			var pitch := a.pose.crowd_pitch
 			sys._process_body(DT)
 			check(absf(a.pose.crowd_yaw - before) <= 3.2 * DT, "bounded neck turn")
+			check(absf(a.pose.crowd_pitch - pitch) <= 3.2 * DT, "bounded neck pitch")
+			if tick == 9:
+				check(absf(a.pose.crowd_yaw - b.pose.crowd_yaw) > 1.0 / 64.0, "two turn rates remain distinct at mesh precision")
 			for p: Person in [a, b]:
+				var up := 1.0 if p == a else -1.0
 				check(side * p.pose.attention.x > 0.0039, "both eyes turn towards the partner")
 				if tick < 3:
 					check(absf(p.pose.crowd_yaw) < 0.0001, "eyes move before the head")
+					check(up * p.pose.attention.y > 0.0039 and absf(p.pose.crowd_pitch) < 0.0001, "vertical saccade leads pitch")
 				if tick == 59:
 					check(side * p.pose.crowd_yaw > 0.4 and absf(p.pose.crowd_yaw) <= 0.45, "limited turn")
+					var share := -up * p.pose.crowd_pitch / elevation
+					check(share > 0.60 and share < 0.85 and up * p.pose.attention.y > 0.0, "neck and eyes share the vertical turn")
 				check(p.pose.look_at_dir == Vector3.ZERO, "no stored target for the next rig")
 		# The same line in space becomes invalid behind a room boundary.
 		b.place["room"] = 4
@@ -1648,6 +1666,74 @@ func test_crowd_speech_eyes_lead_the_head_and_release() -> void:
 			sys._process_body(DT)
 			check(a.pose.attention == Vector4.ZERO and b.pose.attention == Vector4.ZERO, "no gaze through the wall")
 		check(maxf(absf(a.pose.crowd_yaw), absf(b.pose.crowd_yaw)) < 0.005, "unpaired heads return to rest")
+		check(a.pose.crowd_pitch == 0.0 and b.pose.crowd_pitch == 0.0, "both inclinations release")
+
+
+func test_crowd_speech_seat_and_eye_height() -> void:
+	const DT := 1.0 / 60.0
+	for seated: bool in [false, true]:
+		var sys := _system()
+		sys.set_process(false)
+		sys.camera.position = Vector3(0.0, 1.6, -5.0)
+		sys.near_count = 0
+		sys._on_identity([_ident(101, 1, 38, 1.75), _ident(102, 1, 38, 1.75)])
+		var a: Person = sys.people[101]
+		var b: Person = sys.people[102]
+		var seat := Vector3.UP * (0.45 if seated else 0.0)
+		a.push(0.0, seat, 0.0, 0.0, HumanPose.ACT_TALK, 2)
+		b.push(0.0, Vector3.BACK * 1.4, PI, 0.0, HumanPose.ACT_TALK, 2)
+		# The simple test world has no terrain. Seed the same cached
+		# floor for the seat and the standing partner.
+		a.floor_valid = true
+		a.floor_at_pos = seat
+		for tick: int in 60:
+			sys._process_body(DT)
+		check(a.pose.seated_by_height == seated, "seat support resolved")
+		if not seated:
+			check(absf(a.pose.crowd_pitch) < 0.001 and absf(b.pose.crowd_pitch) < 0.001, "level conversation")
+			var nod := 0.0
+			for tick: int in 240:
+				sys._process_body(DT)
+				nod = maxf(nod, b.pose.crowd_pitch)
+			check(nod >= 0.025 and nod <= 0.04, "a small visible nod during the reply")
+			check(b.pose.crowd_pitch < 0.001, "listener recovers eye level")
+			continue
+		var elevation := atan2(a.params.hip_y - 0.095 - seat.y, 1.4)
+		for p: Person in [a, b]:
+			var share := p.pose.crowd_pitch / (-elevation if p == a else elevation)
+			check(share > 0.60 and share < 0.85, "seated eyes are lower despite the raised seat")
+		b.push(0.0, Vector3.BACK, PI, 0.0, HumanPose.ACT_TALK, 2)
+		for tick: int in 60:
+			sys._process_body(DT)
+		check_near(a.pose.crowd_pitch, -0.225, 0.002, "seated partner looks up to the neck limit")
+		check_near(b.pose.crowd_pitch, 0.225, 0.002, "standing partner looks down to the neck limit")
+		var slot := a.template * sys.crowd.capacity
+		var red := absf(sys.crowd._all[slot * CrowdRenderer.STRIDE + 12])
+		check(red > 0.0 and red < 1.0, "inclination reaches the shared mesh")
+		var joints := HumanSkeleton.joints(a.params)
+		sys._mesh_cache[a.id] = [HumanMesh.to_mesh(HumanMesh.build(a.params)), HumanSkeleton.make_skin(joints), joints]
+		sys.near_count = 1
+		sys._process_body(DT)
+		check(a.tier == 2 and (a.pose.head_rotation() * Vector3.BACK).y > 0.15, "upward look survives promotion")
+		b.pose.snap(b.pos, b.heading)
+		check(b.pose.crowd_pitch == 0.0 and b.pose.attention == Vector4.ZERO, "snap clears vertical tracking")
+
+
+func test_crowd_speech_partner_distance_bound() -> void:
+	var sys := _system()
+	sys.set_process(false)
+	sys.near_count = 0
+	var positions := [Vector3.BACK * 2.0, Vector3.BACK * 6.0, Vector3(1.5, 0.0, 6.0),
+		Vector3.BACK * 6.5, Vector3.BACK * 7.0, Vector3.BACK * 8.5]
+	for i: int in positions.size():
+		sys._on_identity([_ident(100 + i, 1, 38, 1.75)])
+		var p: Person = sys.people[100 + i]
+		p.place = {"building": 4, "storey": 0, "room": 2 if i == 3 else 3}
+		p.push(0.0, positions[i], 0.0, 0.0, HumanPose.ACT_TALK, 3)
+	sys._process_body(1.0 / 60.0)
+	var speaker: Person = sys.people[101]
+	sys._partner_turn(speaker)
+	check(speaker.pose.look_at_dir.is_equal_approx(Vector3.BACK), "closer match after a sideways candidate and a nearer person behind a wall")
 
 
 func test_crowd_walking_glance() -> void:

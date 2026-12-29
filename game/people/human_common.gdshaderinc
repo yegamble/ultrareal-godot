@@ -53,6 +53,7 @@ struct HumanLook {
 	float detail;     // 1 near (full face), 0 crowd
 	float turn_blink;
 	vec2 speech;      // jaw opening, lip rounding
+	float crowd_eye_y;
 	vec4 attention;   // near: gaze, brow, paired. Crowd: horizontal gaze, lip lift, bias, resting brow
 };
 
@@ -87,7 +88,7 @@ void hh_crowd_eyes(vec2 uv, vec2 q, vec2 socket, float orbit, float detail, floa
 		float upper = y - 0.021 * arc;
 		float opening = smoothstep(-0.012, 0.012, y + (0.017 - 0.005 * cheek) * arc) - smoothstep(-0.012, 0.012, upper);
 		float lash = (1.0 - smoothstep(0.002, 0.023, abs(upper))) * (1.0 - smoothstep(0.52, 1.10, abs(x)));
-		vec2 offset = q - socket - vec2(sign(uv.x) * L.attention.x, 0.001);
+		vec2 offset = q - socket - vec2(sign(uv.x) * L.attention.x, 0.001 + L.crowd_eye_y);
 		float radius = length(offset);
 		vec3 iris = mix(vec3(0.046, 0.016, 0.010), vec3(0.78, 0.61, 0.57) * L.iris, smoothstep(0.004, 0.019, radius));
 		// The two exposed wedges pick up warm light from the lids.
@@ -107,11 +108,18 @@ void hh_crowd_eyes(vec2 uv, vec2 q, vec2 socket, float orbit, float detail, floa
 	}
 }
 
-void hh_crowd_nose(vec2 q, float detail, inout vec3 albedo) {
+void hh_crowd_nose(vec2 q, float detail, inout vec3 albedo, inout float occl) {
 	// Widen the shaded flanks as the bridge runs into the tip.
-	float span = 1.0 - smoothstep(0.020, 0.065, abs(q.y + 0.105));
+	float span = 1.0 - smoothstep(0.036, 0.092, abs(q.y + 0.083));
 	float ridge = 1.0 - smoothstep(0.0, 0.050, q.x);
-	float wall = 1.0 - smoothstep(0.0, 0.046, abs(q.x - 0.055 + 0.13 * (q.y + 0.110)));
+	float flank = abs(q.x - 0.055 + 0.13 * (q.y + 0.110));
+	float wall = 1.0 - smoothstep(0.0, 0.046, flank);
+	// The upper sidewalls receive less sky than the bridge and cheeks.
+	// Offset AO_LIGHT_AFFECT on the sunlit face as on the detailed rig.
+	float shelter = 0.25 * detail * span * smoothstep(0.016, 0.078, -q.y);
+	shelter *= 1.0 - smoothstep(0.0, 0.055, flank);
+	occl *= 1.0 - shelter;
+	albedo *= 1.0 + 0.30 * shelter;
 	// One soft shadow per wing, with a lighter septum between.
 	float tip = hh_ellipse(q, vec2(0.0, -0.136), vec2(0.044, 0.021), 0.78);
 	float nostril = hh_ellipse(q, vec2(0.043, -0.181 + 0.24 * q.x), vec2(0.030, 0.017), 0.85);
@@ -605,15 +613,21 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 			float root = 1.0 - smoothstep(0.5, 1.0, ao);
 			float pale = smoothstep(0.11, 0.40, L.hair.b);
 			float scalp = 0.28 * pale * (1.0 - smoothstep(0.35, 0.88, coord));
-			// Break the sweep into uneven bundles only while resolved.
-			// Measure before fract so the 16-to-0 seam also fades out.
-			float flow = around * 16.0 + coord * 3.5;
-			float resolved = clamp(1.7 - 2.6 * fwidth(flow), 0.0, 1.0);
-			float bend = abs(fract(around * 6.0 - coord * 5.9 + L.hair.r) - 0.5) - 0.25;
-			float lock = abs(fract(flow + 0.94 * bend) - 0.5) - 0.25;
-			albedo *= 1.0 - 0.18 * root + resolved * (0.69 * lock + 0.41 * bend);
+			// Follow the part in rest space. Let highlights run farther
+			// along each bundle than across it, then fade to the mean.
+			float sweep = coord * (16.0 - 6.0 * coord);
+			vec2 flow = vec2(around * 52.0 + sweep, coord * 12.0);
+			vec2 footprint = fwidth(flow);
+			float span = max(footprint.x, footprint.y);
+			float light = 0.0;
+			if (span < 1.55) {
+				float bundle = hh_noise(flow + 8.0 * L.hair.rg);
+				float visible = 1.0 - smoothstep(0.52, 1.55, span);
+				light = visible * (smoothstep(0.14, 0.86, bundle) - 0.5);
+			}
+			albedo *= 1.0 - 0.18 * root + 0.68 * light;
 			albedo = mix(albedo, L.skin, max(scalp, 0.34 * root));
-			spec = 0.19 * (1.0 - root);
+			spec = (0.19 + 0.15 * light) * (1.0 - root);
 		}
 	} else if (part < 8.5) {
 		albedo = L.frame;
@@ -688,8 +702,8 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						mouth = hh_lip_tint(q, 0.0, detail, albedo);
 					}
 					if (detail > 0.0) {
-						if (q.x < 0.112 && q.y > -0.235 && q.y < -0.04) {
-							hh_crowd_nose(q, detail, albedo);
+						if (q.x < 0.12 && q.y > -0.235 && q.y < 0.009) {
+							hh_crowd_nose(q, detail, albedo, occl);
 						}
 						if (q.y > -0.08 && q.y < 0.135 && q.x < 0.26) {
 							hh_crowd_eyes(uv, q, socket, orbit, detail, pixel, L, albedo, occl, spec);

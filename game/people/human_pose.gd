@@ -107,6 +107,8 @@ var crowd_arm: float = 0.0
 var crowd_jaw := 0.0
 var crowd_load := 0.0
 var crowd_yaw := 0.0
+const CROWD_PITCH_LIMIT := 0.225  # Nine 1/40 radian steps about local +X.
+var crowd_pitch := 0.0
 var crowd_root := Transform3D.IDENTITY
 
 # --- inputs (set by the driver every frame) ---
@@ -1852,7 +1854,19 @@ const JAW_OPEN_RAD: float = 0.081
 const JAW_RATE: float = 10.0
 
 
-func rest_face() -> void:
+## Transfer the current opening and neck inclination, never the target.
+func resume_near_face() -> void:
+	if activity == ACT_TALK:
+		speech.x = crowd_jaw
+		_s[S.HEAD_P] = crowd_pitch
+	crowd_jaw = 0.0
+	crowd_pitch = 0.0
+
+
+func rest_face(keep_conversation: bool = false) -> void:
+	crowd_jaw = speech.x if keep_conversation else 0.0
+	crowd_pitch = clampf(_s[S.HEAD_P], -CROWD_PITCH_LIMIT, CROWD_PITCH_LIMIT) if keep_conversation and talk_phase >= 0.0 else 0.0
+	_s[S.HEAD_P] = 0.0
 	_release_strength = 0.0
 	glance_release = 0.0
 	turn_blink = 0.0
@@ -1860,7 +1874,6 @@ func rest_face() -> void:
 	_gaze_return = 0.0
 	attention = Vector4.ZERO
 	speech = Vector2.ZERO
-	crowd_jaw = 0.0
 	rot[HumanSkeleton.JAW] = Quaternion.IDENTITY
 
 
@@ -2000,9 +2013,23 @@ func update_crowd(dt: float, paired_turn: float = -1.0) -> void:
 		var held := minf(dt, _eye_lead)
 		_eye_lead -= held
 		var neck_dt := dt - held
-		var yaw := lerpf(_look_yaw, target, 1.0 - exp(-6.5 * neck_dt))
+		# The eye delay is shared, but the speed of a turn and the share
+		# taken by the neck vary independently between people.
+		var follow := 1.0 - exp(-(6.45 + 0.65 * _bias) * neck_dt)
+		var yaw := lerpf(_look_yaw, target, follow)
 		_look_yaw = move_toward(_look_yaw, yaw, 3.2 * neck_dt)
+		# Local +Z is forward, so a higher partner needs negative pitch.
+		# The pupils compensate while the neck catches up or reaches its stop.
+		var elevation := atan2(look_at_dir.y, Vector2(look_at_dir.x, look_at_dir.z).length())
+		# A smaller version of the rig's listening nod, on the same beat.
+		var nod := 0.0
+		if paired_turn > 0.76 and paired_turn < 0.85:
+			nod = 0.04 * sin(PI * smoothstep(0.76, 0.85, paired_turn))
+		var pitch := clampf(nod - elevation * (0.60 + 0.25 * _seed_f), -CROWD_PITCH_LIMIT, CROWD_PITCH_LIMIT)
+		crowd_pitch = lerpf(crowd_pitch, pitch, follow)
+		var eye_y := move_toward(attention.y, clampf((elevation + crowd_pitch) * EYE_RADIUS_UV, -0.011, 0.011), 0.36 * dt)
 		_walk_eyes(aim, dt)
+		attention.y = eye_y
 	# Keep the same glance schedule and smoothed yaw across tier changes.
 	# Once stopped, release the last turn even if the legs are cached.
 	elif activity == ACT_WALK or absf(_look_yaw) >= 0.005:
@@ -2016,6 +2043,10 @@ func update_crowd(dt: float, paired_turn: float = -1.0) -> void:
 	if activity != ACT_WALK and not paired:
 		attention = Vector4.ZERO
 		_eye_lead = 0.0
+	if not paired and crowd_pitch != 0.0:
+		crowd_pitch *= exp(-6.5 * dt)
+		if absf(crowd_pitch) < 0.005:
+			crowd_pitch = 0.0
 	crowd_yaw = clampf(_look_yaw, -0.48, 0.48)
 	# The hands and jaw follow one turn even when the legs are cached.
 	# Keep the near rig's rate limit through interruptions and breaths.
@@ -2191,7 +2222,8 @@ func add_to_crowd(renderer: CrowdRenderer, kind: int, look: Vector3i, body_scale
 	# whole eight-radian steps without another instance attribute.
 	return renderer.add(kind, crowd_root, look, outdoors, crowd_arm,
 			crowd_hip_l + 8.0 * _crowd_roll_l, crowd_knee_l,
-			crowd_hip_r + 8.0 * _crowd_roll_r, crowd_knee_r, crowd_load, crowd_yaw, attention.x, body_scale, crowd_jaw)
+			crowd_hip_r + 8.0 * _crowd_roll_r, crowd_knee_r, crowd_load, crowd_yaw,
+			attention.x, body_scale, crowd_jaw, crowd_pitch, attention.y)
 
 
 # One exact float32 word per resident, same buffer and draw count as

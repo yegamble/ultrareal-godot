@@ -1569,6 +1569,45 @@ func test_crowd_long_hair_rests_on_the_back() -> void:
 		check(tips[2].y > minf(tips[1].y, tips[3].y) - 0.06 * p.head_h, kind + " no single long centre point")
 
 
+func test_crowd_lock_follows_cheek() -> void:
+	for kind: String in CrowdRenderer.KINDS:
+		var p := BodyParams.from_identity(BodyParams.canonical(kind))
+		var mesh := HumanMesh.build(p, true)
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = mesh[Mesh.ARRAY_INDEX]
+		var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
+		var lock := PackedVector3Array()
+		for i: int in points.size():
+			if tags[4 * i] == HumanMesh.PART_HAIR_LONG and uv[i].x != 0.0:
+				lock.append(points[i] * 1000.0)
+		if not check_eq(lock.size(), 20, kind + " five loose sections"):
+			continue
+		# Opposite vertices 1 and 3 measure the front-to-back axis of
+		# each section. Vertex 0 faces the skin on the unmirrored lock.
+		var temple := lock[5] - lock[7]
+		var cheek := lock[9] - lock[11]
+		var jaw := lock[13] - lock[15]
+		check(temple.angle_to(jaw) > 0.3, kind + " lock rolls as it falls")
+		check(cheek.z < temple.z and jaw.z < cheek.z, kind + " narrows in profile")
+		var head_mm := 1000.0 * p.head_h
+		check(absf(lock[17].y - lock[19].y) > 0.01 * head_mm, kind + " staggered ends")
+		# Measure from the inner edge to the actual cheek triangles.
+		var gap := INF
+		var inside := lock[8]
+		var extent := Vector3.RIGHT * p.head_w * 500.0
+		for j: int in range(0, indices.size(), 3):
+			var a := indices[j]
+			if tags[4 * a] != HumanMesh.PART_HEAD:
+				continue
+			var hit: Variant = Geometry3D.segment_intersects_triangle(inside - extent, inside + extent,
+				points[a] * 1000.0, points[indices[j + 1]] * 1000.0, points[indices[j + 2]] * 1000.0)
+			if hit != null:
+				gap = minf(gap, hit.x - inside.x)
+		print("    ", kind, " lock to cheek (mm) ", gap)
+		check(gap >= 0.0 and gap < 0.07 * head_mm, kind + " lock rests outside cheek")
+
+
 func test_crowd_long_hair_clears_ear_rims() -> void:
 	for kind: String in CrowdRenderer.KINDS:
 		var p := BodyParams.from_identity(BodyParams.canonical(kind))
@@ -1577,7 +1616,7 @@ func test_crowd_long_hair_clears_ear_rims() -> void:
 		var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
 		var indices: PackedInt32Array = mesh[Mesh.ARRAY_INDEX]
 		var rim := PackedVector3Array()
-		var count := 0
+		var hair := PackedInt32Array()
 		var shortest := -INF
 		var longest := INF
 		for i: int in points.size():
@@ -1585,37 +1624,42 @@ func test_crowd_long_hair_clears_ear_rims() -> void:
 			if tags[k] == HumanMesh.PART_HEAD and tags[k + 2] == 0.75 and tags[k + 3] > 0.98:
 				rim.append(points[i] * 1000.0)
 			if tags[k] == HumanMesh.PART_HAIR_LONG:
-				count += 1
+				hair.append(i)
 				if tags[k + 1] == 1.0 and points[i].y < p.shoulder_y:
 					shortest = maxf(shortest, points[i].y)
 					longest = minf(longest, points[i].y)
-		check(count > 0 and count <= 100, kind + " stays inside the long hair budget")
+		check(hair.size() > 0 and hair.size() <= 100, kind + " stays inside the long hair budget")
 		check(shortest - longest > 0.07 * p.head_h, kind + " lengths vary over the shoulders")
 		if not check_eq(rim.size(), 12, kind + " has two six-point ear rims"):
 			continue
-		# Check both partings at rest and at the extremes of a glance.
-		# Transform the hair into skull space as in human_crowd.gdshader.
+		# Check both partings at the extremes of a glance and while
+		# looking up or down at a partner of a different height.
 		var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
 		var pivot := Vector3(0.0, p.eye_y, -0.01)
+		var hinge := HumanSkeleton.joints(p)[HumanSkeleton.HEAD]
 		for side: float in [0.0, 1.0]:
 			for step: int in [-40, 0, 40]:
 				var yaw := step / 64.0
 				var follow := signf(yaw) * maxf(absf(step) - 5.0, 0.0) / 256.0
-				var posed := points.duplicate()
-				var lock := 0
-				for i: int in points.size():
-					if tags[4 * i] != HumanMesh.PART_HAIR_LONG:
-						continue
-					if uv[i].x != 0.0:
-						posed[i].x += side * uv[i].x
-						check(posed[i].x * (2.0 * side - 1.0) > 0.0, kind + " loose side")
-						lock += 1
-					var angle := lerpf(follow, yaw, smoothstep(-0.23, -0.055, points[i].y - p.eye_y))
-					# Millimetres keep the short edges well above the solver tolerance.
-					posed[i] = (pivot + (posed[i] - pivot).rotated(Vector3.UP, angle - yaw)) * 1000.0
-				check(lock > 0 and lock < count, kind + " separate lock and curtain")
-				var hits := _rim_crossings(posed, indices, tags, rim)
-				check_eq(hits, 0, "%s long hair clears ear rims at side %.0f turn %d" % [kind, side, step])
+				for pitch: float in [-0.225, 0.0, 0.225]:
+					var posed := points.duplicate()
+					var lock := 0
+					for i: int in hair:
+						var point := points[i]
+						if uv[i].x != 0.0:
+							point.x += side * uv[i].x
+							check(point.x * (2.0 * side - 1.0) > 0.0, kind + " loose side")
+							lock += 1
+						var weight := smoothstep(-0.23, -0.055, point.y - p.eye_y)
+						var angle := lerpf(follow, yaw, weight)
+						# Transform the hair into skull space by undoing the full
+						# yaw then pitch. Work in mm for short edges near the ear.
+						point = hinge + (point - hinge).rotated(Vector3.RIGHT, pitch * weight)
+						point = pivot + (point - pivot).rotated(Vector3.UP, angle - yaw)
+						posed[i] = (hinge + (point - hinge).rotated(Vector3.RIGHT, -pitch)) * 1000.0
+					check(lock > 0 and lock < hair.size(), kind + " separate lock and curtain")
+					var hits := _rim_crossings(posed, indices, tags, rim)
+					check_eq(hits, 0, "%s long hair clears ear rims at side %.0f turn %d pitch %.3f" % [kind, side, step, pitch])
 
 
 func _rim_crossings(posed: PackedVector3Array, indices: PackedInt32Array,

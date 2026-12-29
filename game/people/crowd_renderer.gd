@@ -1,7 +1,7 @@
 class_name CrowdRenderer
 extends RefCounted
 ## Mid-tier people: one RenderingServer MultiMesh per body template, its
-## buffer rewritten once per frame from the people currently in this tier.
+## buffer uploaded only when its packed contents have changed.
 ## Templates: adult male, adult female, child (5-12), toddler (< 5); each
 ## instance is scaled to the person's height and tinted / posed through its
 ## colour and custom data (see human_crowd.gdshader). No nodes.
@@ -12,6 +12,10 @@ const KINDS: PackedStringArray = ["male", "female", "child", "toddler"]
 # a range of 32 exponents, leaving 23 bits for the mantissa.
 const WORD_SCALE: Array[float] = [pow(2.0, -86), pow(2.0, -54), pow(2.0, -22), pow(2.0, 10)]
 const STRIDE: int = 20   # 12 transform + 4 colour + 4 custom
+const WRITE_BASIS := 1
+const WRITE_LOOK := 2
+const WRITE_TILT := 4
+const WRITE_FULL := 8
 
 var capacity: int = 160
 var templates: Array[BodyParams] = []
@@ -27,12 +31,20 @@ var _scale := PackedVector3Array()
 var _look: Array[Vector3i] = []
 var _count := PackedInt32Array([0, 0, 0, 0])
 var _last := PackedInt32Array([0, 0, 0, 0])
+# Retain the last slice actually sent for each template. A frame can be
+# abandoned between begin and commit, or the template may be hidden.
+var _uploaded: Array[PackedFloat32Array] = []
+var _probe := false
+var stat_uploads := 0
+var last_write_flags := 0   # Only sampled while FrameProbe is enabled.
 var _shadows: bool = true
 var stat_instances: int = 0
 
 
 func setup(scenario: RID, cap: int = 160) -> void:
 	capacity = cap
+	_uploaded.clear()
+	_last.fill(0)
 	_all.resize(4 * capacity * STRIDE)
 	_basis.resize(4 * capacity)
 	_scale.resize(4 * capacity)
@@ -41,6 +53,7 @@ func setup(scenario: RID, cap: int = 160) -> void:
 	# A valid zero word must still be encoded on its first use.
 	_look.fill(Vector3i(0, 0, 1 << 30))
 	for k: int in KINDS.size():
+		_uploaded.append(PackedFloat32Array())
 		var p: BodyParams = BodyParams.from_identity(BodyParams.canonical(KINDS[k]))
 		templates.append(p)
 		var mesh: ArrayMesh = HumanMesh.to_mesh(HumanMesh.build(p, true), true)
@@ -58,6 +71,7 @@ func setup(scenario: RID, cap: int = 160) -> void:
 		mat.set_shader_parameter(&"posture", Vector3(p.spine_y, 1.0 / (p.chin_y - p.spine_y), 0.01 * p.height))
 		mat.set_shader_parameter(&"head_c", Vector3(0.0, p.eye_y, -0.01))
 		mat.set_shader_parameter(&"jaw_pivot", j[HumanSkeleton.JAW])
+		mat.set_shader_parameter(&"head_hinge", j[HumanSkeleton.HEAD])
 		mat.set_shader_parameter(&"neck_base", p.neck_y / p.height)
 		mat.set_shader_parameter(&"waist", p.hip_y / p.height)
 		materials.append(mat)
@@ -163,20 +177,24 @@ static func pack_look(p: BodyParams, skin_v: float) -> Vector3i:
 
 
 func begin() -> void:
+	_probe = FrameProbe.enabled
 	for k: int in 4:
 		_count[k] = 0
 
 
 ## Adds one instance; [param look] from [method pack_look]; returns false when full.
-func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float, hl: float, kl: float, hr: float, kr: float, load_side: float = 0.0, head_yaw: float = 0.0, eye_x: float = 0.0, body_scale: Vector3 = Vector3.ONE, jaw: float = 0.0) -> bool:
+func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float, hl: float, kl: float, hr: float, kr: float, load_side: float = 0.0, head_yaw: float = 0.0, eye_x: float = 0.0, body_scale: Vector3 = Vector3.ONE, jaw: float = 0.0, head_pitch: float = 0.0, eye_y: float = 0.0) -> bool:
 	var n: int = _count[kind]
 	if n >= capacity:
+		if _probe:
+			last_write_flags = WRITE_FULL
 		return false
 	var slot: int = kind * capacity + n
 	var o: int = slot * STRIDE
 	# Translation changes every step. Only rescale the axes on a turn
 	# or a change of occupant or body dimensions.
-	if _basis[slot] != xf.basis or _scale[slot] != body_scale:
+	var basis_changed := _basis[slot] != xf.basis or _scale[slot] != body_scale
+	if basis_changed:
 		_basis[slot] = xf.basis
 		_scale[slot] = body_scale
 		var bs := xf.scaled_local(body_scale).basis
@@ -187,10 +205,28 @@ func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float,
 		look.x |= 16 << 16
 	if eye_x != 0.0:
 		look.x |= (clampi(roundi(eye_x * 128.0), -3, 3) & 7) << 21
+	# Reserve 25 signed bits in the cache key for the shirt, cut and
+	# lateral gaze. Each of 19 neck angles has three vertical eye steps.
+	var shirt := look.x
+	var tilt := 0
+	if head_pitch != 0.0 or eye_y != 0.0:
+		tilt = 3 * clampi(roundi(head_pitch * 40.0), -9, 9) + clampi(roundi(eye_y * 128.0), -1, 1)
+		look.x += tilt << 25
 	var last := _look[slot]
-	if last != look:
+	var look_changed := last != look
+	if _probe:
+		last_write_flags = (WRITE_BASIS if basis_changed else 0) | (WRITE_LOOK if look_changed else 0) | (WRITE_TILT if tilt != 0 else 0)
+	if look_changed:
 		_look[slot] = look
-		_all[o + 12] = float(look.x)
+		if tilt == 0:
+			_all[o + 12] = float(shirt)
+		else:
+			# Use normal floats strictly between zero and one. Offset the
+			# green word exponent by -60, yielding 0x02000000 + payload.
+			var payload := (shirt & 0xffffff) | ((tilt + 28) << 24)
+			var bits := (0x800000 | (payload & 0x7fffff)) << ((payload >> 23) & 31)
+			var red := float(bits) * WORD_SCALE[payload >> 28] * pow(2.0, -60)
+			_all[o + 12] = -red if shirt < 0 else red
 		# A gaze shift changes only the first word.
 		if look.y != last.y or look.z != last.z:
 			# All 30 bits round-trip in a normal float32 with exponent
@@ -225,9 +261,16 @@ func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float,
 
 func commit() -> void:
 	var total: int = 0
+	stat_uploads = 0
 	for k: int in 4:
 		if _count[k] > 0:
-			RenderingServer.multimesh_set_buffer(_mm[k], _all.slice(k * capacity * STRIDE, (k + 1) * capacity * STRIDE))
+			# Compare the exact packed floats in native code once per
+			# template. Reuse the required upload slice without copying it.
+			var values := _all.slice(k * capacity * STRIDE, (k + 1) * capacity * STRIDE)
+			if values != _uploaded[k]:
+				RenderingServer.multimesh_set_buffer(_mm[k], values)
+				_uploaded[k] = values
+				stat_uploads += 1
 		if _last[k] != _count[k]:
 			RenderingServer.multimesh_set_visible_instances(_mm[k], _count[k])
 			_last[k] = _count[k]
@@ -246,3 +289,4 @@ func free_rids() -> void:
 		RenderingServer.free_rid(mm)
 	_inst.clear()
 	_mm.clear()
+	_uploaded.clear()

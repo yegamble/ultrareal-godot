@@ -328,6 +328,9 @@ func _process_body(delta: float) -> void:
 	var longest_us: int = 0
 	var buffer_us := 0
 	var longest_write_us := 0
+	var peak_write_start := 0
+	var peak_write_ordinal := 0
+	var peak_write_flags := 0
 	var pose_end := 0
 	var slow_start := 0
 	var slow_ordinal := 0
@@ -436,7 +439,11 @@ func _process_body(delta: float) -> void:
 				# Subset of crowd_pack including cached basis scaling.
 				var write_us := tp + elapsed - write_start
 				buffer_us += write_us
-				longest_write_us = maxi(longest_write_us, write_us)
+				if stat_crowd == 1 or write_us > longest_write_us:
+					longest_write_us = write_us
+					peak_write_start = write_start
+					peak_write_ordinal = stat_crowd
+					peak_write_flags = crowd.last_write_flags
 				# Keep one resident's split. The largest write can be someone else's.
 				if elapsed > longest_us:
 					longest_us = elapsed
@@ -456,13 +463,18 @@ func _process_body(delta: float) -> void:
 		fr[&"people.crowd_pose"] = int(fr.get(&"people.crowd_pose", 0)) + pose_us
 		fr[&"people.crowd_pack"] = int(fr.get(&"people.crowd_pack", 0)) + crowd_us - drive_us - pose_us
 		fr[&"people.crowd_buffer"] = int(fr.get(&"people.crowd_buffer", 0)) + buffer_us
-		fr[&"people.crowd_max_write"] = maxi(int(fr.get(&"people.crowd_max_write", 0)), longest_write_us)
+		var previous_write := int(fr.get(&"people.crowd_max_write", 0))
+		fr[&"people.crowd_max_write"] = maxi(previous_write, longest_write_us)
 		var previous := int(fr.get(&"people.crowd_slowest", 0))
 		fr[&"people.crowd_slowest"] = maxi(previous, longest_us)
 		# Reuse the visibility start. Two scans in one frame contribute a
 		# combined duration, which cannot describe a single interval.
 		var counts := FrameProbe.counts
 		counts[&"visibility_start_us"] = -1 if counts.has(&"visibility_start_us") else ts
+		if stat_crowd > 0 and (longest_write_us > previous_write or not counts.has(&"crowd_write_start_us")):
+			counts[&"crowd_write_start_us"] = peak_write_start
+			counts[&"crowd_write_ordinal"] = peak_write_ordinal
+			counts[&"crowd_write_flags"] = peak_write_flags
 		if longest_us > previous:
 			counts[&"crowd_slow_start_us"] = slow_start
 			counts[&"crowd_slow_ordinal"] = slow_ordinal
@@ -485,6 +497,8 @@ func _process_body(delta: float) -> void:
 	var tcc: int = FrameProbe.begin()
 	crowd.commit()
 	FrameProbe.end(&"people.crowd_commit", tcc)
+	if probe:
+		FrameProbe.count(&"crowd_uploads", crowd.stat_uploads)
 	stat_near_ms = float(near_us) * 0.001
 	stat_crowd_ms = float(crowd_us) * 0.001
 	_t_occ -= delta
@@ -503,6 +517,25 @@ static func visibility_timing(probes: Dictionary, counts: Dictionary, frame_star
 	if start < frame_start_us or not probes.has(&"people.visibility"):
 		return {}
 	return {"start_us": start - frame_start_us, "duration_us": int(probes[&"people.visibility"])}
+
+
+## The longest CPU buffer write may belong to a different resident than
+## the longest whole pose update. Preserve its own interval and cache path.
+static func crowd_write_timing(probes: Dictionary, counts: Dictionary, frame_start_us: int) -> Dictionary:
+	var start := int(counts.get(&"crowd_write_start_us", -1))
+	if start < frame_start_us or not probes.has(&"people.crowd_max_write"):
+		return {}
+	var flags := int(counts.crowd_write_flags)
+	return {
+		"ordinal": int(counts.crowd_write_ordinal),
+		"start_us": start - frame_start_us,
+		"duration_us": int(probes[&"people.crowd_max_write"]),
+		"basis": bool(flags & CrowdRenderer.WRITE_BASIS),
+		"look": bool(flags & CrowdRenderer.WRITE_LOOK),
+		"tilt": bool(flags & CrowdRenderer.WRITE_TILT),
+		"frame_uploads": int(counts.get(&"crowd_uploads", 0)),
+		"full": bool(flags & CrowdRenderer.WRITE_FULL),
+	}
 
 
 ## Project one captured interval into its containing frame. Only trace
@@ -668,13 +701,15 @@ func _partner_turn(p: Person) -> float:
 	var partner: Person
 	const RADIUS := 3.0
 	var best := RADIUS * RADIUS
-	# Candidates are in camera distance order. Beyond this point no
-	# remaining person can be within conversation range of the speaker.
-	var limit := p.dist + RADIUS
 	var facing := Vector3(sin(p.heading), 0.0, cos(p.heading))
 	for other: Person in _cand:
-		if other.dist > limit:
-			break
+		# Camera distance difference bounds separation from below. Once
+		# past the best match, the sorted remainder cannot beat it.
+		var gap := other.dist - p.dist
+		if gap * gap > best + 0.0001:
+			if gap > 0.0:
+				break
+			continue
 		if other == p or other.activity != HumanPose.ACT_TALK or other.indoors != p.indoors:
 			continue
 		var d: Vector3 = other.pos - p.pos
@@ -689,14 +724,11 @@ func _partner_turn(p: Person) -> float:
 		best = dist
 	if partner == null:
 		return -1.0
-	if p.wants_rig:
+	# Leave the first frame after demotion free of the old rig's target.
+	if p.wants_rig or p.tier != 2:
 		var line: Vector3 = partner.pos - p.pos
 		line.y += _eye_offset(partner) - _eye_offset(p)
 		p.pose.look_at_dir = line
-	elif p.tier != 2:
-		# The shared head only turns about Y. On the handoff frame
-		# release the full rig's gaze before acquiring a new target.
-		p.pose.look_at_dir = partner.pos - p.pos
 	# Shared clock avoids both participants gesturing after a tier change.
 	var offset: float = float(posmod(p.id ^ partner.id, 127)) / 127.0
 	return fposmod(_talk_clock / (6.5 + 3.0 * offset) + offset + (0.5 if p.id > partner.id else 0.0), 1.0)
@@ -927,9 +959,7 @@ func _to_near(p: Person) -> void:
 	rig.visible = true
 	var c: Array = _mesh_cache[p.id]
 	rig.assign(p.id, p.params, c[0], c[1], c[2])
-	if p.activity == HumanPose.ACT_TALK:
-		p.pose.speech.x = p.pose.crowd_jaw
-	p.pose.crowd_jaw = 0.0
+	p.pose.resume_near_face()
 	p.rig = rig
 	p.tier = 2
 
@@ -938,12 +968,10 @@ func _rig_release(p: Person) -> void:
 	if p.rig != null:
 		# Keep the opening through the switch. Resolve the partner again
 		# from this frame's visible candidates, never from the old rig.
-		var opening := p.pose.speech.x if p.activity == HumanPose.ACT_TALK else 0.0
+		p.pose.rest_face(p.activity == HumanPose.ACT_TALK)
 		p.pose.talk_phase = -1.0
 		p.watch_until = 0.0
 		p.watch_car = null
-		p.pose.rest_face()
-		p.pose.crowd_jaw = opening
 		p.pose.rest_hands()
 		p.pose.look_at_dir = Vector3.ZERO
 		p.rig.visible = false

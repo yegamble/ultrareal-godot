@@ -67,6 +67,104 @@ func _word_bits(value: float) -> int:
 	return PackedFloat32Array([absf(value)]).to_byte_array().decode_u32(0) - 0x20000000
 
 
+func test_crowd_reuses_unchanged_template_buffers() -> void:
+	var stage := Node3D.new()
+	add(stage)
+	var crowd := CrowdRenderer.new()
+	crowd.setup(stage.get_world_3d().scenario, 2)
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	var xf := Transform3D.IDENTITY
+	var look := Vector3i.ZERO
+	for frame: int in 2:
+		crowd.begin()
+		for kind: int in CrowdRenderer.KINDS.size():
+			for slot: int in 2:
+				# Non-binary angles and packed knees repeat exactly after float32 rounding.
+				check(crowd.add(kind, xf, look, true, 31.0, 0.3, 0.4, 0.5, 0.6,
+						-0.7, 0.2, 0.0, Vector3.ONE, 0.2, 0.1), "submit every slot")
+				var flags := 0 if frame else CrowdRenderer.WRITE_BASIS | CrowdRenderer.WRITE_LOOK
+				check_eq(crowd.last_write_flags, flags | CrowdRenderer.WRITE_TILT, "trace exact cache path")
+			check(not crowd.add(kind, xf, look, true, 31.0, 0.3, 0.4, 0.5, 0.6), "capacity retained")
+			check_eq(crowd.last_write_flags, CrowdRenderer.WRITE_FULL, "trace rejected slot")
+		crowd.commit()
+		check_eq(crowd.stat_instances, 8, "reused slots stay visible")
+		check_eq(crowd.stat_uploads, 0 if frame else 4, "only first frame needs uploads")
+	# A single float32 step in the second slot must dirty just its template.
+	var next := 0.5 + pow(2.0, -24)
+	crowd.begin()
+	for hip: float in [0.5, next]:
+		crowd.add(2, xf, look, true, 31.0, 0.3, 0.4, hip, 0.6, -0.7, 0.2, 0.0, Vector3.ONE, 0.2, 0.1)
+	check_eq(crowd._all[5 * CrowdRenderer.STRIDE + 18], next, "update the changed hip")
+	# Abandon the frame, hide everyone, then show the changed slots.
+	crowd.begin()
+	crowd.commit()
+	check_eq(crowd.stat_instances, 0, "empty templates hidden")
+	check_eq(crowd._uploaded[2][CrowdRenderer.STRIDE + 18], 0.5, "empty commit must keep last submission")
+	for hip: float in [0.5, next]:
+		crowd.add(2, xf, look, true, 31.0, 0.3, 0.4, hip, 0.6, -0.7, 0.2, 0.0, Vector3.ONE, 0.2, 0.1)
+		check_eq(crowd.last_write_flags, CrowdRenderer.WRITE_TILT, "unchanged basis and appearance")
+	crowd.commit()
+	check_eq(crowd.stat_uploads, 1, "upload pending change when visible")
+	check_eq(crowd._uploaded[2][CrowdRenderer.STRIDE + 18], next, "one-bit change reaches the upload")
+	crowd.begin()
+	crowd.add(2, xf, look, true, 31.0, 0.3, 0.4, 0.5, 0.6, -0.7, 0.2, 0.0, Vector3.ONE, 0.2, 0.1)
+	crowd.commit()
+	check_eq(crowd.stat_uploads, 0, "identical prefix reuses uploaded data")
+	check_eq(crowd._last[2], 1, "shrink visibility even without uploading")
+	crowd.begin()
+	crowd.add(2, xf, look, true, 31.0, 0.3, 0.4, 0.5, 0.6, -0.7, 0.2, 0.01, Vector3.ONE, 0.2, 0.1)
+	check_eq(crowd.last_write_flags, CrowdRenderer.WRITE_LOOK | CrowdRenderer.WRITE_TILT, "gaze alone changes the look")
+	crowd.commit()
+	check_eq(crowd.stat_uploads, 1, "submit a gaze-only change")
+	# With a zero payload oval glasses flip only the sign of the
+	# smallest green word. Approximate comparison would lose this bit.
+	var green := crowd._uploaded[2][13]
+	crowd.begin()
+	look.y = ~look.y
+	crowd.add(2, xf, look, true, 31.0, 0.3, 0.4, 0.5, 0.6, -0.7, 0.2, 0.01, Vector3.ONE, 0.2, 0.1)
+	crowd.commit()
+	check_eq(crowd.stat_uploads, 1, "upload a sign-only change")
+	check(green > 0.0 and crowd._uploaded[2][13] == -green, "preserve the frame shape bit")
+	FrameProbe.set_enabled(probing)
+	crowd.free_rids()
+
+
+func test_vertical_looks_reuse_the_shirt_word() -> void:
+	var stage := Node3D.new()
+	add(stage)
+	var crowd := CrowdRenderer.new()
+	crowd.setup(stage.get_world_3d().scenario, 1)
+	for kind: int in CrowdRenderer.KINDS.size():
+		var pivot := HumanSkeleton.joints(crowd.templates[kind])[HumanSkeleton.HEAD]
+		check_eq(crowd.materials[kind].get_shader_parameter(&"head_hinge"), pivot, "pitch about atlas")
+	# Alternate between the integer and fractional formats in one slot.
+	# Include the two extreme signed shirts, even the zero-payload case.
+	for low: int in [0, 1, 0x0fffff, 0x055aab]:
+		for cut: int in [0, -1, 0]:
+			var look := Vector3i(low + (cut << 24), 0, 0)
+			# A gaze of -1 sets all three high bits, reaching 0xffffff
+			# with the brightest outdoor shirt and every flag set.
+			for x: int in range(-3, 4):
+				for outside: bool in [false, true]:
+					var shirt := look.x | (int(outside) << 20) | ((x & 7) << 21)
+					for key: int in range(57) + [28, 28]:
+						var pitch := key / 3 - 9
+						var y := key % 3 - 1
+						crowd.begin()
+						crowd.add(0, Transform3D.IDENTITY, look, outside, 0.0, 0.0, 0.0, 0.0, 0.0,
+								0.0, 0.0, x / 128.0, Vector3.ONE, 0.0, pitch / 40.0, y / 128.0)
+						var red := crowd._all[12]
+						if key == 28:
+							check_eq(red, float(shirt), "return to the original integer")
+						else:
+							check(is_finite(red) and absf(red) < 1.0 and (red < 0.0) == (cut < 0), "signed tilt")
+							var decoded := PackedFloat32Array([absf(red)]).to_byte_array().decode_u32(0) - 0x02000000
+							check_eq(decoded >> 24, key, "neck and eye direction")
+							check_eq(decoded & 0xffffff, shirt & 0xffffff, "shirt, sleeves, cut, light and gaze")
+	crowd.free_rids()
+
+
 func test_speech_keeps_all_arm_angles_and_releases_the_slot() -> void:
 	var stage := Node3D.new()
 	add(stage)
