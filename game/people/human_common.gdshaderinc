@@ -144,7 +144,7 @@ float hh_crowd_lips(vec2 uv, vec2 q, float detail, HumanLook L, inout vec3 albed
 	float roll = fullness * (1.0 - smoothstep(0.0, 0.023, abs(dy + 0.022)));
 	float hollow = width * width * (1.0 - smoothstep(0.0, 0.028, abs(dy + 0.055)));
 	albedo = mix(albedo, L.lip * vec3(1.05, 0.78, 0.84), 0.30 * detail * lips);
-	albedo *= 1.0 + detail * (0.19 * roll - cleft - 0.058 * hollow - 0.04 * lips * smoothstep(0.0, 0.015, dy));
+	albedo *= 1.0 + detail * (0.19 * roll - cleft - 0.18 * hollow - 0.04 * lips * smoothstep(0.0, 0.015, dy));
 	spec *= 1.0 - 0.72 * detail * cleft;
 	// Follow the moving corners and keep the lower lip free of hair.
 	float seal = smoothstep(0.0, 0.32, max(max(lips, roll), 4.0 * cleft));

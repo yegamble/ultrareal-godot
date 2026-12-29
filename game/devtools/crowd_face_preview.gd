@@ -276,6 +276,12 @@ func _check_parting(crowd: CrowdRenderer) -> bool:
 			var sides := Vector2(_fringe_row(frames, 380), _fringe_row(frames, 412))
 			print("Template %d seed %d forehead edge %.2f / %.2f" % [kind, seed_id, sides.x, sides.y])
 			ok = ok and minf(sides.x, sides.y) > 150.0 and maxf(sides.x, sides.y) < 201.0
+			# A broad lock continues towards the temple. Compare the
+			# lower strip with one a tenth of a head farther out.
+			var outer := _fringe_row(frames, 362 if sides.x > sides.y else 430)
+			var rise := maxf(sides.x, sides.y) - outer
+			print("Outer rise %.2f px" % rise)
+			ok = ok and outer > 150.0 and outer < 201.0 and rise < 6.5
 			edge.append(sides)
 		var shift := edge[1] - edge[0]
 		ok = ok and shift.x > 3.0 and shift.y < -3.0
@@ -677,6 +683,19 @@ func _check_expression(crowd: CrowdRenderer) -> bool:
 		var centre := _lip_row(frame, 400)
 		var right := _lip_row(frame, 412)
 		if minf(left, minf(centre, right)) < 0.0:
+			return false
+		# At 180 px per head, compare the hollow with the lit lower lip
+		# and chin on either side. The mouth stays the deeper shadow.
+		var y := roundi(centre)
+		var roll := _face_patch(frame, 400, y + 5)
+		var hollow := _face_patch(frame, 400, y + 10)
+		var chin := _face_patch(frame, 400, y + 15)
+		if minf(roll, chin) < 1.0:
+			return false
+		var dip := 1.0 - 2.0 * hollow / (roll + chin)
+		var gap := (hollow - _face_patch(frame, 400, y)) / roll
+		print("Seed %d hollow %.3f separation %.3f" % [seed_id, dip, gap])
+		if dip < 0.04 or dip > 0.15 or gap < 0.035:
 			return false
 		var curve := centre - 0.5 * (left + right)
 		print("Seed %d centre %.2f lift %.2f bias %.2f" % [seed_id, centre, curve, left - right])
