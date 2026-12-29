@@ -3420,6 +3420,9 @@ func _hair_curtain(rings: int, part: float) -> void:
 	# Short cuts on small bodies have less room than a head height.
 	# Limit both layers together so the last rows still descend.
 	var tip_scale := minf(p.head_h, y_top - y_bot) / 0.23
+	# Short layers can curl back above the shoulder where the outside
+	# stagger meets a high wave. Let both ends hang a little farther.
+	var short_cut := smoothstep(0.090 * s, 0.045 * s, p.shoulder_y - y_bot)
 	var head_c := Vector3(0.0, 0.0, -0.012 * s)
 	var prev: int = -1
 	var prev_c: Vector3
@@ -3452,6 +3455,7 @@ func _hair_curtain(rings: int, part: float) -> void:
 		var reach := 0.0
 		var follow := 0.0
 		var back_depth := 0.0
+		var curve := 0.24
 		var lateral := 0.0
 		var slack := 0.0
 		if crowd:
@@ -3481,13 +3485,19 @@ func _hair_curtain(rings: int, part: float) -> void:
 			var below := smoothstep(p.shoulder_y, p.shoulder_y - 0.096 * s, yy)
 			back_depth = p.chest_d * (0.405 + 0.095 * below) + (0.030 + p.ease) * s
 			if p.top == BodyParams.Top.HOODIE:
-				# Follow the rolled hood until the ends clear its lower seam.
-				var roll := (0.161 - 0.032 * below) * s + 0.46 * p.neck_r
+				# A short hem narrows over the crest of the hood, so
+				# it follows a shallower arc than at the nape. The roll
+				# in _collar reaches 0.146 * s + 0.46 * p.neck_r behind
+				# the neck. Allow another 25 mm for thickness and swing.
+				var contact := short_cut * taper * settle
+				var roll := lerpf(0.161 - 0.032 * below, 0.171, contact) * s + 0.46 * p.neck_r
+				curve -= 0.075 * contact
 				back_depth = maxf(back_depth, roll)
 			released = neck * smoothstep(p.neck_y - 0.015 * s, y_bot, yy)
 			var t := (p.chin_y + 0.674 * p.head_h - yy) / (0.205 * hs)
 			reach = 1.0 - smoothstep(1.04, 1.35, t)
 			follow = _lock_weight(t, false)
+		var tip_drop := 0.012 * tip_scale * short_cut * taper * settle
 		var start: int = _v.size()
 		for i: int in n:
 			# Crescent: outer arc from left-front around the back to right-front,
@@ -3547,7 +3557,7 @@ func _hair_curtain(rings: int, part: float) -> void:
 					# the same bend, preserving the thinner outside ends.
 					var across := 1.0 - 2.0 * arc
 					pos.x += drape * (across - cxa) * spread * rr
-					var surface := -back_depth * (1.0 - 0.24 * across * across)
+					var surface := -back_depth * (1.0 - curve * across * across)
 					pos.z = lerpf(pos.z, surface + inset * thick + 0.009 * hs * curl, drape)
 				flow = 0.68 * arc + 0.012 * wave + 0.006 * curl
 				coverage -= 0.46 * maxf(taper, edge * fall)
@@ -3561,7 +3571,7 @@ func _hair_curtain(rings: int, part: float) -> void:
 					# A regular wave repeated nearly every third column.
 					# Vary the spacing with the bend of each shoulder lock.
 					var tip := cos(7.3 * a + phase - 0.5 * bend)
-					pos.y += hem * (0.025 * absf(cxa) - 0.016 * tip)
+					pos.y += hem * (0.025 * absf(cxa) - 0.016 * tip) - tip_drop
 					# Shorter surface layers expose the lengths underneath.
 					if outer and taper > 0.0:
 						pos.y += tip_scale * taper * (0.010 + 0.004 * sin(phase + 9.0 * a))

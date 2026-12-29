@@ -1706,6 +1706,54 @@ func test_narrow_hair_tips_keep_their_order() -> void:
 	check(stagger > 0.05 * p.head_h, "the ends do not repeat in short groups")
 
 
+func test_short_hair_waves_clear_the_shoulder_line() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	# At this phase, a high wave and the outside stagger coincide.
+	var p := BodyParams.from_identity(Capture.AGE_CAST[0])
+	p.hair_style = BodyParams.HAIR_LONG
+	var mesh := HumanMesh.build(p)
+	var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+	var parts: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+	var idx: PackedInt32Array = mesh[Mesh.ARRAY_INDEX]
+	var hem := -1
+	for i: int in points.size():
+		if parts[4 * i] == HumanMesh.PART_HAIR_LONG:
+			hem = i - 23
+	if not check(p.top == BodyParams.Top.HOODIE and hem >= 0, "short layers over a rolled hood"):
+		return
+	var drop := INF
+	var stagger := INF
+	var closest := INF
+	var farthest := 0.0
+	for col: int in 12:
+		var outer := points[hem + col]
+		var inner := points[hem + 23 - col]
+		drop = minf(drop, p.shoulder_y - outer.y)
+		stagger = minf(stagger, outer.y - inner.y)
+		# Probe the actual garment in millimetres. A chest plane
+		# misses both the raised hood and the slope of the shoulders.
+		var tip := inner * 1000.0
+		var gap := INF
+		for t: int in range(0, idx.size(), 3):
+			var a := idx[t]
+			if parts[4 * a] != HumanMesh.PART_TRUNK and parts[4 * a] != HumanMesh.PART_COLLAR:
+				continue
+			if absf(points[a].y - inner.y) > 0.16:
+				continue
+			var hit: Variant = Geometry3D.segment_intersects_triangle(Vector3(tip.x, tip.y, -400.0),
+					Vector3(tip.x, tip.y, 0.0), points[a] * 1000.0,
+					points[idx[t + 1]] * 1000.0, points[idx[t + 2]] * 1000.0)
+			if hit != null:
+				gap = minf(gap, hit.z - tip.z)
+		closest = minf(closest, gap)
+		farthest = maxf(farthest, gap)
+	var s := p.height / 1.75
+	print("    short hem gap %.2f .. %.2f mm" % [closest, farthest])
+	check(drop > 0.004 * s, "even the shortest ends hang below the shoulder")
+	check(stagger > 0.02 * p.head_h, "the inner lengths still show beneath the outer ends")
+	check(closest > 0.0 and farthest < 55.0 * s, "ends follow the garment without cutting through it")
+
+
 func test_short_curtain_still_descends_below_the_shoulders() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("toddler"))
 	p.hair_style = BodyParams.HAIR_LONG
