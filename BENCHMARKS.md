@@ -111,6 +111,19 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Sparse roots · 2026-12-29
+
+[Five-metre game comparisons](docs/reports/crowd-crown-shade.md) from f1588c0 to c511bab. Repeat the [short grey hair measurements](#short-grey-hair--2026-12-29) on Linux x86-64, EPYC 9V74 VM, four CPUs of quota, Godot 4.5.2 and Vulkan llvmpipe. Pan across five detailed and 123 shared figures at 1600 × 900. Each version and preset gets ten forced draws with readback after four warm frames, then ten in reverse order after the same warmup. Neither the mesh topology nor the shader changed.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 1,052.5 (938–1,907) | 1,084.5 (920–1,519) | 35 | 956,922 |
+| Medium, 0.80 FSR2 | 1,385.3 (1,125–1,689) | 1,441.6 (1,270–1,663) | 45 | 1,461,718 |
+
+The pooled medians rose 3.0% on Laptop and 4.1% on Medium. Ranges overlap. The two Medium runs differed by 4 ms when the revision ran first and 132 ms when it ran second. This is software rendering with synchronization. It cannot establish the cost on an M2 or MacBook Neo.
+
+For mesh construction, build the same five bodies in 15 batches after two warm batches, in original, revised, revised, original order. The median time per resident across 30 batches moved from 32.45 ms (28.08–70.56) to 31.33 ms (27.56–66.11). Both sets contain 33,928 vertices and 199,728 indices. The extra shading runs when building the detailed mesh. The pose loop and shared templates are unchanged.
+
 ## Short grey hair · 2026-12-29
 
 [Five-metre game captures](docs/reports/crowd-grey-fringe.md) compare 37f1ae3 with feeeade. Linux x86-64 on an EPYC 9V74 VM with four CPUs of quota, affinity 0–3, Godot 4.5.2, Vulkan llvmpipe with two rendering threads. No physical GPU or Mac was available. These measurements cannot predict performance on an M2 or MacBook Neo.

@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-29
 
+- [Sparse roots above the temple](docs/reports/crowd-crown-shade.md). The receding cut now darkens gradually towards the remaining hair in shade. The forehead and crown stay clear. [Linux timings](BENCHMARKS.md#sparse-roots--2026-12-29) keep 128 figures.
+
 - [Grey hair and eyebrows](docs/reports/crowd-grey-fringe.md). A finer sweep removed the grooves but failed both side-light checks. The revised cut keeps short tufts behind the ear and the brow leaves a strip of skin above the lid. The smooth crown and wedge at the nape still stand out. [Linux measurements](BENCHMARKS.md#short-grey-hair--2026-12-29) include all 128 residents.
 
 - [Speaking faces at five metres](docs/reports/crowd-speaking-lips.md). A first trial nearly erased the lip opening under a moustache. The revision keeps it visible and reduces the largest jump in the Laptop profile pan from 23 to 13 luma levels. [Linux timing](BENCHMARKS.md#speaking-at-five-metres--2026-12-29) shows savings for seated and reclining people. The heavy eye shadows, pointed grey fringe and historical hitch remain open.
