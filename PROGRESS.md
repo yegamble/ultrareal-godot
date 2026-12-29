@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-29
 
+- [Nape and upper lids](docs/reports/crowd-nape-and-lids.md). The pale spot behind the ear disappeared in 13 turn samples. A second cut removed the spike left by the first. Both walking eye checks passed after narrowing the lid curve. One socket stays dark and the short rear tips still turn up. [Linux replay and IPC timing](BENCHMARKS.md#hair-roots-and-pose-preparation--2026-12-29) matched 414,720 pose input pairs. The isolated IPC High walk exceeded 60 ms for people. The historical hitch remains open.
+
 - [Hair at the jaw](docs/reports/crowd-jaw-locks.md). The copper tip cleared the chin in all 13 turn samples. A second pass rounded a straight ledge below the ear. [Linux replays](BENCHMARKS.md#hair-at-the-cheek-and-rig-updates--2026-12-29) matched 15,120 rig poses with fewer writes during hand release. Deep eye shadows, blunt tips and the long hitch remain open.
 
 - [Long hair over the shoulders](docs/reports/crowd-shoulder-locks.md). The silver profile went from 20 background pixels between coat and tips to zero. The rear view caught a hard bend in the blond cut. Staggering the locks helped, but the shaded ends still merge. Both new tests failed on the previous version. All 181 focused tests and three resident preview modes passed. [Linux timings](BENCHMARKS.md#long-hair-at-the-shoulders--2026-12-29) include five detailed and 123 shared figures. Tier 2 Characters remains open.
