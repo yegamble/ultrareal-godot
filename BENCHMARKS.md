@@ -111,6 +111,27 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Speaking at five metres · 2026-12-29
+
+[Paused and moving faces](docs/reports/crowd-speaking-lips.md) compare d7e29f4 with the next changes on the same branch. The speaking test uses the residents' usual clothing. The angle and motion comparisons use long hair and hoodies. The replay in suburb 7 keeps the character's original cut. Linux EPYC 9V74 VM, four CPUs of quota, CPUs 0–3, Godot 4.5.2 and Vulkan llvmpipe. These software measurements cannot predict frame times on M2 or MacBook Neo.
+
+**Leg placement.** Compare the old and new poses of the five residents for 660 updates in each of seven activities or transitions, including 160 ms time steps, then 1,200 steps into each of sitting, sleeping and working. All 41,100 comparisons matched on root, hips, rotations and clamp totals. A separate count gave 10 full solves in 6,670 targets for bodies starting seated, 10 reclining and 42 working. Walking, standing and talking each kept all 6,670. A gradual transition continues solving until the inputs stop changing.
+
+In an alternating run without the counter, discard 60 steps and time 600 groups of five per case. Median microseconds moved from 192 to 175 seated, 142 to 128 reclining, 129 to 117 working, 245 to 256 walking, 166 to 167 standing, 214 to 217 talking and 203 to 207 across transitions. Walking p95 went from 1,037 to 949 µs. The savings are specific to settled poses. Each existing foot carries 13 additional values. The pose loop creates no cache objects.
+
+**One-minute traces.** Both extra Linux checks passed their 100 ms wall limit with the original population settings. The native Laptop walk (`tools/trace_walk_linux.py --minute`) logged 8,667 frames, p99 9.80 ms and maximum 46.24 ms. The largest people step was 27.33 ms. With `--crowd`, every one of 8,225 frames submitted 128 people. Peak wall time was 68.71 ms and the people update peaked at 53.94 ms. At that peak 118 shared figures took 39.17 ms, including 24.01 ms for posing. Ten detailed figures took 3.44 ms. No mesh jobs ran. The measured bottleneck differed from the prior 69.0 ms Laptop people step which included 63.77 ms on one pair of legs. These traces neither reproduce nor explain the historical 255.67 ms pause.
+
+**Render cost.** The 1600 × 900 pan keeps five detailed residents with long hair and hoodies and 123 shared figures. Each run discards four warm draws and times ten forced draws with readback. Repeat with the order reversed for 20 samples per version and preset. The counts include both orders.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 1,167.6 (927–1,600) | 1,223.2 (1,002–13,130) | 35 | 997,023 |
+| Medium, 0.80 FSR2 | 1,548.7 (1,254–1,894) | 1,510.1 (1,369–8,830) | 45 | 1,501,819 |
+
+Laptop's pooled median rose 4.8%. Medium's fell 2.5%. In the first order the revision had two Laptop stalls of 9.07 and 13.13 seconds and one Medium stall of 8.83 seconds. With order reversed its maxima were 1.49 and 1.76 seconds respectively. The cause is unknown. These forced readbacks on a software renderer include synchronization. They do not establish a GPU speedup.
+
+For detailed mesh construction, time 15 groups of five after two warm groups in each run, in original, revised, revised, original order. Median time per person over the 30 groups went from 47.40 to 44.41 ms. Ranges overlapped at 41.49–110.43 and 37.11–118.29 ms. The five bodies still total 40,888 vertices and 239,829 indices.
+
 ## Light over the hood · 2026-12-29
 
 [Five-metre comparison](docs/reports/crowd-shoulder-light.md) from c9cd72b to b9074e1. Repeat the [hoodie turn](#hood-contact-and-snapshot-interpolation--2026-12-29) and sample the fourth resident inside the blond lock. In the 112 × 126 tile, use x29–39 and y63–78 inclusive. Convert RGB to 8-bit luma (0.299 R + 0.587 G + 0.114 B). Take the largest drop in the mean over two rows and separately count the most columns dropping at least 20 together.

@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-29
 
+- [Speaking faces at five metres](docs/reports/crowd-speaking-lips.md). A first trial nearly erased the lip opening under a moustache. The revision keeps it visible and reduces the largest jump in the Laptop profile pan from 23 to 13 luma levels. [Linux timing](BENCHMARKS.md#speaking-at-five-metres--2026-12-29) shows savings for seated and reclining people. The heavy eye shadows, pointed grey fringe and historical hitch remain open.
+
 - [Hair over the hood](docs/reports/crowd-shoulder-light.md). The sharpest two-pixel drop in the blond lock fell from 22–24 to 11–15 luma levels through a turn. Both eyelid trials lost contrast in shade. The existing eye shader stays in place. [Linux costs](BENCHMARKS.md#light-over-the-hood--2026-12-29). The lower locks still bunch together.
 
 - [Nape and upper lids](docs/reports/crowd-nape-and-lids.md). The pale spot behind the ear disappeared in 13 turn samples. A second cut removed the spike left by the first. Both walking eye checks passed after narrowing the lid curve. A [second pass](docs/reports/crowd-nape-and-lids.md#how-hair-falls-over-a-hood) cleared the hood in 26 sampled poses. The blond tips still shade abruptly and one eye socket stays dark. [Direct interpolation](BENCHMARKS.md#hood-contact-and-snapshot-interpolation--2026-12-29) matched 983,040 more samples and reduced typical moving scans by about 13 µs. [Linux replay and IPC timing](BENCHMARKS.md#hair-roots-and-pose-preparation--2026-12-29) matched 414,720 pose input pairs. The isolated IPC High walk exceeded 60 ms for people. The historical hitch remains open.
