@@ -275,6 +275,9 @@ func _check_parting(crowd: CrowdRenderer) -> bool:
 		for seed_id: int in [140, 9]:
 			p.seed = seed_id
 			var frames := await _hair_dyes(crowd, kind, p, "part%d-%d" % [kind, seed_id])
+			var contrast := _fringe_contrast(frames[0])
+			print("Dark fringe mean step %.2f over range %.2f" % [contrast.x, contrast.y])
+			ok = ok and contrast.y > 90.0 and contrast.x < 0.40 * contrast.y
 			var sides := Vector2(_fringe_row(frames, 380), _fringe_row(frames, 412))
 			print("Template %d seed %d forehead edge %.2f / %.2f" % [kind, seed_id, sides.x, sides.y])
 			ok = ok and minf(sides.x, sides.y) > 150.0 and maxf(sides.x, sides.y) < 201.0
@@ -288,6 +291,25 @@ func _check_parting(crowd: CrowdRenderer) -> bool:
 		var shift := edge[1] - edge[0]
 		ok = ok and shift.x > 3.0 and shift.y < -3.0
 	return ok
+
+
+# A hard cap puts most of the change from dark hair to forehead in
+# one row. Keep the full light range while softening the largest jump.
+func _fringe_contrast(frame: Image) -> Vector2:
+	var total := Vector2.ZERO
+	for x: int in range(380, 420):
+		var previous := _luma(frame.get_pixel(x, 145))
+		var low := previous
+		var high := previous
+		var peak := 0.0
+		for y: int in range(146, 202):
+			var value := _luma(frame.get_pixel(x, y))
+			peak = maxf(peak, value - previous)
+			low = minf(low, value)
+			high = maxf(high, value)
+			previous = value
+		total += Vector2(peak, high - low)
+	return total / 40.0
 
 
 func _fringe_row(frames: Array[Image], start: int) -> float:

@@ -209,7 +209,9 @@ void vertex() {
 			// Draw the same fringe up and back for a tied cut.
 			pa.yz -= vec2(0.5, 0.2) * CUSTOM1.yz;
 		}
-		UV = CUSTOM0.zy;
+		// The cap uses the varying height and arc for shading. The
+		// free UV tapers scalp visibility into the first dense ring.
+		UV = vec2(CUSTOM0.z, roots ? 0.17 : 0.0);
 	} else if (v_part == 6.0 && alternate) {
 		// Only the loose temple rings have a nonzero offset.
 		pa.x += UV.x;
@@ -348,7 +350,7 @@ void fragment() {
 		float curl = v_c0.x;
 		float h = v_c0.y;
 		float u = v_c0.z;
-		float root = 1.0 - smoothstep(0.5, 1.0, v_c0.w);
+		float root = 1.0 - smoothstep(0.5, 1.0, v_c0.w - UV.y);
 		float span = fwidth(u) * 18.0 + fwidth(h) * 4.0;
 		float visible = 1.0 - smoothstep(0.26, 0.60, span);
 		float light = 0.0;
@@ -359,8 +361,17 @@ void fragment() {
 			light = visible * mix(0.60, 1.0, smoothstep(0.0, 0.065, v_hair.r)) * (0.67 * bend + (0.16 + 0.12 * curl) * ridge);
 		}
 		alb *= 1.0 + light - 0.16 * root;
-		alb = mix(alb, v_skin.rgb, root * (0.30 - 0.31 * light));
+		// Expose scalp between the last fibres. Keep the same coverage
+		// and vary density with the resolved locks instead of cutting holes.
+		float skin = root * (0.71 - 0.39 * light);
+		alb = mix(alb, v_skin.rgb, skin);
+		sss = 0.35 * skin;
 		spec *= (0.84 + 0.5 * light) * (1.0 - root);
+	} else if (v_part == 5.0) {
+		// Silver roots already expose 34% scalp in hh_shade.
+		float root = 1.0 - smoothstep(0.5, 1.0, v_c0.w - UV.y);
+		alb = mix(alb, v_skin.rgb, 0.49 * root);
+		sss = 0.22 * root;
 	} else if (v_part == 6.0) {
 		// Both faces of the loose hair share one arc. Keep broader locks
 		// through the bend, fading them where a pixel spans a whole lock.

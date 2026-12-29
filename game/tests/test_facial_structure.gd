@@ -1248,13 +1248,18 @@ func test_crowd_crown_follows_the_detailed_profile() -> void:
 
 # Compare in chin-relative metres so a taller resident cannot disguise a
 # flattened tip. Both meshes include the resident's own vertical nose offset.
-func _profile_tip(p: BodyParams, crowd: bool) -> Vector2:
+func _profile_mesh(p: BodyParams, crowd: bool) -> HumanMesh:
 	var m := HumanMesh.new()
 	m.p = p
 	m.j = HumanSkeleton.joints(p)
 	m.crowd = crowd
 	m.detail = HumanMesh.DETAIL_CROWD if crowd else HumanMesh.DETAIL_NEAR
 	m._trunk(14 if crowd else 52)
+	return m
+
+
+func _profile_tip(p: BodyParams, crowd: bool) -> Vector2:
+	var m := _profile_mesh(p, crowd)
 	var peak := Vector2.ZERO
 	for v: Vector3 in m._v:
 		var y := v.y - p.chin_y
@@ -1272,6 +1277,35 @@ func test_crowd_nose_tip_follows_the_detailed_profile() -> void:
 		print("    %s nose depth %.2f mm height %.2f mm" % [kind, gap.x, gap.y])
 		check(near.x > 0.0 and crowd.x > 0.0, kind + " both profiles have a tip")
 		check(gap.x < 1.0 and gap.y < 1.0, kind + " tip stays within a millimetre")
+
+
+# Intersect the centre line at fixed anatomical heights. This compares
+# the actual triangles even where the two meshes use different rows.
+func _profile_depth_mm(m: HumanMesh, level: float) -> float:
+	var y := m.p.chin_y + level * m.p.head_h
+	var prev := Vector3.INF
+	for point: Vector3 in m._v:
+		if point.z <= 0.0 or absf(point.x) > 0.00001:
+			continue
+		if prev.y <= y and point.y > y:
+			return 1000.0 * lerpf(prev.z, point.z, inverse_lerp(prev.y, point.y, y))
+		prev = point
+	return NAN
+
+
+func test_crowd_lip_projection_between_chin_and_nose() -> void:
+	for kind: String in ["male", "female"]:
+		var p := BodyParams.from_identity(BodyParams.canonical(kind))
+		var near := _profile_mesh(p, false)
+		var shared := _profile_mesh(p, true)
+		var total := 0.0
+		for row: int in range(4, 37):
+			var level := 0.01 * row
+			total += absf(_profile_depth_mm(near, level) - _profile_depth_mm(shared, level))
+		var relief := _profile_depth_mm(shared, 0.21) - _profile_depth_mm(shared, 0.26)
+		print("    %s mean profile error %.2f mm, lip relief %.2f mm" % [kind, total / 33, relief])
+		check(total / 33 < 1.0, kind + " profile stays close to the detailed outline")
+		check(relief > 2.0 and relief < 6.0, kind + " upper lip projects ahead of the philtrum")
 
 
 func test_crowd_cheek_and_socket_slopes() -> void:

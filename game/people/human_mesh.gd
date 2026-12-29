@@ -973,7 +973,7 @@ func _trunk(n: int) -> void:
 	# ahead of the chin. Use only part of that relief on flatter profiles.
 	# A full lower lip already occupies part of the hollow above the chin.
 	var room := clampf(0.003 + _chin_projection - 0.42 * _lower_lip, 0.0, 0.0026)
-	_mouth_pad = 0.0 if crowd else room * smoothstep(18.0, 22.0, p.age) * smoothstep(0.00275, 0.0016, _chin_projection)
+	_mouth_pad = room * smoothstep(18.0, 22.0, p.age) * smoothstep(0.00275, 0.0016, _chin_projection)
 	# Leave space for the philtrum when the nose sits low. The upper
 	# lip follows part of the drop, with some independent variation.
 	if not crowd:
@@ -1137,10 +1137,24 @@ func _trunk(n: int) -> void:
 		var face_uv := is_head and v >= 0.0
 		var eye_blend := smoothstep(0.36, 0.46, v) if face_uv else 0.0
 		var mouth_width := lerpf(_mouth_scale, 1.0, smoothstep(0.235, 0.31, v)) if face_uv else 1.0
-		# The crowd rings at 0.291 and 0.408 miss the nose tip.
-		# Lower just the central vertex. Shifting the whole ring
-		# leaves a horizontal crease across both cheeks.
-		var tip_column := n / 2 if crowd and ri == ys.size() + 4 else -1
+		# The regular rows at 0.174 and 0.291 miss both the lip crest
+		# and the hollow below the nose. Move only the centre sample
+		# of each row, preserving the fitted cheek and eye columns.
+		var centre_level := v
+		var chin_pad := 0.0
+		if crowd and is_head:
+			var row := ri - ys.size()
+			if row == 4:
+				centre_level = 0.362
+			elif _orbit_fit > 0.0:
+				if row == 3:
+					centre_level = 0.270
+				elif row == 2:
+					centre_level = 0.207
+				elif row == 1:
+					# The segment to the lip spans the chin prominence
+					# at 0.085. Recover half the missing projection.
+					chin_pad = 0.009 * p.head_h
 		for i: int in n:
 			var th := angles[i]
 			var cx := cosines[i]
@@ -1149,7 +1163,7 @@ func _trunk(n: int) -> void:
 			var raised := 0.0
 			var around: float
 			var panel_edge := opening + signf(cx) * drift if panels else 0.0
-			var level := 0.362 if i == tip_column else v
+			var level := centre_level if i == n / 2 else v
 			if is_head:
 				# The neutral skull uses abs(x) and signed depth. Opposite
 				# columns have the same radius. Weights, UVs and expression
@@ -1158,6 +1172,8 @@ func _trunk(n: int) -> void:
 					radii[i] = _face_r(cx, sz, level, neck_radii[i])
 				var r := radii[mini(i, n - i)]
 				pos = ring_c + Vector3(cx * r, (level - v) * p.head_h, sz * r)
+				if i == n / 2:
+					pos.z += chin_pad
 				if not crowd and sz > 0.0 and v > 0.081 and v < 0.30:
 					pos.y += _mouth_shift(v, pos.x) + _corner_shift(v, pos.x)
 				# Move the nasal rings as a unit. Keep the lips, eyes and
@@ -1800,6 +1816,10 @@ func _arm(sg: float, n: int) -> int:
 	# The near palm supplies the terminal ring at the wrist.
 	for ri: int in (rings if crowd else rings - 1):
 		var t: float = lerpf(prof[0][0], prof[prof.size() - 1][0], float(ri) / float(rings - 1)) * s
+		if crowd and (ri == 1 or ri == 2):
+			# Put the next sleeve section over the deltoid. Uniform
+			# spacing left almost 90 mm between the cap and biceps.
+			t = (0.033 if ri == 1 else 0.122) * s
 		var edge: bool = cuff and ri == rings - 2
 		var band: bool = cuff and ri == rings - 3
 		var fold: bool = cuff and ri == rings - 4
@@ -1827,7 +1847,18 @@ func _arm(sg: float, n: int) -> int:
 		r += s * cloth * tailoring
 		if not crowd and p.sleeve > 0.9:
 			r += s * cloth * (0.0026 * sin(41.0 * along + sg) - 0.007 * smoothstep(0.89, 0.97, along))
-		if not crowd and t < 0.15 * s:
+		if crowd and ri == 0:
+			# Start inside the sloping shirt at the shoulder ridge.
+			# Leave enough overlap for the upper arm to swing forward.
+			c.x -= sg * 0.010 * s
+			c.y += 0.011 * s
+			fs *= 0.78
+		elif crowd and (ri == 1 or ri == 2):
+			# Keep widening below the shoulder. A constant width down
+			# to the biceps reads as a square edge in rear views.
+			ls *= 1.04 if ri == 1 else 1.17
+			fs *= 0.93 if ri == 1 else 1.08
+		elif not crowd and t < 0.15 * s:
 			# Round the deltoid into the shoulder seam instead of ending
 			# the sleeve with a flat cap beside the sloping shirt.
 			var crown := 1.0 - smoothstep(-0.03, 0.075, t / s)
@@ -1850,7 +1881,9 @@ func _arm(sg: float, n: int) -> int:
 		for i: int in n:
 			var th: float = -PI * 0.5 + TAU * float(i) / float(n)
 			var pos: Vector3 = c + fr[0] * (cos(th) * r * ls) + fr[1] * (sin(th) * r * fs)
-			if not crowd and t < 0.07 * s:
+			if crowd and ri == 0:
+				pos.y -= (pos.x - c.x) * sg * 0.42
+			elif not crowd and t < 0.07 * s:
 				# Carry the shirt slope across the shoulder point, easing
 				# into the deltoid rather than forming a shelf above it.
 				pos.y -= (pos.x - c.x) * sg * 0.28 * (1.0 - smoothstep(-0.03, 0.07, t / s))
