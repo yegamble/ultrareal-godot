@@ -111,6 +111,34 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Light over the hood · 2026-12-29
+
+[Five-metre comparison](docs/reports/crowd-shoulder-light.md) from c9cd72b to b9074e1. Repeat the [hoodie turn](#hood-contact-and-snapshot-interpolation--2026-12-29) and sample the fourth resident inside the blond lock. In the 112 × 126 tile, use x29–39 and y63–78 inclusive. Convert RGB to 8-bit luma (0.299 R + 0.587 G + 0.114 B). Take the largest drop in the mean over two rows and separately count the most columns dropping at least 20 together.
+
+| Held frame, Medium | Largest drop | Columns out of 11 |
+|---|---:|---:|
+| Original | 22.36 | 9 |
+| Disable sun shadows for diagnosis | 22.55 | 9 |
+| Average direction across ten row intervals | 16.91 | 6 |
+| Extend the upper span by one interval and fade earlier | 15.64 | 3 |
+
+Through frames 24–36 the largest drop eased from 21.91–24.18 to 11.00–14.91. At the ends, x22–48 and y86–100, at most two pixels per frame changed sides of the R−B > 4 colour threshold. In three blond and two dark interior patches on the enlarged street frames, four displayed rows apart, the drops were 1.0–5.6 and 2.8–4.8. No column dropped 20. Those comparisons describe the shape of the light change. They do not set an exposure or resolution target.
+
+The regression test measures the angle between successive normals along ten outer columns. The peak row average fell from 8.74° to 7.10° and 10.14° to 7.97° on two builds. Across the columns, row averages remained at least 13.99°. All 63 hair tests passed.
+
+**Face trials.** Extending the upper lid’s skylight over the filtered lash took the Medium walking iris down to 49.8% contrast and four pixels wide. Starting the change farther above the lash restored 50.2% and five pixels. In Laptop shade, the weaker outer lid showed only 3.6% and 7.1% lift in those trials against a 13.5% minimum. With both changes discarded, the Medium lid, rest, jaw and temple checks passed. Laptop shade passed with 15.1% and 24.5% lift.
+
+**128 speakers.** Use the [same two readback orders](#hood-contact-and-snapshot-interpolation--2026-12-29) on Linux, EPYC 9V74 VM, four CPUs of quota, CPUs 0–3, Godot 4.5.2 and Vulkan llvmpipe. The five detailed meshes kept 40,888 vertices and 239,829 indices. All 123 shared speakers remained. The pooled medians moved −3.61% on Laptop and +2.16% on Medium. The direction reversed with order on both presets. These are software readbacks. No M2-class GPU or Mac was available.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 1,065.8 (949–1,313) | 1,027.4 (959–1,473) | 35 | 997,023 |
+| Medium, 0.80 FSR2 | 1,512.6 (1,290–2,047) | 1,545.3 (1,380–2,012) | 45 | 1,501,819 |
+
+Median construction time per detailed mesh rose from 38.964 to 40.993 ms over 30 five-person batches per version. The first order went up 5.273 ms and the reverse order went down 0.304 ms. The extra normal work runs once at build time on the affected cuts.
+
+**One-minute stress trace.** `python3 -B tools/trace_walk_linux.py --minute --crowd` passed the extra 100 ms limit on this run. All 8,276 frames submitted 128 walkers. The longest frame took 95.546 ms, with 92.900 ms for people. Detailed posing took 88.163 ms including 65.274 ms in arm targets. The external sampler had a 72.062 ms gap. The surrounding interval overlapped 90 ms of reported virtual CPU steal. These observations cannot establish the cause of this delay or the earlier 255.672 ms hitch.
+
 ## Hood contact and snapshot interpolation · 2026-12-29
 
 [Five-metre renders](docs/reports/crowd-nape-and-lids.md#how-hair-falls-over-a-hood) compare 32645c6 with ee881eb on the [same Linux VM](#hair-roots-and-pose-preparation--2026-12-29). Only the detailed long cut on hoodies changes. There are no extra simulation steps, material passes or strands.

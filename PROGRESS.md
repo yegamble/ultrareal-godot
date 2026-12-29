@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-29
 
+- [Hair over the hood](docs/reports/crowd-shoulder-light.md). The sharpest two-pixel drop in the blond lock fell from 22–24 to 11–15 luma levels through a turn. Both eyelid trials lost contrast in shade. The existing eye shader stays in place. [Linux costs](BENCHMARKS.md#light-over-the-hood--2026-12-29). The lower locks still bunch together.
+
 - [Nape and upper lids](docs/reports/crowd-nape-and-lids.md). The pale spot behind the ear disappeared in 13 turn samples. A second cut removed the spike left by the first. Both walking eye checks passed after narrowing the lid curve. A [second pass](docs/reports/crowd-nape-and-lids.md#how-hair-falls-over-a-hood) cleared the hood in 26 sampled poses. The blond tips still shade abruptly and one eye socket stays dark. [Direct interpolation](BENCHMARKS.md#hood-contact-and-snapshot-interpolation--2026-12-29) matched 983,040 more samples and reduced typical moving scans by about 13 µs. [Linux replay and IPC timing](BENCHMARKS.md#hair-roots-and-pose-preparation--2026-12-29) matched 414,720 pose input pairs. The isolated IPC High walk exceeded 60 ms for people. The historical hitch remains open.
 
 - [Hair at the jaw](docs/reports/crowd-jaw-locks.md). The copper tip cleared the chin in all 13 turn samples. A second pass rounded a straight ledge below the ear. [Linux replays](BENCHMARKS.md#hair-at-the-cheek-and-rig-updates--2026-12-29) matched 15,120 rig poses with fewer writes during hand release. Deep eye shadows, blunt tips and the long hitch remain open.
