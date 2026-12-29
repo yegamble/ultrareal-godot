@@ -562,13 +562,20 @@ func _check_beards(crowd: CrowdRenderer) -> bool:
 	cam.look_at(Vector3.UP * p.eye_y)
 	cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))
 	var frames: Array[Image] = []
+	var clean := Vector3i.ZERO
 	for mode: int in 4:
 		p.age = 17.0 if mode == 0 else 35.0
-		# Seeds 84 and 4 share the same resting mouth and side bias.
-		p.seed = 84 if mode == 2 else 4
+		# Both seeds have the same part, resting mouth, bias and brow.
+		p.seed = 870 if mode == 2 else 4
 		p.beard = mode >= 2
+		var look := CrowdRenderer.pack_look(p, 0.25)
+		if mode == 0:
+			clean = look
+		elif look.x != clean.x or look.z != clean.z or (look.y & ~(7 << 24)) != clean.y:
+			push_error("Facial hair comparison changed another appearance trait")
+			return false
 		crowd.begin()
-		crowd.add(0, Transform3D.IDENTITY, CrowdRenderer.pack_look(p, 0.25), true, 0.0, 0.0, 0.0, 0.0, 0.0)
+		crowd.add(0, Transform3D.IDENTITY, look, true, 0.0, 0.0, 0.0, 0.0, 0.0)
 		crowd.commit()
 		await process_frame
 		RenderingServer.force_draw(false, 0.05)
