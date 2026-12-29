@@ -111,6 +111,64 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Silver hair and crowd submission · 2026-12-29
+
+[Four iterations with native crops](docs/reports/crowd-conversation-height.md#silver-hair-and-facial-depth-in-the-shared-model) after c2b5bdf. Linux x86-64, four CPUs of quota on an EPYC 9V74 VM, Godot 4.5.2. Vulkan uses llvmpipe software rendering. M2 Air and MacBook Neo remain unverified.
+
+Compare the horizontal differences of 8-bit luma within a 22 × 12 px patch of hair. For each translation by 3–10 px across and −5 to 5 down, take the Pearson correlation on the overlap. Report the median of the highest correlation over nine placements within one pixel of the nominal crop. A repeated shape scores high. Blurring can also lower this score, so check the standard deviation of the differences at the central placement.
+
+| Five-metre profile, x 797 y 428 in the 1600 × 900 frame | Repeat | Edge deviation |
+|---|---:|---:|
+| c2b5bdf | 0.682 | 5.69 |
+| Soft trial | 0.410 | 3.48 |
+| Stronger clumps | 0.412 | 8.68 |
+| Narrower sweep | 0.471 | 7.72 |
+| Curved sweep | 0.264 | 8.74 |
+
+Sample MOT17-09 at frames 108, 126, 132 and MOT17-02 at frames 300, 326, 385, zero-based. For 960 × 540 video the upper left coordinates are (696,155), (610,143), (586,141), (528,211), (544,211), (586,211). Repeats ranged from 0.257 to 0.479, deviations from 9.08 to 16.52. Lighting, focus and compression differ. A single patch can miss an artificial outline or a broad dark spot.
+
+For a separate regression check run `res://devtools/crowd_face_preview.gd` with mode `silver` on the same High setup as `scalp`. A 450p viewport and narrower lens preserve pixel scale. This uses a single patch and normalized dot products without subtracting the mean. The earlier shader failed at 0.622. The revision passed at 0.484 with RMS edge contrast of 9.45 against 7.61. The guard requires less than 0.60 and more than 4.0 respectively.
+
+A second, single-placement check uses the preview's dot product on the other street views. In the 18 × 9 patch at (782,425) the three-quarter repeat rose from 0.614 to 0.690 on the narrower sweep before dropping to 0.369. On the front 20 × 7 patch at (789,423), it stayed effectively level at 0.615 and 0.616. These small samples are sensitive to positioning.
+
+In the front street shot the upper nose and cheeks used to change little beside the dark eyes. Around (807,446), compare the standard deviation of luma in a 14 × 5 patch starting three pixels below the eye line with a 22 × 5 strip centred on it. The median ratio across the same nine offsets rose from 0.363 to 0.649 in the narrow sweep trial and settled at 0.586 after softening the transition. The original and final eye strips both measured about 14.75. In MOT17-09 at frame 108, around (708,178), the ratio was about 0.73 with glasses. This checks relative contrast only.
+
+The 37-frame Laptop turn starts after 12 frames of warmup. Pool four 18 × 9 crown patches starting at (46,21) in each of the first four 112 × 126 crops. The 95th percentile absolute change between successive frames was 1.30 luma levels on both builds over 24 still intervals. Across twelve turning intervals it rose from 3.89 to 5.00. Fixed image patches include moving highlights, so this cannot separate shimmer from motion. No popping was apparent in the independent review. A dark patch over the ear remains visible.
+
+### CPU and upload cost
+
+The first implementation checked individual slots. A separate headless microbenchmark submitted 128 instances across two templates, alternating 64-frame batches in forward and reverse order. Across 42 batches per variant the original, per-slot and per-template versions took median 156, 178 and 165 µs per static frame and 165, 196 and 185 µs per moving frame. The two exploratory cache variants sampled the probe switch once per batch of residents. The retained version compares packed slices in engine code at commit time. It still slices every visible template and keeps up to 50 KiB of prior data. It avoids redundant uploads, with no benefit to upload count during continuous motion.
+
+The earlier slot check on CPUs 0,1,3,4 failed both optional minute traces. The 157.668 ms walk frame included 106.292 ms in physics. Its longest CPU instance write reused the slot without changing the basis or look, and all 7.774 ms fell in a sampler gap. The 243.886 ms crowd frame included 93.152 ms of visibility and a longest write of 0.822 ms. The surrounding CPU 4 interval recorded 170 ms of steal, with 90 ms around visibility. These counters overlap. Neither case identifies the cause of the historical 255.672 ms frame.
+
+On CPUs 0–3, repeat the [128-person grid](#crowd-conversation-height--2026-12-29) in the order below. These are headless PeopleSystem medians in ms after 60 warmup updates and 480 measured updates at a step of 1/60 s. In the last row each resident receives a new position at 1.3 m/s before each timed update. Count uploads in a separate run. Two occupied templates used to require 960 submissions in each case.
+
+| Activity | Previous | Revised | Revised | Previous | Revised uploads |
+|---|---:|---:|---:|---:|---:|
+| Idle | 1.282 | 1.221 | 1.618 | 1.062 | 0 |
+| 8 speaking | 1.729 | 1.402 | 1.585 | 1.110 | 820 |
+| 128 speaking | 2.170 | 1.745 | 2.436 | 1.872 | 922 |
+| 128 walking | 3.084 | 3.259 | 2.931 | 3.967 | 960 |
+
+All runs retained 128 residents. Idle medians averaged 0.248 ms higher and walking medians 0.431 ms lower, with the direction reversing between pairs. CPU savings are unproven. A moving template still uploads every frame. The longest individual update measured 133.802 ms before and 46.082 ms after.
+
+For rendering use the [same synchronized grid readback](#crowd-conversation-height--2026-12-29) with every third speaker assigned the street subject's silver tone. Pool ten measured frames per run after four warmups, two runs per version in opposite orders. The earlier per-slot experiment increased Laptop and Medium medians by 5.2% and 4.5% respectively, including single readbacks of 22.75 and 12.99 seconds. These costs include the software renderer and readback. The following repeat measures the final renderer.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 1,051.8 (879–2,533) | 1,070.5 (910–1,305) | 15 | 787,974 |
+| Medium, 0.80 FSR2 | 1,403.4 (1,199–1,571) | 1,477.8 (1,268–2,217) | 25 | 1,313,290 |
+
+The revised medians rose 1.8% on Laptop and 5.3% on Medium. Both were slower in both orders. This is a potential rendering cost. Draw and primitive counts were identical. The per-slot and final cache versions produced byte-identical PNGs for all 37 Laptop turn frames and the Medium front. All 18 crowd preview modes passed on the final code.
+
+**Frame traces.** Both underlying Godot tests passed, but both [one-minute checks](#complete-walk-intervals) failed the additional 100 ms wall limit on CPUs 0–3.
+
+- Laptop walk, 8,352 frames, 37 visible at peak, p99 15.857 ms. Frame 6,640 lasted 163.203 ms with 130.275 ms in physics, including 53.772 ms in people physics. The people process took 4.262 ms. A 91.960 ms sampling gap and CPU migration limit attribution.
+- The slowest observed CPU buffer write in the retained walk frames came on frame 231. It took 46.701 ms with no basis or appearance change, no tilt and zero uploads. Only one sample landed inside. A gap covered 42.406 ms of the write and the CPU 1 bracket recorded 50 ms of steal with no quota throttling. This rules out a buffer upload for this particular stall.
+- The crowd trace kept at least 128 visible over 7,764 frames. Its 123.015 ms peak included 24.640 ms ranking residents, 21.727 ms applying detailed rigs and 13.987 ms posing them. The largest write in that frame took 5.443 ms, changed the basis and kept the look. Three templates uploaded. The CPU 0 bracket recorded 30 ms of steal.
+
+Each retained write has a separate start and length, independent of which resident took longest overall. The Linux sampler reports observations and gaps for that interval. Check repeated physics steps and resident ranking next. The original hitch is unresolved.
+
 ## Crowd conversation height · 2026-12-29
 
 [Game captures](docs/reports/crowd-conversation-height.md) against ed172da. In 384 ticks at 60 Hz the pair's vertical pupil codes leave centre at tick zero, before the neck starts at 50 ms. Pitch first reaches a full encoded step at tick four. The eye anchors at 1.501 and 1.662 m imply 6.89° elevation. Both shared heads previously stayed level. The first trial rounded to ±7.16° and mirrored on 295 of 344 ticks from tick 40. At 60–85% neck contribution and different settling rates, the shorter person looks up 4.30° and the taller one down 5.73° between nods. The rounded values never mirror in this sample, though only 41 ticks deviate from that dominant pair.
