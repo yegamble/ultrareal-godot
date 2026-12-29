@@ -3,7 +3,7 @@ import io
 import json
 import os
 import sys
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import TestCase, skipUnless
 from unittest.mock import patch
 
@@ -11,6 +11,16 @@ import trace_walk_linux as trace
 
 
 class WalkTraceTest(TestCase):
+    def test_ipc_selects_only_the_high_walk(self):
+        self.assertEqual(trace.parse_args(["--ipc"]).test, "test_sim_frametime:test_ipc_frametime_walk_people")
+        self.assertEqual(trace.parse_args([]).test, "frametime_walk_laptop")
+        self.assertEqual(trace.parse_args(["--minute"]).test, "frametime_walk_laptop")
+        self.assertEqual(trace.parse_args(["--minute", "--crowd"]).test, "test_cpu_cost_50_and_128_people")
+        for other in ("--minute", "--crowd"):
+            with self.subTest(other=other), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as err:
+                trace.parse_args([other, "--ipc"])
+            self.assertEqual(err.exception.code, 2)
+
     def report(self, rows, **extra):
         result = io.StringIO()
         with redirect_stdout(result):
@@ -332,6 +342,40 @@ class WalkTraceTest(TestCase):
         self.assertNotIn("cpu_steal_ms", window)
         resident = dict(start_us=55672, drive_us=5, pose_us=5, prep_us=2, write_us=9600)
         self.assertNotIn("crowd_write_window", self.report(rows, crowd_resident=resident))
+
+    def test_individual_rig_excludes_other_updates(self):
+        rows = [(40, 1, 0, "R", "", 0, 0, None), (95, 1, 1, "R", "", 3, 0, None),
+                (110, 1, 2, "S", "rig", 4, 0, None), (130, 1, 2, "S", "next", 5, 0, None),
+                (301, 2, 7, "R", "", 9, 0, None)]
+        totals = {"people.near_rig": 60000}
+        rig = dict(start_us=55672, duration_us=30000, ordinal=2)
+        window = self.report(rows, near_rig=rig, steps_us=totals)["near_rig_window"]
+        self.assertEqual(window["interior_samples"], 1)
+        self.assertEqual(window["wait_sites"], {"rig": 1})
+        self.assertNotIn("near_rig_window", self.report(rows, steps_us=totals))
+        self.assertNotIn("near_rig_window", self.report(rows, near_rig={}))
+
+    def test_near_drive_and_rig_keep_separate_windows(self):
+        rows = [(40, 1, 0, "R", "", 0, 0, None), (95, 1, 1, "R", "", 3, 0, None),
+                (110, 1, 2, "S", "drive", 4, 0, None), (130, 1, 2, "S", "rig", 5, 0, None),
+                (301, 2, 7, "R", "", 9, 0, None)]
+        drive = dict(start_us=55672, duration_us=30000, ordinal=1)
+        rig = dict(start_us=85672, duration_us=10000, ordinal=2)
+        data = self.report(rows, near_drive=drive, near_rig=rig)
+        self.assertEqual(data["near_drive_window"]["interior_samples"], 1)
+        self.assertEqual(data["near_drive_window"]["wait_sites"], {"drive": 1})
+        self.assertEqual(data["near_rig_window"]["wait_sites"], {"rig": 1})
+        self.assertNotIn("near_drive_window", self.report(rows, near_rig=rig, steps_us={"people.near_drive": 30000}))
+
+    def test_unsampled_or_invalid_near_drive_has_no_scheduler_deltas(self):
+        rows = [(40, 1, 0, "R", "", 0, 0, None), (301, 1, 1, "S", "later", 3, 0, None)]
+        drive = dict(start_us=55672, duration_us=32386)
+        window = self.report(rows, near_drive=drive)["near_drive_window"]
+        self.assertEqual(window["interior_samples"], 0)
+        self.assertAlmostEqual(window["max_sample_gap_overlap_ms"], 32.386)
+        self.assertNotIn("cpu_steal_ms", window)
+        for invalid in ({}, dict(drive, start_us=-1), dict(drive, start_us=250000), dict(drive, duration_us=0)):
+            self.assertNotIn("near_drive_window", self.report(rows, near_drive=invalid))
 
     def test_visibility_in_one_gap_preserves_only_timing(self):
         rows = [(40, 1, 0, "R", "", 0, 0, None), (301, 1, 1, "S", "later", 3, 0, None)]

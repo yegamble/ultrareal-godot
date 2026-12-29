@@ -466,6 +466,29 @@ func test_delayed_activity_across_wrapped_history() -> void:
 	check_near(person.pos.z, 0.3, 0.0001, "extrapolation still stops after a quarter second")
 
 
+func test_interpolation_uses_both_sides_of_a_tied_arrival() -> void:
+	var p := Person.new()
+	# The interval leading to the tied arrivals crosses the end of the ring.
+	for i: int in Person.RING + 1:
+		p.push(float(i), Vector3.RIGHT * i, 3.0, 1.0, HumanPose.ACT_WALK, 0)
+	var at := float(Person.RING)
+	p.push(at, Vector3.RIGHT * 20.0, -3.0, 3.0, HumanPose.ACT_TALK, 1)
+	p.push(at + 1.0, Vector3.RIGHT * 24.0, 3.0, 1.0, HumanPose.ACT_WALK, 0)
+	p.sample(at)
+	check(p.pos.x == 20.0 and p.indoors and p.speed == 3.0, "select the last tied arrival")
+	p.sample(at - 0.5)
+	check(p.pos.x == at - 0.5 and not p.indoors, "rewind across the wrap to the first tied arrival")
+	p.sample(at + 0.5)
+	check(p.pos.x == 22.0 and p.speed == 2.0 and not p.indoors, "midpoint chooses the later flags")
+	check_eq(p.activity, HumanPose.ACT_WALK, "later activity")
+	check_near(p.heading, lerp_angle(-3.0, 3.0, 0.5), 0.000001, "short turn across the angle seam")
+	# A sub-100 us interval keeps the same denominator floor.
+	p.push(at + 1.00005, Vector3.RIGHT * 28.0, 0.0, 0.0, HumanPose.ACT_IDLE, 1)
+	p.sample(at + 1.000025)
+	check_near(p.pos.x, 25.0, 0.0001, "do not amplify tiny arrival differences")
+	check(not p.indoors and p.activity == HumanPose.ACT_WALK, "tiny interval keeps the earlier state")
+
+
 func test_interpolation_continuity() -> void:
 	var person := Person.new()
 	person.set_identity(_ident(1, 1, 30, 1.8))
@@ -1008,6 +1031,8 @@ func test_cpu_cost_50_and_128_people() -> void:
 				"frame_ms": frame_peak_us / 1000.0, "steps_us": frame_probes,
 				"visibility": PeopleSystem.visibility_timing(frame_probes, frame_counts, frame_peak_end - frame_peak_us),
 				"crowd_resident": frame_resident,
+				"near_drive": PeopleSystem.drive_timing(frame_counts, frame_peak_end - frame_peak_us),
+				"near_rig": PeopleSystem.rig_timing(frame_counts, frame_peak_end - frame_peak_us),
 				"crowd_write": PeopleSystem.crowd_write_timing(frame_probes, frame_counts, frame_peak_end - frame_peak_us),
 				"heartbeat_late_ms": hb.max_late_ms(frame_peak_end - frame_peak_us, frame_peak_end),
 				"physics_steps": frame_counts.get(&"people_physics_steps", 0),
@@ -1024,6 +1049,8 @@ func test_cpu_cost_50_and_128_people() -> void:
 				"frame_ms": (peak_end - peak_start) / 1000.0, "steps_us": peak_probes,
 				"visibility": PeopleSystem.visibility_timing(peak_probes, peak_counters, peak_start),
 				"crowd_resident": peak_resident, "heartbeat_late_ms": peak_late,
+				"near_drive": PeopleSystem.drive_timing(peak_counters, peak_start),
+				"near_rig": PeopleSystem.rig_timing(peak_counters, peak_start),
 				"crowd_write": PeopleSystem.crowd_write_timing(peak_probes, peak_counters, peak_start),
 			}))
 		check_eq(submitted, n, "every measured frame includes every walker")
@@ -1082,6 +1109,61 @@ func test_pose_support_preserves_the_sample_and_floor_cache() -> void:
 	sys.free()
 
 
+func test_stationary_drive_keeps_floor_and_delayed_inputs_current() -> void:
+	var sys := _system()
+	var identity := _ident(1, 0, 38, 1.65)
+	sys._on_identity([identity])
+	var p: Person = sys.people[1]
+	var seat := Vector3(2.0, 0.45, 0.0)
+	p.push(1.0, Vector3.ZERO, 0.0, 0.0, HumanPose.ACT_IDLE, 2)
+	for i: int in 2:
+		p.push(1.0, seat, 0.5, 0.0, HumanPose.ACT_TALK, 1)
+	check(not p.sample_visible(1.25, Vector3.ZERO, 0.0, 10.0, 0.5), "first sample hidden")
+	p.floor_valid = true
+	p.floor_indoor = true
+	p.floor_at_pos = seat
+	check(p.sample_visible(1.25, seat, 0.0, 10.0, 0.5), "now at the seat")
+	p.drive_pose(sys)
+	check(p._steady_driven and p.pose.seated_by_height and p.pose.pos == seat, "first visible frame supplies the pose")
+	check(not p.drive_pose(sys), "steady seat reuses support")
+	p.hold = 0.25
+	p.sample_visible(1.25, Vector3.ZERO, 0.25, 10.0, 0.5)
+	p.drive_pose(sys)
+	check(p.pose.pos == Vector3.ZERO and p.pose.activity == HumanPose.ACT_IDLE and p.pose.outdoors, "rewind to oldest tie")
+	p.sample_visible(1.5, seat, 0.25, 10.0, 0.5)
+	p.drive_pose(sys)
+	check(p.pose.pos == seat and not p.pose.outdoors, "release into the same indoor sample")
+	p.shift(Vector3.UP)
+	p.drive_pose(sys)
+	check_eq(p.pose.floor_y, p.pos.y, "vertical origin shift refreshes floor")
+	sys._on_identity([identity])
+	p.drive_pose(sys)
+	check(p.pose.heading == 0.5 and p.pose.activity == HumanPose.ACT_TALK, "replacement pose needs current inputs")
+	p.push(2.0, Vector3.LEFT, 0.25, 0.0, HumanPose.ACT_SLEEP, 3)
+	for i: int in 2:
+		p.push(2.0, Vector3.LEFT, 0.25, 0.0, HumanPose.ACT_SLEEP, 1)
+	p.sample(2.1)
+	p.drive_pose(sys)
+	check(p._steady_driven and p.lie_resolved and p.pose.pos == Vector3.LEFT, "fresh stationary suffix after re-entry")
+	sys._on_place([{"id": 1, "building": 77}])
+	p.drive_pose(sys)
+	check(p.lie_resolved and p.pose.lie_yaw == 0.25 + PI, "place change refreshes sleep direction")
+	sys._on_identity([identity])
+	p.drive_pose(sys)
+	check(p.pose.lie_yaw == 0.25 + PI, "replacement pose still faces along the bed")
+	p.floor_cache = -0.4
+	p.drive_pose(sys)
+	check(p.pose.seated_by_height and p.pose.floor_y == -0.4, "changed support reaches the same sample")
+	p.floor_valid = false
+	check(p.drive_pose(sys), "trace the invalidated support query")
+	check(p.floor_valid and p.pose.floor_y == p.pos.y, "floor invalidation survives a stationary sample")
+	for i: int in 2:
+		p.push(3.0, Vector3.LEFT, INF, 0.0, HumanPose.ACT_IDLE, 1)
+	p.sample(3.1)
+	p.drive_pose(sys)
+	check(not p._steady_driven, "never reuse inputs the solver may repair")
+
+
 func test_converted_workplace_and_stair_heights() -> void:
 	var sys: PeopleSystem = _system()
 	var w := SimWorld.new()
@@ -1109,6 +1191,16 @@ func test_converted_workplace_and_stair_heights() -> void:
 	p.indoors = true
 	check_near(sys.floor_at(p, 1.1, 0.0, 0.0), 0.0, 0.001, "walking below the flight")
 	check_near(sys.floor_at(p, 1.1, 0.0, 2.3), 2.4, 0.001, "walking up the flight")
+	for i: int in 2:
+		p.push(float(i), Vector3(1.1, 2.3, 0.0), 0.0, 0.0, HumanPose.ACT_IDLE, 1)
+	p.sample(1.0)
+	p.drive_pose(sys)
+	check_near(p.pose.floor_y, 2.4, 0.001, "stationary support on a tread")
+	sys._on_place([{"id": 1, "building": 77, "room": 2}])
+	check(p.floor_valid, "changing rooms keeps the same building floor")
+	sys._on_place([{"id": 1, "building": 78}])
+	p.drive_pose(sys)
+	check_eq(p.pose.floor_y, p.pos.y, "the old building cannot support the same sample in a new one")
 	sys.world = null
 	bs.free()
 	w.free()
@@ -2094,8 +2186,18 @@ func test_recycle_talking_rig_before_promoting_a_neighbour() -> void:
 	a.push(1.0, Vector3.ZERO, 0.0, 0.0, HumanPose.ACT_IDLE, 2)
 	var was_enabled := FrameProbe.enabled
 	FrameProbe.set_enabled(true)
+	var start := Time.get_ticks_usec()
 	sys._process_body(0.016)
+	var elapsed := Time.get_ticks_usec() - start
 	var times := FrameProbe.take()
+	var counts := FrameProbe.take_counts()
+	var rig := PeopleSystem.rig_timing(counts, start)
+	var drive := PeopleSystem.drive_timing(counts, start)
+	check_eq(drive.get("duration_us"), times.get(&"people.near_drive", -1), "one resident covers all preparation")
+	check_eq(drive.get("was_hidden"), false, "visible promotion needs no snap")
+	check_eq(rig.get("ordinal"), 1, "reassigned rig has the sole near slot")
+	check_eq(rig.get("duration_us"), times.get(&"people.near_rig", -1), "one rig covers the entire sum")
+	check(not rig.is_empty() and rig.start_us + rig.duration_us <= elapsed, "rig belongs to measured update")
 	FrameProbe.set_enabled(was_enabled)
 	check(times.has(&"people.visibility_release") and times[&"people.visibility_release"] <= times[&"people.visibility"], "trace hidden rig release inside visibility")
 	check(sys.stat_hidden == 1 and b.tier == 0 and b.rig == null, "away speaker hidden")
@@ -2177,6 +2279,21 @@ func test_stationary_history_rewind_and_release() -> void:
 	check_eq(person.pos, Vector3.LEFT, "exact oldest time selects the first sample")
 	person.sample(24.1)
 	check_eq(person.pos, Vector3.RIGHT, "stationary suffix wins after tied arrivals")
+
+
+func test_visible_stationary_suffix_obeys_delay_and_oldest_tie() -> void:
+	var p := Person.new()
+	p.set_identity(_ident(12, 0, 32, 1.64))
+	p.push(5.0, Vector3.ZERO, 0.0, 0.0, HumanPose.ACT_IDLE, 2)
+	for i: int in 2:
+		p.push(5.0, Vector3.RIGHT, 1.0, 0.0, HumanPose.ACT_TALK, 1)
+	check(not p.sample_visible(5.25, Vector3.ZERO, 0.0, 10.0, 0.5), "stationary indoors")
+	check(p.sample_visible(5.25, Vector3.RIGHT, 0.0, 10.0, 0.5), "camera moves during stationary suffix")
+	p.hold = 0.25
+	check(p.sample_visible(5.25, Vector3.ZERO, 0.25, 10.0, 0.5), "delay rewinds to first tied outdoor sample")
+	check(p.pos == Vector3.ZERO and p.activity == HumanPose.ACT_IDLE, "oldest sample restored")
+	check(not p.sample_visible(5.5, Vector3.ZERO, 0.25, 10.0, 0.5), "release selects the indoor suffix again")
+	check(p.pos == Vector3.RIGHT and p.activity == HumanPose.ACT_TALK, "resampled after rewind")
 
 
 func test_resident_scans_follow_membership() -> void:

@@ -32,6 +32,8 @@ var head: int = 0                # index of the oldest sample
 # available for delayed reactions and rewinds.
 var _steady_from: float = INF
 var _steady_sampled: bool = false
+# Hidden residents can sample or rewind without driving the pose.
+var _steady_driven: bool = false
 
 # render state (interpolated)
 var pos := Vector3.ZERO
@@ -85,6 +87,8 @@ func set_identity(d: Dictionary) -> void:
 	params = BodyParams.from_identity(d)
 	capsule_offset = Vector3(0.0, params.height * 0.5, 0.0)
 	pose = HumanPose.new(params)
+	lie_resolved = false
+	_steady_driven = false
 	# Only residents attached to a PeopleSystem can query its floor.
 	# That system clears the callback on release. Standalone poses use
 	# floor_y directly and must not keep their owner alive.
@@ -120,6 +124,7 @@ func push(time: float, p: Vector3, heading_rad: float, speed_ms: float, activity
 	else:
 		_steady_from = INF
 		_steady_sampled = false
+		_steady_driven = false
 
 
 func newest() -> int:
@@ -138,7 +143,11 @@ func sample_visible(rt: float, cp: Vector3, delta: float, far_range: float, inte
 		extra_delay = minf(extra_delay + delta, 1.6)
 	elif extra_delay > 0.0:
 		extra_delay = maxf(0.0, extra_delay - delta * 0.5)
-	sample(rt - extra_delay)
+	rt -= extra_delay
+	# Most stationary residents already have the exact sample. Skip the
+	# call only inside the same suffix as sample(), including its tie rule.
+	if not _steady_sampled or rt < _steady_from or rt <= t[head]:
+		sample(rt)
 	dist = pos.distance_to(cp)
 	visible = dist < far_range and not (indoors and dist > interior_range) and int(place.get("purpose", 0)) != 9
 	return visible
@@ -157,6 +166,7 @@ func sample(rt: float) -> void:
 		_steady_sampled = true
 	elif _steady_sampled:
 		_steady_sampled = false
+		_steady_driven = false
 	var first: int = head
 	var last: int = _last
 	if _steady_sampled or n == 1 or rt <= t[first]:
@@ -180,19 +190,20 @@ func sample(rt: float) -> void:
 		return
 	# At 5 Hz the usual 240 ms render delay puts the target in one of
 	# the last two intervals. Walk back through older samples only on holds.
-	var b: int = last
-	for j: int in n - 1:
-		var a: int = (b + RING - 1) % RING
-		if t[a] <= rt:
-			var f: float = clampf((rt - t[a]) / maxf(t[b] - t[a], 1e-4), 0.0, 1.0)
+	# Walk from the newest pair. Packed arrays accept negative indices,
+	# so the oldest pair still wraps without reducing each index modulo RING.
+	for a: int in range(last - 1, last - n, -1):
+		var ta := t[a]
+		if ta <= rt:
+			var b := a + 1
+			var f := clampf((rt - ta) / maxf(t[b] - ta, 1e-4), 0.0, 1.0)
 			pos = px[a].lerp(px[b], f)
 			heading = lerp_angle(hd[a], hd[b], f)
 			speed = lerpf(sp[a], sp[b], f)
-			var k2: int = a if f < 0.5 else b
+			var k2 := a if f < 0.5 else b
 			activity = act[k2]
 			indoors = (fl[k2] & 1) != 0
 			return
-		b = a
 
 
 func shift(d: Vector3) -> void:
@@ -201,6 +212,7 @@ func shift(d: Vector3) -> void:
 	pos -= d
 	root_pos -= d
 	floor_valid = false
+	_steady_driven = false
 	if pose != null:
 		pose.crowd_root.origin -= d
 		pose.root.origin -= d
@@ -214,21 +226,29 @@ func shift(d: Vector3) -> void:
 
 
 ## Read the current sample and its floor cache locally for both tiers.
-func drive_pose(floors: PeopleSystem) -> void:
-	pose.heading = heading
-	pose.activity = activity
-	pose.reported_speed = speed
-	pose.outdoors = not indoors
-	ground_pose(floors)
+## Report only a fresh support query, before any foot sampling in snap().
+func drive_pose(floors: PeopleSystem) -> bool:
+	var queried := false
+	# Reuse the inputs only. Both tiers still animate at their usual rate.
+	if not _steady_driven or not floor_valid or pose.floor_y != floor_cache:
+		pose.heading = heading
+		pose.activity = activity
+		pose.reported_speed = speed
+		pose.outdoors = not indoors
+		queried = ground_pose(floors)
+		_steady_driven = _steady_sampled and pos.is_finite() and is_finite(heading) and is_finite(floor_cache)
+	# A place update can require a new bed direction between snapshots.
 	if activity == HumanPose.ACT_SLEEP and not lie_resolved:
 		floors.resolve_lie(self)
+	return queried
 
 
 ## Entry also needs the floor and seat before the pose is snapped.
-func ground_pose(floors: PeopleSystem) -> void:
+func ground_pose(floors: PeopleSystem) -> bool:
 	# Measure from the last floor query, so even small steps accumulate.
-	if not (floor_valid and floor_indoor == indoors and absf(pos.x - floor_at_pos.x) < 0.02
-			and absf(pos.z - floor_at_pos.z) < 0.02 and absf(pos.y - floor_at_pos.y) < 0.02):
+	var cached := (floor_valid and floor_indoor == indoors and absf(pos.x - floor_at_pos.x) < 0.02
+			and absf(pos.z - floor_at_pos.z) < 0.02 and absf(pos.y - floor_at_pos.y) < 0.02)
+	if not cached:
 		floor_cache = floors.floor_at(self, pos.x, pos.z, pos.y)
 		if is_nan(floor_cache):
 			floor_cache = pos.y
@@ -244,6 +264,7 @@ func ground_pose(floors: PeopleSystem) -> void:
 	if above < 0.2 and (activity == HumanPose.ACT_WALK or activity == HumanPose.ACT_IDLE or activity == HumanPose.ACT_DISTRESS):
 		support.y = floor_cache
 	pose.pos = support
+	return not cached
 
 
 ## HumanPose ground callback: floor / terrain height under a foot.

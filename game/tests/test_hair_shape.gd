@@ -872,13 +872,22 @@ func test_loose_lock_tapers_below_the_ear() -> void:
 		m._hair_shell(20, BodyParams.HAIR_LONG, HumanMesh.PART_HAIR)
 		var first := m._v.size() - 98
 		var loose := first if m._v[first + 48].y < m._v[first + 97].y else first + 49
+		# A loose tip below the jaw reappears under the chin in profile.
+		var tip := (m._v[loose + 48].y - m.p.chin_y) / m.p.head_h
+		check(tip >= 0.0 and tip < 0.06, "free end stops at the jaw")
 		for lock: int in [first, first + 49]:
 			var previous := INF
+			var last_depth := INF
 			for ring: int in 8:
 				var start := lock + ring * 6
 				var depth := m._v[start + 1].z - m._v[start + 5].z
 				var width := m._v[start].x - m._v[start + 3].x
 				var aspect := depth / width
+				if lock == loose:
+					check(depth < last_depth, "no mid-cheek bulge")
+					if ring == 3:
+						check(depth < 0.065 * m.p.head_h, "keep the cheek visible in profile")
+					last_depth = depth
 				if lock != loose or ring <= 3:
 					check(aspect > 1.5 and aspect < 1.6, "retain the tucked side and upper lock")
 				else:
@@ -886,6 +895,49 @@ func test_loose_lock_tapers_below_the_ear() -> void:
 				previous = aspect
 			if lock == loose:
 				check(previous > 0.75 and previous < 1.0, "free end retains breadth without a deep profile")
+
+
+func test_long_layers_overlap_behind_the_ear() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for identity: Dictionary in Capture.RESIDENTS:
+		var p := BodyParams.from_identity(identity)
+		p.hair_style = BodyParams.HAIR_LONG
+		var m := HumanMesh.new()
+		m.p = p
+		m.detail = HumanMesh.DETAIL_NEAR
+		m._hair_curtain(28, HumanMesh.PART_HAIR_LONG)
+		var axis := Vector2(0.0, -0.012 * p.height / 1.75)
+		var emergence := 0
+		# The two columns at either end follow the ears. Between them
+		# the hanging layer starts inside the skull and must emerge
+		# before the cap rolls under the back of the head.
+		for row: int in 9:
+			for col: int in range(2, 10):
+				var point := m._v[row * 24 + col]
+				var height := (point.y - p.chin_y) / p.head_h
+				var radial := Vector2(point.x, point.z) - axis
+				var dir := radial.normalized()
+				var gap := (radial.length() - m._head_r(dir.x, dir.y, height, false)) / p.head_h
+				if row == 0:
+					check(gap < -0.02, "roots start under the crown")
+				elif height > 0.25 and height < 0.36:
+					emergence += 1
+					check(gap > 0.01, "locks cover the nape without patches of scalp")
+		check(emergence >= 8, "sample a full arc behind the ears")
+
+
+func test_long_forehead_roots_show_skin_between_dense_locks() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for identity: Dictionary in Capture.RESIDENTS:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(identity)
+		m.p.hair_style = BodyParams.HAIR_LONG
+		m._hair_shell(20, m.p.hair_style, HumanMesh.PART_HAIR)
+		for col: int in range(7, 16):
+			var outer := -m._uv[44 + col].y
+			var inner := -m._uv[3 * 44 + col].y
+			check(outer > inner and outer < 0.7 and inner > 0.0, "scalp fades beneath the forelock")
+			check(m._uv[5 * 44 + col].y > 0.0, "full coverage returns before the crown")
 
 
 func test_long_fringe_shares_light_with_the_temple() -> void:
@@ -1560,6 +1612,186 @@ func test_rear_lock_detail() -> void:
 	var broken := Capture.rear_detail(image, patch)
 	check_eq(broken.x, 8.0, "only count the longest section")
 	check(broken.y > 0.045, "retain contrast against neighbouring pixels")
+
+
+func test_long_hair_follows_the_shoulders_without_folding() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for identity: Dictionary in Capture.RESIDENTS:
+		var p := BodyParams.from_identity(identity)
+		p.hair_style = BodyParams.HAIR_LONG
+		var mesh := HumanMesh.build(p)
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var vertices: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+		var hair := PackedVector3Array()
+		for i: int in vertices.size():
+			if tags[4 * i] == HumanMesh.PART_HAIR_LONG:
+				hair.append(vertices[i])
+		if not check_eq(hair.size(), 98 + 28 * 24, "two cheek locks and the full curtain"):
+			continue
+
+		# The tucked edge must round the ear before falling towards
+		# the jaw. Either layer can expose a square corner in profile.
+		var tucked := 0 if p.seed & 1 else 11
+		for col: int in [tucked, 23 - tucked]:
+			var lobe := -INF
+			var jaw := -INF
+			for row: int in 28:
+				var point := hair[98 + 24 * row + col]
+				var height := (point.y - p.chin_y) / p.head_h
+				if height >= 0.33 and height <= 0.46:
+					lobe = maxf(lobe, point.z)
+				if height >= 0.08 and height <= 0.17:
+					jaw = maxf(jaw, point.z)
+			check(is_finite(lobe) and lobe < 0.015 * p.head_h, "tucked edge stays behind ear")
+			check(jaw - lobe > 0.025 * p.head_h, "hair sweeps forward below lobe")
+
+		# Measure the last eight rings relative to the back, including
+		# the bend above the hem. A hooked tip alone can hide a large gap.
+		var scale := p.height / 1.75
+		var clearance := 0.0
+		var length := 0.0
+		var drop := INF
+		var thickness := INF
+		for row: int in range(20, 28):
+			var start := 98 + row * 24
+			for col: int in 24:
+				var point := hair[start + col]
+				drop = minf(drop, hair[start + col - 24].y - point.y)
+				if col < 12:
+					clearance = maxf(clearance, -point.z - 0.5 * p.chest_d)
+					length = maxf(length, p.shoulder_y - point.y)
+					if row == 27:
+						thickness = minf(thickness, hair[start + 23 - col].z - point.z)
+		var label := "resident %d " % identity.id
+		check(clearance > 0.017 * scale and clearance < 0.065 * scale, label + "follows the garment")
+		check(length > 0.028 * scale, label + "tips fall below the shoulder")
+		check(drop > 0.001 * scale, label + "both layers descend to the hem")
+		check(thickness > 0.003 * scale, label + "tips keep an inner and outer layer")
+
+
+func test_narrow_hair_tips_keep_their_order() -> void:
+	var d := BodyParams.canonical("female")
+	d.build = 0
+	var p := BodyParams.from_identity(d)
+	p.hair_style = BodyParams.HAIR_LONG
+	var spacing := INF
+	var stagger := INF
+	# All 37 starting phases of the waves, on the narrowest adult cut.
+	for phase: int in 37:
+		p.seed = phase
+		var m := HumanMesh.new()
+		m.p = p
+		m.detail = HumanMesh.DETAIL_NEAR
+		m._hair_curtain(28, HumanMesh.PART_HAIR_LONG)
+		var hem := 27 * 24
+		for col: int in 11:
+			var outer := hem + col
+			var inner := hem + 23 - col
+			spacing = minf(spacing, m._v[outer].x - m._v[outer + 1].x)
+			spacing = minf(spacing, m._v[inner].x - m._v[inner - 1].x)
+		# The longer inner ends define the silhouette. Compare the
+		# rise between neighbouring tips to the rise a few locks away.
+		# A repeating cut gives nearly identical slopes along the hem.
+		for period: int in [2, 3, 4]:
+			var difference := 0.0
+			for col: int in range(11 - period):
+				var a := hem + 23 - col
+				var b := a - period
+				var rise := m._v[a].y - m._v[a - 1].y
+				var next_rise := m._v[b].y - m._v[b - 1].y
+				difference += absf(rise - next_rise)
+			stagger = minf(stagger, difference / (11 - period))
+	check(spacing > 0.0, "waves keep adjacent tips in order on both layers")
+	# About three pixels for an adult at five metres, 900p, 42°.
+	check(stagger > 0.05 * p.head_h, "the ends do not repeat in short groups")
+
+
+func test_short_layers_rise_over_a_hood_but_not_a_flat_knit() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var p := BodyParams.from_identity(Capture.AGE_CAST[0])
+	p.hair_style = BodyParams.HAIR_LONG
+	var knit := HumanMesh.new()
+	knit.p = p
+	knit.detail = HumanMesh.DETAIL_NEAR
+	p.top = BodyParams.Top.KNIT
+	knit._hair_curtain(28, HumanMesh.PART_HAIR_LONG)
+	var hood := HumanMesh.new()
+	hood.p = p
+	hood.detail = HumanMesh.DETAIL_NEAR
+	p.top = BodyParams.Top.HOODIE
+	hood._hair_curtain(28, HumanMesh.PART_HAIR_LONG)
+	var scale := p.height / 1.75
+	var stride := 24
+	var lift := hood._v[16 * stride + 3].y - knit._v[16 * stride + 3].y
+	check(lift > 0.009 * scale and lift < 0.020 * scale, "the hair rises over the hood before turning down")
+	check(hood._v[27 * stride + 3].y < knit._v[27 * stride + 3].y - 0.006 * scale, "the ends hang over the roll")
+	var step := INF
+	for i: int in range(stride, 28 * stride):
+		step = minf(step, hood._v[i - stride].y - hood._v[i].y)
+	check(step > 0.001 * scale, "the rise must not fold the surface back on itself")
+
+
+func test_short_hair_waves_clear_the_shoulder_line() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	# At this phase, a high wave and the outside stagger coincide.
+	var p := BodyParams.from_identity(Capture.AGE_CAST[0])
+	p.hair_style = BodyParams.HAIR_LONG
+	var mesh := HumanMesh.build(p)
+	var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+	var parts: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+	var idx: PackedInt32Array = mesh[Mesh.ARRAY_INDEX]
+	var hem := -1
+	for i: int in points.size():
+		if parts[4 * i] == HumanMesh.PART_HAIR_LONG:
+			hem = i - 23
+	if not check(p.top == BodyParams.Top.HOODIE and hem >= 0, "short layers over a rolled hood"):
+		return
+	var drop := INF
+	var stagger := INF
+	var closest := INF
+	var farthest := 0.0
+	for col: int in 12:
+		var outer := points[hem + col]
+		var inner := points[hem + 23 - col]
+		drop = minf(drop, p.shoulder_y - outer.y)
+		stagger = minf(stagger, outer.y - inner.y)
+		# Probe the actual garment in millimetres. A chest plane
+		# misses both the raised hood and the slope of the shoulders.
+		var tip := inner * 1000.0
+		var gap := INF
+		for t: int in range(0, idx.size(), 3):
+			var a := idx[t]
+			if parts[4 * a] != HumanMesh.PART_TRUNK and parts[4 * a] != HumanMesh.PART_COLLAR:
+				continue
+			if absf(points[a].y - inner.y) > 0.16:
+				continue
+			var hit: Variant = Geometry3D.segment_intersects_triangle(Vector3(tip.x, tip.y, -400.0),
+					Vector3(tip.x, tip.y, 0.0), points[a] * 1000.0,
+					points[idx[t + 1]] * 1000.0, points[idx[t + 2]] * 1000.0)
+			if hit != null:
+				gap = minf(gap, hit.z - tip.z)
+		closest = minf(closest, gap)
+		farthest = maxf(farthest, gap)
+	var s := p.height / 1.75
+	print("    short hem gap %.2f .. %.2f mm" % [closest, farthest])
+	check(drop > 0.004 * s, "even the shortest ends hang below the shoulder")
+	check(stagger > 0.02 * p.head_h, "the inner lengths still show beneath the outer ends")
+	check(closest > 0.0 and farthest < 55.0 * s, "ends follow the garment without cutting through it")
+
+
+func test_short_curtain_still_descends_below_the_shoulders() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("toddler"))
+	p.hair_style = BodyParams.HAIR_LONG
+	var drop := INF
+	for phase: int in [28, 29]:
+		p.seed = phase
+		var m := HumanMesh.new()
+		m.p = p
+		m.detail = HumanMesh.DETAIL_NEAR
+		m._hair_curtain(28, HumanMesh.PART_HAIR_LONG)
+		for i: int in range(20 * 24, 28 * 24):
+			drop = minf(drop, m._v[i - 24].y - m._v[i].y)
+	check(drop > 0.001 * p.height / 1.75, "short lengths leave both layers room to taper")
 
 
 func test_crowd_long_hair_rests_on_the_back() -> void:

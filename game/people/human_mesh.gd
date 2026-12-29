@@ -522,19 +522,21 @@ func _normals() -> PackedVector3Array:
 					var at := centre + side * col
 					var u := inverse_lerp(INNER, OUTER, col)
 					n[at] = n[at].lerp(inner.lerp(outer, u), weight).normalized()
-		# The underside of the brow turns sharply down above the lashes.
-		# Roll it onto the frontal plane over the eye, leaving the inner
-		# crease, bridge and upward-facing lid in relief. Follow fitted UVs.
+		# At 4.8 mm above the eye line, skin over a 12 mm globe
+		# would face up by about 24 degrees. Ease that slope for lid
+		# thickness and narrow the roll as the brow takes over.
 		for row: int in range(28, 31):
 			var centre := _jaw_start + row * stride + stride / 2
+			var rise := 0.37 if row == 28 else 0.0
+			var fold := 0.11 if row == 28 else 0.135
 			for side: int in [-1, 1]:
 				for col: int in range(2, 9):
 					var at := centre + side * col
-					if n[at].y >= 0.0:
+					if n[at].y >= rise:
 						continue
 					var u := _uv[at].x
-					var weight := smoothstep(0.085, 0.135, absf(u)) * smoothstep(0.22, 0.16, absf(u))
-					var plane := Vector3(u * 2.7, 0, 1)
+					var weight := smoothstep(0.085, fold, absf(u)) * smoothstep(0.22, 0.16, absf(u))
+					var plane := Vector3(u * 2.7, rise, 1)
 					n[at] = n[at].lerp(plane, 0.92 * weight).normalized()
 	# The steep underside of the nose has only a few samples. Blend its
 	# downward normals towards the adjacent skin, retaining the side planes.
@@ -3048,6 +3050,11 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 						mask *= 1.0 - split * part_depth * (1.0 + 0.19 * sin(v * 81.0 + phase))
 						crest += 0.08 * front - 0.41 * split
 						lift *= 1.0 - 0.34 * front * (1.0 - smoothstep(0.70, 0.92, v))
+					if style == BodyParams.HAIR_LONG and rim > 0.0 and sz > 0.30:
+						# Show the underlying skin through the fine roots between
+						# thicker locks. Keep the part and temple tips attached.
+						var gap := smoothstep(0.30, 0.66, sz) * rim * (0.43 - 0.21 * ripple)
+						hair_uv = minf(hair_uv, -gap)
 					if style == BodyParams.HAIR_SHORT:
 						crest -= 0.45 * smoothstep(0.78, 0.47, v)
 						# Let scalp show between the shortest tips. Follow the
@@ -3297,48 +3304,50 @@ func _temple_locks(phase: float, parting: float) -> void:
 	var hs: float = p.head_h / 0.23
 	for sg: float in [1.0, -1.0]:
 		var tucked: bool = sg * parting > 0.0
-		var length_m: float = 0.205 * hs * (0.65 if tucked else 1.0)
+		# Cut the face-framing layer at the jaw. Longer tips reappear
+		# under the chin from the opposite side during a turn.
+		var reach := 0.65 if tucked else 0.685 + 0.022 * sin(phase)
+		var length_m := 0.205 * hs * reach
 		var prev_c: Vector3
 		for k: int in 8:
 			var t: float = float(k) / 7.0
 			var c: Vector3 = Vector3(sg * p.head_w * 0.445, p.chin_y + 0.674 * p.head_h, 0.016 * hs)
-			# The tucked strand travels over the helix before dropping behind it.
-			c.y -= length_m * (t * t if tucked else t)
+			# The tucked strand travels over the helix. Let the loose
+			# strand settle below eye level before it hugs the cheek.
+			var fall := t * t if tucked else t + 0.24 * t * (1.0 - t)
+			c.y -= length_m * fall
 			c.x += sg * hs * (0.014 * sin(PI * t) + 0.009 * t + 0.004 * sin(phase + 8.0 * t))
+			var r: float
 			if tucked:
 				c.z -= hs * 0.066 * (2.0 - t) * t
 				c.x -= sg * hs * 0.017 * sin(PI * t)
+				r = (0.008 + 0.004 * sin(t * PI) - 0.006 * t) * hs
 			else:
-				c.z += hs * (0.018 * sin(PI * t) - 0.011 * t)
-				# Let the loose strand fall in front of the shoulder hair at the jaw.
-				c.z += hs * 0.013 * smoothstep(0.38, 0.75, t)
-				c.y += hs * 0.017 * smoothstep(0.68, 1.0, t)
-			var r: float = (0.008 + 0.004 * sin(t * PI) - 0.006 * t) * hs
+				# Skim the cheekbone and curl back under the ear.
+				c.z += hs * (0.012 * sin(PI * t) + 0.003 * t)
+				var taper := 1.0 - t
+				r = hs * (0.0036 + 0.0041 * taper * taper * taper)
 			if not tucked and k >= 1 and k <= 4:
-				# Flatten against the widest part of the face.
-				r *= 1.0 - 0.22 * _g(t - 0.28, 0.12)
-				var gap: float = hs * (0.0016 + 0.006 * smoothstep(0.28, 0.6, t))
+				var gap: float = hs * (0.0016 + 0.0034 * smoothstep(0.28, 0.6, t))
 				var target: float = _cheek_x(c.y, c.z) + r + gap
 				var fit: float = smoothstep(0.01, 0.285, t)
 				c.x = sg * lerpf(absf(c.x), target, fit)
 			elif not tucked and k > 4:
-				# Below the cheekbone, hang under gravity instead of following
-				# the face inward under the jaw.
-				c.x = prev_c.x + sg * hs * (0.0015 * (k - 5) - 0.0008)
-				c.z += hs * 0.011 * smoothstep(0.6, 1.0, t)
-				# Retain a little breadth through the free ends.
-				r += hs * 0.002 * smoothstep(0.71, 1.0, t)
-			var loose: float = _lock_weight(t, tucked)
+				# Round the cheekbone gently and let the tip hang nearly
+				# vertically instead of kicking out from the jaw.
+				c.x = prev_c.x - sg * hs * (0.0018 - 0.0007 * (k - 5))
+			# Match the shoulder curtain's follow-through at this height.
+			var loose := _lock_weight(t if tucked else fall * reach, tucked)
 			_wreset()
 			_wadd(HumanSkeleton.HEAD, 1.0 - loose)
 			_wadd(HumanSkeleton.LOOSE_HAIR, loose)
 			var start: int = _v.size()
-			# Narrow the loose lock in profile below the ear. Keep its
-			# cheek clearance and the width seen from the front.
-			var depth := 1.8 if tucked else 1.8 - 0.80 * smoothstep(0.45, 1.0, t)
+			# Flatten the ends and roll the rear edge out from the cheek.
+			var depth := 1.8 if tucked else 1.8 - 0.88 * smoothstep(0.45, 1.0, t)
+			var roll := 0.0 if tucked else sg * 0.25 * sin(PI * t)
 			for i: int in SIDES:
 				var th: float = TAU * float(i) / float(SIDES)
-				var pos: Vector3 = c + r * Vector3(cos(th), 0.0, depth * sin(th))
+				var pos: Vector3 = c + r * Vector3(cos(th) - roll * sin(th), 0.0, depth * sin(th))
 				if not tucked and k == 7:
 					# Stagger the cut across the bundle instead of a conical point.
 					pos.y += hs * (0.006 * sin(th) - sg * 0.005 * cos(th) + 0.0015 * cos(2.0 * th + phase) + 0.0025)
@@ -3408,6 +3417,14 @@ func _hair_curtain(rings: int, part: float) -> void:
 	var y_top: float = p.chin_y + 0.55 * p.head_h
 	var phase: float = TAU * float(posmod(p.seed, 37)) / 37.0
 	var y_bot: float = p.shoulder_y - (0.106 + 0.067 * sin(phase)) * s
+	# Short cuts on small bodies have less room than a head height.
+	# Limit both layers together so the last rows still descend.
+	var tip_scale := minf(p.head_h, y_top - y_bot) / 0.23
+	# Short layers can curl back above the shoulder where the outside
+	# stagger meets a high wave. Let both ends hang a little farther.
+	var short_cut := 0.0
+	if not crowd and p.top == BodyParams.Top.HOODIE:
+		short_cut = smoothstep(0.090 * s, 0.045 * s, p.shoulder_y - y_bot)
 	var head_c := Vector3(0.0, 0.0, -0.012 * s)
 	var prev: int = -1
 	var prev_c: Vector3
@@ -3430,13 +3447,19 @@ func _hair_curtain(rings: int, part: float) -> void:
 		var settle := smoothstep(0.44, 0.95, u) if crowd else 0.0
 		var drop: float = smoothstep(p.shoulder_y + 0.108 * s, p.shoulder_y - 0.012 * s, yy)
 		# Skinning follows the undeformed height, including at the hem.
-		var neck := smoothstep(p.neck_y + 0.02 * s, p.neck_y - 0.06 * s, yy)
+		# Spread the change of bone influence over the detailed nape.
+		# A short hinge at the collar pinches the hair during a nod.
+		var neck := smoothstep(p.neck_y + (0.020 if crowd else 0.064) * s, p.neck_y - 0.060 * s, yy)
 		var opening := 0.0
 		var fall := 0.0
 		var hem := 0.0
 		var released := 0.0
 		var reach := 0.0
 		var follow := 0.0
+		var back_depth := 0.0
+		var curve := 0.24
+		var lateral := 0.0
+		var slack := 0.0
 		if crowd:
 			# Start inside the short cap. Let the lock rest behind the
 			# pinna, then sweep forwards below the lobe and onto the back.
@@ -3447,13 +3470,40 @@ func _hair_curtain(rings: int, part: float) -> void:
 			_wadd(HumanSkeleton.HEAD, 1.0 - neck)
 			_wadd(HumanSkeleton.CHEST, neck)
 		else:
-			opening = 0.77 + 0.23 * smoothstep(0.0, 0.14, u)
+			# Fit the upper rows by skull height. A shoulder-length
+			# wave at the roots breaks through the cap as a bright
+			# ridge, or tucks underneath and exposes skin in the bend.
+			opening = 0.77 + 0.23 * smoothstep(0.55, 0.35, v)
+			slack = smoothstep(0.46, 0.08, v)
 			fall = smoothstep(0.26, 0.66, u)
-			hem = hs * smoothstep(0.55, 1.0, u)
+			hem = tip_scale * smoothstep(0.55, 1.0, u)
+			# A short cut ends over the shallow shoulder. Only the longer
+			# lengths need room for the full chest depth and the garment.
+			# Start bending below the ear so that the locks round the
+			# collar before the shoulder takes their weight.
+			settle = smoothstep(p.neck_y + 0.074 * s, p.shoulder_y - 0.012 * s, yy)
+			# Narrow cuts have less space between adjacent locks.
+			lateral = lerpf(hs, minf(hs, 9.0 * (spread - thick)), settle)
+			var below := smoothstep(p.shoulder_y, p.shoulder_y - 0.096 * s, yy)
+			back_depth = p.chest_d * (0.405 + 0.095 * below) + (0.030 + p.ease) * s
+			if p.top == BodyParams.Top.HOODIE:
+				# A short hem narrows over the crest of the hood, so
+				# it follows a shallower arc than at the nape. The roll
+				# in _collar reaches 0.146 * s + 0.46 * p.neck_r behind
+				# the neck. Allow another 25 mm for thickness and swing.
+				var contact := short_cut * taper * settle
+				var roll := lerpf(0.161 - 0.032 * below, 0.171, contact) * s + 0.46 * p.neck_r
+				curve -= 0.075 * contact
+				back_depth = maxf(back_depth, roll)
 			released = neck * smoothstep(p.neck_y - 0.015 * s, y_bot, yy)
 			var t := (p.chin_y + 0.674 * p.head_h - yy) / (0.205 * hs)
 			reach = 1.0 - smoothstep(1.04, 1.35, t)
 			follow = _lock_weight(t, false)
+		# Clear the hood as the hair crosses its upper fold. Guide the
+		# ends down the far side of the fold.
+		if short_cut > 0.0:
+			var crest := smoothstep(0.30, 0.60, u) * (1.0 - smoothstep(0.60, 0.88, u))
+			yy += tip_scale * short_cut * (0.016 * crest - 0.012 * taper * settle)
 		var start: int = _v.size()
 		for i: int in n:
 			# Crescent: outer arc from left-front around the back to right-front,
@@ -3498,12 +3548,23 @@ func _hair_curtain(rings: int, part: float) -> void:
 				# Start the curtain inside the scalp to hide the top cap.
 				pos = c.lerp(pos, opening)
 				var wave: float = sin(phase + u * 8.0 + 3.0 * a)
-				pos.x += hs * 0.009 * wave
-				pos.z += hs * (0.012 * sin(8.0 * a + u * 4.0) + 0.008 * wave)
+				pos.x += lateral * slack * 0.009 * wave
+				pos.z += hs * slack * (0.012 * sin(8.0 * a + u * 4.0) + 0.008 * wave)
 				# Let the shoulder locks fan out in waves. Pair the two
 				# sides of the crescent so a split goes cleanly through it.
 				var curl := sin(phase + 10.0 * a - 11.0 * u)
-				pos.x += cxa * hs * fall * (0.010 * curl + 0.007 * edge)
+				# Stagger the turn across neighbouring locks, keeping the
+				# two layers together. The roots and settled tips stay put.
+				var bend := sin(phase + 4.0 * a)
+				var drape := settle + settle * (1.0 - settle) * 0.78 * bend
+				pos.x += cxa * lateral * fall * (0.010 * curl + 0.007 * edge) * (1.0 - 0.60 * drape)
+				if drape > 0.0:
+					# Unroll the crescent across the back. Both layers follow
+					# the same bend, preserving the thinner outside ends.
+					var across := 1.0 - 2.0 * arc
+					pos.x += drape * (across - cxa) * spread * rr
+					var surface := -back_depth * (1.0 - curve * across * across)
+					pos.z = lerpf(pos.z, surface + inset * thick + 0.009 * hs * curl, drape)
 				flow = 0.68 * arc + 0.012 * wave + 0.006 * curl
 				coverage -= 0.46 * maxf(taper, edge * fall)
 				# Tuck the front edges against the scalp beneath the ear rim.
@@ -3512,10 +3573,14 @@ func _hair_curtain(rings: int, part: float) -> void:
 					var tuck: float = smoothstep(0.23, 0.33, v) * smoothstep(-0.065 * hs, -0.022 * hs, pos.z)
 					var limit: float = 0.495 * p.head_w * rr
 					pos.x = lerpf(pos.x, clampf(pos.x, -limit, limit), tuck)
-				pos.y += hem * (0.043 * absf(cxa) + 0.022 * sin(a * 6.0 + phase))
-				# Shorter surface layers expose the lengths underneath.
-				if outer and taper > 0.0:
-					pos.y += hs * taper * (0.010 + 0.004 * sin(phase + 9.0 * a))
+				if hem > 0.0:
+					# A regular wave repeated nearly every third column.
+					# Vary the spacing with the bend of each shoulder lock.
+					var tip := cos(7.3 * a + phase - 0.5 * bend)
+					pos.y += hem * (0.025 * absf(cxa) - 0.016 * tip)
+					# Shorter surface layers expose the lengths underneath.
+					if outer and taper > 0.0:
+						pos.y += tip_scale * taper * (0.010 + 0.004 * sin(phase + 9.0 * a))
 			if not outer:
 				pos.z += 0.002
 			if not crowd:
@@ -3529,7 +3594,13 @@ func _hair_curtain(rings: int, part: float) -> void:
 					pos.z = lerpf(pos.z, minf(pos.z, hs * 0.008), blend)
 					wn = lerpf(wn, follow, blend)
 					free = lerpf(free, follow, blend)
-				pos.z -= edge * drop * 0.043 * s
+				elif distance > 0.8 and v > 0.035:
+					# Sweep the other side behind the lobe. Draw the longest
+					# forward waves back the most, easing both layers out
+					# under the ear so they don't emerge as a square edge.
+					var sweep := 0.56 * smoothstep(0.035, 0.36, v)
+					pos.z -= sweep * maxf(0.0, pos.z + 0.032 * hs)
+				pos.z -= edge * drop * 0.043 * s * (1.0 - settle)
 				_wreset()
 				_wadd(HumanSkeleton.HEAD, 1.0 - wn)
 				_wadd(HumanSkeleton.CHEST, wn - free)

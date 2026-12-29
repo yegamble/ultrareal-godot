@@ -111,6 +111,185 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Hood contact and snapshot interpolation · 2026-12-29
+
+[Five-metre renders](docs/reports/crowd-nape-and-lids.md#how-hair-falls-over-a-hood) compare 32645c6 with ee881eb on the [same Linux VM](#hair-roots-and-pose-preparation--2026-12-29). Only the detailed long cut on hoodies changes. There are no extra simulation steps, material passes or strands.
+
+**Shoulder contact.** Replay the suburb speaker with the original hoodie and again with 30 mm of ease. For each garment skin the hair and clothing on the CPU at speech ticks 37, 49, 61 and at ticks 24, 48, 72, 96, 120 of both walking at 1.492 m/s and sitting at 0.44 m. Count each of the 406 hair triangles in rows 19–27 once per pose if its edges intersect the torso, collar or sleeves, or vice versa. Probe the last four rows along +Z from behind the shoulder at 96 vertices per pose. A negative depth means the hair went inside the garment.
+
+| Shape | Hair triangles touching cloth across 26 poses, out of 10,556 | Worst sampled depth, mm | Triangles crossing at street tick 49, out of 406 |
+|---|---:|---:|---:|
+| Original | 2,664 | −24.72 | 101 |
+| Lower ends only | 2,879 | −28.79 | 106 |
+| More room at the back | 190 | −4.19 | 8 |
+| Flatter curve around the hood | 44 | +0.25 | 8 |
+| Lift before the fold | 0 | +0.25 | 0 |
+
+At street tick 49, the closest depth changed from −23.82 to +5.42 mm. The shortest outer lock at rest moved from 5.56 mm above shoulder height to 6.75 mm below. These samples exclude shader motion and accessories. Small clearances can still close between samples or on another body.
+
+**Pixels.** In the [street panel](docs/screenshots/realism/crowd-nape-and-lids-hood-final.png), take the first copper pixel (R−B ≥ 37, G−B ≥ 13, B < 85) per column x745–772 at row-relative y132–167. The longest level run changed from 11 to six pixels. In the [Medium turn](docs/screenshots/realism/crowd-nape-and-lids-hood-turn.png), count luma below 15 with values above 25 both above and below it within y90–108, testing x18–29 and y95–102 in the third 112 × 126 tile. Frames 24–36 gave 13–22 such pixels before. One pixel remained at frame 25, zero elsewhere. The panel shows every sixth frame. This is a local check for the dark break in the hair.
+
+**Visibility.** At 32645c6 the full local suite passed 651/653 Godot checks with no skips. IPC High and native Laptop spent 104.422 and 85.146 ms in visibility alone against a 60 ms budget for all people. Neither peak included rig release or mesh jobs. The new sampler walks pairs in the packed history directly across the wrap. Across two launches, all 983,040 paired resident samples agreed, including activity, visibility, delay, position, heading, distance, speed, indoor state, rig requests and stationary flags.
+
+Measure 128 residents over 960 frames at 60 Hz with 5 Hz snapshots and 240 ms of delay, alternating the order within each run. Exclude the first 120 frames from timing. The last case includes holds, shifts of the local origin and tied arrivals. Times below cover sampling and visibility, excluding the scene, rigs and transport.
+
+| Residents | Launch 1 median µs before → after | Launch 2 median µs before → after | Launch 1 p95 µs | Launch 2 p95 µs |
+|---|---:|---:|---:|---:|
+| All moving | 197 → 184 | 165 → 152.5 | 702 → 709 | 446 → 435 |
+| Half stationary | 111 → 111 | 112 → 105.5 | 401 → 367 | 319 → 326 |
+| All stationary | 59 → 59 | 56 → 55 | 209 → 223 | 237 → 214 |
+| Delayed | 302 → 257 | 248 → 207 | 1,028 → 878 | 603 → 507 |
+
+The moving scans still peaked at 235.763 ms on the revised code in launch 1 and 106.596 ms on the original in launch 2. A separate replay with individual timers and the Linux sampler found 11 scans of at least 12 ms. The slowest original and revised scans took 120.631 and 89.038 ms. Their longest individual calls were 11.581 and 8.136 ms. Neither call contained an interior scheduler sample. This evidence cannot attribute the stalls to a particular operation or the VM. The original 255.672 ms hitch remains open.
+
+**128 speaking residents.** Use the same [two orders](#hair-roots-and-pose-preparation--2026-12-29) with five detailed long cuts on hoodies and 123 shared residents. Pool ten forced image readbacks per order after four warm-ups at 1600 × 900 on llvmpipe. Median times changed −1.40% on Laptop and +0.31% on Medium. These shifts are small relative to the spread. The counts below held on both revisions.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 1,245.9 (1,005–1,948) | 1,228.5 (1,046–1,638) | 35 | 997,023 |
+| Medium, 0.80 FSR2 | 1,612.0 (1,387–2,061) | 1,617.1 (1,304–3,204) | 45 | 1,501,819 |
+
+The five detailed meshes retained 40,888 vertices and 239,829 indices in total. The median five-body construction time divided by five rose from 48.290 to 50.311 ms over 30 batches per revision. The ranges were 39.249–100.255 and 35.996–170.929 ms. Construction is separate from animation. No Apple hardware or comparable laptop GPU was available.
+
+**Separate Linux traces.** Run `python3 -B tools/trace_walk_linux.py` with each flag set below. All three Godot cases passed internally. The extra 100 ms frame limit applies to the two minute runs. The 128-walker trace failed that limit.
+
+| Flags | Frames | Longest frame ms | People on longest frame ms | Peak people ms | Largest sampler gap on longest frame ms |
+|---|---:|---:|---:|---:|---:|
+| `--ipc` | 3,482 | 136.351 | 38.779 | 51.627 | 48.248 |
+| `--minute` | 8,393 | 93.951 | 2.053 | 56.364 | 85.129 |
+| `--minute --crowd` | 6,236 | 140.279 | 133.129 | 133.129 | 90.397 |
+
+Every stress frame submitted 128 people. On the longest frame, shared poses took 126.151 ms, including 71.116 ms in one pose at slot 71, already visible. Visibility took 1.531 ms. The individual interval contained just one scheduler sample. The surrounding frame sample window overlapped 150 ms of reported virtual CPU steal and no cgroup throttles. These windows extend past the work. No time has been deducted from the results.
+
+## Hair roots and pose preparation · 2026-12-29
+
+[Five-metre comparison](docs/reports/crowd-nape-and-lids.md) from ceec780 to the mesh in 40dae85 and profiling code in f4a433f. All timings below use Linux x86-64, EPYC 9V74 VM, five vCPUs with four CPUs of quota, Godot 4.5.2. The paired runs used CPUs 0–3. Vulkan used llvmpipe. There is no hardware GPU or Mac result.
+
+**Pixels.** Coordinates are zero-based, inclusive, relative to each 112 × 126 tile apart from the two-pixel gutters. The Medium turns hold through frame 24 and advance at 60 Hz for 12 steps with −0.009 rad of body yaw per step. The two motion panels show frames 24, 30 and 36.
+
+- In the fourth rear tile count eight-bit luma ≥60 at x=47…57, y=33…43. The total over frames 24…36 fell from 192 to zero. The eight sampled outer root columns per cut started 10–13 mm inside the skull profile on all five residents. Some previously projected up to 5 mm outside.
+- For the fourth tile's tips, take the lowest pixel with R>B and G<70 per column over x=27…40, y=83…103. Ignore columns missing either neighbour. One column extended at least four pixels below both neighbours in 0, 8 and 0 frames respectively for the original, first trial and revision. Peak extensions were 1, 5 and 3 px. The first trial traded a blunt edge for a narrow spike.
+- For each frontal hairline, average the largest absolute vertical luma step in each of 20 columns over 12 rows. At (43,30) on resident two it fell from 26.10 to 16.65. At (52,22) on resident five it fell from 22.00 to 15.40. The eyes are at (57,53) and (76,46). Across five pixels centred on each eye, divide the mean luma two rows above it by the median four through six rows below. That ratio rose from 23% to 38% and from 29% to 48%. Six and eight rows respectively remained below 60% of cheek brightness from y−6 to y+4. The same comparison on MOT17-02 frame 360 and MOT17-09 frames 435 and 450 gave 64%, 83% and 76%, with two to three dark rows. Those three samples are illustrative.
+- Recheck with the existing people_five_metres.gd resident views. Medium check-lid check-rest went from 52.5% iris contrast and 5 px width to 49.2% and 4 px in the broad trial, then 50.2% and 5 px. Laptop shade check-socket went from 15.1/24.5% outer lid lift to 13.3/23.6%, then 15.1/24.5%. Medium side check-jaw check-temple also passed. All original thresholds stand.
+
+**Pose inputs.** Run the old unconditional drive and the cached drive on the same 128 samples per frame, alternating measurement order after sampling. Use 60 Hz, 5 Hz arrivals, 240 ms delay, 60 warm-up frames and 480 measured frames. Both versions include the support and identity fixes. Across two launches all 414,720 pairs including warm-up agreed on position, heading, activity, speed, outdoor and seated state, support cache, bed angle and cumulative query counts. This compares pose inputs only. Stepping the pose, grip and hair continues every scheduled update.
+
+| Stationary | Reused per 61,440 | Launch 1 median µs | Launch 2 median µs | Launch 1 p95 µs | Launch 2 p95 µs |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 0 | 785 → 738.5 | 595.5 → 561 | 2469 → 2188 | 1398 → 1246 |
+| 64 | 29,733 | 466 → 363 | 433.5 → 341.5 | 1903 → 1631 | 1945 → 1895 |
+| 128 | 59,466 | 146 → 39 | 148 → 39 | 659 → 195 | 922 → 311 |
+
+The moving control skipped no work. Its p95 also rose from 2750 to 2952 µs in an earlier comparison. Treat differences there as noise. Changing buildings at unchanged coordinates now releases the old stair height of 2.4 m and restores the 2.3 m sample when the new floor is unknown. Replacing a sleeping resident’s pose resolves the bed direction again.
+
+**IPC High.** The incoming ceec780 passed all nine GitHub checks. Locally, tools/test.sh passed 646/647 Godot tests with zero skips. The people step on the IPC walk hit 89.597 ms against 60 ms, with 32.386 ms across five detailed preparations. Native High and Laptop peaked at 31.515 and 43.479 ms for people. No mesh jobs or incoming messages on the slow IPC frame.
+
+Run `python3 -B tools/trace_walk_linux.py --ipc` to isolate this route. The new trace records the longest single detailed preparation, including whether the resident returned from hiding or queried support before the snap. On f4a433f all 20 retained frames had an interval. The walk failed again, this time at frame 1435 of 3264. People used 81.380 of 128.972 ms. Preparation totalled 0.828 ms, with 0.811 ms for the longest resident, already visible with no new support query. Pose updates took 39.332 ms, including 28.588 ms in upper-body targets across four steps. That path has bounded pose arithmetic. A 35.027 ms sampler gap and 70 ms of reported virtual CPU steal overlap the frame. Neither identifies which function lost time. The earlier 255.672 ms hitch remains unresolved.
+
+**128 speaking residents.** Repeat the two orders from the shoulder check with four warm-ups and ten forced readbacks per run. Five detailed and 123 shared figures, identical mesh counts, draws and primitives. Pooled medians changed by −14.19% on Laptop and +8.39% on Medium. Both signs flipped with order. These software timings are too noisy to infer a GPU gain or regression.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 1,462.3 (967–2,465) | 1,254.8 (1,023–2,361) | 35 | 996,279 |
+| Medium, 0.80 FSR2 | 1,630.3 (1,440–2,351) | 1,767.1 (1,348–2,484) | 45 | 1,501,075 |
+
+For the five long-haired bodies the totals stayed at 40,720 vertices and 239,085 indices. Time 17 five-body builds per launch with the first two as warm-up. Over two launches per version, the median batch time divided by five changed from 53.283 to 55.024 ms. Mesh construction is separate from steady animation.
+
+**Optional 60-second Linux traces.** Both Godot cases passed internally. Both failed the additional 100 ms wall limit in `python3 -B tools/trace_walk_linux.py --minute` with and without `--crowd`.
+
+| Case | Frames | Longest frame ms | People on that frame ms | Peak people ms | Sampler gap at longest frame ms |
+|---|---:|---:|---:|---:|---:|
+| Native Laptop | 8,444 | 107.557 | 4.476 | 45.517 | 8.539 |
+| 128 walkers | 5,668 | 231.402 | 26.870 | 145.803 | 10.236 |
+
+Water processing accounted for 86.044 ms on the Laptop peak. All stress frames submitted 128 people. On the 231.402 ms frame the four people physics calls totalled 8.111 ms. About 196 ms lay outside the two people callbacks. The separate 145.803 ms people peak spent 109.176 ms in visibility with an 84.608 ms sampler gap. The longest stress frame overlapped 220 ms of virtual CPU steal and zero cgroup throttles. These counters cover a sampled interval. Do not subtract them from frame times.
+
+## Hair at the cheek and rig updates · 2026-12-29
+
+[Matched five-metre game views](docs/reports/crowd-jaw-locks.md) compare 1bcc9f0, a711018 and ad500c3 on the shoulder branch. The Linux x86-64 EPYC 9V74 VM has five vCPUs and four CPUs of quota. Godot 4.5.2 used Vulkan llvmpipe. No Apple measurements or hardware equivalence.
+
+**Recheck the pixels.** Use eight-bit channels, inclusive bounds and zero-based coordinates. These colour tests track the same hair and lighting only.
+
+- In the middle street tile, x=138…153 and y=112…136, count G−B ≥26, R−B ≥67 and B <73. Copper covered 25 rows before and 14 after. Of those, 14 then zero rows had five or more such pixels. The selected active population was 35 then 34. Each view submitted all 20 visible people.
+- In the first 112 × 126 motion tile, use x=73…81 and y=71…79, R−B ≥75, G−B ≥26 and B <70. Frames 24 through 36 had 142 matches under the chin in total before and zero after. The sheet shows 24, 30 and 36. For the same frames, the longest run below the ear with copper below a non-copper pixel fell from 8–9 to 2–5 px. Use x=46…62 and y=44…57, R−B >82, G−B >31 and B <80.
+- In four turn fixtures the final upper lock cleared the cheek by 1.45–4.88 mm. The first cut missed one cheek on seed 442. The next version reached 7.29 mm and looked nearly detached in shade. Reining in the free end allowed tightening the furthest row’s limit from 10 to 6 mm. No curtain intersections along the tested edges in 16 seeds × 44 frames. The shape and under-ear regressions each failed against their respective prior mesh.
+- All 57 hair, 58 face, 67 detail and four focused visibility and timing cases passed, plus 27 Python trace cases. The integrated build also passed the three detailed resident checks in the shoulder report (Medium lid and rest, Laptop shaded socket, Medium side jaw and temple).
+
+**Linux timing investigation.** The incoming 1bcc9f0 passed all nine GitHub checks. The complete local run passed 641 of 644 Godot tests with zero skips. IPC High, native High and native Laptop reached 90.403, 71.953 and 104.951 ms for people against the 60 ms limit. The first and last spent 88.651 and 89.299 ms in visibility, with heartbeat delays of 71.103 and 93.290 ms. Native High spent 39.213 ms in poses and 11.834 ms updating five rigs. None reported a mesh job at the peak. Across that run the VM reported about 14% stolen CPU time. Neither the heartbeat nor that average identifies a single cause.
+
+The rig trace now keeps the longest individual rig’s ordinal, offset and duration in addition to the frame sum. Both measurements use the same end timestamp. Only probes record the interval. The external Linux reader can compare scheduler samples within that one update. It does not assign changes in frame-wide counters to an unobserved interval.
+
+**Visibility.** Evaluate 128 residents at 60 Hz for 960 steps with arrivals at 5 Hz and 240 ms delay. Discard the first 120 samples, alternate measurement order and compare position, distance, visibility, heading, speed and indoor state at each step. For zero, half and all stationary, median scan times went from 165 to 162, 126 to 116 and 73 to 54 µs. The moving group’s p95 went from 495 to 504 µs. The other two went from 767 to 564 and 427 to 270 µs. A cached interpolation bracket did not consistently help. Only repeated stationary samples skip a call. Camera movement, purpose changes and reaction delays still take effect each frame.
+
+**Rig writes.** Alternate update order with identical poses for 420 ticks per group at 60 Hz. Reassign every 140 ticks. Compare all 43 bone positions and rotations and 12 cached controls after every pose. All 15,120 poses matched. Medians and p95 below cover the last 360 group updates in microseconds. Write counts cover all 420. The release case alternates hand shapes with different periods. Five outer rotations per hand can stay put while the middle and ring fingers finish moving.
+
+| Group | Median before → after | p95 before → after | Finger writes before → after |
+|---|---:|---:|---:|
+| 6 walking | 30 → 28 | 121 → 83 | 30,168 → 30,168 |
+| 10 mixed | 35 → 34 | 97 → 78 | 9,189 → 8,839 |
+| 10 talking | 54 → 50 | 419 → 399 | 17,721 → 13,326 |
+| 10 releasing | 40 → 32 | 142 → 168 | 67,392 → 30,997 |
+
+An exploratory run comparing several implementations reached 100.875 ms in a single mixed group. The comparison with the chosen implementation alone peaked at 0.347 ms for that group. These microsecond savings cannot explain or close the historical 255.672 ms hitch.
+
+**128 speaking residents.** Repeat the two-order, ten-readback test in the shoulder section on CPUs 0–3 with five detailed and 123 shared figures. Laptop shifted +0.53% overall and changed direction between orders. Medium shifted −11.83%. Readback on this shared software renderer varies too much to claim a hardware speedup. Across the five detailed bodies the totals remained 40,720 vertices and 239,085 indices. In two runs per build the median of 30 timed five-body batches, divided by five, was 53.347 → 52.211 ms per mesh. Each run skipped two warm-up batches. These are construction costs, separate from frame updates.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 1,226.8 (1,056–1,849) | 1,233.2 (994–1,661) | 35 | 996,279 |
+| Medium, 0.80 FSR2 | 1,997.4 (1,603–2,916) | 1,761.1 (1,423–2,403) | 45 | 1,501,075 |
+
+**One-minute Linux traces.** With the same affinity, the Laptop route passed at 8,311 frames, p99 19.188 ms and maximum 86.206 ms. Its longest frame spent 69.591 ms in vegetation. The people peak of 30.430 ms included a 9.552 ms rig update entirely between samples. No scheduler cause is assigned to it.
+
+The 128-person run **failed** the separate 100 ms guard at 259.161 ms. All 6,472 measured frames submitted 128 figures. The peak people update took 244.140 ms with ten detailed and 118 shared figures and no mesh job. Detailed posing accounted for 94.137 ms and driving shared poses for 51.486 ms. The longest of ten rig updates was 4.594 ms out of 11.480 ms combined. The longest physics callback took 2.762 ms in an eight-step catch-up. There were 38 interior samples of the runnable main thread on CPU 3 with no observed wait site, page fault or cgroup throttle. The bracket recorded 170 ms of CPU steal in ten separate counter increments and a 49.749 ms maximum sampling gap. Steal counters are coarse and overlap the callback timers. Subtracting them would not produce a valid corrected frame time.
+
+A second controlled crowd minute on CPUs 0, 1, 2 and 4 **failed** at 209.843 ms with 200 ms of steal recorded around that frame on CPU 0. It retained all 128 figures through 5,909 frames. The largest cost moved to detailed posing (137.716 ms), and no single rig exceeded 10.237 ms on this frame. The measurements show substantial host interference across CPUs. They do not isolate the historic stall. Repeat on a less contended Linux worker before attributing the tail to the game or declaring a fix.
+
+## Long hair at the shoulders · 2026-12-29
+
+[Matched game frames](docs/reports/crowd-shoulder-locks.md) compare 04a8ca5 with f96dc7e. Godot 4.5.2, Linux x86-64 EPYC 9V74 VM, four CPUs of quota, Vulkan llvmpipe. These timings do not establish M2 or MacBook Neo performance.
+
+**Contact.** In the native profile sheet, count pixels with green ≥75 bracketed in the same row by green <60 on the left and <25 on the right. Use inclusive x=238…265 for the third resident and x=125…153 for the second, y=93…118 from the start of each 126 px tile. The silver cut went from 20 pixels on eight rows to two on one row to zero. At green ≥85 the count was 15, one, zero. The black cut went from five pixels to zero. For silver, the leftmost luma <80 relative to the mean left edge 24…33 rows below the patch origin projected 13.9, 0.9 and 1.9 px beyond the coat. Use the first 20 rows at x=228…283, y=86 in each tile. These tests measure this silhouette only.
+
+**Feedback.** In rear tile four, x=375…390 across the sheet and y=58…77 in each row, the largest four-row drop in mean Rec. 709 luma on 8-bit RGB was 10.6, 59.3, 44.1 and 44.4. The first trial fixed most of the overhang but created a hard shadow. The final version also cleared the dark strip across the silver neckline. The blond shadow remains stronger than in the original.
+
+**Motion.** In Laptop sun, after 12 initial draws, hold the speaking pose for 24 intervals then advance it by 12 ticks at 60 Hz while rotating by −0.009 rad each tick. The motion tiles have no horizontal gutters. In x=234…261, y=93…118, median silver gap area during the hold fell from 16 to zero. Summed over the 12 advancing frames it fell from 68 to zero. For 19 × 29 and 15 × 29 patches starting at (253,57) and (371,62), mean absolute frame-to-frame luma change during the hold was 0.50 → 0.46 and 0.59 → 0.48. During the turn it was 2.30 → 2.04 and 2.46 → 2.09. A darker 19 × 32 patch at (491,50) rose from 0.06 to 0.11 held and 0.38 to 0.55 moving. The turn includes actual motion.
+
+**Geometry.** For each of the five resident identities with long hair, measure maximum outward offset beyond half chest depth on the last eight rings, scaled to 1.75 m stature. The offsets in mm went from 73, 86, 81, 82, 75 to 45, 49, 32, 35, 63. The outer tips still reach 124, 78, 52, 41, 173 mm below the shoulder. Both new tests failed on 04a8ca5 and passed here. All 181 tests across test_hair_shape, test_people_detail and test_facial_structure passed. Three people_five_metres.gd preview checks passed with these arguments after the output directory.
+
+```text
+residents Medium check-lid check-rest
+residents Laptop shade check-socket
+residents Medium side check-jaw check-temple
+```
+
+**Render load.** On CPUs 0–3, use 128 speaking figures in eight rows of 16 starting at 7 m. Five in the first row use detailed rigs with long hair. The other 123 use shared geometry. The camera pans 14 cm either way. After four warm-ups, time ten forced 1600 × 900 draws including readback per process. Repeat with order reversed. These software timings include synchronisation and are unsuitable for estimating gameplay FPS.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 1,093.3 (962–24,139) | 1,191.1 (975–13,629) | 35 | 996,279 |
+| Medium, 0.80 FSR2 | 1,717.4 (1,403–10,099) | 1,882.4 (1,458–12,866) | 45 | 1,501,075 |
+
+The first Laptop pair was 1,197.1 → 1,316.4 ms and the reverse-order pair was 1,009.8 → 1,026.8 ms. Medium was 1,709.9 → 2,092.5 ms in the first pair (revision first) and 1,757.7 → 1,687.7 ms in the second. Pooled medians rose 8.95% and 9.61%. Seven of these 80 readbacks exceeded three seconds, all in the first round. The long waits affect both versions. No inference about the historical 255.672 ms gameplay stall follows from these forced readbacks.
+
+**Mesh construction.** Two warm-up builds of the group, then 15 timed rounds of five detailed residents per process in the order previous, revised, revised, previous. Each group had 40,720 vertices and 239,085 indices in both versions. Per-person process medians were 43.41, 55.78, 49.27 and 47.96 ms. Pooled medians rose from 44.60 to 50.54 ms. This is work at mesh creation on a worker, with no new per-frame pose callbacks or bone uploads.
+
+**Warm repeats.** Repeating both orders gave these results with no readbacks over three seconds in 80 measurements.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 1,335.7 (1,051–1,988) | 1,356.4 (1,038–2,124) | 35 | 996,279 |
+| Medium, 0.80 FSR2 | 1,532.0 (1,243–2,038) | 1,553.1 (1,357–2,405) | 45 | 1,501,075 |
+
+Laptop rose 1.56% pooled, with paired medians of 1,315.8 → 1,293.2 and 1,339.2 → 1,626.2 ms. Medium rose 1.38%, with 1,525.9 → 1,631.7 and 1,545.4 → 1,542.3 ms. The paired differences change sign. This cannot rule out a cost on either preset.
+
+Timing the changed curtain builder alone, 60 timed rounds per process after two warm-ups, revised, previous, previous, revised, gave a pooled 3.249 → 3.428 ms per figure. Each call emits 672 vertices. The isolated difference is smaller than the variation across complete mesh builds. No construction speedup is established.
+
+**Separate Linux minutes.** The underlying headless Godot tests passed. Both optional [100 ms traces](#complete-walk-intervals) failed on CPUs 0–3.
+
+- Laptop walk, 8,394 frames, peak visible 37, p99 18.193 ms. Frame 629 took 154.493 ms, with 136.474 ms measured in detailed posing, including 117.064 in balance and 19.110 in gait. The heartbeat ran 127.264 ms late. The 157.31 ms sampling window stayed on CPU 3 and recorded 150 ms of steal, zero cgroup throttles and no major page faults. The clocks overlap. The samples cannot isolate that delay to balance arithmetic.
+- The crowd submitted at least 128 people in all 6,501 frames. Two sampled frames exceeded 100 ms. The longest took 141.135 ms, including 80.360 ms in crowd posing and 25.058 ms in crowd drive. The largest single instance write was 2.612 ms. The thread migrated between CPUs 0 and 3 and the largest sampling gap was 61.769 ms, preventing a reliable per-frame steal estimate. The historical 255.672 ms hitch remains unresolved.
+
 ## Temple and eyelid shadows · 2026-12-29
 
 [Matched images and limitations](docs/reports/crowd-temple-shadows.md). Compare 25d4654 to 746d195. Linux x86-64 EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2, software Vulkan llvmpipe. Apple hardware and M2 equivalence remain unverified.

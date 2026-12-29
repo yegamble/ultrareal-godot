@@ -782,6 +782,33 @@ func test_middle_and_ring_skin_isolation() -> void:
 				pose.rot[bone] = Quaternion.IDENTITY
 
 
+func test_asymmetric_release_preserves_every_finger_during_reassignment() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	var pose := HumanPose.new(p)
+	var rig := HumanRig.new()
+	add(rig)
+	var mesh := HumanMesh.to_mesh(HumanMesh.build(p))
+	var skin := HumanSkeleton.make_skin(pose.joints)
+	# Hold the outer chains still while the middle and ring fingers settle.
+	# Release the two hands at different times and rebind mid-release.
+	for tick: int in 90:
+		var hands := Vector2(-0.62 if tick < 16 else 0.0, 0.48 if tick < 31 else 0.0)
+		pose._hand_shapes(hands, 0.0 if tick == 0 else 1.0 / 60.0)
+		if tick == 0:
+			check(pose.hand_shape != Vector2.ZERO and pose.inner_shape == Vector4.ZERO, "outer chains alone moved")
+		elif tick == 21:
+			check(pose.hand_shape.x == 0.0 and pose.inner_shape.x != 0.0, "left hand still releasing")
+		elif tick == 39:
+			check(pose.hand_shape == Vector2.ZERO and pose.inner_shape.z != 0.0, "right hand still releasing")
+		if tick == 0 or tick == 21 or tick == 39:
+			rig.assign(tick + 1, p, mesh, skin, pose.joints)
+		rig.apply_pose(pose)
+		for first: int in [HumanSkeleton.L_DIGITS, HumanSkeleton.R_DIGITS]:
+			for bone: int in range(first, first + HumanSkeleton.DIGITS_PER_HAND):
+				check(rig.get_bone_pose_rotation(bone).is_equal_approx(pose.rot[bone]), "tick %d, bone %d" % [tick, bone])
+	check_eq(pose.inner_shape, Vector4.ZERO, "both hands settle")
+
+
 func test_inner_finger_timing_and_release() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("male"))
 	var pose := HumanPose.new(p)
@@ -1094,7 +1121,7 @@ func _check_cheek_drape(seed_id: int) -> void:
 			high[k] = maxf(high[k], gap)
 	print("    cheek gaps mm ", seed_id, " ", low, " to ", high)
 	check(low[low.min_axis_index()] > 0, "strand stays outside skin")
-	check(high.x < 6 and high.y < 6 and high.z < 10, "upper lock follows cheek")
+	check(high.x < 6 and high.y < 6 and high.z < 6, "upper lock follows cheek down to the lower edge")
 
 
 func test_jaw_lock_clearance() -> void:

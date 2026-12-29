@@ -1,6 +1,7 @@
 """Run the headless Laptop walk with external Linux CPU sampling.
 
 Pass --crowd to profile the 50 and 128 walker stress test instead.
+Use --ipc alone to trace the High preset walk over the IPC transport.
 Use --minute for a strict 60 s trace (Laptop or 128 walkers) with a 100 ms wall limit.
 Run tools/test_godot.sh once first to import the game. Set GODOT to the
 editor path. Steal time is per virtual CPU, not per process. It can be
@@ -268,7 +269,11 @@ def report(frame, samples, times):
         result["resident_window"] = stats
     visibility = frame.get("visibility", {})
     write = frame.get("crowd_write", {})
+    drive = frame.get("near_drive", {})
+    rig = frame.get("near_rig", {})
     for name, offset, duration in (
+        ("near_drive_window", drive.get("start_us"), drive.get("duration_us")),
+        ("near_rig_window", rig.get("start_us"), rig.get("duration_us")),
         ("crowd_write_window", write.get("start_us"), write.get("duration_us")),
         ("visibility_window", visibility.get("start_us"), visibility.get("duration_us")),
         ("physics_step_window", frame.get("longest_physics_start_us"), frame.get("longest_physics_step_us")),
@@ -327,14 +332,25 @@ def walk_frames(walk):
     return frames.values()
 
 
-def main():
-    if sys.platform != "linux":
-        sys.exit("Linux procfs required")
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--crowd", action="store_true", help="sample both crowd test populations")
     parser.add_argument("--minute", action="store_true", help="require 60 s with no frame over 100 ms")
-    args = parser.parse_args()
-    test = "test_cpu_cost_50_and_128_people" if args.crowd else "frametime_walk_laptop"
+    parser.add_argument("--ipc", action="store_true", help="sample the IPC High walk alone")
+    args = parser.parse_args(argv)
+    if args.ipc and (args.crowd or args.minute):
+        parser.error("--ipc cannot be combined with --crowd or --minute")
+    if args.ipc:
+        args.test = "test_sim_frametime:test_ipc_frametime_walk_people"
+    else:
+        args.test = "test_cpu_cost_50_and_128_people" if args.crowd else "frametime_walk_laptop"
+    return args
+
+
+def main():
+    if sys.platform != "linux":
+        sys.exit("Linux procfs required")
+    args = parse_args()
     game = Path(__file__).resolve().parents[1] / "game"
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, XDG_DATA_HOME=tmp, ULTRAREAL_SAVE_ROOT=tmp + "/saves",
@@ -343,7 +359,7 @@ def main():
             env["ULTRAREAL_WALK_S"] = "60"
         os.mkdir(env["ULTRAREAL_SAVE_ROOT"])
         cmd = [env.get("GODOT", "godot"), "--headless", "--log-file", tmp + "/godot.log",
-               "--path", str(game), "-s", "res://tests/run_tests.gd", "--", test]
+               "--path", str(game), "-s", "res://tests/run_tests.gd", "--", args.test]
         samples = []
         quota = quota_counter()
         with tempfile.TemporaryFile(mode="w+") as log:
