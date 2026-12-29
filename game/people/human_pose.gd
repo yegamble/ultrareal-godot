@@ -64,6 +64,22 @@ class Foot:
 	var u: float = 0.0             # swing progress
 	var ankle := Vector3.ZERO      # current ankle (world-local), output
 	var target := Vector3.ZERO     # swing target (world-local)
+	# Preallocate the last seated or reclining solution. The fixed rest
+	# frames belong to this pose. Reapply rotations in case the feet
+	# moved or were reset between two identical targets.
+	var rest_valid := false
+	var rest_pelvis: Vector3
+	var rest_hips: Quaternion
+	var rest_clamped: int
+	var rest_ankle: Vector3
+	var rest_yaw: float
+	var rest_pitch: float
+	var rest_thigh_length: float
+	var rest_shin_length: float
+	var rest_thigh: Quaternion
+	var rest_shin: Quaternion
+	var rest_foot: Quaternion
+	var rest_toe: Quaternion
 
 var p: BodyParams
 var off: PackedVector3Array
@@ -789,6 +805,10 @@ func _update(dt: float, trace_near: bool = false) -> void:
 		phase_start = Time.get_ticks_usec()
 	# --- legs ---
 	var inv: Transform3D = root.affine_inverse() if w_lie > 0.001 else inv_root
+	# Wait for the long tail of the yaw blend before looking for
+	# repeats. This only skips lookups. Never quantize the IK inputs.
+	const SETTLED := 1.0 - 1e-12
+	var resting := sitting > SETTLED or w_lie > SETTLED
 	for side: int in 2:
 		var f: Foot = feet[side]
 		var ank_w: Vector3 = f.ankle
@@ -816,7 +836,10 @@ func _update(dt: float, trace_near: bool = false) -> void:
 		var release := 0.0
 		if not f.planted and not airborne and not f.timed and fpitch > 0.0:
 			release = smoothstep(0.03, 0.28, f.u)
-		_solve_leg(side, ank_s, sk_yaw, fpitch, release)
+		if resting and release == 0.0:
+			_resting_leg(side, ank_s, sk_yaw, fpitch)
+		else:
+			_solve_leg(side, ank_s, sk_yaw, fpitch, release)
 	var adjust_start := 0
 	if trace_near:
 		var solve_us := Time.get_ticks_usec() - phase_start
@@ -1904,6 +1927,37 @@ func _talk_beat(turn: float) -> float:
 	var first: float = smoothstep(0.0, 0.10, turn) * (1.0 - smoothstep(0.14, 0.26, turn))
 	var second: float = smoothstep(0.19, 0.30, turn) * (1.0 - smoothstep(0.33, 0.48, turn))
 	return first * (0.75 + 0.25 * _seed_f) + second * (0.86 - 0.55 * _seed_f)
+
+
+# Compare the inputs after placement. Do not round targets or yaw.
+func _resting_leg(side: int, ank: Vector3, foot_yaw: float, foot_pitch: float) -> void:
+	var ul: int = HumanSkeleton.L_UPPER_LEG if side == 0 else HumanSkeleton.R_UPPER_LEG
+	var q_hips: Quaternion = rot[HumanSkeleton.HIPS]
+	var foot: Foot = feet[side]
+	if (foot.rest_valid and foot.rest_pelvis == hips_pos and foot.rest_hips == q_hips
+			and foot.rest_ankle == ank and foot.rest_yaw == foot_yaw and foot.rest_pitch == foot_pitch
+			and foot.rest_thigh_length == l_thigh and foot.rest_shin_length == l_shin):
+		rot[ul] = foot.rest_thigh
+		rot[ul + 1] = foot.rest_shin
+		rot[ul + 2] = foot.rest_foot
+		rot[ul + 3] = foot.rest_toe
+		stat_ik_clamped += foot.rest_clamped
+		return
+	var before := stat_ik_clamped
+	_solve_leg(side, ank, foot_yaw, foot_pitch)
+	foot.rest_valid = true
+	foot.rest_clamped = stat_ik_clamped - before
+	foot.rest_pelvis = hips_pos
+	foot.rest_hips = q_hips
+	foot.rest_ankle = ank
+	foot.rest_yaw = foot_yaw
+	foot.rest_pitch = foot_pitch
+	foot.rest_thigh_length = l_thigh
+	foot.rest_shin_length = l_shin
+	foot.rest_thigh = rot[ul]
+	foot.rest_shin = rot[ul + 1]
+	foot.rest_foot = rot[ul + 2]
+	foot.rest_toe = rot[ul + 3]
 
 
 ## Two-bone IK of leg [param side] toward ankle [param ank] (skeleton space),

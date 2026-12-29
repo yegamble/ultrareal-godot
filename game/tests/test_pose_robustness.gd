@@ -164,3 +164,50 @@ func test_player_rejects_non_finite_motion() -> void:
 	if player.body != null and player.body.pose != null:
 		check_eq(pose_problem(player.body.pose), "", "player body pose finite")
 	check(player.stat_nonfinite_resets >= 2, "resets counted (%d)" % player.stat_nonfinite_resets)
+
+
+class CountLegs extends HumanPose:
+	var solves := 0
+
+	func _solve_leg(side: int, ank: Vector3, foot_yaw: float, foot_pitch: float, release: float = 0.0) -> void:
+		solves += 1
+		super(side, ank, foot_yaw, foot_pitch, release)
+
+
+func test_resting_leg_reuse() -> void:
+	var p := CountLegs.new(BodyParams.from_identity(BodyParams.canonical("male")))
+	var fresh := _pose()
+	for activity: int in [HumanPose.ACT_SIT, HumanPose.ACT_SLEEP, HumanPose.ACT_WORK]:
+		for pose: HumanPose in [p, fresh]:
+			pose.activity = activity
+			pose.snap(Vector3(0.0, 0.44, 0.0), 0.2)
+		p.solves = 0
+		for tick: int in 60:
+			for f: HumanPose.Foot in fresh.feet:
+				f.rest_valid = false
+			if tick == 30:
+				p.rot[HumanSkeleton.L_UPPER_LEG] = Quaternion.IDENTITY
+			for pose: HumanPose in [p, fresh]:
+				pose.update(1.0 / 60.0)
+			check(p.rot == fresh.rot, "resting rotations match fresh IK for activity %d at %d" % [activity, tick])
+		check(p.solves <= 4, "stationary legs only need initial solves, got %d" % p.solves)
+		# Leaving the seat must immediately restore both independent solves.
+		p.solves = 0
+		for pose: HumanPose in [p, fresh]:
+			pose.activity = HumanPose.ACT_WALK
+			pose.pos.y = pose.floor_y
+			pose.pos.z += 0.025
+			pose.update(1.0 / 60.0)
+		check_eq(p.solves, 2, "both legs release on the first step")
+		check(p.rot == fresh.rot, "rising rotations match fresh IK")
+	# A repeated out-of-reach target still counts each time. A one-micron
+	# shift must invalidate the result, as must a change in pitch.
+	p.solves = 0
+	var before := p.stat_ik_clamped
+	var far := Vector3(0.09, -1.2, 0.4)
+	p._resting_leg(0, far, 0.12, 0.18)
+	p._resting_leg(0, far, 0.12, 0.18)
+	p._resting_leg(0, far + Vector3.RIGHT * 0.000001, 0.12, 0.18)
+	p._resting_leg(0, far + Vector3.RIGHT * 0.000001, 0.12, 0.19)
+	check_eq(p.stat_ik_clamped - before, 4, "every clamp counted")
+	check_eq(p.solves, 3, "only an exact repeat can bypass IK")
