@@ -3297,26 +3297,30 @@ func _temple_locks(phase: float, parting: float) -> void:
 	var hs: float = p.head_h / 0.23
 	for sg: float in [1.0, -1.0]:
 		var tucked: bool = sg * parting > 0.0
-		var length_m: float = 0.205 * hs * (0.65 if tucked else 1.0)
+		# Cut the face-framing layer at the jaw. Longer tips reappear
+		# under the chin from the opposite side during a turn.
+		var reach := 0.65 if tucked else 0.685 + 0.022 * sin(phase)
+		var length_m := 0.205 * hs * reach
 		var prev_c: Vector3
 		for k: int in 8:
 			var t: float = float(k) / 7.0
 			var c: Vector3 = Vector3(sg * p.head_w * 0.445, p.chin_y + 0.674 * p.head_h, 0.016 * hs)
-			# The tucked strand travels over the helix before dropping behind it.
-			c.y -= length_m * (t * t if tucked else t)
+			# The tucked strand travels over the helix. Let the loose
+			# strand settle below eye level before it hugs the cheek.
+			var fall := t * t if tucked else t + 0.24 * t * (1.0 - t)
+			c.y -= length_m * fall
 			c.x += sg * hs * (0.014 * sin(PI * t) + 0.009 * t + 0.004 * sin(phase + 8.0 * t))
+			var r: float
 			if tucked:
 				c.z -= hs * 0.066 * (2.0 - t) * t
 				c.x -= sg * hs * 0.017 * sin(PI * t)
+				r = (0.008 + 0.004 * sin(t * PI) - 0.006 * t) * hs
 			else:
-				c.z += hs * (0.018 * sin(PI * t) - 0.011 * t)
-				# Let the loose strand fall in front of the shoulder hair at the jaw.
-				c.z += hs * 0.013 * smoothstep(0.38, 0.75, t)
-				c.y += hs * 0.017 * smoothstep(0.68, 1.0, t)
-			var r: float = (0.008 + 0.004 * sin(t * PI) - 0.006 * t) * hs
+				# Skim the cheekbone and curl back under the ear.
+				c.z += hs * (0.012 * sin(PI * t) + 0.003 * t)
+				var taper := 1.0 - t
+				r = hs * (0.0036 + 0.0041 * taper * taper * taper)
 			if not tucked and k >= 1 and k <= 4:
-				# Flatten against the widest part of the face.
-				r *= 1.0 - 0.22 * _g(t - 0.28, 0.12)
 				var gap: float = hs * (0.0016 + 0.006 * smoothstep(0.28, 0.6, t))
 				var target: float = _cheek_x(c.y, c.z) + r + gap
 				var fit: float = smoothstep(0.01, 0.285, t)
@@ -3325,20 +3329,18 @@ func _temple_locks(phase: float, parting: float) -> void:
 				# Below the cheekbone, hang under gravity instead of following
 				# the face inward under the jaw.
 				c.x = prev_c.x + sg * hs * (0.0015 * (k - 5) - 0.0008)
-				c.z += hs * 0.011 * smoothstep(0.6, 1.0, t)
-				# Retain a little breadth through the free ends.
-				r += hs * 0.002 * smoothstep(0.71, 1.0, t)
-			var loose: float = _lock_weight(t, tucked)
+			# Match the shoulder curtain's follow-through at this height.
+			var loose := _lock_weight(t if tucked else fall * reach, tucked)
 			_wreset()
 			_wadd(HumanSkeleton.HEAD, 1.0 - loose)
 			_wadd(HumanSkeleton.LOOSE_HAIR, loose)
 			var start: int = _v.size()
-			# Narrow the loose lock in profile below the ear. Keep its
-			# cheek clearance and the width seen from the front.
-			var depth := 1.8 if tucked else 1.8 - 0.80 * smoothstep(0.45, 1.0, t)
+			# Flatten the ends and roll the rear edge out from the cheek.
+			var depth := 1.8 if tucked else 1.8 - 0.88 * smoothstep(0.45, 1.0, t)
+			var roll := 0.0 if tucked else sg * 0.25 * sin(PI * t)
 			for i: int in SIDES:
 				var th: float = TAU * float(i) / float(SIDES)
-				var pos: Vector3 = c + r * Vector3(cos(th), 0.0, depth * sin(th))
+				var pos: Vector3 = c + r * Vector3(cos(th) - roll * sin(th), 0.0, depth * sin(th))
 				if not tucked and k == 7:
 					# Stagger the cut across the bundle instead of a conical point.
 					pos.y += hs * (0.006 * sin(th) - sg * 0.005 * cos(th) + 0.0015 * cos(2.0 * th + phase) + 0.0025)

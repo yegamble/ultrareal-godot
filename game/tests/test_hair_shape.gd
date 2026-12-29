@@ -872,13 +872,22 @@ func test_loose_lock_tapers_below_the_ear() -> void:
 		m._hair_shell(20, BodyParams.HAIR_LONG, HumanMesh.PART_HAIR)
 		var first := m._v.size() - 98
 		var loose := first if m._v[first + 48].y < m._v[first + 97].y else first + 49
+		# A loose tip below the jaw reappears under the chin in profile.
+		var tip := (m._v[loose + 48].y - m.p.chin_y) / m.p.head_h
+		check(tip >= 0.0 and tip < 0.06, "free end stops at the jaw")
 		for lock: int in [first, first + 49]:
 			var previous := INF
+			var last_depth := INF
 			for ring: int in 8:
 				var start := lock + ring * 6
 				var depth := m._v[start + 1].z - m._v[start + 5].z
 				var width := m._v[start].x - m._v[start + 3].x
 				var aspect := depth / width
+				if lock == loose:
+					check(depth < last_depth, "no mid-cheek bulge")
+					if ring == 3:
+						check(depth < 0.065 * m.p.head_h, "keep the cheek visible in profile")
+					last_depth = depth
 				if lock != loose or ring <= 3:
 					check(aspect > 1.5 and aspect < 1.6, "retain the tucked side and upper lock")
 				else:
