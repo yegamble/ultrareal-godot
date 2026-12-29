@@ -22,6 +22,7 @@ extends RefCounted
 ##             else (around, coord)
 ##   BONES / WEIGHTS: 4 influences
 ##   CUSTOM1 (crowd templates only) = (segment a, segment b, weight of b, receding hair coverage)
+##   Crowd ponytail UV = extra hood clearance and tail length in metres.
 ##   The crowd curtain reserves UV.x for the loose lock offset to the other cheek.
 ##   Rigid crowd cap only: CUSTOM1.xyz is the curl offset in metres.
 ##   The ponytail reverses part of the YZ offset on the two root rings.
@@ -364,7 +365,7 @@ func _cap(s0: int, n: int, center_idx: int, outward: Vector3) -> void:
 # Read the local slope over 8 mm of the same hm08 patch as the near face.
 func _crowd_orbit_normals(normals: PackedVector3Array) -> void:
 	# Head row, columns from centre, lateral and vertical mm from the
-	# eye line on a 230 mm head. Leave the nose and temples unchanged.
+	# eye line on a 230 mm head.
 	const TAPS := [Vector4i(3, 2, 44, -48), Vector4i(4, 1, 24, -20),
 		Vector4i(4, 2, 48, -20), Vector4i(5, 1, 24, 4), Vector4i(5, 2, 48, 4)]
 	for tap: Vector4i in TAPS:
@@ -379,6 +380,13 @@ func _crowd_orbit_normals(normals: PackedVector3Array) -> void:
 			var i := centre + side * tap.y
 			var slope := Vector3(signf(_v[i].x) * dx, dy, 8.0).normalized()
 			normals[i] = normals[i].lerp(slope, weight).normalized()
+	# One point spans the upper slope and the steep underside of the
+	# nose. Give the bridge the same weight as the upper lid so the
+	# nostril shadow remains distinct during the front walk.
+	var tip := _crowd_face_start + 4 * 14 + 7
+	var rise := _v[tip + 14] - _v[tip]
+	var bridge := Vector3(0.0, -rise.z, rise.y).normalized()
+	normals[tip] = normals[tip].lerp(bridge, 0.75 * _orbit_fit).normalized()
 	# Ease the steepest turn between the fitted cheek and the ear.
 	# Carry half the correction into the next column. If the curve
 	# already turns evenly, neither normal needs to move.
@@ -3399,24 +3407,42 @@ func _ponytail() -> void:
 	var n := 5 if crowd else 10
 	var root := Vector3(0.0, p.chin_y + 0.52 * p.head_h, -0.012 * s - _head_r(0.0, -1.0, 0.52, false) - 0.004)
 	var phase: float = TAU * float(posmod(p.seed, 43)) / 43.0
-	var length: float = (0.235 + 0.064 * cos(phase)) * s
+	# Sample the narrow tie, the broad fan and the taper on five rings.
+	const TAIL_ROWS := [0.0, 0.12, 0.42, 0.72, 1.0]
+	var length: float = (0.194 if crowd else 0.235 + 0.064 * cos(phase)) * s
 	var prev: int = -1
 	var prev_c: Vector3
 	var first: int = -1
 	var first_c: Vector3
 	for ri: int in n:
-		var u: float = float(ri) / float(n - 1)
-		var sweep: float = 0.045 * hs * sin(u * PI * 0.88)
-		if not crowd and p.top == BodyParams.Top.HOODIE:
-			# Sweep back from the tie, then hang vertically outside the hood.
-			sweep = 0.108 * s * (1.0 - pow(1.0 - u, 2.4))
-		var c: Vector3 = root + Vector3(0.019 * hs * u * sin(phase + 5.0 * u), -length * u, -sweep)
+		var u: float = TAIL_ROWS[ri] if crowd else float(ri) / float(n - 1)
+		var sweep: float
+		var sway: float
+		var adjust := Vector2.ZERO
+		if crowd:
+			# The shared collar sits closer to the nape than the detailed
+			# hood. Let the ends curve towards the shoulder below the tie.
+			sweep = 0.054 * hs * sin(2.04 * u)
+			sway = -0.025 * hs * smoothstep(0.33, 0.87, u) * cos(phase)
+			var hood := 0.072 * s * (1.0 - pow(1.0 - u, 2.4))
+			# On the smallest template the head alone clears the hood.
+			adjust = Vector2(maxf(0.0, hood - sweep), 0.082 * s * u)
+		else:
+			sweep = 0.045 * hs * sin(u * PI * 0.88)
+			sway = 0.019 * hs * u * sin(phase + 5.0 * u)
+			if p.top == BodyParams.Top.HOODIE:
+				sweep = 0.108 * s * (1.0 - pow(1.0 - u, 2.4))
+		var c: Vector3 = root + Vector3(sway, -length * u, -sweep)
 		var r: float = (0.016 * (1.0 - u) + 0.009 + 0.014 * sin(u * PI) - 0.007 * _g(u - 0.11, 0.09)) * hs
 		# Below the round tie, three broad locks spread across the back.
 		# Shed depth toward the tip without moving the hair into the hood.
-		var free := 0.0 if crowd else smoothstep(0.12, 0.36, u)
+		var free := smoothstep(0.12, 0.36, u)
 		var spread := 0.12 + 0.035 * cos(phase + 3.0 * u) if free > 0.0 else 0.0
 		var taper := 0.18 + 0.14 * smoothstep(0.4, 0.95, u) if free > 0.0 else 0.0
+		if crowd:
+			# Preserve body near the shoulder before the last ring tapers.
+			r += 0.005 * hs * _g(u - 0.78, 0.22)
+			taper = 0.06 + 0.06 * u
 		var start: int = _v.size()
 		# Every vertex on a ring shares its skin weights.
 		_wreset()
@@ -3425,10 +3451,14 @@ func _ponytail() -> void:
 			var th: float = TAU * float(i) / float(n)
 			var offset := Vector3(cos(th) * r, 0.0, sin(th) * r)
 			if free > 0.0:
-				var wave := 0.16 * sin(3.0 * th + phase + 4.5 * u)
+				# With five points the three waves would alias.
+				var wave := 0.0 if crowd else 0.16 * sin(3.0 * th + phase + 4.5 * u)
 				offset.x *= 1.0 + free * (spread + wave)
 				offset.z *= 1.0 + free * (wave - taper)
-			_vert(c + offset, Vector2(float(i) / float(n), u), PART_PONYTAIL, u, float(i) / float(n))
+				if crowd and ri == n - 1:
+					# Uneven ends cross the shoulder at different heights.
+					offset.y = 0.012 * hs * sin(th * 2.0 + phase)
+			_vert(c + offset, adjust if crowd else Vector2(float(i) / float(n), u), PART_PONYTAIL, u, float(i) / float(n))
 		if prev >= 0:
 			_strip(prev, start, n, prev_c, c)
 		else:
@@ -3445,7 +3475,8 @@ func _ponytail() -> void:
 		_wadd(HumanSkeleton.NECK, 1.0)
 	else:
 		_tail_weights(1.0)
-	var t1: int = _vert(prev_c + Vector3(0, -0.012, 0), Vector2(0, 1), PART_PONYTAIL, 1.0, 0.0)
+	var tip_uv := _uv[prev] if crowd else Vector2(0, 1)
+	var t1: int = _vert(prev_c + Vector3(0, -0.012, 0), tip_uv, PART_PONYTAIL, 1.0, 0.0)
 	_cap(prev, n, t1, Vector3.DOWN)
 	if not crowd:
 		_tail_locks(first, hs, phase)

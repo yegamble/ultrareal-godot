@@ -7,6 +7,7 @@ extends "res://devtools/people_preview.gd"
 ## "beards" checks the mouth, chin and cheek across four facial hair states.
 ## "chin" checks jaw shadow in skylight and cheek response to a low rear sun.
 ## "glasses" compares dark and brass frames with the same bare face.
+## "ponytail" checks length selection and clearance over a hood.
 ## "temples" checks the fit of the fringe and the exposed ear on both profiles.
 ## "curls" isolates the hair outline by changing only the dye.
 ## "collars" checks the cut of eight necklines on a single template.
@@ -28,7 +29,7 @@ func _run(mode: String) -> void:
 		pose.snap(Vector3((i - 1) * 1.04, 0, 0), 0.0)
 		pose.activity = HumanPose.ACT_WALK
 		walkers.append(pose)
-	if mode in ["shoulder", "dye", "beards", "scalp", "chin", "glasses", "curls", "temples", "eyes", "collars"]:
+	if mode in ["shoulder", "dye", "beards", "scalp", "chin", "glasses", "curls", "temples", "ponytail", "eyes", "collars"]:
 		cam.fov = 14
 		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		root.scaling_3d_scale = 1.0
@@ -48,6 +49,8 @@ func _run(mode: String) -> void:
 			ok = await _check_collars(crowd)
 		elif mode == "eyes":
 			ok = await _check_eyes(crowd)
+		elif mode == "ponytail":
+			ok = await _check_ponytail(crowd)
 		elif mode == "temples":
 			ok = await _check_temples(crowd)
 		elif mode == "curls":
@@ -257,7 +260,7 @@ func _check_temples(crowd: CrowdRenderer) -> bool:
 		for side: int in [-1, 1]:
 			cam.position = Vector3(5.0 * side, p.chin_y, 0.0)
 			cam.look_at(Vector3.UP * p.chin_y)
-			var frames := await _temple_dyes(crowd, kind, side, p)
+			var frames := await _hair_dyes(crowd, kind, p, "temple%d-%d" % [kind, side])
 			var holes := _fringe_gaps(frames[1], side)
 			# Offsets in head heights from the chin. Follow the projected
 			# hairline just above the ear for each cut.
@@ -275,7 +278,7 @@ func _check_temples(crowd: CrowdRenderer) -> bool:
 				# Same head and dye. A ponytail pulls the front roots
 				# back relative to the short cut, leaving more skin.
 				p.hair_style = BodyParams.HAIR_PONYTAIL
-				var tied := await _temple_dyes(crowd, kind, side, p)
+				var tied := await _hair_dyes(crowd, kind, p, "tied%d-%d" % [kind, side])
 				p.hair_style = BodyParams.HAIR_SHORT
 				holes += _fringe_gaps(tied[1], side)
 				var retreat := _temple_width(frames, side) - _temple_width(tied, side)
@@ -286,7 +289,41 @@ func _check_temples(crowd: CrowdRenderer) -> bool:
 	return ok
 
 
-func _temple_dyes(crowd: CrowdRenderer, kind: int, side: int, p: BodyParams) -> Array[Image]:
+# Isolate the tail below the chin on a fixed 180 px head. The length flag
+# should add about 60 px. A hood pushes the bundle just clear of the collar.
+func _check_ponytail(crowd: CrowdRenderer) -> bool:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.hair_style = BodyParams.HAIR_PONYTAIL
+	p.glasses = false
+	p.beard = false
+	cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))
+	cam.position = Vector3(-5.0, p.chin_y, 0.0)
+	cam.look_at(Vector3.UP * p.chin_y)
+	var ok := true
+	for phase: int in [24, 0]:
+		p.seed = phase
+		var shirt_edge := 0
+		for top: BodyParams.Top in [BodyParams.Top.TEE, BodyParams.Top.HOODIE]:
+			p.top = top
+			var frames := await _hair_dyes(crowd, 1, p, "tail%d-%d" % [top, phase])
+			var bottom := 0
+			var edge := 400
+			for y: int in range(225, 395):
+				for x: int in range(185, 345):
+					if absf(_luma(frames[0].get_pixel(x, y)) - _luma(frames[1].get_pixel(x, y))) > 5.0:
+						bottom = y
+						edge = mini(edge, x)
+			print("Top %d phase %d last dyed row %d edge %d" % [top, phase, bottom, edge])
+			var expected := 354 if phase == 0 else 292
+			ok = ok and absi(bottom - expected) < 12
+			if top == BodyParams.Top.TEE:
+				shirt_edge = edge
+			else:
+				ok = ok and shirt_edge - edge >= 3 and shirt_edge - edge < 20
+	return ok
+
+
+func _hair_dyes(crowd: CrowdRenderer, kind: int, p: BodyParams, prefix: String) -> Array[Image]:
 	var frames: Array[Image] = []
 	for dye: int in [0, 5]:
 		p.hair_color = BodyParams.HAIR_COLORS[dye]
@@ -297,8 +334,7 @@ func _temple_dyes(crowd: CrowdRenderer, kind: int, side: int, p: BodyParams) -> 
 		await process_frame
 		RenderingServer.force_draw(false, 0.05)
 		frames.append(root.get_texture().get_image())
-		var prefix := "tied" if p.hair_style == BodyParams.HAIR_PONYTAIL else "temple"
-		BenchUtil.save_image(frames.back(), out_dir.path_join("%s%d-%d-%d.png" % [prefix, kind, side, dye]))
+		BenchUtil.save_image(frames.back(), out_dir.path_join("%s-%d.png" % [prefix, dye]))
 	return frames
 
 

@@ -7,7 +7,7 @@
 //             four 6-bit arm angles). Negative blue marks a light brass frame.
 //             Green stores 27 bits in the mantissa and low exponent bits.
 //             Negative green marks oval frames.
-//             Curls and the alternate long part subtract 2^24 from red.
+//             Curls, the alternate long part and the longer ponytail subtract 2^24 from red.
 //            flags: 1 long sleeves, 2 long trousers, 4..8 hair class
 //            (0 short cap, 1 long, 2 ponytail, 3 bald), 16 outdoors, upper 3 bits signed eye shift
 //   CUSTOM = (left thigh + 8 * foot pitch step, left knee + 4 * signed yaw step,
@@ -204,6 +204,10 @@ void vertex() {
 	} else if (v_part == 6.0 && alternate) {
 		// Only the loose temple rings have a nonzero offset.
 		pa.x += UV.x;
+	} else if (v_part == 10.0 && hair_cls == 2u) {
+		// Fit the free length and clear a raised hood before the head turns.
+		pa.y -= alternate ? UV.y : 0.0;
+		pa.z -= v_cloth.z == 5.0 ? UV.x : 0.0;
 	}
 	VERTEX = pa;
 	VERTEX.x += shift;

@@ -2,6 +2,10 @@
 
 Only verified facts go here, newest first.
 
+## 2026-12-29
+
+- [Ponytails and nose lighting](docs/reports/crowd-ponytail.md). The shared heads retain more of the tied length and clear a raised hood. The nose tip catches more light during a glance. The hair still comes to one angular end.
+
 ## 2026-12-28
 
 - [Fringe contact at five metres](docs/reports/crowd-hair-roots.md). Six close profiles now show continuous hair against the forehead. Two sunlit cheeks turn more gradually towards the light. The tied ends still bend into the jacket.

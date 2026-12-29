@@ -1292,6 +1292,7 @@ func test_crowd_cheek_and_socket_slopes() -> void:
 		var after := 0.0
 		var changed := 0
 		var lateral := 0
+		var tips := 0
 		var raw_turn := 0.0
 		var turn := 0.0
 		for i: int in normals.size():
@@ -1300,6 +1301,16 @@ func test_crowd_cheek_and_socket_slopes() -> void:
 				continue
 			var mm := mesh._uv[i] * 230.0
 			var around := mesh._c0[i * 4 + 2]
+			if mesh._c0[i * 4] == HumanMesh.PART_HEAD and around > 0.24 and absf(mm.y + 32.0) < 2.0:
+				tips += 1
+				# The tip should turn towards the upper slope without
+				# erasing the break between the bridge and the nostrils.
+				var ridge := (mesh._v[i + 14] - mesh._v[i]).normalized()
+				var old_dot := original.dot(ridge)
+				var new_dot := normals[i].dot(ridge)
+				check(old_dot < 0.0 and new_dot > 0.7 * old_dot and new_dot < 0.1 * old_dot, kind + " rounded nose tip")
+				check_near(normals[i].length(), 1.0, 0.00001, "unit tip normal")
+				continue
 			if mesh._c0[i * 4] == HumanMesh.PART_HEAD and around > 0.0 and around < 0.125:
 				lateral += 1
 				check(absf(mm.y + 48.0) < 4.0 or absf(mm.y + 21.0) < 4.0, "keep the turn below the eye")
@@ -1332,6 +1343,7 @@ func test_crowd_cheek_and_socket_slopes() -> void:
 			before += original.angle_to(target)
 			after += normals[i].angle_to(target)
 			check_near(normals[i].length(), 1.0, 0.00001, "unit surface normal")
+		check_eq(tips, 0 if mesh.p.age < 18.0 else 1, kind + " fit only the adult nose tip")
 		check_eq(lateral, 0 if mesh.p.age < 18.0 else 8, kind + " only adults round both cheek rows")
 		if mesh.p.age < 18.0:
 			check_eq(changed, 0, kind + " keeps its own profile")
