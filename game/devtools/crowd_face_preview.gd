@@ -14,6 +14,7 @@ extends "res://devtools/people_preview.gd"
 ## "curls" isolates the hair outline by changing only the dye.
 ## "collars" checks the cut of eight necklines on a single template.
 ## "expression" checks the resting mouth and its lateral bias at five metres.
+## "speech" checks a shared jaw opening and returning to rest.
 ## "eyes" checks gaze, nose and lip shadows across two complexions at five metres.
 ## "shoulder" reverses a glance with the stride frozen at tick 60.
 
@@ -32,7 +33,7 @@ func _run(mode: String) -> void:
 		pose.snap(Vector3((i - 1) * 1.04, 0, 0), 0.0)
 		pose.activity = HumanPose.ACT_WALK
 		walkers.append(pose)
-	if mode in ["shoulder", "dye", "beards", "scalp", "chin", "glasses", "curls", "parting", "temples", "ponytail", "eyes", "expression", "collars", "posture"]:
+	if mode in ["shoulder", "dye", "beards", "scalp", "chin", "glasses", "curls", "parting", "temples", "ponytail", "eyes", "expression", "speech", "collars", "posture"]:
 		cam.fov = 14
 		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		root.scaling_3d_scale = 1.0
@@ -52,6 +53,8 @@ func _run(mode: String) -> void:
 			ok = await _check_collars(crowd)
 		elif mode == "expression":
 			ok = await _check_expression(crowd)
+		elif mode == "speech":
+			ok = await _check_speech(crowd)
 		elif mode == "eyes":
 			ok = await _check_eyes(crowd)
 		elif mode == "ponytail":
@@ -841,6 +844,45 @@ func _brow_row(image: Image, x: int) -> float:
 		mass += dip
 		moment += y * dip
 	return moment / mass if mass > 1.0 else -1.0
+
+
+# Hold the head and viewing direction fixed at 180 pixels per head.
+# Compare a closed mouth with an open vowel and a return to silence.
+func _check_speech(crowd: CrowdRenderer) -> bool:
+	var ok := true
+	for kind: int in [0, 1, 2]:
+		var p := BodyParams.from_identity(BodyParams.canonical(CrowdRenderer.KINDS[kind]))
+		p.glasses = false
+		var at := Vector3.UP * p.eye_y
+		cam.position = at + Vector3.BACK * 5.0
+		cam.look_at(at)
+		cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))
+		var look := CrowdRenderer.pack_look(p, 0.78 if kind == 1 else 0.24)
+		var pose := HumanPose.new(p)
+		pose.crowd_root = Transform3D.IDENTITY
+		var frames: Array[Image] = []
+		for opening: float in [0.0, 0.8, 0.0]:
+			pose.crowd_jaw = opening
+			crowd.begin()
+			pose.add_to_crowd(crowd, kind, look, Vector3.ONE)
+			crowd.commit()
+			await process_frame
+			RenderingServer.force_draw(false, 0.05)
+			frames.append(root.get_texture().get_image())
+			BenchUtil.save_image(frames.back(), out_dir.path_join("speech%d-%d.png" % [kind, frames.size()]))
+		var eyes := _dye_change(frames[0], frames[1], Rect2(-0.23, -0.12, 0.46, 0.29))
+		var lips := _dye_change(frames[0], frames[1], Rect2(-0.055, 0.28, 0.11, 0.08))
+		var chin := _dye_change(frames[0], frames[1], Rect2(-0.085, 0.40, 0.17, 0.13))
+		var rest := _dye_change(frames[0], frames[2], Rect2(-0.25, 0.20, 0.50, 0.36))
+		# An open vowel should have a shallow arc. Carrying the closed
+		# Cupid's bow into the opening produces a conspicuous V instead.
+		var center := _lip_row(frames[1], 400)
+		var flanks := 0.5 * (_lip_row(frames[1], 395) + _lip_row(frames[1], 405))
+		var notch := absf(center - flanks)
+		print("Speech %d lip %.2f chin %.2f eye %.2f rest %.2f notch %.2f" % [kind, lips, chin, eyes, rest, notch])
+		ok = ok and lips > 4.0 and chin > 1.0 and eyes < 0.8 and rest < 0.8
+		ok = ok and center > 0.0 and notch < 0.85
+	return ok
 
 
 # Toggle the outermost gaze codes while keeping both skulls still.

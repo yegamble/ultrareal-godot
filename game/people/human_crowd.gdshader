@@ -4,7 +4,8 @@
 // arms swing opposite to the legs. Per-instance data:
 //   COLOR  = (top rgb565 | flags << 16, bottom rgb565 | skin << 16 | facial hair << 24 | parting << 27 | stoop << 28,
 //             hair rgb565 | shoe << 16 | top << 18 | bag << 21 | glasses << 23 | mouth << 24 | bias << 27 | brow << 29,
-//             four 6-bit arm angles). Negative blue marks a light brass frame.
+//             four 6-bit arm angles, plus four jaw bits for negative alpha).
+//             Negative blue marks a light brass frame.
 //             Green and blue each store 30 bits in the mantissa and low exponent bits.
 //             Negative green marks oval frames.
 //             Curls, the alternate long part and the longer ponytail subtract 2^24 from red.
@@ -25,13 +26,14 @@ uniform vec3 ankle_l;
 uniform vec3 shoulder_l;
 uniform vec3 elbow_l;
 uniform vec3 head_c;
+uniform vec3 jaw_pivot;
 uniform vec3 posture;
 uniform float neck_base = 0.84;
 uniform float waist = 0.58;
 
 varying vec4 v_c0;
 varying flat float v_part;
-varying flat uint v_face; // signed gaze (3 bits), mouth (3), lateral bias (2), brow (1)
+varying flat uint v_face; // signed gaze (3 bits), mouth (3), lateral bias (2), brow (1), jaw (4)
 varying flat float v_glasses;
 varying flat vec3 v_top;
 varying flat vec3 v_bottom;
@@ -175,7 +177,10 @@ void vertex() {
 	float transfer = smoothstep(ankle_l.y * 1.6, hip_l.y, VERTEX.y);
 	float shift = load_step * (0.019 / 31.0) * hip_l.y * transfer;
 	// HumanPose._pack_arms: left shoulder, elbow, right shoulder, elbow.
-	uvec4 bits = uvec4(uint(COLOR.a)) >> uvec4(0u, 6u, 12u, 18u);
+	uint word = COLOR.a < 0.0 ? floatBitsToUint(-COLOR.a) - 0x4b000000u : uint(COLOR.a);
+	uint jaw = word >> 24u;
+	v_face |= jaw << 9u;
+	uvec4 bits = uvec4(word) >> uvec4(0u, 6u, 12u, 18u);
 	vec4 arms = vec4(bits & uvec4(63u)) / 24.0 - vec4(1.0, 0.0, 1.0, 0.0);
 	int sa = int(CUSTOM1.x + 0.5);
 	int sb = int(CUSTOM1.y + 0.5);
@@ -236,6 +241,28 @@ void vertex() {
 	} else if (v_part == 6.0 && alternate) {
 		// Only the loose temple rings have a nonzero offset.
 		pa.x += UV.x;
+	} else if (v_part == 9.0 && jaw != 0u && UV.y < -0.23 && CUSTOM0.z > 0.0 && CUSTOM0.z <= 0.25) {
+		// Match HumanMesh._face_weights on the front of the head. The
+		// lowest face ring moves with the chin, the throat stays fixed.
+		float height = UV.y + 0.5;
+		float side = smoothstep(0.11, 0.27, abs(UV.x));
+		float lip = 1.0 - smoothstep(0.172, 0.214, height);
+		float cheek = 1.0 - smoothstep(0.05, 0.27, height);
+		float weight = mix(lip, cheek, side) * smoothstep(0.0, 0.128, CUSTOM0.z);
+		float angle = float(jaw) * (0.081 / 15.0);
+		// The hinge rotates at most 0.081 radians in the head's rest frame.
+		float c = 1.0 - 0.5 * angle * angle;
+		mat2 turn = mat2(vec2(c, angle), vec2(-angle, c));
+		vec2 offset = pa.yz - jaw_pivot.yz;
+		vec2 travel = weight * (turn * offset - offset);
+		pa.yz += travel;
+		na.yz = mix(na.yz, turn * na.yz, weight);
+		// The sparse row at the mouth sits above the seam on adults and
+		// below it on children. Hold the upper lip in head space on both.
+		// The hinge is 0.09 head heights below the eye line.
+		if (height > 0.15) {
+			UV.y += travel.x * (0.09 / (head_c.y - jaw_pivot.y));
+		}
 	} else if (v_part == 10.0 && hair_cls == 2u) {
 		// Fit the free length and clear a raised hood before the head turns.
 		pa.y -= alternate ? UV.y : 0.0;
@@ -357,7 +384,8 @@ void fragment() {
 		L.attention.x = float(eyes >= 4 ? eyes - 8 : eyes) / 128.0;
 		L.attention.y = float((v_face >> 3u) & 7u) * (2.0 / 7.0) - 1.0;
 		L.attention.z = float((v_face >> 6u) & 3u) * 0.5 - 0.75;
-		L.attention.w = float(v_face >> 8u) - 0.5;
+		L.attention.w = float((v_face >> 8u) & 1u) - 0.5;
+		L.speech.x = float(v_face >> 9u) * (1.0 / 15.0);
 	}
 	vec3 alb;
 	float rough;

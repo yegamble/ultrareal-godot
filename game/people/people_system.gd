@@ -27,6 +27,9 @@ extends Node3D
 signal occupancy_changed(building_id: int)
 
 const LAYER_PEOPLE: int = 16
+## Limit extra partner scans to the closest crowd speakers. Everyone
+## outside this budget keeps the individual turn clock used for gestures.
+const CROWD_PARTNER_SCANS: int = 16
 const PURPOSE_NAMES: PackedStringArray = ["at home", "sleeping", "commuting", "working", "school", "errand", "leisure", "visiting", "displaced", "away", "appointment"]
 const WORKPLACES: Dictionary = {"office": "office worker", "shop": "shop assistant", "clinic": "clinic staff", "cafe": "cafe staff", "school": "school staff"}
 const OCCUPATION_NAMES: PackedStringArray = ["young child", "pupil", "commuter", "works from home", "homemaker / carer", "retired", "not working", "student"]
@@ -333,6 +336,7 @@ func _process_body(delta: float) -> void:
 	var slow_pose := 0
 	var slow_prep := 0
 	var slow_write := 0
+	var scans_left := CROWD_PARTNER_SCANS
 	var loop_start := Time.get_ticks_usec() if probe else 0
 	for p: Person in _order:
 		var tp: int = Time.get_ticks_usec()
@@ -351,7 +355,7 @@ func _process_body(delta: float) -> void:
 			if p.activity == HumanPose.ACT_TALK:
 				p.watch_until = 0.0
 				var face_start: int = FrameProbe.begin()
-				_face_partner(p)
+				p.pose.talk_phase = _partner_turn(p)
 				FrameProbe.end(&"people.near_partner", face_start)
 			elif p.activity == HumanPose.ACT_IDLE:
 				var watch_start: int = FrameProbe.begin()
@@ -390,7 +394,6 @@ func _process_body(delta: float) -> void:
 			stat_near += 1
 			near_us += Time.get_ticks_usec() - tp
 		else:
-			p.tier = 1
 			var gait_start: int = Time.get_ticks_usec() if probe else 0
 			# Far crowd: gait at 1/2 or 1/3 rate (travel accumulates), root every frame.
 			var pose: HumanPose = p.pose
@@ -405,12 +408,19 @@ func _process_body(delta: float) -> void:
 				pose.crowd_stride_scale = 1.0 / g
 			var dt: float = p.crowd_dt + delta
 			if was_hidden or distance < 40.0 or (_frame + p.id) % (2 if distance < 80.0 else 3) == 0:
-				pose.update_crowd(dt)
+				var turn := -1.0
+				if pose.activity == HumanPose.ACT_TALK and distance < lim and scans_left > 0:
+					scans_left -= 1
+					turn = _partner_turn(p)
+				pose.update_crowd(dt, turn)
+				if turn >= 0.0:
+					pose.look_at_dir = Vector3.ZERO
 				p.crowd_dt = 0.0
 			else:
 				p.crowd_dt = dt
 				var dp: Vector3 = p.pos - p.root_pos
 				pose.crowd_root.origin += Vector3(dp.x, pose.floor_y - p.root_floor, dp.z)
+			p.tier = 1
 			if probe:
 				drive_us += gait_start - tp
 				pose_end = Time.get_ticks_usec()
@@ -654,11 +664,17 @@ func _floors_of(b: SimBuilding) -> BuildingFloors:
 
 # Match only visible nearby speakers, using the existing camera shortlist.
 # Neither the body heading nor the core activity is changed.
-func _face_partner(p: Person) -> void:
+func _partner_turn(p: Person) -> float:
 	var partner: Person
-	var best: float = 3.0 * 3.0
+	const RADIUS := 3.0
+	var best := RADIUS * RADIUS
+	# Candidates are in camera distance order. Beyond this point no
+	# remaining person can be within conversation range of the speaker.
+	var limit := p.dist + RADIUS
 	var facing := Vector3(sin(p.heading), 0.0, cos(p.heading))
 	for other: Person in _cand:
+		if other.dist > limit:
+			break
 		if other == p or other.activity != HumanPose.ACT_TALK or other.indoors != p.indoors:
 			continue
 		var d: Vector3 = other.pos - p.pos
@@ -672,13 +688,18 @@ func _face_partner(p: Person) -> void:
 		partner = other
 		best = dist
 	if partner == null:
-		return
-	var line: Vector3 = partner.pos - p.pos
-	line.y += _eye_offset(partner) - _eye_offset(p)
-	p.pose.look_at_dir = line
+		return -1.0
+	if p.wants_rig:
+		var line: Vector3 = partner.pos - p.pos
+		line.y += _eye_offset(partner) - _eye_offset(p)
+		p.pose.look_at_dir = line
+	elif p.tier != 2:
+		# The shared head only turns about Y. On the handoff frame
+		# release the full rig's gaze before acquiring a new target.
+		p.pose.look_at_dir = partner.pos - p.pos
 	# Shared clock avoids both participants gesturing after a tier change.
 	var offset: float = float(posmod(p.id ^ partner.id, 127)) / 127.0
-	p.pose.talk_phase = fposmod(_talk_clock / (6.5 + 3.0 * offset) + offset + (0.5 if p.id > partner.id else 0.0), 1.0)
+	return fposmod(_talk_clock / (6.5 + 3.0 * offset) + offset + (0.5 if p.id > partner.id else 0.0), 1.0)
 
 
 # Briefly follow one approaching passer. Search only on staggered ticks,
@@ -906,17 +927,23 @@ func _to_near(p: Person) -> void:
 	rig.visible = true
 	var c: Array = _mesh_cache[p.id]
 	rig.assign(p.id, p.params, c[0], c[1], c[2])
+	if p.activity == HumanPose.ACT_TALK:
+		p.pose.speech.x = p.pose.crowd_jaw
+	p.pose.crowd_jaw = 0.0
 	p.rig = rig
 	p.tier = 2
 
 
 func _rig_release(p: Person) -> void:
 	if p.rig != null:
-		# Leave the paired clock behind. The crowd animates from pose time.
+		# Keep the opening through the switch. Resolve the partner again
+		# from this frame's visible candidates, never from the old rig.
+		var opening := p.pose.speech.x if p.activity == HumanPose.ACT_TALK else 0.0
 		p.pose.talk_phase = -1.0
 		p.watch_until = 0.0
 		p.watch_car = null
 		p.pose.rest_face()
+		p.pose.crowd_jaw = opening
 		p.pose.rest_hands()
 		p.pose.look_at_dir = Vector3.ZERO
 		p.rig.visible = false

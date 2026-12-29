@@ -1543,6 +1543,113 @@ func test_talkers_turn_to_each_other() -> void:
 	check(a.rig._attention == Vector4.ZERO and b.rig._attention == Vector4.ZERO, "unpaired faces resume independent glances")
 
 
+func test_crowd_speech_matches_the_detailed_jaw() -> void:
+	const DT := 1.0 / 60.0
+	for seated: bool in [false, true]:
+		var body := BodyParams.from_identity(_ident(114 if seated else 113, 1, 34, 1.74))
+		var shared := HumanPose.new(body)
+		var detailed := HumanPose.new(body)
+		for pose: HumanPose in [shared, detailed]:
+			pose.activity = HumanPose.ACT_TALK
+			pose.seated_by_height = seated
+			pose.snap(Vector3.UP * (0.45 if seated else 0.0), 0.0)
+		var open_frames := 0
+		for tick: int in 480:
+			var turn := float(tick) / 480.0
+			detailed.talk_phase = turn
+			detailed.update(DT)
+			shared.update_crowd(DT, turn)
+			check_near(shared.crowd_jaw, detailed.speech.x, 0.00001, "same opening on both tiers")
+			if shared.crowd_jaw > 0.25:
+				open_frames += 1
+			if tick >= 240 or (tick >= 93 and tick < 102):
+				check(shared.crowd_jaw == 0.0, "rest during the breath and reply")
+		check(shared._crowd_settled and open_frames > 60, "the jaw keeps moving with cached legs")
+		for entering: bool in [false, true]:
+			shared.activity = HumanPose.ACT_TALK
+			for tick: int in 90:
+				shared.update_crowd(DT, 0.12)
+				if shared.crowd_jaw > 0.5:
+					break
+			check(shared.crowd_jaw > 0.5, "speaking before interruption")
+			if entering:
+				shared.snap(Vector3.ZERO, 0.0)
+			else:
+				shared.activity = HumanPose.ACT_IDLE
+				for tick: int in 6:
+					shared.update_crowd(DT)
+			check(shared.crowd_jaw == 0.0, "no stale opening on entry or after interruption")
+
+
+func test_crowd_speech_alternates_across_tiers() -> void:
+	var sys := _system()
+	sys.set_process(false)
+	sys.camera.position = Vector3(0.0, 1.6, -5.0)
+	sys._on_identity([_ident(101, 0, 38, 1.55), _ident(102, 1, 37, 1.9)])
+	var a: Person = sys.people[101]
+	var b: Person = sys.people[102]
+	var joints := HumanSkeleton.joints(a.params)
+	sys._mesh_cache[a.id] = [HumanMesh.to_mesh(HumanMesh.build(a.params)), HumanSkeleton.make_skin(joints), joints]
+	a.push(0.0, Vector3.ZERO, 0.0, 0.0, HumanPose.ACT_TALK, 2)
+	b.push(0.0, Vector3.BACK * 1.4, PI, 0.0, HumanPose.ACT_TALK, 2)
+	const DT := 1.0 / 30.0
+	var resting_arms := HumanPose._pack_arms(-0.08, 0.21, -0.08, 0.21)
+	var changes := 0
+	sys.near_count = 1
+	for pair: int in 2:
+		var speaking := Vector2i.ZERO
+		for frame: int in 240:
+			var last := a.pose.speech.x if a.tier == 2 else a.pose.crowd_jaw
+			# Switch the first resident mid-word in both directions.
+			if changes == pair and last > 0.5:
+				sys.near_count = pair
+				changes += 1
+			sys._process_body(DT)
+			var opening := a.pose.speech.x if a.tier == 2 else a.pose.crowd_jaw
+			check(absf(opening - last) <= 10.0 * DT + 0.00001, "no jaw pop on a tier change")
+			check(b.tier == 1 and a.tier == 1 + sys.near_count, "same pair visible")
+			check(minf(opening, b.pose.crowd_jaw) == 0.0, "only the speaker moves their jaw")
+			if opening > 0.25:
+				check(b.pose.crowd_arm == resting_arms, "the listening partner holds both arms still")
+			speaking.x += int(opening > 0.25)
+			speaking.y += int(b.pose.crowd_jaw > 0.25)
+		check(speaking.x > 20 and speaking.y > 20, "both members spoke %v" % speaking)
+	check(changes == 2, "both handoffs happened during speech")
+
+
+func test_crowd_speech_eyes_lead_the_head_and_release() -> void:
+	const DT := 1.0 / 60.0
+	for side: int in [-1, 1]:
+		var sys := _system()
+		sys.set_process(false)
+		sys.camera.position = Vector3(0.0, 1.6, -5.0)
+		sys.near_count = 0
+		sys._on_identity([_ident(101, 0, 38, 1.55), _ident(102, 1, 37, 1.9)])
+		var a: Person = sys.people[101]
+		var b: Person = sys.people[102]
+		for p: Person in [a, b]:
+			p.place = {"building": 4, "storey": 0, "room": 3}
+		a.push(0.0, Vector3.ZERO, 0.0, 0.0, HumanPose.ACT_TALK, 3)
+		b.push(0.0, Vector3(side, 0.0, 1.0), PI, 0.0, HumanPose.ACT_TALK, 3)
+		for tick: int in 60:
+			var before := a.pose.crowd_yaw
+			sys._process_body(DT)
+			check(absf(a.pose.crowd_yaw - before) <= 3.2 * DT, "bounded neck turn")
+			for p: Person in [a, b]:
+				check(side * p.pose.attention.x > 0.0039, "both eyes turn towards the partner")
+				if tick < 3:
+					check(absf(p.pose.crowd_yaw) < 0.0001, "eyes move before the head")
+				if tick == 59:
+					check(side * p.pose.crowd_yaw > 0.4 and absf(p.pose.crowd_yaw) <= 0.45, "limited turn")
+				check(p.pose.look_at_dir == Vector3.ZERO, "no stored target for the next rig")
+		# The same line in space becomes invalid behind a room boundary.
+		b.place["room"] = 4
+		for tick: int in 60:
+			sys._process_body(DT)
+			check(a.pose.attention == Vector4.ZERO and b.pose.attention == Vector4.ZERO, "no gaze through the wall")
+		check(maxf(absf(a.pose.crowd_yaw), absf(b.pose.crowd_yaw)) < 0.005, "unpaired heads return to rest")
+
+
 func test_crowd_walking_glance() -> void:
 	var sys := _system()
 	sys.set_process(false)

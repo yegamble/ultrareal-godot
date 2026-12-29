@@ -57,6 +57,7 @@ func setup(scenario: RID, cap: int = 160) -> void:
 		# percent of stature, the relaxed head offset on the near rig.
 		mat.set_shader_parameter(&"posture", Vector3(p.spine_y, 1.0 / (p.chin_y - p.spine_y), 0.01 * p.height))
 		mat.set_shader_parameter(&"head_c", Vector3(0.0, p.eye_y, -0.01))
+		mat.set_shader_parameter(&"jaw_pivot", j[HumanSkeleton.JAW])
 		mat.set_shader_parameter(&"neck_base", p.neck_y / p.height)
 		mat.set_shader_parameter(&"waist", p.hip_y / p.height)
 		materials.append(mat)
@@ -167,7 +168,7 @@ func begin() -> void:
 
 
 ## Adds one instance; [param look] from [method pack_look]; returns false when full.
-func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float, hl: float, kl: float, hr: float, kr: float, load_side: float = 0.0, head_yaw: float = 0.0, eye_x: float = 0.0, body_scale: Vector3 = Vector3.ONE) -> bool:
+func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float, hl: float, kl: float, hr: float, kr: float, load_side: float = 0.0, head_yaw: float = 0.0, eye_x: float = 0.0, body_scale: Vector3 = Vector3.ONE, jaw: float = 0.0) -> bool:
 	var n: int = _count[kind]
 	if n >= capacity:
 		return false
@@ -204,6 +205,12 @@ func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float,
 	_all[o + 3] = xf.origin.x
 	_all[o + 7] = xf.origin.y
 	_all[o + 11] = xf.origin.z
+	# Keep all four 6-bit arm angles exact. Speech uses the negative
+	# range, with the high arm bit and four jaw bits in the exponent.
+	# Magnitude starts at 2^23 (float32 bits 0x4b000000).
+	if jaw >= 0.5 / 15.0:
+		var word := int(arm) | (mini(15, roundi(15.0 * jaw)) << 24)
+		arm = -float((0x800000 | (word & 0x7fffff)) << (word >> 23))
 	_all[o + 15] = arm
 	_all[o + 16] = hl
 	# Encode the head turn in the left knee word at 1/64 radian.
