@@ -111,6 +111,53 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd conversation height · 2026-12-29
+
+[Game captures](docs/reports/crowd-conversation-height.md) against ed172da. In 384 ticks at 60 Hz the pair's vertical pupil codes leave centre at tick zero, before the neck starts at 50 ms. Pitch first reaches a full encoded step at tick four. The eye anchors at 1.501 and 1.662 m imply 6.89° elevation. Both shared heads previously stayed level. The first trial rounded to ±7.16° and mirrored on 295 of 344 ticks from tick 40. At 60–85% neck contribution and different settling rates, the shorter person looks up 4.30° and the taller one down 5.73° between nods. The rounded values never mirror in this sample, though only 41 ticks deviate from that dominant pair.
+
+The elevation mode of `res://devtools/crowd_face_preview.gd` holds a head about 180 px high. Pupil movement changed upper and lower eye samples by at least 13 luma levels without moving the mouth. Opposite inclinations of 0.075 rad moved the lip shadow by 4.44 and 6.81 px across the two templates. The slot test exercises 9,912 slot writes across all seven lateral gaze codes. Pitch stops at 0.225 rad, and small pupil offsets can round to zero. The nearest 16 eligible shared speakers use the existing shortlist. A partner changing posture later in the update can leave eye height a frame behind. Outdoor occlusion and reciprocal matching in groups remain open.
+
+In the fourth unpaired profile compare luma at x 407 minus x 404 over y 164–177 and again 128 rows down. Mean contrast fell from 100.2 to 78.8 with the new cross sections, then measured 79.2 with the softer tip. That last adjustment shifts just nine pixels in the revised row by over five levels. It offers little improvement on its own. The 100 hair vertices clear both ear rims across 72 tested combinations of style, side, yaw and pitch.
+
+A reconstruction of the 128-speaker grid in the [previous probe](#crowd-speaking-jaw--2026-12-29) counts 400 loop visits and 368 separation checks for the first 16 partner searches. Skipping candidates whose distance from the camera rules them out brings these to 236 and 192 with identical matches in this layout. The headless PeopleSystem replay checks that 128 remain submitted on every tick. Timings include visibility, ranking, animation and submission. Each column is a run in order, with 60 warmup ticks then the median of 480 ticks in ms.
+
+| Speaking | Previous | Revised | Revised | Previous |
+|---|---:|---:|---:|---:|
+| 0 | 1.691 | 1.446 | 0.931 | 1.318 |
+| 8 | 1.540 | 1.792 | 1.133 | 1.534 |
+| 128 | 2.037 | 2.606 | 1.492 | 2.260 |
+| 0 repeat | 1.687 | 1.241 | 1.137 | 1.368 |
+| 8 repeat | 1.414 | 1.492 | 1.421 | 1.338 |
+| 128 repeat | 2.122 | 2.567 | 1.918 | 1.823 |
+
+The first control overlapped the end of the street renderer process. The fastest and slowest all-speaking medians both came from the revised build. Its mean of two medians fell by 0.100 ms on the first comparison and rose by 0.270 ms on repeat. No consistent CPU saving.
+
+The eight-speaker case hit 243.585 ms before and 355.561 ms after. The revised idle case peaked at 202.949 ms and the all-speaking case at 324.708 ms. These were isolated script updates with no renderer, physics step or simulation client in the measured interval. Their causes were unsampled. On repeat every peak was below 57 ms. A third comparison with FrameProbe and 2 ms Linux sampling peaked at 46.776 ms with nobody speaking. Ranking used 24.554 ms with a 40.37 ms gap between samples. At eight speakers a 30.383 ms update had 24.987 ms in poses and 30 ms of CPU steal in the surrounding interval. The peaks do not reliably follow an activity or function.
+
+For the graphics probe, 128 residents face targets 45 cm left or right and 26 cm up or down at 1.25 m during a speaking beat. They hold still as the camera moves. Four warmup draws precede ten synchronous draws with readback at 1600 × 900 per configuration, then repeat in reverse order. Both revisions keep identical draw and primitive totals. The Linux VM uses an EPYC 9V74 with four CPUs of quota, Godot 4.5.2 and Vulkan llvmpipe. Software rendering on this host gives no hardware timing for an M2 or MacBook Neo.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 1,022.2 (890–1,455) | 1,110.8 (900–15,025) | 15 | 787,974 |
+| Medium, 0.80 FSR2 | 1,546.5 (1,320–2,336) | 1,557.0 (1,315–10,264) | 25 | 1,313,290 |
+
+Laptop rose 8.7% in the first comparison and Medium rose 0.7%. On a second Laptop comparison, again in both orders, the median rose 0.6% from 1,082.6 to 1,088.7 ms. The revised build was slower in all four Laptop pairs. The large outliers and spread make the size of the penalty uncertain.
+
+The one-minute headless traces below use the unchanged 100 ms limit. Street counts are peak visible and crowd counts are minimum submitted.
+
+| Route | Frames | People | Peak ms | Result |
+|---|---:|---:|---:|---|
+| Street | 8,501 | 37 | 115.236 | FAIL |
+| Street repeat | 8,520 | 37 | 107.515 | FAIL |
+| Crowd | 6,893 | 128 | 133.697 | FAIL |
+| Crowd repeat | 6,937 | 128 | 113.469 | FAIL |
+
+Street p99 was 13.888 and 14.928 ms. Both runs also exceeded the separate 60 ms people limit, at 94.4 and 90.7 ms. On the repeat, frame 4,178 spent 90.272 ms on the first shared pose. All 34 interior samples showed the main thread runnable or running. There were no page faults or quota throttles. CPU 1 accumulated 90 ms of steal across the 92.017 ms bracket. These overlapping counters cannot be subtracted from the measured times.
+
+The first crowd peak spent 46.067 ms on poses and 21.647 ms packing results. Its bracket includes 130 ms of CPU steal. The second included 27.149 ms of poses and 20.538 ms of thread queue time. None of the samples establishes the cause of the historic 255.7 ms pause.
+
+For a control on the same host I switched the CPU set from 0,1,3,4 to 0–3 for both revisions. The previous street build peaked at 158.730 ms over 8,550 frames and the revision at 43.372 ms over 8,641 frames. Both had 37 visible at peak. In reverse order the revised crowd reached 163.834 ms over 5,877 frames and the previous crowd 99.991 ms over 6,580 frames, each with at least 128 submitted. Only the revised street and previous crowd met the strict limit. On the revised crowd peak, person 33 spent 141.492 ms in pose. The sampler left 133.064 ms between reads and CPU 1 recorded 150 ms of steal in the frame bracket. No quota throttle was recorded there. The precise cause remains unresolved.
+
 ## Crowd speaking jaw · 2026-12-29
 
 [Five-metre game captures](docs/reports/crowd-speaking-jaw.md) against 511f91b. To measure a lip shadow, average luma over three columns. Take the darkest relative dip across three rows, using the mean three rows above and below as the local reference. Report the median over nine placements displaced by up to one pixel on either axis.

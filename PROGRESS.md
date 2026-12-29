@@ -4,6 +4,7 @@ Only verified facts go here, newest first.
 
 ## 2026-12-29
 
+- [Eye height during a conversation](docs/reports/crowd-conversation-height.md). Shared heads follow a taller or shorter partner. A cheek lock now tapers, but the forehead edge stays sharp and the pair hold their gaze too long.
 - [Speaking turns at five metres](docs/reports/crowd-speaking-jaw.md). Shared faces open at the chin as the hands gesture. Partners look toward one another but still miss each other’s eye height.
 - [Eyes, mouth and hair part at five metres](docs/reports/crowd-gaze-and-part.md). The crown now follows the fringe. Brows carry more of the resting expression into the shared model. The jaw hardly responds to the mouth.
 - [Crowd jaw, ears and temples](docs/reports/crowd-temples-jaw.md). The light follows the curve below each cheek. Hair above the ear follows the part and pulls back when tied. The jaw still looks angular in profile.
