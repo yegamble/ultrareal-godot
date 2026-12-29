@@ -732,6 +732,10 @@ func test_brow_shadow_uses_paired_rows_and_local_skin() -> void:
 		check_eq(Capture.brow_shadow(patch, eye), 0.25, "single row cannot dominate")
 		patch.fill_rect(Rect2i(0, 8, 3, 1), shadow)
 		check_eq(Capture.brow_shadow(patch, eye), 0.5, "two rows under varying light")
+		patch.fill_rect(Rect2i(0, 9, 3, 1), shadow)
+		check_eq(Capture.brow_profile(patch, eye).y, 0.0, "inner shadow merges with lid")
+		patch.fill_rect(Rect2i(0, 9, 3, 1), Color8(value, value, value))
+		check_eq(Capture.brow_profile(patch, eye).y, 0.5, "exposed skin between brow and lid")
 
 
 func test_lid_contrast_normalizes_for_exposure() -> void:

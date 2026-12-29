@@ -978,18 +978,25 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float brow_y = 0.068 + trait * 0.019 - (0.010 + 0.019 * trait) * bx * bx + 0.005 * bx + uv.x * 0.018;
 						brow_y += 0.016 + 0.006 * small + (0.014 * rest.y + 0.009 * side) * (1.0 - 0.44 * bx);
 						brow_y += 0.017 * L.attention.z * (0.9 - 0.27 * bx + uv.x);
-						brow_y -= (0.013 - 0.007 * trait) * medial;
+						brow_y -= (0.010 - 0.006 * trait) * medial;
 						float dy = q.y - brow_y;
-						float bw = (0.009 + 0.005 * trait + 0.002 * grain + 0.005 * small) * (1.0 - smoothstep(0.0, 1.0, bx));
+						float tail = smoothstep(0.0, 1.0, bx);
+						float bw = (0.009 + 0.005 * trait + 0.002 * grain + 0.003 * small) * (1.0 - tail);
 						float feather = 0.007 + 0.005 * small + 0.003 * medial;
 						float taper = smoothstep(-1.0 - 0.24 * small, -0.62, bx) * (1.0 - smoothstep(0.69, 1.06, bx));
 						taper *= smoothstep(0.0, 0.018, min(q.y, 0.15 - q.y));
-						float brow = taper * (1.0 - smoothstep(-feather, feather + 0.001, abs(dy) - bw - 0.004 * medial));
+						float brow = taper * (1.0 - smoothstep(-feather, feather + 0.001, abs(dy) - bw - 0.002 * medial));
+						// Inner hairs point up, then sweep down past the arch.
+						// At street scale fade the tips into the skin and keep
+						// a darker root even when the scalp has gone grey.
+						float tips = clamp(0.5 - 32.0 * dy * bx, 0.0, 1.0);
 						float density = 0.77 + 0.12 * grain - 0.22 * small + 0.15 * medial;
-						albedo = mix(albedo, min(L.hair * 0.85, L.skin * 0.45), brow * density);
+						density -= small * (0.11 * tips + 0.06 * tail);
+						vec3 root = min(L.hair * 0.85, L.skin * (0.45 - mature * (0.14 + 0.13 * medial)));
+						albedo = mix(albedo, root, brow * density);
 						// Carry the shelter under the moving brow into the inner
 						// socket, leaving the centre of the upper lid exposed.
-						occl *= 1.0 - 0.34 * medial * taper * (1.0 - smoothstep(0.0, 0.054, abs(dy + 0.022)));
+						occl *= 1.0 - 0.30 * medial * taper * (1.0 - smoothstep(0.0, 0.047, abs(dy + 0.017)));
 					}
 					// At a grazing angle the canthus and the lash merge into
 					// one sample. Carry the skin fold a little farther toward

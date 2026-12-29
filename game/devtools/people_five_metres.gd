@@ -1292,7 +1292,7 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 	var temple_error := 0.0
 	var peak := 0.0
 	var isolation := 0.0
-	var brows := Vector3(1.0, 0.0, 1.0)
+	var brows := Vector4(1.0, 0.0, 1.0, 1.0)
 	var locks := PackedVector2Array()
 	var total := 0.0
 	if target == "trim":
@@ -1377,6 +1377,7 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		print("Peak two-pixel eye isolation %.1f%%" % (100.0 * isolation))
 		print("Brow minimum centre %.1f%%, peak inner %.1f%%, smallest inner minus centre %.1f pp" % [
 			100.0 * brows.x, 100.0 * brows.y, 100.0 * brows.z])
+		print("Minimum light between the inner brow and lid %.1f%%" % (100.0 * brows.w))
 		var strength := PackedFloat32Array()
 		var coherence := PackedFloat32Array()
 		for sample: Vector2 in locks:
@@ -1387,7 +1388,7 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		print("Grey temple gradient %.1f, coherence %.2f" % [strength[4], coherence[4]])
 		if strength[4] < 8.0 or strength[4] > 18.0 or coherence[4] > 0.78:
 			return false
-		if brows.x < 0.10 or brows.y > 0.40 or brows.z < -0.03:
+		if brows.x < 0.10 or brows.y > 0.40 or brows.z < -0.03 or brows.w < 0.08:
 			return false
 		return minf(edges[4], interiors[4]) >= 0.08 and maxf(edges[4], interiors[4]) <= 0.17 and peak <= 16.0 and isolation <= 0.42
 	if target == "age":
@@ -1653,6 +1654,12 @@ static func lock_gradients(image: Image, start: Vector2i) -> Vector2:
 # Compare the darkest pair of rows above the eye with the forehead
 # directly above it. A single noisy pixel should not define the brow.
 static func brow_shadow(image: Image, eye: Vector2i) -> float:
+	return brow_profile(image, eye).x
+
+
+# Report the shadow and the return to skin two rows above the eye.
+# Normalize both by the same patch of forehead to compare exposures.
+static func brow_profile(image: Image, eye: Vector2i) -> Vector2:
 	var skin := 0.0
 	var previous := INF
 	var lowest := INF
@@ -1665,20 +1672,26 @@ static func brow_shadow(image: Image, eye: Vector2i) -> float:
 		else:
 			lowest = minf(lowest, row + previous)
 			previous = row
-	return 1.0 - 1.5 * lowest / skin if skin > 0.0 else 0.0
+	if skin <= 0.0:
+		return Vector2.ZERO
+	var lid := 0.0
+	for dx: int in range(-1, 2):
+		lid += _luma(image.get_pixelv(eye + Vector2i(dx, -2)))
+	return Vector2(1.0 - 1.5 * lowest / skin, 3.0 * (lid - 0.5 * lowest) / skin)
 
 
 # In the diffuse frontal fixture both inner ends should carry some
 # of the shadow, without losing the arch or blackening the bridge.
-static func _brow_range(image: Image, frame: int, extremes: Vector3) -> Vector3:
+static func _brow_range(image: Image, frame: int, extremes: Vector4) -> Vector4:
 	for eye: Vector2i in [Vector2i(793, 282), Vector2i(810, 283)]:
 		var offset := Vector2i(4 if eye.x < 800 else -4, 0)
 		eye.x -= frame
 		var centre := brow_shadow(image, eye)
-		var inner := brow_shadow(image, eye + offset)
+		var inner := brow_profile(image, eye + offset)
 		extremes.x = minf(extremes.x, centre)
-		extremes.y = maxf(extremes.y, inner)
-		extremes.z = minf(extremes.z, inner - centre)
+		extremes.y = maxf(extremes.y, inner.x)
+		extremes.z = minf(extremes.z, inner.x - centre)
+		extremes.w = minf(extremes.w, inner.y)
 	return extremes
 
 
