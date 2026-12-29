@@ -4,6 +4,7 @@ Only verified facts go here, newest first.
 
 ## 2026-12-29
 
+- [Resting mouths at five metres](docs/reports/crowd-expression.md). The shared head now uses each resident's resting lip lift and left–right bias. The lower lid responds to smiles. The corners still seal on every expression.
 - [Ponytails and nose lighting](docs/reports/crowd-ponytail.md). The shared heads retain more of the tied length and clear a raised hood. The nose tip catches more light during a glance. The hair still comes to one angular end.
 
 ## 2026-12-28
