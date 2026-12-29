@@ -67,6 +67,37 @@ func _word_bits(value: float) -> int:
 	return PackedFloat32Array([absf(value)]).to_byte_array().decode_u32(0) - 0x20000000
 
 
+func test_speech_keeps_all_arm_angles_and_releases_the_slot() -> void:
+	var stage := Node3D.new()
+	add(stage)
+	var crowd := CrowdRenderer.new()
+	crowd.setup(stage.get_world_3d().scenario, 1)
+	for k: int in CrowdRenderer.KINDS.size():
+		var p := crowd.templates[k]
+		var pose := HumanPose.new(p)
+		var look := CrowdRenderer.pack_look(p, 0.44)
+		var hinge := HumanSkeleton.joints(p)[HumanSkeleton.JAW]
+		check_eq(crowd.materials[k].get_shader_parameter(&"jaw_pivot"), hinge, "template jaw joint")
+		for arm: int in [0, 0x7fffff, 0x800000, 0xa4c036, 0xffffff]:
+			pose.crowd_arm = float(arm)
+			# Include the return to the original, nonnegative word.
+			for sample: int in 17:
+				var aperture := sample % 16
+				pose.crowd_jaw = aperture / 15.0
+				crowd.begin()
+				check(pose.add_to_crowd(crowd, k, look, Vector3.ONE), "reuse the gesture slot")
+				var alpha := crowd._all[k * CrowdRenderer.STRIDE + 15]
+				check(is_finite(alpha), "finite gesture word")
+				if aperture == 0:
+					check_eq(alpha, pose.crowd_arm, "silent gesture unchanged")
+				else:
+					check(alpha < 0.0, "speaking gesture sign")
+					var bits := PackedFloat32Array([-alpha]).to_byte_array().decode_u32(0) - 0x4b000000
+					check_eq(bits >> 24, aperture, "jaw opening survives upload")
+					check_eq(bits & 0xffffff, arm, "all four arm angles survive upload")
+	crowd.free_rids()
+
+
 func test_blue_word_survives_crowd_slot_reuse() -> void:
 	var stage := Node3D.new()
 	add(stage)

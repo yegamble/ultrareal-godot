@@ -124,7 +124,7 @@ float hh_lip_tint(vec2 q, float lift, float detail, inout vec3 albedo) {
 	return tint;
 }
 
-float hh_crowd_lips(vec2 uv, vec2 q, float detail, HumanLook L, inout vec3 albedo, inout float spec) {
+float hh_crowd_lips(vec2 uv, vec2 q, float detail, float pixel, HumanLook L, inout vec3 albedo, inout float spec) {
 	// Match the near face's resting lift and left/right bias. Keep the
 	// centre of the bow still as the cheek draws one corner up and out.
 	float rest = L.attention.y;
@@ -134,12 +134,20 @@ float hh_crowd_lips(vec2 uv, vec2 q, float detail, HumanLook L, inout vec3 albed
 	float width = max(0.0, 1.0 - mx * mx);
 	float bow = 1.0 - smoothstep(0.0, 0.30, abs(mx - 0.26));
 	float corner = 0.013 * rest + 0.019 * sign(uv.x) * L.attention.z + 0.012 * smile;
+	// Release the corners as the jaw opens. Most separation comes
+	// from the lower lip, tapering to a closed seam on either side.
+	float opening = smoothstep(0.0, 0.56, L.speech.x);
+	corner *= 1.0 - opening;
+	float gap = 0.014 * L.speech.x * width * (0.45 + 0.55 * width);
 	float lift = smoothstep(0.06, 0.82, mx) * corner;
 	// The broad colour follows the crease partway. Fade its offset
 	// before the edge of the detailed lip patch and on distant heads.
 	float tint_lift = 0.65 * lift * detail * (1.0 - smoothstep(0.10, 0.14, q.x));
-	float tint = hh_lip_tint(q, tint_lift, detail, albedo);
-	float dy = q.y + 0.305 - lift - (0.007 * bow - 0.005) * width;
+	float tint = hh_lip_tint(q, tint_lift - 0.74 * gap, detail, albedo);
+	// The closed line follows the Cupid's bow. Once separated, the
+	// lower lip follows a smooth arc without duplicating that notch.
+	float seam = mix((0.007 * bow - 0.005) * width, -0.0014 * width, opening);
+	float dy = q.y + 0.305 - lift - seam + 0.74 * gap;
 	// The raised side bunches into a fuller roll. Let contact fade
 	// earlier on the relaxed side, keeping the ends inside the lip.
 	float compression = clamp(8.0 * lift, -0.15, 0.15);
@@ -147,13 +155,26 @@ float hh_crowd_lips(vec2 uv, vec2 q, float detail, HumanLook L, inout vec3 albed
 	// Keep the contact line visible across the outer third at street
 	// scale. Fade it before the cheek without darkening the centre.
 	float taper = 1.0 - smoothstep(0.41, 1.10, mx - compression * width);
-	float lips = (1.0 - smoothstep(0.47, 1.11, mx)) * (1.0 - smoothstep(0.004, 0.027, abs(dy) - 0.014 * fullness));
+	float lips = (1.0 - smoothstep(0.47, 1.11, mx)) * (1.0 - smoothstep(0.004, 0.027, abs(dy) - gap - 0.014 * fullness));
 	float cleft = taper * (0.224 + 0.122 * width - 0.065 * bow) * (1.0 - smoothstep(0.0, 0.022, abs(dy)));
-	float roll = fullness * (1.0 - smoothstep(0.0, 0.023, abs(dy + 0.022)));
-	float hollow = width * width * (1.0 - smoothstep(0.0, 0.028, abs(dy + 0.055)));
+	float roll = fullness * (1.0 - smoothstep(0.0, 0.023, abs(dy + gap + 0.022)));
+	float hollow = width * width * (1.0 - smoothstep(0.0, 0.028, abs(dy + 0.4 * gap + 0.055)));
 	albedo = mix(albedo, L.lip * vec3(1.05, 0.78, 0.84), 0.30 * detail * lips);
 	albedo *= 1.0 + detail * (0.19 * roll - cleft - 0.18 * hollow - 0.04 * lips * smoothstep(0.0, 0.015, dy));
 	spec *= 1.0 - 0.72 * detail * cleft;
+	if (gap > 0.0) {
+		// A pixel often covers both the dark recess and the lit lower
+		// lip. Soften that edge and lose the highlight inside the mouth.
+		float feather = clamp(0.60 * pixel, 0.007, 0.018);
+		float inside = detail * smoothstep(0.0, feather, gap) * smoothstep(-feather, feather, gap - abs(dy));
+		float recess = 0.75 + 0.25 * smoothstep(-gap, gap, dy);
+		// A little light returns from the lining of the mouth. Limit it
+		// by the surrounding skin so it cannot glow on a darker face.
+		vec3 bounce = min(vec3(0.036, 0.013, 0.012), 0.26 * L.skin);
+		vec3 cavity = max(albedo * vec3(0.22, 0.15, 0.17), bounce);
+		albedo = mix(albedo, cavity, inside * recess);
+		spec *= 1.0 - 0.90 * inside;
+	}
 	// Follow the moving corners and keep the lower lip free of hair.
 	float seal = smoothstep(0.0, 0.32, max(max(lips, roll), 4.0 * cleft));
 	return mix(tint, max(tint, seal), detail);
@@ -662,7 +683,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					// The broad lip tint remains visible under a foreshortened crease.
 					float mouth = 0.0;
 					if (detail > 0.0 && q.y < -0.23 && q.y > -0.41 && q.x < 0.14) {
-						mouth = hh_crowd_lips(uv, q, detail, L, albedo, spec);
+						mouth = hh_crowd_lips(uv, q, detail, pixel, L, albedo, spec);
 					} else if (abs(q.y + 0.305) < 0.04) {
 						mouth = hh_lip_tint(q, 0.0, detail, albedo);
 					}

@@ -103,6 +103,8 @@ var crowd_stride_scale := 1.0
 var _crowd_roll_l := 0
 var _crowd_roll_r := 0
 var crowd_arm: float = 0.0
+## Same 0..1 opening as speech.x without the near face or jaw bone.
+var crowd_jaw := 0.0
 var crowd_load := 0.0
 var crowd_yaw := 0.0
 var crowd_root := Transform3D.IDENTITY
@@ -1847,6 +1849,7 @@ const SPEECH_KEYS: Array[Vector2] = [
 	Vector2(0.66, 0.67), Vector2(0.35, 0.27), Vector2(0.51, -0.60), Vector2.ZERO,
 ]
 const JAW_OPEN_RAD: float = 0.081
+const JAW_RATE: float = 10.0
 
 
 func rest_face() -> void:
@@ -1857,11 +1860,11 @@ func rest_face() -> void:
 	_gaze_return = 0.0
 	attention = Vector4.ZERO
 	speech = Vector2.ZERO
+	crowd_jaw = 0.0
 	rot[HumanSkeleton.JAW] = Quaternion.IDENTITY
 
 
-func _articulate(turn: float, dt: float) -> void:
-	var target := Vector2.ZERO
+func _speech_target(turn: float) -> Vector2:
 	if turn < 0.47:
 		var weight: float = smoothstep(0.012, 0.044, turn) * (1.0 - smoothstep(0.42, 0.47, turn))
 		# Leave a breath between the two hand emphases.
@@ -1869,9 +1872,14 @@ func _articulate(turn: float, dt: float) -> void:
 		var key: float = t * (8.0 + _seed_f * 2.1) + _seed_f * SPEECH_KEYS.size()
 		var i: int = floori(key) % SPEECH_KEYS.size()
 		var u: float = smoothstep(0.0, 1.0, key - floorf(key))
-		target = SPEECH_KEYS[i].lerp(SPEECH_KEYS[(i + 1) % SPEECH_KEYS.size()], u) * weight
+		return SPEECH_KEYS[i].lerp(SPEECH_KEYS[(i + 1) % SPEECH_KEYS.size()], u) * weight
+	return Vector2.ZERO
+
+
+func _articulate(turn: float, dt: float) -> void:
+	var target := _speech_target(turn)
 	# Bound the velocity even if a partner changes or an activity ends.
-	speech.x = move_toward(speech.x, target.x, dt * 10.0)
+	speech.x = move_toward(speech.x, target.x, dt * JAW_RATE)
 	speech.y = move_toward(speech.y, target.y, dt * 14.0)
 	rot[HumanSkeleton.JAW] = Quaternion(Vector3.RIGHT, speech.x * JAW_OPEN_RAD)
 
@@ -1951,7 +1959,7 @@ static func _bone_basis(rest_inv: Basis, dir: Vector3, front: Vector3) -> Basis:
 # --- crowd tier -----------------------------------------------------------------------------
 
 ## Cheap analytic update for the crowd shader (no world planting).
-func update_crowd(dt: float) -> void:
+func update_crowd(dt: float, paired_turn: float = -1.0) -> void:
 	if _release_strength != 0.0 or glance_release != 0.0:
 		_release_strength = 0.0
 		glance_release = 0.0
@@ -1981,9 +1989,23 @@ func update_crowd(dt: float) -> void:
 	_has_last = true
 	if ds > 2.0:
 		ds = 0.0
+	# A nearby speaker or listener shifts their gaze first. Leave some
+	# of the turn to the eyes once the neck has caught up.
+	var paired := paired_turn >= 0.0 and activity == ACT_TALK and reaction == REACT_NONE and look_at_dir.length_squared() > 0.01
+	if paired:
+		var aim := angle_difference(_heading_s, atan2(look_at_dir.x, look_at_dir.z))
+		var target := clampf(0.75 * aim, -0.45, 0.45)
+		if attention.w == 0.0 or _crowd_act != ACT_TALK:
+			_eye_lead = 0.05
+		var held := minf(dt, _eye_lead)
+		_eye_lead -= held
+		var neck_dt := dt - held
+		var yaw := lerpf(_look_yaw, target, 1.0 - exp(-6.5 * neck_dt))
+		_look_yaw = move_toward(_look_yaw, yaw, 3.2 * neck_dt)
+		_walk_eyes(aim, dt)
 	# Keep the same glance schedule and smoothed yaw across tier changes.
 	# Once stopped, release the last turn even if the legs are cached.
-	if activity == ACT_WALK or absf(_look_yaw) >= 0.005:
+	elif activity == ACT_WALK or absf(_look_yaw) >= 0.005:
 		var target := 0.0
 		if activity == ACT_WALK:
 			target = clampf(_walking_look(dt, w_walk), -0.48, 0.48)
@@ -1991,16 +2013,25 @@ func update_crowd(dt: float) -> void:
 		_look_yaw = lerpf(_look_yaw, target, 1.0 - exp(-6.5 * neck_dt))
 		if activity == ACT_WALK:
 			_walk_eyes(target, dt)
-	if activity != ACT_WALK:
+	if activity != ACT_WALK and not paired:
 		attention = Vector4.ZERO
 		_eye_lead = 0.0
 	crowd_yaw = clampf(_look_yaw, -0.48, 0.48)
+	# The hands and jaw follow one turn even when the legs are cached.
+	# Keep the near rig's rate limit through interruptions and breaths.
+	var turn := paired_turn
+	if activity == ACT_TALK:
+		if turn < 0.0:
+			turn = _talk_turn()
+		crowd_jaw = move_toward(crowd_jaw, _speech_target(turn).x, dt * JAW_RATE)
+	elif crowd_jaw > 0.0:
+		crowd_jaw = move_toward(crowd_jaw, 0.0, dt * JAW_RATE)
 	# Settled and not moving: keep the last leg angles (most crowd people sit,
 	# sleep or stand); only time-driven gestures are refreshed.
 	if ds < 0.002 and activity == _crowd_act and w_walk < 0.005 and absf(pos.y - _crowd_y) < 0.002 and _crowd_settled and absf(angle_difference(_heading_s, heading)) < 0.003:
 		speed = 0.0
 		if activity == ACT_DISTRESS or activity == ACT_TALK:
-			crowd_arm = _crowd_arms(w_sit)
+			crowd_arm = _crowd_arms(w_sit, turn)
 		return
 	_crowd_act = activity
 	_crowd_y = pos.y
@@ -2125,7 +2156,7 @@ func update_crowd(dt: float) -> void:
 	var left: Vector2 = _sagittal_angles(z_l, h - y_l)
 	var right: Vector2 = _sagittal_angles(z_r, h - y_r)
 	var sitting: float = w_sit * (1.0 - w_lie)
-	crowd_arm = _crowd_arms(sitting)
+	crowd_arm = _crowd_arms(sitting, turn)
 	var body_b := Basis(Vector3.UP, _heading_s)
 	var y0: float = floor_y + (h - p.hip_y)
 	if sitting == 0.0 and w_lie <= 0.001:
@@ -2160,7 +2191,7 @@ func add_to_crowd(renderer: CrowdRenderer, kind: int, look: Vector3i, body_scale
 	# whole eight-radian steps without another instance attribute.
 	return renderer.add(kind, crowd_root, look, outdoors, crowd_arm,
 			crowd_hip_l + 8.0 * _crowd_roll_l, crowd_knee_l,
-			crowd_hip_r + 8.0 * _crowd_roll_r, crowd_knee_r, crowd_load, crowd_yaw, attention.x, body_scale)
+			crowd_hip_r + 8.0 * _crowd_roll_r, crowd_knee_r, crowd_load, crowd_yaw, attention.x, body_scale, crowd_jaw)
 
 
 # One exact float32 word per resident, same buffer and draw count as
@@ -2172,7 +2203,7 @@ static func _pack_arms(left: float, el: float, right: float, er: float) -> float
 	return float(q.x | q.y << 6 | q.z << 12 | q.w << 18)
 
 
-func _crowd_arms(sitting: float) -> float:
+func _crowd_arms(sitting: float, turn: float = -1.0) -> float:
 	if activity == ACT_WORK:
 		return _pack_arms(0.62, 1.25, 0.62, 1.25)
 	if activity == ACT_DISTRESS:
@@ -2181,7 +2212,7 @@ func _crowd_arms(sitting: float) -> float:
 	var sh: float = lerpf(-0.08, 0.42, sitting)
 	var el: float = lerpf(0.21, 0.75, sitting)
 	if activity == ACT_TALK:
-		var lift: float = _talk_beat(_talk_turn()) * (1.0 - 0.45 * sitting)
+		var lift: float = _talk_beat(turn if turn >= 0.0 else _talk_turn()) * (1.0 - 0.45 * sitting)
 		if _bias > 0.0:
 			return _pack_arms(sh + lift * 0.58, el + lift * 1.28, sh, el)
 		return _pack_arms(sh, el, sh + lift * 0.58, el + lift * 1.28)
