@@ -917,9 +917,20 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float contact = abs(dy + 0.006 * parted) - gap - 0.010 * parted;
 						float edge = 0.009 + 0.006 * small + feather + 0.005 * parted;
 						float mouth = 1.0 - smoothstep(0.0008 - feather, edge, contact);
+						// The jaw already stretches the lip rows. In a small
+						// speaking face a pixel often spans *both* edges of
+						// the opening. Integrate that interval once, including
+						// a millimetre of contact shadow across the two rims.
+						float aperture = gap + 0.002;
+						float cover = min(2.0 * aperture, aperture + 0.5 * row - abs(dy));
+						float opening = smoothstep(0.0, 0.006 + 0.65 * feather, gap);
+						float exposed = small * opening;
+						mouth = mix(mouth, clamp(cover / row, 0.0, 1.0), exposed);
 						mouth *= 1.0 - smoothstep(0.9, 1.08, mx);
 						mouth *= 1.0 - 0.6 * taper;
-						albedo *= 1.0 - (0.42 + 0.34 * width) * mouth;
+						// The cavity replaces the covered fraction below.
+						// Leave the uncovered lip catching light at its edge.
+						albedo *= 1.0 - (0.42 + 0.34 * width) * mouth * (1.0 - exposed);
 						sss *= 1.0 - 0.58 * mouth;
 						rough = mix(rough, 0.38, lips);
 						// At a grazing angle the lower lip and the stubble below
@@ -937,7 +948,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 							albedo += L.skin * rim * 0.48 * (1.0 - smoothstep(0.0, 0.024, abs(dy + 0.033)));
 						}
 						if (gap > 0.0 && mouth > 0.0) {
-							float inside = smoothstep(0.0, 0.006 + 0.65 * feather, gap) * mouth;
+							float inside = opening * mouth;
 							// The incisors sit behind the lip. Their lower edge follows
 							// the dental arch independently of the moving lip bow.
 							float tooth_y = q.y + 0.305 - 0.008 * mx * mx;

@@ -8,6 +8,7 @@ extends "res://devtools/people_preview.gd"
 ## Append "check-mouth" to "curls Medium side" or "curls Laptop side" to pan across a profile.
 ## Use "residents Medium check-lid" for the lower eyelid and open iris contrast.
 ## Append "check-rest" to "residents Medium check-lid" for two resting mouths.
+## Use "residents Laptop speech" to check five open mouths in shade.
 ## Use "residents Laptop shade check-socket" for the shadow area, tint and return to skin in shade.
 ## Use "age Medium check-age" for the cheek. Insert "side" before
 ## "check-age" for the temple and nape pan on Medium or Laptop.
@@ -89,6 +90,8 @@ func _run(mode: String) -> void:
 		valid = mode == "residents" and args[2].capitalize() in ["Laptop", "Medium"]
 	if variant == "check-lid":
 		valid = mode == "residents" and args[2].capitalize() == "Medium"
+	if variant == "speech":
+		valid = mode == "residents" and args[2].capitalize() == "Laptop"
 	var verify_dark := args.has("check-dark")
 	if verify_dark and (mode != "age" or variant not in ["forelock", "oblique"]):
 		push_error("Black hair check needs an age forelock or oblique pan")
@@ -146,13 +149,19 @@ func _run(mode: String) -> void:
 					node.environment.ambient_light_color = Color.WHITE
 			elif node is DirectionalLight3D:
 				settings.apply_to_sun(node)
-				if variant in ["shade", "bridge", "forelock", "nape", "crown", "oblique"] or (variant == "trim" and args[2].capitalize() == "Laptop"):
+				if variant in ["shade", "speech", "bridge", "forelock", "nape", "crown", "oblique"] or (variant == "trim" and args[2].capitalize() == "Laptop"):
 					node.visible = false
 				elif variant in ["side", "turn", "trim"]:
 					node.rotation = Vector3(deg_to_rad(-24.0), deg_to_rad(74.0), 0.0)
 		print("Preset ", settings.PRESET_NAMES[preset], " scale ", root.scaling_3d_scale,
 			" upscaler ", settings.Upscaler.keys()[settings.effective_upscaler()])
 	RenderingServer.render_loop_enabled = false
+	if variant == "speech":
+		var passed := await _speech()
+		if not passed:
+			push_error("Lost lip separation or a heavy opening across the speaking cast")
+		quit(0 if passed else 1)
+		return
 	if variant in ["forelock", "nape", "crown", "oblique"]:
 		var passed := await _short_pan(variant, args[2].capitalize() == "Laptop", verify_dark)
 		if not passed:
@@ -1525,6 +1534,62 @@ static func hair_sample(image: Image, centre: Vector2i) -> Vector2:
 	var total := sum.x + sum.y + sum.z
 	var luma := Vector3(sum).dot(Vector3(0.299, 0.587, 0.114)) / 9.0
 	return Vector2(float(sum.z - sum.x) / maxi(1, total), luma)
+
+
+# Hold the same syllable under skylight. Each eye line is five metres
+# from the camera. Turn each torso relative to its own camera ray.
+func _speech() -> bool:
+	cam.position = Vector3.UP * 1.55
+	cam.fov = 42.0
+	var focal := 450.0 / tan(deg_to_rad(cam.fov * 0.5))
+	for i: int in RESIDENTS.size():
+		_person(RESIDENTS[i], Vector3.ZERO, 0.0)
+		# Start directly in conversation, without the preview's idle tick.
+		var pose := HumanPose.new(poses[i].p)
+		pose.activity = HumanPose.ACT_TALK
+		pose.outdoors = true
+		pose.snap(Vector3.ZERO, 0.0)
+		pose.look_at_dir = Vector3(0, [0.23, -0.33, 0.42, -0.38, 0.0][i], 1.25)
+		for tick: int in 132:
+			pose.talk_phase = tick / 480.0
+			pose.update(1.0 / 60.0)
+		if pose.speech.x < 0.4:
+			print("Unexpected speech opening for slot ", i, " at tick 132 ", pose.speech.x)
+			return false
+		var angle := atan((i - 2) * 270.0 / focal)
+		var height := pose.p.eye_y - cam.position.y
+		var at := Vector3(sin(angle), 0, -cos(angle)) * sqrt(25.0 - height * height)
+		var facing := Basis(Vector3.UP, 0.65 - angle)
+		rigs[i].global_transform = Transform3D(facing, at - facing * pose.pos) * pose.root
+		rigs[i].apply_pose(pose)
+	for frame: int in 12:
+		await process_frame
+		RenderingServer.force_draw(false, 1.0 / 60.0)
+	var image := root.get_texture().get_image()
+	if image.get_size() != Vector2i(1600, 900):
+		return false
+	BenchUtil.save_image(image, out_dir.path_join("speech.png"))
+	# Compare with skin four rows above and below. On the bearded
+	# profile that would sample the moustache and the hollow under the
+	# lip. Use the immediately adjacent lip rims for that face.
+	var ratios: Array[float] = []
+	const MOUTHS := [Vector2i(262, 479), Vector2i(544, 483), Vector2i(823, 435),
+			Vector2i(1073, 497), Vector2i(1372, 458)]
+	const RADII := [3, 3, 1, 3, 2]
+	for i: int in MOUTHS.size():
+		var radius: int = RADII[i]
+		var offset := Vector2i.DOWN * (1 if i == 2 else 4)
+		var centre := 0.0
+		var surround := 0.0
+		for dx: int in range(-radius, radius + 1):
+			var point: Vector2i = MOUTHS[i] + Vector2i(dx, 0)
+			centre += _luma(image.get_pixelv(point))
+			surround += _luma(image.get_pixelv(point - offset))
+			surround += _luma(image.get_pixelv(point + offset))
+		ratios.append(2.0 * centre / maxf(surround, 1.0))
+	print("Speaking lip luma relative to surround ", ratios)
+	ratios.sort()
+	return ratios[0] > 0.22 and ratios[2] > 0.30 and ratios[2] < 0.65 and ratios[4] < 0.82
 
 
 static func _luma(c: Color) -> float:
