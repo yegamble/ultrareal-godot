@@ -111,6 +111,27 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Short grey hair · 2026-12-29
+
+[Five-metre game captures](docs/reports/crowd-grey-fringe.md) compare 37f1ae3 with feeeade. Linux x86-64 on an EPYC 9V74 VM with four CPUs of quota, affinity 0–3, Godot 4.5.2, Vulkan llvmpipe with two rendering threads. No physical GPU or Mac was available. These measurements cannot predict performance on an M2 or MacBook Neo.
+
+**Draw and readback.** Repeat the [speaking pan](#speaking-at-five-metres--2026-12-29) at 1600 × 900 with the five detailed residents from `AGE_CAST` in their usual clothes and 123 shared figures. Time ten forced draws with readback after four warm frames, then repeat in reverse order. Both orders kept the same geometry and draw counts.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 1,229.6 (999–1,380) | 1,074.7 (965–8,348) | 35 | 956,922 |
+| Medium, 0.80 FSR2 | 1,722.4 (1,350–2,426) | 1,397.9 (1,167–7,951) | 45 | 1,461,718 |
+
+Pooled medians fell 12.6% on Laptop and 18.8% on Medium. The first run of the revision stalled for 8.35 s and 7.95 s respectively. Its second run peaked at 1.29 s and 1.49 s. The samples include synchronization on the software renderer. The order dependence warrants a cold shader cache check. These numbers do not establish a GPU speedup.
+
+**Mesh construction.** Run `HumanMesh.build` for the five residents in 15 batches after two warm batches, in original, revised, revised, original order. Median time per resident over 30 batches moved from 37.75 ms (31.02–84.20) to 37.85 ms (29.27–98.64). The five meshes still total 33,928 vertices and 199,728 indices.
+
+**One-minute traces.** Run `python3 -B tools/trace_walk_linux.py --minute` and then add `--crowd`. The first native Laptop walk failed the 60 ms people limit. Frame 8,093 of 8,600 took 68.75 ms with 62.06 ms in people. The transform assignment and its timing bracket took 48.72 ms. Bones and materials together took 0.068 ms. The 51.06 ms sample window around the second rig included 50 ms of CPU steal on CPU 3 and 0.34 ms queued, with no faults or quota throttling.
+
+All 7,236 frames in the 128-person stress test kept the entire crowd. The underlying test passed, but the extra 100 ms trace limit failed. The 118.18 ms peak included 56.70 ms in people and 58.49 ms in physics. A shared pose took 35.99 ms. The longest physics step took 45.98 ms with all 128 targets reused and zero write time. Linux reported 110 ms of steal on CPU 0 over the frame bracket, including 40 ms around the resident and 50 ms around the physics step. These per-CPU counters can post late and cannot be subtracted from game timings.
+
+A repeat on the same build with unchanged limits passed both tests. The 8,550-frame Laptop walk had p99 14.09 ms, maximum 64.23 ms and peak people 39.41 ms. The 7,579-frame stress test submitted 128 people each frame and peaked at 67.82 ms. The swings across the two runs leave limited evidence about the cause of the stalls. The historical 255.67 ms pause remains unexplained.
+
 ## Speaking at five metres · 2026-12-29
 
 [Paused and moving faces](docs/reports/crowd-speaking-lips.md) compare d7e29f4 with the next changes on the same branch. The speaking test uses the residents' usual clothing. The angle and motion comparisons use long hair and hoodies. The replay in suburb 7 keeps the character's original cut. Linux EPYC 9V74 VM, four CPUs of quota, CPUs 0–3, Godot 4.5.2 and Vulkan llvmpipe. These software measurements cannot predict frame times on M2 or MacBook Neo.

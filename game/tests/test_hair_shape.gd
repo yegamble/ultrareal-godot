@@ -1559,6 +1559,34 @@ func test_balding_hair_wraps_behind_both_ears() -> void:
 					check(younger[side] - edge > 0.02, "recession exposes more scalp with age")
 
 
+func test_balding_tufts_change_direction_along_the_cut() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	# The shader samples 48 groups per unit of flow. Measure three
+	# columns behind each ear on two grey cuts and a younger dark cut.
+	const GROUPS := 48.0
+	for index: int in [0, 1, 3]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(Capture.AGE_CAST[index])
+		m._hair_shell(20, m.p.hair_style, HumanMesh.PART_HAIR)
+		for side: int in [-1, 1]:
+			var centre := 33 + side * 6
+			var sweep := 0.0
+			var change := 0.0
+			for col: int in range(centre - 1, centre + 2):
+				var previous := 0.0
+				for row: int in range(2, 6):
+					var i := 4 * (44 * row + col) + 2
+					var step := side * GROUPS * (m._c0[i - 4 * 44] - m._c0[i])
+					sweep += step
+					if row > 2:
+						change += absf(step - previous)
+					previous = step
+			# Short changes in direction break up the vertical grooves.
+			# Compressing too many groups into one pixel filters them away.
+			check(sweep / 3.0 > 6.0 and sweep / 3.0 < 11.0, "tufts sweep back without disappearing")
+			check(change / 9.0 > 1.0, "tufts change slope by at least one group on average")
+
+
 func test_short_rear_locks_diverge_without_reversing() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("male"))
 	p.hair_style = BodyParams.HAIR_SHORT

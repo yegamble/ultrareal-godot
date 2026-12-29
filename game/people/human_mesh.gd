@@ -2844,7 +2844,13 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			height += 0.090 * temple
 			# This cut has no fringe. Store the upper boundary, skin
 			# contribution and density in the same per-column buffer.
-			taper.append(Vector3(height, temple, 1.0 - (0.31 + 0.18 * recession) * temple))
+			var cover := 1.0 - (0.31 + 0.18 * recession) * temple
+			if not crowd:
+				# Thin unevenly behind the ear without exposing the dense
+				# hair down the centre of the nape or moving the cutout.
+				var flank := rear * (1.0 - smoothstep(0.86, 1.0, -depth))
+				temple += flank * (0.12 + 0.12 * wave)
+			taper.append(Vector3(height, temple, cover))
 		roots.append(root)
 		if not crowd and not bald:
 			var depth := sin(th)
@@ -2997,8 +3003,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				# Comb smaller tufts back around the ear. Put the wrap on
 				# the bare forehead so the fibres continue across the temple.
 				var angle := th + 0.5 * PI if th < 0.5 * PI else th - 1.5 * PI
-				var bend := 0.035 * sin(9.0 * th + 17.0 * v + phase + (0.0 if crowd else 1.8 * band.y))
-				flow = 2.55 * (angle - 1.35 * cx * (v - 0.5) + bend)
+				var bend := 0.061 * sin(9.0 * th + 27.0 * v + phase + (0.0 if crowd else 1.8 * band.y))
+				# Turn the short tufts as they sweep towards the nape.
+				# A straight dark groove can span the whole thinning band.
+				flow = 2.57 * (angle - 1.76 * cx * (v - 0.5) + bend)
 				hair_uv = -minf(0.84, 0.11 + 0.62 * band.y + scalp_mix)
 				lift = mask
 			elif not crowd:

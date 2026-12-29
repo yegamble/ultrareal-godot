@@ -12,6 +12,7 @@ extends "res://devtools/people_preview.gd"
 ## Use "residents Laptop shade check-socket" for the shadow area, tint and return to skin in shade.
 ## Use "age Medium check-age" for the cheek. Insert "side" before
 ## "check-age" for the temple and nape pan on Medium or Laptop.
+## Use "age Laptop receding" or "age Medium receding" to look for dark slots in thinning hair.
 ## Use "age Medium bridge" or "age Laptop bridge" for a frontal nose and open eyes in diffuse light.
 ## Use "age Laptop forelock" or "age Medium forelock" for the cropped hairline and stubble in a frontal pan.
 ## Use "age Laptop nape" or "age Medium nape" for the same pan in profile.
@@ -84,7 +85,7 @@ func _run(mode: String) -> void:
 	var args := OS.get_cmdline_user_args()
 	var variant: String = args[3] if args.size() > 3 else ""
 	var valid := variant in ["", "shade", "side", "pan", "stride", "trees", "turn"]
-	if variant in ["bridge", "glance", "forelock", "nape", "crown", "oblique"]:
+	if variant in ["bridge", "glance", "receding", "forelock", "nape", "crown", "oblique"]:
 		valid = mode == "age" and args[2].capitalize() in ["Laptop", "Medium"]
 	if variant == "trim":
 		valid = mode == "residents" and args[2].capitalize() in ["Laptop", "Medium"]
@@ -143,19 +144,25 @@ func _run(mode: String) -> void:
 		for node in root.get_children():
 			if node is WorldEnvironment:
 				settings.apply_to_environment(node.environment)
-				if variant in ["bridge", "forelock", "nape", "crown", "oblique"]:
+				if variant in ["bridge", "receding", "forelock", "nape", "crown", "oblique"]:
 					# Fill from the street around the subject, without direct sun.
 					node.environment.ambient_light_sky_contribution = 0.35
 					node.environment.ambient_light_color = Color.WHITE
 			elif node is DirectionalLight3D:
 				settings.apply_to_sun(node)
-				if variant in ["shade", "speech", "bridge", "forelock", "nape", "crown", "oblique"] or (variant == "trim" and args[2].capitalize() == "Laptop"):
+				if variant in ["shade", "speech", "bridge", "receding", "forelock", "nape", "crown", "oblique"] or (variant == "trim" and args[2].capitalize() == "Laptop"):
 					node.visible = false
 				elif variant in ["side", "turn", "trim"]:
 					node.rotation = Vector3(deg_to_rad(-24.0), deg_to_rad(74.0), 0.0)
 		print("Preset ", settings.PRESET_NAMES[preset], " scale ", root.scaling_3d_scale,
 			" upscaler ", settings.Upscaler.keys()[settings.effective_upscaler()])
 	RenderingServer.render_loop_enabled = false
+	if variant == "receding":
+		var passed := await _receding()
+		if not passed:
+			push_error("Repeated dark notches in the receding hair behind the ear")
+		quit(0 if passed else 1)
+		return
 	if variant == "speech":
 		var passed := await _speech()
 		if not passed:
@@ -1292,7 +1299,7 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 	var temple_error := 0.0
 	var peak := 0.0
 	var isolation := 0.0
-	var brows := Vector3(1.0, 0.0, 1.0)
+	var brows := Vector4(1.0, 0.0, 1.0, 1.0)
 	var locks := PackedVector2Array()
 	var total := 0.0
 	if target == "trim":
@@ -1377,6 +1384,7 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		print("Peak two-pixel eye isolation %.1f%%" % (100.0 * isolation))
 		print("Brow minimum centre %.1f%%, peak inner %.1f%%, smallest inner minus centre %.1f pp" % [
 			100.0 * brows.x, 100.0 * brows.y, 100.0 * brows.z])
+		print("Minimum light between the inner brow and lid %.1f%%" % (100.0 * brows.w))
 		var strength := PackedFloat32Array()
 		var coherence := PackedFloat32Array()
 		for sample: Vector2 in locks:
@@ -1387,7 +1395,7 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		print("Grey temple gradient %.1f, coherence %.2f" % [strength[4], coherence[4]])
 		if strength[4] < 8.0 or strength[4] > 18.0 or coherence[4] > 0.78:
 			return false
-		if brows.x < 0.10 or brows.y > 0.40 or brows.z < -0.03:
+		if brows.x < 0.10 or brows.y > 0.40 or brows.z < -0.03 or brows.w < 0.08:
 			return false
 		return minf(edges[4], interiors[4]) >= 0.08 and maxf(edges[4], interiors[4]) <= 0.17 and peak <= 16.0 and isolation <= 0.42
 	if target == "age":
@@ -1536,6 +1544,57 @@ static func hair_sample(image: Image, centre: Vector2i) -> Vector2:
 	return Vector2(float(sum.z - sum.x) / maxi(1, total), luma)
 
 
+# Match the pose and view of the speaking resident in suburb 7. Diffuse
+# light keeps the test independent of streaming, weather and shutters.
+func _receding() -> bool:
+	const DT := 1.0 / 60.0
+	const HEADING := 0.80598828
+	_person(AGE_CAST[0], Vector3.ZERO, 0.0)
+	var rig := rigs[0]
+	var pose := HumanPose.new(rig.params)
+	pose.activity = HumanPose.ACT_TALK
+	pose.outdoors = true
+	pose.snap(Vector3.ZERO, HEADING)
+	for tick: int in 49:
+		pose.talk_phase = float(tick) / 480.0
+		pose.look_at_dir = Vector3(0, 0.31, 1.3)
+		pose.update(DT)
+	rig.global_transform = pose.root
+	rig.apply_pose(pose)
+	var pivot := Vector3.UP * rig.params.eye_y
+	cam.fov = 42.0
+	cam.position = pivot + Vector3.BACK.rotated(Vector3.UP, HEADING + pose._look_yaw + 1.57) * 5.0
+	cam.look_at(pivot)
+	for frame: int in 12:
+		await process_frame
+		RenderingServer.force_draw(false, DT)
+	var image := root.get_texture().get_image()
+	if image.get_size() != Vector2i(1600, 900):
+		return false
+	BenchUtil.save_image(image, out_dir.path_join("profile.png"))
+	var excess := hairline_variation(image, Vector2i(806, 451))
+	print("Median excess luma behind ear ", excess)
+	# Reject a blank capture. The side check also requires texture.
+	return excess > 0.0 and excess < 50.0
+
+
+# A gradient around the skull can be steep. Subtract its net change
+# and count only the reversals. One isolated wisp should not dominate.
+static func hairline_variation(image: Image, at: Vector2i) -> float:
+	var rows := PackedFloat32Array()
+	for y: int in 7:
+		var first := _luma(image.get_pixel(at.x, at.y + y))
+		var previous := first
+		var total := 0.0
+		for x: int in range(1, 16):
+			var current := _luma(image.get_pixel(at.x + x, at.y + y))
+			total += absf(current - previous)
+			previous = current
+		rows.append(total - absf(previous - first))
+	rows.sort()
+	return rows[3]
+
+
 # Hold the same syllable under skylight. Each eye line is five metres
 # from the camera. Turn each torso relative to its own camera ray.
 func _speech() -> bool:
@@ -1653,6 +1712,12 @@ static func lock_gradients(image: Image, start: Vector2i) -> Vector2:
 # Compare the darkest pair of rows above the eye with the forehead
 # directly above it. A single noisy pixel should not define the brow.
 static func brow_shadow(image: Image, eye: Vector2i) -> float:
+	return brow_profile(image, eye).x
+
+
+# Report the shadow and the return to skin two rows above the eye.
+# Normalize both by the same patch of forehead to compare exposures.
+static func brow_profile(image: Image, eye: Vector2i) -> Vector2:
 	var skin := 0.0
 	var previous := INF
 	var lowest := INF
@@ -1665,20 +1730,26 @@ static func brow_shadow(image: Image, eye: Vector2i) -> float:
 		else:
 			lowest = minf(lowest, row + previous)
 			previous = row
-	return 1.0 - 1.5 * lowest / skin if skin > 0.0 else 0.0
+	if skin <= 0.0:
+		return Vector2.ZERO
+	var lid := 0.0
+	for dx: int in range(-1, 2):
+		lid += _luma(image.get_pixelv(eye + Vector2i(dx, -2)))
+	return Vector2(1.0 - 1.5 * lowest / skin, 3.0 * (lid - 0.5 * lowest) / skin)
 
 
 # In the diffuse frontal fixture both inner ends should carry some
 # of the shadow, without losing the arch or blackening the bridge.
-static func _brow_range(image: Image, frame: int, extremes: Vector3) -> Vector3:
+static func _brow_range(image: Image, frame: int, extremes: Vector4) -> Vector4:
 	for eye: Vector2i in [Vector2i(793, 282), Vector2i(810, 283)]:
 		var offset := Vector2i(4 if eye.x < 800 else -4, 0)
 		eye.x -= frame
 		var centre := brow_shadow(image, eye)
-		var inner := brow_shadow(image, eye + offset)
+		var inner := brow_profile(image, eye + offset)
 		extremes.x = minf(extremes.x, centre)
-		extremes.y = maxf(extremes.y, inner)
-		extremes.z = minf(extremes.z, inner - centre)
+		extremes.y = maxf(extremes.y, inner.x)
+		extremes.z = minf(extremes.z, inner.x - centre)
+		extremes.w = minf(extremes.w, inner.y)
 	return extremes
 
 
