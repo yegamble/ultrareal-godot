@@ -111,6 +111,43 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd gaze and part · 2026-12-29
+
+[Five-metre comparisons](docs/reports/crowd-gaze-and-part.md) against 3932aac. On the five adult crops at tick 122 (Medium, 1600 × 900, 42° vertical, yaw −0.13 radians), compare the strength of each eye and the mouth. Use the darkest relative dip in three adjacent rows, relative to the mean three rows above and below. Average across three columns for each eye and five for the mouth. Take the median across nine placements shifted by up to one pixel each way, then across faces. The last column uses the ratio on each face before taking medians.
+
+| Source | Mean of the two eyes | Mouth | Mouth / eyes |
+|---|---:|---:|---:|
+| Seven crops from two street clips | 0.448 | 0.292 | 0.648 |
+| Front, previous | 0.704 | 0.371 | 0.494 |
+| Front, revised | 0.667 | 0.372 | 0.549 |
+| Reverse, previous | 0.547 | 0.171 | 0.325 |
+| Reverse, revised | 0.469 | 0.172 | 0.397 |
+
+The video samples are MOT17-02 at 12.9, 13 and 13.2 seconds and MOT17-09 at 4 seconds (two walkers), 14.9 and 15.2 seconds. Repeated walkers, glasses, scale, compression and different exposures limit the comparison. Most of the change at native size is in the eyes. A first trial washed out the darker face at 180 px per head, leaving only 0.08 iris contrast and 0.04 brow separation. Scaling the reflected light with projected pixel width restored iris contrast to 0.20–0.26 across the two templates. Inverting only bit 29 moved the inner brow 2.03–2.33 px and changed pupil luma by less than 0.005. The slot test exercised 64 expression codes in each of seven successive clothing and frame configurations, including a return to zero.
+
+On the first street column the same eye measure changed from 0.412 to 0.418 and the lip dip from 0.236 to 0.265. Sample centres were (51,65), (67,65) and (59,83) in each tile. This single case shows how much the lighting and pixel placement matter.
+
+At 180 px per head the neutral lip dip 16 px either side of centre rose from 41% to 47% of the centre dip. At 20 px it fell to 17–18% of centre. On the frontal walk, the mean lip dip increased from 19.04 to 19.94 luma levels. The 22 frames still have 21 with distinct nose and mouth shadows. At tick 117 the nose dip stayed just below eight levels (7.75 to 7.85), while the mouth went from 11.86 to 13.02. All 15 preview modes passed after correcting a confound in the beard check. The old pair of seeds changed brow height and gave 1.34 levels of eye difference. Seeds 4 and 870 match outside the beard bits and gave zero at the same threshold.
+
+For the crown, divide twice the sum of horizontal times vertical luma gradients by the sum of both squared gradients. Use centred differences in the 56 × 16 patch starting at (372,136), excluding its border. In the previous render opposite parts were identical within that patch. Now the signed value changes from −0.44 to +0.75 for short dark hair, −0.63 to +0.81 for short red hair, −0.55 to +0.55 for dark curls and −0.55 to +0.51 for red curls. On MOT17-09 at 5.8 s, adjacent 17 × 13 patches at (329,76) and (347,76) gave +0.25 and −0.45. On MOT17-02 at 12.9 s, 9 × 7 patches at (512,212) and (522,212) gave +0.73 and +0.04. Local direction varies within a single head. Reversing the overall sweep still leaves the game locks too uniform.
+
+The left temple still has a straight edge. In the side −1 preview at 180 px per head, take the largest rightward increase in luma within x=398–433 on each row from 102 to 128. The RMS distance in x from a linear fit was 0.29 px for the short cut and 0.25 px when tied, for both dyes. Curls gave 1.10–1.13 px. Look for the return towards the ear in profile and during a turn before changing the shape.
+
+The [128-person render probe](#crowd-nose-and-lips--2026-12-28) uses four warmups and ten synchronous draws with readback at 1600 × 900. Linux EPYC 9V74 with four CPUs of quota, Vulkan llvmpipe and Godot 4.5.2. Repeat both orders and pool 20 samples per revision per preset.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 984.3 (899–1,344) | 932.8 (779–1,295) | 15 | 787,974 |
+| Medium, 0.80 FSR2 | 1,216.0 (1,046–1,559) | 1,213.0 (1,061–1,461) | 25 | 1,313,290 |
+
+The Laptop median fell 5.2% across both orders. Running the previous version first gave 967 ms before and 877 ms after. Reversing the order gave 997 and 1,015 ms. The pooled Medium median was within 0.3%, with 1,228 and 1,216 ms when starting on the previous build and 1,216 and 1,173 ms in reverse order. The spread and order effects prevent a speedup claim. Draw counts and submitted primitives stayed constant. Software Vulkan with readback cannot predict M2 or MacBook Neo frame rates.
+
+The extra [headless walk](#complete-walk-intervals) **failed** its 100 ms check. Across 8,579 frames with 37 people visible at peak, p99 was 10.864 ms. Frame 299 took 135.944 ms including 42.556 ms of walk bookkeeping, 32.231 ms in the world update, 12.818 ms on people and 5.330 ms over eight physics steps. The interior light interval within the world update took 26.207 ms. That interval includes a ray query every 200 ms. The sampler missed 40.448 ms across this part of the frame. The same vCPU reported 30 ms stolen and 40.074 ms of main thread runtime in that gap. Those counters overlap. Neither a slow ray query nor a VM pause can be isolated from this sample.
+
+The stress minute passed with all 128 submitted in every one of 8,436 frames. The peak reached 70.342 ms, including 44.528 ms on people and 21.493 ms of that in visibility.
+
+An unchanged walk repeat passed in 8,573 frames with 37 visible at peak and p99 12.230 ms. Frame 5,350 reached 86.575 ms. This time the interior check did not run. Four physics steps took 54.896 ms with 15.034 ms in the people physics scan and no body writes. The sampler missed 47.033 ms. Keep both runs. They leave the historical 255.7 ms hitch unresolved.
+
 ## Crowd temples and jaw · 2026-12-29
 
 [Five-metre renders and feedback](docs/reports/crowd-temples-jaw.md) against 0de856d. Use the first five walkers from `people_five_metres.gd` at tick 122, 1600 × 900 and 42° vertical field of view. For profiles, Laptop, sun, yaw 1.38 radians. Each 112 × 126 crop starts 56 px left and 42 px above the projected eye.
