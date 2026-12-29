@@ -26,7 +26,8 @@ extends RefCounted
 ##   The crowd curtain reserves UV.x for the loose lock offset to the other cheek.
 ##   Rigid crowd cap only: CUSTOM1.xyz is the curl offset in metres.
 ##   The ponytail reverses part of the YZ offset on the two root rings.
-##   UV stores the curl normal change in XZ. CUSTOM0.zy retains the cap UV.
+##   UV stores root offsets in YZ on rings 0 and 1, then curl tilt in XZ.
+##   CUSTOM0.zy retains the cap UV.
 
 const PART_TRUNK: float = 0.0
 const PART_ARM: float = 1.0
@@ -387,6 +388,15 @@ func _crowd_orbit_normals(normals: PackedVector3Array) -> void:
 	var rise := _v[tip + 14] - _v[tip]
 	var bridge := Vector3(0.0, -rise.z, rise.y).normalized()
 	normals[tip] = normals[tip].lerp(bridge, 0.75 * _orbit_fit).normalized()
+	# The broad triangles under the jaw pull the chin pad down. At
+	# height 0.057 use the near chin's measured hm08 slope at 0.058,
+	# keeping each normal's lateral direction and the throat untouched.
+	var chin := _crowd_face_start + 14 + 7
+	for i: int in range(chin - 1, chin + 2):
+		var pad := normals[i]
+		var weight := (1.20 if i == chin else 0.75) * _orbit_fit
+		pad.y = lerpf(pad.y, -0.33 * pad.z, weight)
+		normals[i] = pad.normalized()
 	# Ease the steepest turn between the fitted cheek and the ear.
 	# Carry half the correction into the next column. If the curve
 	# already turns evenly, neither normal needs to move.
@@ -2501,7 +2511,17 @@ func _crowd_curls(start: int, columns: int, centre: Vector3) -> void:
 			var reach := 0.001 if i < start + columns else 0.008
 			reach = lerpf(0.016, reach, smoothstep(0.42, 0.63, radial.z))
 			_c1[k + 2] = reach * fall
+			# Root UVs are free of curl tilt. Follow the forehead in YZ
+			# so the heavy side can fall without opening a gap. Reserve
+			# space below the next ring for the extra lift of tied hair.
 			_uv[i] = Vector2.ZERO
+			if col >= 2 and col <= 5:
+				var lift_mm := 7.0 if col == 3 or col == 4 else 3.5
+				var rise := lift_mm * 0.001 * scale
+				if i >= start + columns:
+					var room := _v[i + columns].y - _v[i].y + 0.5 * _c1[k + 1]
+					rise = minf(rise, maxf(0.0, room - 0.001 * scale))
+				_uv[i] = signf(point.x) * rise * Vector2(1.0, -0.52)
 			continue
 		var volume := smoothstep(0.45, 0.80, level)
 		var lift := volume * (0.013 + 0.004 * sin(a) + 0.003 * wave)
@@ -2619,12 +2639,11 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			scatter += (0.024 if crowd else 0.0075) * smoothstep(0.4, 0.86, sin(th))
 		var root := line + scatter * sin(th * 13.0 + phase)
 		var fringe_cut := 0.0
-		if crowd_cap and sines[i] > 0.40:
-			# The regular 13-wave scatter aliases to a single wave on 14
-			# columns. Let a wider lock fall on the heavy side of the part.
-			var fringe := smoothstep(0.40, 0.78, sines[i])
-			var drop := 0.036 * _g(side * cosines[i] + 0.30, 0.42)
-			root += fringe * (0.012 * sin(5.0 * th - phase) - drop)
+		if crowd_cap and sines[i] > 0.75:
+			# Centre the four forehead columns between the two partings.
+			# Use the wearer's part to set the direction of fall.
+			var opposite := _hairline(style, cosines[i], sines[i], -parting)
+			root = 0.5 * (line + opposite) - 0.015 + 0.007 * sin(5.0 * th - phase)
 		if not crowd and not bald:
 			# Two uneven breaks at the front leave room for overlapping
 			# wisps. Do not move the sideburns at the ears.

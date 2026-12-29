@@ -8,6 +8,7 @@ extends "res://devtools/people_preview.gd"
 ## "chin" checks jaw shadow in skylight and cheek response to a low rear sun.
 ## "glasses" compares dark and brass frames with the same bare face.
 ## "ponytail" checks length selection and clearance over a hood.
+## "parting" checks the side of the fringe on two adult templates.
 ## "temples" checks the fit of the fringe and the exposed ear on both profiles.
 ## "curls" isolates the hair outline by changing only the dye.
 ## "collars" checks the cut of eight necklines on a single template.
@@ -30,7 +31,7 @@ func _run(mode: String) -> void:
 		pose.snap(Vector3((i - 1) * 1.04, 0, 0), 0.0)
 		pose.activity = HumanPose.ACT_WALK
 		walkers.append(pose)
-	if mode in ["shoulder", "dye", "beards", "scalp", "chin", "glasses", "curls", "temples", "ponytail", "eyes", "expression", "collars"]:
+	if mode in ["shoulder", "dye", "beards", "scalp", "chin", "glasses", "curls", "parting", "temples", "ponytail", "eyes", "expression", "collars"]:
 		cam.fov = 14
 		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		root.scaling_3d_scale = 1.0
@@ -54,6 +55,8 @@ func _run(mode: String) -> void:
 			ok = await _check_eyes(crowd)
 		elif mode == "ponytail":
 			ok = await _check_ponytail(crowd)
+		elif mode == "parting":
+			ok = await _check_parting(crowd)
 		elif mode == "temples":
 			ok = await _check_temples(crowd)
 		elif mode == "curls":
@@ -250,6 +253,46 @@ func _dye_change(a: Image, b: Image, area: Rect2) -> float:
 		for x: int in range(box.position.x, box.end.x):
 			total += absf(_luma(a.get_pixel(x, y)) - _luma(b.get_pixel(x, y)))
 	return total / maxi(1, box.get_area())
+
+
+# These two seeds have identical resting expressions and opposite parts.
+# Switch dyes to measure the edge on both sides of the forehead, clear
+# of the brows, at 180 pixels per head height.
+func _check_parting(crowd: CrowdRenderer) -> bool:
+	var ok := true
+	for kind: int in [0, 1]:
+		var p := BodyParams.from_identity(BodyParams.canonical(CrowdRenderer.KINDS[kind]))
+		p.glasses = false
+		p.beard = false
+		p.age = 17.0
+		p.hair_style = BodyParams.HAIR_SHORT if kind == 0 else BodyParams.HAIR_CURLY
+		cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))
+		cam.position = Vector3(0.0, p.eye_y, 5.0)
+		cam.look_at(Vector3.UP * p.eye_y)
+		var edge: Array[Vector2] = []
+		for seed_id: int in [140, 9]:
+			p.seed = seed_id
+			var frames := await _hair_dyes(crowd, kind, p, "part%d-%d" % [kind, seed_id])
+			var sides := Vector2(_fringe_row(frames, 380), _fringe_row(frames, 412))
+			print("Template %d seed %d forehead edge %.2f / %.2f" % [kind, seed_id, sides.x, sides.y])
+			ok = ok and minf(sides.x, sides.y) > 150.0 and maxf(sides.x, sides.y) < 201.0
+			edge.append(sides)
+		var shift := edge[1] - edge[0]
+		ok = ok and shift.x > 3.0 and shift.y < -3.0
+	return ok
+
+
+func _fringe_row(frames: Array[Image], start: int) -> float:
+	var total := 0.0
+	for x: int in range(start, start + 8):
+		var edge := -1
+		for y: int in range(145, 202):
+			if absf(_luma(frames[0].get_pixel(x, y)) - _luma(frames[1].get_pixel(x, y))) > 5.0:
+				edge = y
+		if edge < 0:
+			return -1.0
+		total += edge
+	return total / 8.0
 
 
 # Switch dye on the same profile to locate the hairline independently of
@@ -607,7 +650,8 @@ func _check_expression(crowd: CrowdRenderer) -> bool:
 	cam.fov = rad_to_deg(2.0 * atan(1.25 * p.head_h / 5.0))
 	var shape: Array[Vector3] = []
 	var neutral: Image
-	for seed_id: int in [57, 9, 3, 2, 24]:
+	# All five seeds keep the same part.
+	for seed_id: int in [57, 9, 3, 111, 115]:
 		p.seed = seed_id
 		crowd.begin()
 		crowd.add(1, Transform3D.IDENTITY, CrowdRenderer.pack_look(p, 0.4), true,
