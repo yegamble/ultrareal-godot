@@ -80,7 +80,9 @@ func test_vertical_looks_reuse_the_shirt_word() -> void:
 	for low: int in [0, 1, 0x0fffff, 0x055aab]:
 		for cut: int in [0, -1, 0]:
 			var look := Vector3i(low + (cut << 24), 0, 0)
-			for x: int in [-3, 0, 3]:
+			# A gaze of -1 sets all three high bits, reaching 0xffffff
+			# with the brightest outdoor shirt and every flag set.
+			for x: int in range(-3, 4):
 				for outside: bool in [false, true]:
 					var shirt := look.x | (int(outside) << 20) | ((x & 7) << 21)
 					for key: int in range(57) + [28, 28]:
