@@ -138,7 +138,11 @@ func sample_visible(rt: float, cp: Vector3, delta: float, far_range: float, inte
 		extra_delay = minf(extra_delay + delta, 1.6)
 	elif extra_delay > 0.0:
 		extra_delay = maxf(0.0, extra_delay - delta * 0.5)
-	sample(rt - extra_delay)
+	rt -= extra_delay
+	# Most stationary residents already have the exact sample. Skip the
+	# call only inside the same suffix as sample(), including its tie rule.
+	if not _steady_sampled or rt < _steady_from or rt <= t[head]:
+		sample(rt)
 	dist = pos.distance_to(cp)
 	visible = dist < far_range and not (indoors and dist > interior_range) and int(place.get("purpose", 0)) != 9
 	return visible

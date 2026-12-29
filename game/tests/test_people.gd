@@ -2187,6 +2187,21 @@ func test_stationary_history_rewind_and_release() -> void:
 	check_eq(person.pos, Vector3.RIGHT, "stationary suffix wins after tied arrivals")
 
 
+func test_visible_stationary_suffix_obeys_delay_and_oldest_tie() -> void:
+	var p := Person.new()
+	p.set_identity(_ident(12, 0, 32, 1.64))
+	p.push(5.0, Vector3.ZERO, 0.0, 0.0, HumanPose.ACT_IDLE, 2)
+	for i: int in 2:
+		p.push(5.0, Vector3.RIGHT, 1.0, 0.0, HumanPose.ACT_TALK, 1)
+	check(not p.sample_visible(5.25, Vector3.ZERO, 0.0, 10.0, 0.5), "stationary indoors")
+	check(p.sample_visible(5.25, Vector3.RIGHT, 0.0, 10.0, 0.5), "camera moves during stationary suffix")
+	p.hold = 0.25
+	check(p.sample_visible(5.25, Vector3.ZERO, 0.25, 10.0, 0.5), "delay rewinds to first tied outdoor sample")
+	check(p.pos == Vector3.ZERO and p.activity == HumanPose.ACT_IDLE, "oldest sample restored")
+	check(not p.sample_visible(5.5, Vector3.ZERO, 0.25, 10.0, 0.5), "release selects the indoor suffix again")
+	check(p.pos == Vector3.RIGHT and p.activity == HumanPose.ACT_TALK, "resampled after rewind")
+
+
 func test_resident_scans_follow_membership() -> void:
 	var sys := _system()
 	sys.set_process(false)
