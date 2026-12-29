@@ -111,6 +111,29 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd temples and jaw · 2026-12-29
+
+[Five-metre renders and feedback](docs/reports/crowd-temples-jaw.md) against 0de856d. Use the first five walkers from `people_five_metres.gd` at tick 122, 1600 × 900 and 42° vertical field of view. For profiles, Laptop, sun, yaw 1.38 radians. Each 112 × 126 crop starts 56 px left and 42 px above the projected eye.
+
+In the first three profiles take 16 × 11 patches at (56,54), (56,55) and (57,70). Count pixels at or above each row’s midrange luma. Fit the decrease in count per row by least squares and take the median over nine placements shifted by ±1 px. The three slopes averaged 0.506 before, 0.527 on a rejected trial using a single hm08 slope per column, and 0.321 after. The detailed rig averaged 0.161. For comparison, the same measure on the 960 × 540 MOT17-09 frames at 6.5 and 4.4 s from (168,144) and (596,171) gave −0.636 and 0.027. On MOT17-02 at 12.6 and 12.9 s with smaller 11 × 8 patches from (511,235) and (513,234) it gave 0.060 and −0.083. The game still tapers faster. Lighting, scale and pose limit comparison.
+
+On both adult templates, compare the six lateral lower cheek normals against the detailed rows at 16% and 17.7% of head height, interpolating by angle and rest height. Mean error fell from 9.42° to 2.27°. The surface samples run once when building the template. Each ear still uses 13 vertices and 18 triangles. At 230 mm scale its sharpest corner opened from 74.9° to 93.7° and its longest segment shortened from 35.4 to 32.7 mm. On the same three profiles, mean 8-bit luma in 5 × 5 ear patches centred at (50,49), (45,49), (49,62) went from 119/50/73 to 95/32/53 on the first combined trial. After review, tilting the recess towards the light restored 115/47/72. The detailed ears gave 111/57/83. The first two centres remain 19 levels below the upper rim, compared with two levels on the visible ear in MOT17-09 at 6.5 s.
+
+All 15 `crowd_face_preview.gd` modes passed. At 180 px per head the first temple trial changed short-to-tied retreat from 0.60/0.80 px to 1.70/−0.05. Keeping the parting at the temple and taking up more slack gave 1.65/0.40 px with zero sky gaps. The original frontal walk resolved separate nose and lip shadows on 21/22 frames against 22/22 before. At tick 117 the centre estimate moved from x=402 to x=403. Holding x=402, the nose dip was 13.15 before and 13.20 after. Holding x=403 it was 7.52 and 7.75, both below the 8-level threshold. Lip contrast fell from 14.16 to 12.63 at x=402 and from 13.97 to 11.86 at x=403. The mean lip dip over the walk fell from 21.38 to 19.04 levels. Retain this as a separate check of mouth readability.
+
+The [128-person render probe](#crowd-nose-and-lips--2026-12-28) uses four warmups and ten synchronous draws with readback at 1600 × 900. Linux EPYC 9V74 with four CPUs of quota, Vulkan llvmpipe and Godot 4.5.2. Repeat both orders and pool 20 samples per revision per preset.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 915.0 (647–1,171) | 859.7 (724–1,265) | 15 | 787,974 |
+| Medium, 0.80 FSR2 | 1,034.9 (909–1,349) | 1,112.1 (929–1,278) | 25 | 1,313,290 |
+
+Laptop’s pooled median fell 6.0% and Medium’s rose 7.5%. With the previous build first, medians went from 935 to 888 ms and 1,015 to 997 ms respectively. With the revision first, previous and revised medians were 766 and 803 ms on Laptop and 1,037 and 1,155 ms on Medium. Both changed direction with order. The possible Medium cost needs a hardware GPU check. The software readback timings cannot predict M2 or MacBook Neo frame rates.
+
+Both [headless minutes](#complete-walk-intervals) passed. The Laptop walk recorded 8,659 frames with 37 visible at peak and p99 9.601 ms. Its 57.693 ms peak included 33.572 ms on people and 11.471 ms in physics. The stress run submitted all 128 people on each of 8,576 frames. Its peak was 71.077 ms with 58.215 ms on people. The historical 255.7 ms pause remains unresolved.
+
+The peak stress frame spent 31.942 ms on crowd poses, including 15.812 ms posing resident 26 in the batch. Over 73.14 ms the main thread recorded 56.23 ms running and 14.41 ms queued. A 14.70 ms gap in sampling and migration between CPUs prevent finer attribution. The new jaw samples run when creating the templates, outside pose updates.
+
 ## Crowd hairline and shoulders · 2026-12-29
 
 [Five-metre images and limitations](docs/reports/crowd-hairline-shoulders.md) compared with 012ecba. Repeat the first five walkers in `people_five_metres.gd` at tick 122, 1600 × 900, 42° vertical field of view. Each crop starts 42 pixels above the projected eye.

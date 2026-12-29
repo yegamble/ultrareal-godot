@@ -4,6 +4,7 @@ Only verified facts go here, newest first.
 
 ## 2026-12-29
 
+- [Crowd jaw, ears and temples](docs/reports/crowd-temples-jaw.md). The light follows the curve below each cheek. Hair above the ear follows the part and pulls back when tied. The jaw still looks angular in profile.
 - [Hair roots, shoulders and lip profiles](docs/reports/crowd-hairline-shoulders.md). The sleeve meets the shirt on a slope, the hairline reveals some scalp and the upper lip projects in profile. The temple curve and ears still repeat.
 - [Crowd posture, long hair and fingers](docs/reports/crowd-temple-edge.md). Shoulders follow the forward bend into the neck. Long hair spreads over the back and the raised hand has separate fingertips. A dotted line at the temple persists briefly when the model changes.
 - [Forehead sweep and lip shadow](docs/reports/crowd-lip-shadow.md). Short hair follows a wider arc across the forehead. A short shadow now separates the lower lip and chin. The curl still forms a sharp peak on one side.
