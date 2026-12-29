@@ -111,6 +111,45 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Crowd ponytail · 2026-12-29
+
+[Five-metre comparisons and street observations](docs/reports/crowd-ponytail.md) against 8102f0c. Same cast at tick 122, 1600 × 900, 42° field, 09:00. Laptop covers profile and oblique shade. Medium covers front, reversed sun X and rear. The suburb:7 street replay at 17:15 matches walk phase on a 61-year-old resident with silver hair. Both runs showed 20 people while the active count changed from 35 to 34.
+
+At 1.75 m the detailed length in mm before the tip cap is 235 + 64 cos(2πk/43). For all 43 phases k compare the old fixed length at template seeds 11, 22, 33 and 44 to 276 mm for k ≤ 10 or k ≥ 33 and 194 mm otherwise. Median absolute differences went from 43/61/44/66 to 17 mm on each template. The worst went from 128 to 39 mm. The ponytail mode of crowd_face_preview.gd changes only dye to find the lowest visible row in enlarged profiles. At 180 px per head both shirt and hood gave row 274 for both phases on the previous build. For phases 24 and 0 the shirt now gives 291 and 352, the hood 291 and 355. The hood shifts the outer edge back 12 px. The two turn checks with packs do not establish clearance for every pose.
+
+For the second profile, measure the median longest run of at least two pixels with all channels below 15 across the left 39 px of rows 80–89. For the silver street profile use rows 105–114, maximum channel below 145 and channel range below 12. For the outer edge take the first run of three pixels below luma 50 in columns 0–52 of the second resident, rows 53–95. Report the median row within one pixel of the leftmost extent. The jacket can hide the hair, especially from behind.
+
+| At five metres | Dark width px | Silver width px | Outermost row in profile | Outermost row from behind |
+|---|---:|---:|---:|---:|
+| Detailed | 12 | 10.5 | 89 | 86.5 |
+| Previous crowd | 3 | 5 | 65.5 | 67 |
+| Revised crowd | 10 | 12 | 86 | 86 |
+
+The lower edge still moves only 1 px over rows 80–95 in both views, against 3 px on the detailed rig. From behind the dark area remains joined to the jacket on all 22 rows from 83 to 104. The detailed rig shows a gap on 12.
+
+For nose light, divide the brightest 3 × 3 mean luma 5–9 px below the eye line, x−4 to x+3, by cheek luma at x+8 to x+11 over the same rows. Use the median over ±1 px shifts of each anchor in the front tiles. Detailed anchors are (48,46), (40,47), (51,62), (43,50), (52,58). Crowd anchors are (49,47), (41,48), (52,62), (43,50), (54,57).
+
+| Tip as % of cheek | 1 | 2 | 3 | 4 | 5 |
+|---|---:|---:|---:|---:|---:|
+| Detailed | 112 | 140 | 131 | 153 | 164 |
+| Previous crowd | 98 | 61 | 77 | 77 | 55 |
+| Revised crowd | 103 | 82 | 89 | 79 | 73 |
+
+The [underside ratio](docs/reports/crowd-relief.md) in shade went from 0.56 to 0.55 against 0.51 detailed. In sun it worsened from 0.44 to 0.39 against 0.48. A 0.60 bridge weight lost nose contrast at tick 108. Reducing it to 0.45 raised the dip from 6.46 to 8.16 levels, restoring 22/22 walking frames above the test threshold. All 120 focused tests and 11 render modes passed. The 13-tick glance retained its angles. At 22 m just 36 pixels changed by six or more luma levels.
+
+Linux EPYC 9V74 VM with four CPUs of quota, Godot 4.5.2 Vulkan llvmpipe, [128-person synchronous readback](#crowd-nose-and-lips--2026-12-28) at 1600 × 900. Four warmups then ten measured draws. Previous → revised medians in ms. Laptop ran previous first and Medium ran revised first, then each repeated in reverse order.
+
+| Preset | First pair | Reverse pair | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 798.0 → 755.4 | 829.4 → 844.9 | 15 | 787,974 |
+| Medium, 0.80 FSR2 | 1,101.1 → 1,083.7 | 1,093.5 → 1,123.9 | 25 | 1,313,290 |
+
+Both presets ran faster in the first pair and slower in the second. The ranges overlap. The shared ponytail retains 27 vertices and now uses its existing UV for two conditional offsets. These software timings cannot predict performance on M2 or MacBook Neo hardware.
+
+The [headless Laptop minute](#complete-walk-intervals) passed over 8,673 frames with 37 visible at peak. The p99 was 8.747 ms. Frame 282 peaked at 50.230 ms with 20.097 ms on people.
+
+The separate 128-person minute **failed** the 100 ms limit. Across 8,664 frames the peak reached 102.751 ms. People took 68.544 ms, including 12.996 ms in visibility, 12.776 ms in near poses and 12.274 ms in crowd motion. Four physics steps included 21.334 ms in the people physics callback, with 384 of 512 body targets reused. The surrounding 110.897 ms sample window recorded no main thread queue time, one 10 ms CPU steal tick and a 17.577 ms sampling gap. That cannot establish the cause. The repeat passed with a 45.383 ms peak over 8,674 frames, 29.036 ms on people. Both submitted all 128 every frame. The historical 255.7 ms stall remains unresolved.
+
 ## Crowd hair roots · 2026-12-28
 
 [Game captures against d8202f3 and video observations](docs/reports/crowd-hair-roots.md). On each shared head, sample columns 2–5 of the fringe where interpolated coverage reaches 0.5. Cast along the head's Z axis into the forehead triangles. Normalize distances to a 230 mm head height. The old curly edge stood 8.5–17.2 mm forward across 16 samples, mean 14.1 mm. The revised range is −2.3 to +0.7 mm, mean absolute distance 0.93 mm. All 48 revised samples across short, tied and curly cuts meet the 5 mm limit and both ear rims stay clear. The previous mesh fails the new test.
