@@ -116,6 +116,8 @@ static func pack_look(p: BodyParams, skin_v: float) -> Vector3i:
 	elif p.sex == BodyParams.SEX_MALE and p.age >= 18.0:
 		facial_hair = 1 + posmod(p.seed, 5)
 	skin_word |= facial_hair << 24
+	# HumanMesh._hair_shell places the part on positive X for odd seeds.
+	skin_word |= (p.seed & 1) << 27
 	# The near rig derives both controls from the wearer's seed. Keep
 	# eight mouth heights and the centres of four left/right bias bins.
 	var rest := HumanRig.resting_expression(p.seed)
@@ -176,9 +178,9 @@ func add(kind: int, xf: Transform3D, look: Vector3i, outdoors: bool, arm: float,
 		_all[o + 12] = float(look.x)
 		# A gaze shift changes only the first word.
 		if look.y != last.y or look.z != last.z:
-			# Green carries 27 bits plus the frame sign. Store 23 bits in
-			# the mantissa and the top four in the exponent starting at 128
-			# (2.0). All values are exact, normal float32s below 131072.
+			# Green carries 28 bits plus the frame sign. Store 23 bits in
+			# the mantissa and the top five in the exponent starting at 128
+			# (2.0). All values are exact, normal float32s below 2^33.
 			var raw := ~look.y if look.y < 0 else look.y
 			var mag := float((0x800000 | (raw & 0x7fffff)) << (raw >> 23)) * (1.0 / 4194304.0)
 			_all[o + 13] = -mag if look.y < 0 else mag

@@ -210,6 +210,8 @@ func test_crowd_hair_budget() -> void:
 
 
 func test_crowd_temples_clear_ear_rims() -> void:
+	var shallowest := INF
+	var steepest := 0.0
 	for kind: String in CrowdRenderer.KINDS:
 		var p := BodyParams.from_identity(BodyParams.canonical(kind))
 		var mesh := HumanMesh.build(p, true)
@@ -235,6 +237,7 @@ func test_crowd_temples_clear_ear_rims() -> void:
 					front = maxf(front, point.z)
 					back = minf(back, point.z)
 			check((front - back) * 0.001 > 0.05 * p.head_h, kind + " upper ear breadth")
+		var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
 		for cut: int in [BodyParams.HAIR_SHORT, BodyParams.HAIR_CURLY, BodyParams.HAIR_PONYTAIL]:
 			var posed := points.duplicate()
 			for i: int in range(first, first + 14 * 8 + 1):
@@ -245,14 +248,32 @@ func test_crowd_temples_clear_ear_rims() -> void:
 				elif cut == BodyParams.HAIR_PONYTAIL and delta.x == 0.0:
 					posed[i] -= delta * Vector3(0.0, 0.5, 0.2)
 				posed[i] *= 1000.0
-			var hits := _rim_crossings(posed, mesh[Mesh.ARRAY_INDEX], tags, rim, HumanMesh.PART_HAIR)
-			check_eq(hits, 0, "%s temple clears ear rims, cut %d" % [kind, cut])
-			for col: int in range(2, 6):
-				var i := first + col
-				var t := inverse_lerp(tags[4 * i + 3], tags[4 * (i + 14) + 3], 0.5)
-				var edge := posed[i].lerp(posed[i + 14], t)
-				check(_touches_forehead(mesh, edge, 5.0 * p.head_h / 0.23),
-					"%s cut %d root %d meets forehead" % [kind, cut, col])
+			# Short and long cuts use the same scalp. The sideburns
+			# above the ears stay fixed when the front locks reverse.
+			var scale := p.head_h / 0.23
+			for part: float in [-1.0, 1.0]:
+				var parted := posed.duplicate()
+				var sweep := part * (0.45 if cut == BodyParams.HAIR_PONYTAIL else 1.0)
+				for i: int in range(first, first + 28):
+					if data[4 * i] == 0.0 and data[4 * i + 1] != 0.0:
+						parted[i] += Vector3(0.0, uv[i].x, uv[i].y) * (sweep * 1000.0)
+				var hits := _rim_crossings(parted, mesh[Mesh.ARRAY_INDEX], tags, rim, HumanMesh.PART_HAIR)
+				check_eq(hits, 0, "%s temple clears ear rims, cut %d part %d" % [kind, cut, part])
+				var edges := PackedVector3Array()
+				for col: int in range(2, 6):
+					var i := first + col
+					var a := parted[i]
+					var b := parted[i + 14]
+					check(b.y > a.y and parted[i + 28].y > b.y, "%s cut %d roots in order" % [kind, cut])
+					var t := inverse_lerp(tags[4 * i + 3], tags[4 * (i + 14) + 3], 0.5)
+					var edge := a.lerp(b, t)
+					edges.append(edge)
+					check(_touches_forehead(mesh, edge, 5.0 * scale),
+						"%s cut %d part %d root %d meets forehead" % [kind, cut, part, col])
+				var slope := part * (edges[1].y - edges[2].y) / scale
+				shallowest = minf(shallowest, slope)
+				steepest = maxf(steepest, slope)
+				check(slope > 3.0 and slope < 21.0, "%s cut %d part %d fall %.2f mm" % [kind, cut, part, slope])
 			for col: int in [0, 7]:
 				# In profile the half-coverage edge should meet the ear
 				# near eye level, then climb towards the forelock.
@@ -264,6 +285,7 @@ func test_crowd_temples_clear_ear_rims() -> void:
 				var rise := posed[j].lerp(posed[j + 14], u) - tip
 				check(absf(tip.y * 0.001 - p.eye_y) < 0.05 * p.head_h, kind + " sideburn height")
 				check(rise.z > 0.25 * rise.y and rise.z < 0.90 * rise.y, kind + " temple slope")
+	print("    fall across the fringe %.2f to %.2f mm on a 230 mm head" % [shallowest, steepest])
 
 
 # The half-coverage boundary can show a narrow fringe but cannot float
@@ -307,6 +329,11 @@ func test_crowd_curl_offsets_follow_the_skull() -> void:
 			# The tied style shares only the two YZ-only root rings.
 			if count < 28:
 				check(offset.x == 0.0, kind + " root can pull back for the ponytail")
+				var col := count % 14
+				if col < 2 or col > 5:
+					check(uv[i] == Vector2.ZERO, kind + " part leaves ears and nape fixed")
+				else:
+					check(offset.y != 0.0, kind + " fringe carries the root flag")
 				if absf(sin(tags[k + 2] * TAU)) < 0.40:
 					check(offset.is_zero_approx(), kind + " closed root above ear")
 			elif offset.x == 0.0:

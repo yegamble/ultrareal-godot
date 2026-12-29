@@ -1293,6 +1293,7 @@ func test_crowd_cheek_and_socket_slopes() -> void:
 		var changed := 0
 		var lateral := 0
 		var tips := 0
+		var chin := 0
 		var raw_turn := 0.0
 		var turn := 0.0
 		for i: int in normals.size():
@@ -1301,6 +1302,17 @@ func test_crowd_cheek_and_socket_slopes() -> void:
 				continue
 			var mm := mesh._uv[i] * 230.0
 			var around := mesh._c0[i * 4 + 2]
+			if mesh._c0[i * 4] == HumanMesh.PART_HEAD and around > 0.19 and absf(mm.y + 102.0) < 2.0:
+				chin += 1
+				# Let the chin turn forward below the lower lip without
+				# flattening the underside or changing the lateral curve.
+				var pad := normals[i]
+				var old_pitch := atan2(original.y, original.z)
+				var pitch := atan2(pad.y, pad.z)
+				check(pitch > old_pitch + deg_to_rad(4.0) and pitch < deg_to_rad(-15.0), kind + " chin pad tilt")
+				check_near(atan2(pad.x, pad.z), atan2(original.x, original.z), 0.00001, "preserve jaw heading")
+				check_near(pad.length(), 1.0, 0.00001, "unit chin normal")
+				continue
 			if mesh._c0[i * 4] == HumanMesh.PART_HEAD and around > 0.24 and absf(mm.y + 32.0) < 2.0:
 				tips += 1
 				# The tip should turn towards the upper slope without
@@ -1343,6 +1355,7 @@ func test_crowd_cheek_and_socket_slopes() -> void:
 			before += original.angle_to(target)
 			after += normals[i].angle_to(target)
 			check_near(normals[i].length(), 1.0, 0.00001, "unit surface normal")
+		check_eq(chin, 0 if mesh.p.age < 18.0 else 3, kind + " fit only the adult chin pad")
 		check_eq(tips, 0 if mesh.p.age < 18.0 else 1, kind + " fit only the adult nose tip")
 		check_eq(lateral, 0 if mesh.p.age < 18.0 else 8, kind + " only adults round both cheek rows")
 		if mesh.p.age < 18.0:

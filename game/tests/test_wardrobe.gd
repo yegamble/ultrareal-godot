@@ -63,7 +63,7 @@ func test_crowd_outfits_round_trip() -> void:
 
 # Mirror floatBitsToUint(abs(COLOR.g)) in the crowd shader.
 func _green_bits(value: float) -> int:
-	return PackedFloat32Array([absf(value)]).to_byte_array().decode_u32(0) & 0x07ffffff
+	return PackedFloat32Array([absf(value)]).to_byte_array().decode_u32(0) & 0x0fffffff
 
 
 func _blue_bits(value: float) -> int:
@@ -105,7 +105,9 @@ func test_crowd_facial_hair_by_age() -> void:
 						expected = 6 if code in [-3, 0, 3] else 7
 					elif sex == BodyParams.SEX_MALE and age >= 18:
 						expected = 1 + ((code + 5) % 5)
-					check_eq(CrowdRenderer.pack_look(p, 0.0).y >> 24, expected, "match near facial hair at age %d" % age)
+					var green := CrowdRenderer.pack_look(p, 0.0).y
+					check_eq(green >> 27, code & 1, "part follows the detailed cut")
+					check_eq((green >> 24) & 7, expected, "match near facial hair at age %d" % age)
 
 
 func test_green_word_survives_crowd_slot_reuse() -> void:
@@ -117,14 +119,14 @@ func test_green_word_survives_crowd_slot_reuse() -> void:
 	# frames that share a seed. Start on an untouched zero slot.
 	for low: int in [0, 0x7fffff, 0x800000, 0x80a55b, 0xffffff, 0]:
 		for oval: bool in [false, true]:
-			for mode: int in [0, 1, 2, 3, 4, 5, 6, 7, 7, 0]:
+			for mode: int in [0, 1, 2, 3, 4, 5, 6, 7, 7, 8, 9, 10, 11, 12, 13, 14, 15, 15, 0]:
 				var raw := (mode << 24) | low
 				var look := Vector3i(0, ~raw if oval else raw, 0)
 				crowd.begin()
 				check(crowd.add(0, Transform3D.IDENTITY, look, false, 0.0, 0.0, 0.0, 0.0, 0.0), "reuse one slot")
 				var green := crowd._all[13]
 				check_eq(green < 0.0, oval, "oval sign survives zero and all bits set")
-				check_eq(_green_bits(green), raw, "all 27 skin, trouser and facial hair bits")
+				check_eq(_green_bits(green), raw, "all 28 skin, trouser, facial hair and part bits")
 	crowd.free_rids()
 
 
@@ -153,7 +155,8 @@ func test_glasses_survive_crowd_slot_reuse() -> void:
 				check_eq(green < 0.0, oval, "round frames")
 				var skin := _green_bits(green)
 				check_eq(skin & 0xffffff, 0xffffff if outdoors else 0, "skin and trousers")
-				check_eq(skin >> 24, 1 + posmod(p.seed, 5), "frames leave stubble intact")
+				check_eq(skin >> 27, p.seed & 1, "frame shape leaves part unchanged")
+				check_eq((skin >> 24) & 7, 1 + posmod(p.seed, 5), "frames leave stubble intact")
 				var blue := crowd._all[14]
 				var wear := _blue_bits(blue)
 				check_eq(-wear if blue < 0.0 else wear, look.z, "signed word survives float32 storage")
