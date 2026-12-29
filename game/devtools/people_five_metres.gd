@@ -12,7 +12,7 @@ extends "res://devtools/people_preview.gd"
 ## Use "residents Laptop shade check-socket" for the shadow area, tint and return to skin in shade.
 ## Use "age Medium check-age" for the cheek. Insert "side" before
 ## "check-age" for the temple and nape pan on Medium or Laptop.
-## Use "age Laptop receding" or "age Medium receding" to look for dark slots in thinning hair.
+## Use "age Laptop receding" or "age Medium receding" to check scalp shading and thinning hair.
 ## Use "age Medium bridge" or "age Laptop bridge" for a frontal nose and open eyes in diffuse light.
 ## Use "age Laptop forelock" or "age Medium forelock" for the cropped hairline and stubble in a frontal pan.
 ## Use "age Laptop nape" or "age Medium nape" for the same pan in profile.
@@ -1574,8 +1574,33 @@ func _receding() -> bool:
 	BenchUtil.save_image(image, out_dir.path_join("profile.png"))
 	var excess := hairline_variation(image, Vector2i(806, 451))
 	print("Median excess luma behind ear ", excess)
+	var scalp := scalp_profile(image, Vector2i(789, 430))
+	print("Scalp luma front, centre, rear and peak column step ", scalp)
 	# Reject a blank capture. The side check also requires texture.
-	return excess > 0.0 and excess < 50.0
+	return excess > 0.0 and excess < 50.0 and scalp_passes(scalp)
+
+
+# Average three adjacent 8 by 9 patches above the temple. Also compare
+# neighbouring columns across patch boundaries to catch a narrow seam.
+static func scalp_profile(image: Image, at: Vector2i) -> Vector4:
+	var profile := Vector4.ZERO
+	var previous := 0.0
+	for x: int in 24:
+		var column := 0.0
+		for y: int in 9:
+			column += _luma(image.get_pixel(at.x + x, at.y + y))
+		profile[x >> 3] += column
+		if x > 0:
+			profile.w = maxf(profile.w, absf(column - previous))
+		previous = column
+	return profile / Vector4(72.0, 72.0, 72.0, 9.0)
+
+
+static func scalp_passes(profile: Vector4) -> bool:
+	if profile.x <= profile.y or profile.y <= profile.z or profile.w > 4.0:
+		return false
+	var drop := profile.x - profile.z
+	return drop >= 0.02 * profile.x and drop <= 0.12 * profile.x
 
 
 # A gradient around the skull can be steep. Subtract its net change
