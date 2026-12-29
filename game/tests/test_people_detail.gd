@@ -196,6 +196,36 @@ func test_crowd_ears_follow_the_skull() -> void:
 			check(recess < 0.35 and rim > 0.80, kind + " shaded recess inside the rim")
 
 
+func test_crowd_ear_profile_and_bowl() -> void:
+	for side: float in [-1.0, 1.0]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical("female"))
+		m.crowd = true
+		m._ear(side)
+		if not check_eq(m._v.size(), 13, "two six-point contours and one bowl"):
+			continue
+		check_eq(m._idx.size(), 18 * 3, "shared ear triangle budget")
+		var profile := PackedVector2Array()
+		var highest := 6
+		for i: int in range(6, 12):
+			var v := m._v[i]
+			profile.append(Vector2(v.z, v.y) * (230.0 / m.p.head_h))
+			if v.y > m._v[highest].y:
+				highest = i
+		var corner := 180.0
+		var longest := 0.0
+		for i: int in profile.size():
+			var a := profile[i - 1] - profile[i]
+			var b := profile[(i + 1) % profile.size()] - profile[i]
+			corner = minf(corner, rad_to_deg(absf(a.angle_to(b))))
+			longest = maxf(longest, a.length())
+		var normals := m._normals()
+		var roll := rad_to_deg(normals[highest].angle_to(normals[12]))
+		print("    ear profile at 230 mm, corner %.1f deg, longest %.1f mm, rim to bowl %.1f deg" % [corner, longest, roll])
+		check(corner >= 90.0 and longest < 34.0, "no pointed lobe or long straight rear edge")
+		check(roll > 30.0 and roll < 60.0 and normals[12].y < 0.0, "helix catches more skylight than the bowl")
+
+
 func test_ear_fold_relief() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("female"))
 	var mesh := HumanMesh.build(p)

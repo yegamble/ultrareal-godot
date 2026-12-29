@@ -397,6 +397,20 @@ func _crowd_orbit_normals(normals: PackedVector3Array) -> void:
 		var weight := (1.20 if i == chin else 0.75) * _orbit_fit
 		pad.y = lerpf(pad.y, -0.33 * pad.z, weight)
 		normals[i] = pad.normalized()
+	# The diagonal under the mouth mixes the steep underside of the
+	# mandible into the cheek. Sample the template over about 12 mm
+	# here, comparable to the spacing on the detailed face.
+	var jaw_centre := chin + 14
+	var level := _uv[jaw_centre - 1].y + 0.5
+	for column: int in range(1, 4):
+		var a := _theta(7 - column, 14)
+		var up := _jaw_sample(a, level + 0.027) - _jaw_sample(a, level - 0.027)
+		var across := _jaw_sample(a + 0.074, level) - _jaw_sample(a - 0.074, level)
+		var slope := up.cross(across).normalized()
+		for side: int in [-1, 1]:
+			var i := jaw_centre + side * column
+			var jaw := Vector3(-side * slope.x, slope.y, slope.z)
+			normals[i] = normals[i].lerp(jaw, 1.4 * _orbit_fit).normalized()
 	# Ease the steepest turn between the fitted cheek and the ear.
 	# Carry half the correction into the next column. If the curve
 	# already turns evenly, neither normal needs to move.
@@ -408,6 +422,13 @@ func _crowd_orbit_normals(normals: PackedVector3Array) -> void:
 			var correction := (mid - normals[i]) * _orbit_fit
 			normals[i] = (normals[i] + correction).normalized()
 			normals[i + side] = (normals[i + side] + 0.5 * correction).normalized()
+
+
+func _jaw_sample(angle: float, level: float) -> Vector3:
+	var cx := cos(angle)
+	var sz := sin(angle)
+	var r := _face_r(cx, sz, level)
+	return Vector3(cx * r, p.head_h * level, sz * r)
 
 
 func _normals() -> PackedVector3Array:
@@ -1315,22 +1336,25 @@ func _trunk(n: int) -> void:
 # Tuck the first ring into the head, sweep the upper rim back, and
 # taper the lobe. These vertices share the head segment and yaw.
 func _crowd_ear(sg: float, c: Vector3, hs: float) -> void:
-	# Forward and up from the ear centre. Two samples share the broad
-	# upper helix, which sweeps back above the narrower, forward lobe.
-	const RIM := [Vector2(0.005, 0.024), Vector2(-0.010, 0.028), Vector2(-0.018, 0.015),
-			Vector2(-0.008, -0.019), Vector2(0.008, -0.029), Vector2(0.015, -0.006)]
+	# Forward and up from the ear centre. Carry the rear edge down
+	# to the heel of the lobe so two samples share its rounded base.
+	const RIM := [Vector2(0.007, 0.024), Vector2(-0.0065, 0.0275), Vector2(-0.017, 0.006),
+			Vector2(-0.004, -0.024), Vector2(0.007, -0.0275), Vector2(0.015, -0.007)]
 	var start := _v.size()
 	for ring: int in 2:
 		for edge: Vector2 in RIM:
-			# Set the upper attachment level with the rim so the helix
-			# meets the scalp in front view. Tuck only the lobe inward.
-			var yz := edge * (0.84 if ring == 0 and edge.y < 0.0 else 1.0)
+			# Tuck the rear attachment under the helix while keeping
+			# the upper edge level with the scalp and the lobe soft.
+			var yz := edge
+			if ring == 0:
+				yz.x *= 0.76 if yz.x < 0.0 else 0.93
+				yz.y *= 0.86 if yz.y < 0.0 else 1.0
 			var x := -0.014 if ring == 0 else 0.0115 - 0.34 * yz.x + 0.13 * yz.y
 			var light := 0.74 - 0.34 * smoothstep(0.0, 0.012, -yz.x) if ring == 0 else 0.99
 			var point := c + hs * Vector3(sg * x, yz.y, yz.x)
 			_vert(point, yz / 0.23, PART_HEAD, 0.0, 0.75, light)
-	var recess := c + hs * Vector3(0.006 * sg, -0.003, 0.002)
-	var tip := _vert(recess, Vector2.ZERO, PART_HEAD, 0.0, 0.75, 0.26)
+	var recess := c + hs * Vector3(0.006 * sg, -0.004, 0.004)
+	var tip := _vert(recess, Vector2.ZERO, PART_HEAD, 0.0, 0.75, 0.28)
 	var sides := RIM.size()
 	_strip(start, start + sides, sides, c - Vector3(sg * 0.014 * hs, 0, 0), c + Vector3(sg * 0.010 * hs, 0, 0))
 	_cap(start + sides, sides, tip, Vector3(sg, 0, 0.37))
@@ -1338,9 +1362,10 @@ func _crowd_ear(sg: float, c: Vector3, hs: float) -> void:
 	# Roll its normal out of the shaded bowl towards the outer contour.
 	for i: int in sides:
 		var edge: Vector2 = RIM[i]
-		_normal_sum[start + i] = Vector3(sg, -0.08, 0.18)
-		_normal_sum[start + sides + i] = Vector3(sg, 9.0 * edge.y - 0.045, 0.24 + 12.0 * edge.x)
-	_normal_sum[tip] = Vector3(sg, -0.055, 0.22)
+		_normal_sum[start + i] = Vector3(sg, 5.0 * edge.y - 0.09, 0.14 + 16.0 * edge.x)
+		_normal_sum[start + sides + i] = Vector3(sg, 16.5 * edge.y, 0.28 + 20.0 * edge.x)
+	# The bowl faces slightly down but still receives light from the front.
+	_normal_sum[tip] = Vector3(sg, -0.12, 0.13)
 
 
 ## Nested pinna contours, from the embedded root over the rolled outer edge
@@ -2601,13 +2626,18 @@ func _crowd_curls(start: int, columns: int, centre: Vector3) -> void:
 			# so the heavy side can fall without opening a gap. Reserve
 			# space below the next ring for the extra lift of tied hair.
 			_uv[i] = Vector2.ZERO
-			if col >= 2 and col <= 5:
+			if col >= 1 and col <= 6:
+				# Vary the angle into the sideburn while leaving its tip
+				# pinned to the ear. The temple is steeper than the brow.
+				var temple := col == 1 or col == 6
 				var lift_mm := 7.0 if col == 3 or col == 4 else 3.5
+				if temple:
+					lift_mm = 4.0
 				var rise := lift_mm * 0.001 * scale
 				if i >= start + columns:
 					var room := _v[i + columns].y - _v[i].y + 0.5 * _c1[k + 1]
 					rise = minf(rise, maxf(0.0, room - 0.001 * scale))
-				_uv[i] = signf(point.x) * rise * Vector2(1.0, -0.52)
+				_uv[i] = signf(point.x) * rise * Vector2(1.0, -0.06 if temple else -0.52)
 			continue
 		var volume := smoothstep(0.45, 0.80, level)
 		var lift := volume * (0.013 + 0.004 * sin(a) + 0.003 * wave)
