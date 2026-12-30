@@ -3210,6 +3210,11 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				if row < 3 and nape_contact > 0.0:
 					var contact := nape_contact * (0.94 if row == 1 else 0.34)
 					comb = comb.lerp(Vector3(cosines[col], 0.0, sines[col]), contact)
+				if row >= 4 and sines[col] > -0.80:
+					# Short hair over the temple follows the flatter side of the skull.
+					var weight := smoothstep(-0.80, -0.28, sines[col]) * smoothstep(3.0, 5.5, row)
+					var target := Vector3(radial.x, radial.y * 0.36, radial.z).normalized()
+					comb = comb.lerp(target, weight)
 				_normal_sum[index] = comb
 	if not bald:
 		var crown := Vector3(0.0, p.height + thick + 0.0018 * hs, head_c.z)

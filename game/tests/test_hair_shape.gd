@@ -1628,6 +1628,26 @@ func test_receding_cut_follows_the_nape() -> void:
 			check(skin > core + 0.42 and core < 0.5, "show more skin at the roots and keep the darker band above")
 
 
+func test_receding_temple_follows_the_flatter_side_of_the_skull() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	# Silver and dark cuts from the five-metre profile.
+	for index: int in [0, 3]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(Capture.AGE_CAST[index])
+		m._hair_shell(20, m.p.hair_style, HumanMesh.PART_HAIR)
+		var centre := Vector3(0.0, m.p.chin_y + 0.5 * m.p.head_h, -0.012 * m.p.height / 1.75)
+		# The upper fibres above either ear face more sideways than up.
+		# On the rounded back of the head they still follow the vault.
+		for col: int in [24, 42, 33]:
+			var rear := col == 33
+			var at := (6 if rear else 5) * 44 + col
+			var radial := (m._v[at] - centre).normalized()
+			var level := Vector3(radial.x, 0.0, radial.z).normalized()
+			var normal := m._normal_sum[at].normalized()
+			check(normal.y > 0.0 and normal.dot(level) > 0.0, "upper hair faces up and out")
+			check_eq(normal.dot(radial) > normal.dot(level), rear, "rounded back and flatter temples")
+
+
 func test_balding_tufts_change_direction_along_the_cut() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	# The shader samples 48 groups per unit of flow. Measure three
