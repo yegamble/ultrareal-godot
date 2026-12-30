@@ -1526,16 +1526,16 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 		_blink_elapsed += dt
 		if _blink_elapsed < 0.22 or turn_blink > 0.0:
 			var duration := 0.16 + 0.05 * _seed_f
-			var phase := _blink_elapsed / duration
+			var blink_phase := _blink_elapsed / duration
 			# A slow update can skip the whole hold. Close on the
 			# nearest sample, or on landing across it after a jump in dt.
 			# Never replay a blink that's already ending.
-			var missed := dt > 1.0 / 60.0 and prior < 0.46 * duration and phase < 0.85
+			var missed := dt > 1.0 / 60.0 and prior < 0.46 * duration and blink_phase < 0.85
 			if missed and turn_blink < 1.0 and _blink_elapsed + 0.5 * dt >= 0.5 * duration:
 				turn_blink = 1.0
-			elif turn_blink < 1.0 or phase > 0.55:
+			elif turn_blink < 1.0 or blink_phase > 0.55:
 				# Stay closed if the next frame arrives early.
-				turn_blink = minf(1.0, phase / 0.46) * (1.0 - smoothstep(0.55, 1.0, phase))
+				turn_blink = minf(1.0, blink_phase / 0.46) * (1.0 - smoothstep(0.55, 1.0, blink_phase))
 	# Pelvis yaw is in HIPS; the spine counter-rotates it with the gait.
 	var q_hips: Quaternion = rot[HumanSkeleton.HIPS]
 	var angles: Vector3 = q_hips.get_euler()
