@@ -20,10 +20,21 @@ func test_pooled_short_locks() -> void:
 		rig.assign(10 + style, p, mesh, skin, joints)
 		rig.set_outdoors(false)
 		var hair: Color = rig.mesh_instance.get_instance_shader_parameter(&"hair_col")
-		var pattern: float = {BodyParams.HAIR_SHORT: 0.0, BodyParams.HAIR_PONYTAIL: 0.75}.get(style, 1.0)
+		var pattern: float = {
+			BodyParams.HAIR_SHORT: 0.0, BodyParams.HAIR_BALD: 0.5, BodyParams.HAIR_PONYTAIL: 0.75,
+		}.get(style, 1.0)
 		check_eq(hair, Color(colour, pattern), "lock pattern follows cut")
 		check_eq(p.hair_color, colour, "keep body colour intact")
 		check_eq(CrowdRenderer.pack_look(p, 0.5), packed, "keep crowd appearance intact")
+	# Dark receding hair has a shorter, sparser layer. Reuse the same
+	# rig across the entire palette including both limits of tinting.
+	p.hair_style = BodyParams.HAIR_BALD
+	for i: int in BodyParams.HAIR_COLORS.size():
+		for tint: float in [0.865, 1.135]:
+			p.hair_color = Color(BodyParams.HAIR_COLORS[i] * tint, 1.0)
+			rig.apply_look(p, true)
+			var actual: Color = rig.mesh_instance.get_instance_shader_parameter(&"hair_col")
+			check_eq(actual, Color(p.hair_color, 0.5 if i < 3 else 1.0), "receding palette %d" % i)
 	# Tinted palette extremes. Pulling back warm hair should leave
 	# enough contrast to see pale locks in profile.
 	const TINTS := [

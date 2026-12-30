@@ -4,7 +4,8 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
 instance uniform vec4 skin_col : source_color = vec4(0.7, 0.52, 0.42, 1.0);
-// Alpha selects short (0), long silver or dark/silver tied (0.75), or other (1) scalp locks.
+// Hair alpha selects short (0), dark receding (0.5), long silver or
+// dark/silver tied (0.75), or other (1) scalp locks.
 instance uniform vec4 hair_col : source_color = vec4(0.1, 0.06, 0.04, 1.0);
 instance uniform vec4 top_col : source_color = vec4(0.3, 0.35, 0.5, 1.0);
 instance uniform vec4 bottom_col : source_color = vec4(0.15, 0.17, 0.22, 1.0);
@@ -179,4 +180,15 @@ void fragment() {
 	AO = occl;
 	AO_LIGHT_AFFECT = 0.3;
 	BACKLIGHT = vec3(sss * through) * alb;
+
+	if (v_part == 5.0 && hair_col.a == 0.5) {
+		// The darkest cropped fibres expose skin between tufts.
+		// -UV.y is the minimum scalp coverage before root thinning.
+		// Keep the scalp's transmitted light without blending bright
+		// sky into the hair through screen-space diffusion.
+		float skin = -UV.y;
+		float gaps = 0.56 * (1.0 - skin);
+		ALBEDO = mix(alb, L.skin, gaps);
+		BACKLIGHT = (0.35 * 0.25 * mix(skin, 1.0, gaps)) * L.skin;
+	}
 }
