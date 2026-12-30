@@ -1902,6 +1902,7 @@ func _arm(sg: float, n: int) -> int:
 	var clearance: float = (0.005 if ribbed else 0.006 + 0.16 * p.ease) * s
 	var hs: float = p.hand_len / 0.19
 	var checked := not crowd and p.top == BodyParams.Top.OVERSHIRT
+	var under_vest := not crowd and p.top == BodyParams.Top.VEST
 	# The near palm supplies the terminal ring at the wrist.
 	for ri: int in (rings if crowd else rings - 1):
 		var t: float = lerpf(prof[0][0], prof[prof.size() - 1][0], float(ri) / float(rings - 1)) * s
@@ -1967,9 +1968,17 @@ func _arm(sg: float, n: int) -> int:
 		_wadd(b0 + 2, we * (1.0 - ww))
 		_wadd(b0 + 3, ww)
 		_wadd(b0, wtop)
+		# The quilted armhole shades the sleeve cap, then narrows
+		# around the front and back as the deltoid emerges.
+		var cap := 0.0
+		var sides := 0.0
+		if under_vest and t < 0.18 * s:
+			cap = 0.37 * (1.0 - smoothstep(-0.020, 0.044, t / s))
+			sides = (0.37 - cap) * (1.0 - smoothstep(0.060, 0.18, t / s))
 		for i: int in n:
 			var th: float = -PI * 0.5 + TAU * float(i) / float(n)
-			var pos: Vector3 = c + fr[0] * (cos(th) * r * ls) + fr[1] * (sin(th) * r * fs)
+			var forward := sin(th)
+			var pos: Vector3 = c + fr[0] * (cos(th) * r * ls) + fr[1] * (forward * r * fs)
 			if crowd and ri == 0:
 				pos.y -= (pos.x - c.x) * sg * 0.42
 			elif not crowd and t < 0.07 * s:
@@ -1991,7 +2000,7 @@ func _arm(sg: float, n: int) -> int:
 				# Fold the symmetric print at opposite meridians so the closing
 				# triangle spans one segment. Measure down the unbent sleeve.
 				uv = Vector2(_check_u(i, n), (S.y - t) / p.height)
-			_vert(pos, uv, PART_ARM, along, around)
+			_vert(pos, uv, PART_ARM, along, around, 1.0 - cap - sides * forward * forward)
 		if prev >= 0:
 			_strip(prev, start, n, prev_c, c)
 		else:
@@ -2001,7 +2010,7 @@ func _arm(sg: float, n: int) -> int:
 		prev_c = c
 	_wreset()
 	_wadd(b0 + 1, 1.0)
-	var cap0: int = _vert(first_c - d1 * 0.01, Vector2(0.0, _uv[first_start].y), PART_ARM, 0.0, 0.0)
+	var cap0: int = _vert(first_c - d1 * 0.01, Vector2(0.0, _uv[first_start].y), PART_ARM, 0.0, 0.0, _c0[4 * first_start + 3])
 	_cap(first_start, n, cap0, -d1)
 	if crowd:
 		_wreset()

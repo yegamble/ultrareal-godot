@@ -435,7 +435,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 		}
 	} else if (part < 1.5) {
 		if (coord < L.sleeve) {
-			albedo = (L.cut == 7.0 ? mix(vec3(0.36, 0.32, 0.29), L.top, 0.34) : L.top);
+			albedo = (L.cut == 7.0 ? mix(vec3(0.36, 0.32, 0.29), L.top, 0.34) * ao : L.top);
 			if (L.detail > 0.5 && L.cut == 2.0 && L.sleeve < 0.9) {
 				float stripes = hh_polo(8.0 - 9.0 * coord);
 				albedo = mix(albedo, vec3(0.62, 0.59, 0.53), 0.28 * stripes * (1.0 - smoothstep(0.34, 0.37, coord)));
