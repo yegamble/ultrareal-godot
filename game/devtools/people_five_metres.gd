@@ -6,6 +6,8 @@ extends "res://devtools/people_preview.gd"
 ## Append "check-temple" to "residents Medium side" for the lighting regression.
 ## Append "check-jaw" to "residents Medium side" for the jaw shadow.
 ## Append "check-mouth" to "curls Medium side" or "curls Laptop side" to pan across a profile.
+## Run residents with Medium (sun) or Laptop (shade) and blink-open, blink-shut
+## or blink-pulse in separate processes with --fixed-fps 60 --disable-render-loop.
 ## Use "residents Medium check-lid" for the lower eyelid and open iris contrast.
 ## Append "check-tied" to "residents Medium check-lid" for the gathered hair.
 ## Append "check-rest" to "residents Medium check-lid" for two resting mouths.
@@ -88,7 +90,8 @@ func _run(mode: String) -> void:
 	var valid := variant in ["", "shade", "side", "pan", "stride", "trees", "turn"]
 	if variant in ["bridge", "glance", "receding", "forelock", "nape", "crown", "oblique"]:
 		valid = mode == "age" and args[2].capitalize() in ["Laptop", "Medium"]
-	if variant == "trim":
+	var blink_test := variant in ["blink-open", "blink-shut", "blink-pulse"]
+	if variant == "trim" or blink_test:
 		valid = mode == "residents" and args[2].capitalize() in ["Laptop", "Medium"]
 	if variant == "check-lid":
 		valid = mode == "residents" and args[2].capitalize() == "Medium"
@@ -156,7 +159,8 @@ func _run(mode: String) -> void:
 					node.environment.ambient_light_color = Color.WHITE
 			elif node is DirectionalLight3D:
 				settings.apply_to_sun(node)
-				if variant in ["shade", "speech", "bridge", "receding", "forelock", "nape", "crown", "oblique"] or (variant == "trim" and args[2].capitalize() == "Laptop"):
+				var shaded := variant in ["shade", "speech", "bridge", "receding", "forelock", "nape", "crown", "oblique"]
+				if shaded or ((variant == "trim" or blink_test) and args[2].capitalize() == "Laptop"):
 					node.visible = false
 				elif variant in ["side", "turn", "trim"]:
 					node.rotation = Vector3(deg_to_rad(-24.0), deg_to_rad(74.0), 0.0)
@@ -228,6 +232,9 @@ func _run(mode: String) -> void:
 	cam.position = Vector3(0, 1.55, 5)
 	cam.fov = 42
 	cam.look_at(Vector3(0, 0.94, 0))
+	if blink_test:
+		quit(0 if await _blink_strip(variant) else 1)
+		return
 	if variant == "trees":
 		_tree_line()
 	for i: int in 8:
@@ -296,6 +303,13 @@ func _run(mode: String) -> void:
 		print("Jaw shadow in profile %.1f%% and on tied walker %.1f%%" % [profile * 100.0, tied * 100.0])
 		if profile < 0.09 or profile > 0.24 or tied < 0.16 or tied > 0.35:
 			push_error("Jaw shadow missing or too strong")
+			quit(1)
+			return
+		# Stay inside the bearded walker's silhouette, including the shifts.
+		var patch := beard_shadow(image, Vector2i(803, 324))
+		print("Beard low band %.0f of 195 px, floor %.1f%% of neck light" % [patch.x, 100.0 * patch.y])
+		if patch.x > 48.0 or patch.y < 0.24 or patch.y > 0.52:
+			push_error("Flat or washed-out beard below the jaw")
 			quit(1)
 			return
 	if verify_mouth:
@@ -531,6 +545,40 @@ func _run(mode: String) -> void:
 			quit(1)
 			return
 	quit()
+
+
+# Keep the walk pose fixed and drive just the eyes. Compare each pulse frame
+# to the same gaze and jitter at zero and full turn blink. The spontaneous
+# blink clock still runs in all three captures.
+func _blink_strip(variant: String) -> bool:
+	const CENTRES := [Vector2i(346, 327), Vector2i(579, 333), Vector2i(800, 298),
+		Vector2i(1023, 338), Vector2i(1240, 308)]
+	const SIZE := Vector2i(112, 110)
+	for frame: int in 30:
+		var phase := clampf((frame - 10.0) / 4.0, 0.0, 1.0) - smoothstep(16.0, 23.0, float(frame))
+		if variant != "blink-pulse":
+			phase = 0.0 if variant == "blink-open" else 1.0
+		var offset := lerpf(-0.015, 0.021, smoothstep(10.0, 17.0, float(frame)))
+		for i: int in CENTRES.size():
+			poses[i].turn_blink = phase
+			poses[i].attention = Vector4(offset, 0, 0, 1)
+			rigs[i].apply_pose(poses[i])
+		await process_frame
+		RenderingServer.force_draw(false, 1.0 / 60)
+		if frame not in [10, 12, 14, 15, 16, 18, 20, 23, 29]:
+			continue
+		var raw := root.get_texture().get_image()
+		if raw == null or raw.get_size() != Vector2i(1600, 900):
+			push_error("Expected a 1600 by 900 frame for the eye strips")
+			return false
+		var strip := Image.create(SIZE.x * CENTRES.size(), SIZE.y, false, raw.get_format())
+		for i: int in CENTRES.size():
+			var crop := Rect2i(CENTRES[i] - Vector2i(56, 40), SIZE)
+			strip.blit_rect(raw, crop, Vector2i(SIZE.x * i, 0))
+		if strip.save_png(out_dir.path_join("blink%d.png" % frame)) != OK:
+			push_error("Could not write eye strip")
+			return false
+	return true
 
 
 # Replay the street walker's glance with the short cut, holding the head
@@ -1576,6 +1624,28 @@ static func stubble_level(image: Image, mouth: Vector2i) -> float:
 			return 0.0
 		weaker = minf(weaker, hair_sample(image, lower).y / upper)
 	return weaker
+
+
+# The darkest fibres and the lit neck both need to survive. Count the
+# bottom tenth of the local light range, trimming isolated outliers.
+# Take the median across one-pixel shifts of the 15×13 patch.
+static func beard_shadow(image: Image, centre: Vector2i) -> Vector2:
+	var sizes: Array[int] = []
+	var ratios: Array[float] = []
+	for dy: int in range(-1, 2):
+		for dx: int in range(-1, 2):
+			var values: Array[float] = []
+			for y: int in range(-6, 7):
+				for x: int in range(-7, 8):
+					values.append(_luma(image.get_pixelv(centre + Vector2i(x + dx, y + dy))))
+			values.sort()
+			var dark := values[10]
+			var light := values[-11]
+			sizes.append(values.bsearch(lerpf(dark, light, 0.10), false))
+			ratios.append(dark / light if light > 0.0 else 0.0)
+	sizes.sort()
+	ratios.sort()
+	return Vector2(sizes[4], ratios[4])
 
 
 # Three 3×3 patches on an oblique line across cheek, jaw and neck.

@@ -615,12 +615,14 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				alpha += (strands - 0.5) * 0.075;
 				float root = 1.0 - smoothstep(0.40, 0.84, ao);
 				float base = 0.055 + root * (0.66 - 0.10 * strands);
-				// Shorter, sparser fibres under the jaw reveal more skin.
-				float underside = 1.0 - smoothstep(0.018, 0.135, coord);
-				float skin_fraction = underside * (0.46 - 0.28 * fibers);
 				// A pixel can span several hairs and the skin between them.
-				// Thin the cheek edge and the parting below the nose first.
 				float small = smoothstep(0.008, 0.022, fwidth(uv.y));
+				// Short fibres thin toward the throat. Let skin return
+				// gradually before the edge disappears below a pixel.
+				float underside = 1.0 - smoothstep(0.018, 0.135, coord);
+				float taper = small * (0.08 + 0.42 * underside);
+				float skin_fraction = underside * (0.46 + taper - 0.28 * fibers);
+				// Keep the cheek edge and parting below the nose sparse.
 				float cheek = smoothstep(0.105, 0.195, abs(uv.x));
 				float cleft = smoothstep(0.20, 0.26, coord) * (1.0 - smoothstep(0.0, 0.038, abs(uv.x)));
 				float gaps = 0.055 + 0.32 * cheek + 0.23 * cleft + 0.18 * root;
@@ -1024,7 +1026,15 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// Partners share a turn clock but still blink independently.
 						float beat = fract(TIME / (3.05 + 2.2 * trait) + trait);
 						float blink = smoothstep(0.0, 0.017, beat) * (1.0 - smoothstep(0.021, 0.052, beat));
-						blink = max(blink, L.turn_blink);
+						// Temporal reconstruction can retain the previous iris
+						// or lash. At street scale lead both parts of the blink.
+						float turn = abs(L.turn_blink);
+						float closing_lead = 0.65;
+						// The lifting lid eases out with a cubic. Separate the
+						// two curves so overlapping blinks meet continuously.
+						blink += (beat < 0.021 ? closing_lead : -1.0 - blink) * small * blink * (1.0 - blink);
+						turn += (L.turn_blink >= 0.0 ? closing_lead : -1.0 - turn) * small * turn * (1.0 - turn);
+						blink = max(blink, turn);
 						float glance = smoothstep(0.42, 0.44, beat) * (1.0 - smoothstep(0.60, 0.63, beat));
 						vec2 drift = vec2((trait - 0.5) * 0.021, -0.003) * glance;
 						vec2 gaze = mix(drift, L.attention.xy, L.attention.w);
@@ -1106,9 +1116,12 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						margin *= (0.85 + 0.12 * x) * (1.0 - smoothstep(0.0, 0.026, lower - q.y));
 						float lid = 1.0 - smoothstep(0.008, 0.032, abs(q.y - upper - 0.026));
 						lid *= 1.0 - smoothstep(0.07, 0.08, q.y);
-						// Keep the lash dark at its root. Ease its filtered edge
-						// on the skin facing the sky, away from the bridge.
-						float plane = arch * lid;
+						// Keep the lash dark at its root.
+						// The upper lid catches sky as it replaces the iris.
+						// A closed lash shares a pixel with that exposed skin.
+						float seal = small * blink * blink;
+						float plane = max(arch, 0.80 * seal) * lid;
+						lash *= 1.0 - 0.34 * seal;
 						lash *= 1.0 - 0.42 * plane;
 						// The brow blocks more skylight near the corners. Keep a
 						// narrow lit plane above the lash in direct sun.

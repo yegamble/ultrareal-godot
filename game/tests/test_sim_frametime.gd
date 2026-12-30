@@ -283,6 +283,28 @@ func test_crowd_timing_within_walk_frame() -> void:
 	check(PeopleSystem.crowd_write_timing(probes, {}, 2950).is_empty(), "missing write interval")
 
 
+func test_dispatch_peak_tracks_the_drained_message() -> void:
+	# The transport can be idle while an earlier reply leaves the inbox.
+	var client := SimClient.new()
+	client.transport = SimTransport.new()
+	var item := SimClient.InboxItem.new()
+	item.msg = {"type": SimProto.NPC_BATCH, "req": 0}
+	client._inbox.append(item)
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	client._pump(0.0, true)
+	var counts := FrameProbe.take_counts()
+	client._pump(0.0, true)
+	var empty := FrameProbe.take_counts()
+	FrameProbe.set_enabled(probing)
+	client.free()
+	check_eq(counts[&"client_frames"], 0, "no new messages arrived")
+	check_eq(counts.get(&"client_dispatched"), 1, "one queued message drained")
+	check_eq(counts.get(&"client_slowest_type"), SimProto.NPC_BATCH, "identify the dispatched reply")
+	check_eq(counts.get(&"client_slowest_us"), counts[&"client_dispatch_us"], "single dispatch covers the interval")
+	check(not empty.has(&"client_slowest_type"), "an idle frame cannot inherit the last message")
+
+
 func test_individual_drive_interval_keeps_its_own_support_and_snap() -> void:
 	var probing := FrameProbe.enabled
 	FrameProbe.set_enabled(true)
@@ -444,6 +466,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 	var longest: Dictionary = {}
 	var receive_peak: Dictionary = {}
 	var client_peak: Dictionary = {}
+	var dispatch_peak: Dictionary = {}
+	var peak_dispatch_us := -1
 	var sim_world_peak: Dictionary = {}
 	var peak_sim_world_us := -1
 	var debris_peak: Dictionary = {}
@@ -477,6 +501,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 		var received := int(cnt.get(&"client_receive_us", 0))
 		var client_time := int(fr.get(&"sim_client.proc", 0))
 		var is_client_peak := client_time > peak_client_us
+		var dispatch_time := int(cnt.get(&"client_slowest_us", -1))
+		var is_dispatch_peak := dispatch_time > peak_dispatch_us
 		var sim_world_time := int(fr.get(&"sim_world.proc", 0))
 		var is_sim_world_peak := sim_world_time > peak_sim_world_us
 		var vegetation_time := int(fr.get(&"vegetation_system.proc", 0))
@@ -489,7 +515,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 		var slow: bool = trace_slow and fms >= 30.0
 		var sample: Dictionary = {}
 		if (is_peak or slow or is_receive_peak or is_client_peak or is_vegetation_peak or is_sim_world_peak
-				or is_debris_peak or people_us > peak_people_us) and tail.process_end >= last:
+				or is_debris_peak or is_dispatch_peak or people_us > peak_people_us) and tail.process_end >= last:
 			peak_us = maxi(peak_us, now - last)
 			var has_physics: bool = tail.physics_start >= tail.process_end and tail.physics_end >= tail.physics_start
 			var start: int = tail.physics_start if has_physics else now
@@ -514,6 +540,9 @@ func _walk(transport: String, preset: String = "High") -> void:
 			if is_vegetation_peak:
 				peak_vegetation_us = vegetation_time
 				vegetation_peak = sample
+			if is_dispatch_peak:
+				peak_dispatch_us = dispatch_time
+				dispatch_peak = sample
 			if is_client_peak:
 				peak_client_us = client_time
 				client_peak = sample
@@ -719,6 +748,12 @@ func _walk(transport: String, preset: String = "High") -> void:
 				other_us -= duration
 			client["other_us"] = other_us
 			sample["client_us"] = client
+			# Nested in the dispatch total. Never attach payloads to traces.
+			sample["dispatch"] = {
+				"count": int(cnt.get(&"client_dispatched", 0)),
+				"slowest_us": maxi(0, dispatch_time),
+				"type": SimProto.type_name(cnt[&"client_slowest_type"]) if dispatch_time >= 0 else "",
+			}
 			# Nested in receive. Keep these out of the process total.
 			var poll_us := int(cnt.get(&"client_poll_us", 0))
 			var native_us := int(cnt.get(&"client_native_us", 0))
@@ -742,7 +777,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 		bookkeeping_us = Time.get_ticks_usec() - now
 	FrameProbe.set_enabled(false)
 	hb.stop()
-	var recorded := _walk_samples(slow_frames, [longest, client_peak, vegetation_peak, receive_peak, sim_world_peak, debris_peak], hb)
+	var recorded := _walk_samples(slow_frames, [longest, client_peak, dispatch_peak, vegetation_peak, receive_peak, sim_world_peak, debris_peak], hb)
 	if not people_peak.is_empty():
 		people_peak["heartbeat_late_ms"] = hb.max_late_ms(peak_start_us, peak_end_us)
 	var sys: Dictionary = {}
@@ -755,7 +790,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 		"frame_ms": FrameStats.summarize(frame_ms), "own_main_thread_ms": FrameStats.summarize(own), "systems_ms": sys,
 		"building_dropped_busy": dropped_busy,
 		"slow_count": slow_count, "slow_frames": slow_frames, "longest": longest,
-		"sim_world_peak": sim_world_peak, "debris_peak": debris_peak,
+		"sim_world_peak": sim_world_peak, "debris_peak": debris_peak, "dispatch_peak": dispatch_peak,
 		"vegetation_peak": vegetation_peak, "client_peak": client_peak, "receive_peak": receive_peak, "people_peak": people_peak, "people_visible_max": visible_max, "props_max": props_max, "group_uploads_max_per_frame": uploads_max,
 		"stalls": stalls, "load_avg": _load_avg(), "world": w.summary(),
 	}
@@ -778,6 +813,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 		check(people_peak.near_pose_ms + people_peak.near_rig_ms + people_peak.to_near_ms <= people_peak.near_ms + 0.001, "near phases fit inside the measured update")
 	check(not receive_peak.is_empty() and int(receive_peak.client_us.client_receive_us) == peak_receive_us, "preserve peak receive timing")
 	check(not longest.is_empty(), "longest frame has phase timings")
+	if peak_dispatch_us >= 0:
+		check_eq(dispatch_peak.dispatch.slowest_us, peak_dispatch_us, "retain peak message callback")
 	check(not client_peak.is_empty() and int(client_peak.world_systems_us.get(&"sim_client.proc", 0)) == peak_client_us, "preserve peak client timing")
 	check(not sim_world_peak.is_empty() and int(sim_world_peak.world_systems_us.get(&"sim_world.proc", 0)) == peak_sim_world_us, "preserve peak world callback")
 	check(not vegetation_peak.is_empty() and int(vegetation_peak.world_systems_us.get(&"vegetation_system.proc", 0)) == peak_vegetation_us, "preserve peak vegetation timing")
@@ -818,6 +855,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 			check(duration >= 0, "client phases fit inside process")
 			client_us += duration
 		check_eq(client_us, int(sample.world_systems_us.get(&"sim_client.proc", 0)), "client phases cover process")
+		check(sample.dispatch.slowest_us <= sample.client_us.client_dispatch_us, "message fits in dispatch total")
+		check_eq(sample.dispatch.count > 0, sample.dispatch.type != "", "only drained messages have a type")
 		var receive_us := 0
 		for duration: int in sample.receive_us.values():
 			check(duration >= 0, "receive phases fit inside poll and queue")

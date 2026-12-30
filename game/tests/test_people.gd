@@ -2740,6 +2740,47 @@ func test_passing_gaze_release() -> void:
 		check(pose.attention == Vector4.ZERO and pose._look_yaw > 0.2, "resume the independent gaze")
 
 
+func test_short_turn_blinks_at_low_rates() -> void:
+	# Fixed rates, a fast recovery, and two steps across the hold.
+	const INTERVALS := [
+		[0.25], [1.0 / 15], [1.0 / 24], [1.0 / 30], [1.0 / 60], [1.0 / 120],
+		[1.0 / 15, 1.0 / 120], [0.047, 0.069, 1.0 / 120],
+	]
+	for seed_id: int in [0, 637, 762, 999]:
+		var ident := BodyParams.canonical("female")
+		ident.appearance_seed = seed_id
+		for times: Array in INTERVALS:
+			var pose := HumanPose.new(BodyParams.from_identity(ident))
+			pose.outdoors = true
+			pose.snap(Vector3.ZERO, 0.0)
+			pose._look_target = 0.70
+			pose._look_timer = 2.0
+			pose.look_at_dir = Vector3(-2.8, -0.1, 1.2)
+			for tick: int in 30:
+				pose.update(1.0 / 60.0)
+			pose.look_at_dir = Vector3.ZERO
+			var peak := 0.0
+			var elapsed := 0.0
+			var step := 0
+			while elapsed < 0.22:
+				var prior := pose.turn_blink
+				var dt: float = times[mini(step, times.size() - 1)]
+				pose.update(dt)
+				elapsed += dt
+				step += 1
+				if peak == 1.0:
+					check(pose.turn_blink <= prior, "one closure after a slow frame")
+				var held := pose.turn_blink
+				pose.update(0.0)
+				check_eq(pose.turn_blink, held, "zero time preserves closure")
+				peak = maxf(peak, held)
+			if times[0] == 0.25:
+				check_eq(peak, 0.0, "a quarter second covers the complete blink")
+			else:
+				check(peak > 0.999, "seed %d with intervals %s reached %.3f closure" % [seed_id, times, peak])
+			check_eq(pose.turn_blink, 0.0, "eyes reopen on time")
+
+
 func test_small_glance_stays_open() -> void:
 	var pose := HumanPose.new(BodyParams.from_identity(BodyParams.canonical("female")))
 	pose.snap(Vector3.ZERO, 0.0)

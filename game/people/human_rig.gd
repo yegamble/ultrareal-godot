@@ -206,8 +206,11 @@ func apply_pose(pose: HumanPose) -> void:
 		mesh_instance.set_instance_shader_parameter(&"lip_travel", Vector3.ZERO)
 	# Keep the steady gaze weight with speech. The cheek usually changes
 	# alongside the pupils, so send both with one material update.
-	if speech_changed or _blink != pose.turn_blink or _attention.w != pose.attention.w:
-		_blink = pose.turn_blink
+	var previous_blink := absf(_blink)
+	if speech_changed or previous_blink != pose.turn_blink or _attention.w != pose.attention.w:
+		# Carry the direction through identical samples and speech updates.
+		if previous_blink != pose.turn_blink:
+			_blink = -pose.turn_blink if pose.turn_blink < previous_blink else pose.turn_blink
 		mesh_instance.set_instance_shader_parameter(&"speech", Vector4(_speech.x, _speech.y, _blink, pose.attention.w))
 	if _attention != pose.attention or _glance_release != pose.glance_release:
 		_attention = pose.attention

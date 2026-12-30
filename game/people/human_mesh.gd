@@ -471,6 +471,15 @@ func _normals() -> PackedVector3Array:
 			var front := smoothstep(-0.1, 0.32, depth)
 			if front <= 0.0:
 				continue
+			# The long triangle from the collar tilts the first throat
+			# normal up at the sky. Let it turn towards the underside
+			# before the jaw filter takes over. Keep the sides and nape.
+			if depth > 0.60:
+				var throat := smoothstep(0.60, 0.95, depth)
+				var low := source[column]
+				var high := source[column + stride]
+				n[_jaw_start + column] = low.lerp(high, 0.41 * throat).normalized()
+				n[_jaw_start + column + stride] = high.lerp(low, 0.15 * throat).normalized()
 			var centre_fit := pad_fit * smoothstep(0.87, 0.975, depth)
 			for row: int in range(2, 8):
 				var j := row * stride + column
