@@ -626,6 +626,7 @@ func _physics_process(delta: float) -> void:
 		counts[&"people_physics_write_us"] = int(FrameProbe.frame.get(&"people.body_write", 0)) - writes
 		counts[&"people_physics_reused"] = int(counts.get(&"people_body_reused", 0)) - reused
 		counts[&"people_physics_targets"] = stat_bodies
+		counts[&"people_physics_residents"] = _residents.size()
 	FrameProbe.end(&"people_system.phys", t0)
 
 
@@ -636,44 +637,46 @@ func _physics_process_body(_delta: float) -> void:
 	var cp: Vector3 = cam.global_position if cam != null else Vector3.ZERO
 	var n: int = 0
 	var reused := 0
+	# Only fetch a pose for residents in range. Everyone else can
+	# still have an old body to return, including after a camera cut.
 	for p: Person in _residents:
-		var pose: HumanPose = p.pose
-		var want: bool = p.visible and p.pos.distance_to(cp) < collision_range and pose != null and pose.w_lie < 0.5
-		if not want:
-			if p.body.is_valid():
-				var release_start := Time.get_ticks_usec() if probe else 0
-				_body_release(p)
-				if probe:
-					FrameProbe.end(&"people.body_release", release_start)
-			continue
-		n += 1
-		var c: Vector3
-		var sit: float = pose.w_sit
-		if sit == 0.0:
-			c = pose.root.origin + p.capsule_offset
-		elif sit > 0.5:
-			c = pose.root * (pose.hips_pos + Vector3(0.0, 0.25 * p.params.height / 1.75, 0.0))
-		else:
-			c = pose.root.origin + Vector3(0.0, p.params.height * 0.5 * (1.0 - 0.3 * sit), 0.0)
-		# Multiple physics ticks can see the same pose. Only a valid
-		# capsule with the exact same target can keep its previous move.
-		var active := p.body.is_valid()
-		if active and p.body_target == c:
-			reused += 1
-			continue
-		p.body_target = c
-		var target := Transform3D(Basis.IDENTITY, c)
-		var body_start := Time.get_ticks_usec() if probe else 0
-		if not active:
-			if not space.is_valid():
-				space = get_world_3d().space
-			p.body = _body_acquire(p, space, target)
+		if p.visible and p.pos.distance_to(cp) < collision_range:
+			var pose := p.pose
+			if pose != null and pose.w_lie < 0.5:
+				n += 1
+				var c: Vector3
+				var sit: float = pose.w_sit
+				if sit == 0.0:
+					c = pose.root.origin + p.capsule_offset
+				elif sit > 0.5:
+					c = pose.root * (pose.hips_pos + Vector3(0.0, 0.25 * p.params.height / 1.75, 0.0))
+				else:
+					c = pose.root.origin + Vector3(0.0, p.params.height * 0.5 * (1.0 - 0.3 * sit), 0.0)
+				# Multiple physics ticks can see the same pose. Only a valid
+				# capsule with the exact same target can keep its previous move.
+				var active := p.body.is_valid()
+				if active and p.body_target == c:
+					reused += 1
+					continue
+				p.body_target = c
+				var target := Transform3D(Basis.IDENTITY, c)
+				var body_start := Time.get_ticks_usec() if probe else 0
+				if not active:
+					if not space.is_valid():
+						space = get_world_3d().space
+					p.body = _body_acquire(p, space, target)
+					if probe:
+						FrameProbe.end(&"people.body_acquire", body_start)
+				else:
+					PhysicsServer3D.body_set_state(p.body, PhysicsServer3D.BODY_STATE_TRANSFORM, target)
+					if probe:
+						FrameProbe.end(&"people.body_write", body_start)
+				continue
+		if p.body.is_valid():
+			var release_start := Time.get_ticks_usec() if probe else 0
+			_body_release(p)
 			if probe:
-				FrameProbe.end(&"people.body_acquire", body_start)
-		else:
-			PhysicsServer3D.body_set_state(p.body, PhysicsServer3D.BODY_STATE_TRANSFORM, target)
-			if probe:
-				FrameProbe.end(&"people.body_write", body_start)
+				FrameProbe.end(&"people.body_release", release_start)
 	if probe:
 		FrameProbe.count(&"people_body_reused", reused)
 		FrameProbe.count(&"people_body_targets", n)

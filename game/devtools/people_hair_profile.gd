@@ -1,0 +1,232 @@
+extends "res://devtools/people_preview.gd"
+## Check shaded eyes and dark receding hair at five metres in morning sun and in shade.
+## Run with --fixed-fps 60 --disable-render-loop and pass <directory> Laptop
+## for the sunlit profile or <directory> Medium for the 37-frame walk.
+## Pass <directory> Laptop eyes to check eye contrast with an oblique view.
+
+const Cast = preload("res://devtools/people_five_metres.gd")
+const DT := 1.0 / 60.0
+const LOOK_HEIGHTS := [0.23, -0.33, 0.42, -0.38, 0.0]
+
+
+func _run(preset: String) -> void:
+	if preset not in ["Laptop", "Medium"]:
+		push_error("Expected Laptop or Medium")
+		quit(1)
+		return
+	var args := OS.get_cmdline_user_args()
+	var oblique := args.size() > 2 and args[2] == "eyes"
+	var shade := preset == "Medium"
+	if oblique and shade:
+		push_error("The oblique eye check needs Laptop")
+		quit(1)
+		return
+	var settings: Node = root.get_node("Settings")
+	settings.apply_preset(settings.PRESET_NAMES.find(preset))
+	BenchUtil.set_render_size(Vector2i(1600, 900))
+	RenderingServer.render_loop_enabled = false
+	cam = Camera3D.new()
+	root.add_child(cam)
+	cam.fov = 42.0
+	cam.position = Vector3.UP * 1.55
+	cam.far = maxf(settings.get_f("view_distance"), 500.0)
+	cam.make_current()
+	var env := EnvSystem.new()
+	root.add_child(env)
+	var day := EnvState.new()
+	day.time_of_day_h = 9.0
+	day.sun_dir = Astro.sun_direction(day.time_of_day_h, day.day_of_year, env.latitude_deg)
+	day.cloud_cover = 0.0
+	env.snap_state(day)
+	env.set_process(false)
+	env.sun.visible = not shade
+	# Scene luminance drives the game's automatic exposure. Keep the
+	# pavement and the three control walkers in both captures.
+	var ground := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(140, 140)
+	ground.mesh = plane
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.42, 0.42, 0.4)
+	mat.roughness = 0.9
+	ground.material_override = mat
+	root.add_child(ground)
+
+	# Pin the eye-height anchors to their original off-axis projections.
+	# Keep the stride and head bob while tracking each walker's root.
+	var eyes := PackedVector2Array()
+	var anchors: Array[Transform3D] = []
+	var angle := -0.66 if oblique else (-1.62 if shade else 1.38)
+	var focal := 450.0 / tan(deg_to_rad(cam.fov * 0.5))
+	var cast: Array[Dictionary] = [Cast.AGE_CAST[1], Cast.RESIDENTS[4], Cast.RESIDENTS[2], Cast.AGE_CAST[3], Cast.AGE_CAST[0]]
+	for i: int in cast.size():
+		var person: Dictionary = cast[i].duplicate()
+		if i != 4:
+			person.flags = int(person.flags) | BodyParams.FLAG_BEARD
+		if i == 1:
+			person.skin = 36 if oblique else 190
+		if oblique and i == 3:
+			person.skin = 112
+			person.age_years = 70
+		_person(person, Vector3.ZERO, 0.0)
+		var p := rigs[i].params
+		var bearing := atan((i - 2) * 270.0 / focal)
+		var dy := p.eye_y - cam.position.y
+		var at := Vector3(sin(bearing), 0, -cos(bearing)) * sqrt(25.0 - dy * dy)
+		eyes.append(cam.unproject_position(at + Vector3.UP * p.eye_y).round())
+		var pose := HumanPose.new(p)
+		pose.activity = HumanPose.ACT_WALK if shade else HumanPose.ACT_TALK
+		pose.outdoors = true
+		pose.snap(Vector3.ZERO, 0.0)
+		poses[i] = pose
+		var heading := angle - bearing
+		anchors.append(Transform3D(Basis(Vector3.UP, heading), at))
+
+	var peaks: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array()]
+	for tick: int in (169 if shade else 133):
+		for i: int in poses.size():
+			var pose := poses[i]
+			pose.talk_phase = tick / 480.0
+			pose.look_at_dir = Vector3(0, LOOK_HEIGHTS[i], 1.25)
+			if shade:
+				pose.pos.z = (tick + 1) * 1.28 * DT
+				pose.look_at_dir = Vector3(0.36 * sin((tick - 132) * 0.081), 0.018, 1.25)
+			pose.update(DT)
+		if tick < 132:
+			continue
+		for i: int in rigs.size():
+			var rig := rigs[i]
+			var pose := poses[i]
+			var anchor := anchors[i]
+			anchor.origin -= anchor.basis * pose.pos
+			rig.transform = anchor * pose.root
+			rig.apply_pose(pose)
+		for draw: int in (12 if tick == 132 else 1):
+			await process_frame
+			RenderingServer.force_draw(false, DT)
+		var image := root.get_texture().get_image()
+		if image.get_size() != Vector2i(1600, 900):
+			push_error("Expected 1600×900")
+			quit(1)
+			return
+		if oblique:
+			BenchUtil.save_image(image, out_dir.path_join("eyes.png"))
+			var left := eye_ratio(image, Vector2i(eyes[1]) + Vector2i(-16, 10))
+			var right := eye_ratio(image, Vector2i(eyes[1]) + Vector2i(-2, 10))
+			var older := eye_ratio(image, Vector2i(eyes[3]) + Vector2i(-33, 12))
+			var ratios := Vector3(left, right, older)
+			print("Eye to cheek ratios ", ratios)
+			quit(0 if eye_contrast_passes(ratios) else 1)
+			return
+		if tick in [132, 156, 168]:
+			BenchUtil.save_image(image, out_dir.path_join("profile-%02d.png" % (tick - 132)))
+		if not shade:
+			var band := profile_levels(image, Vector2i(eyes[1]))
+			print("Near-black pixels, median hair, ear, ear separation ", band)
+			quit(0 if profile_passes(band) else 1)
+			return
+		for i: int in 2:
+			peaks[i].append(hair_ridge(image, Vector2i(eyes[1 + 2 * i])))
+	var ok := true
+	for series: PackedFloat32Array in peaks:
+		series.sort()
+		print("Nape ridge median %.2f, max %.2f" % [series[18], series[36]])
+		ok = ok and series[18] <= 1.5 and series[36] <= 4.0
+	quit(0 if ok else 1)
+
+
+static func _y(pixel: Color) -> float:
+	return 0.2126 * pixel.r8 + 0.7152 * pixel.g8 + 0.0722 * pixel.b8
+
+
+static func _median(values: PackedFloat32Array) -> float:
+	values.sort()
+	return 0.5 * (values[(values.size() - 1) / 2] + values[values.size() / 2])
+
+
+static func _patch(image: Image, start: Vector2i, size: Vector2i) -> PackedFloat32Array:
+	var values := PackedFloat32Array()
+	for y: int in size.y:
+		for x: int in size.x:
+			values.append(_y(image.get_pixel(start.x + x, start.y + y)))
+	return values
+
+
+static func profile_levels(image: Image, eye: Vector2i) -> Vector4:
+	var hair := _patch(image, eye + Vector2i(-3, 2), Vector2i(9, 10))
+	var ear := _patch(image, eye + Vector2i(13, 2), Vector2i(6, 10))
+	var edge := _patch(image, eye + Vector2i(8, 3), Vector2i(3, 8))
+	var dark := 0
+	for level: float in hair:
+		if level < 8.0:
+			dark += 1
+	var rim := _median(ear)
+	return Vector4(dark, _median(hair), rim, rim - _median(edge))
+
+
+static func profile_passes(band: Vector4) -> bool:
+	# Reject both blocked shadows and a missing haircut. A bare head
+	# measures ~22 in the hair patch and ~10 across the ear boundary.
+	return (band.x <= 22 and band.y >= 8.0 and band.y <= 16.0
+		and band.z >= 48.0 and band.z <= 62.0 and band.w >= 16.0)
+
+
+# Follow the visible edge through the head bob. A line runs parallel
+# to the silhouette for several rows, unlike individual short fibres.
+static func hair_ridge(image: Image, eye: Vector2i) -> float:
+	var x := eye.x - 2
+	var top := eye.y - 42
+	while top < eye.y and _y(image.get_pixel(x, top)) >= 70.0:
+		top += 1
+	if top == eye.y or top == eye.y - 42:
+		return INF
+	var edges := PackedInt32Array()
+	for y: int in range(top + 18, top + 28):
+		var edge := x - 10
+		while edge < x + 45 and _y(image.get_pixel(edge, y)) <= 65.0:
+			edge += 1
+		if edge <= x - 9 or edge == x + 45:
+			return INF
+		edges.append(edge)
+	var peak := 0.0
+	for depth: int in range(3, 10):
+		var line := PackedFloat32Array()
+		for row: int in 10:
+			var y := top + 18 + row
+			var col := edges[row] - depth
+			var sides := _y(image.get_pixel(col - 1, y)) + _y(image.get_pixel(col + 1, y))
+			line.append(_y(image.get_pixel(col, y)) - 0.5 * sides)
+		peak = maxf(peak, _median(line))
+	return peak
+
+
+# Bounds for this fixture. Lift the two blocked pupils without washing
+# them into the cheek. The older walker's one visible eye is a control.
+static func eye_contrast_passes(ratios: Vector3) -> bool:
+	return (ratios.x >= 0.22 and ratios.x <= 0.44
+		and ratios.y >= 0.15 and ratios.y <= 0.40
+		and ratios.z >= 0.14 and ratios.z <= 0.36)
+
+
+# Mean luma in the darkest 3 × 2 patch within two pixels of the
+# expected pupil, relative to the same area on the upper cheek.
+static func eye_ratio(image: Image, centre: Vector2i) -> float:
+	var eye := INF
+	var best := centre
+	for dx: int in range(-2, 3):
+		for dy: int in range(-2, 3):
+			var at := centre + Vector2i(dx - 1, dy)
+			var level := _mean_eye_patch(image, at)
+			if level < eye:
+				eye = level
+				best = at
+	var cheek := _mean_eye_patch(image, best + Vector2i(0, 4))
+	return eye / cheek if cheek > 0.0 else INF
+
+
+static func _mean_eye_patch(image: Image, at: Vector2i) -> float:
+	var value := 0.0
+	for y: int in 2:
+		for x: int in 3:
+			value += _y(image.get_pixelv(at + Vector2i(x, y)))
+	return value / 6.0

@@ -744,27 +744,30 @@ func _update(dt: float, trace_near: bool = false) -> void:
 		pelvis_roll += (-0.025 * ws + 0.036 * load) * idle
 	var hp := Vector3(sway, h_des + bob, -0.005 * s)
 	var q_hips := Quaternion(Vector3.UP, pelvis_yaw) * Quaternion(Vector3.BACK, pelvis_roll)
-	# Stance feet: heel rise about the ball as far as the leg needs to reach.
-	if w_sit < 0.5 and w_lie < 0.5:
-		for f: Foot in feet:
-			if f.planted:
-				var leg_off: Vector3 = off[HumanSkeleton.L_UPPER_LEG if f.side > 0.0 else HumanSkeleton.R_UPPER_LEG]
-				_stance_pose(f, stand_root * (hp + q_hips * leg_off), dt)
-	# Keep the pelvis within reach of both feet through a walking swing.
-	# Waiting until touchdown produced a one-frame drop at heel strike.
 	var inv_root: Transform3D = stand_root.affine_inverse()
-	var limit: float = INF
-	for f: Foot in feet:
-		if not f.planted and airborne and f.u < 0.92:
-			continue
-		var ak: Vector3 = inv_root * f.ankle
-		var hj: Vector3 = Vector3(hp.x, 0.0, hp.z) + q_hips * off[HumanSkeleton.L_UPPER_LEG if f.side > 0.0 else HumanSkeleton.R_UPPER_LEG]
-		var hz: float = Vector2(ak.x - hj.x, ak.z - hj.z).length()
-		var lr: float = leg_len * 0.997
-		if hz < lr:
-			limit = minf(limit, ak.y + sqrt(lr * lr - hz * hz) - (hj.y))
 	var sitting: float = w_sit * (1.0 - w_lie)
-	var hpy: float = minf(hp.y, limit) if sitting < 0.5 else hp.y
+	var hpy: float = hp.y
+	# Once the seat supports the pelvis, ankle reach no longer limits it.
+	# Keep smoothing through the transition so standing resumes continuously.
+	if sitting < 0.5:
+		var stance := w_sit < 0.5 and w_lie < 0.5
+		var flat_hip := Vector3(hp.x, 0.0, hp.z)
+		var lr: float = leg_len * 0.997
+		var limit: float = INF
+		for f: Foot in feet:
+			if not f.planted and airborne and f.u < 0.92:
+				continue
+			# Raise a planted heel before evaluating that ankle's reach.
+			# A swinging foot still limits the pelvis before touchdown.
+			var leg_off := q_hips * off[HumanSkeleton.L_UPPER_LEG if f.side > 0.0 else HumanSkeleton.R_UPPER_LEG]
+			if stance and f.planted:
+				_stance_pose(f, stand_root * (hp + leg_off), dt)
+			var ak: Vector3 = inv_root * f.ankle
+			var hj: Vector3 = flat_hip + leg_off
+			var hz: float = Vector2(ak.x - hj.x, ak.z - hj.z).length()
+			if hz < lr:
+				limit = minf(limit, ak.y + sqrt(lr * lr - hz * hz) - hj.y)
+		hpy = minf(hpy, limit)
 	_pelvis_h = lerpf(_pelvis_h, hpy, 1.0 - exp(-dt * 25.0))
 	hp.y = minf(_pelvis_h, hpy if sitting < 0.5 else INF)
 	if airborne:
@@ -2067,6 +2070,17 @@ func update_crowd(dt: float, paired_turn: float = -1.0) -> void:
 		react_t -= dt
 		if react_t <= 0.0:
 			reaction = REACT_NONE
+	# Settled legs can outlast a glance or a final syllable. Reuse the
+	# whole pose only once both have finished and the sample is unchanged.
+	if (activity != ACT_WALK and activity < ACT_TALK and _crowd_settled
+			and activity == _crowd_act and pos == _last_pos and pos.y == _crowd_y
+			and heading == _heading_s and absf(_look_yaw) < 0.005
+			and crowd_pitch == 0.0 and crowd_jaw == 0.0):
+		attention = Vector4.ZERO
+		_eye_lead = 0.0
+		crowd_yaw = _look_yaw
+		speed = 0.0
+		return
 	var ds: float = 0.0
 	if _has_last:
 		ds = Vector2(pos.x - _last_pos.x, pos.z - _last_pos.z).length()
