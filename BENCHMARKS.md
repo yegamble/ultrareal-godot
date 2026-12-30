@@ -111,6 +111,10 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Silver beards at five metres · 2026-12-30
+
+[Matched captures, collision scans and full-crowd draws](docs/reports/crowd-silver-beard.md), ba5602d to d977123. Linux x86-64, Godot 4.5.2 llvmpipe, 1600 × 900. Five detailed people and 123 shared, 35 and 45 draws. Pooled forced draw plus readback medians rose 6.6% on Laptop and fell 10.5% on Medium. With 128 visible and 19 in range, median paired collision tick cost fell 33.8%. With 128 moving bodies it rose 2.1%.
+
 ## Light under the chin · 2026-12-30
 
 [Five-metre jaw, motion and Linux timings](docs/reports/crowd-throat-contour.md), d3eebe4 to e5403ce. Godot 4.5.2 software Vulkan at 1600 × 900. Five detailed people and 123 shared. Forced draw with readback took a median 1,245 → 1,388 ms on Laptop and 1,718 → 1,714 ms on Medium, with 35 and 45 draws unchanged. The first revised runs had stalls up to 13.73 s. A second warmed Laptop comparison went the other way at 1,245 → 1,053 ms. No hardware speed claim.

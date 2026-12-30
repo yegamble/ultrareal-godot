@@ -2338,6 +2338,8 @@ func test_catch_up_capsules_follow_exact_targets() -> void:
 	sys._process_body(0.016)
 	var p: Person = sys.person(1)
 	sys._physics_process_body(0.016)
+	# Place can precede identity. Count the scan without adding a target.
+	sys._on_place([{"id": 2}])
 	var before := FrameProbe.enabled
 	FrameProbe.set_enabled(true)
 	var begin := Time.get_ticks_usec()
@@ -2352,6 +2354,7 @@ func test_catch_up_capsules_follow_exact_targets() -> void:
 	check(longest >= 0 and longest <= int(profile.get(&"people_system.phys", 0)), "largest step fits in the measured interval")
 	var start := int(steps.get(&"people_physics_start_us", -1))
 	check(start >= begin and start + longest <= Time.get_ticks_usec(), "peak lies within the measured ticks")
+	check_eq(steps.people_physics_residents, 2, "scan includes the resident awaiting a pose")
 	check_eq(steps.people_physics_targets, 1, "count only the slowest tick's targets")
 	check_eq(steps.people_physics_reused, 1, "slowest tick also reuses its target")
 	check_eq(steps.people_physics_write_us, 0, "no writes during the slowest tick")
@@ -2407,6 +2410,18 @@ func test_capsule_boundaries_between_render_updates() -> void:
 	p.pose.w_lie = 0.49
 	sys._physics_process_body(0.016)
 	check(p.body.is_valid() and sys.stat_bodies == 1, "an unchanged target still needs a new body")
+
+	# A camera change can put the same resident exactly on a nonintegral
+	# boundary. Squaring this rounded distance can admit the capsule.
+	sys.camera.position = p.pos - Vector3(1, 1, 2)
+	sys.collision_range = p.pos.distance_to(sys.camera.global_position)
+	sys._physics_process_body(0.016)
+	check(not p.body.is_valid() and sys.stat_bodies == 0, "release at rounded camera distance")
+	sys.collision_range += 0.01
+	sys._physics_process_body(0.016)
+	check(p.body.is_valid(), "restore the capsule just inside the new range")
+	sys.camera.position = Vector3.ZERO
+	sys.collision_range = 5.125
 
 	p.pose.w_sit = 1.0
 	p.pose.hips_pos = Vector3(0.25, 0, 0)
