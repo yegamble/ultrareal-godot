@@ -27,6 +27,27 @@ class WalkTraceTest(TestCase):
             with self.subTest(other=other), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 trace.parse_args(["--high", other])
 
+    def test_flight_retains_peak_without_a_slow_frame_list(self):
+        args = trace.parse_args(["--flight"])
+        self.assertEqual(args.test, "frametime_suburb_flight")
+        self.assertEqual(args.expected, 2)
+        for other in ("--minute", "--high", "--crowd", "--ipc"):
+            with self.subTest(other=other), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                trace.parse_args(["--flight", other])
+        frame = {"frame": 9, "frame_ms": 20, "unix_ms": 120, "process_ms": 5,
+                 "between_ms": 3, "physics_callbacks_us": [500, 1000], "physics_gaps_us": [9000],
+                 "after_physics_ms": 1.5}
+        flight = {"transport": "native", "preset": "Low", "longest": frame}
+        times = [99, 110, 121]
+        rows = [(t, 0, 0, "R", "", 0, 0, None) for t in times]
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertFalse(trace.report_walk(flight, rows[:-1], times[:-1]))
+            self.assertTrue(trace.report_walk(flight, rows, times))
+        data = json.loads(output.getvalue().removeprefix("WALK_SAMPLE "))
+        self.assertEqual([(p["phase"], p["ms"]) for p in data["phases"]],
+                         [("process", 5), ("between", 3), ("callbacks", 0.5),
+                          ("gap", 9), ("callbacks", 1), ("after", 1.5)])
+
     def test_same_frame_number_needs_separate_high_walk_samples(self):
         peak = {"frame": 3, "unix_ms": 52, "frame_ms": 10}
         walk = {"preset": "High", "transport": "ipc", "longest": peak, "slow_frames": [peak]}
