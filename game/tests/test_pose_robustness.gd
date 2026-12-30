@@ -166,6 +166,60 @@ func test_player_rejects_non_finite_motion() -> void:
 	check(player.stat_nonfinite_resets >= 2, "resets counted (%d)" % player.stat_nonfinite_resets)
 
 
+func test_stoop_keeps_the_head_near_level() -> void:
+	const DT := 1.0 / 60.0
+	const HEADING := 0.77
+	for stoop: float in [0.0, 0.5, 1.0]:
+		for activity: int in [HumanPose.ACT_IDLE, HumanPose.ACT_WALK]:
+			var body := BodyParams.from_identity(BodyParams.canonical("male"))
+			body.stoop = stoop
+			var pose := HumanPose.new(body)
+			pose.activity = activity
+			pose.outdoors = true
+			pose.snap(Vector3.ZERO, HEADING)
+			var peak_pitch := 0.0
+			var min_bend := INF
+			# Let the posture settle, then sample a full second including
+			# the roll of the pelvis and any spontaneous glances.
+			for tick: int in 120:
+				if activity == HumanPose.ACT_WALK:
+					pose.pos += Basis(Vector3.UP, HEADING).z * 1.28 * DT
+				pose.update(DT)
+				if tick < 60:
+					continue
+				var joints := pose.fk()
+				var head := (pose.root * joints[HumanSkeleton.HEAD]).basis.z
+				var chest := (pose.root * joints[HumanSkeleton.CHEST]).basis.z
+				peak_pitch = maxf(peak_pitch, absf(rad_to_deg(asin(head.y))))
+				min_bend = minf(min_bend, -rad_to_deg(asin(chest.y)))
+			var label := "stoop %.1f activity %d" % [stoop, activity]
+			check(peak_pitch < 3.0, "%s head within 3 degrees of level, got %.2f" % [label, peak_pitch])
+			check(min_bend >= 12.0 * stoop - 1.0, "%s retains chest bend, got %.2f degrees" % [label, min_bend])
+
+
+func test_stooped_listener_follows_partner_elevation() -> void:
+	const HEADING := 0.77
+	var body := BodyParams.from_identity(BodyParams.canonical("female"))
+	body.stoop = 1.0
+	for seated: bool in [false, true]:
+		for rise: float in [-0.39, 0.39]:
+			var pose := HumanPose.new(body)
+			pose.activity = HumanPose.ACT_TALK
+			pose.seated_by_height = seated
+			pose.snap(Vector3.UP * (0.46 if seated else 0.0), HEADING)
+			pose.look_at_dir = Basis(Vector3.UP, HEADING) * Vector3(-0.43, rise, 1.25)
+			pose.talk_phase = 0.92  # Listening after the nod.
+			for tick: int in 60:
+				pose.update(1.0 / 60.0)
+			var head := (pose.root * pose.fk()[HumanSkeleton.HEAD]).basis
+			var xy := Vector2(pose.attention.x, pose.attention.y) / HumanPose.EYE_RADIUS_UV
+			var eyes := head * Vector3(xy.x, xy.y, sqrt(1.0 - xy.length_squared()))
+			var error := rad_to_deg(eyes.angle_to(pose.look_at_dir))
+			var label := "seated %s partner rise %.2f" % [seated, rise]
+			check(head.z.y * signf(rise) > 0.1, "%s head turns toward the partner" % label)
+			check(error < 1.0, "%s eye contact off by %.2f degrees" % [label, error])
+
+
 class SlopingFloor extends RefCounted:
 	var queries := 0
 	var rise := 0.0

@@ -1559,6 +1559,29 @@ func test_balding_hair_wraps_behind_both_ears() -> void:
 					check(younger[side] - edge > 0.02, "recession exposes more scalp with age")
 
 
+func test_receding_cut_follows_the_nape() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for index: int in [0, 1, 3]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(Capture.AGE_CAST[index])
+		m._hair_shell(20, m.p.hair_style, HumanMesh.PART_HAIR)
+		var low := INF
+		var high := -INF
+		# The first visible row crosses the neck. The next bends back
+		# towards the skull and must retain a dense band of hair.
+		for col: int in range(30, 37):
+			var edge := 44 + col
+			var above := edge + 44
+			var level := m._c0[4 * edge + 1]
+			low = minf(low, level)
+			high = maxf(high, level)
+			check(absf(m._normal_sum[edge].normalized().y) < 0.10, "roots lie against the neck")
+			check(m._normal_sum[above].normalized().y < -0.15, "follow the skull above the neck")
+			check(-m._uv[edge].y > 0.8 and -m._uv[above].y < 0.5, "taper to skin only at the edge")
+			check(m._c0[4 * above + 3] > 0.95, "preserve coverage above the edge")
+		check(high - low > 0.03 and high - low < 0.09, "broken edge without deep notches")
+
+
 func test_balding_tufts_change_direction_along_the_cut() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	# The shader samples 48 groups per unit of flow. Measure three
