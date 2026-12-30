@@ -764,8 +764,13 @@ func _head_section(v: float) -> void:
 		width = sqrt(maxf(0.0, 1.0 - q * q))
 		front = width * 0.96 * (1.0 - 0.1 * q)
 		rear = width * 1.03
-		# Continue the last rear control into the vault, easing back
-		# to the original crown above the widest part of the skull.
+		if v < 0.90:
+			# Continue the turn above the brow. The neutral hm08 forehead
+			# recedes about 1 mm from .60 to .65 on a 230 mm head.
+			# The breadth trait fades in with age. Match the original
+			# crown and its slope again at .90 (q = .75).
+			var remaining := 0.75 - q
+			front += _vault_breadth * q * remaining * remaining
 		if _occipital_inset > 0.0 and v < 0.90:
 			rear -= _occipital_inset * smoothstep(0.90, 0.60, v)
 		# The upper vault stays wide a little longer on the neutral hm08

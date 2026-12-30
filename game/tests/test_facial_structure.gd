@@ -1227,6 +1227,25 @@ func test_crown_taper_above_the_temples() -> void:
 			check(high - low > 0.018, "adult crowns vary with the resident's head proportions")
 
 
+func test_forehead_rounds_out_of_the_brow() -> void:
+	# Compare the skull before adding the bridge and eyebrow relief.
+	# Scale all depths to the same 230 mm head as the hm08 sections.
+	var shallow := 0.0
+	for depth: float in [0.97, 1.03]:
+		var p := BodyParams.from_identity(BodyParams.canonical("female"))
+		p.head_d = p.head_h * 0.85 * depth
+		var m := _profile_mesh(p, false)
+		var scale := 230.0 / p.head_h
+		var brow := m._head_r(0.0, 1.0, 0.60, false)
+		var setback := (brow - m._head_r(0.0, 1.0, 0.65, false)) * scale
+		check_near(setback, 0.95, 0.50, "forehead recedes gently above the brow")
+		check_near((brow - m._head_r(0.0, 1.0, 0.70, false)) * scale, 4.13, 0.65, "forehead turns back into the crown")
+		if shallow == 0.0:
+			shallow = setback
+		else:
+			check(shallow > setback + 0.35, "the deeper vault stays fuller above the brow")
+
+
 func test_forward_cheek_normals() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var raw_peak := 0.0
