@@ -240,6 +240,30 @@ func test_lip_corner_bend_and_beard_alignment() -> void:
 		check_eq(strongest._uv[corner], strongest._uv[corner + count], "rounded vowel samples the same lip pad")
 
 
+func test_full_silver_beard_turns_under_the_cheek() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var m := HumanMesh.new()
+	m.p = BodyParams.from_identity(Capture.AGE_CAST[1])
+	m.j = HumanSkeleton.joints(m.p)
+	m._trunk(52)
+	var first := m._v.size()
+	m._beard(23)
+	var count := m._v.size() - first
+	m.p.hair_color = BodyParams.HAIR_COLORS[0]
+	m._beard(23)
+	# Compare the actual shell, including its highlight. Colour alone
+	# can shift across the cheek without moving the lit edge.
+	var columns := count / 23
+	var centre := first + 15 * columns + columns / 2
+	for side: int in [-1, 1]:
+		var cheek := centre + side * 8
+		check(m._v[cheek].distance_to(m._v[cheek + count]) > 0.001, "thin the bright rim on both cheeks")
+		check(m._c0[4 * cheek + 3] < m._c0[4 * (cheek + count) + 3], "fewer fibres at the rim")
+	var lip := centre - 2 * columns
+	check_eq(m._v[lip], m._v[lip + count], "keep centre of moustache")
+	check_eq(m._v[centre - 11 * columns], m._v[centre + count - 11 * columns], "keep lower shell")
+
+
 func test_beard_follows_mouth_height() -> void:
 	var m := HumanMesh.new()
 	m.p = BodyParams.from_identity(BodyParams.canonical("male"))
@@ -632,6 +656,21 @@ func test_pan_tracks_a_moving_edge() -> void:
 	current.set_pixel(2, 1, Color8(252, 252, 252))
 	current.set_pixel(1, 0, Color8(4, 4, 4))
 	check_eq(Capture.pan_stats(previous, current, patch), Vector2(25, 4), "peak and sum of squares stay distinct")
+
+
+func test_silver_beard_retains_colour_separation() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(5, 9, false, Image.FORMAT_RGB8)
+	var patch := Rect2i(1, 1, 3, 7)
+	image.fill(Color8(140, 120, 100))
+	check_eq(Capture.silver_edge(image, patch), Vector2.ZERO, "bare skin")
+	image.fill_rect(Rect2i(1, 4, 3, 4), Color8(170, 170, 170))
+	check_eq(Capture.silver_edge(image, patch), Vector2(40, 40), "hard edge")
+	for y: int in range(3, 6):
+		image.fill_rect(Rect2i(1, y, 3, 1), Color8(140, 120, 100 + 10 * (y - 2)))
+	check_eq(Capture.silver_edge(image, patch), Vector2(10, 40), "taper to lighter hair")
+	image.fill_rect(Rect2i(1, 6, 3, 2), Color8(50, 50, 50))
+	check_eq(Capture.silver_edge(image, patch), Vector2(10, 40), "shadow under the cheek")
 
 
 func test_beard_edge_distinguishes_a_taper_from_missing_hair() -> void:

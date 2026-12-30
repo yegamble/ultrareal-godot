@@ -3891,7 +3891,12 @@ func _beard(rings: int) -> void:
 		around.append(fposmod(th / TAU, 1.0))
 		neck_radii.append(_neck_r(sines[column]))
 		chin_end.append(0.047 + 0.25 * pow(side, 4.0))
-		edge.append(0.177 + 0.238 * pow(side, 2.3))
+		var rim := 0.177 + 0.238 * pow(side, 2.3)
+		# Trim the bulky outer edge through the hollow below the cheek.
+		# Lower both the colour boundary and the highlight on the shell.
+		if full and p.hair_color.b > 0.40:
+			rim -= 0.035 * (1.0 - smoothstep(0.0, 0.27, absf(side - 0.76)))
+		edge.append(rim)
 	var prev: int = -1
 	var prev_c: Vector3
 	for ri: int in rings:

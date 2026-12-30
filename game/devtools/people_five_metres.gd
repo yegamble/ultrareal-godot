@@ -15,6 +15,7 @@ extends "res://devtools/people_preview.gd"
 ## Use "residents Laptop shade check-socket" for the shadow area, tint and return to skin in shade.
 ## Use "age Medium check-age" for the cheek. Insert "side" before
 ## "check-age" for the temple and nape pan on Medium or Laptop.
+## Use "age Laptop silver" to inspect the upper edge of a pale beard.
 ## Use "age Laptop receding" or "age Medium receding" to check scalp shading and thinning hair.
 ## Use "age Medium bridge" or "age Laptop bridge" for a frontal nose and open eyes in diffuse light.
 ## Use "age Laptop forelock" or "age Medium forelock" for the cropped hairline and stubble in a frontal pan.
@@ -90,6 +91,8 @@ func _run(mode: String) -> void:
 	var valid := variant in ["", "shade", "side", "pan", "stride", "trees", "turn"]
 	if variant in ["bridge", "glance", "receding", "forelock", "nape", "crown", "oblique"]:
 		valid = mode == "age" and args[2].capitalize() in ["Laptop", "Medium"]
+	if variant == "silver":
+		valid = mode == "age" and args[2].capitalize() == "Laptop"
 	var blink_test := variant in ["blink-open", "blink-shut", "blink-pulse"]
 	if variant == "trim" or blink_test:
 		valid = mode == "residents" and args[2].capitalize() in ["Laptop", "Medium"]
@@ -162,7 +165,7 @@ func _run(mode: String) -> void:
 				var shaded := variant in ["shade", "speech", "bridge", "receding", "forelock", "nape", "crown", "oblique"]
 				if shaded or ((variant == "trim" or blink_test) and args[2].capitalize() == "Laptop"):
 					node.visible = false
-				elif variant in ["side", "turn", "trim"]:
+				elif variant in ["side", "turn", "trim", "silver"]:
 					node.rotation = Vector3(deg_to_rad(-24.0), deg_to_rad(74.0), 0.0)
 		print("Preset ", settings.PRESET_NAMES[preset], " scale ", root.scaling_3d_scale,
 			" upscaler ", settings.Upscaler.keys()[settings.effective_upscaler()])
@@ -197,6 +200,8 @@ func _run(mode: String) -> void:
 		elif mode == "age":
 			# Centre the same suburb walker under the frontal camera.
 			var slot: int = 2 - i if variant == "bridge" and i <= 2 else i
+			if variant == "silver" and i in [1, 2]:
+				slot = 3 - i
 			d = AGE_CAST[slot]
 		else:
 			d = BodyParams.canonical(["male", "female", "male", "female", "elder"][i])
@@ -206,6 +211,11 @@ func _run(mode: String) -> void:
 		var yaw: float = [0.76, -0.35, 0.0, 0.33, -1.2][i]
 		if variant in ["side", "turn"]:
 			yaw = [-1.03, 1.23, 0.78, -0.87, 0.48][i]
+		if variant == "silver" and i == 2:
+			# Keep the glasses and add a full beard on the centre walker.
+			d = d.duplicate()
+			d.flags = int(d.flags) | BodyParams.FLAG_BEARD
+			yaw = 1.38
 		if variant == "trim":
 			d = d.duplicate()
 			d.hair_style = BodyParams.HAIR_SHORT
@@ -242,6 +252,19 @@ func _run(mode: String) -> void:
 		RenderingServer.force_draw(false, 1.0 / 60)
 	var image := root.get_texture().get_image()
 	BenchUtil.save_image(image, out_dir.path_join("walk42.png"))
+	if variant == "silver":
+		if image.get_size() != Vector2i(1600, 900):
+			push_error("Silver beard regression needs a 1600×900 capture")
+			quit(1)
+			return
+		var edge := silver_edge(image, Rect2i(812, 318, 10, 17))
+		print("Silver beard step %.2f, cheek contrast %.2f" % [edge.x, edge.y])
+		if edge.x > 12.0 or edge.y < 22.0:
+			push_error("Abrupt or missing silver beard")
+			quit(1)
+			return
+		quit()
+		return
 	if variant == "trim":
 		if image.get_size() != Vector2i(1600, 900) or not await _pan(image, "trim"):
 			push_error("Missing, hard or unstable neckline at five metres")
@@ -1993,6 +2016,28 @@ static func pan_stats(previous: Image, current: Image, patch: Rect2i) -> Vector2
 			error += delta * delta
 			peak = maxf(peak, absf(delta))
 	return Vector2(error, peak)
+
+
+# Across a pale beard the sign of the luma change reverses with the
+# lighting. Measure the drop in warmth from skin into grey hair instead.
+static func silver_edge(image: Image, patch: Rect2i) -> Vector2:
+	var total := Vector2.ZERO
+	for x: int in range(patch.position.x, patch.end.x):
+		var previous := 0
+		var largest := 0
+		var contrast := 0
+		for y: int in range(patch.position.y, patch.end.y):
+			var c := image.get_pixel(x, y)
+			var warmth := c.r8 - c.b8
+			if y > patch.position.y:
+				largest = maxi(largest, previous - warmth)
+			if y < patch.position.y + 2:
+				contrast += warmth
+			elif y >= patch.end.y - 2:
+				contrast -= warmth
+			previous = warmth
+		total += Vector2(largest, 0.5 * contrast)
+	return total / patch.size.x
 
 
 # Scan from the lit cheek into the beard. Track the largest one-pixel
