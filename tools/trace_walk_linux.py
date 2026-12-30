@@ -272,12 +272,19 @@ def report(frame, samples, times):
     write = frame.get("crowd_write", {})
     drive = frame.get("near_drive", {})
     rig = frame.get("near_rig", {})
+    # Both probes time the same PeopleSystem callback. Only the walk
+    # nests its offset and duration inside the capsule counts.
+    if "collision_tick" in frame:
+        tick = frame["collision_tick"]
+        step_start, step_us = tick.get("start_us"), tick.get("duration_us")
+    else:
+        step_start, step_us = frame.get("longest_physics_start_us"), frame.get("longest_physics_step_us")
     for name, offset, duration in (
         ("near_drive_window", drive.get("start_us"), drive.get("duration_us")),
         ("near_rig_window", rig.get("start_us"), rig.get("duration_us")),
         ("crowd_write_window", write.get("start_us"), write.get("duration_us")),
         ("visibility_window", visibility.get("start_us"), visibility.get("duration_us")),
-        ("physics_step_window", frame.get("longest_physics_start_us"), frame.get("longest_physics_step_us")),
+        ("physics_step_window", step_start, step_us),
         ("sim_world_window", frame.get("sim_world_start_us"), frame.get("world_systems_us", {}).get("sim_world.proc")),
     ):
         if (type(offset) is not int or type(duration) is not int or offset < 0 or duration <= 0
@@ -326,7 +333,10 @@ def check_minute(row, crowd, sampled):
 def walk_frames(walk):
     """Retain peaks below 30 ms or beyond the slow-frame limit, once per frame."""
     frames = {f["frame"]: f for f in walk["slow_frames"]}
-    for key in ("longest", "vegetation_peak", "client_peak", "receive_peak", "sim_world_peak", "people_peak"):
+    # A shared frame's full walk record carries physics timestamps that
+    # the shorter people update omits. Prefer it when peaks coincide.
+    for key in ("longest", "vegetation_peak", "client_peak", "receive_peak", "sim_world_peak",
+                "dispatch_peak", "collision_peak", "debris_peak", "people_peak"):
         peak = walk.get(key, {})
         if "unix_ms" in peak:
             frames.setdefault(peak["frame"], peak)

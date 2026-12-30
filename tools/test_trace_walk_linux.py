@@ -316,6 +316,36 @@ class WalkTraceTest(TestCase):
         for offset, duration in [(-1, 2), (0, 0), (10, 255663), (None, 2), (1, -1)]:
             data = self.report(rows, longest_physics_start_us=offset, longest_physics_step_us=duration)
             self.assertNotIn("physics_step_window", data)
+            data = self.report(rows, collision_tick=dict(start_us=offset, duration_us=duration))
+            self.assertNotIn("physics_step_window", data)
+
+    def test_walk_retains_dispatch_collision_and_debris_frames_once(self):
+        slow = [dict(frame=i, unix_ms=i) for i in range(128)]
+        dispatch = dict(frame=135, unix_ms=200, frame_ms=10, dispatch=dict(count=1, slowest_us=950))
+        collision = dict(frame=172, unix_ms=300, frame_ms=9, collision_tick=dict(start_us=2100, duration_us=500))
+        debris = dict(frame=219, unix_ms=400, frame_ms=36)
+        walk = dict(slow_frames=slow, dispatch_peak=dispatch, collision_peak=collision, debris_peak=debris,
+                    people_peak=dict(frame=172, unix_ms=300, frame_ms=9), longest=slow[2])
+        self.assertEqual(list(trace.walk_frames(walk)), slow + [dispatch, collision, debris])
+        walk.update(dispatch_peak=slow[0], debris_peak=collision, collision_peak={})
+        self.assertEqual(list(trace.walk_frames(walk)), slow + [collision])
+
+    def test_walk_capsule_window_matches_the_same_tick_in_the_crowd_probe(self):
+        # Only the middle observation belongs to [100, 140). The surrounding
+        # callbacks have their own waits, and a dispatch duration has no start.
+        rows = [(t, 1, 0, "S", wait, 0, 0, None) for t, wait in
+                [(40, ""), (91, "before"), (106, "inside"), (140, "after"), (301, "")]]
+        tick = dict(start_us=55672, duration_us=40000, targets=3, reused=3, write_us=0)
+        dispatch = dict(count=1, slowest_us=1000)
+        walk = self.report(rows, collision_tick=tick, dispatch=dispatch)
+        crowd = self.report(rows, longest_physics_start_us=55672, longest_physics_step_us=40000)
+        self.assertEqual(walk["physics_step_window"], crowd["physics_step_window"])
+        self.assertEqual(walk["physics_step_window"]["wait_sites"], {"inside": 1})
+        self.assertNotIn("dispatch_window", walk)
+        gap = self.report(rows[:2] + rows[3:], collision_tick=tick)["physics_step_window"]
+        self.assertEqual(gap["interior_samples"], 0)
+        self.assertAlmostEqual(gap["max_sample_gap_overlap_ms"], 40)
+        self.assertNotIn("wait_sites", gap)
 
     def test_world_peak_retained_once_with_its_own_gap(self):
         sample = dict(sim_world_start_us=60000, world_systems_us={"sim_world.proc": 12000})
