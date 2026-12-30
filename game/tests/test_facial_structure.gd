@@ -278,6 +278,25 @@ func test_hairline_shade_tracks_cut() -> void:
 	check_eq(shades[2], 1.0, "unshaded bald forehead")
 
 
+func test_sparse_roots_stay_off_the_crown_and_forehead() -> void:
+	const Capture := preload("res://devtools/people_five_metres.gd")
+	for index: int in [0, 1, 3]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(Capture.AGE_CAST[index])
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var row := m._jaw_start + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.74)
+		var top := m._jaw_start + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(0.992)
+		var front := row + m._jaw_columns / 2
+		check_eq(m._c0[front * 4 + 3], 1.0, "forehead stays bare")
+		for sign_x: int in [-1, 1]:
+			var flank := m._c0[(front + sign_x * 17) * 4 + 3]
+			var rear := m._c0[(front + sign_x * 22) * 4 + 3]
+			check(0.70 < rear and rear < flank and flank < 1.0, "roots shelter both temples towards the back")
+		for i: int in m._jaw_columns:
+			check_eq(m._c0[(top + i) * 4 + 3], 1.0, "crown clear of sparse roots")
+
+
 func test_recessed_ear_light() -> void:
 	# The concha is in shade even when the temple is bare. Keep the
 	# raised fold inside it distinct from both the bowl and the outer rim.
@@ -785,6 +804,25 @@ func test_reused_head_radii_match_direct_profile() -> void:
 			var measured := Vector2(point.x, point.z - centre_z).length()
 			worst = maxf(worst, absf(measured - expected))
 	check(worst < 0.000001, "reused radii match the direct solve to a micrometre")
+
+
+func test_diffuse_scalp_profile_rejects_a_flat_patch_or_seam() -> void:
+	const Capture := preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(26, 11, false, Image.FORMAT_RGB8)
+	var start := Vector2i.ONE
+	patch.fill(Color.BLACK)
+	check(not Capture.scalp_passes(Capture.scalp_profile(patch, start)), "blank frame")
+	for x: int in 24:
+		var value := 120 - x / 2
+		patch.fill_rect(Rect2i(x + 1, 1, 1, 9), Color8(value, value, value))
+	var profile := Capture.scalp_profile(patch, start)
+	check_eq(profile, Vector4(118.5, 114.5, 110.5, 1.0), "three bands and steepest step")
+	check(Capture.scalp_passes(profile), "gentle roll")
+	check(not Capture.scalp_passes(Vector4(120, 120, 120, 0)), "uniform skin")
+	check(not Capture.scalp_passes(Vector4(120, 119, 118, 1)), "negligible falloff")
+	check(not Capture.scalp_passes(Vector4(120, 110, 100, 2)), "excess shade")
+	patch.fill_rect(Rect2i(13, 1, 1, 9), Color8(108, 108, 108))
+	check(not Capture.scalp_passes(Capture.scalp_profile(patch, start)), "seam inside a band")
 
 
 func test_hairline_variation_ignores_gradients_and_isolated_strands() -> void:

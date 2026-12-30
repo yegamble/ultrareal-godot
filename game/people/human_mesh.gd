@@ -1007,6 +1007,10 @@ func _trunk(n: int) -> void:
 	var temple_mm := 0.0 if crowd else (1.65 - 0.65 * _fullness) * smoothstep(18.0, 22.0, p.age)
 	_temple_depth = temple_mm * p.head_h / 230.0
 	_temple_height = 0.463 + 0.45 * (_cheek_height - 0.405)
+	# Follow the receding cut's upper edge beyond the last visible tufts.
+	# Sparse roots still shelter the skin, especially towards the back.
+	var receding := not crowd and p.hair_style == BodyParams.HAIR_BALD
+	var recession := smoothstep(25.0, 75.0, p.age) if receding else 0.0
 	# Use the same resident's depth variation at every detail level.
 	# Remove the age trend in BodyParams before shaping adolescent heads.
 	var growth := clampf((p.age - 12.0) / 6.0, 0.0, 1.0)
@@ -1181,6 +1185,10 @@ func _trunk(n: int) -> void:
 		var temple := 0.0
 		if temple_mm > 0.0 and v > 0.42 and v < 0.70:
 			temple = 0.112 * temple_mm * smoothstep(0.092, 0.0, absf(v - _temple_height - 0.075))
+		var roots := 0.0
+		if receding and rigid_head and v > 0.59:
+			roots = maturity * (0.28 - 0.035 * recession) * smoothstep(0.59, 0.72, v)
+			roots *= smoothstep(0.99, 0.82 - 0.040 * recession, v)
 		# The landmark falloffs depend on rest height, including on
 		# rows where the nose or mouth moves the visible surface.
 		var face_uv := is_head and v >= 0.0
@@ -1327,6 +1335,8 @@ func _trunk(n: int) -> void:
 			elif below_arch and sz > 0.215 and sz < 0.86:
 				# Keep the recess readable in skylight. The crest stays clear.
 				ao -= 0.38 * _under_arch(sz, v)
+			if roots > 0.0:
+				ao *= 1.0 - roots * smoothstep(0.56, -0.68, sz)
 			# Above the jaw the skin shader reads age in centuries.
 			# Keep height through the collar and neck transition.
 			var coord: float = float(p.age) * 0.01 if is_head and v > 0.08 else (yy - raised) / p.height

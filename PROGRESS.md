@@ -2,7 +2,13 @@
 
 Only verified facts go here, newest first.
 
+## 2026-12-30
+
+- [Standing foot placement](BENCHMARKS.md#standing-foot-placement--2026-12-30). Idle residents no longer sample floor heights to rank possible steps. The mixed pose comparison matched on all 50,400 updates. Four stills and 37 turn frames were byte-identical. Both High walks can now run under one Linux trace.
+
 ## 2026-12-29
+
+- [Sparse roots above the temple](docs/reports/crowd-crown-shade.md). The receding cut now darkens gradually towards the remaining hair in shade. The forehead and crown stay clear. [Linux timings](BENCHMARKS.md#sparse-roots--2026-12-29) keep 128 figures.
 
 - [Grey hair and eyebrows](docs/reports/crowd-grey-fringe.md). A finer sweep removed the grooves but failed both side-light checks. The revised cut keeps short tufts behind the ear and the brow leaves a strip of skin above the lid. The smooth crown and wedge at the nape still stand out. [Linux measurements](BENCHMARKS.md#short-grey-hair--2026-12-29) include all 128 residents.
 

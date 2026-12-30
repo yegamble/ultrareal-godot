@@ -2,6 +2,7 @@
 
 Pass --crowd to profile the 50 and 128 walker stress test instead.
 Use --ipc alone to trace the High preset walk over the IPC transport.
+Use --high to run the IPC and native High walks together in suite order.
 Use --minute for a strict 60 s trace (Laptop or 128 walkers) with a 100 ms wall limit.
 Run tools/test_godot.sh once first to import the game. Set GODOT to the
 editor path. Steal time is per virtual CPU, not per process. It can be
@@ -334,17 +335,32 @@ def walk_frames(walk):
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--crowd", action="store_true", help="sample both crowd test populations")
+    route = parser.add_mutually_exclusive_group()
+    route.add_argument("--crowd", action="store_true", help="sample both crowd test populations")
+    route.add_argument("--ipc", action="store_true", help="sample the IPC High walk alone")
+    route.add_argument("--high", action="store_true", help="sample both High walks in one Godot process")
     parser.add_argument("--minute", action="store_true", help="require 60 s with no frame over 100 ms")
-    parser.add_argument("--ipc", action="store_true", help="sample the IPC High walk alone")
     args = parser.parse_args(argv)
-    if args.ipc and (args.crowd or args.minute):
-        parser.error("--ipc cannot be combined with --crowd or --minute")
-    if args.ipc:
+    if args.minute and (args.ipc or args.high):
+        parser.error("--minute requires the Laptop or crowd test")
+    if args.high:
+        args.test = "frametime_walk_people"
+    elif args.ipc:
         args.test = "test_sim_frametime:test_ipc_frametime_walk_people"
     else:
         args.test = "test_cpu_cost_50_and_128_people" if args.crowd else "frametime_walk_laptop"
     return args
+
+
+def report_walk(walk, samples, times):
+    """Frame numbers restart for each transport. Only count this walk's own peak."""
+    sampled = False
+    for frame in walk_frames(walk):
+        tagged = dict(frame, transport=walk["transport"], preset=walk["preset"])
+        covered = report(tagged, samples, times)
+        if frame["frame"] == walk["longest"]["frame"]:
+            sampled = bool(covered)
+    return sampled
 
 
 def main():
@@ -383,6 +399,7 @@ def main():
         times = [s[0] for s in samples]
         measurement = None
         sampled = False
+        walks = []
         for line in output.splitlines():
             if line.startswith("CROWD_FRAME "):
                 frame = json.loads(line.removeprefix("CROWD_FRAME "))
@@ -393,10 +410,14 @@ def main():
                 report(json.loads(line.removeprefix("CROWD_PEAK ")), samples, times)
             elif line.startswith("WALK "):
                 walk = json.loads(line[5:])
-                for frame in walk_frames(walk):
-                    covered = report(frame, samples, times)
-                    if not args.crowd and frame["frame"] == walk["longest"]["frame"]:
-                        measurement, sampled = walk, covered
+                covered = report_walk(walk, samples, times)
+                if not args.crowd:
+                    measurement, sampled = walk, covered
+                walks.append((walk["transport"], walk["preset"], covered))
+        if args.high and walks != [("ipc", "High", True), ("native", "High", True)]:
+            sys.stdout.flush()
+            print(f"TRACE FAILED: expected both sampled High walks, got {walks}", file=sys.stderr)
+            return 1
         if args.minute:
             error = check_minute(measurement, args.crowd, sampled)
             if error:
@@ -404,7 +425,8 @@ def main():
                 sys.stdout.flush()
                 print("TRACE FAILED:", error, file=sys.stderr)
                 return 1
-        if "SCRIPT ERROR" in output or "1 passed, 0 failed" not in output:
+        expected = 2 if args.high else 1
+        if "SCRIPT ERROR" in output or f"{expected} passed, 0 failed" not in output:
             return 1
         return proc.returncode
 

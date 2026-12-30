@@ -1046,7 +1046,9 @@ func _settle_feet(dt: float, body_b: Basis) -> void:
 	var worst: Foot = null
 	var worst_d: float = 0.0
 	for f: Foot in feet:
-		var spot: Vector3 = _idle_spot(f, body_b)
+		# Only horizontal drift and yaw decide whether to step. Query
+		# the floor once a foot has a target, never to rank candidates.
+		var spot := _idle_candidate(f, body_b)
 		var dd: float = Vector2(spot.x - f.anchor.x, spot.z - f.anchor.z).length() + absf(wrapf(f.yaw - _heading_s, -PI, PI)) * 0.25
 		if dd > worst_d:
 			worst_d = dd
@@ -1057,8 +1059,12 @@ func _settle_feet(dt: float, body_b: Basis) -> void:
 		worst.target = _idle_spot(worst, body_b)
 
 
+func _idle_candidate(f: Foot, body_b: Basis) -> Vector3:
+	return pos + body_b * Vector3(f.side * p.hip_x * 1.12, 0.0, -0.015)
+
+
 func _idle_spot(f: Foot, body_b: Basis) -> Vector3:
-	var spot: Vector3 = pos + body_b * Vector3(f.side * p.hip_x * 1.12, 0.0, -0.015)
+	var spot := _idle_candidate(f, body_b)
 	spot.y = _ground(spot, pos.y) + ankle_h
 	return spot
 
