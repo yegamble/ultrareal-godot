@@ -2411,6 +2411,18 @@ func test_capsule_boundaries_between_render_updates() -> void:
 	sys._physics_process_body(0.016)
 	check(p.body.is_valid() and sys.stat_bodies == 1, "an unchanged target still needs a new body")
 
+	# A camera change can put the same resident exactly on a nonintegral
+	# boundary. Squaring this rounded distance can admit the capsule.
+	sys.camera.position = p.pos - Vector3(1, 1, 2)
+	sys.collision_range = p.pos.distance_to(sys.camera.global_position)
+	sys._physics_process_body(0.016)
+	check(not p.body.is_valid() and sys.stat_bodies == 0, "release at rounded camera distance")
+	sys.collision_range += 0.01
+	sys._physics_process_body(0.016)
+	check(p.body.is_valid(), "restore the capsule just inside the new range")
+	sys.camera.position = Vector3.ZERO
+	sys.collision_range = 5.125
+
 	p.pose.w_sit = 1.0
 	p.pose.hips_pos = Vector3(0.25, 0, 0)
 	sys._physics_process_body(0.016)
