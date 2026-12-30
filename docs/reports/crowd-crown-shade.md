@@ -29,3 +29,7 @@ Only the diffuse fixture requires a steady drop of 2–12% and no column step ab
 Five residents aged 35–77 face morning sun on Medium, turn into shade on Laptop and show both profiles under the same sun on Laptop. Each pair of rows shows the original above the revision. In the first resident’s left-facing tile, three 8 × 9 patches starting at (35,21) still brighten from left to right, from 123 to 141. The forehead is in shadow. Facing right, they go from 96 to 127, with the forehead in light. In the last sheet, three samples from a 0.2 second turn at 60 Hz precede the same samples on the revised build.
 
 The independent review saw no cap or moving line in the turn. The root shading still follows a common pattern across receding styles, and the rounded back of the skull meets the neck in a conspicuously straight taper. [Linux results with all 128 residents](../../BENCHMARKS.md#sparse-roots--2026-12-29). Tier 2 Characters remains open.
+
+## Checking foot placement during the turn
+
+After removing unused floor queries, repeat the Medium front, Laptop shaded three-quarter and both Laptop sunlit profiles, then the full 37-frame Laptop turn. All 41 PNGs were byte-identical to ecfdae6. [Paired High walks and pose timings](../../BENCHMARKS.md#standing-foot-placement--2026-12-30) cover the CPU change and the earlier stalls.

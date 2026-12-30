@@ -111,6 +111,25 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Standing foot placement · 2026-12-30
+
+On the same Linux VM as the [sparse roots captures](#sparse-roots--2026-12-29), compare ecfdae6 and f6040f6 headless. Alternate the first version each tick for the five residents in the age fixture, 60 warm ticks and 1,200 measured at 60 Hz. Test each of six activities, a mixed sequence and turning conversationally. In the last two cases vary slope height and support, reverse yaw every 120 ticks and use a 160 ms step every 57 ticks. Across 50,400 comparisons including warmup, the roots, hips, joint transforms, clamp counts and both feet's contact and target data matched exactly.
+
+For idle and conversation separately, ground queries fell from 12,000 to zero. Mixed activity went from 3,205 to 1,277, turning speech from 5,244 to 386 and walking stayed at 4,478. Across two trials, median microseconds per five idle poses moved from 164 to 157 and 183 to 174. Conversation moved from 233 to 227 and 268 to 265. Mixed medians rose from 256 to 265 and 229 to 234. Tail times varied in both directions. The repeatable saving is in calls.
+
+Run `GOMAXPROCS=2 taskset -c 0-3 python3 -B tools/trace_walk_linux.py --high` on each checkout using the same tracing tool from 6b9fddb. Both 30 s walks run in suite order, with each peak checked against its own timestamps.
+
+| Walk | Frames | Wall p99 ms | Wall max ms | People max ms |
+|---|---:|---:|---:|---:|
+| IPC before | 3,604 | 10.68 | 56.38 | 16.21 |
+| IPC revised | 3,593 | 10.45 | 65.72 | 21.63 |
+| Native before | 3,585 | 11.89 | 75.17 | 23.22 |
+| Native revised | 3,612 | 10.93 | 36.35 | 11.40 |
+
+Two earlier full suites on ecfdae6 exceeded the 60 ms people limit in different places. IPC frame 3 took 109.19 ms including 62.92 ms in visibility. Native frame 22 in the second run took 64.03 ms including 43.15 ms on detailed residents. Neither ran mesh jobs. The paired baseline captured 21.74 ms in visibility with 30 ms of virtual CPU steal in the surrounding sample window. Accounting can lag and covers a whole virtual CPU. All wall time counts. These samples cannot establish the cause of the two failures or the historical 255.67 ms hitch.
+
+The [strict minute checks](#complete-walk-intervals) on 6b9fddb with the same affinity and Go settings split. Laptop passed in 8,669 frames with 37 visible at peak, 10.16 ms p99 and 67.96 ms maximum. Crowd **failed** the separate 100 ms wall limit, with all 128 submitted throughout 7,665 frames. Its 129.07 ms maximum included 119.73 ms in people, distributed across detailed drive (15.01), pose (37.30), rig (23.45) and other work. The longest of eight physics steps took 2.19 ms. No major or minor faults or cgroup throttles appeared in the bracket. The independent sampler also slowed, spending 12.37 ms on one task read in a 22.50 ms gap. The peaks at 50 and 128 people occurred 14.89 s apart. This single pair cannot establish periodicity.
+
 ## Sparse roots · 2026-12-29
 
 [Five-metre game comparisons](docs/reports/crowd-crown-shade.md) from f1588c0 to c511bab. Repeat the [short grey hair measurements](#short-grey-hair--2026-12-29) on Linux x86-64, EPYC 9V74 VM, four CPUs of quota, Godot 4.5.2 and Vulkan llvmpipe. Pan across five detailed and 123 shared figures at 1600 × 900. Each version and preset gets ten forced draws with readback after four warm frames, then ten in reverse order after the same warmup. Neither the mesh topology nor the shader changed.
@@ -122,7 +141,7 @@ from the project. Earlier runs used a 1600x900 always-on-top window.
 
 The pooled medians rose 3.0% on Laptop and 4.1% on Medium. Ranges overlap. The two Medium runs differed by 4 ms when the revision ran first and 132 ms when it ran second. This is software rendering with synchronization. It cannot establish the cost on an M2 or MacBook Neo.
 
-For mesh construction, build the same five bodies in 15 batches after two warm batches, in original, revised, revised, original order. The median time per resident across 30 batches moved from 32.45 ms (28.08–70.56) to 31.33 ms (27.56–66.11). Both sets contain 33,928 vertices and 199,728 indices. The extra shading runs when building the detailed mesh. The pose loop and shared templates are unchanged.
+For mesh construction, build the same five bodies in 15 batches after two warm batches, in original, revised, revised, original order. The median time per resident across 30 batches moved from 32.45 ms (28.08–70.56) to 31.33 ms (27.56–66.11). Both sets contain 33,928 vertices and 199,728 indices. The extra shading runs when building the detailed mesh. This shading change leaves the pose loop and shared templates unchanged.
 
 ## Short grey hair · 2026-12-29
 
