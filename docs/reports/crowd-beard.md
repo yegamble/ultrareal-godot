@@ -71,3 +71,42 @@ The suburb replay changed only the mesh on the speaker, with 20 other people vis
 ![Remaining temple edge, Laptop sun and Medium shade at walk frames 0, 24 and 36](../screenshots/realism/crowd-beard-temple.png)
 
 On 33a80af the full local suite failed at 101.29 ms in High native people, including 55.79 ms in visibility. Skipping one redundant history lookup saved 7–12 µs per 128 stationary residents across three paired trials. Each matched 614,400 actor updates and 28,800 boundary cases. This cannot explain the peak. With all 128 residents, draw and primitive counts stayed unchanged. Median draw plus readback against ad92e4c was 1431 → 1450 ms for Laptop and 1441 → 1344 ms for Medium (ten draws after four warm-ups). In the 25 Laptop turns at most 63 pixels per 880×158 strip changed by more than two channel levels. The software renderer varies between launches.
+
+### The temple and forehead at five metres
+
+Compared with 9d97012. In MOT17-09 at 16.9–17.4 s, the short cut darkens gradually behind the ear. An earphone partly obscures it. MOT17-02 at 11.8–13.8 s shows how deep the shadow around a face can get. MOT17-13 at 20.2–20.6 s resolves a silhouette, too little to measure the cut. With head crops scaled to 35×36, the range of seven row means behind the ear was 8.5–21.5 levels in three frames of 09. The blue vest in the game went from 3 to 7.25. The different heads, light and compression make that a diagnostic only.
+
+![Five metres in Laptop sun, oblique light and Medium shade, previous above revised in each pair](../screenshots/realism/crowd-beard-cuts.png)
+
+The clipped hair now sits 2.4–2.8 mm above the ears across three residents at 230 mm head scale, down from 4.0–4.8 mm. The rear keeps its depth. We eased the upper forehead into the brow at both levels of detail. At 65% head height the neutral model recedes 1.07 mm from the brow, down from 1.90 mm. The corresponding hm08 reference section recedes 0.95 mm. The forehead difference is hard to see in the frontal render.
+
+![Four profile crops at three times native size, previous above revised](../screenshots/realism/crowd-beard-helix.png)
+
+Under Laptop morning sun, the fourth person's bright dash above the ear fell from 23.5 to 7 levels. The second person's dark wedge shrank from 105 to 68 near-black pixels. An independent review still found it conspicuous. Reproduce with `people_hair_profile.gd` at 1600×900 using Pillow L. Measure the largest excess over the two vertical neighbours in x1070–1079, y397–407, then count L ≤ 10 in x526–537, y435–448. For the row means, box-resize the 47×55 crop at (522,415) and take columns 4–7 on rows 14–20.
+
+Uniformly shortening the cut raised one walking ridge median to 1.91, failing the 1.5 limit. Keeping the volume behind the ears brought it to 1.38. Across 37 Medium frames, the two medians rose from 1.05/0.87 to 1.38/1.04 and maxima from 1.61/2.25 to 2.46/2.43, below the limit of 4. Before the sleeve pass, over 25 Laptop frames turning from profile, the 99th percentile absolute change between frames stayed at 9 and 8 levels for the two dark cuts in 95×71 head crops. This short replay cannot rule out shimmer.
+
+### Vest and sleeve
+
+The blue shirt in 09 and the draped strap in 02 show folds and shadow where materials meet. Neither is a quilted vest. In our suburb replay the pale sleeve looked plugged into the torso. Its tucked cap was brighter than the exposed sleeve. The near rig now shades the junction in the existing arm vertex data. That alone left a sliver above the armhole. A second pass tucked the first ring 12 mm lower at adult scale.
+
+![Laptop, suburb 7 at 17:15, front, 43° and profile, earlier mesh above the combined revision](../screenshots/realism/crowd-beard-shoulder.png)
+
+Native suburb 7, Laptop, 17:15, speech tick 132, one detailed and 19 shared people. We swapped meshes in the same paused scene, kept the pose and outfit and settled each angle for 12 draws. The previous sleeve data multiplies by one. An earlier hair-only replay timed out during shutdown. This combined replay finished cleanly. Exposure can drift between draws, so compare neighbouring regions in each frame.
+
+In the front view, 30 of 42 pixels over the shoulder were sleeve-like before and zero after (blue minus red < 82 at x763–776 and y495–497, zero in the three rows below on both). In profile the sleeve cap went from 6.28 levels brighter than the sleeve face to 0.87 darker. Compare x807–822 at y510–514 against y522–530. The side edges went from 1.53 brighter to 7.11 darker. Medium arm swings, sitting and raised-arm poses still show a hard edge, especially when the shoulder rotates forward. The regular quilting and painted edge behind the ear remain visible at five metres.
+
+### Gait and rendering cost
+
+Reused landing distance, transfer angle and the rotated offset of a flat supporting foot. The update still rounds through the ball position. Compared with 9d97012 across 28,800 frames including turns, stairs, stopping and sitting, all 43 joint rotations and both foot states matched exactly. Across 1,080 alternating quartets of 60 updates per block, median traced gait plus balance went from 23.79 to 22.23 µs per pose. Whole updates with inputs in 1,800 untraced quartets went from 72.05 to 71.05 µs. Reversing load and block order changed the estimated saving from −1.16% to +4.55%. No reliable whole-frame gain or resolution of the historical 255.7 ms hitch.
+
+Godot 4.5.2, Linux llvmpipe, 5 detailed and 123 shared residents throughout. No extra geometry or draws. Four warm-ups then ten draws with readback per launch. Times in milliseconds.
+
+| Preset | Draws | Primitives | Earlier → revised | Reverse order, earlier → revised |
+|---|---:|---:|---:|---:|
+| Laptop sun | 35 | 974,985 | 1256 → 1360 | 1278 → 1710 |
+| Medium shade | 15 | 324,995 | 1276 → 1346 | 1296 → 1313 |
+
+First revised launches peaked at 22.0 and 9.3 seconds. The reverse-order runs peaked at 2.38 and 1.94 seconds after warm-up. We only recorded pipeline counters for the repeat, so the origin of those initial stalls is unverified.
+
+We alternated the earlier and revised meshes and materials in one Laptop process. Two settling draws left extra calls, so we discarded that run. With four settling draws and four samples in each of eight blocks, all measured frames had 35 calls, 974,985 primitives and the same specialization count. Median draw plus readback was 1312 → 1228 ms. Mean differences of block medians were +281 ms in ABBA and −149 ms in BAAB. A was the earlier build. Separate launches were slower after the change and the alternating results disagree by order. These software timings establish neither a speedup nor performance on an M2-class GPU or a MacBook Neo.
