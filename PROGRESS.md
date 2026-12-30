@@ -4,6 +4,7 @@ Only verified facts go here, newest first.
 
 ## 2026-12-30
 
+- [Scalp lighting in shade](docs/reports/crowd-crown-ripple.md). Over 37 walking frames the median bright ridge fell from 2.86 to 0.75 luma levels at five metres. The dark patch behind the ear and heavy eye sockets still need work. The Linux walk trace now isolates the longest pedestrian physics callback.
 - [Silver beards at five metres](docs/reports/crowd-silver-beard.md). Shaping the shell brought the light and colour edges within half a pixel on the held profile. The same ridge still repeats across three scalps in shade. Mixed-distance collider scans cost less, with no confirmed fix for the 255.7 ms hitch.
 - [Light under the chin](docs/reports/crowd-throat-contour.md). The throat changes angle more gradually on ten heads. Seeing skin between short beard fibres shrank a dark patch from 57 to 37 of 195 pixels at five metres. The silver beard still cuts sharply across the cheek. Walk traces now name the slowest message callback. The 255.7 ms hitch remains open.
 - [Blinks on a turn](docs/reports/crowd-closing-lids.md). The 32 timing cases now pass, including 11 turns that missed full closure. At five metres the filtered iris fades earlier, though brief blinks in shade still look like squints. The jaw and neck meet abruptly in profile.
