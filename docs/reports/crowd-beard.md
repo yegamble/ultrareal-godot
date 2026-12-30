@@ -47,3 +47,13 @@ On 2e283d7 the full local suite failed one test. Laptop frame 556 spent 90.8 ms 
 The trace now separates aiming, rotations and eye and cheek movement within the same longest step. With the sampler on a separate vCPU, Laptop frame 2051 spent 77.3 ms in people. That step took 11, 14 and 1 µs respectively. Visibility took 37.8 ms and upper-body targets 37.8 ms. High native peaked at 100.1 ms with a 96.4 ms sampler gap. Swapping CPU affinity did not eliminate spikes. In another Laptop frame, 83.3 ms landed in batch setup. Between 11.8 and 91.8 ms into the frame, the sampled thread and CPU steal counters stayed flat. In the next 9.5 ms they advanced by 83.8 and 90 ms respectively. Late accounting prevents attributing those intervals to a specific call. Neither counter is deducted from the tests.
 
 Both crowd images and all 25 turn frames still matched after splitting the timer. Repeat draw plus readback medians were 1847 and 1386 ms on Laptop and Medium, with unchanged model, draw and primitive counts. The software timings vary substantially even for an identical image.
+
+### Contact shadows and the heartbeat
+
+The local suite on 1939bbc missed a deliberate 400 ms stop. The heartbeat now signals readiness after its first timestamp and covers time between wakes through shutdown. After joining, only the overlapping delay counts toward each stalled frame. A regression keeps an adjacent stall visible. All 20 stop and resume trials passed. The next full suite on 004e64b passed the heartbeat checks, but Laptop frame 928 took 125.7 ms in people, including 11.5 ms under contacts.
+
+In MOT17-09 at 17.0–17.2 s the rear heel rises over a small toe shadow. In [MOT17-02 at 12.0–12.4 s](https://motchallenge.net/sequenceVideos/MOT17-02-DPM-raw.mp4#t=12,12.4) the leading sole flattens as the rear foot rolls forward. Sharing dimensions and fade kept both projections independent. Across 60 paired blocks of 1,200 updates the median saving per person was 0.54 µs standing, 0.74 µs walking and 0.52 µs walking with distance fade. All 7,200 slot checks matched. These savings cannot account for the spike.
+
+![Ten contact projectors in a five-metre walking replay, cropped to the central shoes](../screenshots/realism/crowd-beard-contacts.png)
+
+Both 128-person frames matched ad92e4c byte for byte. Laptop sun above, Medium shade below with the projectors explicitly enabled for this comparison. Standard Medium uses screen-space occlusion. Ten held draws plus readback after four warm-ups gave medians of 1498 → 1733 and 1341 → 1615 ms respectively. This excludes the contact update. A separate Laptop walk with the sampler on CPU 0 and the game on CPUs 1–4 peaked at 34.4 ms in people but failed at 12.24 ms p99. No quota throttles during that run.
