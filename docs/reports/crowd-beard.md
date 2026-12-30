@@ -2,7 +2,7 @@
 
 Tier 2 Characters stays open. [MOT17-09 at 17.20–17.40 s](https://motchallenge.net/sequenceVideos/MOT17-09-DPM-raw.mp4#t=17.2,17.4) shows a gradual transition into short fibres as a head turns. An earphone cord partly obscures the jaw. The denser beard in [MOT17-13 at 20.28–20.64 s](https://motchallenge.net/sequenceVideos/MOT17-13-DPM-raw.mp4#t=20.28,20.64) reads as one mass. That head spans about 20 pixels, too few for a brightness target.
 
-Each pair shows 9034627 above the revision. The camera is five metres from the eyes with a 42° vertical field of view. Coordinates below refer to the 1600×900 source frames.
+The first three comparisons show 9034627 above the beard revision. The camera is five metres from the eyes with a 42° vertical field of view. Coordinates below refer to the 1600×900 source frames.
 
 ![Suburb 7, front, three-quarter and profile](../screenshots/realism/crowd-beard-street.png)
 
@@ -57,3 +57,17 @@ In MOT17-09 at 17.0–17.2 s the rear heel rises over a small toe shadow. In [MO
 ![Ten contact projectors in a five-metre walking replay, cropped to the central shoes](../screenshots/realism/crowd-beard-contacts.png)
 
 Both 128-person frames matched ad92e4c byte for byte. Laptop sun above, Medium shade below with the projectors explicitly enabled for this comparison. Standard Medium uses screen-space occlusion. Ten held draws plus readback after four warm-ups gave medians of 1498 → 1733 and 1341 → 1615 ms respectively. This excludes the contact update. A separate Laptop walk with the sampler on CPU 0 and the game on CPUs 1–4 peaked at 34.4 ms in people but failed at 12.24 ms p99. No quota throttles during that run.
+
+### Profile feedback at five metres
+
+MOT17-09 at 17.10–17.40 s shows a softer transition behind the ear. MOT17-13 supports the broad shape only. The two lower rows of close receding cuts now taper surface normals and hair coverage together toward the ear. The mean steepest one-row rise behind it (Pillow L, x798–808, y455–467 inclusive) fell from 15.55 to 11.27 in Laptop side light and 6.64 to 5.00 in Medium shade. Two wider fades gave 11.73 and 12.00 in side light. These are game comparisons with 33a80af. The controlled views use separate launches, ten draws and the same speech pose, with the sun direction reflected across X for side light.
+
+![Threefold nearest-neighbour crops, original left, revision right, side light above shade](../screenshots/realism/crowd-beard-profile.png)
+
+The suburb replay changed only the mesh on the speaker, with 20 other people visible. The profile result was smaller at 12.73 → 11.18. The independent review saw little difference from the front or at an angle. In the 37-frame Medium walk the two measured nape ridges peaked at 1.61 and 2.25 against the existing limit of 4. Four of the five subjects still show a similar upper band. Check the temple and transitions between detail levels next.
+
+![Suburb 7 at 17:15, previous mesh above the new one](../screenshots/realism/crowd-beard-hairline.png)
+
+![Remaining temple edge, Laptop sun and Medium shade at walk frames 0, 24 and 36](../screenshots/realism/crowd-beard-temple.png)
+
+On 33a80af the full local suite failed at 101.29 ms in High native people, including 55.79 ms in visibility. Skipping one redundant history lookup saved 7–12 µs per 128 stationary residents across three paired trials. Each matched 614,400 actor updates and 28,800 boundary cases. This cannot explain the peak. With all 128 residents, draw and primitive counts stayed unchanged. Median draw plus readback against ad92e4c was 1431 → 1450 ms for Laptop and 1441 → 1344 ms for Medium (ten draws after four warm-ups). In the 25 Laptop turns at most 63 pixels per 880×158 strip changed by more than two channel levels. The software renderer varies between launches.
