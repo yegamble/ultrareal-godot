@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-30
 
+- [Gaze and nape at five metres](docs/reports/crowd-neck-profile.md). The 80-year-old walking replay went from +6.78° to −1.18° of head elevation. Thinning hair lies closer to the neck. A dark wedge remains behind the ear. [Both minute traces passed](BENCHMARKS.md#head-pitch-and-nape--2026-12-30) with 128 submitted throughout the crowd run. Earlier stalls remain unexplained.
+
 - [Standing foot placement](BENCHMARKS.md#standing-foot-placement--2026-12-30). Idle residents no longer sample floor heights to rank possible steps. The mixed pose comparison matched on all 50,400 updates. Four stills and 37 turn frames were byte-identical. Both High walks can now run under one Linux trace.
 
 ## 2026-12-29

@@ -27,3 +27,21 @@ Independent review found that the brightest upward step from dark hair to skin f
 | Blue | 12.9 | 9.7 | 9.0 | 8.7 |
 
 The red cut now peaks in the same row in at most three columns. The dark cut still lines up in seven. These are checks for a straight lighting edge in one pose. The sharpest remaining differences include the solid dark mass behind the ear and the similar skull outlines.
+
+## Checking another street pose
+
+![Walking replay at five metres, previous above revised](../screenshots/realism/crowd-neck-walk.png)
+
+For a controlled Laptop replay, use the [suburb 7 setup](crowd-crown-shade.md) and assign the detailed slot to the same 80-year-old resident from that world in each run. This is a staged walk at 1.28 m/s for 102 ticks, ending at the same place. Head elevation went from +6.78° to −1.18°. The first profile camera hit a wall. For both replacements keep the front camera and turn the paused root −90° in place. The door behind the walker changed state and active counts differed (34 and 35 in profile, 38 in the other views). All views submitted one detailed and 19 shared figures. The baseline front run warned of leaked ObjectDB instances at shutdown.
+
+![Upright speaking control, previous above revised](../screenshots/realism/crowd-neck-street.png)
+
+The 61-year-old has no stoop and deliberately looks up at a speaker. The replay kept that pose. The profile difference is subtle. Both runs had 35 active, one detailed and 19 shared figures.
+
+![Diffuse and reversed sun pairs, previous above revised](../screenshots/realism/crowd-neck-light.png)
+
+On Medium, the blue shirt's peak step dropped from 10.7 to 4.2 in shade and 43.5 to 13.9 after reversing the sun's horizontal X component. The point behind the ear remains visible. The [diffuse upper scalp check](crowd-crown-shade.md) still passed on Laptop and Medium.
+
+![Speaking turn in sun, frames 24, 30 and 36 before and after](../screenshots/realism/crowd-neck-turn.png)
+
+In the Laptop turn the relative yaw changed by 0.009 radians per tick as speech advanced. Peak mean absolute luma change per tick stayed at 1.78 or lower over frames 24–36 in each 73 × 74 head region. There is still blur mid-turn. [Linux timings and the full 128-person test](../../BENCHMARKS.md#head-pitch-and-nape--2026-12-30). Tier 2 Characters remains open.
