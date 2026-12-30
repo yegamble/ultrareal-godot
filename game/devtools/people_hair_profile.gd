@@ -1,7 +1,8 @@
 extends "res://devtools/people_preview.gd"
-## Check dark receding hair at five metres in morning sun and in shade.
+## Check shaded eyes and dark receding hair at five metres in morning sun and in shade.
 ## Run with --fixed-fps 60 --disable-render-loop and pass <directory> Laptop
 ## for the sunlit profile or <directory> Medium for the 37-frame walk.
+## Pass <directory> Laptop eyes to check eye contrast with an oblique view.
 
 const Cast = preload("res://devtools/people_five_metres.gd")
 const DT := 1.0 / 60.0
@@ -13,7 +14,13 @@ func _run(preset: String) -> void:
 		push_error("Expected Laptop or Medium")
 		quit(1)
 		return
+	var args := OS.get_cmdline_user_args()
+	var oblique := args.size() > 2 and args[2] == "eyes"
 	var shade := preset == "Medium"
+	if oblique and shade:
+		push_error("The oblique eye check needs Laptop")
+		quit(1)
+		return
 	var settings: Node = root.get_node("Settings")
 	settings.apply_preset(settings.PRESET_NAMES.find(preset))
 	BenchUtil.set_render_size(Vector2i(1600, 900))
@@ -49,6 +56,7 @@ func _run(preset: String) -> void:
 	# Keep the stride and head bob while tracking each walker's root.
 	var eyes := PackedVector2Array()
 	var anchors: Array[Transform3D] = []
+	var angle := -0.66 if oblique else (-1.62 if shade else 1.38)
 	var focal := 450.0 / tan(deg_to_rad(cam.fov * 0.5))
 	var cast: Array[Dictionary] = [Cast.AGE_CAST[1], Cast.RESIDENTS[4], Cast.RESIDENTS[2], Cast.AGE_CAST[3], Cast.AGE_CAST[0]]
 	for i: int in cast.size():
@@ -56,7 +64,10 @@ func _run(preset: String) -> void:
 		if i != 4:
 			person.flags = int(person.flags) | BodyParams.FLAG_BEARD
 		if i == 1:
-			person.skin = 190
+			person.skin = 36 if oblique else 190
+		if oblique and i == 3:
+			person.skin = 112
+			person.age_years = 70
 		_person(person, Vector3.ZERO, 0.0)
 		var p := rigs[i].params
 		var bearing := atan((i - 2) * 270.0 / focal)
@@ -68,7 +79,7 @@ func _run(preset: String) -> void:
 		pose.outdoors = true
 		pose.snap(Vector3.ZERO, 0.0)
 		poses[i] = pose
-		var heading := (-1.62 if shade else 1.38) - bearing
+		var heading := angle - bearing
 		anchors.append(Transform3D(Basis(Vector3.UP, heading), at))
 
 	var peaks: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array()]
@@ -97,6 +108,15 @@ func _run(preset: String) -> void:
 		if image.get_size() != Vector2i(1600, 900):
 			push_error("Expected 1600×900")
 			quit(1)
+			return
+		if oblique:
+			BenchUtil.save_image(image, out_dir.path_join("eyes.png"))
+			var left := eye_ratio(image, Vector2i(eyes[1]) + Vector2i(-16, 10))
+			var right := eye_ratio(image, Vector2i(eyes[1]) + Vector2i(-2, 10))
+			var older := eye_ratio(image, Vector2i(eyes[3]) + Vector2i(-33, 12))
+			var ratios := Vector3(left, right, older)
+			print("Eye to cheek ratios ", ratios)
+			quit(0 if eye_contrast_passes(ratios) else 1)
 			return
 		if tick in [132, 156, 168]:
 			BenchUtil.save_image(image, out_dir.path_join("profile-%02d.png" % (tick - 132)))
@@ -178,3 +198,35 @@ static func hair_ridge(image: Image, eye: Vector2i) -> float:
 			line.append(_y(image.get_pixel(col, y)) - 0.5 * sides)
 		peak = maxf(peak, _median(line))
 	return peak
+
+
+# Bounds for this fixture. Lift the two blocked pupils without washing
+# them into the cheek. The older walker's one visible eye is a control.
+static func eye_contrast_passes(ratios: Vector3) -> bool:
+	return (ratios.x >= 0.22 and ratios.x <= 0.44
+		and ratios.y >= 0.15 and ratios.y <= 0.40
+		and ratios.z >= 0.14 and ratios.z <= 0.36)
+
+
+# Mean luma in the darkest 3 × 2 patch within two pixels of the
+# expected pupil, relative to the same area on the upper cheek.
+static func eye_ratio(image: Image, centre: Vector2i) -> float:
+	var eye := INF
+	var best := centre
+	for dx: int in range(-2, 3):
+		for dy: int in range(-2, 3):
+			var at := centre + Vector2i(dx - 1, dy)
+			var level := _mean_eye_patch(image, at)
+			if level < eye:
+				eye = level
+				best = at
+	var cheek := _mean_eye_patch(image, best + Vector2i(0, 4))
+	return eye / cheek if cheek > 0.0 else INF
+
+
+static func _mean_eye_patch(image: Image, at: Vector2i) -> float:
+	var value := 0.0
+	for y: int in 2:
+		for x: int in 3:
+			value += _y(image.get_pixelv(at + Vector2i(x, y)))
+	return value / 6.0

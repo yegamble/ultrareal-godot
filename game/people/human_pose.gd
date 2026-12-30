@@ -2070,6 +2070,17 @@ func update_crowd(dt: float, paired_turn: float = -1.0) -> void:
 		react_t -= dt
 		if react_t <= 0.0:
 			reaction = REACT_NONE
+	# Settled legs can outlast a glance or a final syllable. Reuse the
+	# whole pose only once both have finished and the sample is unchanged.
+	if (activity != ACT_WALK and activity < ACT_TALK and _crowd_settled
+			and activity == _crowd_act and pos == _last_pos and pos.y == _crowd_y
+			and heading == _heading_s and absf(_look_yaw) < 0.005
+			and crowd_pitch == 0.0 and crowd_jaw == 0.0):
+		attention = Vector4.ZERO
+		_eye_lead = 0.0
+		crowd_yaw = _look_yaw
+		speed = 0.0
+		return
 	var ds: float = 0.0
 	if _has_last:
 		ds = Vector2(pos.x - _last_pos.x, pos.z - _last_pos.z).length()

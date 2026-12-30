@@ -54,12 +54,15 @@ class FrameTail extends Node:
 			gaps_us.append(step_start - physics_end)
 		# The callback can release fragments or wake queued bodies. Snapshot
 		# before each tick without triggering active_count()'s lazy recount.
-		debris_counts.append(Vector3i(debris.debris_count(), debris.fragment_count(), debris.waiting_count()))
+		if debris != null:
+			debris_counts.append(Vector3i(debris.debris_count(), debris.fragment_count(), debris.waiting_count()))
 		steps += 1
 
 	func _physics_process(_delta: float) -> void:
 		physics_end = Time.get_ticks_usec()
 		callbacks_us.append(physics_end - step_start)
+		if debris == null:
+			return  # Flights time boundaries only, without enabling per-system probes.
 		# FrameProbe accumulates until the next process frame. Difference
 		# successive totals to isolate each catch-up tick without draining it.
 		var tick: Dictionary = {}
@@ -71,8 +74,58 @@ class FrameTail extends Node:
 			previous[label] = total
 		systems.append(tick)
 
+	# Process signals bracket one variable update and zero or more fixed ticks.
+	# Copy the intervals only when retaining a frame. Later ticks reuse both arrays.
+	func boundaries(last: int, now: int) -> Dictionary:
+		var fixed := steps > 0 and physics_start >= process_end and physics_end >= physics_start
+		var start := physics_start if fixed else now
+		var end := physics_end if fixed else now
+		return {
+			"frame_ms": (now - last) * 0.001, "process_ms": (process_end - last) * 0.001,
+			"between_ms": (start - process_end) * 0.001, "physics_ms": (end - start) * 0.001,
+			"after_physics_ms": (now - end) * 0.001, "has_physics": fixed,
+			"physics_steps": steps if fixed else 0,
+			"physics_callbacks_us": callbacks_us.duplicate() if fixed else PackedInt64Array(),
+			"physics_gaps_us": gaps_us.duplicate() if fixed else PackedInt64Array(),
+		}
+
 
 const STALL_MS: float = 250.0
+
+
+func _frame_tail(debris: DebrisSystem = null) -> FrameTail:
+	var tail := FrameTail.new()
+	tail.debris = debris
+	tail.process_priority = 100000
+	tail.process_physics_priority = 100000
+	add(tail)
+	tree.physics_frame.connect(tail.physics_begin)
+	return tail
+
+
+func test_retained_frame_boundaries() -> void:
+	var tail := FrameTail.new()
+	tail.process_end = 3000
+	tail.physics_start = 4000
+	tail.physics_end = 9000
+	tail.steps = 2
+	tail.callbacks_us.append_array(PackedInt64Array([500, 750]))
+	tail.gaps_us.append(3750)
+	var peak := tail.boundaries(1000, 11000)
+	tail.steps = 0
+	tail.process_end = 14000
+	var idle := tail.boundaries(11000, 15500)
+	tail.callbacks_us.clear()
+	tail.gaps_us.clear()
+	tail.free()
+	check_eq(peak.process_ms, 2.0, "time through the end of process")
+	check_eq(peak.between_ms, 1.0, "time until first physics tick")
+	check_eq(peak.physics_ms, 5.0, "physics span includes the gap")
+	check_eq(peak.after_physics_ms, 2.0, "time after last tick")
+	check_eq(peak.physics_callbacks_us, PackedInt64Array([500, 750]), "captured ticks survive reuse")
+	check_eq(peak.physics_gaps_us, PackedInt64Array([3750]), "gap between catch-up ticks")
+	check(not idle.has_physics and idle.physics_callbacks_us.is_empty() and idle.physics_gaps_us.is_empty(), "no stale ticks")
+	check_eq(idle.between_ms, 1.5, "no ticks between process and next signal")
 
 
 func test_ipc_frametime_suburb_flight() -> void:
@@ -116,6 +169,9 @@ func _flight(transport: String) -> void:
 	var people_ms := PackedFloat32Array()
 	var own := PackedFloat32Array()
 	var stalls: Array = []   # [frame ms, own ms, heartbeat late ms] of frames over STALL_MS
+	var tail := _frame_tail()
+	var longest: Dictionary = {}
+	var peak_us := -1
 	var hb := StallDetector.new()
 	hb.start()
 	var t_start: int = Time.get_ticks_usec()
@@ -132,6 +188,18 @@ func _flight(transport: String) -> void:
 		var t: float = float(now - t_start) / 1e6
 		var fms: float = float(now - last) * 0.001
 		frame_ms.append(fms)
+		if now - last > peak_us:
+			peak_us = now - last
+			longest = tail.boundaries(last, now)
+			longest.frame = frame_ms.size()
+			longest.end_us = now
+			longest.unix_ms = Time.get_unix_time_from_system() * 1000.0 - (Time.get_ticks_usec() - now) * 0.001
+			longest.people_ms = w.people.stat_update_ms
+			longest.pump_ms = h.client.stat_pump_ms
+			longest.apply_ms = w.stat_apply_ms
+			longest.terrain_ms = w.terrain.stats_last_commit_ms
+			longest.building_ms = w.buildings.stat_last_commit_ms
+		tail.steps = 0
 		last = now
 		var d: float = fmod(t * speed, total)
 		var seg: int = 0
@@ -151,11 +219,17 @@ func _flight(transport: String) -> void:
 		if fms > STALL_MS:
 			stalls.append([snappedf(fms, 0.1), snappedf(o, 0.1), snappedf(hb.max_late_ms(now - int(fms * 1000.0), now), 0.1)])
 	hb.stop()
+	if not longest.is_empty():
+		longest.heartbeat_late_ms = hb.max_late_ms(longest.end_us - peak_us, longest.end_us)
+		check(minf(longest.process_ms, longest.between_ms) >= 0.0 and longest.after_physics_ms >= 0.0, "flight boundaries stay in the frame")
+		var sum_ms: float = longest.process_ms + longest.between_ms + longest.physics_ms + longest.after_physics_ms
+		check_near(sum_ms, longest.frame_ms, 0.001, "flight phases cover the longest frame")
 	var fs: Dictionary = FrameStats.summarize(frame_ms)
+	check_near(longest.get("frame_ms", -1.0), fs.get("max_ms", 0.0), 0.001, "flight trace retains the actual maximum")
 	var res: Dictionary = {
 		"preset": "Low", "transport": transport, "duration_s": dur_s, "measured_s": (last - t_start) / 1e6, "speed_mps": speed, "frames": frame_ms.size(),
 		"headless": DisplayServer.get_name() == "headless",
-		"frame_ms": fs, "pump_ms": FrameStats.summarize(pump), "apply_ms": FrameStats.summarize(apply),
+		"frame_ms": fs, "longest": longest, "pump_ms": FrameStats.summarize(pump), "apply_ms": FrameStats.summarize(apply),
 		"terrain_commit_ms": FrameStats.summarize(tcommit), "building_commit_ms": FrameStats.summarize(bcommit),
 		"people_ms": FrameStats.summarize(people_ms), "own_main_thread_ms": FrameStats.summarize(own), "stalls": stalls,
 		"chunks_received": h.client.stat_chunks - chunks0, "mb_received": float(h.client.stat_bytes - bytes0) / 1048576.0,
@@ -446,12 +520,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 	var props_max: int = 0
 	var uploads_max: int = 0
 	var dropped_busy: int = 0
-	var tail := FrameTail.new()
-	tail.debris = w.debris
-	tail.process_priority = 100000
-	tail.process_physics_priority = 100000
-	add(tail)
-	tree.physics_frame.connect(tail.physics_begin)
+	var tail := _frame_tail(w.debris)
 	# The heartbeat samples another thread. On Linux also measure how long
 	# this thread was runnable but waiting for a CPU during the same frame.
 	const SCHED := "/proc/thread-self/schedstat"
@@ -520,21 +589,14 @@ func _walk(transport: String, preset: String = "High") -> void:
 		if (is_peak or slow or is_receive_peak or is_client_peak or is_vegetation_peak or is_sim_world_peak
 				or is_debris_peak or is_dispatch_peak or tick_time > peak_tick_us or people_us > peak_people_us) and tail.process_end >= last:
 			peak_us = maxi(peak_us, now - last)
-			var has_physics: bool = tail.physics_start >= tail.process_end and tail.physics_end >= tail.physics_start
-			var start: int = tail.physics_start if has_physics else now
-			var end: int = tail.physics_end if has_physics else now
-			sample = {"frame": frame_ms.size() + 1, "elapsed_s": t, "frame_ms": fms,
-				"process_ms": (tail.process_end - last) * 0.001,
-				"walk_bookkeeping_us": bookkeeping_us,
-				"walk_steps_us": {"capture": capture_us, "schedstat": schedstat_us, "viewer": walk_viewer_us,
-					"record": bookkeeping_us - capture_us - schedstat_us - walk_viewer_us},
-				"between_ms": (start - tail.process_end) * 0.001,
-				"physics_ms": (end - start) * 0.001, "after_physics_ms": (now - end) * 0.001,
-				"has_physics": has_physics, "physics_steps": tail.steps if has_physics else 0,
-				"physics_systems_us": tail.systems.duplicate() if has_physics else [],
-				"physics_debris": tail.debris_ticks() if has_physics else [],
-				"physics_callbacks_us": tail.callbacks_us.duplicate() if has_physics else PackedInt64Array(),
-				"physics_gaps_us": tail.gaps_us.duplicate() if has_physics else PackedInt64Array()}
+			sample = tail.boundaries(last, now)
+			sample.frame = frame_ms.size() + 1
+			sample.elapsed_s = t
+			sample.walk_bookkeeping_us = bookkeeping_us
+			sample.walk_steps_us = {"capture": capture_us, "schedstat": schedstat_us, "viewer": walk_viewer_us,
+				"record": bookkeeping_us - capture_us - schedstat_us - walk_viewer_us}
+			sample.physics_systems_us = tail.systems.duplicate() if sample.has_physics else []
+			sample.physics_debris = tail.debris_ticks() if sample.has_physics else []
 			# Keep the slowest capsule scan distinct from totals over all
 			# catch-up ticks. No body writes can mean either reuse or no targets.
 			if tick_time >= 0:
