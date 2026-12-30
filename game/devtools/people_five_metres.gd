@@ -12,6 +12,7 @@ extends "res://devtools/people_preview.gd"
 ## Append "check-tied" to "residents Medium check-lid" for the gathered hair.
 ## Append "check-rest" to "residents Medium check-lid" for two resting mouths.
 ## Use "residents Laptop speech" to check five open mouths in shade.
+## Use "residents Laptop moustache" to check the dark tips above a speaking lip.
 ## Use "residents Laptop shade check-socket" for the shadow area, tint and return to skin in shade.
 ## Use "age Medium check-age" for the cheek. Insert "side" before
 ## "check-age" for the temple and nape pan on Medium or Laptop.
@@ -101,7 +102,7 @@ func _run(mode: String) -> void:
 		valid = mode == "residents" and args[2].capitalize() in ["Laptop", "Medium"]
 	if variant == "check-lid":
 		valid = mode == "residents" and args[2].capitalize() == "Medium"
-	if variant == "speech":
+	if variant in ["speech", "moustache"]:
 		valid = mode == "residents" and args[2].capitalize() == "Laptop"
 	var verify_dark := args.has("check-dark")
 	if verify_dark and (mode != "age" or variant not in ["forelock", "oblique"]):
@@ -170,7 +171,8 @@ func _run(mode: String) -> void:
 					node.environment.ambient_light_color = Color.WHITE
 			elif node is DirectionalLight3D:
 				settings.apply_to_sun(node)
-				var shaded := variant in ["shade", "skyline", "speech", "bridge", "receding", "forelock", "nape", "crown", "oblique"]
+				var shaded := variant in ["shade", "skyline", "speech", "moustache", "bridge",
+						"receding", "forelock", "nape", "crown", "oblique"]
 				if shaded or ((variant == "trim" or blink_test) and args[2].capitalize() == "Laptop"):
 					node.visible = false
 				elif variant in ["side", "turn", "trim", "silver"]:
@@ -184,8 +186,8 @@ func _run(mode: String) -> void:
 			push_error("Repeated dark notches in the receding hair behind the ear")
 		quit(0 if passed else 1)
 		return
-	if variant == "speech":
-		var passed := await _speech()
+	if variant in ["speech", "moustache"]:
+		var passed := await _speech(variant == "moustache")
 		if not passed:
 			push_error("Lost lip separation or a heavy opening across the speaking cast")
 		quit(0 if passed else 1)
@@ -1791,12 +1793,18 @@ static func hairline_variation(image: Image, at: Vector2i) -> float:
 
 # Hold the same syllable under skylight. Each eye line is five metres
 # from the camera. Turn each torso relative to its own camera ray.
-func _speech() -> bool:
+func _speech(moustache: bool) -> bool:
 	cam.position = Vector3.UP * 1.55
 	cam.fov = 42.0
 	var focal := 450.0 / tan(deg_to_rad(cam.fov * 0.5))
 	for i: int in RESIDENTS.size():
-		_person(RESIDENTS[i], Vector3.ZERO, 0.0)
+		var identity: Dictionary = RESIDENTS[i]
+		var check_tips := moustache and i == 1
+		if check_tips:
+			identity = RESIDENTS[4].duplicate()
+			identity.flags = int(identity.flags) | BodyParams.FLAG_BEARD
+			identity.skin = 36
+		_person(identity, Vector3.ZERO, 0.0)
 		# Start directly in conversation, without the preview's idle tick.
 		var pose := HumanPose.new(poses[i].p)
 		pose.activity = HumanPose.ACT_TALK
@@ -1812,7 +1820,7 @@ func _speech() -> bool:
 		var angle := atan((i - 2) * 270.0 / focal)
 		var height := pose.p.eye_y - cam.position.y
 		var at := Vector3(sin(angle), 0, -cos(angle)) * sqrt(25.0 - height * height)
-		var facing := Basis(Vector3.UP, 0.65 - angle)
+		var facing := Basis(Vector3.UP, (-0.13 if check_tips else 0.65) - angle)
 		rigs[i].global_transform = Transform3D(facing, at - facing * pose.pos) * pose.root
 		rigs[i].apply_pose(pose)
 	for frame: int in 12:
@@ -1822,6 +1830,27 @@ func _speech() -> bool:
 	if image.get_size() != Vector2i(1600, 900):
 		return false
 	BenchUtil.save_image(image, out_dir.path_join("speech.png"))
+	if moustache:
+		# Average each lobe over three columns and two rows, skipping
+		# the parting. Keep both the tips and the opening distinct from
+		# the intervening upper lip.
+		var passed := true
+		for side: int in 2:
+			var tips := 0.0
+			var rim := 0.0
+			var opening := 0.0
+			for dx: int in 3:
+				var x := 538 + side * 5 + dx
+				tips += _luma(image.get_pixel(x, 460)) + _luma(image.get_pixel(x, 461))
+				rim += _luma(image.get_pixel(x, 462)) + _luma(image.get_pixel(x, 463))
+				opening += _luma(image.get_pixel(539 + side * 3 + dx, 464))
+			if rim <= 0.0:
+				return false
+			var hair := tips / rim
+			var gap := 2.0 * opening / rim
+			print("Side ", side, " moustache and opening relative to upper lip ", hair, " ", gap)
+			passed = passed and hair > 0.55 and hair < 0.86 and gap > 0.30 and gap < 0.80
+		return passed
 	# Compare with skin four rows above and below. On the bearded
 	# profile that would sample the moustache and the hollow under the
 	# lip. Use the immediately adjacent lip rims for that face.
