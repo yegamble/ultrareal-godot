@@ -111,6 +111,10 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Tied hair and clothing · 2026-12-30
+
+[Five-metre nod, walk and timing evidence](docs/reports/crowd-tail-motion.md), 46362cc to 00493cc. Linux Godot 4.5.2 software Vulkan at 1600 × 900. Five tied rigs plus 123 shared walkers. The median of four five-person walking pose medians held at about 278 µs. Two reversed draw and readback runs per revision gave Laptop 1,211 → 1,015 ms and Medium 1,434 → 1,494 ms, with 35 and 45 draws unchanged. Two High IPC timing failures and one native failure remain in the report. The historical 255.7 ms frame remains unexplained.
+
 ## Tied and silver hair · 2026-12-30
 
 [Five-metre street and profile checks](docs/reports/crowd-combed-hair.md), 3b08660 to 2b75c88. Godot 4.5.2 on Linux x86-64 with software Vulkan (llvmpipe). Repeat the [two draw orders](#sparse-roots--2026-12-29), 1600 × 900, 5 detailed and 123 shared residents. Ten forced draws with image readback after four warmups per process, two processes per preset and revision.
