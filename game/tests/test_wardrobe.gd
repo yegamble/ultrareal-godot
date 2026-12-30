@@ -10,7 +10,8 @@ func test_pooled_short_locks() -> void:
 	var joints := HumanSkeleton.joints(p)
 	var mesh := HumanMesh.to_mesh(HumanMesh.build(p))
 	var skin := HumanSkeleton.make_skin(joints)
-	var colour := p.hair_color
+	var colour := BodyParams.HAIR_COLORS[1]
+	p.hair_color = colour
 	# Reuse a rig across cuts, holding the geometry and colour fixed.
 	for style: int in [BodyParams.HAIR_SHORT, BodyParams.HAIR_MEDIUM, BodyParams.HAIR_LONG,
 			BodyParams.HAIR_BALD, BodyParams.HAIR_PONYTAIL, BodyParams.HAIR_CURLY, BodyParams.HAIR_SHORT]:
@@ -19,9 +20,23 @@ func test_pooled_short_locks() -> void:
 		rig.assign(10 + style, p, mesh, skin, joints)
 		rig.set_outdoors(false)
 		var hair: Color = rig.mesh_instance.get_instance_shader_parameter(&"hair_col")
-		check_eq(hair, Color(colour, 0.0 if style == BodyParams.HAIR_SHORT else 1.0), "lock length follows cut")
+		var pattern: float = {BodyParams.HAIR_SHORT: 0.0, BodyParams.HAIR_PONYTAIL: 0.75}.get(style, 1.0)
+		check_eq(hair, Color(colour, pattern), "lock pattern follows cut")
 		check_eq(p.hair_color, colour, "keep body colour intact")
 		check_eq(CrowdRenderer.pack_look(p, 0.5), packed, "keep crowd appearance intact")
+	# Tinted palette extremes. Pulling back warm hair should leave
+	# enough contrast to see pale locks in profile.
+	const TINTS := [
+		Color(0.64, 0.49, 0.352), Color(0.44, 0.43, 0.407, 0.75),
+		Color(0.67, 0.35, 0.14), Color(0.337, 0.18, 0.117),
+	]
+	for style: int in [BodyParams.HAIR_LONG, BodyParams.HAIR_PONYTAIL]:
+		p.hair_style = style
+		for expected: Color in TINTS:
+			p.hair_color = Color(expected, 1.0)
+			rig.apply_look(p, true)
+			var hair: Color = rig.mesh_instance.get_instance_shader_parameter(&"hair_col")
+			check_eq(hair, expected, "blond and copper stay distinct from silver")
 
 
 func test_crowd_outfits_round_trip() -> void:
