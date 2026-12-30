@@ -166,6 +166,45 @@ func test_player_rejects_non_finite_motion() -> void:
 	check(player.stat_nonfinite_resets >= 2, "resets counted (%d)" % player.stat_nonfinite_resets)
 
 
+class SlopingFloor extends RefCounted:
+	var queries := 0
+	var rise := 0.0
+
+	func foot_ground(x: float, z: float, _hint: float) -> float:
+		queries += 1
+		return rise + 0.15 * x - 0.08 * z
+
+
+func test_standing_samples_the_floor_only_for_real_steps() -> void:
+	const DT := 1.0 / 60.0
+	var p := _pose()
+	var slope := SlopingFloor.new()
+	p.ground = slope
+	p.snap(Vector3.ZERO, 0.35)
+	check_eq(slope.queries, 2, "snap places both feet")
+	for activity: int in [HumanPose.ACT_IDLE, HumanPose.ACT_TALK]:
+		p.activity = activity
+		for tick: int in 60:
+			p.update(DT)
+	check_eq(slope.queries, 2, "planted feet need no candidate heights")
+	# Displace one anchor enough to require a settling step, then
+	# change the ground between takeoff and touchdown.
+	var foot := p.feet[0]
+	foot.anchor.z -= 0.30
+	p.update(DT)
+	check(foot.timed and not foot.planted, "drifting foot lifts")
+	check_eq(slope.queries, 3, "sample only the selected target")
+	var spot := Basis(Vector3.UP, p.heading) * Vector3(foot.side * p.p.hip_x * 1.12, 0.0, -0.015)
+	spot.y = 0.15 * spot.x - 0.08 * spot.z + p.ankle_h
+	check_eq(foot.target, spot, "target follows the slope")
+	slope.rise = 0.025
+	for tick: int in 24:
+		p.update(DT)
+	check(foot.planted, "settling step completes")
+	check_eq(slope.queries, 4, "sample the floor again on landing")
+	check_near(foot.anchor.y, spot.y + slope.rise, 0.000001, "contact uses current support")
+
+
 class CountLegs extends HumanPose:
 	var solves := 0
 
