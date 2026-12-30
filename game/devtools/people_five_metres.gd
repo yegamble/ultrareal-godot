@@ -305,6 +305,13 @@ func _run(mode: String) -> void:
 			push_error("Jaw shadow missing or too strong")
 			quit(1)
 			return
+		# Stay inside the bearded walker's silhouette, including the shifts.
+		var patch := beard_shadow(image, Vector2i(803, 324))
+		print("Beard low band %.0f of 195 px, floor %.1f%% of neck light" % [patch.x, 100.0 * patch.y])
+		if patch.x > 48.0 or patch.y < 0.24 or patch.y > 0.52:
+			push_error("Flat or washed-out beard below the jaw")
+			quit(1)
+			return
 	if verify_mouth:
 		if image.get_size() != Vector2i(1600, 900):
 			push_error("Mouth regression needs a 1600×900 capture")
@@ -1617,6 +1624,28 @@ static func stubble_level(image: Image, mouth: Vector2i) -> float:
 			return 0.0
 		weaker = minf(weaker, hair_sample(image, lower).y / upper)
 	return weaker
+
+
+# The darkest fibres and the lit neck both need to survive. Count the
+# bottom tenth of the local light range, trimming isolated outliers.
+# Take the median across one-pixel shifts of the 15×13 patch.
+static func beard_shadow(image: Image, centre: Vector2i) -> Vector2:
+	var sizes: Array[int] = []
+	var ratios: Array[float] = []
+	for dy: int in range(-1, 2):
+		for dx: int in range(-1, 2):
+			var values: Array[float] = []
+			for y: int in range(-6, 7):
+				for x: int in range(-7, 8):
+					values.append(_luma(image.get_pixelv(centre + Vector2i(x + dx, y + dy))))
+			values.sort()
+			var dark := values[10]
+			var light := values[-11]
+			sizes.append(values.bsearch(lerpf(dark, light, 0.10), false))
+			ratios.append(dark / light if light > 0.0 else 0.0)
+	sizes.sort()
+	ratios.sort()
+	return Vector2(sizes[4], ratios[4])
 
 
 # Three 3×3 patches on an oblique line across cheek, jaw and neck.

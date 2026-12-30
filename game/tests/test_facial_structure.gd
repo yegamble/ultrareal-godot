@@ -1288,6 +1288,20 @@ func _check_nape_profile(m: HumanMesh) -> void:
 		check(m._v[base - stride].z < m._v[base].z and m._v[base].z < low.z, "no ledge at the trunk join")
 
 
+func test_beard_shadow_counts_the_low_band() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(17, 15, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(8, 7)
+	image.fill(Color.BLACK)
+	check_eq(Capture.beard_shadow(image, centre), Vector2(195, 0), "missing light is flat")
+	image.fill(Color8(150, 150, 150))
+	image.fill_rect(Rect2i(0, 5, 17, 3), Color8(50, 50, 50))
+	image.set_pixelv(centre, Color.BLACK)
+	var band := Capture.beard_shadow(image, centre)
+	check_eq(band.x, 45.0, "three dark rows despite one black pixel")
+	check_near(band.y, 1.0 / 3.0, 0.001, "preserve shadow contrast")
+
+
 func test_neck_curves_forward_below_the_chin() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	for d: Dictionary in Capture.AGE_CAST + Capture.RESIDENTS:
