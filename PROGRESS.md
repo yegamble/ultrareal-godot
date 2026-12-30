@@ -4,6 +4,14 @@ Only verified facts go here, newest first.
 
 ## 2026-12-30
 
+- [When a conversation ends](docs/reports/crowd-eye-bounce.md#when-a-conversation-ends). Idle and working crowds reuse settled poses after releasing a glance. Both 128-person Linux captures matched the previous revision exactly. The flight test records the slowest frame's process and physics intervals. The Laptop walk still missed its p99 target in a separate trace.
+
+- [Downward gaze outside a café](docs/reports/crowd-eye-bounce.md). The lowered eyes of the person in blue are easier to distinguish under the brow. The street effect is small in front and clearer at an angle. The mouth still disappears into the moustache during speech.
+
+- [Hair behind the ear](docs/reports/crowd-nape-shadow.md). In the five-metre Laptop profile, 1 of 90 pixels stayed nearly black, down from 81. Seated poses skip the ankle reach calculation while the seat supports the pelvis. The V behind the ear and dark eyes in oblique views still stand out.
+
+- [Scalp lighting in shade](docs/reports/crowd-crown-ripple.md). Over 37 walking frames the median bright ridge fell from 2.86 to 0.75 luma levels at five metres. The dark patch behind the ear and heavy eye sockets still need work. The Linux walk trace now isolates the longest pedestrian physics callback.
+- [Silver beards at five metres](docs/reports/crowd-silver-beard.md). Shaping the shell brought the light and colour edges within half a pixel on the held profile. The same ridge still repeats across three scalps in shade. Mixed-distance collider scans cost less, with no confirmed fix for the 255.7 ms hitch.
 - [Light under the chin](docs/reports/crowd-throat-contour.md). The throat changes angle more gradually on ten heads. Seeing skin between short beard fibres shrank a dark patch from 57 to 37 of 195 pixels at five metres. The silver beard still cuts sharply across the cheek. Walk traces now name the slowest message callback. The 255.7 ms hitch remains open.
 - [Blinks on a turn](docs/reports/crowd-closing-lids.md). The 32 timing cases now pass, including 11 turns that missed full closure. At five metres the filtered iris fades earlier, though brief blinks in shade still look like squints. The jaw and neck meet abruptly in profile.
 - [Tied hair and clothing](docs/reports/crowd-tail-motion.md). The tip rises 13–15 mm during a nod, down from 55 mm. The sampled T-shirts, jackets and hoods stay clear through conversation poses. A rigid arc is still visible while walking. The Linux walk now retains debris counts on the slowest ticks.

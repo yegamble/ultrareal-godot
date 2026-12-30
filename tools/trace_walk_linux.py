@@ -2,6 +2,7 @@
 
 Pass --crowd to profile the 50 and 128 walker stress test instead.
 Use --ipc alone to trace the High preset walk over the IPC transport.
+Use --flight for the IPC and native suburb flights, sampling each longest frame.
 Use --high to run the IPC and native High walks together in suite order.
 Use --minute for a strict 60 s trace (Laptop or 128 walkers) with a 100 ms wall limit.
 Run tools/test_godot.sh once first to import the game. Set GODOT to the
@@ -272,12 +273,19 @@ def report(frame, samples, times):
     write = frame.get("crowd_write", {})
     drive = frame.get("near_drive", {})
     rig = frame.get("near_rig", {})
+    # Both probes time the same PeopleSystem callback. Only the walk
+    # nests its offset and duration inside the capsule counts.
+    if "collision_tick" in frame:
+        tick = frame["collision_tick"]
+        step_start, step_us = tick.get("start_us"), tick.get("duration_us")
+    else:
+        step_start, step_us = frame.get("longest_physics_start_us"), frame.get("longest_physics_step_us")
     for name, offset, duration in (
         ("near_drive_window", drive.get("start_us"), drive.get("duration_us")),
         ("near_rig_window", rig.get("start_us"), rig.get("duration_us")),
         ("crowd_write_window", write.get("start_us"), write.get("duration_us")),
         ("visibility_window", visibility.get("start_us"), visibility.get("duration_us")),
-        ("physics_step_window", frame.get("longest_physics_start_us"), frame.get("longest_physics_step_us")),
+        ("physics_step_window", step_start, step_us),
         ("sim_world_window", frame.get("sim_world_start_us"), frame.get("world_systems_us", {}).get("sim_world.proc")),
     ):
         if (type(offset) is not int or type(duration) is not int or offset < 0 or duration <= 0
@@ -325,8 +333,11 @@ def check_minute(row, crowd, sampled):
 
 def walk_frames(walk):
     """Retain peaks below 30 ms or beyond the slow-frame limit, once per frame."""
-    frames = {f["frame"]: f for f in walk["slow_frames"]}
-    for key in ("longest", "vegetation_peak", "client_peak", "receive_peak", "sim_world_peak", "people_peak"):
+    frames = {f["frame"]: f for f in walk.get("slow_frames", [])}
+    # A shared frame's full walk record carries physics timestamps that
+    # the shorter people update omits. Prefer it when peaks coincide.
+    for key in ("longest", "vegetation_peak", "client_peak", "receive_peak", "sim_world_peak",
+                "dispatch_peak", "collision_peak", "debris_peak", "people_peak"):
         peak = walk.get(key, {})
         if "unix_ms" in peak:
             frames.setdefault(peak["frame"], peak)
@@ -338,12 +349,16 @@ def parse_args(argv=None):
     route = parser.add_mutually_exclusive_group()
     route.add_argument("--crowd", action="store_true", help="sample both crowd test populations")
     route.add_argument("--ipc", action="store_true", help="sample the IPC High walk alone")
+    route.add_argument("--flight", action="store_true", help="sample both Low flights in suite order")
     route.add_argument("--high", action="store_true", help="sample both High walks in one Godot process")
     parser.add_argument("--minute", action="store_true", help="require 60 s with no frame over 100 ms")
     args = parser.parse_args(argv)
-    if args.minute and (args.ipc or args.high):
+    if args.minute and (args.ipc or args.high or args.flight):
         parser.error("--minute requires the Laptop or crowd test")
-    if args.high:
+    args.expected = 2 if args.high or args.flight else 1
+    if args.flight:
+        args.test = "frametime_suburb_flight"
+    elif args.high:
         args.test = "frametime_walk_people"
     elif args.ipc:
         args.test = "test_sim_frametime:test_ipc_frametime_walk_people"
@@ -408,15 +423,16 @@ def main():
                     measurement, sampled = frame, covered
             elif line.startswith("CROWD_PEAK "):
                 report(json.loads(line.removeprefix("CROWD_PEAK ")), samples, times)
-            elif line.startswith("WALK "):
-                walk = json.loads(line[5:])
+            elif line.startswith("FRAMETIME " if args.flight else "WALK "):
+                walk = json.loads(line.split(" ", 1)[1])
                 covered = report_walk(walk, samples, times)
                 if not args.crowd:
                     measurement, sampled = walk, covered
                 walks.append((walk["transport"], walk["preset"], covered))
-        if args.high and walks != [("ipc", "High", True), ("native", "High", True)]:
+        preset = "Low" if args.flight else "High"
+        if args.expected == 2 and walks != [("ipc", preset, True), ("native", preset, True)]:
             sys.stdout.flush()
-            print(f"TRACE FAILED: expected both sampled High walks, got {walks}", file=sys.stderr)
+            print(f"TRACE FAILED: expected both sampled {preset} routes, got {walks}", file=sys.stderr)
             return 1
         if args.minute:
             error = check_minute(measurement, args.crowd, sampled)
@@ -425,8 +441,8 @@ def main():
                 sys.stdout.flush()
                 print("TRACE FAILED:", error, file=sys.stderr)
                 return 1
-        expected = 2 if args.high else 1
-        if "SCRIPT ERROR" in output or f"{expected} passed, 0 failed" not in output:
+        summary = f"{args.expected} passed, 0 failed, 0 skipped"
+        if "SCRIPT ERROR" in output or not any(line.startswith(summary) for line in output.splitlines()):
             return 1
         return proc.returncode
 
