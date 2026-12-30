@@ -2715,6 +2715,10 @@ func _crowd_curls(start: int, columns: int, centre: Vector3) -> void:
 ## Start each near column at its roots. This follows the visible hairline
 ## with fewer rings and avoids shading a discarded shell over the face.
 func _hair_shell(rings: int, style: int, part: float) -> void:
+	# On a receding cut the lower rows meet the neck just behind
+	# each ear. Taper the colour and the surface normal together.
+	const NAPE_START := -0.30
+	const NAPE_FULL := -0.88
 	var n: int = 44 if not crowd else 14
 	var bald: bool = style == BodyParams.HAIR_BALD
 	var curly: bool = style == BodyParams.HAIR_CURLY
@@ -3044,8 +3048,8 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				flow = 2.57 * (angle - 1.76 * cx * (v - 0.5) + bend)
 				# Show more scalp through the last two visible rows.
 				var thinning := 0.0
-				if not crowd and ri < 3 and sz < -0.61:
-					thinning = smoothstep(-0.61, -0.90, sz) * smoothstep(0.40, 0.13, u)
+				if not crowd and ri < 3 and sz < NAPE_START:
+					thinning = smoothstep(NAPE_START, NAPE_FULL, sz) * smoothstep(0.40, 0.13, u)
 				hair_uv = -minf(0.84 + 0.12 * thinning, 0.11 + 0.62 * band.y + scalp_mix + 0.28 * thinning)
 				lift = mask
 			elif not crowd:
@@ -3198,7 +3202,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		for col: int in range(23, 44):
 			# At the bottom the hair lies against the neck. A radial
 			# normal here points down and leaves a dark horizontal line.
-			var nape_contact := smoothstep(-0.61, -0.90, sines[col])
+			var nape_contact := smoothstep(NAPE_START, NAPE_FULL, sines[col])
 			for row: int in range(1, 7):
 				var index := scalp_start + row * n + col
 				var radial := (_v[index] - head_c).normalized()

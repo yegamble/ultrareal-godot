@@ -1616,6 +1616,16 @@ func test_receding_cut_follows_the_nape() -> void:
 			check(-m._uv[edge].y > 0.8 and -m._uv[above].y < 0.5, "taper to skin only at the edge")
 			check(m._c0[4 * above + 3] > 0.95, "preserve coverage above the edge")
 		check(high - low > 0.03 and high - low < 0.09, "broken edge without deep notches")
+		# Follow the lower edge onto both sides of the neck behind the ears.
+		for col: int in [27, 39]:
+			var edge := 44 + col
+			var above := edge + 44
+			var root_y := m._normal_sum[edge].normalized().y
+			var skull_y := m._normal_sum[above].normalized().y
+			check(absf(root_y) + 0.04 < -skull_y, "roots lie flatter against the neck than the hair above")
+			var skin := -m._uv[edge].y
+			var core := -m._uv[above].y
+			check(skin > core + 0.42 and core < 0.5, "show more skin at the roots and keep the darker band above")
 
 
 func test_balding_tufts_change_direction_along_the_cut() -> void:
