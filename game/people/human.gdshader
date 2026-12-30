@@ -4,7 +4,7 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
 instance uniform vec4 skin_col : source_color = vec4(0.7, 0.52, 0.42, 1.0);
-// Alpha selects short (0), long silver or tied (0.75), or other (1) scalp locks.
+// Alpha selects short (0), long silver or dark/silver tied (0.75), or other (1) scalp locks.
 instance uniform vec4 hair_col : source_color = vec4(0.1, 0.06, 0.04, 1.0);
 instance uniform vec4 top_col : source_color = vec4(0.3, 0.35, 0.5, 1.0);
 instance uniform vec4 bottom_col : source_color = vec4(0.15, 0.17, 0.22, 1.0);
