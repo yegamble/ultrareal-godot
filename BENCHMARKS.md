@@ -111,6 +111,10 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Stationary crowd after a glance · 2026-12-30
+
+[Matched frames, methodology and Linux traces](docs/reports/crowd-eye-bounce.md#when-a-conversation-ends), 93b379c to c821766. On a shared Linux EPYC VM two launches saved 40.75 and 40.50 µs per group of 128 idle residents and 43.00 and 42.50 µs per group at work. Only the stationary cases held up across both orders. Godot 4.5.2, `tools/test_godot.sh 'test_people:'` with 128 residents averaged 10.98 ms and peaked at 57.81 ms. A separate `python3 tools/trace_walk_linux.py` walk failed the Laptop p99 limit at 12.45 ms. No M2 or Neo measurement.
+
 ## Eye contrast during a glance · 2026-12-30
 
 [Controlled poses, street and motion](docs/reports/crowd-eye-bounce.md), 45bc5e2 to 6f44ff6. Godot 4.5.2 Linux llvmpipe on two CPUs, 128 people, 1600 × 900. The isolated pan median for draw plus readback was 1,323 → 1,302 ms Laptop and 1,695 → 1,621 ms Medium. Reversing order changed the sign on each preset. No change to the draw or geometry counts. The unchanged mesh builder varied from 49 to 66 ms per person. No Mac measurements.

@@ -52,3 +52,28 @@ The first comparison overlapped street capture on different cores. It had extrem
 | Medium, 0.80 FSR2 | 1,695.1 (1,440–2,314) | 1,620.8 (1,458–2,384) | 45 | 1,479,781 |
 
 The medians fell 1.6% on Laptop and 4.4% on Medium. The direction reversed between runs on both presets. The draw and geometry counts stayed constant. Headless five-body mesh creation moved from 49.06 to 66.09 ms per body over 30 samples per revision despite identical mesh code and output counts. The second revised batch alone reached a median of 76.10 ms. These timings are noisy. They establish neither a speedup nor performance on a hardware GPU, M2 or Neo. The historical 255.7 ms hitch remains open.
+
+## When a conversation ends
+
+Idle, seated, sleeping and working people keep their last crowd pose when support, position and heading are unchanged and the turn and syllable have finished. The timer, reaction and hair reset still run. A speaker, a walker and anyone releasing a head turn or closing their jaw still get the moving update.
+
+![Five detailed speakers with 123 other people, Laptop in sun above Medium in shade](../screenshots/realism/crowd-eye-release.png)
+
+Five detailed rigs at five metres in front of 123 shared models. The regular rows and repeated outfits deliberately stress the renderer. After a conversation some of the background people remain engaged, others have just looked away and others have settled. The 1600 × 900 captures matched 93b379c byte for byte on each preset. Only one copy of each crop is shown. The close speaker's mouth still merges with the moustache. In the café three-quarter view just four of nine columns across the lip show a gap more than ten luma levels above both adjacent rows. At this scale one pixel of movement changes the result. The jaw is partly hidden by an earbud cable in [MOT17-09](https://motchallenge.net/sequenceVideos/MOT17-09-DPM-raw.mp4#t=16.4,17.0) and by a collar in [MOT17-13](https://motchallenge.net/sequenceVideos/MOT17-13-DPM-raw.mp4#t=20.12,20.6). Both help judge the outline. Neither supplies a lip brightness target.
+
+On the same Linux VM, paired 128-person runs with variable steps matched 110 pose fields and 28 per foot on all 61,440 updates. Closing jaws, horizontal turns and vertical turns were checked as people settled or switched activities. Two 60 Hz timings alternated four batches per group (ABBA then BAAB, reversing the starting order on the second launch). After 120 warmups, 300 groups per workload per launch gave the following median paired savings per batch.
+
+| All 128 people | First launch, µs | Reverse launch, µs |
+|---|---:|---:|
+| Idle | 40.75 | 40.50 |
+| Working | 43.00 | 42.50 |
+| Walking | 8.75 | −21.25 |
+| Talking | 20.25 | −16.25 |
+
+Only idle and working improved consistently. A mixed crowd was sensitive to order as well. Normal llvmpipe draw plus readback over ten frames after four warmups took 1,580 → 1,493 ms median on Laptop (35 draws, 974,985 primitives), 1,833 → 1,558 ms on Medium in shade (15 draws, 324,995 primitives). Counts stayed fixed within each pair. The first Laptop baseline and first revised Medium run included 29.08 s and 10.68 s outliers respectively. These timings cannot establish a graphics speedup.
+
+## Tracing the stall
+
+On 93b379c, a 120.73 ms Laptop people update included 116.46 ms in crowd pose and the heartbeat ran 116.74 ms late. A separate native flight reached 307.08 ms with only 13.9 ms in the five timed systems. The flight now retains the phase boundaries and those five costs on the same frame. Run `python3 tools/trace_walk_linux.py --flight` with Godot 4.5.2 set in `GODOT`. The first two 40 s flights with the new trace peaked at 127.99 ms IPC and 50.83 ms native. In the IPC peak the first physics tick started 36.77 ms after processing finished and one callback interval lasted 68.11 ms. The sampler also missed 85.52 ms and the heartbeat ran 106.95 ms late. The native peak spent 50.49 ms in processing. Neither repeated the original stall. No durations were subtracted. The 255.7 ms hitch remains unexplained.
+
+On c821766, all 71 people tests passed. A separate Laptop trace (`python3 tools/trace_walk_linux.py`) failed the 12 ms people p99 limit at 12.45 ms. The people peak was 28.58 ms. In the longest whole frame (222.37 ms), people used 24.75 ms and the simulation client used 178.91 ms. Sending the tick took 107.23 ms and dispatch took 71.20 ms including 70.82 ms for a chunk removal. The independent sampler had a 73.92 ms gap. The virtual CPU recorded 220 ms of steal over a 223.34 ms window. Accounting can lag, so the split locates elapsed time without proving which operations consumed CPU.
