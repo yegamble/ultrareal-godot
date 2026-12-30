@@ -547,6 +547,13 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					lock_y += (coord - 0.77) * 17.0;
 				}
 				broad *= 1.0 - max(max(crown, 0.34 * uv.x), 0.55 * tapered);
+			} else if (part < 5.5 && hair_col.a == 0.75) {
+				// Spread highlights over neighbouring fibres on pulled-back
+				// hair and pale flowing locks. Retain fine shafts up close.
+				if (L.hair.b <= 0.11) {
+					lock_count = 26.0;
+				}
+				broad *= 0.51;
 			}
 #endif
 			float locks = hh_noise(vec2(around * lock_count, lock_y));
