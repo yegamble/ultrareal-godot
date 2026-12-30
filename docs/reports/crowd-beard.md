@@ -29,3 +29,13 @@ Godot 4.5.2 on an EPYC VM with four CPUs of quota and llvmpipe. Five detailed mo
 | Same session, swap five detailed models | 1644 → 1522 | — |
 
 The last run held the shared crowd fixed, warmed both versions, then measured eight draws per block after two settling frames in ABBA BAAB order. One initial Laptop draw took 23.36 s. A Laptop regression remains possible. No reliable speed gain or real Mac measurements. The historical 255.7 ms hitch remains open.
+
+## Animation and frame timing follow-up
+
+Compared with ad92e4c, the rig now reuses the current pose and rig references. The crowd caches three fixed dimensions and shares the leg solve when the two ankle targets coincide. Two interleaved 205-pair trials saved a median 109 and 174 µs per 128 walkers, 50 and 86 µs for mixed activities. The isolated rig replay saved 0.46 µs per update. All 61,440 crowd updates and 28,896 local bone transforms matched their controls.
+
+The earlier 38.5 ms satchel interval included the decision to skip the reach. The trace now reports actual calls and separate time windows for the longest check and rig placement. A High IPC walk failed at 86.8 ms of people work, including 45.2 ms in gaze and spine and no satchel reaches. High native peaked at 48.3 ms. Laptop native failed at 148.9 ms in frame 251. An independent sampler went 252.4 ms between observations, overlapping 80.6 of 83.0 ms in visibility. The heartbeat was 186.4 ms late. The enclosing CPU counters span other work. These samples cannot isolate the cause of the historical 255.7 ms hitch.
+
+The two 1600×900 crowd frames and all 25 Laptop turn frames matched ad92e4c pixel for pixel. The crops below show five detailed models within the 128-person scene. The top row uses Laptop in sun, the bottom Medium in shade. Same draw and primitive counts. Median draw plus readback over ten samples after four warm-ups was 1529 → 1529 ms on Laptop and 1335 → 1407 ms on Medium, one pair per preset on llvmpipe. These draws replay a held pose and exclude per-frame simulation. The cropped hair still ends abruptly behind the ear, and the shaded eye sockets read too dark.
+
+![Five-metre crops with 123 shared residents behind the speakers](../screenshots/realism/crowd-beard-density.png)
