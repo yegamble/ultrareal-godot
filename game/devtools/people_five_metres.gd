@@ -1202,6 +1202,9 @@ func _stride(steps: PackedVector3Array, subject: int, calibrated: bool, spontane
 	# Screen-right eye of the second walker. The head also rises and
 	# falls within the camera's tracking frame.
 	const GLANCE := [Vector2i(585, 327), Vector2i(591, 320), Vector2i(589, 314), Vector2i(587, 321)]
+	# Save the complete turn even if one sample fails. A single dim
+	# frame and a pupil lost for the rest of the turn look different.
+	var visible_throughout := true
 	for frame: int in range(1, 121 if spontaneous else 25):
 		await process_frame
 		for i: int in poses.size():
@@ -1223,8 +1226,8 @@ func _stride(steps: PackedVector3Array, subject: int, calibrated: bool, spontane
 				var contrast := moving_iris(image, EYE[frame / 6 - 1])
 				print("Moving iris contrast at tick %d is %.1f%%" % [frame, 100.0 * contrast])
 				if contrast < 0.11:
-					return false
-	return true
+					visible_throughout = false
+	return visible_throughout
 
 
 # In a turn the darkest two columns can shift within the eye. Compare
@@ -1300,6 +1303,7 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 	var peak := 0.0
 	var isolation := 0.0
 	var brows := Vector4(1.0, 0.0, 1.0, 1.0)
+	var arch := Vector2.ONE
 	var locks := PackedVector2Array()
 	var total := 0.0
 	if target == "trim":
@@ -1309,6 +1313,7 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 	if target == "bridge":
 		locks.append(lock_gradients(previous, Vector2i(340, 294)))
 		brows = _brow_range(previous, 0, brows)
+		arch = _arch_minima(previous, 0)
 		isolation = _eye_isolation(previous, 0)
 		var front := nasal_planes(previous, Vector2i(801, 288))
 		edges.append(front.x)
@@ -1330,6 +1335,7 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		if target == "bridge":
 			locks.append(lock_gradients(current, Vector2i(340 - frame, 294)))
 			brows = _brow_range(current, frame, brows)
+			arch = arch.min(_arch_minima(current, frame))
 			isolation = maxf(isolation, _eye_isolation(current, frame))
 			var planes := nasal_planes(current, Vector2i(801 - frame, 288))
 			edges.append(planes.x)
@@ -1395,7 +1401,10 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		print("Grey temple gradient %.1f, coherence %.2f" % [strength[4], coherence[4]])
 		if strength[4] < 8.0 or strength[4] > 18.0 or coherence[4] > 0.78:
 			return false
-		if brows.x < 0.10 or brows.y > 0.40 or brows.z < -0.03 or brows.w < 0.08:
+		print("Minimum outer arch contrast %.1f%%, centre lid separation %.1f%%" % [100.0 * arch.x, 100.0 * arch.y])
+		if arch.x < 0.13 or arch.y < 0.04:
+			return false
+		if brows.x < 0.18 or brows.y > 0.40 or brows.z < -0.03 or brows.w < 0.08:
 			return false
 		return minf(edges[4], interiors[4]) >= 0.08 and maxf(edges[4], interiors[4]) <= 0.17 and peak <= 16.0 and isolation <= 0.42
 	if target == "age":
@@ -1761,6 +1770,16 @@ static func brow_profile(image: Image, eye: Vector2i) -> Vector2:
 	for dx: int in range(-1, 2):
 		lid += _luma(image.get_pixelv(eye + Vector2i(dx, -2)))
 	return Vector2(1.0 - 1.5 * lowest / skin, 3.0 * (lid - 0.5 * lowest) / skin)
+
+
+# A dark inner point alone can pass the centre test. Follow the arch
+# two pixels out and check for light above the iris on both sides.
+static func _arch_minima(image: Image, frame: int) -> Vector2:
+	var left := Vector2i(793 - frame, 282)
+	var right := Vector2i(810 - frame, 283)
+	var outer := minf(brow_shadow(image, left + 2 * Vector2i.LEFT), brow_shadow(image, right + 2 * Vector2i.RIGHT))
+	var light := minf(brow_profile(image, left).y, brow_profile(image, right).y)
+	return Vector2(outer, light)
 
 
 # In the diffuse frontal fixture both inner ends should carry some
