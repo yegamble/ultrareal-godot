@@ -111,6 +111,10 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Exposed scalps at five metres · 2026-12-30
+
+[Walking, turning and full-crowd draws](docs/reports/crowd-crown-ripple.md), c3bb71f to 24d9787. Linux x86-64, Godot 4.5.2 llvmpipe, 1600 × 900. All 128 people retained. Pooled draw plus readback medians fell 5.1% on Laptop and rose 0.24% on Medium. The first revised Medium run peaked at 9,434 ms, the repeat at 1,848 ms.
+
 ## Silver beards at five metres · 2026-12-30
 
 [Matched captures, collision scans and full-crowd draws](docs/reports/crowd-silver-beard.md), ba5602d to d977123. Linux x86-64, Godot 4.5.2 llvmpipe, 1600 × 900. Five detailed people and 123 shared, 35 and 45 draws. Pooled forced draw plus readback medians rose 6.6% on Laptop and fell 10.5% on Medium. With 128 visible and 19 in range, median paired collision tick cost fell 33.8%. With 128 moving bodies it rose 2.1%.
