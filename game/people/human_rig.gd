@@ -94,8 +94,16 @@ static func resting_expression(seed_id: int) -> Vector3:
 func apply_look(p: BodyParams, outdoors: bool) -> void:
 	var mi: MeshInstance3D = mesh_instance
 	mi.set_instance_shader_parameter(&"skin_col", p.skin_color)
-	var lock_length := 0.0 if p.hair_style == BodyParams.HAIR_SHORT else 1.0
-	mi.set_instance_shader_parameter(&"hair_col", Color(p.hair_color, lock_length))
+	# The palette leaves a gap in blue between blond and silver
+	# even after tinting. Keep the warm cuts on the finer pattern.
+	var tied := p.hair_style == BodyParams.HAIR_PONYTAIL
+	var silver := p.hair_color.b > 0.40 and (tied or p.hair_style == BodyParams.HAIR_LONG)
+	var lock_pattern := 1.0
+	if p.hair_style == BodyParams.HAIR_SHORT:
+		lock_pattern = 0.0
+	elif silver or (tied and p.hair_color.r < 0.30):
+		lock_pattern = 0.75
+	mi.set_instance_shader_parameter(&"hair_col", Color(p.hair_color, lock_pattern))
 	mi.set_instance_shader_parameter(&"top_col", p.top_color)
 	mi.set_instance_shader_parameter(&"bottom_col", p.bottom_color)
 	mi.set_instance_shader_parameter(&"shoe_col", p.shoe_color)
