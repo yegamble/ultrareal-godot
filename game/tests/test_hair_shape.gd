@@ -654,6 +654,10 @@ func test_ponytail_ends_separate_in_profile() -> void:
 			edge = minf(edge, m._v[i].z)
 		var mm := 230.0 / p.head_h
 		var gap := (edge - m._v[tip - 3].z) * mm
+		var above := INF
+		for i: int in range(70, 80):
+			above = minf(above, m._v[i].z)
+		check((above - m._v[tip - 7].z) * mm < 4.3, "no long fork above the last two rows")
 		var width := (m._v[tip - 3].z - m._v[tip - 1].z) * mm
 		var trail := (m._v[101].y - m._v[tip].y) * mm
 		# A 900p pixel spans 4.3 mm at 5 m and 42 degrees. Keep a

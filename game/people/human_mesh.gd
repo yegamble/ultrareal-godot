@@ -3753,10 +3753,11 @@ func _ponytail() -> void:
 			# On the smallest template the head alone clears the hood.
 			adjust = Vector2(maxf(0.0, hood - sweep), 0.082 * s * u)
 		else:
-			sweep = 0.045 * hs * sin(u * PI * 0.88)
+			# Follow the upper back instead of curling back through
+			# the shirt. A folded hood holds the tail farther out.
+			var depth := 0.108 if p.top == BodyParams.Top.HOODIE else 0.086
+			sweep = depth * s * (1.0 - pow(1.0 - u, 2.4))
 			sway = 0.019 * hs * u * sin(phase + 5.0 * u)
-			if p.top == BodyParams.Top.HOODIE:
-				sweep = 0.108 * s * (1.0 - pow(1.0 - u, 2.4))
 		var c: Vector3 = root + Vector3(sway, -length * u, -sweep)
 		var r: float = (0.016 * (1.0 - u) + 0.009 + 0.014 * sin(u * PI) - 0.007 * _g(u - 0.11, 0.09)) * hs
 		# Below the round tie, three broad locks spread across the back.
@@ -3828,8 +3829,8 @@ func _tail_locks(first: int, hs: float, phase: float) -> void:
 			var base := first + row * 10
 			var c := _v[base + column] + hs * Vector3(side * offset, 0.0, -offset * 0.82)
 			# The longer lock rolls over the back and trails the main
-			# bundle. The shorter one fans out across the shoulder.
-			var peel := smoothstep(0.35, 0.83, t)
+			# bundle. Keep the shorter one close until the last two rows.
+			var peel := smoothstep(0.52, 0.87, t)
 			if end == 9 and peel > 0.0:
 				var back := minf(_v[base + 7].z, _v[base + 8].z)
 				c.z = lerpf(c.z, back - reach, peel)
@@ -3837,7 +3838,7 @@ func _tail_locks(first: int, hs: float, phase: float) -> void:
 				if row == end:
 					c.y -= hs * (0.012 + 0.002 * cos(phase))
 			elif end == 8:
-				c.x += side * hs * 0.0055 * peel
+				c.z += hs * 0.004 * peel
 			_wreset()
 			_tail_weights(u)
 			if row == end:
