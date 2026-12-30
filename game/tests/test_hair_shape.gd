@@ -1648,6 +1648,31 @@ func test_receding_temple_follows_the_flatter_side_of_the_skull() -> void:
 			check_eq(normal.dot(radial) > normal.dot(level), rear, "rounded back and flatter temples")
 
 
+func test_receding_hair_lies_close_above_the_ear_and_thins_above_the_nape() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for index: int in [0, 1, 3]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(Capture.AGE_CAST[index])
+		m._hair_shell(20, m.p.hair_style, HumanMesh.PART_HAIR)
+		var hs := m.p.head_h / 0.23
+		var centre := Vector3(0.0, m.p.chin_y + 0.5 * m.p.head_h, -0.012 * m.p.height / 1.75)
+		for col: int in [25, 33, 41]:
+			# At the same row of the cut the clipped sides lie close
+			# above each ear, while the rear stays clear of the scalp.
+			var at := 4 * 44 + col
+			var angle := TAU * col / 44.0
+			var v := m._c0[4 * at + 1]
+			var r := m._head_r(cos(angle), sin(angle), v, false)
+			var skin := centre + Vector3(r * cos(angle), (v - 0.5) * m.p.head_h, r * sin(angle))
+			var gap := m._v[at].distance_to(skin) / hs
+			if col == 33:
+				check(gap > 0.005 and gap < 0.007, "retain the depth of the nape in motion")
+				check(-m._uv[at].y > 0.50 and -m._uv[at - 44].y < 0.25, "exposed scalp above a darker core")
+			else:
+				check(gap > 0.002 and gap < 0.0035, "short fibres follow the helix")
+				check(-m._uv[at].y > 0.75, "fine stubble reveals the temple")
+
+
 func test_balding_tufts_change_direction_along_the_cut() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	# The shader samples 48 groups per unit of flow. Measure three

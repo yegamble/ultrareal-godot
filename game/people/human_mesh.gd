@@ -2989,11 +2989,18 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		# A narrow cutout flashes at the lower hairline during a pan.
 		var coverage := 0.0
 		var scalp_mix := 0.0
+		var side_fade := 0.0
+		var clip := 0.0
 		if bald:
 			coverage = smoothstep(-0.025, 0.29, u) * smoothstep(1.0, 0.63, u)
 			# Show scalp between the tips before the outer row cuts away.
-			var tips := 0.55 * smoothstep(0.40, 0.94, u) if crowd else 0.67 * smoothstep(0.35, 0.89, u)
+			var tips := 0.55 * smoothstep(0.40, 0.94, u) if crowd else 0.76 * smoothstep(0.33, 0.73, u)
 			scalp_mix = tips + 0.51 * smoothstep(0.36, 0.11, u)
+			if not crowd:
+				# Clipped sides lie close to the skull above the ear.
+				# Keep the depth of the lower band during head turns.
+				clip = 0.60 * smoothstep(0.30, 0.63, u)
+				side_fade = 0.38 * smoothstep(0.27, 0.49, u)
 		var start: int = _v.size()
 		_reserve_head_ring(n)
 		for i: int in n:
@@ -3055,8 +3062,14 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				var thinning := 0.0
 				if not crowd and ri < 3 and sz < NAPE_START:
 					thinning = smoothstep(NAPE_START, NAPE_FULL, sz) * smoothstep(0.40, 0.13, u)
-				hair_uv = -minf(0.84 + 0.12 * thinning, 0.11 + 0.62 * band.y + scalp_mix + 0.28 * thinning)
-				lift = mask
+				var skin := 0.11 + 0.62 * band.y + scalp_mix + 0.28 * thinning
+				if not crowd and ri >= 3 and ri <= 5 and sz < -0.26:
+					# Carry the fade higher behind each ear. Leave the
+					# centre of the nape and its lower band dark.
+					var flank := smoothstep(0.26, 0.78, -sz) * smoothstep(0.95, 0.76, -sz)
+					skin += side_fade * flank
+				hair_uv = -minf(0.84 + 0.12 * thinning, skin)
+				lift = mask if crowd else mask * (1.0 - clip * smoothstep(-0.76, -0.48, sz))
 			elif not crowd:
 				# Leave the rear dense. A loose cut has only a few wisps
 				# in front of the ear, with skin visible between them.
