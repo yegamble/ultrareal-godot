@@ -263,6 +263,48 @@ func test_crowd_timing_within_walk_frame() -> void:
 	check_eq(PeopleSystem.crowd_timing(counts, 3000), {"ordinal": 8, "was_hidden": true,
 		"start_us": 25, "drive_us": 500, "pose_us": 72, "prep_us": 2, "write_us": 4}, "relative start and phase split")
 	check(PeopleSystem.crowd_timing({}, 4000).is_empty(), "no stale interval")
+	var probes := {&"people.crowd_max_write": 40}
+	counts[&"crowd_write_ordinal"] = 3
+	counts[&"crowd_uploads"] = 2
+	counts[&"crowd_write_start_us"] = 3000
+	counts[&"crowd_write_flags"] = CrowdRenderer.WRITE_BASIS | CrowdRenderer.WRITE_TILT
+	check_eq(PeopleSystem.crowd_write_timing(probes, counts, 2950), {"ordinal": 3, "start_us": 50,
+		"duration_us": 40, "basis": true, "look": false, "tilt": true, "frame_uploads": 2, "full": false},
+		"longest write has its own interval and renderer path")
+	check(PeopleSystem.crowd_write_timing(probes, counts, 3010).is_empty(), "write predates retained frame")
+	check(PeopleSystem.crowd_write_timing(probes, {}, 2950).is_empty(), "missing write interval")
+
+
+func test_individual_drive_interval_keeps_its_own_support_and_snap() -> void:
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	PeopleSystem._record_drive(3060, 15, 1, false, true)
+	PeopleSystem._record_drive(3190, 126, 2, true, false)
+	PeopleSystem._record_drive(3430, 28, 3, false, true)
+	var totals := FrameProbe.take()
+	var counts := FrameProbe.take_counts()
+	FrameProbe.set_enabled(probing)
+	check_eq(totals[&"people.near_drive"], 169, "retain all preparation time")
+	check_eq(PeopleSystem.drive_timing(counts, 3000), {"ordinal": 2, "start_us": 190, "duration_us": 126,
+		"was_hidden": true, "floor_query": false}, "keep the matching snap and support lookup")
+	check(PeopleSystem.drive_timing(counts, 3300).is_empty(), "reject a stale preparation")
+	check(PeopleSystem.drive_timing({}, 3000).is_empty(), "no preparation without a detailed resident")
+
+
+func test_individual_rig_interval_excludes_neighbours() -> void:
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	PeopleSystem._record_rig(3060, 15, 1)
+	PeopleSystem._record_rig(3190, 126, 2)
+	PeopleSystem._record_rig(3430, 28, 3)
+	var totals := FrameProbe.take()
+	var counts := FrameProbe.take_counts()
+	FrameProbe.set_enabled(probing)
+	check_eq(totals[&"people.near_rig"], 169, "retain all rig time")
+	check_eq(PeopleSystem.rig_timing(counts, 3000), {"ordinal": 2, "start_us": 190, "duration_us": 126},
+		"keep the start and duration of the same rig")
+	check(PeopleSystem.rig_timing(counts, 3300).is_empty(), "reject a stale rig")
+	check(PeopleSystem.rig_timing({}, 3000).is_empty(), "no interval without a detailed rig")
 
 
 func test_walk_timing_series() -> void:
@@ -504,6 +546,9 @@ func _walk(transport: String, preset: String = "High") -> void:
 		var people_us: int = int(fr.get(&"people_system.proc", 0))
 		var parts: Dictionary
 		var resident: Dictionary
+		var peak_write: Dictionary
+		var peak_drive: Dictionary
+		var peak_rig: Dictionary
 		var batch: Dictionary
 		if not sample.is_empty() or people_us > peak_people_us:
 			batch = {
@@ -518,6 +563,18 @@ func _walk(transport: String, preset: String = "High") -> void:
 				resident = PeopleSystem.crowd_timing(cnt, frame_start)
 				if not sample.is_empty():
 					sample["crowd_resident"] = resident
+			if cnt.has(&"near_drive_start_us"):
+				peak_drive = PeopleSystem.drive_timing(cnt, frame_start)
+				if not sample.is_empty():
+					sample["near_drive"] = peak_drive
+			if cnt.has(&"near_rig_start_us"):
+				peak_rig = PeopleSystem.rig_timing(cnt, frame_start)
+				if not sample.is_empty():
+					sample["near_rig"] = peak_rig
+			if trace_slow and cnt.has(&"crowd_write_start_us"):
+				peak_write = PeopleSystem.crowd_write_timing(fr, cnt, frame_start)
+				if not sample.is_empty():
+					sample["crowd_write"] = peak_write
 			# Keep substeps tied to this frame, including when the slowest
 			# frame and the peak people update are different.
 			parts = {"steps": int(cnt.get(&"near_steps", 0))}
@@ -589,10 +646,16 @@ func _walk(transport: String, preset: String = "High") -> void:
 			for key: String in ["collect_ms", "visibility_ms", "rank_ms", "near_ms", "crowd_ms", "batch_overhead_ms", "contact_finish_ms", "crowd_commit_ms", "occupancy_ms"]:
 				outside -= float(people_peak[key])
 			people_peak["outside_ms"] = outside
+			if not peak_drive.is_empty():
+				people_peak["near_drive"] = peak_drive
+			if not peak_rig.is_empty():
+				people_peak["near_rig"] = peak_rig
 			if trace_slow:
 				people_peak["visibility"] = PeopleSystem.visibility_timing(fr, cnt, frame_start)
 				if not resident.is_empty():
 					people_peak["crowd_resident"] = resident
+				if not peak_write.is_empty():
+					people_peak["crowd_write"] = peak_write
 				people_peak["unix_ms"] = Time.get_unix_time_from_system() * 1000.0 - (Time.get_ticks_usec() - now) * 0.001
 		var o: float = timings.record(fr)
 		own.append(o)

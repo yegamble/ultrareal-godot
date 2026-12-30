@@ -126,6 +126,106 @@ func test_ears_and_hair_silhouette() -> void:
 			check(crown > p.height, "hair covers the crown")
 
 
+func test_crowd_chin_shades_the_throat() -> void:
+	for kind: String in CrowdRenderer.KINDS:
+		var p := BodyParams.from_identity(BodyParams.canonical(kind))
+		var mesh := HumanMesh.build(p, true)
+		var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var neck := 1.0
+		var chin := 1.0
+		var sides := 1.0
+		for i: int in points.size():
+			var part := tags[4 * i]
+			if part != HumanMesh.PART_TRUNK and part != HumanMesh.PART_HEAD:
+				continue
+			var level := (points[i].y - p.chin_y) / p.head_h
+			if absf(level) > 0.08:
+				continue
+			var ao := tags[4 * i + 3]
+			var depth := (points[i].z + 0.012 * p.height / 1.75) / p.head_h
+			if depth < 0.03:
+				sides = minf(sides, ao)
+			elif part == HumanMesh.PART_TRUNK:
+				neck = minf(neck, ao)
+				if ao < 0.50:
+					check(level > -0.040 and level < -0.012, kind + " shelter just beneath jaw")
+			else:
+				chin = minf(chin, ao)
+		check(neck > 0.17 and neck < 0.48, kind + " shelter beneath chin")
+		check(chin > neck + 0.2 and chin < 0.90, kind + " shadow fades up the jaw")
+		check(sides > 0.95, kind + " light wraps around the sides")
+
+
+func test_crowd_ears_follow_the_skull() -> void:
+	for kind: String in CrowdRenderer.KINDS:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+		m.j = HumanSkeleton.joints(m.p)
+		m.crowd = true
+		m.detail = HumanMesh.DETAIL_CROWD
+		m._trunk(14)
+		var normals := m._normals()
+		for side: float in [-1.0, 1.0]:
+			var count := 0
+			var inner := INF
+			var outer := -INF
+			var low := INF
+			var high := -INF
+			var recess := 1.0
+			var rim := 0.0
+			for i: int in m._v.size():
+				var k := 4 * i
+				var point := m._v[i]
+				if m._c0[k] != HumanMesh.PART_HEAD or m._c0[k + 2] != 0.75 or point.x * side <= 0.0:
+					continue
+				count += 1
+				check(normals[i].x * side > 0.78, kind + " ear faces outward through the lobe")
+				inner = minf(inner, absf(point.x))
+				outer = maxf(outer, absf(point.x))
+				low = minf(low, point.y)
+				high = maxf(high, point.y)
+				recess = minf(recess, m._c0[k + 3])
+				rim = maxf(rim, m._c0[k + 3])
+				check(m._bones[k] == HumanSkeleton.HEAD and m._w[k] == 1.0, kind + " rigid ear")
+			if not check(count > 0 and count <= 13, kind + " compact ear on each side"):
+				continue
+			check(inner < 0.44 * m.p.head_w and outer > 0.54 * m.p.head_w, kind + " embedded root and raised rim")
+			check_near((high - low) / m.p.head_h, 0.26, 0.025, kind + " ear scales with head")
+			check_near((0.5 * (high + low) - m.p.chin_y) / m.p.head_h, 0.46, 0.025, kind + " ear beside eye")
+			check(recess < 0.35 and rim > 0.80, kind + " shaded recess inside the rim")
+
+
+func test_crowd_ear_profile_and_bowl() -> void:
+	for side: float in [-1.0, 1.0]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical("female"))
+		m.crowd = true
+		m._ear(side)
+		if not check_eq(m._v.size(), 13, "two six-point contours and one bowl"):
+			continue
+		check_eq(m._idx.size(), 18 * 3, "shared ear triangle budget")
+		var profile := PackedVector2Array()
+		var highest := 6
+		for i: int in range(6, 12):
+			var v := m._v[i]
+			profile.append(Vector2(v.z, v.y) * (230.0 / m.p.head_h))
+			if v.y > m._v[highest].y:
+				highest = i
+		var corner := 180.0
+		var longest := 0.0
+		for i: int in profile.size():
+			var a := profile[i - 1] - profile[i]
+			var b := profile[(i + 1) % profile.size()] - profile[i]
+			corner = minf(corner, rad_to_deg(absf(a.angle_to(b))))
+			longest = maxf(longest, a.length())
+		var normals := m._normals()
+		var roll := rad_to_deg(normals[highest].angle_to(normals[12]))
+		print("    ear profile at 230 mm, corner %.1f deg, longest %.1f mm, rim to bowl %.1f deg" % [corner, longest, roll])
+		check(corner >= 90.0 and longest < 34.0, "no pointed lobe or long straight rear edge")
+		check(roll > 30.0 and roll < 60.0 and normals[12].y < 0.0, "helix catches more skylight than the bowl")
+
+
 func test_ear_fold_relief() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("female"))
 	var mesh := HumanMesh.build(p)
@@ -682,6 +782,33 @@ func test_middle_and_ring_skin_isolation() -> void:
 				pose.rot[bone] = Quaternion.IDENTITY
 
 
+func test_asymmetric_release_preserves_every_finger_during_reassignment() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	var pose := HumanPose.new(p)
+	var rig := HumanRig.new()
+	add(rig)
+	var mesh := HumanMesh.to_mesh(HumanMesh.build(p))
+	var skin := HumanSkeleton.make_skin(pose.joints)
+	# Hold the outer chains still while the middle and ring fingers settle.
+	# Release the two hands at different times and rebind mid-release.
+	for tick: int in 90:
+		var hands := Vector2(-0.62 if tick < 16 else 0.0, 0.48 if tick < 31 else 0.0)
+		pose._hand_shapes(hands, 0.0 if tick == 0 else 1.0 / 60.0)
+		if tick == 0:
+			check(pose.hand_shape != Vector2.ZERO and pose.inner_shape == Vector4.ZERO, "outer chains alone moved")
+		elif tick == 21:
+			check(pose.hand_shape.x == 0.0 and pose.inner_shape.x != 0.0, "left hand still releasing")
+		elif tick == 39:
+			check(pose.hand_shape == Vector2.ZERO and pose.inner_shape.z != 0.0, "right hand still releasing")
+		if tick == 0 or tick == 21 or tick == 39:
+			rig.assign(tick + 1, p, mesh, skin, pose.joints)
+		rig.apply_pose(pose)
+		for first: int in [HumanSkeleton.L_DIGITS, HumanSkeleton.R_DIGITS]:
+			for bone: int in range(first, first + HumanSkeleton.DIGITS_PER_HAND):
+				check(rig.get_bone_pose_rotation(bone).is_equal_approx(pose.rot[bone]), "tick %d, bone %d" % [tick, bone])
+	check_eq(pose.inner_shape, Vector4.ZERO, "both hands settle")
+
+
 func test_inner_finger_timing_and_release() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("male"))
 	var pose := HumanPose.new(p)
@@ -994,7 +1121,7 @@ func _check_cheek_drape(seed_id: int) -> void:
 			high[k] = maxf(high[k], gap)
 	print("    cheek gaps mm ", seed_id, " ", low, " to ", high)
 	check(low[low.min_axis_index()] > 0, "strand stays outside skin")
-	check(high.x < 6 and high.y < 6 and high.z < 10, "upper lock follows cheek")
+	check(high.x < 6 and high.y < 6 and high.z < 6, "upper lock follows cheek down to the lower edge")
 
 
 func test_jaw_lock_clearance() -> void:
@@ -2287,6 +2414,32 @@ func test_neck_and_jaw_match_individual_vertex_weights() -> void:
 		check(m._w.slice(first, end) == reference._w, "same jaw and neck blends across each row")
 
 
+# Reference path for the same loft and shell. Emit one vertex at a
+# time, including the usual normalization and crowd segment selection.
+class IndividualHead extends HumanMesh:
+	func _reserve_head_ring(_n: int) -> void:
+		_wreset()
+		_wadd(HumanSkeleton.HEAD, 1.0)
+
+	func _head_vert(_index: int, pos: Vector3, uv: Vector2, part: float, coord: float, around: float, ao: float) -> void:
+		_vert(pos, uv, part, coord, around, ao)
+
+
+func test_head_rings_match_individual_vertices() -> void:
+	# The near build switches from 52 to 44 columns and back to ordinary
+	# vertices for the wisps. The crowd uses 14 columns for both surfaces.
+	for crowd: bool in [false, true]:
+		var reference := IndividualHead.new()
+		reference.p = BodyParams.from_identity(BodyParams.canonical("female"))
+		reference.j = HumanSkeleton.joints(reference.p)
+		reference.crowd = crowd
+		reference.detail = HumanMesh.DETAIL_CROWD if crowd else HumanMesh.DETAIL_NEAR
+		var expected := reference._build()
+		var actual := HumanMesh.build(reference.p, crowd)
+		for slot: int in Mesh.ARRAY_MAX:
+			check(var_to_bytes(actual[slot]) == var_to_bytes(expected[slot]), "identical surface array %d, crowd %s" % [slot, crowd])
+
+
 func test_upper_head_follows_one_bone() -> void:
 	for kind: String in ["toddler", "child", "female", "male", "elder"]:
 		for crowd: bool in [false, true]:
@@ -2364,6 +2517,104 @@ func test_trunk_rings_match_individual_skin_weights() -> void:
 			check(m._w.slice(0, count) == reference._w, "same normalized influences")
 			if crowd:
 				check(m._c1.slice(0, count) == reference._c1, "same crowd segments and weights")
+
+
+func test_crowd_fingers() -> void:
+	for kind: String in CrowdRenderer.KINDS:
+		for side: float in [-1.0, 1.0]:
+			var m := HumanMesh.new()
+			m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+			m.j = HumanSkeleton.joints(m.p)
+			m.crowd = true
+			m.detail = HumanMesh.DETAIL_CROWD
+			m._hand(side, 5, -1)
+			check(m._idx.size() <= 86 * 3 and m._v.size() <= 48, kind + " original crowd hand budget")
+			var edges: Dictionary = {}
+			for i: int in range(0, m._idx.size(), 3):
+				for k: int in 3:
+					edges[Vector2i(m._idx[i + k], m._idx[i + (k + 1) % 3])] = true
+			check_eq(edges.size(), m._idx.size(), "no repeated directed edge")
+			var open := 0
+			for edge: Vector2i in edges:
+				if not edges.has(Vector2i(edge.y, edge.x)):
+					open += 1
+			check_eq(open, 0, "closed palm and webs with consistent winding")
+			var hand := HumanSkeleton.L_HAND if side > 0.0 else HumanSkeleton.R_HAND
+			var wrist := m.j[hand]
+			var down := (wrist - m.j[hand - 1]).normalized()
+			var forward := Vector3.BACK.slide(down).normalized()
+			var inward := down.cross(forward) * side
+			# Sort from the little finger to the thumb in the palm frame.
+			var tips: Array[Vector3] = []
+			for i: int in m._v.size():
+				if m._c0[4 * i + 1] == 1.0:
+					var delta := (m._v[i] - wrist) / m.p.hand_len
+					tips.append(Vector3(delta.dot(forward), delta.dot(inward), delta.dot(down)))
+					check_eq(m._c1[i * 4], HumanSkeleton.SEGMENT_OF_BONE[hand], "same crowd segment")
+			check_eq(tips.size(), 5, kind + " five digits")
+			if tips.size() != 5:
+				continue
+			tips.sort()
+			check(tips[4].z < 0.60 and tips[4].y > tips[3].y, "opposed thumb")
+			check(tips[2].z > tips[1].z and tips[1].z > tips[3].z and tips[3].z > tips[0].z, "staggered reach")
+			for i: int in 4:
+				check(tips[i].z > 0.75 and tips[i].y > 0.06, "fingers curl into palm")
+				check(tips[i + 1].x - tips[i].x > 0.08, "separate fingertips in silhouette")
+
+
+# Sample the projected shirt and sleeve together. A flat arm cap used
+# to push the outline sideways by up to 24 mm in one 4 mm row.
+func test_crowd_shoulder_slope() -> void:
+	for kind: String in CrowdRenderer.KINDS:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+		m.j = HumanSkeleton.joints(m.p)
+		m.crowd = true
+		m.detail = HumanMesh.DETAIL_CROWD
+		m._trunk(14)
+		for sg: float in [-1.0, 1.0]:
+			var first := m._v.size()
+			m._arm(sg, 6)
+			check_eq(m._v.size() - first, 50, "reuse the eight sleeve sections and caps")
+			for swing: float in [-0.5, 0.0, 0.5]:
+				var edge := _shoulder_outline(m, sg, swing)
+				var peak := 0.0
+				for i: int in range(1, edge.size()):
+					peak = maxf(peak, edge[i] - edge[i - 1])
+				check(peak < 12.0, "%s sleeve follows the shoulder through arm swing" % kind)
+				check(edge[-1] - edge[0] > 45.0, "keep the rounded deltoid outside the shirt")
+				if swing == 0.0:
+					# From 60 to 144 mm below the shoulder, avoid a
+					# vertical side wall in place of the upper arm.
+					check(edge[-1] - edge[18] > 5.0, "sleeve widens toward the biceps")
+
+
+func _shoulder_outline(m: HumanMesh, sg: float, swing: float) -> PackedFloat32Array:
+	var bone := HumanSkeleton.L_UPPER_ARM if sg > 0.0 else HumanSkeleton.R_UPPER_ARM
+	var segment := HumanSkeleton.SEGMENT_OF_BONE[bone]
+	var pivot := m.j[bone]
+	var mm := 1750.0 / m.p.height
+	var points := PackedVector2Array()
+	for i: int in m._v.size():
+		var pos := m._v[i]
+		var blend := m._c1[4 * i + 2]
+		var w := 1.0 - blend if m._c1[4 * i] == segment else 0.0
+		if m._c1[4 * i + 1] == segment:
+			w += blend
+		pos = pos.lerp(pivot + (pos - pivot).rotated(Vector3.RIGHT, -swing), w)
+		points.append(Vector2(pos.x * sg, m.p.shoulder_y - pos.y) * mm)
+	var outline := PackedFloat32Array()
+	outline.resize(40)
+	for i: int in m._idx.size():
+		var a := points[m._idx[i]]
+		var b := points[m._idx[i - 2 if i % 3 == 2 else i + 1]]
+		if maxf(a.x, b.x) < 100.0 or a.y == b.y:
+			continue
+		for k: int in outline.size():
+			var t := inverse_lerp(a.y, b.y, k * 4.0 - 12.0)
+			if t >= 0.0 and t <= 1.0:
+				outline[k] = maxf(outline[k], lerpf(a.x, b.x, t))
+	return outline
 
 
 func test_limb_weights_change_between_rings() -> void:

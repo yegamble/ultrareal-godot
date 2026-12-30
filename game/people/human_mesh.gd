@@ -6,7 +6,7 @@ extends RefCounted
 ##
 ## Construction: lofted generalized cylinders with superellipse cross sections
 ## (trunk + neck + head as one loft, arms, legs, hands, shoes), plus shells
-## for hair and beards. Near meshes add ear contours, individual fingers and
+## for hair and beards. Near meshes add finer ear contours, individual fingers and
 ## tube frames for glasses. Facial landmarks displace the surface, with eye
 ## and lip detail shaded in face coordinates.
 ##
@@ -21,7 +21,13 @@ extends RefCounted
 ##             signed relief in metres), sparse scalp (around, -skin fraction),
 ##             else (around, coord)
 ##   BONES / WEIGHTS: 4 influences
-##   CUSTOM1 (crowd templates only) = (segment a, segment b, weight of b, 0)
+##   CUSTOM1 (crowd templates only) = (segment a, segment b, weight of b, receding hair coverage)
+##   Crowd ponytail UV = extra hood clearance and tail length in metres.
+##   The crowd curtain reserves UV.x for the loose lock offset to the other cheek.
+##   Rigid crowd cap only: CUSTOM1.xyz is the curl offset in metres.
+##   The ponytail reverses part of the YZ offset on the two root rings.
+##   UV stores root offsets in YZ on rings 0 and 1, then curl tilt in XZ.
+##   CUSTOM0.zy retains the cap UV.
 
 const PART_TRUNK: float = 0.0
 const PART_ARM: float = 1.0
@@ -58,10 +64,15 @@ var _normal_sum := PackedVector3Array()
 var _hems: Array[Vector2i] = []
 var _hips := PackedInt32Array()
 var _wrists: Array[Vector2i] = []
+var _crowd_face_start := -1
 var _jaw_start := -1
 var _jaw_columns := 0
 var _ear_roots := PackedInt32Array()
 var _nose_base := PackedInt32Array()
+# Rigid skull and scalp rows repeat the same influences.
+var _head_bones := PackedInt32Array()
+var _head_weights := PackedFloat32Array()
+var _head_segments := PackedFloat32Array()
 # scratch weight accumulator (bone, weight) x 4
 var _wb := PackedInt32Array([0, 0, 0, 0])
 var _ww := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
@@ -115,7 +126,8 @@ func _build() -> Array:
 		_shoe(sg, 14 if near else 6)
 	if crowd:
 		_hair_shell(8, BodyParams.HAIR_SHORT, PART_HAIR)
-		_hair_curtain(10, PART_HAIR_LONG)
+		_hair_curtain(8, PART_HAIR_LONG)
+		_crowd_temple()
 		_ponytail()
 	else:
 		match p.hair_style:
@@ -233,6 +245,46 @@ func _vert(pos: Vector3, uv: Vector2, part: float, coord: float, around: float, 
 	return _v.size() - 1
 
 
+# Reserve a whole row before writing its attributes. The near skull
+# and scalp have different column counts, so rebuild at the switch.
+func _reserve_head_ring(n: int) -> void:
+	var end := _v.size() + n
+	_v.resize(end)
+	_normal_sum.resize(end)
+	_uv.resize(end)
+	_c0.resize(4 * end)
+	if _head_bones.size() != 4 * n:
+		_head_bones.resize(4 * n)
+		_head_weights.resize(4 * n)
+		_head_bones.fill(0)
+		_head_weights.fill(0.0)
+		if crowd:
+			_head_segments.resize(4 * n)
+			_head_segments.fill(0.0)
+		for i: int in range(0, 4 * n, 4):
+			_head_bones[i] = HumanSkeleton.HEAD
+			_head_weights[i] = 1.0
+			if crowd:
+				var segment := float(HumanSkeleton.SEGMENT_OF_BONE[HumanSkeleton.HEAD])
+				_head_segments[i] = segment
+				_head_segments[i + 1] = segment
+	_bones.append_array(_head_bones)
+	_w.append_array(_head_weights)
+	if crowd:
+		_c1.append_array(_head_segments)
+
+
+func _head_vert(index: int, pos: Vector3, uv: Vector2, part: float, coord: float, around: float, ao: float) -> void:
+	_v[index] = pos
+	_normal_sum[index] = Vector3.ZERO
+	_uv[index] = uv
+	var at := 4 * index
+	_c0[at] = part
+	_c0[at + 1] = coord
+	_c0[at + 2] = around
+	_c0[at + 3] = ao
+
+
 ## Front-facing triangle whose outward side is [param outward] (Godot winding:
 ## (c - a) x (b - a) along the outward normal).
 func _tri(a: int, b: int, c: int, outward: Vector3) -> void:
@@ -258,18 +310,22 @@ func _strip(s0: int, s1: int, n: int, c0: Vector3, c1: Vector3, opening: int = -
 	var at := _idx.size()
 	var quads := n - 1 if opening >= 0 and opening < n else n
 	_idx.resize(at + 6 * quads)
+	# The next quad starts at the end of the current one. Carry the
+	# positions even over an opening, preserving face and normal order.
+	var pb := _v[s0]
+	var pc := _v[s1]
 	for i: int in n:
-		if i == opening:
-			continue
 		var i2: int = (i + 1) % n
 		var a: int = s0 + i
 		var b: int = s0 + i2
 		var c: int = s1 + i2
 		var d: int = s1 + i
-		var pa := _v[a]
-		var pb := _v[b]
-		var pc := _v[c]
-		var pd := _v[d]
+		var pa := pb
+		var pd := pc
+		pb = _v[b]
+		pc = _v[c]
+		if i == opening:
+			continue
 		var outward := (pa + pb + pc + pd) * 0.25 - axis
 		# Both faces share the diagonal. Wind each independently, then
 		# accumulate in triangle order, including the previous rings.
@@ -305,6 +361,76 @@ func _cap(s0: int, n: int, center_idx: int, outward: Vector3) -> void:
 		_tri(s0 + i, s0 + (i + 1) % n, center_idx, outward)
 
 
+# A crowd ring is about 27 mm from the next at adult scale. Its
+# area-weighted normals average the cheekbone and the eye socket together.
+# Read the local slope over 8 mm of the same hm08 patch as the near face.
+func _crowd_orbit_normals(normals: PackedVector3Array) -> void:
+	# Head row, columns from centre, lateral and vertical mm from the
+	# eye line on a 230 mm head.
+	const TAPS := [Vector4i(3, 2, 44, -48), Vector4i(4, 1, 24, -20),
+		Vector4i(4, 2, 48, -20), Vector4i(5, 1, 24, 4), Vector4i(5, 2, 48, 4)]
+	for tap: Vector4i in TAPS:
+		var j := ((tap.w + 52) / 4) * 14 + (tap.z - 12) / 4
+		var dx := Orbit.DEPTH[j - 1] - Orbit.DEPTH[j + 1]
+		var dy := Orbit.DEPTH[j - 14] - Orbit.DEPTH[j + 14]
+		var centre := _crowd_face_start + tap.x * 14 + 7
+		# The coarse row above the opening includes the upper lid, so
+		# give it some light from the original brow normal.
+		var weight := _orbit_fit * (0.75 if tap.x == 5 else 1.0)
+		for side: int in [-1, 1]:
+			var i := centre + side * tap.y
+			var slope := Vector3(signf(_v[i].x) * dx, dy, 8.0).normalized()
+			normals[i] = normals[i].lerp(slope, weight).normalized()
+	# One point spans the upper slope and the steep underside of the
+	# nose. Give the bridge the same weight as the upper lid so the
+	# nostril shadow remains distinct during the front walk.
+	var tip := _crowd_face_start + 4 * 14 + 7
+	var rise := _v[tip + 14] - _v[tip]
+	var bridge := Vector3(0.0, -rise.z, rise.y).normalized()
+	normals[tip] = normals[tip].lerp(bridge, 0.75 * _orbit_fit).normalized()
+	# The broad triangles under the jaw pull the chin pad down. At
+	# height 0.057 use the near chin's measured hm08 slope at 0.058,
+	# keeping each normal's lateral direction and the throat untouched.
+	var chin := _crowd_face_start + 14 + 7
+	for i: int in range(chin - 1, chin + 2):
+		var pad := normals[i]
+		var weight := (1.20 if i == chin else 0.75) * _orbit_fit
+		pad.y = lerpf(pad.y, -0.33 * pad.z, weight)
+		normals[i] = pad.normalized()
+	# The diagonal under the mouth mixes the steep underside of the
+	# mandible into the cheek. Sample the template over about 12 mm
+	# here, comparable to the spacing on the detailed face.
+	var jaw_centre := chin + 14
+	var level := _uv[jaw_centre - 1].y + 0.5
+	for column: int in range(1, 4):
+		var a := _theta(7 - column, 14)
+		var up := _jaw_sample(a, level + 0.027) - _jaw_sample(a, level - 0.027)
+		var across := _jaw_sample(a + 0.074, level) - _jaw_sample(a - 0.074, level)
+		var slope := up.cross(across).normalized()
+		for side: int in [-1, 1]:
+			var i := jaw_centre + side * column
+			var jaw := Vector3(-side * slope.x, slope.y, slope.z)
+			normals[i] = normals[i].lerp(jaw, 1.4 * _orbit_fit).normalized()
+	# Ease the steepest turn between the fitted cheek and the ear.
+	# Carry half the correction into the next column. If the curve
+	# already turns evenly, neither normal needs to move.
+	for row: int in [3, 4]:
+		var centre := _crowd_face_start + row * 14 + 7
+		for side: int in [-1, 1]:
+			var i := centre + side * 3
+			var mid := (normals[i - side] + normals[i + side]).normalized()
+			var correction := (mid - normals[i]) * _orbit_fit
+			normals[i] = (normals[i] + correction).normalized()
+			normals[i + side] = (normals[i + side] + 0.5 * correction).normalized()
+
+
+func _jaw_sample(angle: float, level: float) -> Vector3:
+	var cx := cos(angle)
+	var sz := sin(angle)
+	var r := _face_r(cx, sz, level)
+	return Vector3(cx * r, p.head_h * level, sz * r)
+
+
 func _normals() -> PackedVector3Array:
 	var n := _normal_sum
 	_normal_sum = PackedVector3Array()
@@ -315,6 +441,8 @@ func _normals() -> PackedVector3Array:
 	for i: int in n.size():
 		var l: float = n[i].length()
 		n[i] = n[i] / l if l > 1e-12 else Vector3.UP
+	if _crowd_face_start >= 0:
+		_crowd_orbit_normals(n)
 	# Keep the large underside triangles from shading the cloth like a dome.
 	for edge: Vector2i in _hems:
 		for i: int in range(edge.x, edge.y):
@@ -394,6 +522,28 @@ func _normals() -> PackedVector3Array:
 					var at := centre + side * col
 					var u := inverse_lerp(INNER, OUTER, col)
 					n[at] = n[at].lerp(inner.lerp(outer, u), weight).normalized()
+		# At 4.8 mm above the eye line, skin over a 12 mm globe
+		# would face up by about 24 degrees. Ease that slope for lid
+		# thickness and narrow the roll as the brow takes over.
+		var outer_rise := lerpf(0.29, 0.20, smoothstep(0.0015, 0.004, _brow_depth))
+		for row: int in range(28, 31):
+			var centre := _jaw_start + row * stride + stride / 2
+			var fold := 0.11 if row == 28 else 0.135
+			for side: int in [-1, 1]:
+				for col: int in range(2, 9):
+					var at := centre + side * col
+					var u := _uv[at].x
+					var rise := 0.37 if row == 28 else 0.0
+					# The crease climbs under the outer arch. Carry the
+					# exposed lid one ring higher there, less under a
+					# prominent brow. Keep the centre and inner fold deep.
+					if row == 29:
+						rise = outer_rise * smoothstep(0.150, 0.171, absf(u))
+					if n[at].y >= rise:
+						continue
+					var weight := smoothstep(0.085, fold, absf(u)) * smoothstep(0.22, 0.16, absf(u))
+					var plane := Vector3(u * 2.7, rise, 1)
+					n[at] = n[at].lerp(plane, 0.92 * weight).normalized()
 	# The steep underside of the nose has only a few samples. Blend its
 	# downward normals towards the adjacent skin, retaining the side planes.
 	for i: int in _nose_base:
@@ -538,6 +688,7 @@ var _jaw_angle: float
 var _cheek_height: float
 var _temple_depth: float
 var _temple_height: float
+var _vault_breadth: float
 var _cheek_hollow: float
 var _mouth_scale: float
 var _mouth_lift: float
@@ -566,11 +717,17 @@ var _nose_width: float
 var _nose_root: float
 var _socket_weight: float
 var _eye_weight: float
+var _outer_lid: float
 var _brow_weight: float
 var _cheek_weight: float
 var _arch_weight: float
 var _jowl_weight: float
 var _corner_weight: float
+var _alar_weight: float
+var _fold_weight: float
+var _chin_profile: float
+var _socket_depth: float
+var _inner_eye_weight: float
 var _lip_profile: float
 var _pad_weight: float
 
@@ -597,6 +754,11 @@ func _head_section(v: float) -> void:
 		width = sqrt(maxf(0.0, 1.0 - q * q))
 		front = width * 0.96 * (1.0 - 0.1 * q)
 		rear = width * 1.03
+		# The upper vault stays wide a little longer on the neutral hm08
+		# head. Ease out from the temples without changing profile depth.
+		if v > 0.70:
+			var rise := (v - 0.70) / 0.30
+			width *= 1.0 + _vault_breadth * rise * rise
 		_front_exp = lerpf(2.42, 2.0, q)
 		_rear_exp = lerpf(2.12, 2.0, q)
 	var adult: float = clampf((p.age - 10.0) / 8.0, 0.0, 1.0)
@@ -639,6 +801,21 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 		_arch_weight = _g(v - 0.39, 0.115)
 		_jowl_weight = _g(v - 0.275, 0.12)
 		_corner_weight = _g(v - 0.196, 0.028)
+		_alar_weight = _g(v - 0.335, 0.035)
+		_outer_lid = 0.0
+		if not crowd and v > 0.379 and v < 0.66:
+			# The lid curves up towards the outside of the eye. Cache
+			# the change in profile once per row on the adult face.
+			_outer_lid = _orbit_fit * (_g(v - 0.514, 0.030) - _eye_weight)
+			_socket_depth = _orbit_depth * _g(v - 0.528, 0.026)
+			_inner_eye_weight = _g(v - 0.473, 0.046)
+		if v < 0.48:
+			_fold_weight = _g(v - 0.292, 0.096)
+		if v < 0.26:
+			_chin_profile = 0.0101 * _g(v - 0.054, 0.054) + 0.0019 * _g(v - 0.108, 0.028)
+			# Shift the chin pad with the front of the mandible, blending
+			# into the hollow before reaching the lip.
+			_chin_profile += _chin_projection * smoothstep(0.182, 0.107, v)
 		if v > 0.055 and v < 0.31:
 			var upper: float = (_upper_lip - 0.0007) * _g(v - 0.221, 0.023)
 			var lower: float = (_lower_lip - 0.0004) * _g(v - 0.174, 0.029)
@@ -646,10 +823,16 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 			var hollow: float = 0.07 * _lower_lip * _g(v - 0.138, 0.017)
 			_lip_profile = upper + lower - hollow
 			_pad_weight = smoothstep(0.108, 0.177, v) * smoothstep(0.31, 0.225, v)
+			# Carry part of the pad down to the chin. Move the .139
+			# hollow and .085 chin together so the lip still stands
+			# clear in profile. Limit the shift on fuller mouths.
+			if _mouth_pad > 0.0 and v < 0.177:
+				var support := minf(0.43, 0.00048 / _mouth_pad)
+				_pad_weight += support * smoothstep(0.055, 0.085, v) * smoothstep(0.177, 0.139, v)
 	var bump: float = _nose_projection * _g(x, _nose_width)
 	if _nose_root > 0.0 and x < 0.016:
 		bump += _nose_root * smoothstep(0.016, 0.001, x)
-	bump += 0.0047 * _g(x - _alar_width, 0.0075) * _g(v - 0.335, 0.035)
+	bump += 0.0047 * _g(x - _alar_width, 0.0075) * _alar_weight
 	# A convex nasal wing meets the recessed crease running into the cheek.
 	if not crowd and v > 0.26 and v < 0.42 and x < 0.036:
 		var wing := x - _alar_width
@@ -658,7 +841,10 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 	# Inset orbit, eyeball, brow arch and zygomatic arch.
 	var eye_x := x - _eye_offset
 	bump -= 0.0076 * _g(eye_x - 0.031, 0.023) * _socket_weight
-	bump += 0.0068 * _g(eye_x - 0.032, 0.017) * _eye_weight
+	var lid := _eye_weight
+	if _outer_lid != 0.0:
+		lid += _outer_lid * smoothstep(0.032, 0.044, eye_x)
+	bump += 0.0068 * _g(eye_x - 0.032, 0.017) * lid
 	bump += (0.0045 if p.sex == BodyParams.SEX_MALE else 0.003) * _g(eye_x - 0.030, 0.023) * _brow_weight
 	if not crowd and v > 0.379 and v < 0.66 and x < 0.069:
 		# Arch the orbital rim over the eye and roll the upper lid back
@@ -666,8 +852,8 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 		var across := (eye_x - 0.032) / 0.024
 		var arch := 0.572 + 0.012 * across - 0.030 * across * across
 		var span := _g(across, 1.05)
-		bump += span * (_brow_depth * _g(v - arch, 0.038) - _orbit_depth * _g(v - 0.528, 0.026))
-		bump -= 0.0018 * _g(x - 0.019, 0.010) * _g(v - 0.473, 0.046)
+		bump += span * (_brow_depth * _g(v - arch, 0.038) - _socket_depth)
+		bump -= 0.0018 * _g(x - 0.019, 0.010) * _inner_eye_weight
 	# Carry cheek volume down toward the corner of the jaw. A lean
 	# face retains a hollow, while fuller cheeks soften the bony ridge.
 	bump += _cheek * _g(x - 0.043, 0.023) * _cheek_weight
@@ -680,7 +866,7 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 	if v < 0.48 and x < 0.043:
 		var fold := x - (_alar_width + 0.007 + 0.069 * (0.32 - v))
 		var pad := (0.001 + 0.001 * _fullness) * _g(fold - 0.009, 0.013)
-		bump += (pad - 0.0012 * _g(fold, 0.0065)) * _g(v - 0.292, 0.096) * smoothstep(0.043, 0.029, x)
+		bump += (pad - 0.0012 * _g(fold, 0.0065)) * _fold_weight * smoothstep(0.043, 0.029, x)
 	# Philtrum, mouth corners, lips and chin.
 	# The philtrum fans into the two peaks of the upper lip. Its
 	# central lobe rolls over the seam between them.
@@ -696,11 +882,7 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 			bump += _mouth_pad * _pad_weight * smoothstep(0.040, 0.010, x)
 	bump -= 0.002 * _g(x - 0.026 * _mouth_scale, 0.008) * _corner_weight
 	if v < 0.26 and x < 0.08:
-		var chin := 0.0101 * _g(v - 0.054, 0.054) + 0.0019 * _g(v - 0.108, 0.028)
-		# Shift the chin pad with the front of the mandible, blending
-		# into the hollow before reaching the lip.
-		chin += _chin_projection * smoothstep(0.182, 0.107, v)
-		bump += chin * _g(x, _chin_width)
+		bump += _chin_profile * _g(x, _chin_width)
 	r += hs * bump * smoothstep(0.25, 0.72, sz)
 	if crowd or _orbit_fit <= 0.0 or sz < 0.60 or v <= 0.27 or v >= 0.68:
 		return r
@@ -727,8 +909,8 @@ func _head_r(cx: float, sz: float, v: float, features: bool) -> float:
 	return r + _orbit_fit * blend * sz * clampf(z - r * sz, -0.006 * hs, 0.006 * hs)
 
 
-func _neck_r(cx: float, sz: float) -> float:
-	## Distance from the head centre to the neck cylinder along (cx, sz).
+## The neck axis only shifts in Z, so the ray's Z component is sufficient.
+func _neck_r(sz: float) -> float:
 	var s: float = p.height / 1.75
 	var dz: float = -0.022 * s - (-0.012 * s)   # neck centre - head centre (z)
 	var proj: float = sz * dz
@@ -746,7 +928,7 @@ func _under_arch(sz: float, v: float) -> float:
 
 ## Narrow the upper neck towards the jaw while preserving the nape.
 ## The beard and underlying skin must follow the same profile.
-func _face_r(cx: float, sz: float, v: float) -> float:
+func _face_r(cx: float, sz: float, v: float, neck_radius: float = -1.0) -> float:
 	var r: float = _head_r(cx, sz, maxf(0.0, v), true)
 	# Above the outer cheek the temple recedes before meeting the skull.
 	# Twelve rays off centre on the 52-point ring, hm08 projects about 1 mm
@@ -763,9 +945,13 @@ func _face_r(cx: float, sz: float, v: float) -> float:
 		r -= 0.0022 * (p.head_h / 0.23) * _under_arch(sz, v)
 	if v >= 0.42:
 		return r
-	var neck: float = _neck_r(cx, sz)
+	var neck: float = neck_radius if neck_radius >= 0.0 else _neck_r(sz)
 	var taper: float = smoothstep(-0.095, 0.055, v) * smoothstep(-0.95, -0.05, sz)
 	neck *= (1.0 - 0.23 * taper) * smoothstep(0.42, 0.30, v)
+	# The nape flares into the shoulders. Stay tangent at the hairline.
+	if not crowd and v < 0.25 and sz < -0.48:
+		var drop := 0.25 - v
+		neck += p.neck_r * drop * drop * smoothstep(-0.48, -0.96, sz)
 	# The throat recedes below the jaw. Turn it forward into the chin
 	# across two rings. The beard follows the same surface.
 	if not crowd and v < -0.006 and sz > 0.60:
@@ -821,6 +1007,15 @@ func _trunk(n: int) -> void:
 	var temple_mm := 0.0 if crowd else (1.65 - 0.65 * _fullness) * smoothstep(18.0, 22.0, p.age)
 	_temple_depth = temple_mm * p.head_h / 230.0
 	_temple_height = 0.463 + 0.45 * (_cheek_height - 0.405)
+	# Follow the receding cut's upper edge beyond the last visible tufts.
+	# Sparse roots still shelter the skin, especially towards the back.
+	var receding := not crowd and p.hair_style == BodyParams.HAIR_BALD
+	var recession := smoothstep(25.0, 75.0, p.age) if receding else 0.0
+	# Use the same resident's depth variation at every detail level.
+	# Remove the age trend in BodyParams before shaping adolescent heads.
+	var growth := clampf((p.age - 12.0) / 6.0, 0.0, 1.0)
+	var depth_ratio := p.head_d / (p.head_h * lerpf(0.90, 0.85, growth))
+	_vault_breadth = smoothstep(0.0, 1.0, growth) * lerpf(0.11, 0.24, smoothstep(0.97, 1.03, depth_ratio))
 	_mouth_scale = face_rng.randf_range(0.94, 1.14)
 	_nose_drop = face_rng.randf_range(-0.014, 0.022) * maturity + 0.008 * smoothstep(42.0, 82.0, p.age)
 	_bridge_depth = face_rng.randf_range(-0.0016, 0.0035) * maturity
@@ -831,7 +1026,7 @@ func _trunk(n: int) -> void:
 	# ahead of the chin. Use only part of that relief on flatter profiles.
 	# A full lower lip already occupies part of the hollow above the chin.
 	var room := clampf(0.003 + _chin_projection - 0.42 * _lower_lip, 0.0, 0.0026)
-	_mouth_pad = 0.0 if crowd else room * smoothstep(18.0, 22.0, p.age) * smoothstep(0.00275, 0.0016, _chin_projection)
+	_mouth_pad = room * smoothstep(18.0, 22.0, p.age) * smoothstep(0.00275, 0.0016, _chin_projection)
 	# Leave space for the philtrum when the nose sits low. The upper
 	# lip follows part of the drop, with some independent variation.
 	if not crowd:
@@ -857,6 +1052,15 @@ func _trunk(n: int) -> void:
 		ys.append(p.shirt_y + 0.002 * s)
 		ys.append(p.shirt_y + 0.017 * s)
 		ys.sort()
+	if crowd:
+		# A uniform 60 mm step can skip the base of the neck entirely.
+		# Anchor the shoulder and the turn into the neck, borrowing the
+		# extra spacing from the shallower upper chest. Leave the jaw fixed.
+		var shoulder := p.shoulder_y + 0.013 * s
+		ys[-4] = lerpf(ys[-5], shoulder, 1.0 / 3.0)
+		ys[-3] = lerpf(ys[-5], shoulder, 2.0 / 3.0)
+		ys[-2] = shoulder
+		ys[-1] = lerpf(p.neck_y, p.chin_y, 0.29)
 	var head_rings: int = HEAD_LEVELS.size() if not crowd else 10
 	var vstart: float = (y_head - p.chin_y) / p.head_h
 	var prev_start: int = -1
@@ -886,8 +1090,13 @@ func _trunk(n: int) -> void:
 		angles.append(angle)
 		cosines.append(cos(angle))
 		sines.append(sin(angle))
+	# The neck cylinder has the same radius along a ray at every
+	# height. Apply the throat and jaw tapers separately for each row.
 	var radii := PackedFloat64Array()
 	radii.resize(n / 2 + 1)
+	var neck_radii := PackedFloat64Array()
+	for column: int in radii.size():
+		neck_radii.append(_neck_r(sines[column]))
 	for ri: int in total:
 		var start: int = _v.size()
 		var is_head: bool = ri >= ys.size()
@@ -896,10 +1105,22 @@ func _trunk(n: int) -> void:
 		var prof: PackedFloat32Array
 		if is_head:
 			var hi: int = ri - ys.size()
+			if hi == 0 and crowd and n == 14 and _orbit_fit > 0.0:
+				_crowd_face_start = start
 			if hi == 0 and not crowd:
 				_jaw_start = start
 				_jaw_columns = n
 			v = lerpf(vstart, 0.992, float(hi) / float(head_rings - 1)) if crowd else HEAD_LEVELS[hi]
+			if crowd and hi == 0:
+				# Keep the lowest ring just beneath the jaw so the front
+				# of the neck can brighten again above the collar.
+				v = -0.025
+			elif crowd and hi == head_rings - 3:
+				# Sample the curved vault at roughly equal angular steps.
+				# Uniform heights leave a long straight edge below the cap.
+				v = 0.803
+			elif crowd and hi == head_rings - 2:
+				v = 0.924
 			yy = p.chin_y + v * p.head_h
 			ring_c = Vector3(0.0, yy, -0.012 * s)
 		else:
@@ -927,6 +1148,11 @@ func _trunk(n: int) -> void:
 		var lift := 0.0
 		if crew and not is_head:
 			lift = smoothstep(p.shoulder_y - 0.056 * s, p.neck_y - 0.010 * s, yy)
+		# Ease the hood binding up the nape. Spread the rise over enough
+		# rows to keep the fabric coordinate increasing even on a deep cut.
+		var hood_rise := 0.0
+		if not is_head and not crowd and p.top == BodyParams.Top.HOODIE:
+			hood_rise = (p.neckline + 0.014 * s) * smoothstep(p.neck_y - 0.082 * s, p.neck_y - 0.013 * s, yy)
 		var opening := 0.0
 		var drift := 0.0
 		if panels and not is_head:
@@ -945,8 +1171,7 @@ func _trunk(n: int) -> void:
 		# weights. The folds here change radius, leaving every y identical.
 		var spine_ring := not is_head and ring_c.y >= p.hip_y + THIGH_BLEND_TOP * s and ring_c.y <= p.shoulder_y - ARM_BLEND_DROP * s
 		if rigid_head:
-			_wreset()
-			_wadd(HumanSkeleton.HEAD, 1.0)
+			_reserve_head_ring(n)
 		elif spine_ring:
 			_trunk_weights(ring_c)
 		# The lobe ends 29 mm below the ear centre on a 230 mm head.
@@ -960,11 +1185,33 @@ func _trunk(n: int) -> void:
 		var temple := 0.0
 		if temple_mm > 0.0 and v > 0.42 and v < 0.70:
 			temple = 0.112 * temple_mm * smoothstep(0.092, 0.0, absf(v - _temple_height - 0.075))
+		var roots := 0.0
+		if receding and rigid_head and v > 0.59:
+			roots = maturity * (0.28 - 0.035 * recession) * smoothstep(0.59, 0.72, v)
+			roots *= smoothstep(0.99, 0.82 - 0.040 * recession, v)
 		# The landmark falloffs depend on rest height, including on
 		# rows where the nose or mouth moves the visible surface.
 		var face_uv := is_head and v >= 0.0
 		var eye_blend := smoothstep(0.36, 0.46, v) if face_uv else 0.0
 		var mouth_width := lerpf(_mouth_scale, 1.0, smoothstep(0.235, 0.31, v)) if face_uv else 1.0
+		# The regular rows at 0.174 and 0.291 miss both the lip crest
+		# and the hollow below the nose. Move only the centre sample
+		# of each row, preserving the fitted cheek and eye columns.
+		var centre_level := v
+		var chin_pad := 0.0
+		if crowd and is_head:
+			var row := ri - ys.size()
+			if row == 4:
+				centre_level = 0.362
+			elif _orbit_fit > 0.0:
+				if row == 3:
+					centre_level = 0.270
+				elif row == 2:
+					centre_level = 0.207
+				elif row == 1:
+					# The segment to the lip spans the chin prominence
+					# at 0.085. Recover half the missing projection.
+					chin_pad = 0.009 * p.head_h
 		for i: int in n:
 			var th := angles[i]
 			var cx := cosines[i]
@@ -973,20 +1220,23 @@ func _trunk(n: int) -> void:
 			var raised := 0.0
 			var around: float
 			var panel_edge := opening + signf(cx) * drift if panels else 0.0
+			var level := centre_level if i == n / 2 else v
 			if is_head:
 				# The neutral skull uses abs(x) and signed depth. Opposite
 				# columns have the same radius. Weights, UVs and expression
 				# offsets still evaluate separately on each side.
 				if i <= n / 2:
-					radii[i] = _face_r(cx, sz, v)
+					radii[i] = _face_r(cx, sz, level, neck_radii[i])
 				var r := radii[mini(i, n - i)]
-				pos = ring_c + Vector3(cx * r, 0.0, sz * r)
+				pos = ring_c + Vector3(cx * r, (level - v) * p.head_h, sz * r)
+				if i == n / 2:
+					pos.z += chin_pad
 				if not crowd and sz > 0.0 and v > 0.081 and v < 0.30:
 					pos.y += _mouth_shift(v, pos.x) + _corner_shift(v, pos.x)
 				# Move the nasal rings as a unit. Keep the lips, eyes and
 				# side planes fixed, with room for the philtrum in between.
 				if sz > 0.0 and v > 0.234 and v < 0.486:
-					var nose := smoothstep(0.248, 0.369, v) * smoothstep(0.486, 0.363, v)
+					var nose := smoothstep(0.248, 0.369, level) * smoothstep(0.486, 0.363, level)
 					pos.y -= p.head_h * _nose_drop * nose * smoothstep(0.18, 0.06, absf(pos.x) / p.head_h)
 			else:
 				var e: float = prof[5]
@@ -1015,6 +1265,8 @@ func _trunk(n: int) -> void:
 					throat *= 1.0 - smoothstep(0.0, 0.085, absf(dir.x * rl) / s)
 					var seam := p.neck_y + raised - p.neckline - 0.021 * p.height * throat
 					rl += binding * _g(yy - seam + 0.008 * s, 0.014 * s)
+				elif hood_rise > 0.0:
+					raised = hood_rise * smoothstep(0.15, -0.64, sz)
 				pos = Vector3(dir.x * rl, yy, prof[4] + dir.y * rl)
 				if not crowd and yy > p.shoulder_y - 0.032 * s:
 					# A shallow trapezius ridge rises toward the nape. Keep
@@ -1038,7 +1290,7 @@ func _trunk(n: int) -> void:
 				# interpolated through every frontal skin effect.
 				around = 0.25 - absf(th / TAU - 0.25)
 				# The nostrils follow the displaced tip in rest coordinates.
-				uv = Vector2(pos.x / p.head_h, v - 0.5)
+				uv = Vector2(pos.x / p.head_h, level - 0.5)
 				# Bake landmark placement into rest UVs. The eye aperture
 				# and iris move together without scaling the pupil or gaze.
 				if sz > 0.0:
@@ -1047,7 +1299,7 @@ func _trunk(n: int) -> void:
 					if mouth_width != 1.0:
 						uv.x /= mouth_width
 				if not crowd and v >= 0.25 and v < 0.36 and sz > 0.0 and absf(uv.x) < 0.115:
-					_nose_base.append(_v.size())
+					_nose_base.append(start + i)
 			else:
 				around = fposmod(th / TAU, 1.0)
 				# Continuous across the cylindrical seam, also for bag straps.
@@ -1056,18 +1308,24 @@ func _trunk(n: int) -> void:
 			if knit_border and not is_head:
 				ao = 0.94
 			if is_head and v < 0.16 and sz > 0.0:
-				# Spread the stronger near shadow over the full chin so no
-				# single ring creates a dark line as the head inclines.
-				var shade := 0.18 * (1.0 - smoothstep(-0.01, 0.11, v)) if crowd else 0.43 * (1.0 - smoothstep(-0.06, 0.16, v))
-				# Where the head joins the neck, let light wrap in from the
-				# sides. The patch ends higher under the ears than the chin.
-				if not crowd and v < 0.0:
-					if v < -0.04:
-						shade *= 0.55 * smoothstep(0.35, 0.95, sz)
-					else:
-						shade *= 0.69 if v < -0.01 else 0.92
-					shade += 0.053 * smoothstep(0.60, 0.98, sz) * (1.0 - smoothstep(-0.035, 0.005, v))
-				ao = 1.0 - shade * smoothstep(0.0, 0.48, sz)
+				if crowd:
+					# The first two template rings straddle the chin. Taper
+					# the shelter up over the jaw and let the sides catch sky.
+					var shelter := 0.78 if v < 0.0 else 0.16
+					ao = 1.0 - shelter * smoothstep(0.10, 0.83, sz)
+				else:
+					# Spread the shadow over the full chin so no single
+					# ring creates a dark line as the head inclines.
+					var shade := 0.43 * (1.0 - smoothstep(-0.06, 0.16, v))
+					# Where the head joins the neck, let light wrap in from the
+					# sides. The patch ends higher under the ears than the chin.
+					if v < 0.0:
+						if v < -0.04:
+							shade *= 0.55 * smoothstep(0.35, 0.95, sz)
+						else:
+							shade *= 0.69 if v < -0.01 else 0.92
+						shade += 0.053 * smoothstep(0.60, 0.98, sz) * (1.0 - smoothstep(-0.035, 0.005, v))
+					ao = 1.0 - shade * smoothstep(0.0, 0.48, sz)
 			elif lobe > 0.0 and absf(sz) < 0.32:
 				var depth := (pos.z - ring_c.z) / p.head_h
 				ao *= 1.0 - lobe * _g(depth + 0.012, 0.050)
@@ -1077,12 +1335,26 @@ func _trunk(n: int) -> void:
 			elif below_arch and sz > 0.215 and sz < 0.86:
 				# Keep the recess readable in skylight. The crest stays clear.
 				ao -= 0.38 * _under_arch(sz, v)
+			if roots > 0.0:
+				ao *= 1.0 - roots * smoothstep(0.56, -0.68, sz)
 			# Above the jaw the skin shader reads age in centuries.
 			# Keep height through the collar and neck transition.
 			var coord: float = float(p.age) * 0.01 if is_head and v > 0.08 else (yy - raised) / p.height
-			if not crowd and yy < p.shirt_y - 0.004 * s:
-				_hips.append(_v.size())
-			_vert(pos, uv, part, coord, around, ao)
+			if rigid_head:
+				_head_vert(start + i, pos, uv, part, coord, around, ao)
+			else:
+				if not crowd and yy < p.shirt_y - 0.004 * s:
+					_hips.append(_v.size())
+				_vert(pos, uv, part, coord, around, ao)
+			if crowd and face_uv and v > 0.05 and v < 0.88 and sz < 0.30:
+				# The receding cut loses the full hair shell in this tier.
+				# Store its remaining hair at the temples and nape on the
+				# shared scalp. The mask follows head turns without a card.
+				var rear := smoothstep(0.0, 0.85, -sz)
+				var root := 0.52 - 0.34 * smoothstep(0.20, 0.90, -sz)
+				var lower := smoothstep(root - 0.04, root + 0.065, v)
+				var upper := 1.0 - smoothstep(0.62 + 0.09 * rear, 0.78 + 0.12 * rear, v)
+				_c1[4 * (start + i) + 3] = lower * upper * (0.48 + 0.42 * rear) * (1.0 - smoothstep(0.0, 0.30, sz))
 		if prev_start >= 0:
 			_strip(prev_start, start, n, prev_c, ring_c)
 		else:
@@ -1094,9 +1366,44 @@ func _trunk(n: int) -> void:
 	_trunk_weights(Vector3(0.0, p.height, 0.0))
 	var top: int = _vert(Vector3(0.0, p.height - 0.0005, -0.012 * s), Vector2(0.0, (p.height - p.eye_y) / p.head_h), PART_HEAD, 1.0, 0.0)
 	_cap(prev_start, n, top, Vector3.UP)
-	if not crowd:
-		_ear(1.0)
-		_ear(-1.0)
+	_ear(1.0)
+	_ear(-1.0)
+
+
+# The crowd only needs the outer silhouette and a shaded recess.
+# Tuck the first ring into the head, sweep the upper rim back, and
+# taper the lobe. These vertices share the head segment and yaw.
+func _crowd_ear(sg: float, c: Vector3, hs: float) -> void:
+	# Forward and up from the ear centre. Carry the rear edge down
+	# to the heel of the lobe so two samples share its rounded base.
+	const RIM := [Vector2(0.007, 0.024), Vector2(-0.0065, 0.0275), Vector2(-0.017, 0.006),
+			Vector2(-0.004, -0.024), Vector2(0.007, -0.0275), Vector2(0.015, -0.007)]
+	var start := _v.size()
+	for ring: int in 2:
+		for edge: Vector2 in RIM:
+			# Tuck the rear attachment under the helix while keeping
+			# the upper edge level with the scalp and the lobe soft.
+			var yz := edge
+			if ring == 0:
+				yz.x *= 0.76 if yz.x < 0.0 else 0.93
+				yz.y *= 0.86 if yz.y < 0.0 else 1.0
+			var x := -0.014 if ring == 0 else 0.0115 - 0.34 * yz.x + 0.13 * yz.y
+			var light := 0.74 - 0.34 * smoothstep(0.0, 0.012, -yz.x) if ring == 0 else 0.99
+			var point := c + hs * Vector3(sg * x, yz.y, yz.x)
+			_vert(point, yz / 0.23, PART_HEAD, 0.0, 0.75, light)
+	var recess := c + hs * Vector3(0.006 * sg, -0.004, 0.004)
+	var tip := _vert(recess, Vector2.ZERO, PART_HEAD, 0.0, 0.75, 0.28)
+	var sides := RIM.size()
+	_strip(start, start + sides, sides, c - Vector3(sg * 0.014 * hs, 0, 0), c + Vector3(sg * 0.010 * hs, 0, 0))
+	_cap(start + sides, sides, tip, Vector3(sg, 0, 0.37))
+	# The long attachment triangles would give the lip a hard crease.
+	# Roll its normal out of the shaded bowl towards the outer contour.
+	for i: int in sides:
+		var edge: Vector2 = RIM[i]
+		_normal_sum[start + i] = Vector3(sg, 5.0 * edge.y - 0.09, 0.14 + 16.0 * edge.x)
+		_normal_sum[start + sides + i] = Vector3(sg, 16.5 * edge.y, 0.28 + 20.0 * edge.x)
+	# The bowl faces slightly down but still receives light from the front.
+	_normal_sum[tip] = Vector3(sg, -0.12, 0.13)
 
 
 ## Nested pinna contours, from the embedded root over the rolled outer edge
@@ -1115,6 +1422,9 @@ func _ear(sg: float) -> void:
 	var normal := Vector3(sg, 0.0, 0.37)
 	_wreset()
 	_wadd(HumanSkeleton.HEAD, 1.0)
+	if crowd:
+		_crowd_ear(sg, c, hs)
+		return
 	_ear_roots.append(_v.size())
 	var phase := float(p.seed % 997) * 1.7
 	var lobe_length := 0.029 + 0.00055 * sin(phase)
@@ -1274,14 +1584,24 @@ func _trunk_weights(pos: Vector3) -> void:
 	var ul: int = HumanSkeleton.L_UPPER_LEG if side_l else HumanSkeleton.R_UPPER_LEG
 	var w_th: float = smoothstep(p.hip_y + THIGH_BLEND_TOP * s, p.hip_y - 0.09 * s, y) * smoothstep(0.015 * s, p.hip_x * 0.9, ax) * 0.7
 	var rest: float = (1.0 - w_ua) * (1.0 - w_cl) * (1.0 - w_th)
-	_wadd(HumanSkeleton.HIPS, w_hips * rest)
-	_wadd(HumanSkeleton.SPINE, w_spine * rest)
-	_wadd(HumanSkeleton.CHEST, w_chest * rest)
-	_wadd(HumanSkeleton.NECK, w_neck * rest)
-	_wadd(HumanSkeleton.HEAD, w_head * rest)
-	_wadd(ua, w_ua)
-	_wadd(cl, w_cl * (1.0 - w_ua))
-	_wadd(ul, w_th * (1.0 - w_ua) * (1.0 - w_cl))
+	# Most points have only one or two influences. Skip zero-weight
+	# calls before evaluating the remaining blend factors.
+	if w_hips > 0.0:
+		_wadd(HumanSkeleton.HIPS, w_hips * rest)
+	if w_spine > 0.0:
+		_wadd(HumanSkeleton.SPINE, w_spine * rest)
+	if w_chest > 0.0:
+		_wadd(HumanSkeleton.CHEST, w_chest * rest)
+	if w_neck > 0.0:
+		_wadd(HumanSkeleton.NECK, w_neck * rest)
+	if w_head > 0.0:
+		_wadd(HumanSkeleton.HEAD, w_head * rest)
+	if w_ua > 0.0:
+		_wadd(ua, w_ua)
+	if w_cl > 0.0:
+		_wadd(cl, w_cl * (1.0 - w_ua))
+	if w_th > 0.0:
+		_wadd(ul, w_th * (1.0 - w_ua) * (1.0 - w_cl))
 
 
 ## Folded shirt / jacket collar. The front points sit lower and further
@@ -1559,6 +1879,10 @@ func _arm(sg: float, n: int) -> int:
 	# The near palm supplies the terminal ring at the wrist.
 	for ri: int in (rings if crowd else rings - 1):
 		var t: float = lerpf(prof[0][0], prof[prof.size() - 1][0], float(ri) / float(rings - 1)) * s
+		if crowd and (ri == 1 or ri == 2):
+			# Put the next sleeve section over the deltoid. Uniform
+			# spacing left almost 90 mm between the cap and biceps.
+			t = (0.033 if ri == 1 else 0.122) * s
 		var edge: bool = cuff and ri == rings - 2
 		var band: bool = cuff and ri == rings - 3
 		var fold: bool = cuff and ri == rings - 4
@@ -1586,7 +1910,18 @@ func _arm(sg: float, n: int) -> int:
 		r += s * cloth * tailoring
 		if not crowd and p.sleeve > 0.9:
 			r += s * cloth * (0.0026 * sin(41.0 * along + sg) - 0.007 * smoothstep(0.89, 0.97, along))
-		if not crowd and t < 0.15 * s:
+		if crowd and ri == 0:
+			# Start inside the sloping shirt at the shoulder ridge.
+			# Leave enough overlap for the upper arm to swing forward.
+			c.x -= sg * 0.010 * s
+			c.y += 0.011 * s
+			fs *= 0.78
+		elif crowd and (ri == 1 or ri == 2):
+			# Keep widening below the shoulder. A constant width down
+			# to the biceps reads as a square edge in rear views.
+			ls *= 1.04 if ri == 1 else 1.17
+			fs *= 0.93 if ri == 1 else 1.08
+		elif not crowd and t < 0.15 * s:
 			# Round the deltoid into the shoulder seam instead of ending
 			# the sleeve with a flat cap beside the sloping shirt.
 			var crown := 1.0 - smoothstep(-0.03, 0.075, t / s)
@@ -1609,7 +1944,9 @@ func _arm(sg: float, n: int) -> int:
 		for i: int in n:
 			var th: float = -PI * 0.5 + TAU * float(i) / float(n)
 			var pos: Vector3 = c + fr[0] * (cos(th) * r * ls) + fr[1] * (sin(th) * r * fs)
-			if not crowd and t < 0.07 * s:
+			if crowd and ri == 0:
+				pos.y -= (pos.x - c.x) * sg * 0.42
+			elif not crowd and t < 0.07 * s:
 				# Carry the shirt slope across the shoulder point, easing
 				# into the deltoid rather than forming a shelf above it.
 				pos.y -= (pos.x - c.x) * sg * 0.28 * (1.0 - smoothstep(-0.03, 0.07, t / s))
@@ -1726,19 +2063,17 @@ func _hand(sg: float, n: int, arm: int) -> void:
 	var lat: Vector3 = fr[0]     # thickness direction (palm faces the thigh)
 	var fwd: Vector3 = fr[1]     # width direction (thumb forward)
 	var medial: Vector3 = Vector3(-sg, 0.0, 0.0)
-	var rings: int = 6 if detail == DETAIL_NEAR else 5
+	var rings := 2 if crowd else 6
 	var widths := PackedFloat32Array([0.027, 0.036, 0.042, 0.044, 0.041, 0.037, 0.03, 0.02])
 	var thick := PackedFloat32Array([0.017, 0.017, 0.016, 0.015, 0.013, 0.011, 0.0095, 0.007])
 	var prev: int = -1
 	var prev_c: Vector3
 	var root: int = -1
 	var first_start: int = -1
-	var first_c: Vector3
 	for ri: int in rings:
-		var u: float = float(ri) / float(rings - 1) * (1.0 if crowd else 0.445)
+		var u: float = ri * 0.25 if crowd else float(ri) / float(rings - 1) * 0.445
 		var t: float = lerpf(-0.012, 1.0, u) * p.hand_len
-		var curl: float = maxf(0.0, u - 0.5) * 2.0
-		var c: Vector3 = W + d * t + medial * (0.022 * hs * curl * curl) + fwd * (0.004 * hs)
+		var c: Vector3 = W + d * t + fwd * (0.004 * hs)
 		var hw: float = _cr(widths, u) * hs
 		var ht: float = _cr(thick, u) * hs * (1.0 if crowd else 1.0 - 0.24 * smoothstep(0.38, 0.54, u))
 		if ri == 0 and not crowd:
@@ -1763,7 +2098,6 @@ func _hand(sg: float, n: int, arm: int) -> void:
 			_strip(prev, start, n, prev_c, c, (5 if sg > 0.0 else 6) if web else -1)
 		else:
 			first_start = start
-			first_c = c
 			if not crowd:
 				# The entire ring shares the same wrist weights.
 				_join_wrist(arm, start, W, d)
@@ -1772,14 +2106,13 @@ func _hand(sg: float, n: int, arm: int) -> void:
 	_wreset()
 	_wadd(b0 + 3, 1.0)
 	if crowd:
-		var tip: int = _vert(prev_c + d * 0.006 * hs, Vector2.RIGHT, PART_HAND, 1.0, 0.0)
-		_cap(prev, n, tip, d)
-		var base: int = _vert(first_c - d * 0.006, Vector2(0.0, 0.0), PART_HAND, 0.0, 0.0)
-		_cap(first_start, n, base, -d)
+		for i: int in range(1, n - 1):
+			_tri(first_start, first_start + i, first_start + i + 1, -d)
+		_crowd_digits(prev, W, d, lat, fwd, medial)
+		return
 	var palm: int = prev
-	# Near thumbs share the palm opening. The crowd keeps a separate tube.
 	var finger: int = HumanSkeleton.L_DIGITS if sg > 0.0 else HumanSkeleton.R_DIGITS
-	var tn: int = 7 if detail == DETAIL_NEAR else 4
+	var tn: int = 7
 	var t0: Vector3 = W + d * (0.03 * hs) + fwd * (0.026 * hs)
 	var td: Vector3 = (d * 0.78 + fwd * 0.36 + medial * 0.33).normalized()
 	var tfr: Array[Vector3] = _frame(td)
@@ -1792,38 +2125,95 @@ func _hand(sg: float, n: int, arm: int) -> void:
 	# the palm before narrowing into the existing strap-contact rings.
 	const PAD := [Vector3(22, 32, 43), Vector3(17, 43, 42), Vector3(10, 48, 50),
 			Vector3(8, 47, 62), Vector3(13, 39, 68), Vector3(20, 32, 62), Vector3(23, 26, 54)]
-	for ri: int in range(0 if crowd else 1, 5):
+	for ri: int in range(1, 5):
 		var u: float = float(ri) / 4.0
-		var station: float = u if crowd else THUMB_STATIONS[ri]
+		var station: float = THUMB_STATIONS[ri]
 		var c: Vector3 = t0 + td * (station * tl) + (medial - fwd) * (smoothstep(0.55, 1.0, station) * hs * 0.006)
-		var r: float = (lerpf(0.0145, 0.0085, u) if crowd else float(THUMB_RADII[ri])) * hs
+		var r: float = float(THUMB_RADII[ri]) * hs
 		var start: int = _v.size()
-		var thumb: float = 0.0 if crowd else smoothstep(0.0, 0.45, u)
+		var thumb: float = smoothstep(0.0, 0.45, u)
 		_wreset()
 		_wadd(b0 + 3, 1.0 - thumb)
 		_wadd(finger + 4, thumb)
 		for i: int in tn:
-			var sample: int = i if crowd or sg > 0.0 else posmod(3 - i, tn)
+			var sample: int = i if sg > 0.0 else posmod(3 - i, tn)
 			var th: float = TAU * float(sample) / float(tn)
 			var pos: Vector3 = c + tfr[0] * (cos(th) * r) + tfr[1] * (sin(th) * r)
-			if not crowd and ri == 1:
+			if ri == 1:
 				var q: Vector3 = PAD[i]
 				pos = W + (medial * q.x + fwd * q.y + d * q.z) * (0.001 * hs)
 			_vert(pos, Vector2(u, 0.0), PART_HAND, 0.5, 0.0)
 		if prev >= 0:
 			_strip(prev, start, tn, prev_c, c)
-		elif not crowd:
+		else:
 			_thumb_web(root, start, sg)
 		prev = start
 		prev_c = c
-	var cap_height: float = 0.008 * hs if crowd else 0.076 * hs - THUMB_STATIONS.back() * tl
+	var cap_height: float = 0.076 * hs - THUMB_STATIONS.back() * tl
 	var ttip: int = _vert(prev_c + td * cap_height, Vector2(1.0, 0.0), PART_HAND, 1.0, 0.0)
 	_cap(prev, tn, ttip, td)
-	if not crowd:
-		_wreset()
-		_wadd(b0 + 3, 1.0)
-		var roots: int = _knuckles(palm, W, d, lat, fwd, hs)
-		_fingers(W, d, fwd, medial, finger, roots)
+	_wreset()
+	_wadd(b0 + 3, 1.0)
+	var roots: int = _knuckles(palm, W, d, lat, fwd, hs)
+	_fingers(W, d, fwd, medial, finger, roots)
+
+
+# Reuse the crowd hand's 86 triangles. The palm opens into four shared
+# webs and the thumb grows out of its forward edge. All five digits
+# follow the original forearm segment. Dimensions use a 190 mm hand.
+func _crowd_digits(palm: int, wrist: Vector3, down: Vector3, lat: Vector3, fwd: Vector3, medial: Vector3) -> void:
+	var mm := p.hand_len / 190.0
+	var roots := _v.size()
+	const DEPTH := [94, 102, 105, 104, 94]
+	const HALF := [5, 8, 9, 9, 6]
+	for i: int in 10:
+		var k := i if i < 5 else 9 - i
+		var offset: Vector3 = down * DEPTH[k] + lat * (HALF[k] if i < 5 else -HALF[k]) + fwd * (4 + 19 * (k - 2))
+		var shade := 0.90 if k > 0 and k < 4 else 1.0
+		_vert(wrist + offset * mm, Vector2(0.5, 0.0), PART_HAND, 0.5, 0.0, shade)
+	# Advance two knuckles per palm edge. Leave the quad above the
+	# index finger for the thumb. The rim has explicit winding.
+	for i: int in 5:
+		var a := palm + i
+		var b := palm + (i + 1) % 5
+		var c := roots + 2 * i
+		_tri(a, c, roots + (2 * i + 9) % 10, Vector3.ZERO)
+		if i != 2:
+			_tri(a, b, c + 1, Vector3.ZERO)
+			_tri(a, c + 1, c, Vector3.ZERO)
+	# Little finger to index. The outer pair curl into the palm,
+	# bringing the ring and middle pads closer than their knuckles.
+	const REACH := [151, 168, 176, 166]
+	const CURL := [37, 33, 27, 21]
+	const SPAN := [-22, -4, 12, 31]
+	const PAD := [5.8, 6.8, 6.9, 6.5]
+	for i: int in 4:
+		var rim: Array[int] = [roots + i + 1, roots + 8 - i, roots + 9 - i, roots + i]
+		var end: Vector3 = down * REACH[i] + medial * CURL[i] + fwd * SPAN[i]
+		var ray := (down + medial * (1.12 - 0.21 * i)).normalized()
+		_crowd_digit(rim, wrist + end * mm, ray, ray.cross(fwd).normalized(), mm * PAD[i])
+	var edge: Array[int] = [palm + 2, palm + 3, roots + 5, roots + 4]
+	var thumb := (down * 0.64 + fwd * 0.34 + medial * 0.69).normalized()
+	var tip := wrist + (down * 95.0 + fwd * 55.0 + medial * 33.0) * mm
+	# Lead each long triangle to the nearest side of the thumb pad.
+	# Rotating the square 45 degrees keeps the diagonal clear of the web.
+	var axis := down.cross(thumb)
+	_crowd_digit(edge, tip, thumb, (axis + thumb.cross(axis)).normalized(), 7.0 * mm)
+
+
+func _crowd_digit(rim: Array[int], tip: Vector3, ray: Vector3, axis: Vector3, radius: float) -> void:
+	var pad := tip - ray * (1.5 * radius)
+	var along := ray.cross(axis)
+	var start := _v.size()
+	for i: int in 4:
+		var offset := (axis if i == 0 or i == 3 else -axis) + (-along if i < 2 else along)
+		_vert(pad + offset * radius, Vector2(0.9, 0.0), PART_HAND, 0.9, 0.0)
+	var end := _vert(tip, Vector2.RIGHT, PART_HAND, 1.0, 0.0)
+	for i: int in 4:
+		var k := (i + 1) % 4
+		_tri(rim[i], rim[k], start + k, Vector3.ZERO)
+		_tri(rim[i], start + k, start + i, Vector3.ZERO)
+		_tri(start + i, start + k, end, Vector3.ZERO)
 
 
 ## Join the 12-point palm to two rows of nine points, from little finger
@@ -2241,6 +2631,66 @@ func _shade_short_nape(col: int, angle: float, roots: PackedFloat32Array, rear_s
 		_c0[index * 4 + 3] *= 1.0 - cover * shade
 
 
+# Bake the curl shape once per shared cap. Leave its base positions and
+# normals intact for ordinary short, long and tied cuts. The locks turn
+# with the skull, so use head space across the wrap and through the apex.
+func _crowd_curls(start: int, columns: int, centre: Vector3) -> void:
+	const A := Vector3(48.0, 26.0, 19.0)
+	const B := Vector3(-26.0, 27.0, 41.0)
+	var scale := p.head_h / 0.23
+	for i: int in range(start, _v.size()):
+		var k := i * 4
+		var level := _c0[k + 1]
+		var point := (_v[i] - centre) / scale
+		var radial := point.normalized()
+		var a := point.dot(A)
+		var b := point.dot(B)
+		var wave := sin(b)
+		# Keep the first two rings attached above the ears. Let
+		# the fringe drop only where the forehead supports it.
+		if i < start + 2 * columns:
+			var fall := smoothstep(0.40, 0.79, radial.z) * scale
+			# Round a short curl forward of each pinned ear. The tied
+			# style draws these same roots back towards the temples.
+			var col := (i - start) % columns
+			if col == 1 or col == columns / 2 - 1:
+				fall += (0.22 + 0.045 * radial.x) * scale
+			_c1[k + 1] = -(0.011 + 0.005 * wave) * fall
+			# Follow the forehead at the root and lift out into the curl.
+			var reach := 0.001 if i < start + columns else 0.008
+			reach = lerpf(0.016, reach, smoothstep(0.42, 0.63, radial.z))
+			_c1[k + 2] = reach * fall
+			# Root UVs are free of curl tilt. Follow the forehead in YZ
+			# so the heavy side can fall without opening a gap. Reserve
+			# space below the next ring for the extra lift of tied hair.
+			_uv[i] = Vector2.ZERO
+			if col >= 1 and col <= 6:
+				# Vary the angle into the sideburn while leaving its tip
+				# pinned to the ear. The temple is steeper than the brow.
+				var temple := col == 1 or col == 6
+				var lift_mm := 7.0 if col == 3 or col == 4 else 3.5
+				if temple:
+					lift_mm = 4.0
+				var rise := lift_mm * 0.001 * scale
+				if i >= start + columns:
+					var room := _v[i + columns].y - _v[i].y + 0.5 * _c1[k + 1]
+					rise = minf(rise, maxf(0.0, room - 0.001 * scale))
+				_uv[i] = signf(point.x) * rise * Vector2(1.0, -0.06 if temple else -0.52)
+			continue
+		var volume := smoothstep(0.45, 0.80, level)
+		var lift := volume * (0.013 + 0.004 * sin(a) + 0.003 * wave)
+		# Fill out the temples, then settle into the existing crown.
+		var taper := 1.0 - smoothstep(0.77, 0.98, level)
+		var fringe := smoothstep(0.25, 0.68, radial.z) * (1.0 - smoothstep(0.81, 0.94, level))
+		_c1[k] = radial.x * (lift + 0.008 * volume * taper) * scale
+		_c1[k + 1] = (radial.y * lift * taper - fringe * (0.009 + 0.003 * wave)) * scale
+		_c1[k + 2] = (radial.z * lift + 0.010 * fringe) * scale
+		# Retain the slopes of the locks without another vertex stream.
+		var gradient := A * (0.004 * cos(a)) + B * (0.003 * cos(b))
+		var tilt := radial * radial.dot(gradient) - gradient
+		_uv[i] = Vector2(tilt.x, tilt.z) * volume
+
+
 ## Start each near column at its roots. This follows the visible hairline
 ## with fewer rings and avoids shading a discarded shell over the face.
 func _hair_shell(rings: int, style: int, part: float) -> void:
@@ -2283,9 +2733,15 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 	var head_c := Vector3(0.0, p.chin_y + 0.5 * head_h, -0.012 * p.height / 1.75)
 	# Match _shell's arithmetic order for the offset direction.
 	var shell_c := Vector3(0.0, head_c.y, -0.012 * (p.height / 1.75))
-	var short_cut := not crowd and style == BodyParams.HAIR_SHORT
+	var short_hair := style == BodyParams.HAIR_SHORT
+	var short_cut := not crowd and short_hair
+	var crowd_cap := crowd and short_hair
+	# The shared cap also sits under tied and long hair. Keep a shallower
+	# sweep than the close cut, continuous through the single apex.
+	var crown_scale := 0.65 * hs if crowd_cap else hs
 	var thin := smoothstep(30.0, 65.0, p.age) if short_cut else 0.0
 	var silver := thin * smoothstep(0.355, 0.43, p.hair_color.b)
+	var temple_tint := maxf(silver, 0.45 * thin * smoothstep(0.40, 0.22, p.hair_color.r))
 	var trim := smoothstep(0.0, 1.0, phase_cos) if short_cut else 0.0
 	var swept_cut := not crowd and not bald and not curly
 	var roots := PackedFloat32Array()
@@ -2337,6 +2793,14 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			scatter += (0.024 if crowd else 0.0075) * smoothstep(0.4, 0.86, sin(th))
 		var root := line + scatter * sin(th * 13.0 + phase)
 		var fringe_cut := 0.0
+		if crowd_cap and sines[i] > 0.75:
+			# Centre the four forehead columns between the two partings.
+			# Use the wearer's part to set the direction of fall.
+			var opposite := _hairline(style, cosines[i], sines[i], -parting)
+			# Carry the heavy lock towards the temple to keep
+			# the fringe from peaking just beside the part.
+			var fall := 0.005 if i == 3 or i == 4 else 0.027
+			root = 0.5 * (line + opposite) - fall + 0.007 * sin(5.0 * th - phase)
 		if not crowd and not bald:
 			# Two uneven breaks at the front leave room for overlapping
 			# wisps. Do not move the sideburns at the ears.
@@ -2385,9 +2849,18 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			if not crowd:
 				# Let the thinning patches follow the direction of the cut.
 				temple += 0.38 * temple * (1.0 - temple) * wave
+			# Keep a narrow band of fine hair above the ear. Otherwise the
+			# two fading edges meet in a point before they reach the temple.
+			height += 0.090 * temple
 			# This cut has no fringe. Store the upper boundary, skin
 			# contribution and density in the same per-column buffer.
-			taper.append(Vector3(height, temple, 1.0 - (0.31 + 0.18 * recession) * temple))
+			var cover := 1.0 - (0.31 + 0.18 * recession) * temple
+			if not crowd:
+				# Thin unevenly behind the ear without exposing the dense
+				# hair down the centre of the nape or moving the cutout.
+				var flank := rear * (1.0 - smoothstep(0.86, 1.0, -depth))
+				temple += flank * (0.12 + 0.12 * wave)
+			taper.append(Vector3(height, temple, cover))
 		roots.append(root)
 		if not crowd and not bald:
 			var depth := sin(th)
@@ -2488,6 +2961,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			var tips := 0.55 * smoothstep(0.40, 0.94, u) if crowd else 0.67 * smoothstep(0.35, 0.89, u)
 			scalp_mix = tips + 0.51 * smoothstep(0.36, 0.11, u)
 		var start: int = _v.size()
+		_reserve_head_ring(n)
 		for i: int in n:
 			var th: float = angles[i]
 			var cx: float = cosines[i]
@@ -2495,6 +2969,19 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			var root: float = minf(roots[i], 0.58) if bald else roots[i]
 			var v := 0.0 if bald else lerpf(root - 0.024, 0.994, rise)
 			var fade := 0.0
+			if crowd_cap and ri < 4 and sz > -0.5 and sz < 0.01:
+				# Bow the side roots towards the cheek. Carry the next
+				# column along so the chord stays outside the temple.
+				var bend := 1.0 - smoothstep(1.0, 4.0, ri)
+				var tip := sz > -0.01
+				# Follow the part a little further on the heavier side.
+				var reach := 0.212 + 0.012 * cx * side if tip else 0.127
+				th += signf(cx) * reach * bend
+				cx = cos(th)
+				sz = sin(th)
+				var drop := (0.067 + 0.009 * cx * side if tip else 0.016) * bend
+				root -= drop
+				v -= drop
 			if rim > 0.0:
 				var cut := taper[i] * rim
 				root += cut.x
@@ -2514,7 +3001,9 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				else:
 					mask = smoothstep(root - 0.025, root + mask_end, v)
 				lift = smoothstep(root + 0.014, root + 0.135, v)
-			var flow: float = th
+			# Keep adjacent locks continuous on both sides of the head.
+			# Put the angular wrap at the back, away from the temple.
+			var flow: float = th - TAU if crowd_cap and th > 1.5 * PI else th
 			var hair_uv := v
 			var density := 1.0
 			if bald:
@@ -2524,8 +3013,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				# Comb smaller tufts back around the ear. Put the wrap on
 				# the bare forehead so the fibres continue across the temple.
 				var angle := th + 0.5 * PI if th < 0.5 * PI else th - 1.5 * PI
-				var bend := 0.035 * sin(9.0 * th + 17.0 * v + phase + (0.0 if crowd else 1.8 * band.y))
-				flow = 2.55 * (angle - 1.35 * cx * (v - 0.5) + bend)
+				var bend := 0.061 * sin(9.0 * th + 27.0 * v + phase + (0.0 if crowd else 1.8 * band.y))
+				# Turn the short tufts as they sweep towards the nape.
+				# A straight dark groove can span the whole thinning band.
+				flow = 2.57 * (angle - 1.76 * cx * (v - 0.5) + bend)
 				hair_uv = -minf(0.84, 0.11 + 0.62 * band.y + scalp_mix)
 				lift = mask
 			elif not crowd:
@@ -2589,6 +3080,11 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 						mask *= 1.0 - split * part_depth * (1.0 + 0.19 * sin(v * 81.0 + phase))
 						crest += 0.08 * front - 0.41 * split
 						lift *= 1.0 - 0.34 * front * (1.0 - smoothstep(0.70, 0.92, v))
+					if style == BodyParams.HAIR_LONG and rim > 0.0 and sz > 0.30:
+						# Show the underlying skin through the fine roots between
+						# thicker locks. Keep the part and temple tips attached.
+						var gap := smoothstep(0.30, 0.66, sz) * rim * (0.43 - 0.21 * ripple)
+						hair_uv = minf(hair_uv, -gap)
 					if style == BodyParams.HAIR_SHORT:
 						crest -= 0.45 * smoothstep(0.78, 0.47, v)
 						# Let scalp show between the shortest tips. Follow the
@@ -2602,10 +3098,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 							var sparse_tip := rim * (2.0 - rim) * (0.80 + 0.06 * ripple)
 							hair_uv = -thin * lerpf(fade_out * gaps, sparse_tip, centre)
 						# Bridge the gap between the sideburn and the forelock.
-						# Pale roots reveal the temple through the same lock pattern.
-						if silver > 0.0 and ri < 5 and sz > 0.18 and sz < 0.96:
+						# Dark roots leave smaller gaps than silver ones.
+						if temple_tint > 0.0 and ri < 5 and sz > 0.18 and sz < 0.96:
 							var temple := smoothstep(0.18, 0.42, sz) * (1.0 - smoothstep(0.76, 0.96, sz))
-							hair_uv = minf(hair_uv, -silver * temple * rim * (0.90 + 0.08 * ripple))
+							hair_uv = minf(hair_uv, -temple_tint * temple * rim * (0.90 + 0.08 * ripple))
 						# The skull and collar shelter the lower rear locks from
 						# skylight. Store the excess over height only at the back,
 						# away from the exposed tips and the angular UV seam.
@@ -2638,12 +3134,24 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			# Leave a little space for the sparse roots to be visible before
 			# the opaque locks lift away from the forehead.
 			var amount := thick * lift + lerpf(base, 0.0018, mask) * hs
+			if crowd_cap and ri == 0:
+				# Bury the temple edge so the first visible row touches the skin.
+				amount -= 0.004 * hs * (1.0 - smoothstep(0.10, 0.70, absf(sz)))
+				# Draw the transparent first ring inside the forehead.
+				amount -= 0.009 * hs * smoothstep(0.49, 0.86, sz)
+			if crowd_cap and ri == 1 and absf(sz) < 0.40:
+				# The first dense locks pass underneath the rolled ear rim.
+				amount = minf(amount, 0.006 * hs)
+			if crowd_cap and sz > 0.40 and lift < 1.0:
+				# The broad chords of the first visible ring can cut into
+				# the forehead. Leave the transparent tips tucked into skin.
+				amount += 0.0035 * hs * mask * (1.0 - lift) * smoothstep(0.40, 0.78, sz)
 			var radial := scalp - shell_c
 			var length := radial.length()
 			var pos := scalp + (radial / length) * amount if length > 1e-5 else scalp
-			if short_cut and v > 0.82:
+			if short_hair and v > 0.82:
 				var offset := _short_crown(cx * r / hs, sz * r / hs, phase, side, sweep_phase)
-				pos.y += offset * hs * smoothstep(0.82, 0.95, v) * mask
+				pos.y += offset * crown_scale * smoothstep(0.82, 0.95, v) * mask
 			if swept_cut and sz > 0.0 and v > 0.70:
 				var cross := cx * side + 0.48 - 2.7 * (v - 0.84)
 				var crest := sweep_height * _g(cross, 0.64) * smoothstep(0.0, 0.7, sz) * 0.73
@@ -2651,7 +3159,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				pos += sweep_lift * crest
 			# Blend the lower roots toward skin. Keep dense fibres
 			# above the material's discard threshold even at minimum noise.
-			_vert(pos, Vector2(th / TAU, hair_uv), part, v, flow / TAU, minf(mask, 1.0 - fade) * density)
+			_head_vert(start + i, pos, Vector2(th / TAU, hair_uv), part, v, flow / TAU, minf(mask, 1.0 - fade) * density)
 		if prev >= 0:
 			_strip(prev, start, n, head_c, head_c)
 		prev = start
@@ -2665,10 +3173,12 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				_normal_sum[index] = _normal_sum[index].normalized().lerp(radial, 0.55)
 	if not bald:
 		var crown := Vector3(0.0, p.height + thick + 0.0018 * hs, head_c.z)
-		if short_cut:
-			crown.y += _short_crown(0.0, 0.0, phase, side, sweep_phase) * hs
+		if short_hair:
+			crown.y += _short_crown(0.0, 0.0, phase, side, sweep_phase) * crown_scale
 		var top: int = _vert(crown, Vector2(0.0, 1.0), part, 1.0, 0.0)
 		_cap(prev, n, top, Vector3.UP)
+		if crowd_cap:
+			_crowd_curls(scalp_start, n, head_c)
 		if not crowd:
 			if curly:
 				# Each ridge represents a bundle of fibres. Spread the light
@@ -2684,6 +3194,16 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 						var radial := (_v[index] - head_c).normalized()
 						var face := _normal_sum[index].normalized()
 						_normal_sum[index] = face.lerp(radial, weight * smoothstep(0.995, 0.92, height))
+			if style == BodyParams.HAIR_LONG:
+				# The swept ridges fold back on themselves near the part.
+				# Share light with the skull at the roots, tapering into
+				# the original ridges well before the crown.
+				for row: int in 12:
+					var weight := 0.72 * smoothstep(12.0, 5.0, row)
+					for col: int in range(2, 21):
+						var i := scalp_start + row * n + col
+						var radial := (_v[i] - head_c).normalized()
+						_normal_sum[i] = _normal_sum[i].normalized().lerp(radial, weight)
 			_hair_wisps(scalp_start, n, head_c, hs, phase, parting, brushed, thin)
 	if not crowd and style == BodyParams.HAIR_LONG:
 		_temple_locks(phase, parting)
@@ -2814,48 +3334,50 @@ func _temple_locks(phase: float, parting: float) -> void:
 	var hs: float = p.head_h / 0.23
 	for sg: float in [1.0, -1.0]:
 		var tucked: bool = sg * parting > 0.0
-		var length_m: float = 0.205 * hs * (0.65 if tucked else 1.0)
+		# Cut the face-framing layer at the jaw. Longer tips reappear
+		# under the chin from the opposite side during a turn.
+		var reach := 0.65 if tucked else 0.685 + 0.022 * sin(phase)
+		var length_m := 0.205 * hs * reach
 		var prev_c: Vector3
 		for k: int in 8:
 			var t: float = float(k) / 7.0
 			var c: Vector3 = Vector3(sg * p.head_w * 0.445, p.chin_y + 0.674 * p.head_h, 0.016 * hs)
-			# The tucked strand travels over the helix before dropping behind it.
-			c.y -= length_m * (t * t if tucked else t)
+			# The tucked strand travels over the helix. Let the loose
+			# strand settle below eye level before it hugs the cheek.
+			var fall := t * t if tucked else t + 0.24 * t * (1.0 - t)
+			c.y -= length_m * fall
 			c.x += sg * hs * (0.014 * sin(PI * t) + 0.009 * t + 0.004 * sin(phase + 8.0 * t))
+			var r: float
 			if tucked:
 				c.z -= hs * 0.066 * (2.0 - t) * t
 				c.x -= sg * hs * 0.017 * sin(PI * t)
+				r = (0.008 + 0.004 * sin(t * PI) - 0.006 * t) * hs
 			else:
-				c.z += hs * (0.018 * sin(PI * t) - 0.011 * t)
-				# Let the loose strand fall in front of the shoulder hair at the jaw.
-				c.z += hs * 0.013 * smoothstep(0.38, 0.75, t)
-				c.y += hs * 0.017 * smoothstep(0.68, 1.0, t)
-			var r: float = (0.008 + 0.004 * sin(t * PI) - 0.006 * t) * hs
+				# Skim the cheekbone and curl back under the ear.
+				c.z += hs * (0.012 * sin(PI * t) + 0.003 * t)
+				var taper := 1.0 - t
+				r = hs * (0.0036 + 0.0041 * taper * taper * taper)
 			if not tucked and k >= 1 and k <= 4:
-				# Flatten against the widest part of the face.
-				r *= 1.0 - 0.22 * _g(t - 0.28, 0.12)
-				var gap: float = hs * (0.0016 + 0.006 * smoothstep(0.28, 0.6, t))
+				var gap: float = hs * (0.0016 + 0.0034 * smoothstep(0.28, 0.6, t))
 				var target: float = _cheek_x(c.y, c.z) + r + gap
 				var fit: float = smoothstep(0.01, 0.285, t)
 				c.x = sg * lerpf(absf(c.x), target, fit)
 			elif not tucked and k > 4:
-				# Below the cheekbone, hang under gravity instead of following
-				# the face inward under the jaw.
-				c.x = prev_c.x + sg * hs * (0.0015 * (k - 5) - 0.0008)
-				c.z += hs * 0.011 * smoothstep(0.6, 1.0, t)
-				# Retain a little breadth through the free ends.
-				r += hs * 0.002 * smoothstep(0.71, 1.0, t)
-			var loose: float = _lock_weight(t, tucked)
+				# Round the cheekbone gently and let the tip hang nearly
+				# vertically instead of kicking out from the jaw.
+				c.x = prev_c.x - sg * hs * (0.0018 - 0.0007 * (k - 5))
+			# Match the shoulder curtain's follow-through at this height.
+			var loose := _lock_weight(t if tucked else fall * reach, tucked)
 			_wreset()
 			_wadd(HumanSkeleton.HEAD, 1.0 - loose)
 			_wadd(HumanSkeleton.LOOSE_HAIR, loose)
 			var start: int = _v.size()
-			# Narrow the loose lock in profile below the ear. Keep its
-			# cheek clearance and the width seen from the front.
-			var depth := 1.8 if tucked else 1.8 - 0.80 * smoothstep(0.45, 1.0, t)
+			# Flatten the ends and roll the rear edge out from the cheek.
+			var depth := 1.8 if tucked else 1.8 - 0.88 * smoothstep(0.45, 1.0, t)
+			var roll := 0.0 if tucked else sg * 0.25 * sin(PI * t)
 			for i: int in SIDES:
 				var th: float = TAU * float(i) / float(SIDES)
-				var pos: Vector3 = c + r * Vector3(cos(th), 0.0, depth * sin(th))
+				var pos: Vector3 = c + r * Vector3(cos(th) - roll * sin(th), 0.0, depth * sin(th))
 				if not tucked and k == 7:
 					# Stagger the cut across the bundle instead of a conical point.
 					pos.y += hs * (0.006 * sin(th) - sg * 0.005 * cos(th) + 0.0015 * cos(2.0 * th + phase) + 0.0025)
@@ -2872,6 +3394,48 @@ func _temple_locks(phase: float, parting: float) -> void:
 	_wadd(HumanSkeleton.HEAD, 1.0)
 
 
+# One loose section hangs in front of the ear. The other side
+# stays tucked. Trade two curtain rows for five narrow rings.
+func _crowd_temple() -> void:
+	const PATH := [
+		Vector3(0.41, 0.72, 0.094), Vector3(0.495, 0.579, 0.130),
+		Vector3(0.505, 0.372, 0.142), Vector3(0.485, 0.166, 0.081),
+		Vector3(0.487, 0.015, 0.054),
+	]
+	# Half-width and depth in head heights, then roll in radians. Flatten
+	# the bundle at the cheek and let it turn back under the jaw.
+	const SECTIONS := [
+		Vector3(0.030, 0.045, 0.10), Vector3(0.027, 0.041, 0.29),
+		Vector3(0.023, 0.031, -0.17), Vector3(0.019, 0.021, -0.47),
+		Vector3(0.007, 0.009, -0.66),
+	]
+	_wreset()
+	_wadd(HumanSkeleton.HEAD, 1.0)
+	var prev := Vector3.ZERO
+	for j: int in PATH.size():
+		var pt: Vector3 = PATH[j]
+		var section: Vector3 = SECTIONS[j]
+		var c := Vector3(-pt.x * p.head_w, p.chin_y + pt.y * p.head_h, pt.z * p.head_h)
+		var u := float(j) / (PATH.size() - 1)
+		var start := _v.size()
+		for i: int in 4:
+			var th := TAU * i / 4.0
+			var offset := Vector2(cos(th) * section.x, sin(th) * section.y).rotated(section.z)
+			var pos := c + Vector3(offset.x, 0.0, offset.y) * p.head_h
+			if j == PATH.size() - 1:
+				# Stagger the ends across the cut, as on the detailed lock.
+				pos.y += p.head_h * (0.011 * sin(th) - 0.007 * cos(th))
+			# Translate each ring without reversing its winding.
+			_vert(pos, Vector2(-2.0 * c.x, u), PART_HAIR_LONG, u, 0.11 + 0.05 * sin(th + section.z))
+		if j > 0:
+			_strip(start - 4, start, 4, prev, c)
+		if j == 0 or j == PATH.size() - 1:
+			var up := Vector3.UP if j == 0 else Vector3.DOWN
+			_tri(start, start + 1, start + 2, up)
+			_tri(start, start + 2, start + 3, up)
+		prev = c
+
+
 ## Long hair falling behind the head and over the upper back: a closed
 ## crescent loft from the occiput down to below the shoulders.
 func _hair_curtain(rings: int, part: float) -> void:
@@ -2879,9 +3443,18 @@ func _hair_curtain(rings: int, part: float) -> void:
 	var hs: float = p.head_h / 0.23
 	var n: int = 24 if detail == DETAIL_NEAR else 10
 	var loose_arc: float = 1.0 if p.seed & 1 else 0.0
+	var narrowing := 0.12 if crowd else 0.25
 	var y_top: float = p.chin_y + 0.55 * p.head_h
 	var phase: float = TAU * float(posmod(p.seed, 37)) / 37.0
 	var y_bot: float = p.shoulder_y - (0.106 + 0.067 * sin(phase)) * s
+	# Short cuts on small bodies have less room than a head height.
+	# Limit both layers together so the last rows still descend.
+	var tip_scale := minf(p.head_h, y_top - y_bot) / 0.23
+	# Short layers can curl back above the shoulder where the outside
+	# stagger meets a high wave. Let both ends hang a little farther.
+	var short_cut := 0.0
+	if not crowd and p.top == BodyParams.Top.HOODIE:
+		short_cut = smoothstep(0.090 * s, 0.045 * s, p.shoulder_y - y_bot)
 	var head_c := Vector3(0.0, 0.0, -0.012 * s)
 	var prev: int = -1
 	var prev_c: Vector3
@@ -2894,15 +3467,73 @@ func _hair_curtain(rings: int, part: float) -> void:
 		# shoulders, then tapering at the ends.
 		var vh: float = clampf(v, 0.0, 0.55)
 		var r_head: float = _head_r(1.0, 0.0, maxf(vh, 0.3), false)
-		var spread: float = lerpf(r_head + 0.012 * hs, p.neck_r * 2.1, smoothstep(0.15, 0.75, u)) * (1.0 - 0.25 * smoothstep(0.8, 1.0, u))
+		var spread: float = lerpf(r_head + 0.012 * hs, p.neck_r * 2.1, smoothstep(0.15, 0.75, u)) * (1.0 - narrowing * smoothstep(0.8, 1.0, u))
 		var depth: float = lerpf(_head_r(0.0, -1.0, maxf(vh, 0.3), false) + 0.014 * hs, p.chest_d * 0.5 + 0.03 * s, smoothstep(0.2, 0.8, u))
 		var zc: float = head_c.z + lerpf(0.0, -0.035 * s, smoothstep(0.3, 1.0, u))
 		var c := Vector3(0.0, yy, zc)
 		var thick: float = lerpf(0.02, 0.012, u) * hs
-		# Shed thickness on the outside over the final quarter. Keep the
-		# inner radius and distant silhouette unchanged.
-		var taper: float = 0.0 if crowd else smoothstep(0.74, 1.0, u)
+		# Shed thickness on the outside over the final quarter.
+		var taper: float = smoothstep(0.74, 1.0, u)
+		var settle := smoothstep(0.44, 0.95, u) if crowd else 0.0
 		var drop: float = smoothstep(p.shoulder_y + 0.108 * s, p.shoulder_y - 0.012 * s, yy)
+		# Skinning follows the undeformed height, including at the hem.
+		# Spread the change of bone influence over the detailed nape.
+		# A short hinge at the collar pinches the hair during a nod.
+		var neck := smoothstep(p.neck_y + (0.020 if crowd else 0.064) * s, p.neck_y - 0.060 * s, yy)
+		var opening := 0.0
+		var fall := 0.0
+		var hem := 0.0
+		var released := 0.0
+		var reach := 0.0
+		var follow := 0.0
+		var back_depth := 0.0
+		var curve := 0.24
+		var lateral := 0.0
+		var slack := 0.0
+		if crowd:
+			# Start inside the short cap. Let the lock rest behind the
+			# pinna, then sweep forwards below the lobe and onto the back.
+			opening = 0.89 + 0.11 * smoothstep(0.0, 0.17, u)
+			fall = smoothstep(0.39, 0.09, v)
+			hem = hs * smoothstep(0.59, 1.0, u)
+			_wreset()
+			_wadd(HumanSkeleton.HEAD, 1.0 - neck)
+			_wadd(HumanSkeleton.CHEST, neck)
+		else:
+			# Fit the upper rows by skull height. A shoulder-length
+			# wave at the roots breaks through the cap as a bright
+			# ridge, or tucks underneath and exposes skin in the bend.
+			opening = 0.77 + 0.23 * smoothstep(0.55, 0.35, v)
+			slack = smoothstep(0.46, 0.08, v)
+			fall = smoothstep(0.26, 0.66, u)
+			hem = tip_scale * smoothstep(0.55, 1.0, u)
+			# A short cut ends over the shallow shoulder. Only the longer
+			# lengths need room for the full chest depth and the garment.
+			# Start bending below the ear so that the locks round the
+			# collar before the shoulder takes their weight.
+			settle = smoothstep(p.neck_y + 0.074 * s, p.shoulder_y - 0.012 * s, yy)
+			# Narrow cuts have less space between adjacent locks.
+			lateral = lerpf(hs, minf(hs, 9.0 * (spread - thick)), settle)
+			var below := smoothstep(p.shoulder_y, p.shoulder_y - 0.096 * s, yy)
+			back_depth = p.chest_d * (0.405 + 0.095 * below) + (0.030 + p.ease) * s
+			if p.top == BodyParams.Top.HOODIE:
+				# A short hem narrows over the crest of the hood, so
+				# it follows a shallower arc than at the nape. The roll
+				# in _collar reaches 0.146 * s + 0.46 * p.neck_r behind
+				# the neck. Allow another 25 mm for thickness and swing.
+				var contact := short_cut * taper * settle
+				var roll := lerpf(0.161 - 0.032 * below, 0.171, contact) * s + 0.46 * p.neck_r
+				curve -= 0.075 * contact
+				back_depth = maxf(back_depth, roll)
+			released = neck * smoothstep(p.neck_y - 0.015 * s, y_bot, yy)
+			var t := (p.chin_y + 0.674 * p.head_h - yy) / (0.205 * hs)
+			reach = 1.0 - smoothstep(1.04, 1.35, t)
+			follow = _lock_weight(t, false)
+		# Clear the hood as the hair crosses its upper fold. Guide the
+		# ends down the far side of the fold.
+		if short_cut > 0.0:
+			var crest := smoothstep(0.30, 0.60, u) * (1.0 - smoothstep(0.60, 0.88, u))
+			yy += tip_scale * short_cut * (0.016 * crest - 0.012 * taper * settle)
 		var start: int = _v.size()
 		for i: int in n:
 			# Crescent: outer arc from left-front around the back to right-front,
@@ -2915,23 +3546,55 @@ func _hair_curtain(rings: int, part: float) -> void:
 			var sza: float = -sin(a)
 			var edge: float = 1.0 - smoothstep(0.0, 0.28, minf(arc, 1.0 - arc))
 			var inset: float = 0.0 if outer else 1.0
-			if outer and not crowd:
-				inset = 0.74 * maxf(taper, edge * drop)
+			if outer:
+				inset = 0.70 * taper if crowd else 0.74 * maxf(taper, edge * drop)
 			var rr: float = 1.0 - inset * thick / maxf(spread, 0.02)
 			var pos := Vector3(c.x + cxa * spread * rr, yy, c.z + sza * depth * rr)
 			var flow := k
 			var coverage := 1.0
-			if not crowd:
+			if crowd:
+				# Both faces of the edge follow the same lock.
+				flow = arc
+				pos = c.lerp(pos, opening)
+				var wave := sin(phase + 7.0 * u + a * 3.0)
+				pos.x += hs * fall * (0.007 * wave + 0.006 * edge * cxa)
+				pos.z += hs * (0.006 * wave - edge * (0.046 - 0.032 * fall))
+				pos.z -= 0.046 * s * edge * drop
+				if edge > 0.5:
+					var limit := 0.469 * p.head_w * rr
+					pos.x = lerpf(clampf(pos.x, -limit, limit), pos.x, fall)
+				# Unroll the crescent onto the shallower curve of the
+				# upper back. Space the five locks across the shoulders
+				# instead of gathering the longest ends into a single tip.
+				if settle > 0.0:
+					var across := 1.0 - 2.0 * arc
+					var back := (0.50 * p.chest_d + 0.041 * s) * (1.0 - 0.23 * across * across)
+					pos.x += settle * (across - cxa) * spread * rr
+					pos.z = lerpf(pos.z, -back + inset * thick + 0.005 * hs * wave, settle)
+					pos.y += hem * (0.023 + 0.014 * across * across - 0.019 * absf(sin(TAU * arc)) + 0.009 * wave)
+					if outer:
+						pos.y += hs * taper * (0.006 + 0.003 * wave)
+			else:
 				# Start the curtain inside the scalp to hide the top cap.
-				pos = c.lerp(pos, 0.77 + 0.23 * smoothstep(0.0, 0.14, u))
+				pos = c.lerp(pos, opening)
 				var wave: float = sin(phase + u * 8.0 + 3.0 * a)
-				pos.x += hs * 0.009 * wave
-				pos.z += hs * (0.012 * sin(8.0 * a + u * 4.0) + 0.008 * wave)
+				pos.x += lateral * slack * 0.009 * wave
+				pos.z += hs * slack * (0.012 * sin(8.0 * a + u * 4.0) + 0.008 * wave)
 				# Let the shoulder locks fan out in waves. Pair the two
 				# sides of the crescent so a split goes cleanly through it.
-				var fall := smoothstep(0.26, 0.66, u)
 				var curl := sin(phase + 10.0 * a - 11.0 * u)
-				pos.x += cxa * hs * fall * (0.010 * curl + 0.007 * edge)
+				# Stagger the turn across neighbouring locks, keeping the
+				# two layers together. The roots and settled tips stay put.
+				var bend := sin(phase + 4.0 * a)
+				var drape := settle + settle * (1.0 - settle) * 0.78 * bend
+				pos.x += cxa * lateral * fall * (0.010 * curl + 0.007 * edge) * (1.0 - 0.60 * drape)
+				if drape > 0.0:
+					# Unroll the crescent across the back. Both layers follow
+					# the same bend, preserving the thinner outside ends.
+					var across := 1.0 - 2.0 * arc
+					pos.x += drape * (across - cxa) * spread * rr
+					var surface := -back_depth * (1.0 - curve * across * across)
+					pos.z = lerpf(pos.z, surface + inset * thick + 0.009 * hs * curl, drape)
 				flow = 0.68 * arc + 0.012 * wave + 0.006 * curl
 				coverage -= 0.46 * maxf(taper, edge * fall)
 				# Tuck the front edges against the scalp beneath the ear rim.
@@ -2940,32 +3603,39 @@ func _hair_curtain(rings: int, part: float) -> void:
 					var tuck: float = smoothstep(0.23, 0.33, v) * smoothstep(-0.065 * hs, -0.022 * hs, pos.z)
 					var limit: float = 0.495 * p.head_w * rr
 					pos.x = lerpf(pos.x, clampf(pos.x, -limit, limit), tuck)
-				pos.y += hs * smoothstep(0.55, 1.0, u) * (0.043 * absf(cxa) + 0.022 * sin(a * 6.0 + phase))
-				# Shorter surface layers expose the lengths underneath.
-				if outer and taper > 0.0:
-					pos.y += hs * taper * (0.010 + 0.004 * sin(phase + 9.0 * a))
+				if hem > 0.0:
+					# A regular wave repeated nearly every third column.
+					# Vary the spacing with the bend of each shoulder lock.
+					var tip := cos(7.3 * a + phase - 0.5 * bend)
+					pos.y += hem * (0.025 * absf(cxa) - 0.016 * tip)
+					# Shorter surface layers expose the lengths underneath.
+					if outer and taper > 0.0:
+						pos.y += tip_scale * taper * (0.010 + 0.004 * sin(phase + 9.0 * a))
 			if not outer:
 				pos.z += 0.002
-			_wreset()
-			var wn: float = smoothstep(p.neck_y + 0.02 * s, p.neck_y - 0.06 * s, yy)
-			var free: float = 0.0
 			if not crowd:
-				free = wn * smoothstep(p.neck_y - 0.015 * s, y_bot, yy) * (0.88 + 0.12 * sin(phase + 4.0 * a))
+				var wn := neck
+				var free := released * (0.88 + 0.12 * sin(phase + 4.0 * a))
 				# Match the lock at the same height on both layers of the front
 				# edge. Fade across the next two columns and below the tip.
 				var distance: float = absf(arc - loose_arc)
 				if distance < 0.2:
-					var t: float = (p.chin_y + 0.674 * p.head_h - yy) / (0.205 * hs)
-					var blend: float = (1.0 - smoothstep(1.04, 1.35, t)) * (1.0 - smoothstep(0.0, 0.2, distance))
-					var follow: float = _lock_weight(t, false)
+					var blend := reach * (1.0 - smoothstep(0.0, 0.2, distance))
 					pos.z = lerpf(pos.z, minf(pos.z, hs * 0.008), blend)
 					wn = lerpf(wn, follow, blend)
 					free = lerpf(free, follow, blend)
-				pos.z -= edge * drop * 0.043 * s
-			_wadd(HumanSkeleton.HEAD, 1.0 - wn)
-			_wadd(HumanSkeleton.CHEST, wn - free)
-			_wadd(HumanSkeleton.LOOSE_HAIR, free)
-			_vert(pos, Vector2(k, u), part, u, flow, coverage)
+				elif distance > 0.8 and v > 0.035:
+					# Sweep the other side behind the lobe. Draw the longest
+					# forward waves back the most, easing both layers out
+					# under the ear so they don't emerge as a square edge.
+					var sweep := 0.56 * smoothstep(0.035, 0.36, v)
+					pos.z -= sweep * maxf(0.0, pos.z + 0.032 * hs)
+				pos.z -= edge * drop * 0.043 * s * (1.0 - settle)
+				_wreset()
+				_wadd(HumanSkeleton.HEAD, 1.0 - wn)
+				_wadd(HumanSkeleton.CHEST, wn - free)
+				_wadd(HumanSkeleton.LOOSE_HAIR, free)
+			_vert(pos, Vector2(0.0 if crowd else k, u), part, u, flow, coverage)
 		if prev >= 0:
 			_crescent_strip(prev, start, n, prev_c + Vector3(0, 0, -0.03), c + Vector3(0, 0, -0.03))
 		else:
@@ -2974,6 +3644,20 @@ func _hair_curtain(rings: int, part: float) -> void:
 		prev_c = c
 	_crescent_cap(first, n, Vector3.UP)
 	_crescent_cap(prev, n, Vector3.DOWN)
+	if short_cut > 0.0:
+		# Over the roll of a hood the surface bends sharply in a few rows.
+		# Follow each lock over a longer span without smoothing across locks.
+		# Keep the side edges, inner layer and cut ends on their own normals.
+		for row: int in range(ceili(0.42 * (rings - 1)), rings - 1):
+			var along := float(row) / float(rings - 1)
+			var weight := 0.88 * short_cut * smoothstep(0.42, 0.60, along) * smoothstep(1.0, 0.80, along)
+			var upper := first + maxi(0, row - 6) * n
+			var lower := first + mini(rings - 1, row + 5) * n
+			for col: int in range(1, n / 2 - 1):
+				var index := first + row * n + col
+				var strand := (_v[lower + col] - _v[upper + col]).normalized()
+				var normal := _normal_sum[index]
+				_normal_sum[index] = normal - strand * (weight * normal.dot(strand))
 
 
 ## Strip for a closed crescent ring (vertices 0..n/2-1 outer arc, n/2..n-1
@@ -3021,24 +3705,42 @@ func _ponytail() -> void:
 	var n := 5 if crowd else 10
 	var root := Vector3(0.0, p.chin_y + 0.52 * p.head_h, -0.012 * s - _head_r(0.0, -1.0, 0.52, false) - 0.004)
 	var phase: float = TAU * float(posmod(p.seed, 43)) / 43.0
-	var length: float = (0.235 + 0.064 * cos(phase)) * s
+	# Sample the narrow tie, the broad fan and the taper on five rings.
+	const TAIL_ROWS := [0.0, 0.12, 0.42, 0.72, 1.0]
+	var length: float = (0.194 if crowd else 0.235 + 0.064 * cos(phase)) * s
 	var prev: int = -1
 	var prev_c: Vector3
 	var first: int = -1
 	var first_c: Vector3
 	for ri: int in n:
-		var u: float = float(ri) / float(n - 1)
-		var sweep: float = 0.045 * hs * sin(u * PI * 0.88)
-		if not crowd and p.top == BodyParams.Top.HOODIE:
-			# Sweep back from the tie, then hang vertically outside the hood.
-			sweep = 0.108 * s * (1.0 - pow(1.0 - u, 2.4))
-		var c: Vector3 = root + Vector3(0.019 * hs * u * sin(phase + 5.0 * u), -length * u, -sweep)
+		var u: float = TAIL_ROWS[ri] if crowd else float(ri) / float(n - 1)
+		var sweep: float
+		var sway: float
+		var adjust := Vector2.ZERO
+		if crowd:
+			# The shared collar sits closer to the nape than the detailed
+			# hood. Let the ends curve towards the shoulder below the tie.
+			sweep = 0.054 * hs * sin(2.04 * u)
+			sway = -0.025 * hs * smoothstep(0.33, 0.87, u) * cos(phase)
+			var hood := 0.072 * s * (1.0 - pow(1.0 - u, 2.4))
+			# On the smallest template the head alone clears the hood.
+			adjust = Vector2(maxf(0.0, hood - sweep), 0.082 * s * u)
+		else:
+			sweep = 0.045 * hs * sin(u * PI * 0.88)
+			sway = 0.019 * hs * u * sin(phase + 5.0 * u)
+			if p.top == BodyParams.Top.HOODIE:
+				sweep = 0.108 * s * (1.0 - pow(1.0 - u, 2.4))
+		var c: Vector3 = root + Vector3(sway, -length * u, -sweep)
 		var r: float = (0.016 * (1.0 - u) + 0.009 + 0.014 * sin(u * PI) - 0.007 * _g(u - 0.11, 0.09)) * hs
 		# Below the round tie, three broad locks spread across the back.
 		# Shed depth toward the tip without moving the hair into the hood.
-		var free := 0.0 if crowd else smoothstep(0.12, 0.36, u)
+		var free := smoothstep(0.12, 0.36, u)
 		var spread := 0.12 + 0.035 * cos(phase + 3.0 * u) if free > 0.0 else 0.0
 		var taper := 0.18 + 0.14 * smoothstep(0.4, 0.95, u) if free > 0.0 else 0.0
+		if crowd:
+			# Preserve body near the shoulder before the last ring tapers.
+			r += 0.005 * hs * _g(u - 0.78, 0.22)
+			taper = 0.06 + 0.06 * u
 		var start: int = _v.size()
 		# Every vertex on a ring shares its skin weights.
 		_wreset()
@@ -3047,10 +3749,14 @@ func _ponytail() -> void:
 			var th: float = TAU * float(i) / float(n)
 			var offset := Vector3(cos(th) * r, 0.0, sin(th) * r)
 			if free > 0.0:
-				var wave := 0.16 * sin(3.0 * th + phase + 4.5 * u)
+				# With five points the three waves would alias.
+				var wave := 0.0 if crowd else 0.16 * sin(3.0 * th + phase + 4.5 * u)
 				offset.x *= 1.0 + free * (spread + wave)
 				offset.z *= 1.0 + free * (wave - taper)
-			_vert(c + offset, Vector2(float(i) / float(n), u), PART_PONYTAIL, u, float(i) / float(n))
+				if crowd and ri == n - 1:
+					# Uneven ends cross the shoulder at different heights.
+					offset.y = 0.012 * hs * sin(th * 2.0 + phase)
+			_vert(c + offset, adjust if crowd else Vector2(float(i) / float(n), u), PART_PONYTAIL, u, float(i) / float(n))
 		if prev >= 0:
 			_strip(prev, start, n, prev_c, c)
 		else:
@@ -3067,7 +3773,8 @@ func _ponytail() -> void:
 		_wadd(HumanSkeleton.NECK, 1.0)
 	else:
 		_tail_weights(1.0)
-	var t1: int = _vert(prev_c + Vector3(0, -0.012, 0), Vector2(0, 1), PART_PONYTAIL, 1.0, 0.0)
+	var tip_uv := _uv[prev] if crowd else Vector2(0, 1)
+	var t1: int = _vert(prev_c + Vector3(0, -0.012, 0), tip_uv, PART_PONYTAIL, 1.0, 0.0)
 	_cap(prev, n, t1, Vector3.DOWN)
 	if not crowd:
 		_tail_locks(first, hs, phase)
@@ -3115,6 +3822,23 @@ func _beard(rings: int) -> void:
 	var full: bool = (p.seed % 3) != 0
 	var thick: float = (0.005 if full else 0.003) * hs
 	var head_c := Vector3(0.0, 0.0, -0.012 * s)
+	# Keep the beard's angular grid and taper limits in full precision.
+	# The skin still follows the jaw shape at each height.
+	var cosines := PackedFloat64Array()
+	var sines := PackedFloat64Array()
+	var around := PackedFloat64Array()
+	var neck_radii := PackedFloat64Array()
+	var chin_end := PackedFloat64Array()
+	var edge := PackedFloat64Array()
+	for column: int in n:
+		var th := _theta(column, n)
+		cosines.append(cos(th))
+		sines.append(sin(th))
+		var side := absf(cosines[column])
+		around.append(fposmod(th / TAU, 1.0))
+		neck_radii.append(_neck_r(sines[column]))
+		chin_end.append(0.047 + 0.25 * pow(side, 4.0))
+		edge.append(0.177 + 0.238 * pow(side, 2.3))
 	var prev: int = -1
 	var prev_c: Vector3
 	for ri: int in rings:
@@ -3123,17 +3847,14 @@ func _beard(rings: int) -> void:
 		var c := Vector3(head_c.x, yy, head_c.z)
 		var start: int = _v.size()
 		for i: int in n:
-			var th: float = _theta(i, n)
-			var cx: float = cos(th)
-			var sz: float = sin(th)
-			var r: float = _face_r(cx, sz, v)
+			var cx := cosines[i]
+			var sz := sines[i]
+			var r := _face_r(cx, sz, v, neck_radii[i])
 			# The beard tapers into the sideburns and grows denser
 			# below the mouth, with a separate arch on the upper lip.
 			var x: float = absf(cx * r) / hs
-			var side: float = absf(cx)
-			var chin: float = smoothstep(-0.04, 0.047 + 0.25 * pow(side, 4.0), v)
-			var edge: float = 0.177 + 0.238 * pow(side, 2.3)
-			var m: float = chin * smoothstep(edge + 0.04, edge - 0.041, v)
+			var chin := smoothstep(-0.04, chin_end[i], v)
+			var m := chin * smoothstep(edge[i] + 0.04, edge[i] - 0.041, v)
 			m *= 1.0 - _g(x, 0.026) * _g(v - 0.193, 0.056)
 			if not full:
 				m *= smoothstep(0.055, 0.033, x)
@@ -3152,7 +3873,7 @@ func _beard(rings: int) -> void:
 				rest_y = pos.y
 				pos.y += _corner_shift(v, cx * r)
 			_face_weights(pos, v, sz)
-			_vert(pos, Vector2(pos.x / p.head_h, (rest_y - p.eye_y) / p.head_h), PART_BEARD, v, fposmod(th / TAU, 1.0), m)
+			_vert(pos, Vector2(pos.x / p.head_h, (rest_y - p.eye_y) / p.head_h), PART_BEARD, v, around[i], m)
 		if prev >= 0:
 			_strip(prev, start, n, prev_c, c)
 		prev = start
