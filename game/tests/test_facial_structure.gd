@@ -757,6 +757,21 @@ func test_brow_shadow_uses_paired_rows_and_local_skin() -> void:
 		check_eq(Capture.brow_profile(patch, eye).y, 0.5, "exposed skin between brow and lid")
 
 
+func test_outer_brow_tracks_the_weaker_side_during_a_pan() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(820, 284, false, Image.FORMAT_RGB8)
+	patch.fill(Color8(160, 160, 160))
+	# Frame six shifts both eyes to the left. The right eye sits
+	# one pixel lower and has the shallower shadow at its outer end.
+	patch.fill_rect(Rect2i(784, 278, 5, 2), Color8(80, 80, 80))
+	patch.fill_rect(Rect2i(803, 279, 5, 2), Color8(120, 120, 120))
+	check_eq(Capture._arch_minima(patch, 6), Vector2(0.25, 0.25), "both brows follow the pan")
+	patch.fill_rect(Rect2i(786, 280, 3, 1), Color8(80, 80, 80))
+	check_eq(Capture._arch_minima(patch, 6), Vector2(0.25, 0.0), "left brow touches the lid")
+	patch.fill_rect(Rect2i(805, 279, 3, 2), Color8(160, 160, 160))
+	check_eq(Capture._arch_minima(patch, 6).x, 0.0, "right outer arch lost")
+
+
 func test_lid_contrast_normalizes_for_exposure() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var patch := Image.create(7, 16, false, Image.FORMAT_RGB8)
