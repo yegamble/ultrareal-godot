@@ -1372,6 +1372,33 @@ func _profile_mesh(p: BodyParams, crowd: bool) -> HumanMesh:
 	return m
 
 
+# Column zero follows the back of the head. Compare differences so the
+# neck offset drops out, scaled to the 230 mm chin-to-crown reference.
+func _rear_depth_mm(m: HumanMesh, level: float) -> float:
+	var row := HumanMesh.HEAD_LEVELS.find(level)
+	return -m._v[m._jaw_start + row * m._jaw_columns].z * 230.0 / m.p.head_h
+
+
+func test_occiput_rounds_into_the_crown() -> void:
+	for depth: float in [0.97, 1.03]:
+		var p := BodyParams.from_identity(BodyParams.canonical("female"))
+		p.head_d = p.head_h * 0.85 * depth
+		var m := _profile_mesh(p, false)
+		var lower := _rear_depth_mm(m, 0.469)
+		var peak := _rear_depth_mm(m, 0.590)
+		# Neutral hm08 gains 14.44 mm up to .469, then just 1.70 mm
+		# to .590. The last .050 of that rise adds only 0.15 mm.
+		check_near(lower - _rear_depth_mm(m, 0.335), 14.44, 1.5, "preserve the rise behind the ear")
+		check(peak - lower > 1.0 and peak - lower < 3.6, "ease into the back of the skull")
+		var upper := _rear_depth_mm(m, 0.540)
+		var mid := _rear_depth_mm(m, 0.565)
+		check(upper < mid and mid < peak and peak - upper < 0.65, "almost vertical before the crown")
+		var turn := _rear_depth_mm(m, 0.622)
+		check(peak > turn and turn > _rear_depth_mm(m, 0.660), "single rounded peak")
+		var far := _profile_mesh(p, true)
+		check_near(far._head_r(0.0, -1.0, 0.60, false) / p.head_d, 0.515, 0.0001, "shared skull unchanged")
+
+
 func _profile_tip(p: BodyParams, crowd: bool) -> Vector2:
 	var m := _profile_mesh(p, crowd)
 	var peak := Vector2.ZERO
