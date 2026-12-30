@@ -954,7 +954,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 		var peak_start: int = 0
 		var peak_end: int = 0
 		var hb := StallDetector.new()
-		hb.start()
+		check_eq(hb.start(), OK, "heartbeat started")
 		var probing: bool = FrameProbe.enabled
 		FrameProbe.set_enabled(true)
 		# Only the opt-in 128-person trace extends the benchmark. Measure

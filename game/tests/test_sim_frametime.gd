@@ -168,12 +168,12 @@ func _flight(transport: String) -> void:
 	var bcommit := PackedFloat32Array()
 	var people_ms := PackedFloat32Array()
 	var own := PackedFloat32Array()
-	var stalls: Array = []   # [frame ms, own ms, heartbeat late ms] of frames over STALL_MS
+	var pending_stalls: Array = []   # [frame ms, own ms, frame end us]
 	var tail := _frame_tail()
 	var longest: Dictionary = {}
 	var peak_us := -1
 	var hb := StallDetector.new()
-	hb.start()
+	check_eq(hb.start(), OK, "heartbeat started")
 	var t_start: int = Time.get_ticks_usec()
 	var last: int = t_start
 	var chunks0: int = h.client.stat_chunks
@@ -217,8 +217,9 @@ func _flight(transport: String) -> void:
 		var o: float = h.client.stat_pump_ms + w.stat_apply_ms + w.terrain.stats_last_commit_ms + w.buildings.stat_last_commit_ms + w.people.stat_update_ms
 		own.append(o)
 		if fms > STALL_MS:
-			stalls.append([snappedf(fms, 0.1), snappedf(o, 0.1), snappedf(hb.max_late_ms(now - int(fms * 1000.0), now), 0.1)])
+			pending_stalls.append([fms, o, now])
 	hb.stop()
+	var stalls := _resolve_stalls(pending_stalls, hb)
 	if not longest.is_empty():
 		longest.heartbeat_late_ms = hb.max_late_ms(longest.end_us - peak_us, longest.end_us)
 		check(minf(longest.process_ms, longest.between_ms) >= 0.0 and longest.after_physics_ms >= 0.0, "flight boundaries stay in the frame")
@@ -286,6 +287,29 @@ static func _walk_samples(slow: Array[Dictionary], peaks: Array[Dictionary], hb:
 			var end_us: int = sample.end_us
 			sample.heartbeat_late_ms = hb.max_late_ms(end_us - roundi(sample.frame_ms * 1000.0), end_us)
 	return recorded
+
+
+# The game may resume before the heartbeat. Join its thread first, then
+# check each over-budget frame against the delay inside its own bounds.
+static func _resolve_stalls(pending: Array, hb: StallDetector) -> Array:
+	var stalls: Array = []
+	for entry: Array in pending:
+		var ms: float = entry[0]
+		var end: int = entry[2]
+		var overlap := hb.max_late_ms(end - roundi(ms * 1000.0), end, true)
+		stalls.append([snappedf(ms, 0.1), snappedf(entry[1], 0.1), snappedf(overlap, 0.1)])
+	return stalls
+
+
+func test_walk_heartbeat_across_adjacent_stalls() -> void:
+	var hb := StallDetector.new()
+	var pending := [[300.0, 2.0, 400000], [300.0, 2.0, 700000]]
+	# One late wake at 410 ms. The second frame lost only its first 10 ms.
+	hb._late = PackedInt64Array([410000, 320000])
+	var resolved := _resolve_stalls(pending, hb)
+	check_eq(resolved, [[300.0, 2.0, 300.0], [300.0, 2.0, 10.0]], "clip the same delay to each frame")
+	check(StallDetector.is_game_stall(300.0, 2.0, resolved[1][2]), "neighbour still fails")
+	check(StallDetector.is_game_stall(300.0, 200.0, resolved[0][2]), "own work still fails despite a full overlap")
 
 
 func test_walk_heartbeat_after_trace_limit() -> void:
@@ -597,9 +621,9 @@ func _walk(transport: String, preset: String = "High") -> void:
 	var peak_client_us := -1
 	var peak_receive_us := -1
 	var peak_us: int = 0
-	var stalls: Array = []
+	var pending_stalls: Array = []
 	var hb := StallDetector.new()
-	hb.start()
+	check_eq(hb.start(), OK, "heartbeat started")
 	FrameProbe.set_enabled(true)
 	var t_start: int = Time.get_ticks_usec()
 	var last: int = t_start
@@ -902,10 +926,11 @@ func _walk(transport: String, preset: String = "High") -> void:
 		visible_max = maxi(visible_max, w.people.stat_near + w.people.stat_crowd)
 		props_max = maxi(props_max, w.props.count())
 		if fms > STALL_MS:
-			stalls.append([snappedf(fms, 0.1), snappedf(o, 0.1), snappedf(hb.max_late_ms(now - int(fms * 1000.0), now), 0.1)])
+			pending_stalls.append([fms, o, now])
 		bookkeeping_us = Time.get_ticks_usec() - now
 	FrameProbe.set_enabled(false)
 	hb.stop()
+	var stalls := _resolve_stalls(pending_stalls, hb)
 	var recorded := _walk_samples(slow_frames, [longest, client_peak, dispatch_peak, collision_peak, vegetation_peak, receive_peak, sim_world_peak, debris_peak], hb)
 	if not people_peak.is_empty():
 		people_peak["heartbeat_late_ms"] = hb.max_late_ms(peak_start_us, peak_end_us)
