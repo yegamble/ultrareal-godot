@@ -3753,10 +3753,11 @@ func _ponytail() -> void:
 			# On the smallest template the head alone clears the hood.
 			adjust = Vector2(maxf(0.0, hood - sweep), 0.082 * s * u)
 		else:
-			sweep = 0.045 * hs * sin(u * PI * 0.88)
+			# Follow the upper back instead of curling back through
+			# the shirt. A folded hood holds the tail farther out.
+			var depth := 0.108 if p.top == BodyParams.Top.HOODIE else 0.086
+			sweep = depth * s * (1.0 - pow(1.0 - u, 2.4))
 			sway = 0.019 * hs * u * sin(phase + 5.0 * u)
-			if p.top == BodyParams.Top.HOODIE:
-				sweep = 0.108 * s * (1.0 - pow(1.0 - u, 2.4))
 		var c: Vector3 = root + Vector3(sway, -length * u, -sweep)
 		var r: float = (0.016 * (1.0 - u) + 0.009 + 0.014 * sin(u * PI) - 0.007 * _g(u - 0.11, 0.09)) * hs
 		# Below the round tie, three broad locks spread across the back.
@@ -3780,9 +3781,9 @@ func _ponytail() -> void:
 				var wave := 0.0 if crowd else 0.16 * sin(3.0 * th + phase + 4.5 * u)
 				offset.x *= 1.0 + free * (spread + wave)
 				offset.z *= 1.0 + free * (wave - taper)
-				if crowd and ri == n - 1:
-					# Uneven ends cross the shoulder at different heights.
-					offset.y = 0.012 * hs * sin(th * 2.0 + phase)
+				if ri == n - 1:
+					# Scale the uneven edge with length on the near bundle.
+					offset.y = (0.012 * hs if crowd else 0.003 * s) * sin(th * 2.0 + phase)
 			_vert(c + offset, adjust if crowd else Vector2(float(i) / float(n), u), PART_PONYTAIL, u, float(i) / float(n))
 		if prev >= 0:
 			_strip(prev, start, n, prev_c, c)
@@ -3801,7 +3802,8 @@ func _ponytail() -> void:
 	else:
 		_tail_weights(1.0)
 	var tip_uv := _uv[prev] if crowd else Vector2(0, 1)
-	var t1: int = _vert(prev_c + Vector3(0, -0.012, 0), tip_uv, PART_PONYTAIL, 1.0, 0.0)
+	var drop := 0.012 if crowd else 0.0055 * hs
+	var t1: int = _vert(prev_c + Vector3(0, -drop, 0), tip_uv, PART_PONYTAIL, 1.0, 0.0)
 	_cap(prev, n, t1, Vector3.DOWN)
 	if not crowd:
 		_tail_locks(first, hs, phase)
@@ -3816,6 +3818,7 @@ func _tail_locks(first: int, hs: float, phase: float) -> void:
 		var column := 6 if sign_i < 0 else 9
 		var end := 9 if side * cos(phase) > 0.0 else 8
 		var spread := 0.0035 + 0.003 * sin(phase + side)
+		var reach := hs * (0.0125 + 0.0015 * sin(phase))
 		var last := -1
 		var prev_c := Vector3.ZERO
 		for row: int in range(3, end + 1):
@@ -3823,7 +3826,19 @@ func _tail_locks(first: int, hs: float, phase: float) -> void:
 			var t := inverse_lerp(3, end, row)
 			var sweep := sin(t * PI + side * 0.53 + 0.5 * cos(phase))
 			var offset := lerpf(-0.013, spread, smoothstep(0.0, 0.55, t)) + 0.0035 * sweep
-			var c := _v[first + row * 10 + column] + hs * Vector3(side * offset, 0.0, -offset * 0.82)
+			var base := first + row * 10
+			var c := _v[base + column] + hs * Vector3(side * offset, 0.0, -offset * 0.82)
+			# The longer lock rolls over the back and trails the main
+			# bundle. Keep the shorter one close until the last two rows.
+			var peel := smoothstep(0.52, 0.87, t)
+			if end == 9 and peel > 0.0:
+				var back := minf(_v[base + 7].z, _v[base + 8].z)
+				c.z = lerpf(c.z, back - reach, peel)
+				c.x -= side * hs * (offset + 0.005) * peel
+				if row == end:
+					c.y -= hs * (0.012 + 0.002 * cos(phase))
+			elif end == 8:
+				c.z += hs * 0.004 * peel
 			_wreset()
 			_tail_weights(u)
 			if row == end:
@@ -3831,6 +3846,8 @@ func _tail_locks(first: int, hs: float, phase: float) -> void:
 				_cap(last, 4, tip, Vector3.DOWN)
 				break
 			var r := hs * lerpf(0.0062, 0.0016, smoothstep(0.12, 1.0, t))
+			# Leave enough width to resolve the last section before it tapers.
+			r += hs * (0.0019 if end == 9 else 0.001) * peel
 			var start := _v.size()
 			for k: int in 4:
 				var th := 0.5 * PI * k
