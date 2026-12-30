@@ -1297,6 +1297,17 @@ func test_neck_curves_forward_below_the_chin() -> void:
 		m._trunk(52)
 		_check_nape_profile(m)
 		var i := m._jaw_start + m._jaw_columns / 2
+		# The long collar triangles used to tip the lowest throat
+		# normal up, creating a 60–72 degree jump in under 8 mm.
+		# Include the collar row so the break cannot move down.
+		var normals := m._normals()
+		var peak := 0.0
+		for column: int in range(i - 3, i + 4):
+			for row: int in range(-1, 2):
+				var at := column + row * m._jaw_columns
+				var turn := normals[at].angle_to(normals[at + m._jaw_columns])
+				peak = maxf(peak, rad_to_deg(turn))
+		check(peak < 50.0, "throat normals follow the turn into the jaw")
 		# Sample the three upper throat rings from collar towards chin.
 		var bottom := m._c0[4 * i + 3]
 		var middle := m._c0[4 * (i + m._jaw_columns) + 3]
