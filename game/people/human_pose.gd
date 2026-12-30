@@ -1199,7 +1199,9 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	# Targets.
 	var spine_p: float = 0.02 + 0.06 * w_run * walk + stoop * 0.12
 	var chest_p: float = 0.0 + stoop * 0.16
-	var head_p: float = -stoop * 0.2
+	# The neck and skull already counter 90% of the spine and chest pitch
+	# below. A second correction here lifts the chin as the back rounds.
+	var head_p: float = 0.0
 	# Arm swing follows opposite heel strike. A soft elbow at rest lets
 	# the upper arm hang slightly behind the side seam. The forearm follows
 	# through the reversal, with stronger flexion at higher speeds.

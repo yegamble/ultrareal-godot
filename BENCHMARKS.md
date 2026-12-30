@@ -111,6 +111,22 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Head pitch and nape · 2026-12-30
+
+[Matched game views and measurements](docs/reports/crowd-neck-profile.md), 4fb3e6c to fc04a2c. Repeat the [same two draw orders and mesh builds](#sparse-roots--2026-12-29) with five detailed figures and 123 shared, Godot 4.5.2 on Linux x86-64, EPYC 9V74 VM, four CPUs of quota, llvmpipe Vulkan. Each median covers 20 forced draws with readback at 1600 × 900.
+
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 1,118.2 (903–1,541) | 1,182.0 (993–1,550) | 35 | 956,922 |
+| Medium, 0.80 FSR2 | 1,525.8 (1,291–1,762) | 1,488.0 (1,398–1,956) | 45 | 1,461,718 |
+
+Laptop rose 5.7% overall. In the first order it moved from 1,246.2 to 1,226.5 ms, in the opposite order from 1,009.6 to 1,152.5 ms. Medium fell 2.5% overall. Building a detailed body moved from 37.98 ms (31.98–105.94) to 39.64 ms (31.14–93.69) over 30 batches, still 33,928 vertices and 199,728 indices for all five. The cut adds work during mesh generation. These noisy software results cannot predict frame rates on M2 or MacBook Neo.
+
+Both [minute checks](#complete-walk-intervals) passed with `GOMAXPROCS=2 taskset -c 0-3`. The native Laptop walk had 8,629 frames, 37 visible at peak, 11.62 ms p99 wall and 67.85 ms maximum. The stress run kept all 128 submitted over 8,023 frames. Its 92.19 ms maximum included 88.05 ms in people, with 53.05 ms in the drive stage for shared resident 29 and just 0.067 ms posing that resident.
+
+In the last 2.3 ms sample interval overlapping that drive, the VM reported 50 ms of steal time on CPU 2. The main thread was runnable in 22 samples. A separate probe pinned to CPU 4 summed squares of 0–1,099 in Python, sleeping 4 ms between trials. The twelve trials inside the drive took a median 0.096 ms of thread CPU against 0.105 ms over the run. Delayed per-CPU accounting and the timing on CPU 4 are consistent with a pause local to a virtual CPU, but do not prove one. All delays count. The earlier 129.07 ms crowd failure and the 255.67 ms hitch remain unexplained.
+
 ## Standing foot placement · 2026-12-30
 
 On the same Linux VM as the [sparse roots captures](#sparse-roots--2026-12-29), compare ecfdae6 and f6040f6 headless. Alternate the first version each tick for the five residents in the age fixture, 60 warm ticks and 1,200 measured at 60 Hz. Test each of six activities, a mixed sequence and turning conversationally. In the last two cases vary slope height and support, reverse yaw every 120 ticks and use a 160 ms step every 57 ticks. Across 50,400 comparisons including warmup, the roots, hips, joint transforms, clamp counts and both feet's contact and target data matched exactly.

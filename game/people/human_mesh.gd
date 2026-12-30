@@ -689,6 +689,7 @@ var _cheek_height: float
 var _temple_depth: float
 var _temple_height: float
 var _vault_breadth: float
+var _occipital_inset: float
 var _cheek_hollow: float
 var _mouth_scale: float
 var _mouth_lift: float
@@ -754,6 +755,10 @@ func _head_section(v: float) -> void:
 		width = sqrt(maxf(0.0, 1.0 - q * q))
 		front = width * 0.96 * (1.0 - 0.1 * q)
 		rear = width * 1.03
+		# Continue the last rear control into the vault, easing back
+		# to the original crown above the widest part of the skull.
+		if _occipital_inset > 0.0 and v < 0.90:
+			rear -= _occipital_inset * smoothstep(0.90, 0.60, v)
 		# The upper vault stays wide a little longer on the neutral hm08
 		# head. Ease out from the temples without changing profile depth.
 		if v > 0.70:
@@ -1015,7 +1020,14 @@ func _trunk(n: int) -> void:
 	# Remove the age trend in BodyParams before shaping adolescent heads.
 	var growth := clampf((p.age - 12.0) / 6.0, 0.0, 1.0)
 	var depth_ratio := p.head_d / (p.head_h * lerpf(0.90, 0.85, growth))
-	_vault_breadth = smoothstep(0.0, 1.0, growth) * lerpf(0.11, 0.24, smoothstep(0.97, 1.03, depth_ratio))
+	var vault_growth := smoothstep(0.0, 1.0, growth)
+	_vault_breadth = vault_growth * lerpf(0.11, 0.24, smoothstep(0.97, 1.03, depth_ratio))
+	if not crowd and vault_growth > 0.0:
+		# The hm08 occiput is nearly vertical from .54 to .59. Balance
+		# the two controls to keep the ponytail tie at .52 nearly fixed.
+		_occipital_inset = 0.024 * vault_growth
+		_back_depth[5] = 0.99 + 0.003 * vault_growth
+		_back_depth[6] = 1.03 - _occipital_inset
 	_mouth_scale = face_rng.randf_range(0.94, 1.14)
 	_nose_drop = face_rng.randf_range(-0.014, 0.022) * maturity + 0.008 * smoothstep(42.0, 82.0, p.age)
 	_bridge_depth = face_rng.randf_range(-0.0016, 0.0035) * maturity
@@ -2843,6 +2855,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				# A straight diagonal here leaves a triangular patch of grey.
 				root -= (0.142 + 0.017 * wave) * _g(depth + 0.43, 0.185)
 			root -= 0.094 * smoothstep(0.26, 0.78, -depth)
+			# Vary the lower edge across the back without disturbing
+			# the shorter arc around either ear.
+			if not crowd and depth < -0.66:
+				root += (0.027 * wave + 0.013 * sin(2.0 * phase + 13.0 * th)) * smoothstep(-0.66, -0.93, depth)
 			var height := 0.658 + 0.161 * rear + 0.018 * wave
 			height -= recession * (0.052 - 0.033 * rear)
 			var temple := smoothstep(-0.84, 0.10, depth)
@@ -3017,7 +3033,11 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				# Turn the short tufts as they sweep towards the nape.
 				# A straight dark groove can span the whole thinning band.
 				flow = 2.57 * (angle - 1.76 * cx * (v - 0.5) + bend)
-				hair_uv = -minf(0.84, 0.11 + 0.62 * band.y + scalp_mix)
+				# Show more scalp through the last two visible rows.
+				var thinning := 0.0
+				if not crowd and ri < 3 and sz < -0.61:
+					thinning = smoothstep(-0.61, -0.90, sz) * smoothstep(0.40, 0.13, u)
+				hair_uv = -minf(0.84 + 0.12 * thinning, 0.11 + 0.62 * band.y + scalp_mix + 0.28 * thinning)
 				lift = mask
 			elif not crowd:
 				# Leave the rear dense. A loose cut has only a few wisps
@@ -3167,10 +3187,17 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		# The tight bend behind the ear can light each column as a
 		# separate ridge. Blend the visible rows toward the skull.
 		for col: int in range(23, 44):
+			# At the bottom the hair lies against the neck. A radial
+			# normal here points down and leaves a dark horizontal line.
+			var nape_contact := smoothstep(-0.61, -0.90, sines[col])
 			for row: int in range(1, 7):
 				var index := scalp_start + row * n + col
 				var radial := (_v[index] - head_c).normalized()
-				_normal_sum[index] = _normal_sum[index].normalized().lerp(radial, 0.55)
+				var comb := _normal_sum[index].normalized().lerp(radial, 0.55)
+				if row < 3 and nape_contact > 0.0:
+					var contact := nape_contact * (0.94 if row == 1 else 0.34)
+					comb = comb.lerp(Vector3(cosines[col], 0.0, sines[col]), contact)
+				_normal_sum[index] = comb
 	if not bald:
 		var crown := Vector3(0.0, p.height + thick + 0.0018 * hs, head_c.z)
 		if short_hair:
