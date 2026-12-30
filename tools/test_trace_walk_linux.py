@@ -451,6 +451,16 @@ class WalkTraceTest(TestCase):
         self.assertNotIn("guide_window", legacy)
         self.assertNotIn("rig_transform_window", legacy)
 
+    def test_gaze_step_boundaries_exclude_neighbours(self):
+        rows = [(40, 1, 0, "R", "", 0, 0, None), (110, 1, 2, "S", "aim", 4, 0, None),
+                (130, 1, 2, "S", "spine", 5, 0, None), (150, 1, 2, "S", "eyes", 6, 0, None),
+                (301, 2, 7, "R", "", 9, 0, None)]
+        parts = ("aim", "spine", "eyes")
+        pose = {key: dict(start_us=55672 + 20000 * i, duration_us=20000) for i, key in enumerate(parts)}
+        data = self.report(rows, pose=pose)
+        for key in parts:
+            self.assertEqual(data[key + "_window"]["wait_sites"], {key: 1})
+
     def test_unsampled_or_invalid_near_drive_has_no_scheduler_deltas(self):
         rows = [(40, 1, 0, "R", "", 0, 0, None), (301, 1, 1, "S", "later", 3, 0, None)]
         drive = dict(start_us=55672, duration_us=32386)

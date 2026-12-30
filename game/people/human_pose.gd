@@ -1552,6 +1552,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 			elif turn_blink < 1.0 or blink_phase > 0.55:
 				# Stay closed if the next frame arrives early.
 				turn_blink = minf(1.0, blink_phase / 0.46) * (1.0 - smoothstep(0.55, 1.0, blink_phase))
+	var spine_start := Time.get_ticks_usec() if trace_near else 0
 	# Pelvis yaw is in HIPS; the spine counter-rotates it with the gait.
 	var q_hips: Quaternion = rot[HumanSkeleton.HIPS]
 	var angles: Vector3 = q_hips.get_euler()
@@ -1578,6 +1579,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	# Settle closer to level at speed and as a glance becomes a full turn.
 	var incline := _head_incline * upright * (1.0 - 0.65 * w_run) * (1.0 - 0.42 * absf(_look_yaw))
 	rot[HumanSkeleton.HEAD] *= Quaternion(Vector3.BACK, incline)
+	var eyes_start := Time.get_ticks_usec() if trace_near else 0
 	var walking_glance := activity == ACT_WALK and reaction == REACT_NONE and look_at_dir.length_squared() <= 0.01
 	if previous_timer <= dt or _release_strength != 0.0:
 		if walking_glance and speech == Vector2.ZERO and not airborne and walk > 0.5:
@@ -1600,7 +1602,12 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	else:
 		attention = Vector4.ZERO
 	if trace_near:
-		FrameProbe.end(&"people.upper_gaze_spine", upper_start)
+		# Keep contiguous boundaries from the same step, never three
+		# independent maxima that might describe different people.
+		if FrameProbe.record_peak(&"people.upper_gaze_spine", upper_start, Time.get_ticks_usec() - upper_start,
+				&"gaze_start_us", &"gaze_max_us"):
+			FrameProbe.counts[&"spine_start_us"] = spine_start
+			FrameProbe.counts[&"eyes_start_us"] = eyes_start
 		upper_start = Time.get_ticks_usec()
 	# Arms: flexion about X (forward = -X rotation of the down-pointing arm
 	# moves the hand to +Z), abduction about Z.

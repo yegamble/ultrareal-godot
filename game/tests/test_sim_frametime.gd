@@ -412,6 +412,13 @@ func test_individual_rig_interval_excludes_neighbours() -> void:
 
 
 static func _pose_windows(parts: Dictionary, counts: Dictionary, frame_start: int) -> void:
+	var gaze := int(counts.get(&"gaze_start_us", -1))
+	if gaze >= frame_start:
+		var spine := int(counts.spine_start_us)
+		var eyes := int(counts.eyes_start_us)
+		parts["aim"] = {"start_us": gaze - frame_start, "duration_us": spine - gaze}
+		parts["spine"] = {"start_us": spine - frame_start, "duration_us": eyes - spine}
+		parts["eyes"] = {"start_us": eyes - frame_start, "duration_us": gaze + int(counts.gaze_max_us) - eyes}
 	parts["guide_calls"] = int(counts.get(&"guide_calls", 0))
 	var guide := int(counts.get(&"guide_start_us", -1))
 	if guide >= frame_start:
@@ -442,8 +449,14 @@ func test_individual_pose_windows() -> void:
 	check_eq(parts.guide_calls, 2, "two real reaches")
 	check_eq(parts.guide, {"start_us": 80, "duration_us": 60, "called": false}, "slowest reach check skipped")
 	check_eq(parts.rig_transform, {"start_us": 200, "duration_us": 21}, "independent transform timing")
+	counts.merge({&"gaze_start_us": 3222, &"spine_start_us": 3230, &"eyes_start_us": 3260, &"gaze_max_us": 40})
+	_pose_windows(parts, counts, 3000)
+	check_eq(parts.aim, {"start_us": 222, "duration_us": 8}, "head target and blink")
+	check_eq(parts.spine, {"start_us": 230, "duration_us": 30}, "rotations only")
+	check_eq(parts.eyes, {"start_us": 260, "duration_us": 2}, "attention and cheek")
 	parts.clear()
 	_pose_windows(parts, counts, 3400)
+	check(not parts.has("spine"), "reject a previous step")
 	check(not parts.has("guide") and not parts.has("rig_transform"), "reject stale windows")
 
 

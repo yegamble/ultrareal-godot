@@ -2510,6 +2510,12 @@ func test_near_pose_trace_covers_recovery() -> void:
 		check(times.has(key), "timed %s" % key)
 		upper_us += int(times.get(key, 0))
 	check(upper_us <= int(times.get(&"people.pose_upper", 0)), "upper timings nested within pose")
+	var gaze := int(counts.get(&"gaze_start_us", -1))
+	var spine := int(counts.get(&"spine_start_us", -1))
+	var eyes := int(counts.get(&"eyes_start_us", -1))
+	var peak := int(counts.get(&"gaze_max_us", -1))
+	check(gaze > 0 and gaze <= spine and spine <= eyes and eyes <= gaze + peak, "one complete gaze update")
+	check(peak <= int(times[&"people.upper_gaze_spine"]), "peak fits within recovery")
 	check(traced.rot == plain.rot and traced.root == plain.root and traced.hand_shape == plain.hand_shape, "identical pose with tracing enabled")
 
 

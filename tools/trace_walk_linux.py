@@ -276,6 +276,9 @@ def report(frame, samples, times):
     pose = frame.get("pose", {})
     guide = pose.get("guide", {})
     transform = pose.get("rig_transform", {})
+    aim = pose.get("aim", {})
+    spine = pose.get("spine", {})
+    eyes = pose.get("eyes", {})
     # Both probes time the same PeopleSystem callback. Only the walk
     # nests its offset and duration inside the capsule counts.
     if "collision_tick" in frame:
@@ -288,6 +291,9 @@ def report(frame, samples, times):
         ("near_rig_window", rig.get("start_us"), rig.get("duration_us")),
         ("guide_window", guide.get("start_us"), guide.get("duration_us")),
         ("rig_transform_window", transform.get("start_us"), transform.get("duration_us")),
+        ("aim_window", aim.get("start_us"), aim.get("duration_us")),
+        ("spine_window", spine.get("start_us"), spine.get("duration_us")),
+        ("eyes_window", eyes.get("start_us"), eyes.get("duration_us")),
         ("crowd_write_window", write.get("start_us"), write.get("duration_us")),
         ("visibility_window", visibility.get("start_us"), visibility.get("duration_us")),
         ("physics_step_window", step_start, step_us),
