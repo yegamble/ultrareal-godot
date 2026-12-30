@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-30
 
+- [Tied and silver hair](docs/reports/crowd-combed-hair.md). At five metres the dark sweep kept a broad highlight through a nine-frame Laptop pan. The grey street replay needed finer locks. A separate render check protects the adjacent blond cut. The ends still look stiff in profile.
+
 - [Brows and moving eyes](docs/reports/crowd-orbital-light.md). A softer shadow follows the older walker’s brow. On a younger walker the weakest iris contrast in a turn rose from 6.8% to 13.3%. [Linux traces](BENCHMARKS.md#brows-and-moving-eyes--2026-12-30) kept all 128 people in the stress case. Both optional minute tests exceeded 100 ms.
 
 - [Gaze and nape at five metres](docs/reports/crowd-neck-profile.md). The 80-year-old walking replay went from +6.78° to −1.18° of head elevation. Thinning hair lies closer to the neck. A dark wedge remains behind the ear. [Both minute traces passed](BENCHMARKS.md#head-pitch-and-nape--2026-12-30) with 128 submitted throughout the crowd run. Earlier stalls remain unexplained.
