@@ -854,6 +854,27 @@ func test_hairline_variation_ignores_gradients_and_isolated_strands() -> void:
 	check_eq(Capture.hairline_variation(patch, Vector2i.ZERO), 26.0, "down thirteen levels and back")
 
 
+func test_tied_bands_separate_grooves_from_sheen() -> void:
+	const Capture := preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(22, 6, false, Image.FORMAT_RGB8)
+	patch.fill(Color.BLACK)
+	var start := Vector2i.ONE
+	check_eq(Capture.tied_bands(patch, start), Vector2.ZERO, "unlit locks")
+	for x: int in 20:
+		var value := 80 + 2 * x
+		patch.fill_rect(Rect2i(x + 1, 1, 1, 4), Color8(value, value, value))
+	patch.fill_rect(Rect2i(1, 1, 20, 1), Color.WHITE)
+	var slope := Capture.tied_bands(patch, start)
+	check_eq(slope.x, 0.0, "ignore the light gradient")
+	check_near(slope.y, 112.0 / 99.0 - 1.0, 0.0001, "ignore one bright row and the edges")
+	for x: int in 20:
+		var value := 120 if x % 2 == 0 else 80
+		patch.fill_rect(Rect2i(x + 1, 1, 1, 4), Color8(value, value, value))
+	var grooves := Capture.tied_bands(patch, start)
+	check_near(grooves.x, 18.0 * 40.0 / 1900.0, 0.0001, "repeated highlights across locks")
+	check_near(grooves.y, 0.2, 0.0001, "grooves can still have a bright crest")
+
+
 func test_temple_bands_distinguish_stripes_from_short_tufts() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var patch := Image.create(12, 10, false, Image.FORMAT_RGB8)

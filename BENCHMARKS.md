@@ -111,6 +111,17 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Tied and silver hair · 2026-12-30
+
+[Five-metre street and profile checks](docs/reports/crowd-combed-hair.md), 3b08660 to 2b75c88. Godot 4.5.2 on Linux x86-64 with software Vulkan (llvmpipe). Repeat the [two draw orders](#sparse-roots--2026-12-29), 1600 × 900, 5 detailed and 123 shared residents. Ten forced draws with image readback after four warmups per process, two processes per preset and revision.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 982.4 (858–1,278) | 1,056.1 (882–1,376) | 35 | 956,922 |
+| Medium, 0.80 FSR2 | 1,375.1 (1,157–1,784) | 1,350.6 (1,156–1,702) | 45 | 1,461,718 |
+
+The final Laptop median rose 7.5%, slower in both orders. Medium fell 1.8%, with opposite results by order. The earlier 85bd4f3 run on the same five detailed looks gave −4.1% and −1.3%. Over 30 builds the final median per person rose from 32.99 to 34.70 ms even though the mesh builder was unchanged. The five bodies totalled 33,928 vertices and 199,728 indices in both builds. These readbacks include software rendering and host noise. No reliable speedup or Apple GPU timing follows from these runs.
+
 ## Brows and moving eyes · 2026-12-30
 
 [Five-metre turn, blink and pan](docs/reports/crowd-orbital-light.md), 1e809ee to 6354d6d. Repeat the [two draw orders](#sparse-roots--2026-12-29) on Godot 4.5.2, Linux x86-64 EPYC 9V74 VM, four CPUs of quota, Vulkan llvmpipe with two rendering threads. Keep five near and 123 shared figures. Each median includes 20 forced draws with readback at 1600 × 900, ten after four warmups per order. These are software timings. No hardware GPU or Mac was available.
