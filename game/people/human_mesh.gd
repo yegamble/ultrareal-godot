@@ -3872,7 +3872,11 @@ func _beard(rings: int) -> void:
 	var s: float = p.height / 1.75
 	var hs: float = p.head_h / 0.23
 	var n: int = 40
-	var full: bool = (p.seed % 3) != 0
+	var cut := posmod(p.seed, 3)
+	var full: bool = cut != 0
+	# Of the two full cuts, one dips beneath the cheekbone before
+	# climbing to the same sideburn. The silver rim has its own trim.
+	var curve := 3.55 if cut == 1 and p.hair_color.b <= 0.40 else 2.3
 	var thick: float = (0.005 if full else 0.003) * hs
 	var head_c := Vector3(0.0, 0.0, -0.012 * s)
 	# Keep the beard's angular grid and taper limits in full precision.
@@ -3891,7 +3895,7 @@ func _beard(rings: int) -> void:
 		around.append(fposmod(th / TAU, 1.0))
 		neck_radii.append(_neck_r(sines[column]))
 		chin_end.append(0.047 + 0.25 * pow(side, 4.0))
-		var rim := 0.177 + 0.238 * pow(side, 2.3)
+		var rim := 0.177 + 0.238 * pow(side, curve)
 		# Trim the bulky outer edge through the hollow below the cheek.
 		# Lower both the colour boundary and the highlight on the shell.
 		if full and p.hair_color.b > 0.40:

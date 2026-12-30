@@ -240,6 +240,43 @@ func test_lip_corner_bend_and_beard_alignment() -> void:
 		check_eq(strongest._uv[corner], strongest._uv[corner + count], "rounded vowel samples the same lip pad")
 
 
+func test_dark_beard_cheek_cuts_share_the_same_lip_and_jaw() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var m := HumanMesh.new()
+	m.p = BodyParams.from_identity(Capture.RESIDENTS[4])
+	m.j = HumanSkeleton.joints(m.p)
+	m._trunk(52)
+	# Keep the negative-seed resident's face fixed. Change just the cut.
+	var first := m._v.size()
+	m._beard(23)
+	var count := m._v.size() - first
+	var columns := count / 23
+	m.p.seed = -1
+	m._beard(23)
+	m.p.seed = 1
+	m._beard(23)
+	var centre := first + 14 * columns + columns / 2
+	for side: int in [-1, 1]:
+		var cheek := centre + side * 8
+		check_eq(m._v[cheek], m._v[cheek + 2 * count], "same cut for either seed sign")
+		check(m._c0[4 * cheek + 3] < 0.52 and m._c0[4 * (cheek + count) + 3] > 0.88,
+				"two distinct full beard outlines")
+		# The sparse rim must enter the cheek, even where the raised
+		# shell of the fuller style still catches light.
+		var th := HumanMesh._theta(columns / 2 + side * 8, columns)
+		var skin := m._face_r(cos(th), sin(th), m._c0[4 * cheek + 1])
+		var axis := -0.012 * m.p.height / 1.75
+		var point := m._v[cheek]
+		var full := m._v[cheek + count]
+		check(Vector2(point.x, point.z - axis).length() < skin, "bury the sparse edge in skin")
+		check(Vector2(full.x, full.z - axis).length() > skin, "retain the fuller cheek")
+		var jaw := cheek - 3 * columns
+		check_eq(m._v[jaw], m._v[jaw + count], "keep the lower jaw")
+		check(m._c0[4 * jaw + 3] > 0.85, "both cuts remain full below the rim")
+	var lip := centre - 2 * columns
+	check_eq(m._v[lip], m._v[lip + count], "moustache stays against the lip")
+
+
 func test_full_silver_beard_turns_under_the_cheek() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var m := HumanMesh.new()
