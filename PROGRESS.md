@@ -4,6 +4,8 @@ Only verified facts go here, newest first.
 
 ## 2026-12-30
 
+- [Downward gaze outside a café](docs/reports/crowd-eye-bounce.md). The lowered eyes of the person in blue are easier to distinguish under the brow. The street effect is small in front and clearer at an angle. The mouth still disappears into the moustache during speech.
+
 - [Hair behind the ear](docs/reports/crowd-nape-shadow.md). In the five-metre Laptop profile, 1 of 90 pixels stayed nearly black, down from 81. Seated poses skip the ankle reach calculation while the seat supports the pelvis. The V behind the ear and dark eyes in oblique views still stand out.
 
 - [Scalp lighting in shade](docs/reports/crowd-crown-ripple.md). Over 37 walking frames the median bright ridge fell from 2.86 to 0.75 luma levels at five metres. The dark patch behind the ear and heavy eye sockets still need work. The Linux walk trace now isolates the longest pedestrian physics callback.

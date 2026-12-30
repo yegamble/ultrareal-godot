@@ -111,6 +111,10 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Eye contrast during a glance · 2026-12-30
+
+[Controlled poses, street and motion](docs/reports/crowd-eye-bounce.md), 45bc5e2 to 6f44ff6. Godot 4.5.2 Linux llvmpipe on two CPUs, 128 people, 1600 × 900. The isolated pan median for draw plus readback was 1,323 → 1,302 ms Laptop and 1,695 → 1,621 ms Medium. Reversing order changed the sign on each preset. No change to the draw or geometry counts. The unchanged mesh builder varied from 49 to 66 ms per person. No Mac measurements.
+
 ## Receding hair and seated poses · 2026-12-30
 
 [Five-metre captures and timing details](docs/reports/crowd-nape-shadow.md), db5b067 to 20d2344. In 420 alternating Linux pairs the seated median moved from 43.50 to 40.93 µs per update. Walking showed no clear gain. With all 128 people, median forced draw plus readback shifted from 1,188 to 1,039 ms on Laptop and 1,510 to 1,559 ms on Medium. Godot 4.5.2, 1600 × 900, Linux Vulkan llvmpipe. Draw and primitive counts stayed fixed. Both Medium pairs were slower. No Apple GPU tested.
