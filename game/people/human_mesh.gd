@@ -1954,6 +1954,10 @@ func _arm(sg: float, n: int) -> int:
 			var crown := 1.0 - smoothstep(-0.03, 0.075, t / s)
 			c.x -= sg * 0.013 * s * crown
 			c.y += 0.009 * s * crown
+			if under_vest and ri == 0:
+				# The hidden sleeve cap can poke through the quilted shoulder
+				# as the clavicle rises. Leave the exposed deltoid in place.
+				c.y -= 0.012 * s
 			r += 0.005 * g * _g(t / s - 0.048, 0.060)
 		var we: float = smoothstep(l1 - 0.035 * s, l1 + 0.035 * s, t)
 		var ww: float = smoothstep(total - 0.02 * s, total + 0.015 * s, t)

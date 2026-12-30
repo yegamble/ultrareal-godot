@@ -2284,6 +2284,9 @@ func test_vest_sleeve_contact() -> void:
 				for i: int in m._v.size():
 					check_eq(m._c0[4 * i + 3], 1.0, "plain sleeves and shared rigs have no vest contact")
 				continue
+			var shoulder := HumanSkeleton.L_SHOULDER if side > 0.0 else HumanSkeleton.R_SHOULDER
+			var cap_height := (m._v[-1].y - m.j[shoulder + 1].y) * 1.75 / m.p.height
+			check(cap_height > 0.030 and cap_height < 0.040, "cap stays inside the quilted shoulder")
 			# At the biceps, front and back still meet the vest
 			# while the outer sleeve is already clear of the armhole.
 			for col: int in [0, 7]:
