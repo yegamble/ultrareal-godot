@@ -4,6 +4,7 @@ Only verified facts go here, newest first.
 
 ## 2026-12-30
 
+- [Tied hair and clothing](docs/reports/crowd-tail-motion.md). The tip rises 13–15 mm during a nod, down from 55 mm. The sampled T-shirts, jackets and hoods stay clear through conversation poses. A rigid arc is still visible while walking. The Linux walk now retains debris counts on the slowest ticks.
 - [Tied and silver hair](docs/reports/crowd-combed-hair.md). At five metres the dark sweep kept a broad highlight through a nine-frame Laptop pan. The grey street replay needed finer locks. A separate render check protects the adjacent blond cut. The ends still look stiff in profile.
 
 - [Brows and moving eyes](docs/reports/crowd-orbital-light.md). A softer shadow follows the older walker’s brow. On a younger walker the weakest iris contrast in a turn rose from 6.8% to 13.3%. [Linux traces](BENCHMARKS.md#brows-and-moving-eyes--2026-12-30) kept all 128 people in the stress case. Both optional minute tests exceeded 100 ms.
