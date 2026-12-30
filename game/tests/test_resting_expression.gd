@@ -147,6 +147,17 @@ func test_reused_rig_releases_cheek_and_preserves_blink() -> void:
 		var gaze: Vector4 = rig.mesh_instance.get_instance_shader_parameter(&"attention")
 		check_eq(controls, Vector4(0, 0, 0.625, 1), "blink and gaze weight persist")
 		check_eq(gaze, Vector4(0.01, -0.02, 0.125, amount), "cheek can move with pupils held")
+	pose.turn_blink = 1.0
+	rig.apply_pose(pose)
+	check_eq(rig.mesh_instance.get_instance_shader_parameter(&"speech"), Vector4(0, 0, 1, 1), "fully closed")
+	pose.turn_blink = 0.375
+	rig.apply_pose(pose)
+	check_eq(rig.mesh_instance.get_instance_shader_parameter(&"speech"), Vector4(0, 0, -0.375, 1), "reopening")
+	pose.speech = Vector2(0.25, 0.125)
+	pose.attention.w = 0.5
+	rig.apply_pose(pose)
+	check_eq(rig.mesh_instance.get_instance_shader_parameter(&"speech"), Vector4(0.25, 0.125, -0.375, 0.5), "speech preserves reopening")
+	pose.speech = Vector2.ZERO
 	pose.turn_blink = 0.0
 	pose.glance_release = -0.5
 	rig.apply_pose(pose)

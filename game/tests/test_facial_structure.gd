@@ -1288,6 +1288,20 @@ func _check_nape_profile(m: HumanMesh) -> void:
 		check(m._v[base - stride].z < m._v[base].z and m._v[base].z < low.z, "no ledge at the trunk join")
 
 
+func test_beard_shadow_counts_the_low_band() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(17, 15, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(8, 7)
+	image.fill(Color.BLACK)
+	check_eq(Capture.beard_shadow(image, centre), Vector2(195, 0), "missing light is flat")
+	image.fill(Color8(150, 150, 150))
+	image.fill_rect(Rect2i(0, 5, 17, 3), Color8(50, 50, 50))
+	image.set_pixelv(centre, Color.BLACK)
+	var band := Capture.beard_shadow(image, centre)
+	check_eq(band.x, 45.0, "three dark rows despite one black pixel")
+	check_near(band.y, 1.0 / 3.0, 0.001, "preserve shadow contrast")
+
+
 func test_neck_curves_forward_below_the_chin() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	for d: Dictionary in Capture.AGE_CAST + Capture.RESIDENTS:
@@ -1297,6 +1311,17 @@ func test_neck_curves_forward_below_the_chin() -> void:
 		m._trunk(52)
 		_check_nape_profile(m)
 		var i := m._jaw_start + m._jaw_columns / 2
+		# The long collar triangles used to tip the lowest throat
+		# normal up, creating a 60–72 degree jump in under 8 mm.
+		# Include the collar row so the break cannot move down.
+		var normals := m._normals()
+		var peak := 0.0
+		for column: int in range(i - 3, i + 4):
+			for row: int in range(-1, 2):
+				var at := column + row * m._jaw_columns
+				var turn := normals[at].angle_to(normals[at + m._jaw_columns])
+				peak = maxf(peak, rad_to_deg(turn))
+		check(peak < 50.0, "throat normals follow the turn into the jaw")
 		# Sample the three upper throat rings from collar towards chin.
 		var bottom := m._c0[4 * i + 3]
 		var middle := m._c0[4 * (i + m._jaw_columns) + 3]
