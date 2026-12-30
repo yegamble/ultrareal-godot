@@ -157,14 +157,22 @@ func apply_pose(pose: HumanPose) -> void:
 		set_bone_pose_position(HumanSkeleton.WEBBING, _pull)
 		if params.bag == BodyParams.Bag.SATCHEL:
 			set_bone_pose_rotation(HumanSkeleton.WEBBING, rotations[HumanSkeleton.WEBBING])
-	# Only write the chains that moved. Most hands stay in the rest mesh.
+	# Middle and ring fingers can keep moving after the rest of the hand
+	# has settled. In that case only write the last four rotations.
+	var hands: Vector2 = pose.hand_shape
 	var fingers: Vector4 = pose.inner_shape
-	if _hand_shape != pose.hand_shape or _inner != fingers:
-		if _hand_shape.x != pose.hand_shape.x or _inner.x != fingers.x or _inner.y != fingers.y:
-			_apply_fingers(rotations, HumanSkeleton.L_DIGITS)
-		if _hand_shape.y != pose.hand_shape.y or _inner.z != fingers.z or _inner.w != fingers.w:
-			_apply_fingers(rotations, HumanSkeleton.R_DIGITS)
-		_hand_shape = pose.hand_shape
+	if _hand_shape != hands or _inner != fingers:
+		var left := _hand_shape.x != hands.x
+		var right := _hand_shape.y != hands.y
+		if left or _inner.x != fingers.x or _inner.y != fingers.y:
+			var begin := HumanSkeleton.L_DIGITS if left else HumanSkeleton.L_DIGITS + HumanSkeleton.MIDDLE
+			for bone: int in range(begin, HumanSkeleton.L_DIGITS + HumanSkeleton.DIGITS_PER_HAND):
+				set_bone_pose_rotation(bone, rotations[bone])
+		if right or _inner.z != fingers.z or _inner.w != fingers.w:
+			var begin := HumanSkeleton.R_DIGITS if right else HumanSkeleton.R_DIGITS + HumanSkeleton.MIDDLE
+			for bone: int in range(begin, HumanSkeleton.R_DIGITS + HumanSkeleton.DIGITS_PER_HAND):
+				set_bone_pose_rotation(bone, rotations[bone])
+		_hand_shape = hands
 		_inner = fingers
 	var speech_changed := _speech != pose.speech
 	if speech_changed:
@@ -222,9 +230,3 @@ func _settle_hem(now: float) -> void:
 	if hold != _hem_hold:
 		_hem_hold = hold
 		mesh_instance.set_instance_shader_parameter(&"hem_hold", hold)
-
-
-func _apply_fingers(rotations: Array[Quaternion], first: int) -> void:
-	for i: int in HumanSkeleton.DIGITS_PER_HAND:
-		var bone := first + i
-		set_bone_pose_rotation(bone, rotations[bone])
