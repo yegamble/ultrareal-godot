@@ -54,6 +54,9 @@ struct HumanLook {
 	float turn_blink;
 	vec2 speech;      // jaw opening, lip rounding
 	float crowd_eye_y;
+#ifdef HH_RESTING_FACE
+	float eye_up;
+#endif
 	vec4 attention;   // near: gaze, brow, paired. Crowd: horizontal gaze, lip lift, bias, resting brow
 };
 
@@ -1181,6 +1184,12 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float reflected = (0.85 + centred * (0.60 + 0.64 * mature + 2.80 * bounce)) * core * eye;
 						reflected *= 1.0 - 0.46 * clear_rim * core;
 						albedo += vec3(0.028, 0.005, 0.001) * reflected;
+#ifdef HH_RESTING_FACE
+						// When the brow shades the eye, the lower lid still reflects
+						// some light onto the cornea. Keep the sunlit iris dark.
+						float shelter = smoothstep(0.0, 0.24, -L.eye_up);
+						albedo += L.skin * (0.39 * clear_rim * shelter * reflected);
+#endif
 						// Light from the lower lid and exposed corners.
 						// Keep the pupil dark as the iris moves under the lid.
 						float return_light = edge * open_lid * (0.32 + 0.68 * rim);

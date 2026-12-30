@@ -147,6 +147,7 @@ void fragment() {
 	L.detail = 1.0;
 	L.speech = speech.xy;
 	L.crowd_eye_y = 0.0;
+	L.eye_up = dot(NORMAL, VIEW_MATRIX[1].xyz);
 	L.turn_blink = speech.z;
 	L.attention = vec4(attention.xyz, speech.w);
 	vec3 alb;
