@@ -111,6 +111,10 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Receding hair and seated poses · 2026-12-30
+
+[Five-metre captures and timing details](docs/reports/crowd-nape-shadow.md), db5b067 to 20d2344. In 420 alternating Linux pairs the seated median moved from 43.50 to 40.93 µs per update. Walking showed no clear gain. With all 128 people, median forced draw plus readback shifted from 1,188 to 1,039 ms on Laptop and 1,510 to 1,559 ms on Medium. Godot 4.5.2, 1600 × 900, Linux Vulkan llvmpipe. Draw and primitive counts stayed fixed. Both Medium pairs were slower. No Apple GPU tested.
+
 ## Exposed scalps at five metres · 2026-12-30
 
 [Walking, turning and full-crowd draws](docs/reports/crowd-crown-ripple.md), c3bb71f to 24d9787. Linux x86-64, Godot 4.5.2 llvmpipe, 1600 × 900. All 128 people retained. Pooled draw plus readback medians fell 5.1% on Laptop and rose 0.24% on Medium. The first revised Medium run peaked at 9,434 ms, the repeat at 1,848 ms.
