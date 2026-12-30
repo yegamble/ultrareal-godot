@@ -1327,6 +1327,25 @@ func _check_nape_profile(m: HumanMesh) -> void:
 		check(m._v[base - stride].z < m._v[base].z and m._v[base].z < low.z, "no ledge at the trunk join")
 
 
+func test_scalp_ridge_tracks_the_silhouette_and_depth() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(21, 25, false, Image.FORMAT_RGB8)
+	var start := Vector2i(10, 0)
+	image.fill(Color.WHITE)
+	check(is_inf(Capture.scalp_ridge(image, start, 12)), "missing scalp")
+	image.fill(Color.BLACK)
+	check(is_inf(Capture.scalp_ridge(image, start, 12)), "missing sky")
+	for x: int in 21:
+		image.fill_rect(Rect2i(x, 0, 1, 1 + absi(x - 10)), Color.WHITE)
+	check_eq(Capture.scalp_ridge(image, start, 12), 0.0, "clean curved edge")
+	for depth: int in [3, 6, 11]:
+		for x: int in 21:
+			image.set_pixel(x, 1 + absi(x - 10) + depth, Color8(8, 8, 8))
+		check_eq(Capture.scalp_ridge(image, start, 12), 8.0, "bright ridge at depth %d" % depth)
+		for x: int in 21:
+			image.set_pixel(x, 1 + absi(x - 10) + depth, Color.BLACK)
+
+
 func test_beard_shadow_counts_the_low_band() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var image := Image.create(17, 15, false, Image.FORMAT_RGB8)

@@ -15,6 +15,7 @@ extends "res://devtools/people_preview.gd"
 ## Use "residents Laptop shade check-socket" for the shadow area, tint and return to skin in shade.
 ## Use "age Medium check-age" for the cheek. Insert "side" before
 ## "check-age" for the temple and nape pan on Medium or Laptop.
+## Use "age Medium skyline" to check the scalp against a bright sky in shade.
 ## Use "age Laptop silver" to inspect the upper edge of a pale beard.
 ## Use "age Laptop receding" or "age Medium receding" to check scalp shading and thinning hair.
 ## Use "age Medium bridge" or "age Laptop bridge" for a frontal nose and open eyes in diffuse light.
@@ -91,6 +92,8 @@ func _run(mode: String) -> void:
 	var valid := variant in ["", "shade", "side", "pan", "stride", "trees", "turn"]
 	if variant in ["bridge", "glance", "receding", "forelock", "nape", "crown", "oblique"]:
 		valid = mode == "age" and args[2].capitalize() in ["Laptop", "Medium"]
+	if variant == "skyline":
+		valid = mode == "age" and args[2].capitalize() == "Medium"
 	if variant == "silver":
 		valid = mode == "age" and args[2].capitalize() == "Laptop"
 	var blink_test := variant in ["blink-open", "blink-shut", "blink-pulse"]
@@ -156,13 +159,18 @@ func _run(mode: String) -> void:
 		for node in root.get_children():
 			if node is WorldEnvironment:
 				settings.apply_to_environment(node.environment)
+				if variant == "skyline":
+					# Hold sky lighting constant and place the actors against
+					# a bright horizon to expose screen-space diffusion bands.
+					node.environment.background_mode = Environment.BG_COLOR
+					node.environment.background_color = Color(1.12, 1.16, 1.20)
 				if variant in ["bridge", "receding", "forelock", "nape", "crown", "oblique"]:
 					# Fill from the street around the subject, without direct sun.
 					node.environment.ambient_light_sky_contribution = 0.35
 					node.environment.ambient_light_color = Color.WHITE
 			elif node is DirectionalLight3D:
 				settings.apply_to_sun(node)
-				var shaded := variant in ["shade", "speech", "bridge", "receding", "forelock", "nape", "crown", "oblique"]
+				var shaded := variant in ["shade", "skyline", "speech", "bridge", "receding", "forelock", "nape", "crown", "oblique"]
 				if shaded or ((variant == "trim" or blink_test) and args[2].capitalize() == "Laptop"):
 					node.visible = false
 				elif variant in ["side", "turn", "trim", "silver"]:
@@ -252,6 +260,20 @@ func _run(mode: String) -> void:
 		RenderingServer.force_draw(false, 1.0 / 60)
 	var image := root.get_texture().get_image()
 	BenchUtil.save_image(image, out_dir.path_join("walk42.png"))
+	if variant == "skyline":
+		if image.get_size() != Vector2i(1600, 900):
+			push_error("Skyline regression needs a 1600×900 capture")
+			quit(1)
+			return
+		var passed := true
+		for x: int in [351, 1024]:
+			var ridge := scalp_ridge(image, Vector2i(x, 200), 100)
+			print("Scalp at x=%d, median ridge %.2f" % [x, ridge])
+			passed = passed and ridge <= 3.0
+		if not passed:
+			push_error("Bright band or missing scalp against the sky")
+		quit(0 if passed else 1)
+		return
 	if variant == "silver":
 		if image.get_size() != Vector2i(1600, 900):
 			push_error("Silver beard regression needs a 1600×900 capture")
@@ -2016,6 +2038,27 @@ static func pan_stats(previous: Image, current: Image, patch: Rect2i) -> Vector2
 			error += delta * delta
 			peak = maxf(peak, absf(delta))
 	return Vector2(error, peak)
+
+
+# Track the curved silhouette independently in each column. The bright
+# ridge moves inward with render scale. Ignore the antialiased edge.
+static func scalp_ridge(image: Image, start: Vector2i, height: int) -> float:
+	var peaks := PackedFloat32Array()
+	for x: int in range(start.x - 10, start.x + 11):
+		var y := start.y
+		if _luma(image.get_pixel(x, y)) < 100.0:
+			return INF
+		while y < start.y + height and _luma(image.get_pixel(x, y)) >= 80.0:
+			y += 1
+		if y == start.y + height or _luma(image.get_pixel(x, y + 12)) >= 60.0:
+			return INF
+		var peak := 0.0
+		for row: int in range(y + 3, y + 12):
+			var adjacent := _luma(image.get_pixel(x, row - 1)) + _luma(image.get_pixel(x, row + 1))
+			peak = maxf(peak, _luma(image.get_pixel(x, row)) - 0.5 * adjacent)
+		peaks.append(peak)
+	peaks.sort()
+	return peaks[10]
 
 
 # Across a pale beard the sign of the luma change reverses with the

@@ -161,12 +161,21 @@ void fragment() {
 	ROUGHNESS = rough;
 	SPECULAR = spec;
 	float through = v_part > 4.5 && v_part < 6.5 ? 1.25 : 0.25;
-	// The ear uses a separate UV chart. Transmit light through the
-	// exposed rim while retaining the dark folds in the bowl.
-	if (v_part > 8.5 && v_part < 9.5 && v_c0.z > 0.5) {
-		through += 0.9 * v_c0.w;
+	float scatter = sss * sss_scale;
+	if (v_part > 8.5 && v_part < 9.5) {
+		if (v_c0.z > 0.5) {
+			// The ear has a separate UV chart. Transmit light through
+			// the rim while retaining the dark folds in the bowl.
+			through += 0.9 * v_c0.w;
+		} else if (UV.y > 0.16) {
+			// Screen-space diffusion leaves rings inside exposed scalps
+			// against sky. Fade it as a pixel spans 1.5 to 4 mm of skin.
+			float focal_px = 0.5 * VIEWPORT_SIZE.y * abs(PROJECTION_MATRIX[1][1]);
+			float unresolved = smoothstep(0.0015 * focal_px, 0.004 * focal_px, -VERTEX.z);
+			scatter *= 1.0 - 0.78 * unresolved * smoothstep(0.16, 0.31, UV.y);
+		}
 	}
-	SSS_STRENGTH = sss * sss_scale;
+	SSS_STRENGTH = scatter;
 	AO = occl;
 	AO_LIGHT_AFFECT = 0.3;
 	BACKLIGHT = vec3(sss * through) * alb;
