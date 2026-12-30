@@ -4,6 +4,7 @@ Only verified facts go here, newest first.
 
 ## 2026-12-30
 
+- [Light under the chin](docs/reports/crowd-throat-contour.md). The throat changes angle more gradually on ten heads. Seeing skin between short beard fibres shrank a dark patch from 57 to 37 of 195 pixels at five metres. The silver beard still cuts sharply across the cheek. Walk traces now name the slowest message callback. The 255.7 ms hitch remains open.
 - [Blinks on a turn](docs/reports/crowd-closing-lids.md). The 32 timing cases now pass, including 11 turns that missed full closure. At five metres the filtered iris fades earlier, though brief blinks in shade still look like squints. The jaw and neck meet abruptly in profile.
 - [Tied hair and clothing](docs/reports/crowd-tail-motion.md). The tip rises 13–15 mm during a nod, down from 55 mm. The sampled T-shirts, jackets and hoods stay clear through conversation poses. A rigid arc is still visible while walking. The Linux walk now retains debris counts on the slowest ticks.
 - [Tied and silver hair](docs/reports/crowd-combed-hair.md). At five metres the dark sweep kept a broad highlight through a nine-frame Laptop pan. The grey street replay needed finer locks. A separate render check protects the adjacent blond cut. The ends still look stiff in profile.

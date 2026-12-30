@@ -615,12 +615,14 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				alpha += (strands - 0.5) * 0.075;
 				float root = 1.0 - smoothstep(0.40, 0.84, ao);
 				float base = 0.055 + root * (0.66 - 0.10 * strands);
-				// Shorter, sparser fibres under the jaw reveal more skin.
-				float underside = 1.0 - smoothstep(0.018, 0.135, coord);
-				float skin_fraction = underside * (0.46 - 0.28 * fibers);
 				// A pixel can span several hairs and the skin between them.
-				// Thin the cheek edge and the parting below the nose first.
 				float small = smoothstep(0.008, 0.022, fwidth(uv.y));
+				// Short fibres thin toward the throat. Let skin return
+				// gradually before the edge disappears below a pixel.
+				float underside = 1.0 - smoothstep(0.018, 0.135, coord);
+				float taper = small * (0.08 + 0.42 * underside);
+				float skin_fraction = underside * (0.46 + taper - 0.28 * fibers);
+				// Keep the cheek edge and parting below the nose sparse.
 				float cheek = smoothstep(0.105, 0.195, abs(uv.x));
 				float cleft = smoothstep(0.20, 0.26, coord) * (1.0 - smoothstep(0.0, 0.038, abs(uv.x)));
 				float gaps = 0.055 + 0.32 * cheek + 0.23 * cleft + 0.18 * root;

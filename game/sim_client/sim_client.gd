@@ -486,10 +486,16 @@ func _pump(budget_ms: float, trace: bool = false) -> int:
 		var td: int = Time.get_ticks_usec()
 		_dispatch(it.msg)
 		var duration := Time.get_ticks_usec() - td
+		var kind := int(it.msg.get("type", -1))
 		if trace:
 			dispatch_us += duration
+			# A worker may have decoded this reply several frames ago.
+			# Keep the type with the slowest callback, even across pumps.
+			if duration > int(FrameProbe.counts.get(&"client_slowest_us", -1)):
+				FrameProbe.counts[&"client_slowest_us"] = duration
+				FrameProbe.counts[&"client_slowest_type"] = kind
 		var dms: float = float(duration) * 0.001
-		var tn: String = SimProto.type_name(int(it.msg.get("type", -1)))
+		var tn: String = SimProto.type_name(kind)
 		if dms > float(stat_dispatch_max_ms.get(tn, 0.0)):
 			stat_dispatch_max_ms[tn] = dms
 		n += 1
@@ -500,6 +506,7 @@ func _pump(budget_ms: float, trace: bool = false) -> int:
 	if trace:
 		FrameProbe.count(&"client_receive_us", received_at - t0)
 		FrameProbe.count(&"client_dispatch_us", dispatch_us)
+		FrameProbe.count(&"client_dispatched", n)
 		FrameProbe.count(&"client_inbox_us", roundi(stat_pump_ms * 1000.0) - (received_at - t0) - dispatch_us)
 	stat_pump_ms_max = maxf(stat_pump_ms_max, stat_pump_ms)
 	return n
