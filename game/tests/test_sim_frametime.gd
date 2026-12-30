@@ -168,12 +168,12 @@ func _flight(transport: String) -> void:
 	var bcommit := PackedFloat32Array()
 	var people_ms := PackedFloat32Array()
 	var own := PackedFloat32Array()
-	var stalls: Array = []   # [frame ms, own ms, heartbeat late ms] of frames over STALL_MS
+	var pending_stalls: Array = []   # [frame ms, own ms, frame end us]
 	var tail := _frame_tail()
 	var longest: Dictionary = {}
 	var peak_us := -1
 	var hb := StallDetector.new()
-	hb.start()
+	check_eq(hb.start(), OK, "heartbeat started")
 	var t_start: int = Time.get_ticks_usec()
 	var last: int = t_start
 	var chunks0: int = h.client.stat_chunks
@@ -217,8 +217,9 @@ func _flight(transport: String) -> void:
 		var o: float = h.client.stat_pump_ms + w.stat_apply_ms + w.terrain.stats_last_commit_ms + w.buildings.stat_last_commit_ms + w.people.stat_update_ms
 		own.append(o)
 		if fms > STALL_MS:
-			stalls.append([snappedf(fms, 0.1), snappedf(o, 0.1), snappedf(hb.max_late_ms(now - int(fms * 1000.0), now), 0.1)])
+			pending_stalls.append([fms, o, now])
 	hb.stop()
+	var stalls := _resolve_stalls(pending_stalls, hb)
 	if not longest.is_empty():
 		longest.heartbeat_late_ms = hb.max_late_ms(longest.end_us - peak_us, longest.end_us)
 		check(minf(longest.process_ms, longest.between_ms) >= 0.0 and longest.after_physics_ms >= 0.0, "flight boundaries stay in the frame")
@@ -286,6 +287,29 @@ static func _walk_samples(slow: Array[Dictionary], peaks: Array[Dictionary], hb:
 			var end_us: int = sample.end_us
 			sample.heartbeat_late_ms = hb.max_late_ms(end_us - roundi(sample.frame_ms * 1000.0), end_us)
 	return recorded
+
+
+# The game may resume before the heartbeat. Join its thread first, then
+# check each over-budget frame against the delay inside its own bounds.
+static func _resolve_stalls(pending: Array, hb: StallDetector) -> Array:
+	var stalls: Array = []
+	for entry: Array in pending:
+		var ms: float = entry[0]
+		var end: int = entry[2]
+		var overlap := hb.max_late_ms(end - roundi(ms * 1000.0), end, true)
+		stalls.append([snappedf(ms, 0.1), snappedf(entry[1], 0.1), snappedf(overlap, 0.1)])
+	return stalls
+
+
+func test_walk_heartbeat_across_adjacent_stalls() -> void:
+	var hb := StallDetector.new()
+	var pending := [[300.0, 2.0, 400000], [300.0, 2.0, 700000]]
+	# One late wake at 410 ms. The second frame lost only its first 10 ms.
+	hb._late = PackedInt64Array([410000, 320000])
+	var resolved := _resolve_stalls(pending, hb)
+	check_eq(resolved, [[300.0, 2.0, 300.0], [300.0, 2.0, 10.0]], "clip the same delay to each frame")
+	check(StallDetector.is_game_stall(300.0, 2.0, resolved[1][2]), "neighbour still fails")
+	check(StallDetector.is_game_stall(300.0, 200.0, resolved[0][2]), "own work still fails despite a full overlap")
 
 
 func test_walk_heartbeat_after_trace_limit() -> void:
@@ -409,6 +433,55 @@ func test_individual_rig_interval_excludes_neighbours() -> void:
 		"keep the start and duration of the same rig")
 	check(PeopleSystem.rig_timing(counts, 3300).is_empty(), "reject a stale rig")
 	check(PeopleSystem.rig_timing({}, 3000).is_empty(), "no interval without a detailed rig")
+
+
+static func _pose_windows(parts: Dictionary, counts: Dictionary, frame_start: int) -> void:
+	var gaze := int(counts.get(&"gaze_start_us", -1))
+	if gaze >= frame_start:
+		var spine := int(counts.spine_start_us)
+		var eyes := int(counts.eyes_start_us)
+		parts["aim"] = {"start_us": gaze - frame_start, "duration_us": spine - gaze}
+		parts["spine"] = {"start_us": spine - frame_start, "duration_us": eyes - spine}
+		parts["eyes"] = {"start_us": eyes - frame_start, "duration_us": gaze + int(counts.gaze_max_us) - eyes}
+	parts["guide_calls"] = int(counts.get(&"guide_calls", 0))
+	var guide := int(counts.get(&"guide_start_us", -1))
+	if guide >= frame_start:
+		parts["guide"] = {"start_us": guide - frame_start, "duration_us": int(counts.guide_max_us),
+				"called": bool(counts.guide_peak_called)}
+	# The slowest transform need not belong to the slowest overall rig.
+	var transform := int(counts.get(&"rig_transform_start_us", -1))
+	if transform >= frame_start:
+		parts["rig_transform"] = {"start_us": transform - frame_start,
+				"duration_us": int(counts.rig_transform_max_us)}
+
+
+func test_individual_pose_windows() -> void:
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	for offset: int in [12, 80, 156]:
+		var elapsed := 60 if offset == 80 else 5
+		if FrameProbe.record_peak(&"people.pose_guide", 3000 + offset, elapsed, &"guide_start_us", &"guide_max_us"):
+			FrameProbe.counts[&"guide_peak_called"] = int(offset != 80)
+	FrameProbe.count(&"guide_calls", 2)
+	FrameProbe.record_peak(&"people.rig_transform", 3200, 21, &"rig_transform_start_us", &"rig_transform_max_us")
+	var totals := FrameProbe.take()
+	var counts := FrameProbe.take_counts()
+	FrameProbe.set_enabled(probing)
+	var parts := {}
+	_pose_windows(parts, counts, 3000)
+	check_eq(totals[&"people.pose_guide"], 70, "sum includes all three intervals")
+	check_eq(parts.guide_calls, 2, "two real reaches")
+	check_eq(parts.guide, {"start_us": 80, "duration_us": 60, "called": false}, "slowest reach check skipped")
+	check_eq(parts.rig_transform, {"start_us": 200, "duration_us": 21}, "independent transform timing")
+	counts.merge({&"gaze_start_us": 3222, &"spine_start_us": 3230, &"eyes_start_us": 3260, &"gaze_max_us": 40})
+	_pose_windows(parts, counts, 3000)
+	check_eq(parts.aim, {"start_us": 222, "duration_us": 8}, "head target and blink")
+	check_eq(parts.spine, {"start_us": 230, "duration_us": 30}, "rotations only")
+	check_eq(parts.eyes, {"start_us": 260, "duration_us": 2}, "attention and cheek")
+	parts.clear()
+	_pose_windows(parts, counts, 3400)
+	check(not parts.has("spine"), "reject a previous step")
+	check(not parts.has("guide") and not parts.has("rig_transform"), "reject stale windows")
 
 
 func test_walk_timing_series() -> void:
@@ -548,9 +621,9 @@ func _walk(transport: String, preset: String = "High") -> void:
 	var peak_client_us := -1
 	var peak_receive_us := -1
 	var peak_us: int = 0
-	var stalls: Array = []
+	var pending_stalls: Array = []
 	var hb := StallDetector.new()
-	hb.start()
+	check_eq(hb.start(), OK, "heartbeat started")
 	FrameProbe.set_enabled(true)
 	var t_start: int = Time.get_ticks_usec()
 	var last: int = t_start
@@ -704,6 +777,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 			# Keep substeps tied to this frame, including when the slowest
 			# frame and the peak people update are different.
 			parts = {"steps": int(cnt.get(&"near_steps", 0))}
+			_pose_windows(parts, cnt, frame_start)
 			var measured: int = 0
 			for key: StringName in [&"people.pose_prepare", &"people.pose_gait", &"people.pose_balance", &"people.pose_upper", &"people.pose_legs", &"people.pose_validate"]:
 				var us: int = int(fr.get(key, 0))
@@ -852,10 +926,11 @@ func _walk(transport: String, preset: String = "High") -> void:
 		visible_max = maxi(visible_max, w.people.stat_near + w.people.stat_crowd)
 		props_max = maxi(props_max, w.props.count())
 		if fms > STALL_MS:
-			stalls.append([snappedf(fms, 0.1), snappedf(o, 0.1), snappedf(hb.max_late_ms(now - int(fms * 1000.0), now), 0.1)])
+			pending_stalls.append([fms, o, now])
 		bookkeeping_us = Time.get_ticks_usec() - now
 	FrameProbe.set_enabled(false)
 	hb.stop()
+	var stalls := _resolve_stalls(pending_stalls, hb)
 	var recorded := _walk_samples(slow_frames, [longest, client_peak, dispatch_peak, collision_peak, vegetation_peak, receive_peak, sim_world_peak, debris_peak], hb)
 	if not people_peak.is_empty():
 		people_peak["heartbeat_late_ms"] = hb.max_late_ms(peak_start_us, peak_end_us)

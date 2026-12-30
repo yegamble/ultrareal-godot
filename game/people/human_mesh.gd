@@ -764,8 +764,13 @@ func _head_section(v: float) -> void:
 		width = sqrt(maxf(0.0, 1.0 - q * q))
 		front = width * 0.96 * (1.0 - 0.1 * q)
 		rear = width * 1.03
-		# Continue the last rear control into the vault, easing back
-		# to the original crown above the widest part of the skull.
+		if v < 0.90:
+			# Continue the turn above the brow. The neutral hm08 forehead
+			# recedes about 1 mm from .60 to .65 on a 230 mm head.
+			# The breadth trait fades in with age. Match the original
+			# crown and its slope again at .90 (q = .75).
+			var remaining := 0.75 - q
+			front += _vault_breadth * q * remaining * remaining
 		if _occipital_inset > 0.0 and v < 0.90:
 			rear -= _occipital_inset * smoothstep(0.90, 0.60, v)
 		# The upper vault stays wide a little longer on the neutral hm08
@@ -1897,6 +1902,7 @@ func _arm(sg: float, n: int) -> int:
 	var clearance: float = (0.005 if ribbed else 0.006 + 0.16 * p.ease) * s
 	var hs: float = p.hand_len / 0.19
 	var checked := not crowd and p.top == BodyParams.Top.OVERSHIRT
+	var under_vest := not crowd and p.top == BodyParams.Top.VEST
 	# The near palm supplies the terminal ring at the wrist.
 	for ri: int in (rings if crowd else rings - 1):
 		var t: float = lerpf(prof[0][0], prof[prof.size() - 1][0], float(ri) / float(rings - 1)) * s
@@ -1948,6 +1954,10 @@ func _arm(sg: float, n: int) -> int:
 			var crown := 1.0 - smoothstep(-0.03, 0.075, t / s)
 			c.x -= sg * 0.013 * s * crown
 			c.y += 0.009 * s * crown
+			if under_vest and ri == 0:
+				# The hidden sleeve cap can poke through the quilted shoulder
+				# as the clavicle rises. Leave the exposed deltoid in place.
+				c.y -= 0.012 * s
 			r += 0.005 * g * _g(t / s - 0.048, 0.060)
 		var we: float = smoothstep(l1 - 0.035 * s, l1 + 0.035 * s, t)
 		var ww: float = smoothstep(total - 0.02 * s, total + 0.015 * s, t)
@@ -1962,9 +1972,17 @@ func _arm(sg: float, n: int) -> int:
 		_wadd(b0 + 2, we * (1.0 - ww))
 		_wadd(b0 + 3, ww)
 		_wadd(b0, wtop)
+		# The quilted armhole shades the sleeve cap, then narrows
+		# around the front and back as the deltoid emerges.
+		var cap := 0.0
+		var sides := 0.0
+		if under_vest and t < 0.18 * s:
+			cap = 0.37 * (1.0 - smoothstep(-0.020, 0.044, t / s))
+			sides = (0.37 - cap) * (1.0 - smoothstep(0.060, 0.18, t / s))
 		for i: int in n:
 			var th: float = -PI * 0.5 + TAU * float(i) / float(n)
-			var pos: Vector3 = c + fr[0] * (cos(th) * r * ls) + fr[1] * (sin(th) * r * fs)
+			var forward := sin(th)
+			var pos: Vector3 = c + fr[0] * (cos(th) * r * ls) + fr[1] * (forward * r * fs)
 			if crowd and ri == 0:
 				pos.y -= (pos.x - c.x) * sg * 0.42
 			elif not crowd and t < 0.07 * s:
@@ -1986,7 +2004,7 @@ func _arm(sg: float, n: int) -> int:
 				# Fold the symmetric print at opposite meridians so the closing
 				# triangle spans one segment. Measure down the unbent sleeve.
 				uv = Vector2(_check_u(i, n), (S.y - t) / p.height)
-			_vert(pos, uv, PART_ARM, along, around)
+			_vert(pos, uv, PART_ARM, along, around, 1.0 - cap - sides * forward * forward)
 		if prev >= 0:
 			_strip(prev, start, n, prev_c, c)
 		else:
@@ -1996,7 +2014,7 @@ func _arm(sg: float, n: int) -> int:
 		prev_c = c
 	_wreset()
 	_wadd(b0 + 1, 1.0)
-	var cap0: int = _vert(first_c - d1 * 0.01, Vector2(0.0, _uv[first_start].y), PART_ARM, 0.0, 0.0)
+	var cap0: int = _vert(first_c - d1 * 0.01, Vector2(0.0, _uv[first_start].y), PART_ARM, 0.0, 0.0, _c0[4 * first_start + 3])
 	_cap(first_start, n, cap0, -d1)
 	if crowd:
 		_wreset()
@@ -2715,6 +2733,10 @@ func _crowd_curls(start: int, columns: int, centre: Vector3) -> void:
 ## Start each near column at its roots. This follows the visible hairline
 ## with fewer rings and avoids shading a discarded shell over the face.
 func _hair_shell(rings: int, style: int, part: float) -> void:
+	# On a receding cut the lower rows meet the neck just behind
+	# each ear. Taper the colour and the surface normal together.
+	const NAPE_START := -0.30
+	const NAPE_FULL := -0.88
 	var n: int = 44 if not crowd else 14
 	var bald: bool = style == BodyParams.HAIR_BALD
 	var curly: bool = style == BodyParams.HAIR_CURLY
@@ -2980,11 +3002,18 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		# A narrow cutout flashes at the lower hairline during a pan.
 		var coverage := 0.0
 		var scalp_mix := 0.0
+		var side_fade := 0.0
+		var clip := 0.0
 		if bald:
 			coverage = smoothstep(-0.025, 0.29, u) * smoothstep(1.0, 0.63, u)
 			# Show scalp between the tips before the outer row cuts away.
-			var tips := 0.55 * smoothstep(0.40, 0.94, u) if crowd else 0.67 * smoothstep(0.35, 0.89, u)
+			var tips := 0.55 * smoothstep(0.40, 0.94, u) if crowd else 0.76 * smoothstep(0.33, 0.73, u)
 			scalp_mix = tips + 0.51 * smoothstep(0.36, 0.11, u)
+			if not crowd:
+				# Clipped sides lie close to the skull above the ear.
+				# Keep the depth of the lower band during head turns.
+				clip = 0.60 * smoothstep(0.30, 0.63, u)
+				side_fade = 0.38 * smoothstep(0.27, 0.49, u)
 		var start: int = _v.size()
 		_reserve_head_ring(n)
 		for i: int in n:
@@ -3044,10 +3073,16 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				flow = 2.57 * (angle - 1.76 * cx * (v - 0.5) + bend)
 				# Show more scalp through the last two visible rows.
 				var thinning := 0.0
-				if not crowd and ri < 3 and sz < -0.61:
-					thinning = smoothstep(-0.61, -0.90, sz) * smoothstep(0.40, 0.13, u)
-				hair_uv = -minf(0.84 + 0.12 * thinning, 0.11 + 0.62 * band.y + scalp_mix + 0.28 * thinning)
-				lift = mask
+				if not crowd and ri < 3 and sz < NAPE_START:
+					thinning = smoothstep(NAPE_START, NAPE_FULL, sz) * smoothstep(0.40, 0.13, u)
+				var skin := 0.11 + 0.62 * band.y + scalp_mix + 0.28 * thinning
+				if not crowd and ri >= 3 and ri <= 5 and sz < -0.26:
+					# Carry the fade higher behind each ear. Leave the
+					# centre of the nape and its lower band dark.
+					var flank := smoothstep(0.26, 0.78, -sz) * smoothstep(0.95, 0.76, -sz)
+					skin += side_fade * flank
+				hair_uv = -minf(0.84 + 0.12 * thinning, skin)
+				lift = mask if crowd else mask * (1.0 - clip * smoothstep(-0.76, -0.48, sz))
 			elif not crowd:
 				# Leave the rear dense. A loose cut has only a few wisps
 				# in front of the ear, with skin visible between them.
@@ -3198,7 +3233,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		for col: int in range(23, 44):
 			# At the bottom the hair lies against the neck. A radial
 			# normal here points down and leaves a dark horizontal line.
-			var nape_contact := smoothstep(-0.61, -0.90, sines[col])
+			var nape_contact := smoothstep(NAPE_START, NAPE_FULL, sines[col])
 			for row: int in range(1, 7):
 				var index := scalp_start + row * n + col
 				var radial := (_v[index] - head_c).normalized()
@@ -3206,6 +3241,11 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				if row < 3 and nape_contact > 0.0:
 					var contact := nape_contact * (0.94 if row == 1 else 0.34)
 					comb = comb.lerp(Vector3(cosines[col], 0.0, sines[col]), contact)
+				if row >= 4 and sines[col] > -0.80:
+					# Short hair over the temple follows the flatter side of the skull.
+					var weight := smoothstep(-0.80, -0.28, sines[col]) * smoothstep(3.0, 5.5, row)
+					var target := Vector3(radial.x, radial.y * 0.36, radial.z).normalized()
+					comb = comb.lerp(target, weight)
 				_normal_sum[index] = comb
 	if not bald:
 		var crown := Vector3(0.0, p.height + thick + 0.0018 * hs, head_c.z)
@@ -3872,7 +3912,11 @@ func _beard(rings: int) -> void:
 	var s: float = p.height / 1.75
 	var hs: float = p.head_h / 0.23
 	var n: int = 40
-	var full: bool = (p.seed % 3) != 0
+	var cut := posmod(p.seed, 3)
+	var full: bool = cut != 0
+	# Of the two full cuts, one dips beneath the cheekbone before
+	# climbing to the same sideburn. The silver rim has its own trim.
+	var curve := 3.55 if cut == 1 and p.hair_color.b <= 0.40 else 2.3
 	var thick: float = (0.005 if full else 0.003) * hs
 	var head_c := Vector3(0.0, 0.0, -0.012 * s)
 	# Keep the beard's angular grid and taper limits in full precision.
@@ -3891,7 +3935,7 @@ func _beard(rings: int) -> void:
 		around.append(fposmod(th / TAU, 1.0))
 		neck_radii.append(_neck_r(sines[column]))
 		chin_end.append(0.047 + 0.25 * pow(side, 4.0))
-		var rim := 0.177 + 0.238 * pow(side, 2.3)
+		var rim := 0.177 + 0.238 * pow(side, curve)
 		# Trim the bulky outer edge through the hollow below the cheek.
 		# Lower both the colour boundary and the highlight on the shell.
 		if full and p.hair_color.b > 0.40:

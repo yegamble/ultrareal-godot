@@ -435,7 +435,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 		}
 	} else if (part < 1.5) {
 		if (coord < L.sleeve) {
-			albedo = (L.cut == 7.0 ? mix(vec3(0.36, 0.32, 0.29), L.top, 0.34) : L.top);
+			albedo = (L.cut == 7.0 ? mix(vec3(0.36, 0.32, 0.29), L.top, 0.34) * ao : L.top);
 			if (L.detail > 0.5 && L.cut == 2.0 && L.sleeve < 0.9) {
 				float stripes = hh_polo(8.0 - 9.0 * coord);
 				albedo = mix(albedo, vec3(0.62, 0.59, 0.53), 0.28 * stripes * (1.0 - smoothstep(0.34, 0.37, coord)));
@@ -636,6 +636,19 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					float fringe = (1.0 - smoothstep(0.65, 1.0, ao)) * smoothstep(0.135, 0.235, coord);
 					float lateral = smoothstep(0.157, 0.205, abs(uv.x));
 					skin_fraction = mix(skin_fraction, 1.0, 0.72 * small * lateral * fringe);
+				} else {
+					// A distant pixel takes in the dark moustache tips and
+					// upper lip together. Thin the tips towards the lip,
+					// leaving the existing parting and jaw shading intact.
+					float tips = 1.0 - smoothstep(0.0, 0.060, abs(coord - 0.230));
+					tips *= 1.0 - max(cheek, cleft);
+					// Light brown fibres already blend into the skin. On
+					// darker beards let more skin through above the jaw.
+					// Around is 0.25 at the lips. Follow the rising edge
+					// on both cheeks, even inside the fully opaque shell.
+					float dark = clamp(0.29 - 0.69 * L.hair.r, 0.0, 0.23);
+					float side = cheek * smoothstep(0.045, 0.145, coord - 1.08 * abs(around - 0.25));
+					skin_fraction = mix(skin_fraction, 1.0, small * dark * (tips + 2.2 * side));
 				}
 				albedo = mix(albedo, L.skin, mix(base, 1.0, skin_fraction));
 				sss = 0.35 * skin_fraction;

@@ -342,3 +342,32 @@ func test_seat_support_releases_at_half_weight() -> void:
 				pose.update(dt)
 			check(low.w_sit < 0.5, "fixture crosses back to standing")
 			check_eq(low._pelvis_h, level._pelvis_h, "standing reach uses the refreshed ankle")
+
+
+func test_flat_support_keeps_the_ball_pivot() -> void:
+	var pose := _pose()
+	pose.activity = HumanPose.ACT_WALK
+	for side: int in 2:
+		var f := pose.feet[side]
+		var lever := Vector3(f.side * pose.ball_vec.x, pose.ball_vec.y, pose.ball_vec.z)
+		for yaw: float in [-1.3, 0.0, 0.7]:
+			f.yaw = yaw
+			var b := Basis(Vector3.UP, yaw)
+			f.anchor = Vector3(0.23 * f.side, pose.ankle_h, -0.12)
+			var ball := f.anchor + b * lever
+			var hip := f.anchor + b * Vector3(0.0, pose.leg_len, -0.18)
+			# A flat leading foot still uses the rounded ball position.
+			f.pitch = 0.0
+			f.ankle = Vector3.ZERO
+			pose._stance_pose(f, hip)
+			check_eq(f.pitch, 0.0, "leading heel stays down")
+			check_eq(f.ankle, ball - b * lever, "flat ankle respects the planted ball")
+			# Finish lowering an already raised heel even once it leads.
+			f.pitch = 0.08
+			pose._stance_pose(f, hip)
+			check_eq(f.pitch, 0.04, "heel lowers gradually")
+			check(pose.ball_world(side).distance_to(ball) < 0.000001, "keep the toe fixed on release")
+			# A flat foot that is now behind the hip can still roll.
+			f.pitch = 0.0
+			pose._stance_pose(f, f.anchor + b * Vector3(0.0, pose.leg_len, 0.28))
+			check(f.pitch > 0.0, "trailing foot rolls for reach")

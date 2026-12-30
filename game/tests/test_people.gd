@@ -954,7 +954,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 		var peak_start: int = 0
 		var peak_end: int = 0
 		var hb := StallDetector.new()
-		hb.start()
+		check_eq(hb.start(), OK, "heartbeat started")
 		var probing: bool = FrameProbe.enabled
 		FrameProbe.set_enabled(true)
 		# Only the opt-in 128-person trace extends the benchmark. Measure
@@ -2491,6 +2491,8 @@ func test_near_pose_trace_covers_recovery() -> void:
 	var counts: Dictionary = FrameProbe.take_counts()
 	FrameProbe.set_enabled(was_enabled)
 	check_eq(counts.get(&"near_steps", 0), 3, "three recovery steps")
+	check_eq(counts.get(&"guide_calls", 0), 0, "a walking step skips the seated reach")
+	check_eq(counts.get(&"guide_peak_called", -1), 0, "the measured interval still records the skip")
 	var slowest := int(counts.get(&"slowest_leg_pair_us", 0))
 	var total := int(counts.get(&"leg_pair_us", 0))
 	var measured := total
@@ -2508,7 +2510,29 @@ func test_near_pose_trace_covers_recovery() -> void:
 		check(times.has(key), "timed %s" % key)
 		upper_us += int(times.get(key, 0))
 	check(upper_us <= int(times.get(&"people.pose_upper", 0)), "upper timings nested within pose")
+	var gaze := int(counts.get(&"gaze_start_us", -1))
+	var spine := int(counts.get(&"spine_start_us", -1))
+	var eyes := int(counts.get(&"eyes_start_us", -1))
+	var peak := int(counts.get(&"gaze_max_us", -1))
+	check(gaze > 0 and gaze <= spine and spine <= eyes and eyes <= gaze + peak, "one complete gaze update")
+	check(peak <= int(times[&"people.upper_gaze_spine"]), "peak fits within recovery")
 	check(traced.rot == plain.rot and traced.root == plain.root and traced.hand_shape == plain.hand_shape, "identical pose with tracing enabled")
+
+
+func test_satchel_trace_counts_actual_reaches() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	p.bag = BodyParams.Bag.SATCHEL
+	var pose := HumanPose.new(p)
+	pose.snap(Vector3.ZERO, 0.0)
+	pose.activity = HumanPose.ACT_SIT
+	pose.outdoors = true
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	pose.update(1.0 / 60.0, true)
+	var counts := FrameProbe.take_counts()
+	FrameProbe.set_enabled(probing)
+	check_eq(counts.get(&"guide_calls", 0), 1, "one outdoor satchel reach")
+	check_eq(counts.get(&"guide_peak_called", -1), 1, "the recorded step reached for the bag")
 
 
 func test_passing_glances() -> void:
@@ -2927,6 +2951,26 @@ func test_crowd_load_shares_the_walk_run_transition() -> void:
 		var landing := pose._sagittal_angles(pose._landing_offset(beta), height)
 		check_near(pose.crowd_hip_l, landing.x, 1e-5, "hip reaches the near landing position")
 		check_near(pose.crowd_knee_l, landing.y, 1e-5, "knee reaches the near landing position")
+
+
+func test_crowd_ankle_targets_through_walk_threshold() -> void:
+	for kind: String in ["male", "female", "elder", "child", "toddler"]:
+		var pose := HumanPose.new(BodyParams.from_identity(BodyParams.canonical(kind)))
+		pose.activity = HumanPose.ACT_WALK
+		for weight: float in [0.0, 0.01, 0.010001]:
+			pose.snap(Vector3.ZERO, 0.0)
+			pose.phase = 0.0
+			pose.speed = 1.4
+			pose.w_walk = weight
+			pose.update_crowd(0.0)
+			# At phase zero both shoes are flat. Above the threshold one
+			# lands ahead of the pelvis while the other trails behind.
+			var left := pose.l_thigh * sin(pose.crowd_hip_l) + pose.l_shin * sin(pose.crowd_hip_l - pose.crowd_knee_l)
+			var right := pose.l_thigh * sin(pose.crowd_hip_r) + pose.l_shin * sin(pose.crowd_hip_r - pose.crowd_knee_r)
+			var step := weight * pose.stride if weight > 0.01 else 0.0
+			var ahead := HumanPose.WALK_DUTY * HumanPose.WALK_REACH * step
+			check_near(left, ahead, 1e-5, kind + " leading foot")
+			check_near(right, ahead - 0.5 * step, 1e-5, kind + " trailing foot")
 
 
 func test_quiet_crowd_pose_releases_and_wakes() -> void:

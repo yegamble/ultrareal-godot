@@ -240,6 +240,43 @@ func test_lip_corner_bend_and_beard_alignment() -> void:
 		check_eq(strongest._uv[corner], strongest._uv[corner + count], "rounded vowel samples the same lip pad")
 
 
+func test_dark_beard_cheek_cuts_share_the_same_lip_and_jaw() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var m := HumanMesh.new()
+	m.p = BodyParams.from_identity(Capture.RESIDENTS[4])
+	m.j = HumanSkeleton.joints(m.p)
+	m._trunk(52)
+	# Keep the negative-seed resident's face fixed. Change just the cut.
+	var first := m._v.size()
+	m._beard(23)
+	var count := m._v.size() - first
+	var columns := count / 23
+	m.p.seed = -1
+	m._beard(23)
+	m.p.seed = 1
+	m._beard(23)
+	var centre := first + 14 * columns + columns / 2
+	for side: int in [-1, 1]:
+		var cheek := centre + side * 8
+		check_eq(m._v[cheek], m._v[cheek + 2 * count], "same cut for either seed sign")
+		check(m._c0[4 * cheek + 3] < 0.52 and m._c0[4 * (cheek + count) + 3] > 0.88,
+				"two distinct full beard outlines")
+		# The sparse rim must enter the cheek, even where the raised
+		# shell of the fuller style still catches light.
+		var th := HumanMesh._theta(columns / 2 + side * 8, columns)
+		var skin := m._face_r(cos(th), sin(th), m._c0[4 * cheek + 1])
+		var axis := -0.012 * m.p.height / 1.75
+		var point := m._v[cheek]
+		var full := m._v[cheek + count]
+		check(Vector2(point.x, point.z - axis).length() < skin, "bury the sparse edge in skin")
+		check(Vector2(full.x, full.z - axis).length() > skin, "retain the fuller cheek")
+		var jaw := cheek - 3 * columns
+		check_eq(m._v[jaw], m._v[jaw + count], "keep the lower jaw")
+		check(m._c0[4 * jaw + 3] > 0.85, "both cuts remain full below the rim")
+	var lip := centre - 2 * columns
+	check_eq(m._v[lip], m._v[lip + count], "moustache stays against the lip")
+
+
 func test_full_silver_beard_turns_under_the_cheek() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var m := HumanMesh.new()
@@ -1188,6 +1225,25 @@ func test_crown_taper_above_the_temples() -> void:
 			check_near(_vault_width(far, 0.992), width, 0.0008, "matching crown at crowd detail")
 		if kind != "child":
 			check(high - low > 0.018, "adult crowns vary with the resident's head proportions")
+
+
+func test_forehead_rounds_out_of_the_brow() -> void:
+	# Compare the skull before adding the bridge and eyebrow relief.
+	# Scale all depths to the same 230 mm head as the hm08 sections.
+	var shallow := 0.0
+	for depth: float in [0.97, 1.03]:
+		var p := BodyParams.from_identity(BodyParams.canonical("female"))
+		p.head_d = p.head_h * 0.85 * depth
+		var m := _profile_mesh(p, false)
+		var scale := 230.0 / p.head_h
+		var brow := m._head_r(0.0, 1.0, 0.60, false)
+		var setback := (brow - m._head_r(0.0, 1.0, 0.65, false)) * scale
+		check_near(setback, 0.95, 0.50, "forehead recedes gently above the brow")
+		check_near((brow - m._head_r(0.0, 1.0, 0.70, false)) * scale, 4.13, 0.65, "forehead turns back into the crown")
+		if shallow == 0.0:
+			shallow = setback
+		else:
+			check(shallow > setback + 0.35, "the deeper vault stays fuller above the brow")
 
 
 func test_forward_cheek_normals() -> void:
