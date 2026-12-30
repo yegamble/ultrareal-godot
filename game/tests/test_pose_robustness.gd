@@ -304,3 +304,41 @@ func test_resting_leg_reuse() -> void:
 	p._resting_leg(0, far + Vector3.RIGHT * 0.000001, 0.12, 0.19)
 	check_eq(p.stat_ik_clamped - before, 4, "every clamp counted")
 	check_eq(p.solves, 3, "only an exact repeat can bypass IK")
+
+
+func test_seat_support_releases_at_half_weight() -> void:
+	# One foot hangs over a lower step. Its reach must only affect the
+	# pelvis while the legs are still supporting the body. A fifth of
+	# the remaining sit blend makes 0.375 reach exactly half support.
+	const STEP := 0.375
+	var dt := log(1.25) / 3.5
+	for weight: float in [STEP - 0.001, STEP, STEP + 0.001, 0.60]:
+		var level := _pose()
+		var low := _pose()
+		for pose: HumanPose in [level, low]:
+			pose.activity = HumanPose.ACT_SIT
+			pose.snap(Vector3.UP * 0.44, 0.0)
+			pose.w_sit = weight
+			if weight == 0.60:
+				pose.w_lie = 0.38  # Reclining reduces the effective seat weight.
+		low.feet[0].anchor.y -= 0.24
+		low.feet[0].ankle = low.feet[0].anchor
+		level.update(dt)
+		low.update(dt)
+		var support := low.w_sit * (1.0 - low.w_lie)
+		if weight == STEP:
+			check_eq(support, 0.5, "fixture exercises exact half support")
+		if support < 0.5:
+			check(low._pelvis_h < level._pelvis_h - 0.05, "use ankle reach below half support")
+		else:
+			check_eq(low._pelvis_h, level._pelvis_h, "seat takes the load at half support")
+			check_eq(low.hips_pos, level.hips_pos, "foot height cannot drag the seat down")
+			# On rising, each planted ankle must take the current floor
+			# height before it can constrain the pelvis.
+			low.feet[0].anchor = level.feet[0].anchor
+			for pose: HumanPose in [level, low]:
+				pose.activity = HumanPose.ACT_IDLE
+				pose.pos.y = 0.0
+				pose.update(dt)
+			check(low.w_sit < 0.5, "fixture crosses back to standing")
+			check_eq(low._pelvis_h, level._pelvis_h, "standing reach uses the refreshed ankle")

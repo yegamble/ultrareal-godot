@@ -130,6 +130,26 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Stationary crowd after a glance · 2026-12-30
+
+[Matched frames, methodology and Linux traces](docs/reports/crowd-eye-bounce.md#when-a-conversation-ends), 93b379c to c821766. On a shared Linux EPYC VM two launches saved 40.75 and 40.50 µs per group of 128 idle residents and 43.00 and 42.50 µs per group at work. Only the stationary cases held up across both orders. Godot 4.5.2, `tools/test_godot.sh 'test_people:'` with 128 residents averaged 10.98 ms and peaked at 57.81 ms. A separate `python3 tools/trace_walk_linux.py` walk failed the Laptop p99 limit at 12.45 ms. No M2 or Neo measurement.
+
+## Eye contrast during a glance · 2026-12-30
+
+[Controlled poses, street and motion](docs/reports/crowd-eye-bounce.md), 45bc5e2 to 6f44ff6. Godot 4.5.2 Linux llvmpipe on two CPUs, 128 people, 1600 × 900. The isolated pan median for draw plus readback was 1,323 → 1,302 ms Laptop and 1,695 → 1,621 ms Medium. Reversing order changed the sign on each preset. No change to the draw or geometry counts. The unchanged mesh builder varied from 49 to 66 ms per person. No Mac measurements.
+
+## Receding hair and seated poses · 2026-12-30
+
+[Five-metre captures and timing details](docs/reports/crowd-nape-shadow.md), db5b067 to 20d2344. In 420 alternating Linux pairs the seated median moved from 43.50 to 40.93 µs per update. Walking showed no clear gain. With all 128 people, median forced draw plus readback shifted from 1,188 to 1,039 ms on Laptop and 1,510 to 1,559 ms on Medium. Godot 4.5.2, 1600 × 900, Linux Vulkan llvmpipe. Draw and primitive counts stayed fixed. Both Medium pairs were slower. No Apple GPU tested.
+
+## Exposed scalps at five metres · 2026-12-30
+
+[Walking, turning and full-crowd draws](docs/reports/crowd-crown-ripple.md), c3bb71f to 24d9787. Linux x86-64, Godot 4.5.2 llvmpipe, 1600 × 900. All 128 people retained. Pooled draw plus readback medians fell 5.1% on Laptop and rose 0.24% on Medium. The first revised Medium run peaked at 9,434 ms, the repeat at 1,848 ms.
+
+## Silver beards at five metres · 2026-12-30
+
+[Matched captures, collision scans and full-crowd draws](docs/reports/crowd-silver-beard.md), ba5602d to d977123. Linux x86-64, Godot 4.5.2 llvmpipe, 1600 × 900. Five detailed people and 123 shared, 35 and 45 draws. Pooled forced draw plus readback medians rose 6.6% on Laptop and fell 10.5% on Medium. With 128 visible and 19 in range, median paired collision tick cost fell 33.8%. With 128 moving bodies it rose 2.1%.
+
 ## Light under the chin · 2026-12-30
 
 [Five-metre jaw, motion and Linux timings](docs/reports/crowd-throat-contour.md), d3eebe4 to e5403ce. Godot 4.5.2 software Vulkan at 1600 × 900. Five detailed people and 123 shared. Forced draw with readback took a median 1,245 → 1,388 ms on Laptop and 1,718 → 1,714 ms on Medium, with 35 and 45 draws unchanged. The first revised runs had stalls up to 13.73 s. A second warmed Laptop comparison went the other way at 1,245 → 1,053 ms. No hardware speed claim.
