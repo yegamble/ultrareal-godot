@@ -43,3 +43,36 @@ func test_contacts_follow_support_and_recycle() -> void:
 	ground.finish()
 	for d: Decal in ground.spots:
 		check(not d.visible, "no stale contacts after tier or activity change")
+
+
+func test_flat_and_rolling_contacts_keep_independent_centres() -> void:
+	var parent := Node3D.new()
+	add(parent)
+	var ground := SoleContacts.new()
+	ground.setup(parent)
+	var pose := HumanPose.new(BodyParams.from_identity(BodyParams.canonical("female")))
+	pose.snap(Vector3(1.3, 0.0, -3.5), 0.72)
+	var foot := pose.p.foot_len
+	for flat_side: int in 2:
+		# The same slots swap roles after the parent moves. A flat sole
+		# must recover its full projection after the previous toe-off.
+		parent.position.x += 4.0
+		pose.feet[flat_side].pitch = 0.0
+		pose.feet[1 - flat_side].pitch = 0.56
+		ground.begin()
+		ground.add(pose, 10.0 if flat_side == 0 else 5.0)
+		ground.finish()
+		var flat := ground.spots[flat_side]
+		var toe := ground.spots[1 - flat_side]
+		var f := pose.feet[flat_side]
+		var centre := f.ankle + Vector3.BACK.rotated(Vector3.UP, f.yaw) * (0.29 * foot)
+		centre.y += 0.014 * foot / 0.26 - pose.ankle_h
+		check(flat.global_position.is_equal_approx(centre), "flat patch follows shoe yaw")
+		var rolling := pose.feet[1 - flat_side]
+		var ball := Vector3(0.0, -pose.ankle_h, pose.p.ball_fwd).rotated(Vector3.RIGHT, rolling.pitch)
+		var pivot := rolling.ankle + ball.rotated(Vector3.UP, rolling.yaw)
+		pivot.y += 0.014 * foot / 0.26
+		check(toe.global_position.is_equal_approx(pivot), "rolling patch follows the ball of the foot")
+		check_near(toe.global_basis.z.length() / flat.global_basis.z.length(), 0.63, 1e-5, "short patch under ball")
+		check_eq(toe.modulate, flat.modulate, "both feet share the distance fade")
+		check_eq(flat.modulate.a == 1.0, flat_side == 1, "update opacity on reuse")
