@@ -2927,3 +2927,46 @@ func test_crowd_load_shares_the_walk_run_transition() -> void:
 		var landing := pose._sagittal_angles(pose._landing_offset(beta), height)
 		check_near(pose.crowd_hip_l, landing.x, 1e-5, "hip reaches the near landing position")
 		check_near(pose.crowd_knee_l, landing.y, 1e-5, "knee reaches the near landing position")
+
+
+func test_quiet_crowd_pose_releases_and_wakes() -> void:
+	var pose := HumanPose.new(BodyParams.from_identity(BodyParams.canonical("female")))
+	pose.activity = HumanPose.ACT_WORK
+	pose.snap(0.44 * Vector3.UP, 0.0)
+	pose.update_crowd(0.05)
+	check(pose._crowd_settled, "supported office pose settles")
+	# Even with fixed legs, a reaction consumes the clamped elapsed time.
+	var seat := pose.crowd_root
+	pose.react(HumanPose.REACT_STOP, Vector3.RIGHT, 0.625)
+	var before := pose.t
+	pose.update_crowd(0.75)
+	check_eq(pose.t, before + 0.5, "retain the clock on long frames")
+	check_eq(pose.react_t, 0.125, "continue reaction timing")
+	pose.update_crowd(0.125)
+	check_eq(pose.reaction, HumanPose.REACT_NONE, "release the reaction while still seated")
+	check_eq(pose.crowd_root, seat, "keep the same support")
+	# Check the channels independently. A speech interruption can leave
+	# one of them active after the eyes and legs have settled.
+	pose._look_yaw = 0.005
+	pose.crowd_yaw = pose._look_yaw
+	pose.update_crowd(0.05)
+	check(pose.crowd_yaw > 0.0 and pose.crowd_yaw < 0.005, "ease the last neck turn at threshold")
+	pose.crowd_pitch = 0.10
+	pose.update_crowd(0.5)
+	check_eq(pose.crowd_pitch, 0.0, "finish releasing pitch")
+	pose.crowd_jaw = 0.75
+	pose.update_crowd(0.05)
+	check_eq(pose.crowd_jaw, 0.25, "keep jaw closing speed")
+	pose.update_crowd(0.1)
+	pose.attention = Vector4(0.01, 0.005, 0.0, 1.0)
+	pose._eye_lead = 0.05
+	pose.update_crowd(0.01)
+	check_eq(pose.attention, Vector4.ZERO, "release remaining gaze")
+	check_eq(pose._eye_lead, 0.0, "do not carry over saccade delay")
+	pose.heading = 0.3
+	pose.update_crowd(0.05)
+	check(pose.crowd_root.basis != seat.basis, "face the new heading")
+	pose.activity = HumanPose.ACT_WALK
+	pose.pos += Vector3.BACK * 0.07
+	pose.update_crowd(0.05)
+	check(pose.w_walk > 0.0, "respond to the first step")
