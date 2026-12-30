@@ -1234,6 +1234,125 @@ func test_temple_lock_follow_through() -> void:
 	check(peak.y < 7.0 and peak.y < peak.x * 0.5, "tucked lock stays near ear")
 
 
+# Follow the actual skinned end while a speaker looks down and back up.
+# Compare with a rigid attachment to isolate the hair from the nod itself.
+func test_ponytail_bow_and_recover() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	for who: int in [1, 3]:
+		var p := BodyParams.from_identity(Cast.AGE_CAST[who])
+		p.hair_style = BodyParams.HAIR_PONYTAIL
+		p.top = BodyParams.Top.HOODIE
+		var mesh := HumanMesh.build(p)
+		var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var tip := -1
+		for i: int in points.size():
+			if tags[4 * i] == HumanMesh.PART_PONYTAIL and (tip < 0 or points[i].y < points[tip].y):
+				tip = i
+		if not check(tip >= 0, "visible ponytail tip"):
+			return
+		for hz: int in [30, 60, 120]:
+			var pose := HumanPose.new(p)
+			pose.activity = HumanPose.ACT_TALK
+			pose.outdoors = true
+			pose.talk_phase = 0.45
+			pose.snap(Vector3.ZERO, 0.0)
+			var upright := 0.0
+			var rise := 0.0
+			var bowed := 0.0
+			var speed := 0.0
+			var previous := 0.0
+			var rest := 0.0
+			for tick: int in range(-hz, 3 * hz):
+				pose.look_at_dir = Vector3(0.0, -0.48 if tick >= 0 and tick < hz else 0.0, 1.25)
+				pose.update(1.0 / hz)
+				if tick < -1:
+					continue
+				var g := pose.fk()
+				var rigid := g[HumanSkeleton.HEAD] * (points[tip] - pose.joints[HumanSkeleton.HEAD])
+				var actual := _skin_point(mesh, tip, pose.joints, g)
+				var drop := rigid.y - actual.y
+				var length_y := g[HumanSkeleton.TAIL].origin.y - actual.y
+				if tick == -1:
+					upright = length_y
+					check(absf(drop) < 0.003, "stable tip while upright")
+				else:
+					speed = maxf(speed, absf(drop - previous) * hz)
+				if tick == hz - 1:
+					rise = upright - length_y
+					bowed = drop
+					check(g[HumanSkeleton.HEAD].basis.z.y < -0.30, "chin lowered")
+					check(drop > 0.024 and drop < 0.055, "tip hangs below the rigid arc")
+				if tick >= 2.5 * hz:
+					rest = maxf(rest, absf(drop))
+				previous = drop
+			print("    cast %d %d Hz rise %.1f mm drop %.1f mm peak %.2f m/s rest %.2f mm" % [who, hz, 1000 * rise, 1000 * bowed, speed, 1000 * rest])
+			# One pixel at 5 m spans 4.3 mm. Allow some lift over the
+			# collar but reject the full 55 mm sweep of the stiff tail.
+			check(rise > 0.006 and rise < 0.034, "tip rises less than the rigid tail")
+			check(speed < 0.55 and rest < 0.003, "smooth return and subpixel settling")
+
+
+# At an upward glance the back of the head dips towards the hood.
+# Cast from behind to the skinned hair. Cloth should never be first.
+func test_ponytail_clears_clothing_during_glances() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	# Samples from an eight-second conversation. Each row gives the
+	# cast index, clothing, target height difference in metres and tick.
+	const CASES := [
+		[0, BodyParams.Top.HOODIE, 0.23, 69],
+		[1, BodyParams.Top.HOODIE, -0.33, 153],
+		[2, BodyParams.Top.HOODIE, 0.42, 177],
+		[4, BodyParams.Top.HOODIE, 0.0, 66],
+		[0, BodyParams.Top.TEE, 0.13, 103],
+		[0, BodyParams.Top.JACKET, 0.70, 69],
+	]
+	for sample: Array in CASES:
+		var who: int = sample[0]
+		var p := BodyParams.from_identity(Cast.AGE_CAST[who])
+		p.hair_style = BodyParams.HAIR_PONYTAIL
+		p.top = sample[1]
+		var dy: float = sample[2]
+		var steps: int = sample[3]
+		var pose := HumanPose.new(p)
+		pose.activity = HumanPose.ACT_TALK
+		pose.outdoors = true
+		pose.snap(Vector3.ZERO, 0.0)
+		for tick: int in steps:
+			pose.talk_phase = tick / 480.0
+			pose.look_at_dir = Vector3(0.0, dy, 1.25)
+			pose.update(1.0 / 60.0)
+		var g := pose.fk()
+		var mesh := HumanMesh.build(p)
+		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+		var indices: PackedInt32Array = mesh[Mesh.ARRAY_INDEX]
+		var tail := PackedVector3Array()
+		for i: int in mesh[Mesh.ARRAY_VERTEX].size():
+			if tags[4 * i] == HumanMesh.PART_PONYTAIL:
+				tail.append(_skin_point(mesh, i, pose.joints, g))
+		var faces := 0
+		var cloth := HumanMesh.PART_TRUNK if p.top == BodyParams.Top.TEE else HumanMesh.PART_COLLAR
+		if not check(not tail.is_empty(), "skinned ponytail"):
+			return
+		var bounds := AABB(tail[0], Vector3.ZERO)
+		for point: Vector3 in tail:
+			bounds = bounds.expand(point)
+		for j: int in range(0, indices.size(), 3):
+			if tags[4 * indices[j]] != cloth:
+				continue
+			faces += 1
+			var a := _skin_point(mesh, indices[j], pose.joints, g)
+			var b := _skin_point(mesh, indices[j + 1], pose.joints, g)
+			var c := _skin_point(mesh, indices[j + 2], pose.joints, g)
+			if maxf(a.y, maxf(b.y, c.y)) < bounds.position.y or minf(a.z, minf(b.z, c.z)) > bounds.end.z:
+				continue
+			for point: Vector3 in tail:
+				if Geometry3D.segment_intersects_triangle(point + Vector3.FORWARD, point, a, b, c) != null:
+					check(false, "cloth covers hair on cast %d at tick %d" % [who, steps])
+					return
+		check(faces > 0, "skinned clothing")
+
+
 func test_hair_walk_turn_and_settle() -> void:
 	for tied: bool in [true, false]:
 		var d := BodyParams.canonical("female")

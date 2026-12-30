@@ -1128,6 +1128,13 @@ func _hair_motion(dt: float) -> void:
 			swing *= 0.72
 	# Limit inward travel at the back and lift slightly at a lateral extreme.
 	var pitch: float = maxf(swing.y, -0.024) + 0.4 * swing.x * swing.x
+	if tied:
+		# Let the ends hang below the tie as the head tips. The neck
+		# and head cancel 90% of the torso pitch. Reuse those smoothed
+		# angles and keep small nods so the hair can ride over a hood.
+		var nod := _s[S.HEAD_P] + 0.1 * (_s[S.SPINE_P] + _s[S.CHEST_P])
+		var follow := clampf(nod, -0.024, 0.10)
+		pitch -= clampf(nod - follow, -0.42, 0.27) * (1.0 - w_lie)
 	rot[HumanSkeleton.TAIL if tied else HumanSkeleton.LOOSE_HAIR] = Quaternion(Vector3.BACK, swing.x) * Quaternion(Vector3.RIGHT, pitch)
 
 
