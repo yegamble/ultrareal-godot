@@ -16,7 +16,7 @@ instance uniform vec4 frame_col : source_color = vec4(0.05, 0.05, 0.05, 0.5);
 instance uniform vec4 cloth = vec4(1.0, 1.0, 0.82, 0.58);
 // stubble, outdoors, top style, bag
 instance uniform vec4 misc = vec4(0.0, 1.0, 0.0, 0.0);
-instance uniform vec4 speech = vec4(0.0); // jaw, rounding, turn blink, gaze weight
+instance uniform vec4 speech = vec4(0.0); // jaw, rounding, turn blink (negative on reopening), gaze weight
 instance uniform vec3 lip_travel = vec3(0.0);
 instance uniform vec4 folds = vec4(0.0); // left hip/knee, right hip/knee
 instance uniform vec2 hem_hold = vec2(0.0);

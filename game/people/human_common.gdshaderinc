@@ -1024,7 +1024,15 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// Partners share a turn clock but still blink independently.
 						float beat = fract(TIME / (3.05 + 2.2 * trait) + trait);
 						float blink = smoothstep(0.0, 0.017, beat) * (1.0 - smoothstep(0.021, 0.052, beat));
-						blink = max(blink, L.turn_blink);
+						// Temporal reconstruction can retain the previous iris
+						// or lash. At street scale lead both parts of the blink.
+						float turn = abs(L.turn_blink);
+						float closing_lead = 0.65;
+						// The lifting lid eases out with a cubic. Separate the
+						// two curves so overlapping blinks meet continuously.
+						blink += (beat < 0.021 ? closing_lead : -1.0 - blink) * small * blink * (1.0 - blink);
+						turn += (L.turn_blink >= 0.0 ? closing_lead : -1.0 - turn) * small * turn * (1.0 - turn);
+						blink = max(blink, turn);
 						float glance = smoothstep(0.42, 0.44, beat) * (1.0 - smoothstep(0.60, 0.63, beat));
 						vec2 drift = vec2((trait - 0.5) * 0.021, -0.003) * glance;
 						vec2 gaze = mix(drift, L.attention.xy, L.attention.w);
@@ -1106,9 +1114,12 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						margin *= (0.85 + 0.12 * x) * (1.0 - smoothstep(0.0, 0.026, lower - q.y));
 						float lid = 1.0 - smoothstep(0.008, 0.032, abs(q.y - upper - 0.026));
 						lid *= 1.0 - smoothstep(0.07, 0.08, q.y);
-						// Keep the lash dark at its root. Ease its filtered edge
-						// on the skin facing the sky, away from the bridge.
-						float plane = arch * lid;
+						// Keep the lash dark at its root.
+						// The upper lid catches sky as it replaces the iris.
+						// A closed lash shares a pixel with that exposed skin.
+						float seal = small * blink * blink;
+						float plane = max(arch, 0.80 * seal) * lid;
+						lash *= 1.0 - 0.34 * seal;
 						lash *= 1.0 - 0.42 * plane;
 						// The brow blocks more skylight near the corners. Keep a
 						// narrow lit plane above the lash in direct sun.

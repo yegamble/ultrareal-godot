@@ -111,6 +111,10 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Blinks on a turn · 2026-12-30
+
+[Five-metre pulse and Linux timings](docs/reports/crowd-closing-lids.md), a584ecc to cf1e045. Godot 4.5.2 software Vulkan at 1600 × 900, five detailed plus 123 shared. Median forced draw with readback was 1,100 → 1,119 ms on Laptop and 1,359 → 1,376 ms on Medium. Draw counts stayed at 35 and 45. First revised runs stalled up to 14.7 s. Reversed runs stayed below 1.84 s. Five headless turns took 256 → 252.5 µs per tick.
+
 ## Tied hair and clothing · 2026-12-30
 
 [Five-metre nod, walk and timing evidence](docs/reports/crowd-tail-motion.md), 46362cc to 00493cc. Linux Godot 4.5.2 software Vulkan at 1600 × 900. Five tied rigs plus 123 shared walkers. The median of four five-person walking pose medians held at about 278 µs. Two reversed draw and readback runs per revision gave Laptop 1,211 → 1,015 ms and Medium 1,434 → 1,494 ms, with 35 and 45 draws unchanged. Two High IPC timing failures and one native failure remain in the report. The historical 255.7 ms frame remains unexplained.
