@@ -50,6 +50,21 @@ func test_pooled_short_locks() -> void:
 			check_eq(hair, expected, "blond and copper stay distinct from silver")
 
 
+func test_oblique_eye_contrast_follows_glance() -> void:
+	const Profile = preload("res://devtools/people_hair_profile.gd")
+	var image := Image.create(24, 24, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(12, 10)
+	for shift: int in [-2, 0, 2]:
+		image.fill(Color8(80, 80, 80))
+		image.fill_rect(Rect2i(11 + shift, 10, 3, 2), Color8(20, 20, 20))
+		check_near(Profile.eye_ratio(image, centre), 0.25, 0.001, "track moving iris")
+	image.fill(Color.BLACK)
+	check(is_inf(Profile.eye_ratio(image, centre)), "missing cheek")
+	check(Profile.eye_contrast_passes(Vector3(0.27, 0.21, 0.22)), "open eyes")
+	for bad: Vector3 in [Vector3(0.18, 0.11, 0.22), Vector3(0.28, 0.60, 0.22), Vector3(0.28, 0.21, INF)]:
+		check(not Profile.eye_contrast_passes(bad), "blocked, faded or missing eye")
+
+
 func test_dark_hair_profile_distinguishes_blocked_and_missing_hair() -> void:
 	const Profile = preload("res://devtools/people_hair_profile.gd")
 	var image := Image.create(48, 32, false, Image.FORMAT_RGB8)
