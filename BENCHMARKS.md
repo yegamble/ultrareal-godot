@@ -130,6 +130,25 @@ window, so such runs count undrawn frames and are reported as contended. Godot
 4.5.2 activates itself once when its window first appears; that is not preventable
 from the project. Earlier runs used a 1600x900 always-on-top window.
 
+## Brows and moving eyes · 2026-12-30
+
+[Five-metre turn, blink and pan](docs/reports/crowd-orbital-light.md), 1e809ee to 6354d6d. Repeat the [two draw orders](#sparse-roots--2026-12-29) on Godot 4.5.2, Linux x86-64 EPYC 9V74 VM, four CPUs of quota, Vulkan llvmpipe with two rendering threads. Keep five near and 123 shared figures. Each median includes 20 forced draws with readback at 1600 × 900, ten after four warmups per order. These are software timings. No hardware GPU or Mac was available.
+
+| Preset | Previous median ms (range) | Revised median ms (range) | Draws | Primitives |
+|---|---:|---:|---:|---:|
+| Laptop, 0.75 FSR2 | 1,092.8 (962–1,558) | 1,166.9 (955–12,661) | 35 | 956,922 |
+| Medium, 0.80 FSR2 | 1,333.5 (1,223–1,811) | 1,417.1 (1,215–6,845) | 45 | 1,461,718 |
+
+Medians rose 6.8% and 6.3% respectively. On the first run of the revised shader, Laptop draw 4 coincided with the specialisation counter rising from 10 to 11. Draw 6 on both presets also took multiple seconds with the counter unchanged at 11. The reverse order repeated the same counter changes but peaked at 1,303 and 1,575 ms on the revision. This pattern suggests a first-use cost. The counters alone cannot establish where that time went. Laptop warmup draw 0 took 35.80 s on first use.
+
+Earlier trials varied widely. The brow change alone measured −7.1% Laptop and +13.1% Medium, with maxima of 10,465 and 7,926 ms. The darker pupil trial measured +5.8% and +6.5% with maxima of 12,158 and 7,870 ms. All outliers count. The two shader changes leave CPU mesh generation unchanged. The initial 30 batches per build took 35.04 and 32.06 ms at the median for the same 33,928 vertices and 199,728 indices.
+
+The first shader trial kept all 128 in the separate CPU stress run but failed the additional 100 ms frame ceiling. `python3 -B tools/trace_walk_linux.py --minute --crowd` recorded 7,487 frames at 128, averaging 6.04 ms per people update. At the worst **131.31 ms** frame, people rendering preparation used 52.19 ms and four physics ticks took 51.71 ms combined. The slowest tick sent 128 transforms in 5.89 ms of its 39.49 ms. The other three reused all 384 targets. The peak people update of 80.59 ms occurred in another frame.
+
+The native Laptop `--minute` walk also failed at **133.50 ms** with up to 37 people. Frame 8,282 spent 69.54 ms on buildings, including 35.52 ms on passages, and 20.64 ms on people. The sampling window recorded 80 ms of virtual CPU steal, 7.49 ms queued, and a 58.87 ms gap between samples. These intervals can overlap and kernel accounting can lag. A concurrent short fixed-work loop on CPU 4 also saw scheduling gaps. Both underlying Godot tests passed. These separate traces do not establish the cause of the earlier 255.67 ms hitch.
+
+A separate gait experiment preserved 36,000 poses and 30,720 pivot cases. It skipped some interpolation and trigonometry. In three runs of five workloads with 1,800 batches of five residents, 10 of 15 p95s rose. Left it out.
+
 ## Head pitch and nape · 2026-12-30
 
 [Matched game views and measurements](docs/reports/crowd-neck-profile.md), 4fb3e6c to fc04a2c. Repeat the [same two draw orders and mesh builds](#sparse-roots--2026-12-29) with five detailed figures and 123 shared, Godot 4.5.2 on Linux x86-64, EPYC 9V74 VM, four CPUs of quota, llvmpipe Vulkan. Each median covers 20 forced draws with readback at 1600 × 900.
