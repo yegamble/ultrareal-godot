@@ -94,8 +94,15 @@ static func resting_expression(seed_id: int) -> Vector3:
 func apply_look(p: BodyParams, outdoors: bool) -> void:
 	var mi: MeshInstance3D = mesh_instance
 	mi.set_instance_shader_parameter(&"skin_col", p.skin_color)
-	var lock_length := 0.0 if p.hair_style == BodyParams.HAIR_SHORT else 1.0
-	mi.set_instance_shader_parameter(&"hair_col", Color(p.hair_color, lock_length))
+	# Silver and white start at 0.41 blue in this palette after tinting.
+	# Keep loose blond and brown hair on the finer pattern.
+	var silver_long := p.hair_style == BodyParams.HAIR_LONG and p.hair_color.b > 0.40
+	var lock_pattern := 1.0
+	if p.hair_style == BodyParams.HAIR_SHORT:
+		lock_pattern = 0.0
+	elif p.hair_style == BodyParams.HAIR_PONYTAIL or silver_long:
+		lock_pattern = 0.75
+	mi.set_instance_shader_parameter(&"hair_col", Color(p.hair_color, lock_pattern))
 	mi.set_instance_shader_parameter(&"top_col", p.top_color)
 	mi.set_instance_shader_parameter(&"bottom_col", p.bottom_color)
 	mi.set_instance_shader_parameter(&"shoe_col", p.shoe_color)

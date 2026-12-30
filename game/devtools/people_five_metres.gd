@@ -7,6 +7,7 @@ extends "res://devtools/people_preview.gd"
 ## Append "check-jaw" to "residents Medium side" for the jaw shadow.
 ## Append "check-mouth" to "curls Medium side" or "curls Laptop side" to pan across a profile.
 ## Use "residents Medium check-lid" for the lower eyelid and open iris contrast.
+## Append "check-tied" to "residents Medium check-lid" for the gathered hair.
 ## Append "check-rest" to "residents Medium check-lid" for two resting mouths.
 ## Use "residents Laptop speech" to check five open mouths in shade.
 ## Use "residents Laptop shade check-socket" for the shadow area, tint and return to skin in shade.
@@ -96,6 +97,11 @@ func _run(mode: String) -> void:
 	var verify_dark := args.has("check-dark")
 	if verify_dark and (mode != "age" or variant not in ["forelock", "oblique"]):
 		push_error("Black hair check needs an age forelock or oblique pan")
+		quit(1)
+		return
+	var verify_tied := args.has("check-tied")
+	if verify_tied and (variant != "check-lid" or not valid):
+		push_error("Tied hair needs residents Medium check-lid")
 		quit(1)
 		return
 	var verify_rest := args.has("check-rest")
@@ -325,6 +331,19 @@ func _run(mode: String) -> void:
 			push_error("The open iris blends into its corners in the Medium walk")
 			quit(1)
 			return
+		if verify_tied:
+			var locks := tied_bands(image, Vector2i(561, 311))
+			print("Tied hair variation %.1f%% and highlight %.1f%%" % [100.0 * locks.x, 100.0 * locks.y])
+			if locks.x > 0.080 or locks.x < 0.030 or locks.y < 0.15:
+				push_error("Grooved or featureless tied hair")
+				quit(1)
+				return
+			var loose := tied_bands(image, Vector2i(1016, 316))
+			print("Loose hair variation %.1f%% and highlight %.1f%%" % [100.0 * loose.x, 100.0 * loose.y])
+			if loose.x < 0.030 or loose.y < 0.075:
+				push_error("Missing locks on loose blond hair")
+				quit(1)
+				return
 		if verify_rest:
 			# Two relaxed mouths in the same light. Keep the central opening
 			# readable without turning the oblique lip into a dark stripe.
@@ -1425,6 +1444,32 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 	print("Motion-compensated hair luma RMSE ", sqrt(total / 8.0))
 	print("Motion-compensated beard luma RMSE ", sqrt(beard_error / (8 * BEARD.get_area())), " peak ", beard_peak)
 	return true
+
+
+# Across the gathered locks, subtract the change due to the overall
+# lighting gradient. Keep the centre highlight clear of the silhouette.
+static func tied_bands(image: Image, start: Vector2i) -> Vector2:
+	var variation: Array[float] = []
+	var highlight: Array[float] = []
+	for y: int in range(start.y, start.y + 4):
+		var first := _luma(image.get_pixel(start.x, y))
+		var previous := first
+		var total := first
+		var change := 0.0
+		var crest := 0.0
+		for x: int in range(1, 20):
+			var light := _luma(image.get_pixel(start.x + x, y))
+			total += light
+			change += absf(light - previous)
+			previous = light
+			if x >= 3 and x < 17:
+				crest = maxf(crest, light)
+		var mean := maxf(1.0, total / 20.0)
+		variation.append((change - absf(previous - first)) / (19.0 * mean))
+		highlight.append(maxf(0.0, crest / mean - 1.0))
+	variation.sort()
+	highlight.sort()
+	return 0.5 * Vector2(variation[1] + variation[2], highlight[1] + highlight[2])
 
 
 # In a 10×8 patch compare each interior pixel with its neighbours
