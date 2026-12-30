@@ -39,3 +39,11 @@ The earlier 38.5 ms satchel interval included the decision to skip the reach. Th
 The two 1600×900 crowd frames and all 25 Laptop turn frames matched ad92e4c pixel for pixel. The crops below show five detailed models within the 128-person scene. The top row uses Laptop in sun, the bottom Medium in shade. Same draw and primitive counts. Median draw plus readback over ten samples after four warm-ups was 1529 → 1529 ms on Laptop and 1335 → 1407 ms on Medium, one pair per preset on llvmpipe. These draws replay a held pose and exclude per-frame simulation. The cropped hair still ends abruptly behind the ear, and the shaded eye sockets read too dark.
 
 ![Five-metre crops with 123 shared residents behind the speakers](../screenshots/realism/crowd-beard-density.png)
+
+### Checking the gaze spike
+
+On 2e283d7 the full local suite failed one test. Laptop frame 556 spent 90.8 ms in people, including 54.1 ms across four gaze and spine steps. Three rotation variants reproduced 28,800 poses each but did not speed up the full walk. We kept the original motion.
+
+The trace now separates aiming, rotations and eye and cheek movement within the same longest step. With the sampler on a separate vCPU, Laptop frame 2051 spent 77.3 ms in people. That step took 11, 14 and 1 µs respectively. Visibility took 37.8 ms and upper-body targets 37.8 ms. High native peaked at 100.1 ms with a 96.4 ms sampler gap. Swapping CPU affinity did not eliminate spikes. In another Laptop frame, 83.3 ms landed in batch setup. Between 11.8 and 91.8 ms into the frame, the sampled thread and CPU steal counters stayed flat. In the next 9.5 ms they advanced by 83.8 and 90 ms respectively. Late accounting prevents attributing those intervals to a specific call. Neither counter is deducted from the tests.
+
+Both crowd images and all 25 turn frames still matched after splitting the timer. Repeat draw plus readback medians were 1847 and 1386 ms on Laptop and Medium, with unchanged model, draw and primitive counts. The software timings vary substantially even for an identical image.
