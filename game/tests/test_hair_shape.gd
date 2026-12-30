@@ -631,6 +631,38 @@ func test_tail_locks_follow_the_bundle() -> void:
 	check_eq(far._v.size(), 27, "crowd keeps five rings and two caps")
 
 
+func test_ponytail_ends_separate_in_profile() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.hair_style = BodyParams.HAIR_PONYTAIL
+	for phase: int in 43:
+		var m := HumanMesh.new()
+		p.seed = phase
+		m.p = p
+		m._ponytail()
+		if not check_eq(m._v.size(), 148, "same ten rings, two caps and two loose locks"):
+			return
+		# Find the longer lock, whichever side carries it. The four
+		# vertices before its tip share the bundle's penultimate row.
+		var tip := -1
+		for i: int in range(102, m._v.size()):
+			if m._uv[i].y == 1.0:
+				tip = i
+		if not check(tip >= 106, "loose lock reaches the last row"):
+			return
+		var edge := INF
+		for i: int in range(80, 90):
+			edge = minf(edge, m._v[i].z)
+		var mm := 230.0 / p.head_h
+		var gap := (edge - m._v[tip - 3].z) * mm
+		var width := (m._v[tip - 3].z - m._v[tip - 1].z) * mm
+		var trail := (m._v[101].y - m._v[tip].y) * mm
+		# A 900p pixel spans 4.3 mm at 5 m and 42 degrees. Keep a
+		# small break in profile and avoid a second floating bundle.
+		check(gap > 5.0 and gap < 13.0, "visible break before the tip")
+		check(width > 6.0 and width < 10.0, "a tapered lock survives downsampling")
+		check(trail > 3.0 and trail < 15.0, "loose tip ends below the central cap")
+
+
 func test_short_front_and_curly_outline() -> void:
 	var m := HumanMesh.new()
 	m.p = BodyParams.from_identity(BodyParams.canonical("male"))
