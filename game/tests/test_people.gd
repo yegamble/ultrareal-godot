@@ -2338,6 +2338,8 @@ func test_catch_up_capsules_follow_exact_targets() -> void:
 	sys._process_body(0.016)
 	var p: Person = sys.person(1)
 	sys._physics_process_body(0.016)
+	# Place can precede identity. Count the scan without adding a target.
+	sys._on_place([{"id": 2}])
 	var before := FrameProbe.enabled
 	FrameProbe.set_enabled(true)
 	var begin := Time.get_ticks_usec()
@@ -2352,6 +2354,7 @@ func test_catch_up_capsules_follow_exact_targets() -> void:
 	check(longest >= 0 and longest <= int(profile.get(&"people_system.phys", 0)), "largest step fits in the measured interval")
 	var start := int(steps.get(&"people_physics_start_us", -1))
 	check(start >= begin and start + longest <= Time.get_ticks_usec(), "peak lies within the measured ticks")
+	check_eq(steps.people_physics_residents, 2, "scan includes the resident awaiting a pose")
 	check_eq(steps.people_physics_targets, 1, "count only the slowest tick's targets")
 	check_eq(steps.people_physics_reused, 1, "slowest tick also reuses its target")
 	check_eq(steps.people_physics_write_us, 0, "no writes during the slowest tick")

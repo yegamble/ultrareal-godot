@@ -466,6 +466,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 	var longest: Dictionary = {}
 	var receive_peak: Dictionary = {}
 	var client_peak: Dictionary = {}
+	var collision_peak: Dictionary = {}
+	var peak_tick_us := -1
 	var dispatch_peak: Dictionary = {}
 	var peak_dispatch_us := -1
 	var sim_world_peak: Dictionary = {}
@@ -501,6 +503,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 		var received := int(cnt.get(&"client_receive_us", 0))
 		var client_time := int(fr.get(&"sim_client.proc", 0))
 		var is_client_peak := client_time > peak_client_us
+		var tick_time := int(cnt.get(&"people_physics_max_us", -1))
 		var dispatch_time := int(cnt.get(&"client_slowest_us", -1))
 		var is_dispatch_peak := dispatch_time > peak_dispatch_us
 		var sim_world_time := int(fr.get(&"sim_world.proc", 0))
@@ -515,7 +518,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 		var slow: bool = trace_slow and fms >= 30.0
 		var sample: Dictionary = {}
 		if (is_peak or slow or is_receive_peak or is_client_peak or is_vegetation_peak or is_sim_world_peak
-				or is_debris_peak or is_dispatch_peak or people_us > peak_people_us) and tail.process_end >= last:
+				or is_debris_peak or is_dispatch_peak or tick_time > peak_tick_us or people_us > peak_people_us) and tail.process_end >= last:
 			peak_us = maxi(peak_us, now - last)
 			var has_physics: bool = tail.physics_start >= tail.process_end and tail.physics_end >= tail.physics_start
 			var start: int = tail.physics_start if has_physics else now
@@ -532,6 +535,20 @@ func _walk(transport: String, preset: String = "High") -> void:
 				"physics_debris": tail.debris_ticks() if has_physics else [],
 				"physics_callbacks_us": tail.callbacks_us.duplicate() if has_physics else PackedInt64Array(),
 				"physics_gaps_us": tail.gaps_us.duplicate() if has_physics else PackedInt64Array()}
+			# Keep the slowest capsule scan distinct from totals over all
+			# catch-up ticks. No body writes can mean either reuse or no targets.
+			if tick_time >= 0:
+				sample["collision_tick"] = {
+					"start_us": int(cnt.people_physics_start_us) - last,
+					"duration_us": tick_time,
+					"write_us": int(cnt.people_physics_write_us),
+					"residents": int(cnt.people_physics_residents),
+					"targets": int(cnt.people_physics_targets),
+					"reused": int(cnt.people_physics_reused),
+				}
+				if tick_time > peak_tick_us:
+					peak_tick_us = tick_time
+					collision_peak = sample
 			if is_peak:
 				longest = sample
 			if is_debris_peak:
@@ -777,7 +794,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 		bookkeeping_us = Time.get_ticks_usec() - now
 	FrameProbe.set_enabled(false)
 	hb.stop()
-	var recorded := _walk_samples(slow_frames, [longest, client_peak, dispatch_peak, vegetation_peak, receive_peak, sim_world_peak, debris_peak], hb)
+	var recorded := _walk_samples(slow_frames, [longest, client_peak, dispatch_peak, collision_peak, vegetation_peak, receive_peak, sim_world_peak, debris_peak], hb)
 	if not people_peak.is_empty():
 		people_peak["heartbeat_late_ms"] = hb.max_late_ms(peak_start_us, peak_end_us)
 	var sys: Dictionary = {}
@@ -791,6 +808,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 		"building_dropped_busy": dropped_busy,
 		"slow_count": slow_count, "slow_frames": slow_frames, "longest": longest,
 		"sim_world_peak": sim_world_peak, "debris_peak": debris_peak, "dispatch_peak": dispatch_peak,
+		"collision_peak": collision_peak,
 		"vegetation_peak": vegetation_peak, "client_peak": client_peak, "receive_peak": receive_peak, "people_peak": people_peak, "people_visible_max": visible_max, "props_max": props_max, "group_uploads_max_per_frame": uploads_max,
 		"stalls": stalls, "load_avg": _load_avg(), "world": w.summary(),
 	}
@@ -813,6 +831,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 		check(people_peak.near_pose_ms + people_peak.near_rig_ms + people_peak.to_near_ms <= people_peak.near_ms + 0.001, "near phases fit inside the measured update")
 	check(not receive_peak.is_empty() and int(receive_peak.client_us.client_receive_us) == peak_receive_us, "preserve peak receive timing")
 	check(not longest.is_empty(), "longest frame has phase timings")
+	check(not collision_peak.is_empty() and collision_peak.collision_tick.duration_us == peak_tick_us, "preserve peak capsule tick")
 	if peak_dispatch_us >= 0:
 		check_eq(dispatch_peak.dispatch.slowest_us, peak_dispatch_us, "retain peak message callback")
 	check(not client_peak.is_empty() and int(client_peak.world_systems_us.get(&"sim_client.proc", 0)) == peak_client_us, "preserve peak client timing")
@@ -867,6 +886,11 @@ func _walk(transport: String, preset: String = "High") -> void:
 			check(duration >= 0, "collision phases fit inside people physics")
 			collision_us += duration
 		check_eq(collision_us, int(sample.world_systems_us.get(&"people_system.phys", 0)), "collision timings cover people physics")
+		if sample.has("collision_tick"):
+			var tick: Dictionary = sample.collision_tick
+			check(tick.reused <= tick.targets and tick.targets <= tick.residents, "capsule counts fit inside one scan")
+			check(tick.write_us <= tick.duration_us and tick.duration_us <= collision_us, "one tick fits inside all capsule scans")
+			check(tick.start_us >= 0 and tick.start_us + tick.duration_us <= roundi(sample.frame_ms * 1000.0), "scan lies inside its frame")
 		var steps: int = sample.physics_steps
 		check_eq(sample.physics_systems_us.size(), steps, "one system breakdown per physics tick")
 		check_eq(sample.physics_debris.size(), steps, "one initial debris population per physics tick")

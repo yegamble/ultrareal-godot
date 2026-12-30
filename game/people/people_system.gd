@@ -626,6 +626,7 @@ func _physics_process(delta: float) -> void:
 		counts[&"people_physics_write_us"] = int(FrameProbe.frame.get(&"people.body_write", 0)) - writes
 		counts[&"people_physics_reused"] = int(counts.get(&"people_body_reused", 0)) - reused
 		counts[&"people_physics_targets"] = stat_bodies
+		counts[&"people_physics_residents"] = _residents.size()
 	FrameProbe.end(&"people_system.phys", t0)
 
 
