@@ -438,6 +438,19 @@ class WalkTraceTest(TestCase):
         self.assertEqual(data["near_rig_window"]["wait_sites"], {"rig": 1})
         self.assertNotIn("near_drive_window", self.report(rows, near_rig=rig, steps_us={"people.near_drive": 30000}))
 
+    def test_skipped_guide_and_rig_transform_are_separate_intervals(self):
+        rows = [(40, 1, 0, "R", "", 0, 0, None), (110, 1, 2, "S", "guide", 4, 0, None),
+                (130, 1, 2, "S", "rig", 5, 0, None), (301, 2, 7, "R", "", 9, 0, None)]
+        pose = dict(guide_calls=2, guide=dict(start_us=55672, duration_us=20000, called=False),
+                    rig_transform=dict(start_us=85672, duration_us=10000))
+        data = self.report(rows, pose=pose)
+        self.assertFalse(data["pose"]["guide"]["called"])
+        self.assertEqual(data["guide_window"]["wait_sites"], {"guide": 1})
+        self.assertEqual(data["rig_transform_window"]["wait_sites"], {"rig": 1})
+        legacy = self.report(rows, pose={"people.pose_guide": 20, "rig_transform_ms": 10})
+        self.assertNotIn("guide_window", legacy)
+        self.assertNotIn("rig_transform_window", legacy)
+
     def test_unsampled_or_invalid_near_drive_has_no_scheduler_deltas(self):
         rows = [(40, 1, 0, "R", "", 0, 0, None), (301, 1, 1, "S", "later", 3, 0, None)]
         drive = dict(start_us=55672, duration_us=32386)

@@ -2491,6 +2491,8 @@ func test_near_pose_trace_covers_recovery() -> void:
 	var counts: Dictionary = FrameProbe.take_counts()
 	FrameProbe.set_enabled(was_enabled)
 	check_eq(counts.get(&"near_steps", 0), 3, "three recovery steps")
+	check_eq(counts.get(&"guide_calls", 0), 0, "a walking step skips the seated reach")
+	check_eq(counts.get(&"guide_peak_called", -1), 0, "the measured interval still records the skip")
 	var slowest := int(counts.get(&"slowest_leg_pair_us", 0))
 	var total := int(counts.get(&"leg_pair_us", 0))
 	var measured := total
@@ -2509,6 +2511,22 @@ func test_near_pose_trace_covers_recovery() -> void:
 		upper_us += int(times.get(key, 0))
 	check(upper_us <= int(times.get(&"people.pose_upper", 0)), "upper timings nested within pose")
 	check(traced.rot == plain.rot and traced.root == plain.root and traced.hand_shape == plain.hand_shape, "identical pose with tracing enabled")
+
+
+func test_satchel_trace_counts_actual_reaches() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	p.bag = BodyParams.Bag.SATCHEL
+	var pose := HumanPose.new(p)
+	pose.snap(Vector3.ZERO, 0.0)
+	pose.activity = HumanPose.ACT_SIT
+	pose.outdoors = true
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	pose.update(1.0 / 60.0, true)
+	var counts := FrameProbe.take_counts()
+	FrameProbe.set_enabled(probing)
+	check_eq(counts.get(&"guide_calls", 0), 1, "one outdoor satchel reach")
+	check_eq(counts.get(&"guide_peak_called", -1), 1, "the recorded step reached for the bag")
 
 
 func test_passing_glances() -> void:

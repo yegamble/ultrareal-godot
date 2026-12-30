@@ -411,6 +411,42 @@ func test_individual_rig_interval_excludes_neighbours() -> void:
 	check(PeopleSystem.rig_timing({}, 3000).is_empty(), "no interval without a detailed rig")
 
 
+static func _pose_windows(parts: Dictionary, counts: Dictionary, frame_start: int) -> void:
+	parts["guide_calls"] = int(counts.get(&"guide_calls", 0))
+	var guide := int(counts.get(&"guide_start_us", -1))
+	if guide >= frame_start:
+		parts["guide"] = {"start_us": guide - frame_start, "duration_us": int(counts.guide_max_us),
+				"called": bool(counts.guide_peak_called)}
+	# The slowest transform need not belong to the slowest overall rig.
+	var transform := int(counts.get(&"rig_transform_start_us", -1))
+	if transform >= frame_start:
+		parts["rig_transform"] = {"start_us": transform - frame_start,
+				"duration_us": int(counts.rig_transform_max_us)}
+
+
+func test_individual_pose_windows() -> void:
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	for offset: int in [12, 80, 156]:
+		var elapsed := 60 if offset == 80 else 5
+		if FrameProbe.record_peak(&"people.pose_guide", 3000 + offset, elapsed, &"guide_start_us", &"guide_max_us"):
+			FrameProbe.counts[&"guide_peak_called"] = int(offset != 80)
+	FrameProbe.count(&"guide_calls", 2)
+	FrameProbe.record_peak(&"people.rig_transform", 3200, 21, &"rig_transform_start_us", &"rig_transform_max_us")
+	var totals := FrameProbe.take()
+	var counts := FrameProbe.take_counts()
+	FrameProbe.set_enabled(probing)
+	var parts := {}
+	_pose_windows(parts, counts, 3000)
+	check_eq(totals[&"people.pose_guide"], 70, "sum includes all three intervals")
+	check_eq(parts.guide_calls, 2, "two real reaches")
+	check_eq(parts.guide, {"start_us": 80, "duration_us": 60, "called": false}, "slowest reach check skipped")
+	check_eq(parts.rig_transform, {"start_us": 200, "duration_us": 21}, "independent transform timing")
+	parts.clear()
+	_pose_windows(parts, counts, 3400)
+	check(not parts.has("guide") and not parts.has("rig_transform"), "reject stale windows")
+
+
 func test_walk_timing_series() -> void:
 	var timings := WalkTimings.new()
 	var total := timings.record({&"people_system.proc": 2400, &"people.near_watch": 90, &"people.rank": 400, &"sim_client.proc": 120})
@@ -704,6 +740,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 			# Keep substeps tied to this frame, including when the slowest
 			# frame and the peak people update are different.
 			parts = {"steps": int(cnt.get(&"near_steps", 0))}
+			_pose_windows(parts, cnt, frame_start)
 			var measured: int = 0
 			for key: StringName in [&"people.pose_prepare", &"people.pose_gait", &"people.pose_balance", &"people.pose_upper", &"people.pose_legs", &"people.pose_validate"]:
 				var us: int = int(fr.get(key, 0))

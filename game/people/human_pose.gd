@@ -882,11 +882,17 @@ func _update(dt: float, trace_near: bool = false) -> void:
 	if trace_near:
 		FrameProbe.end(&"people.pose_lap", adjust_start)
 		adjust_start = Time.get_ticks_usec()
-	if guide and sitting < 0.96:
+	var guiding := guide and sitting < 0.96
+	if guiding:
 		var reach := smoothstep(0.0, SATCHEL_REACH_TIME, _s[S.SATCHEL_REACH]) if w_sit < 0.01 else 1.0
 		_guide_satchel(reach * (1.0 - smoothstep(0.83, 0.96, sitting)))
 	if trace_near:
-		FrameProbe.end(&"people.pose_guide", adjust_start)
+		# Even a skipped reach can include a scheduling delay.
+		if FrameProbe.record_peak(&"people.pose_guide", adjust_start, Time.get_ticks_usec() - adjust_start,
+				&"guide_start_us", &"guide_max_us"):
+			FrameProbe.counts[&"guide_peak_called"] = int(guiding)
+		if guiding:
+			FrameProbe.count(&"guide_calls")
 		FrameProbe.end(&"people.pose_legs", phase_start)
 		FrameProbe.count(&"near_steps")
 

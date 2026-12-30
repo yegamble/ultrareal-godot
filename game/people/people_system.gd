@@ -381,7 +381,8 @@ func _process_body(delta: float) -> void:
 			p.crowd_dt = 0.0
 			p.rig.global_transform = p.pose.root
 			if probe:
-				FrameProbe.end(&"people.rig_transform", rig_start)
+				FrameProbe.record_peak(&"people.rig_transform", rig_start, Time.get_ticks_usec() - rig_start,
+						&"rig_transform_start_us", &"rig_transform_max_us")
 			p.rig.apply_pose(p.pose)
 			var outdoors_start := Time.get_ticks_usec() if probe else 0
 			p.rig.set_outdoors(not p.indoors)
@@ -552,13 +553,8 @@ static func drive_timing(counts: Dictionary, frame_start_us: int) -> Dictionary:
 # Keep the frame sum and the longest individual interval on one clock
 # read. A sum across several rigs has no single scheduler window.
 static func _record_rig(start: int, elapsed: int, ordinal: int) -> void:
-	var fr := FrameProbe.frame
-	fr[&"people.near_rig"] = int(fr.get(&"people.near_rig", 0)) + elapsed
-	var counts := FrameProbe.counts
-	if elapsed > int(counts.get(&"near_rig_max_us", -1)):
-		counts[&"near_rig_start_us"] = start
-		counts[&"near_rig_max_us"] = elapsed
-		counts[&"near_rig_ordinal"] = ordinal
+	if FrameProbe.record_peak(&"people.near_rig", start, elapsed, &"near_rig_start_us", &"near_rig_max_us"):
+		FrameProbe.counts[&"near_rig_ordinal"] = ordinal
 
 
 static func rig_timing(counts: Dictionary, frame_start_us: int) -> Dictionary:
