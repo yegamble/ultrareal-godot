@@ -21,6 +21,26 @@ class WalkTraceTest(TestCase):
                 trace.parse_args([other, "--ipc"])
             self.assertEqual(err.exception.code, 2)
 
+    def test_high_selects_the_two_transport_walks_without_changing_duration(self):
+        self.assertEqual(trace.parse_args(["--high"]).test, "frametime_walk_people")
+        for other in ("--minute", "--crowd", "--ipc"):
+            with self.subTest(other=other), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                trace.parse_args(["--high", other])
+
+    def test_same_frame_number_needs_separate_high_walk_samples(self):
+        peak = {"frame": 3, "unix_ms": 52, "frame_ms": 10}
+        walk = {"preset": "High", "transport": "ipc", "longest": peak, "slow_frames": [peak]}
+        native = dict(walk, transport="native", longest=dict(peak, unix_ms=120), slow_frames=[])
+        times = [40, 55, 115, 124]
+        rows = [(t, 0, 0, "R", "", 0, 0, None) for t in times]
+        with redirect_stdout(io.StringIO()) as result:
+            self.assertTrue(trace.report_walk(walk, rows[:-1], times[:-1]))
+            self.assertFalse(trace.report_walk(native, rows[:-1], times[:-1]))
+            self.assertTrue(trace.report_walk(native, rows, times))
+        data = [json.loads(line.removeprefix("WALK_SAMPLE ")) for line in result.getvalue().splitlines()]
+        self.assertEqual([(x["transport"], x["preset"], x["frame"]) for x in data],
+                         [("ipc", "High", 3), ("native", "High", 3)])
+
     def report(self, rows, **extra):
         result = io.StringIO()
         with redirect_stdout(result):
