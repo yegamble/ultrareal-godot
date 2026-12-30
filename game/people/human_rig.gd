@@ -101,6 +101,9 @@ func apply_look(p: BodyParams, outdoors: bool) -> void:
 	var lock_pattern := 1.0
 	if p.hair_style == BodyParams.HAIR_SHORT:
 		lock_pattern = 0.0
+	elif p.hair_style == BodyParams.HAIR_BALD and p.hair_color.r < 0.25:
+		# The three darkest palette entries stay below this sRGB red even after tinting.
+		lock_pattern = 0.5
 	elif silver or (tied and p.hair_color.r < 0.30):
 		lock_pattern = 0.75
 	mi.set_instance_shader_parameter(&"hair_col", Color(p.hair_color, lock_pattern))

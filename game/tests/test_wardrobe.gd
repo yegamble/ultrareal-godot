@@ -20,10 +20,21 @@ func test_pooled_short_locks() -> void:
 		rig.assign(10 + style, p, mesh, skin, joints)
 		rig.set_outdoors(false)
 		var hair: Color = rig.mesh_instance.get_instance_shader_parameter(&"hair_col")
-		var pattern: float = {BodyParams.HAIR_SHORT: 0.0, BodyParams.HAIR_PONYTAIL: 0.75}.get(style, 1.0)
+		var pattern: float = {
+			BodyParams.HAIR_SHORT: 0.0, BodyParams.HAIR_BALD: 0.5, BodyParams.HAIR_PONYTAIL: 0.75,
+		}.get(style, 1.0)
 		check_eq(hair, Color(colour, pattern), "lock pattern follows cut")
 		check_eq(p.hair_color, colour, "keep body colour intact")
 		check_eq(CrowdRenderer.pack_look(p, 0.5), packed, "keep crowd appearance intact")
+	# Dark receding hair has a shorter, sparser layer. Reuse the same
+	# rig across the entire palette including both limits of tinting.
+	p.hair_style = BodyParams.HAIR_BALD
+	for i: int in BodyParams.HAIR_COLORS.size():
+		for tint: float in [0.865, 1.135]:
+			p.hair_color = Color(BodyParams.HAIR_COLORS[i] * tint, 1.0)
+			rig.apply_look(p, true)
+			var actual: Color = rig.mesh_instance.get_instance_shader_parameter(&"hair_col")
+			check_eq(actual, Color(p.hair_color, 0.5 if i < 3 else 1.0), "receding palette %d" % i)
 	# Tinted palette extremes. Pulling back warm hair should leave
 	# enough contrast to see pale locks in profile.
 	const TINTS := [
@@ -37,6 +48,33 @@ func test_pooled_short_locks() -> void:
 			rig.apply_look(p, true)
 			var hair: Color = rig.mesh_instance.get_instance_shader_parameter(&"hair_col")
 			check_eq(hair, expected, "blond and copper stay distinct from silver")
+
+
+func test_dark_hair_profile_distinguishes_blocked_and_missing_hair() -> void:
+	const Profile = preload("res://devtools/people_hair_profile.gd")
+	var image := Image.create(48, 32, false, Image.FORMAT_RGB8)
+	var eye := Vector2i(16, 12)
+	image.fill(Color8(32, 32, 32))
+	image.fill_rect(Rect2i(29, 14, 6, 10), Color8(54, 54, 54))
+	for shade: int in [5, 11, 24]:
+		image.fill_rect(Rect2i(13, 14, 9, 10), Color8(shade, shade, shade))
+		var band := Profile.profile_levels(image, eye)
+		check_eq(Profile.profile_passes(band), shade == 11, "hair level %d" % shade)
+
+
+func test_dark_hair_ridge_tracks_the_moving_edge() -> void:
+	const Profile = preload("res://devtools/people_hair_profile.gd")
+	var image := Image.create(112, 96, false, Image.FORMAT_RGB8)
+	var eye := Vector2i(56, 42)
+	image.fill(Color.WHITE)
+	check(is_inf(Profile.hair_ridge(image, eye)), "missing head")
+	for rise: int in [12, 29]:
+		image.fill(Color.WHITE)
+		for y: int in range(rise, rise + 44):
+			var edge := 75 + (y - rise) / 3
+			image.fill_rect(Rect2i(23, y, edge - 23, 1), Color8(20, 20, 20))
+			image.set_pixel(edge - 4, y, Color8(26, 26, 26))
+		check_near(Profile.hair_ridge(image, eye), 6.0, 0.01, "ridge follows the silhouette")
 
 
 func test_crowd_outfits_round_trip() -> void:
