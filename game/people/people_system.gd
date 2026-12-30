@@ -356,12 +356,13 @@ func _process_body(delta: float) -> void:
 		if p.wants_rig:
 			if probe:
 				_record_drive(tp, Time.get_ticks_usec() - tp, stat_near + 1, was_hidden, queried)
-			p.pose.look_at_dir = Vector3.ZERO
-			p.pose.talk_phase = -1.0
+			var pose: HumanPose = p.pose
+			pose.look_at_dir = Vector3.ZERO
+			pose.talk_phase = -1.0
 			if p.activity == HumanPose.ACT_TALK:
 				p.watch_until = 0.0
 				var face_start: int = FrameProbe.begin()
-				p.pose.talk_phase = _partner_turn(p)
+				pose.talk_phase = _partner_turn(p)
 				FrameProbe.end(&"people.near_partner", face_start)
 			elif p.activity == HumanPose.ACT_IDLE:
 				var watch_start: int = FrameProbe.begin()
@@ -375,26 +376,27 @@ func _process_body(delta: float) -> void:
 			# A distant crowd update may have been decimated. Account for
 			# unprocessed travel once, including its elapsed time.
 			var solver_start: int = FrameProbe.begin()
-			p.pose.update(delta + p.crowd_dt, probe)
+			pose.update(delta + p.crowd_dt, probe)
 			FrameProbe.end(&"people.near_pose", solver_start)
 			var rig_start: int = FrameProbe.begin()
 			p.crowd_dt = 0.0
-			p.rig.global_transform = p.pose.root
+			var rig: HumanRig = p.rig
+			rig.global_transform = pose.root
 			if probe:
 				FrameProbe.record_peak(&"people.rig_transform", rig_start, Time.get_ticks_usec() - rig_start,
 						&"rig_transform_start_us", &"rig_transform_max_us")
-			p.rig.apply_pose(p.pose)
+			rig.apply_pose(pose)
 			var outdoors_start := Time.get_ticks_usec() if probe else 0
-			p.rig.set_outdoors(not p.indoors)
+			rig.set_outdoors(not p.indoors)
 			if probe:
 				FrameProbe.end(&"people.rig_outdoors", outdoors_start)
 				_record_rig(rig_start, Time.get_ticks_usec() - rig_start, stat_near + 1)
 			if _use_contacts:
 				var contact_start: int = FrameProbe.begin()
-				contacts.add(p.pose, p.dist)
+				contacts.add(pose, p.dist)
 				FrameProbe.end(&"people.near_contacts", contact_start)
-			if p.pose.steps != p.heard_steps:
-				p.heard_steps = p.pose.steps
+			if pose.steps != p.heard_steps:
+				p.heard_steps = pose.steps
 				var step_start: int = FrameProbe.begin()
 				_footstep(p)
 				FrameProbe.end(&"people.near_audio", step_start)

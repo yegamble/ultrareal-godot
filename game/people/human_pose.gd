@@ -89,6 +89,9 @@ var l_shin: float
 var leg_len: float
 var _leg_diff_sq: float
 var _stride_speed: float
+var _stature_scale: float
+var _hip_height: float
+var _heel_pivot_distance: float
 var ankle_h: float
 var ball_vec := Vector3.ZERO      # ankle -> ball (rest, left foot frame)
 var rest_thigh_dir: Array[Vector3] = [Vector3.DOWN, Vector3.DOWN]
@@ -242,6 +245,10 @@ func _init(params: BodyParams) -> void:
 	leg_len = l_thigh + l_shin
 	_leg_diff_sq = l_thigh * l_thigh - l_shin * l_shin
 	_stride_speed = sqrt(G * leg_len)
+	# As with the joint offsets these dimensions are fixed per resident.
+	_stature_scale = p.height / 1.75
+	_hip_height = p.hip_y
+	_heel_pivot_distance = _heel_back()
 	ankle_h = joints[HumanSkeleton.L_FOOT].y
 	ball_vec = joints[HumanSkeleton.L_TOES] - joints[HumanSkeleton.L_FOOT]
 	for side: int in 2:
@@ -911,7 +918,7 @@ func _strike_dip(ahead: float, walk: float) -> float:
 
 func _walk_dip(lead: float) -> float:
 	var reach: float = leg_len * 0.997
-	return maxf(0.0, p.hip_y * 0.985 - ankle_h - sqrt(maxf(0.0, reach * reach - lead * lead)))
+	return maxf(0.0, _hip_height * 0.985 - ankle_h - sqrt(maxf(0.0, reach * reach - lead * lead)))
 
 
 func _land(f: Foot) -> void:
@@ -2182,8 +2189,8 @@ func update_crowd(dt: float, paired_turn: float = -1.0) -> void:
 	_crowd_settled = not moving and absf(w_sit - sit_t) < 0.003 and absf(w_lie - lie_t) < 0.003 and w_walk < 0.005
 	stride = lerpf(stride, stride_for(maxf(speed, 0.3)), 1.0 - exp(-dt * 3.0))
 	phase += ds / maxf(stride, 0.2)
-	var s: float = p.height / 1.75
-	var h_des: float = lerpf(p.hip_y, p.hip_y * 0.985, w_walk)
+	var s: float = _stature_scale
+	var h_des: float = lerpf(_hip_height, _hip_height * 0.985, w_walk)
 	var lr: float = leg_len * 0.997
 	var z_l: float = 0.0
 	var y_l: float = ankle_h
@@ -2257,7 +2264,7 @@ func update_crowd(dt: float, paired_turn: float = -1.0) -> void:
 					a = pitch + (a * (1.0 - roll) if psi < beta else 0.0)
 				# The ankle traces an arc about the ball on push-off, then
 				# about the back of the sole as the toes lift before contact.
-				var pivot := ball_vec.z if a > 0.0 else -_heel_back()
+				var pivot := ball_vec.z if a > 0.0 else -_heel_pivot_distance
 				var dc := cos(a) - 1.0
 				var sa := sin(a)
 				y += ankle_h * dc + pivot * sa
@@ -2281,13 +2288,14 @@ func update_crowd(dt: float, paired_turn: float = -1.0) -> void:
 		_pelvis_h = lerpf(_pelvis_h, h, 1.0 - exp(-dt * 25.0))
 		h = minf(_pelvis_h, h)
 	else:
-		_pelvis_h = p.hip_y
+		_pelvis_h = _hip_height
 	var left: Vector2 = _sagittal_angles(z_l, h - y_l)
-	var right: Vector2 = _sagittal_angles(z_r, h - y_r)
+	# Both ankles have the same rest target below the gait threshold.
+	var right := left if w_walk <= 0.01 else _sagittal_angles(z_r, h - y_r)
 	var sitting: float = w_sit * (1.0 - w_lie)
 	crowd_arm = _crowd_arms(sitting, turn)
 	var body_b := Basis(Vector3.UP, _heading_s)
-	var y0: float = floor_y + (h - p.hip_y)
+	var y0: float = floor_y + (h - _hip_height)
 	if sitting == 0.0 and w_lie <= 0.001:
 		# Upright walkers need neither chair offsets nor joint blending.
 		crowd_hip_l = left.x
@@ -2301,7 +2309,7 @@ func update_crowd(dt: float, paired_turn: float = -1.0) -> void:
 	crowd_knee_l = lerpf(left.y, PI * 0.5, sitting)
 	crowd_hip_r = lerpf(right.x, PI * 0.5, sitting)
 	crowd_knee_r = lerpf(right.y, PI * 0.5, sitting)
-	var sit_y: float = pos.y + 0.095 * s - p.hip_y
+	var sit_y: float = pos.y + 0.095 * s - _hip_height
 	var stand := Transform3D(body_b, Vector3(pos.x, lerpf(y0, sit_y, sitting), pos.z) + body_b * Vector3(0.0, 0.0, -0.04 * s * sitting))
 	if w_lie > 0.001:
 		var lie_b := Basis(Vector3.UP, lie_yaw) * Basis(Vector3.RIGHT, -PI * 0.5)

@@ -2947,6 +2947,26 @@ func test_crowd_load_shares_the_walk_run_transition() -> void:
 		check_near(pose.crowd_knee_l, landing.y, 1e-5, "knee reaches the near landing position")
 
 
+func test_crowd_ankle_targets_through_walk_threshold() -> void:
+	for kind: String in ["male", "female", "elder", "child", "toddler"]:
+		var pose := HumanPose.new(BodyParams.from_identity(BodyParams.canonical(kind)))
+		pose.activity = HumanPose.ACT_WALK
+		for weight: float in [0.0, 0.01, 0.010001]:
+			pose.snap(Vector3.ZERO, 0.0)
+			pose.phase = 0.0
+			pose.speed = 1.4
+			pose.w_walk = weight
+			pose.update_crowd(0.0)
+			# At phase zero both shoes are flat. Above the threshold one
+			# lands ahead of the pelvis while the other trails behind.
+			var left := pose.l_thigh * sin(pose.crowd_hip_l) + pose.l_shin * sin(pose.crowd_hip_l - pose.crowd_knee_l)
+			var right := pose.l_thigh * sin(pose.crowd_hip_r) + pose.l_shin * sin(pose.crowd_hip_r - pose.crowd_knee_r)
+			var step := weight * pose.stride if weight > 0.01 else 0.0
+			var ahead := HumanPose.WALK_DUTY * HumanPose.WALK_REACH * step
+			check_near(left, ahead, 1e-5, kind + " leading foot")
+			check_near(right, ahead - 0.5 * step, 1e-5, kind + " trailing foot")
+
+
 func test_quiet_crowd_pose_releases_and_wakes() -> void:
 	var pose := HumanPose.new(BodyParams.from_identity(BodyParams.canonical("female")))
 	pose.activity = HumanPose.ACT_WORK
