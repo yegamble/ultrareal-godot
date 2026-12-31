@@ -1147,7 +1147,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// light slightly lower so the two highlights do not stack.
 						// Taper to zero at the socket boundary (y = -0.080)
 						// with the same smoothstep as the arc.
-						float distance_to_roll = abs(q.y - lower + 0.020 + 0.017 * shelf + 0.009 * overlap);
+						float distance_to_roll = abs(q.y - lower + 0.020 + 0.017 * shelf + 0.015 * overlap);
 						float roll = 1.0 - smoothstep(0.0, 0.032, max(distance_to_roll, -2.0 * q.y - 0.128));
 						float lower_roll = open_lid * mix(arc, 1.0, 0.72 * shelf) * roll * (0.94 + 0.15 * x);
 						// The rounded margin of a younger lid catches sky closer
