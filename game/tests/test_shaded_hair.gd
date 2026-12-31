@@ -39,6 +39,26 @@ func test_clipped_sides_rise_and_round_forward_above_the_ear() -> void:
 				check(m._c0[4 * (arc - side) + 3] < 0.5, "no fringe over the forehead")
 
 
+func test_dark_stubble_rounds_into_the_band_above_each_ear() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	for identity: Dictionary in [Cast.RESIDENTS[4], Cast.AGE_CAST[3]]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(identity)
+		m._hair_shell(20, BodyParams.HAIR_BALD, HumanMesh.PART_HAIR)
+		for side: int in [-1, 1]:
+			# Two columns forward, coverage used to jump from 13% to 54%
+			# in one row. Spread that rise without adding a visible fringe.
+			var tip := 3 * 44 + 11 + side * 9
+			var low := m._c0[4 * (tip - 44) + 3]
+			var high := m._c0[4 * (tip + 44) + 3]
+			check_near(m._c0[4 * tip + 3], 0.5 * (low + high), 0.07, "even advance above the sideburn")
+			var ear := 4 * 44 + 11 + side * 11
+			var core := m._c0[4 * ear + 3]
+			var upper := m._c0[4 * (ear + 44) + 3]
+			check(core > m._c0[4 * (ear - 44) + 3] + 0.06, "denser above the ear than at the rim")
+			check(upper > 0.63 and upper < core, "visible taper below the cutout")
+
+
 func test_dark_hair_tapers_toward_the_exposed_crown() -> void:
 	const Cast = preload("res://devtools/people_five_metres.gd")
 	for identity: Dictionary in [Cast.RESIDENTS[4], Cast.AGE_CAST[3]]:
