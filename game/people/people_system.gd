@@ -213,6 +213,12 @@ func _on_batch(m: Dictionary) -> void:
 	var act: PackedByteArray = m.get("activity", PackedByteArray())
 	var fl: PackedByteArray = m.get("flags", PackedByteArray())
 	var now: float = float(Time.get_ticks_usec()) * 1e-6
+	# A batch shares one floating origin. Subtract in float64 before
+	# converting to a local Vector3, as in SimWorld.world_to_local().
+	var origin := world.origin if world != null else Vector3.ZERO
+	var ox := origin.x
+	var oy := origin.y
+	var oz := origin.z
 	var seen := 0
 	for i: int in ids.size():
 		var id: int = ids[i]
@@ -221,14 +227,17 @@ func _on_batch(m: Dictionary) -> void:
 			p = _add_resident(id)
 		if p.params == null:
 			p.set_identity({"id": id, "appearance_seed": id})
-		var lp: Vector3 = world.world_to_local(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]) if world != null else Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2])
-		var prev_act := p.push(now, lp, hd[i], spd[i], act[i], fl[i])
+		var off := i * 3
+		var lp := Vector3(pos[off] - ox, pos[off + 1] - oy, pos[off + 2] - oz)
+		var flags := fl[i]
+		var activity := act[i]
+		var prev_act := p.push(now, lp, hd[i], spd[i], activity, flags)
 		# More than one batch can arrive at the same clock tick. Stamp
 		# each resident once even when an ID occurs twice in this batch.
 		if p.last_batch != stat_batches:
 			p.last_batch = stat_batches
 			seen += 1
-		if (fl[i] & 2) != 0 or p.n == 1:
+		if (flags & 2) != 0 or p.n == 1:
 			p.extra_delay = 0.0
 			p.hold = 0.0
 			p.sample(now)
@@ -236,9 +245,9 @@ func _on_batch(m: Dictionary) -> void:
 			p.pose.activity = p.activity
 			p.pose.snap(p.pos, p.heading)
 			p.lie_resolved = false
-		if prev_act != act[i]:
+		if prev_act != activity:
 			_mark_occ(int(p.place.get("building", 0)))
-			if act[i] == HumanPose.ACT_SLEEP:
+			if activity == HumanPose.ACT_SLEEP:
 				p.lie_resolved = false
 	# Each seen ID is now in people, even if the batch repeated an ID.
 	if seen == people.size():

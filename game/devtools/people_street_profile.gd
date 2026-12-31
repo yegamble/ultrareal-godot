@@ -1,0 +1,139 @@
+extends "res://devtools/people_world_preview.gd"
+## Replay the same talking pose in shade. Use --fixed-fps 60 --disable-render-loop
+## -s res://devtools/people_street_profile.gd -- <directory> suburb:7 Laptop
+## Keep the scene, traffic, population and temporal upscaling in the capture.
+
+const Cast = preload("res://devtools/people_five_metres.gd")
+const POSITION := Vector3(-3.130907, 12.94445, -19.25928)
+const HEADING := 0.80598828
+const ANGLES := [0.0, 0.75, 1.57, 2.19]
+const CROP := Rect2i(640, 360, 320, 224)
+const DT := 1.0 / 60.0
+const SETTLE := 11
+const SAMPLES := 13
+
+
+func _run(preset: String) -> void:
+	var args := OS.get_cmdline_user_args()
+	if preset != "Laptop" or args[1] != "suburb:7":
+		push_error("The street profile needs suburb:7 Laptop")
+		quit(1)
+		return
+	var settings: Node = root.get_node("Settings")
+	settings.apply_preset(settings.PRESET_NAMES.find(preset))
+	BenchUtil.set_render_size(Vector2i(1600, 900))
+	RenderingServer.render_loop_enabled = false
+	RenderingServer.viewport_set_update_mode(root.get_viewport_rid(), RenderingServer.VIEWPORT_UPDATE_DISABLED)
+	await game.world_ready
+	var world := game.world
+	cam = Camera3D.new()
+	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	cam.far = 6000.0
+	cam.fov = 42.0
+	game.add_child(cam)
+	cam.make_current()
+	game.player.set_physics_process(false)
+	game.ui.visible = false
+	world.viewer = cam
+	var spawn := world.spawn_world
+	cam.global_position = world.world_to_local(spawn[0], spawn[1], spawn[2]) + Vector3.UP * 1.7
+	game.env_controller.env_control({"set_time_of_day_h": 17.25, "weather": "clear", "time_scale": 1.0})
+	for tick: int in 150:
+		await process_frame
+	var resident := await _outdoor_rig()
+	var passed := false
+	if resident == null:
+		push_error("The outdoor resident was unavailable")
+	else:
+		paused = true
+		RenderingServer.viewport_set_update_mode(root.get_viewport_rid(), RenderingServer.VIEWPORT_UPDATE_ALWAYS)
+		passed = await _capture_profile(resident)
+		paused = false
+	await game._shutdown()
+	quit(0 if passed else 1)
+
+
+# Approach the resident normally. Only replace their appearance after the
+# game has allocated a near rig, so the fixture does not create an extra slot.
+func _outdoor_rig() -> Person:
+	var id := await _find(func(p: Person) -> bool:
+		return (p.params.seed == 3228521558039840543 and p.activity == HumanPose.ACT_WALK
+			and not p.indoors and p.visible), 25.0)
+	if id == 0:
+		return null
+	var deadline := Time.get_ticks_msec() + 5000
+	while Time.get_ticks_msec() < deadline:
+		var p := _people().person(id)
+		if p == null:
+			return null
+		cam.global_position = p.pos + Vector3(0, p.params.eye_y, 5).rotated(Vector3.UP, p.heading)
+		if p.tier == 2 and p.rig != null and not p.indoors and p.activity == HumanPose.ACT_WALK:
+			print("Playback begins at ", p.pos, " activity ", p.activity)
+			return p
+		await process_frame
+	return null
+
+
+func _capture_profile(p: Person) -> bool:
+	var subject: Dictionary = Cast.RESIDENTS[4].duplicate()
+	subject.skin = 190
+	var bp := BodyParams.from_identity(subject)
+	var joints := HumanSkeleton.joints(bp)
+	p.rig.assign(p.id, bp, HumanMesh.to_mesh(HumanMesh.build(bp)), HumanSkeleton.make_skin(joints), joints)
+	var pose := HumanPose.new(bp)
+	pose.activity = HumanPose.ACT_TALK
+	pose.outdoors = true
+	pose.floor_y = POSITION.y
+	pose.snap(POSITION, HEADING)
+	for tick: int in 132:
+		pose.talk_phase = float(tick) / 480.0
+		pose.look_at_dir = Vector3(0.0, -0.33, 1.25)
+		pose.update(DT)
+	p.rig.global_transform = pose.root
+	p.rig.apply_pose(pose)
+	var pivot := POSITION + Vector3.UP * bp.eye_y
+	print("Visible rigs ", _people().stat_near, " shared ", _people().crowd.count())
+	var passed := true
+	for i: int in ANGLES.size():
+		cam.global_position = pivot + Vector3(0, 0, 5).rotated(Vector3.UP, HEADING + pose._look_yaw + ANGLES[i])
+		cam.look_at(pivot)
+		var samples: Array[Image] = []
+		for j: int in SETTLE + SAMPLES:
+			await process_frame
+			RenderingServer.force_draw(false, DT)
+			if j < SETTLE:
+				continue
+			var frame := root.get_texture().get_image()
+			if frame == null or frame.get_size() != Vector2i(1600, 900):
+				return false
+			var image := frame.get_region(CROP)
+			if image.save_png(out_dir.path_join("street%d-%02d.png" % [i, j])) != OK:
+				return false
+			samples.append(image)
+		# Sample both front eyes and the unobstructed eye at 43 degrees.
+		if i <= 1:
+			for x: int in ([800, 816] if i == 0 else [792]):
+				if not _check_lid(samples, Vector2i(x, 457) - CROP.position):
+					passed = false
+	return passed
+
+
+# A single subpixel phase can hide a bright rim. Measure a sequence after
+# the history has settled and require the eye itself to remain distinct.
+static func _check_lid(samples: Array[Image], at: Vector2i) -> bool:
+	if samples.size() != SAMPLES:
+		return false
+	var drops := PackedFloat32Array()
+	var contrast := PackedFloat32Array()
+	var good := 0
+	for frame: Image in samples:
+		var pair := Cast.lower_lid_falloff(frame, at)
+		drops.append(pair.x)
+		contrast.append(pair.y)
+		if pair.x <= 0.05 and pair.y >= 0.35:
+			good += 1
+	drops.sort()
+	contrast.sort()
+	var mid := samples.size() / 2
+	print("Eye ", at, " median drop ", drops[mid], " median contrast ", contrast[mid], " passing ", good)
+	return good > mid

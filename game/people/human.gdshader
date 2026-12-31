@@ -194,7 +194,12 @@ void fragment() {
 		// while dense areas retain the variation along each lock.
 		ROUGHNESS = mix(rough, 0.50, skin);
 		SPECULAR = mix(spec, 0.30, skin);
-		ALBEDO = mix(alb, L.skin, gaps);
-		BACKLIGHT = (0.35 * 0.25 * mix(skin, 1.0, gaps)) * L.skin;
+		// Short dark roots screen the red light from the scalp.
+		// Preserve the bare skin colour at the thinning upper edge.
+		float cover = 1.0 - smoothstep(0.66, 0.84, skin);
+		vec3 roots = L.skin;
+		roots.r = mix(roots.r, roots.g, 0.50 * cover);
+		ALBEDO = mix(alb, roots, gaps);
+		BACKLIGHT = (0.35 * 0.25 * mix(skin, 1.0, gaps)) * roots;
 	}
 }

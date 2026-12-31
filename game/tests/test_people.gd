@@ -2311,6 +2311,27 @@ func test_visible_stationary_suffix_obeys_delay_and_oldest_tie() -> void:
 	check(p.pos == Vector3.RIGHT and p.activity == HumanPose.ACT_TALK, "resampled after rewind")
 
 
+func test_batch_keeps_centimetres_across_origin_changes() -> void:
+	var world := SimWorld.new()
+	world.terrain = TerrainRenderer.new()
+	world.add_child(world.terrain)
+	var sys := PeopleSystem.new()
+	world.add_child(sys)
+	sys.world = world
+	var batch := _batch([41, 42], [Vector3.ZERO, Vector3.ZERO], HumanPose.ACT_WALK, 2)
+	batch.pos = PackedFloat64Array([28000000.01, 4096.125, -9000000.04, 27999999.88, 4096.75, -8999999.92])
+	for shift: int in [0, 4]:
+		world.origin = Vector3(28000000 + shift, 4096, -9000000 - shift)
+		sys._on_batch(batch)
+		for i: int in 2:
+			var j := 3 * i
+			var expected := world.world_to_local(batch.pos[j], batch.pos[j + 1], batch.pos[j + 2])
+			var person := sys.person(41 + i)
+			check(person.px[person.newest()] == expected, "subtract current origin before rounding local coordinates")
+	sys._on_batch({})
+	world.free()
+
+
 func test_batch_duplicates_do_not_mask_departures() -> void:
 	var sys := _system()
 	sys.set_process(false)

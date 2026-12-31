@@ -1502,6 +1502,10 @@ func _ear(sg: float) -> void:
 	var width := 0.015 + 0.0014 * cos(phase)
 	var roll := 0.37 + 0.048 * sin(phase * 1.3)
 	var covered := p.hair_style in [BodyParams.HAIR_LONG, BodyParams.HAIR_MEDIUM, BodyParams.HAIR_CURLY]
+	var ear_shade := 0.68 if covered else 0.0
+	if p.hair_style == BodyParams.HAIR_BALD:
+		# A thin sideburn shelters the upper fold less than a full cut.
+		ear_shade = 0.18 * smoothstep(62.0, 33.0, p.age)
 	for k: int in PROFILE.size():
 		var start: int = _v.size()
 		var profile: Vector3 = PROFILE[k]
@@ -1540,8 +1544,8 @@ func _ear(sg: float) -> void:
 				light = 0.16 + 0.69 * RIDGE[i]
 			# Overhanging hair shades the upper recesses. The rolled
 			# edge still catches light and the lobe falls below the cut.
-			if covered and k != 2:
-				light *= 1.0 - 0.68 * smoothstep(-0.010, 0.026, y - 0.45 * z)
+			if ear_shade > 0.0 and k != 2:
+				light *= 1.0 - ear_shade * smoothstep(-0.010, 0.026, y - 0.45 * z)
 			var pos: Vector3 = c + Vector3(sg * x, y, z) * hs
 			_vert(pos, Vector2(z, y) / 0.23, PART_HEAD, float(p.age) * 0.01, 0.75, light)
 		if k > 0:
@@ -2787,6 +2791,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 	const NAPE_FULL := -0.88
 	var n: int = 44 if not crowd else 14
 	var bald: bool = style == BodyParams.HAIR_BALD
+	var dark_cut := bald and not crowd and p.hair_color.r < 0.25
 	var curly: bool = style == BodyParams.HAIR_CURLY
 	if bald:
 		rings = 8
@@ -2854,6 +2859,9 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 	var taper := PackedVector3Array()
 	var cropped := style == BodyParams.HAIR_SHORT or style == BodyParams.HAIR_PONYTAIL
 	var recession := smoothstep(25.0, 75.0, p.age) if bald else 0.0
+	# A short arc reaches the sideburn before it recedes with age.
+	var temple_arc := smoothstep(62.0, 33.0, p.age) if bald and not crowd else 0.0
+	var sideburn := 0.098 * temple_arc
 	for i: int in n:
 		var th: float = TAU * float(i) / float(n)
 		if short_cut and i <= 22:
@@ -3061,7 +3069,18 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				# Clipped sides lie close to the skull above the ear.
 				# Keep the depth of the lower band during head turns.
 				clip = 0.60 * smoothstep(0.30, 0.63, u)
-				side_fade = 0.38 * smoothstep(0.27, 0.49, u)
+				if dark_cut:
+					side_fade = 0.39 + 0.61 * smoothstep(0.49, 0.91, u)
+				else:
+					side_fade = 0.38 * smoothstep(0.27, 0.49, u)
+		var short_arc := 0.0
+		var sweep_back := 0.0
+		if dark_cut and temple_arc > 0.0:
+			short_arc = temple_arc * smoothstep(1.0, 3.0, ri) * smoothstep(6.0, 4.0, ri)
+			# Above the ear the tip curves back to meet the higher
+			# band behind it. Avoid a bright break between the two.
+			sweep_back = 0.16 * temple_arc * smoothstep(4.0, 5.0, ri)
+		var cut_end := 0.24 - 0.10 * recession + 0.10 * u
 		var start: int = _v.size()
 		_reserve_head_ring(n)
 		for i: int in n:
@@ -3111,7 +3130,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			if bald:
 				var band := taper[i]
 				v = lerpf(root, band.x, u)
-				mask = coverage * band.z * smoothstep(0.24 - 0.10 * recession + 0.10 * u, -0.04, sz)
+				mask = coverage * band.z * smoothstep(cut_end, -0.04, sz - sideburn)
 				# Comb smaller tufts back around the ear. Put the wrap on
 				# the bare forehead so the fibres continue across the temple.
 				var angle := th + 0.5 * PI if th < 0.5 * PI else th - 1.5 * PI
@@ -3124,12 +3143,26 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				if not crowd and ri < 3 and sz < NAPE_START:
 					thinning = smoothstep(NAPE_START, NAPE_FULL, sz) * smoothstep(0.40, 0.13, u)
 				var skin := 0.11 + 0.62 * band.y + scalp_mix + 0.28 * thinning
-				if not crowd and ri >= 3 and ri <= 5 and sz < -0.26:
-					# Carry the fade higher behind each ear. Leave the
-					# centre of the nape and its lower band dark.
-					var flank := smoothstep(0.26, 0.78, -sz) * smoothstep(0.95, 0.76, -sz)
-					skin += side_fade * flank
-				hair_uv = -minf(0.84 + 0.12 * thinning, skin)
+				if dark_cut and ri >= 3 and ri <= 6 and sz < -0.26:
+					# Overlapping temple and tip fades exposed the same 84%
+					# scalp throughout the upper half of dark cuts. Keep
+					# fibres visible up to the last ring at the cutout.
+					var flank := smoothstep(0.40, 0.62, sweep_back - sz) * smoothstep(0.99, 0.84, -sz)
+					var limit := side_fade if ri == 6 else minf(skin, side_fade)
+					hair_uv = -lerpf(minf(skin, 0.84), limit, flank)
+				else:
+					if not crowd and ri >= 3 and ri <= 5 and sz < -0.26:
+						# Keep the centre of the nape and its lower band dark.
+						var flank := smoothstep(0.26, 0.78, -sz) * smoothstep(0.95, 0.76, -sz)
+						skin += side_fade * flank
+					hair_uv = -minf(0.84 + 0.12 * thinning, skin)
+				if short_arc > 0.0 and sz > -0.66 and sz < 0.27:
+					# Fade back into the nape before the side stubble ends.
+					# Keep the wispy tip lighter than the hair behind the ear.
+					var blend := smoothstep(-0.66, -0.30, sz) * smoothstep(0.27, 0.14, sz)
+					var exposed := 0.68 + 0.09 * smoothstep(-0.23, -0.48, sz)
+					exposed += 0.04 * smoothstep(0.0, 0.14, sz)
+					hair_uv = lerpf(hair_uv, maxf(hair_uv, -exposed), blend * short_arc)
 				lift = mask if crowd else mask * (1.0 - clip * smoothstep(-0.76, -0.48, sz))
 			elif not crowd:
 				# Leave the rear dense. A loose cut has only a few wisps
@@ -3285,7 +3318,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			# The cropped dark cuts expose scalp between the fibres.
 			# Ease out of the rear shadow before reaching the ear.
 			var flank := 0.0
-			if p.hair_color.r < 0.25:
+			if dark_cut:
 				var back := -sines[col]
 				flank = 0.55 * smoothstep(0.35, 0.70, back) * smoothstep(0.99, 0.84, back)
 			for row: int in range(1, 7):

@@ -2319,6 +2319,31 @@ static func lower_lid_step(image: Image, centre: Vector2i) -> float:
 	return peak / (5.0 * skin)
 
 
+# In the paused street shot, the lash spans rows 0–3 and skin recovers
+# over rows 3–6. Measure the largest *drop* after that recovery starts,
+# including a line spread over two rows. Return core contrast alongside
+# it so an eye blurred into the cheek cannot pass as a smooth lid.
+static func lower_lid_falloff(image: Image, start: Vector2i) -> Vector2:
+	var core := INF
+	var peak := 0.0
+	var drop := 0.0
+	var cheek := 0.0
+	for y: int in 9:
+		var row := 0.0
+		for x: int in 4:
+			row += _luma(image.get_pixelv(start + Vector2i(x, y)))
+		if y <= 3:
+			core = minf(core, row)
+		if y >= 7:
+			cheek += 0.5 * row
+		elif y >= 3:
+			peak = maxf(peak, row)
+			drop = maxf(drop, peak - row)
+	if cheek <= 0.0:
+		return Vector2.ZERO
+	return Vector2(drop / cheek, (cheek - core) / cheek)
+
+
 # A single dark sample can survive even when a moving eye disappears.
 # Find the darkest central 3x2 patch, then measure the longest continuous
 # run at least 30% darker than the cheek across those same two rows.
