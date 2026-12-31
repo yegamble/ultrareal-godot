@@ -8,10 +8,12 @@ extends "res://devtools/people_preview.gd"
 ## Append "check-mouth" to "curls Medium side" or "curls Laptop side" to pan across a profile.
 ## Run residents with Medium (sun) or Laptop (shade) and blink-open, blink-shut
 ## or blink-pulse in separate processes with --fixed-fps 60 --disable-render-loop.
+## Blink-pulse checks for isolated dark and bright pixels as the lids meet and lift.
 ## Use "residents Medium check-lid" for the lower eyelid and open iris contrast.
 ## Append "check-tied" to "residents Medium check-lid" for the gathered hair.
 ## Append "check-rest" to "residents Medium check-lid" for two resting mouths.
 ## Use "residents Laptop speech" to check five open mouths in shade.
+## Use "residents Laptop moustache" to check the dark tips above a speaking lip.
 ## Use "residents Laptop shade check-socket" for the shadow area, tint and return to skin in shade.
 ## Use "age Medium check-age" for the cheek. Insert "side" before
 ## "check-age" for the temple and nape pan on Medium or Laptop.
@@ -101,7 +103,7 @@ func _run(mode: String) -> void:
 		valid = mode == "residents" and args[2].capitalize() in ["Laptop", "Medium"]
 	if variant == "check-lid":
 		valid = mode == "residents" and args[2].capitalize() == "Medium"
-	if variant == "speech":
+	if variant in ["speech", "moustache"]:
 		valid = mode == "residents" and args[2].capitalize() == "Laptop"
 	var verify_dark := args.has("check-dark")
 	if verify_dark and (mode != "age" or variant not in ["forelock", "oblique"]):
@@ -170,7 +172,8 @@ func _run(mode: String) -> void:
 					node.environment.ambient_light_color = Color.WHITE
 			elif node is DirectionalLight3D:
 				settings.apply_to_sun(node)
-				var shaded := variant in ["shade", "skyline", "speech", "bridge", "receding", "forelock", "nape", "crown", "oblique"]
+				var shaded := variant in ["shade", "skyline", "speech", "moustache", "bridge",
+						"receding", "forelock", "nape", "crown", "oblique"]
 				if shaded or ((variant == "trim" or blink_test) and args[2].capitalize() == "Laptop"):
 					node.visible = false
 				elif variant in ["side", "turn", "trim", "silver"]:
@@ -184,8 +187,8 @@ func _run(mode: String) -> void:
 			push_error("Repeated dark notches in the receding hair behind the ear")
 		quit(0 if passed else 1)
 		return
-	if variant == "speech":
-		var passed := await _speech()
+	if variant in ["speech", "moustache"]:
+		var passed := await _speech(variant == "moustache")
 		if not passed:
 			push_error("Lost lip separation or a heavy opening across the speaking cast")
 		quit(0 if passed else 1)
@@ -599,6 +602,7 @@ func _blink_strip(variant: String) -> bool:
 	const CENTRES := [Vector2i(346, 327), Vector2i(579, 333), Vector2i(800, 298),
 		Vector2i(1023, 338), Vector2i(1240, 308)]
 	const SIZE := Vector2i(112, 110)
+	var passed := true
 	for frame: int in 30:
 		var phase := clampf((frame - 10.0) / 4.0, 0.0, 1.0) - smoothstep(16.0, 23.0, float(frame))
 		if variant != "blink-pulse":
@@ -623,7 +627,37 @@ func _blink_strip(variant: String) -> bool:
 		if strip.save_png(out_dir.path_join("blink%d.png" % frame)) != OK:
 			push_error("Could not write eye strip")
 			return false
-	return true
+		if variant == "blink-pulse" and frame in [14, 15, 16, 18, 20]:
+			var peak := blink_isolation(strip)
+			print("Blink frame %d isolated dark %.1f, bright %.1f" % [frame, peak.x, peak.y])
+			if maxf(peak.x, peak.y) > 25.0:
+				push_error("Isolated pixel in a moving lid at frame %d" % frame)
+				passed = false
+	return passed
+
+
+# Six 9×6 eye patches in the five-resident strip. A lash can be much
+# darker than the skin but continues into at least one adjacent pixel.
+# Count a fleck only by how far it falls outside all four neighbours.
+static func blink_isolation(strip: Image) -> Vector2:
+	const OFFSETS := [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
+	if strip.get_size() != Vector2i(560, 110):
+		return Vector2(INF, INF)
+	var peak := Vector2.ZERO
+	for centre: int in [66, 161, 272, 287, 400, 500]:
+		for y: int in range(38, 44):
+			for x: int in range(centre - 4, centre + 5):
+				var at := Vector2i(x, y)
+				var value := _display_luma(strip.get_pixelv(at))
+				var low := INF
+				var high := -INF
+				for offset: Vector2i in OFFSETS:
+					var level := _display_luma(strip.get_pixelv(at + offset))
+					low = minf(low, level)
+					high = maxf(high, level)
+				peak.x = maxf(peak.x, low - value)
+				peak.y = maxf(peak.y, value - high)
+	return peak
 
 
 # Replay the street walker's glance with the short cut, holding the head
@@ -1791,12 +1825,18 @@ static func hairline_variation(image: Image, at: Vector2i) -> float:
 
 # Hold the same syllable under skylight. Each eye line is five metres
 # from the camera. Turn each torso relative to its own camera ray.
-func _speech() -> bool:
+func _speech(moustache: bool) -> bool:
 	cam.position = Vector3.UP * 1.55
 	cam.fov = 42.0
 	var focal := 450.0 / tan(deg_to_rad(cam.fov * 0.5))
 	for i: int in RESIDENTS.size():
-		_person(RESIDENTS[i], Vector3.ZERO, 0.0)
+		var identity: Dictionary = RESIDENTS[i]
+		var check_tips := moustache and i == 1
+		if check_tips:
+			identity = RESIDENTS[4].duplicate()
+			identity.flags = int(identity.flags) | BodyParams.FLAG_BEARD
+			identity.skin = 36
+		_person(identity, Vector3.ZERO, 0.0)
 		# Start directly in conversation, without the preview's idle tick.
 		var pose := HumanPose.new(poses[i].p)
 		pose.activity = HumanPose.ACT_TALK
@@ -1812,7 +1852,7 @@ func _speech() -> bool:
 		var angle := atan((i - 2) * 270.0 / focal)
 		var height := pose.p.eye_y - cam.position.y
 		var at := Vector3(sin(angle), 0, -cos(angle)) * sqrt(25.0 - height * height)
-		var facing := Basis(Vector3.UP, 0.65 - angle)
+		var facing := Basis(Vector3.UP, (-0.13 if check_tips else 0.65) - angle)
 		rigs[i].global_transform = Transform3D(facing, at - facing * pose.pos) * pose.root
 		rigs[i].apply_pose(pose)
 	for frame: int in 12:
@@ -1822,6 +1862,27 @@ func _speech() -> bool:
 	if image.get_size() != Vector2i(1600, 900):
 		return false
 	BenchUtil.save_image(image, out_dir.path_join("speech.png"))
+	if moustache:
+		# Average each lobe over three columns and two rows, skipping
+		# the parting. Keep both the tips and the opening distinct from
+		# the intervening upper lip.
+		var passed := true
+		for side: int in 2:
+			var tips := 0.0
+			var rim := 0.0
+			var opening := 0.0
+			for dx: int in 3:
+				var x := 538 + side * 5 + dx
+				tips += _luma(image.get_pixel(x, 460)) + _luma(image.get_pixel(x, 461))
+				rim += _luma(image.get_pixel(x, 462)) + _luma(image.get_pixel(x, 463))
+				opening += _luma(image.get_pixel(539 + side * 3 + dx, 464))
+			if rim <= 0.0:
+				return false
+			var hair := tips / rim
+			var gap := 2.0 * opening / rim
+			print("Side ", side, " moustache and opening relative to upper lip ", hair, " ", gap)
+			passed = passed and hair > 0.55 and hair < 0.86 and gap > 0.30 and gap < 0.80
+		return passed
 	# Compare with skin four rows above and below. On the bearded
 	# profile that would sample the moustache and the hollow under the
 	# lip. Use the immediately adjacent lip rims for that face.
@@ -1845,8 +1906,12 @@ func _speech() -> bool:
 	return ratios[0] > 0.22 and ratios[2] > 0.30 and ratios[2] < 0.65 and ratios[4] < 0.82
 
 
+static func _display_luma(c: Color) -> float:
+	return 0.299 * c.r8 + 0.587 * c.g8 + 0.114 * c.b8
+
+
 static func _luma(c: Color) -> float:
-	return roundf(0.299 * c.r8 + 0.587 * c.g8 + 0.114 * c.b8)
+	return roundf(_display_luma(c))
 
 
 # The hard edge of the face mask can show in brightness or skin tone.
@@ -2288,6 +2353,31 @@ static func lower_lid_step(image: Image, centre: Vector2i) -> float:
 			peak = maxf(peak, row - previous)
 		previous = row
 	return peak / (5.0 * skin)
+
+
+# In the paused street shot, the lash spans rows 0–3 and skin recovers
+# over rows 3–6. Measure the largest *drop* after that recovery starts,
+# including a line spread over two rows. Return core contrast alongside
+# it so an eye blurred into the cheek cannot pass as a smooth lid.
+static func lower_lid_falloff(image: Image, start: Vector2i) -> Vector2:
+	var core := INF
+	var peak := 0.0
+	var drop := 0.0
+	var cheek := 0.0
+	for y: int in 9:
+		var row := 0.0
+		for x: int in 4:
+			row += _luma(image.get_pixelv(start + Vector2i(x, y)))
+		if y <= 3:
+			core = minf(core, row)
+		if y >= 7:
+			cheek += 0.5 * row
+		elif y >= 3:
+			peak = maxf(peak, row)
+			drop = maxf(drop, peak - row)
+	if cheek <= 0.0:
+		return Vector2.ZERO
+	return Vector2(drop / cheek, (cheek - core) / cheek)
 
 
 # A single dark sample can survive even when a moving eye disappears.

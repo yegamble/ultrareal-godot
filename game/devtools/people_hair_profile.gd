@@ -83,6 +83,9 @@ func _run(preset: String) -> void:
 		anchors.append(Transform3D(Basis(Vector3.UP, heading), at))
 
 	var peaks: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array()]
+	var steps := PackedFloat32Array()
+	var drops := PackedFloat32Array()
+	var shading := PackedFloat32Array()
 	for tick: int in (169 if shade else 133):
 		for i: int in poses.size():
 			var pose := poses[i]
@@ -123,16 +126,32 @@ func _run(preset: String) -> void:
 		if not shade:
 			var band := profile_levels(image, Vector2i(eyes[1]))
 			print("Near-black pixels, median hair, ear, ear separation ", band)
-			quit(0 if profile_passes(band) else 1)
+			var low := profile_corner(image, Vector2i(eyes[1]) + Vector2i(32, 10))
+			var high := profile_corner(image, Vector2i(eyes[2]) + Vector2i(16, -5))
+			print("Eye corner contrast, downward and upward ", Vector2(low, high))
+			var edge := profile_beard(image, Vector2i(eyes[1]))
+			print("Beard step and contrast ", edge)
+			var ok_profile := profile_passes(band) and corner_passes(low) and corner_passes(high)
+			var nape := profile_nape(image, Vector2i(eyes[1]))
+			print("Nape midpoint rise and contrast ", nape)
+			quit(0 if ok_profile and beard_passes(edge) and nape_passes(nape) else 1)
 			return
 		for i: int in 2:
 			peaks[i].append(hair_ridge(image, Vector2i(eyes[1 + 2 * i])))
+		var temple := temple_fade(image, Vector2i(eyes[1]))
+		steps.append(temple.x)
+		drops.append(temple.y)
+		shading.append(shaded_hair_contrast(image, Vector2i(eyes[1])))
 	var ok := true
 	for series: PackedFloat32Array in peaks:
 		series.sort()
 		print("Nape ridge median %.2f, max %.2f" % [series[18], series[36]])
 		ok = ok and series[18] <= 1.5 and series[36] <= 4.0
-	quit(0 if ok else 1)
+	var fade := Vector2(_median(steps), _median(drops))
+	print("Temple median step %.2f, total drop %.2f" % [fade.x, fade.y])
+	var contrast := _median(shading)
+	print("Shaded hair contrast %.2f%%" % (100.0 * contrast))
+	quit(0 if ok and temple_passes(fade) and shaded_hair_passes(contrast) else 1)
 
 
 static func _y(pixel: Color) -> float:
@@ -150,6 +169,19 @@ static func _patch(image: Image, start: Vector2i, size: Vector2i) -> PackedFloat
 		for x: int in size.x:
 			values.append(_y(image.get_pixel(start.x + x, start.y + y)))
 	return values
+
+
+# In this profile the cheek lies to the right of the beard. Mirror
+# only the sample so the shared measure starts on the lit skin.
+static func profile_beard(image: Image, eye: Vector2i) -> Vector2:
+	var patch := image.get_region(Rect2i(eye + Vector2i(15, 15), Vector2i(10, 6)))
+	patch.flip_x()
+	return Cast.beard_edge(patch, Rect2i(Vector2i.ZERO, patch.get_size()))
+
+
+static func beard_passes(edge: Vector2) -> bool:
+	# Original sunlit profile lost 45% of the local contrast in one pixel.
+	return edge.y >= 26.0 and edge.x <= 0.36 * edge.y
 
 
 static func profile_levels(image: Image, eye: Vector2i) -> Vector4:
@@ -171,14 +203,89 @@ static func profile_passes(band: Vector4) -> bool:
 		and band.z >= 48.0 and band.z <= 62.0 and band.w >= 16.0)
 
 
+# The sunlit profile used to stay nearly black until just behind the ear.
+# Compare the middle two columns with the ends of a 16 × 9 strip.
+static func profile_nape(image: Image, eye: Vector2i) -> Vector2:
+	var start := eye + Vector2i(-5, 1)
+	var levels := Vector3.ZERO
+	for y: int in 9:
+		for x: int in 2:
+			var at := start + Vector2i(x, y)
+			levels.x += _y(image.get_pixelv(at))
+			levels.y += _y(image.get_pixelv(at + Vector2i(7, 0)))
+			levels.z += _y(image.get_pixelv(at + Vector2i(14, 0)))
+	var span := levels.z - levels.x
+	var rise := (levels.y - levels.x) / span if span > 0.0 else 0.0
+	return Vector2(rise, span / 18.0)
+
+
+static func nape_passes(band: Vector2) -> bool:
+	# Keep visible shading on both sides of the midpoint. The old
+	# wedge rose by only 11% at halfway despite 29 levels of contrast.
+	return band.y >= 20.0 and band.x >= 0.20 and band.x <= 0.80
+
+
+static func _crown(image: Image, eye: Vector2i) -> int:
+	var top := eye.y - 42
+	while top < eye.y and _y(image.get_pixel(eye.x - 2, top)) >= 70.0:
+		top += 1
+	return -1 if top == eye.y or top == eye.y - 42 else top
+
+
+# On the second walker, follow the short cut above the ear as the
+# head bobs. A painted edge loses most of the light in one row.
+# Measure the full change too, so erasing the hair cannot pass.
+static func temple_fade(image: Image, eye: Vector2i) -> Vector2:
+	var top := _crown(image, eye)
+	if top < 0:
+		return Vector2(INF, 0.0)
+	var steps := PackedFloat32Array()
+	var drops := PackedFloat32Array()
+	for x: int in range(eye.x + 8, eye.x + 15):
+		var first := _y(image.get_pixel(x, top + 8))
+		var last := first
+		var peak := 0.0
+		for y: int in range(top + 9, top + 23):
+			var level := _y(image.get_pixel(x, y))
+			peak = maxf(peak, last - level)
+			last = level
+		steps.append(peak)
+		drops.append(first - last)
+	return Vector2(_median(steps), _median(drops))
+
+
+static func temple_passes(band: Vector2) -> bool:
+	# The old line dropped 3.79 levels in one row on this shaded walk.
+	# Keep a visible darkening from the exposed scalp to the short hair.
+	return band.x <= 2.7 and band.y >= 1.0
+
+
+# Compare exposed scalp and clipped hair behind the second walker's ear.
+# Follow the head bob to sample the upper fibres above the darker nape.
+# The broad shadow lower down remains visible even if these fibres vanish.
+static func shaded_hair_contrast(image: Image, eye: Vector2i) -> float:
+	var top := _crown(image, eye)
+	if top < 0:
+		return 0.0
+	var scalp := 0.0
+	var hair := 0.0
+	for y: int in range(top + 12, top + 16):
+		for x: int in range(eye.x + 7, eye.x + 14):
+			scalp += _y(image.get_pixel(x, y))
+			hair += _y(image.get_pixel(x, y + 8))
+	return 1.0 - hair / scalp if scalp > 0.0 else 0.0
+
+
+static func shaded_hair_passes(contrast: float) -> bool:
+	return contrast >= 0.15 and contrast <= 0.35
+
+
 # Follow the visible edge through the head bob. A line runs parallel
 # to the silhouette for several rows, unlike individual short fibres.
 static func hair_ridge(image: Image, eye: Vector2i) -> float:
 	var x := eye.x - 2
-	var top := eye.y - 42
-	while top < eye.y and _y(image.get_pixel(x, top)) >= 70.0:
-		top += 1
-	if top == eye.y or top == eye.y - 42:
+	var top := _crown(image, eye)
+	if top < 0:
 		return INF
 	var edges := PackedInt32Array()
 	for y: int in range(top + 18, top + 28):
@@ -206,6 +313,19 @@ static func eye_contrast_passes(ratios: Vector3) -> bool:
 	return (ratios.x >= 0.22 and ratios.x <= 0.44
 		and ratios.y >= 0.15 and ratios.y <= 0.40
 		and ratios.z >= 0.14 and ratios.z <= 0.36)
+
+
+# The corner sits next to the sky. Keep the sample inside the face
+# so the search cannot pick up a dark background.
+static func profile_corner(image: Image, start: Vector2i) -> float:
+	var cheek := _mean_eye_patch(image, start + Vector2i(0, 4))
+	return 1.0 - _mean_eye_patch(image, start) / cheek if cheek > 0.0 else -INF
+
+
+static func corner_passes(contrast: float) -> bool:
+	# On this Laptop profile the unshadowed corners measured 0.16
+	# and 0.12. Reject a fully black mark and a single black pixel.
+	return contrast >= 0.18 and contrast <= 0.50
 
 
 # Mean luma in the darkest 3 × 2 patch within two pixels of the

@@ -224,6 +224,23 @@ def counter_intervals(window, start):
     return intervals
 
 
+def world_stats_interval(frame):
+    """Locate the stats check, including a request if one was due."""
+    start = frame.get("sim_world_start_us")
+    total = frame.get("world_systems_us", {}).get("sim_world.proc")
+    phases = frame.get("sim_world_us", {})
+    # SimWorld measures adjacent phases from the same start. The residual
+    # 'other' is after stats and cannot be charged to the request.
+    preceding = [phases.get(f"world_{k}_us") for k in ("rebase", "viewer", "pending", "horizon", "interior")]
+    duration = phases.get("world_stats_us")
+    tail = phases.get("other")
+    if any(type(v) is not int or v < 0 for v in (start, total, *preceding, duration, tail)):
+        return None, None
+    if sum(preceding) + duration + tail != total or start + total > round(frame["frame_ms"] * 1000):
+        return None, None
+    return start + sum(preceding), duration
+
+
 def report(frame, samples, times):
     end = frame["unix_ms"]
     start = end - frame["frame_ms"]
@@ -270,9 +287,17 @@ def report(frame, samples, times):
             result["resident_gap"] = dict(gap, duration_us=duration_us, coverage=coverage)
         result["resident_window"] = stats
     visibility = frame.get("visibility", {})
+    setup = frame.get("batch_setup", {})
+    stats_start, stats_duration = world_stats_interval(frame)
     write = frame.get("crowd_write", {})
     drive = frame.get("near_drive", {})
     rig = frame.get("near_rig", {})
+    pose = frame.get("pose", {})
+    guide = pose.get("guide", {})
+    transform = pose.get("rig_transform", {})
+    aim = pose.get("aim", {})
+    spine = pose.get("spine", {})
+    eyes = pose.get("eyes", {})
     # Both probes time the same PeopleSystem callback. Only the walk
     # nests its offset and duration inside the capsule counts.
     if "collision_tick" in frame:
@@ -283,8 +308,15 @@ def report(frame, samples, times):
     for name, offset, duration in (
         ("near_drive_window", drive.get("start_us"), drive.get("duration_us")),
         ("near_rig_window", rig.get("start_us"), rig.get("duration_us")),
+        ("guide_window", guide.get("start_us"), guide.get("duration_us")),
+        ("rig_transform_window", transform.get("start_us"), transform.get("duration_us")),
+        ("aim_window", aim.get("start_us"), aim.get("duration_us")),
+        ("spine_window", spine.get("start_us"), spine.get("duration_us")),
+        ("eyes_window", eyes.get("start_us"), eyes.get("duration_us")),
         ("crowd_write_window", write.get("start_us"), write.get("duration_us")),
         ("visibility_window", visibility.get("start_us"), visibility.get("duration_us")),
+        ("batch_setup_window", setup.get("start_us"), setup.get("duration_us")),
+        ("world_stats_window", stats_start, stats_duration),
         ("physics_step_window", step_start, step_us),
         ("sim_world_window", frame.get("sim_world_start_us"), frame.get("world_systems_us", {}).get("sim_world.proc")),
     ):
@@ -337,7 +369,7 @@ def walk_frames(walk):
     # A shared frame's full walk record carries physics timestamps that
     # the shorter people update omits. Prefer it when peaks coincide.
     for key in ("longest", "vegetation_peak", "client_peak", "receive_peak", "sim_world_peak",
-                "dispatch_peak", "collision_peak", "debris_peak", "people_peak"):
+                "stats_check_peak", "stats_request_peak", "dispatch_peak", "collision_peak", "debris_peak", "people_peak"):
         peak = walk.get(key, {})
         if "unix_ms" in peak:
             frames.setdefault(peak["frame"], peak)

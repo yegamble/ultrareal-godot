@@ -1,6 +1,29 @@
 extends TestCase
 
 
+# The scalp, beard and skin can request unrelated heights in any order.
+# Compare against the original cubic at knots and between sampled rings.
+func test_skull_sections_keep_the_resident_profile() -> void:
+	for kind: String in ["male", "child"]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var adult := clampf((m.p.age - 10.0) / 8.0, 0.0, 1.0)
+		for v: float in [0.6, 0.173, 0.513, 0.0, 0.4, 0.087, 0.388, 0.242, 0.474, -0.05]:
+			m._head_section(v)
+			var t := v / 0.6
+			var width := HumanMesh._cr(m._jaw_width, t) * (1.0 + m._jaw * (1.0 - smoothstep(0.09, 0.42, v)))
+			width *= 1.0 - m._jaw_taper * (1.0 - smoothstep(0.08, 0.34, v))
+			var shape := HumanMesh._cr(m._face_exp, t) + m._jaw_angle * (1.0 - smoothstep(0.18, 0.45, v))
+			var front := HumanMesh._cr(m._face_depth, t)
+			var rear := HumanMesh._cr(m._back_depth, t)
+			check_eq(m._axis_x, width * m.p.head_w * 0.5, "jaw width")
+			check_eq(m._front_exp, shape, "jaw curvature")
+			check_eq(m._front_z, front * m.p.head_d * 0.5 * lerpf(0.91, 1.0, adult), "forehead depth")
+			check_eq(m._rear_z, rear * m.p.head_d * 0.5, "individual nape depth")
+
+
 # Measure where a shader landmark falls between two actual mesh vertices.
 # Normalize to a 230 mm head to separate placement from overall stature.
 func _span(m: HumanMesh, level: float, u: float) -> float:
@@ -240,6 +263,69 @@ func test_lip_corner_bend_and_beard_alignment() -> void:
 		check_eq(strongest._uv[corner], strongest._uv[corner + count], "rounded vowel samples the same lip pad")
 
 
+func test_dark_beard_cheek_cuts_share_the_same_lip_and_jaw() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var m := HumanMesh.new()
+	m.p = BodyParams.from_identity(Capture.RESIDENTS[4])
+	m.j = HumanSkeleton.joints(m.p)
+	m._trunk(52)
+	# Keep the negative-seed resident's face fixed. Change just the cut.
+	var first := m._v.size()
+	m._beard(23)
+	var count := m._v.size() - first
+	var columns := count / 23
+	m.p.seed = -1
+	m._beard(23)
+	m.p.seed = 1
+	m._beard(23)
+	var centre := first + 14 * columns + columns / 2
+	for side: int in [-1, 1]:
+		var cheek := centre + side * 8
+		check_eq(m._v[cheek], m._v[cheek + 2 * count], "same cut for either seed sign")
+		check(m._c0[4 * cheek + 3] < 0.52 and m._c0[4 * (cheek + count) + 3] > 0.88,
+				"two distinct full beard outlines")
+		# The sparse rim must enter the cheek, even where the raised
+		# shell of the fuller style still catches light.
+		var th := HumanMesh._theta(columns / 2 + side * 8, columns)
+		var skin := m._face_r(cos(th), sin(th), m._c0[4 * cheek + 1])
+		var axis := -0.012 * m.p.height / 1.75
+		var point := m._v[cheek]
+		var full := m._v[cheek + count]
+		check(Vector2(point.x, point.z - axis).length() < skin, "bury the sparse edge in skin")
+		check(Vector2(full.x, full.z - axis).length() > skin, "retain the fuller cheek")
+		var jaw := cheek - 3 * columns
+		check_eq(m._v[jaw], m._v[jaw + count], "keep the lower jaw")
+		check(m._c0[4 * jaw + 3] > 0.85, "both cuts remain full below the rim")
+	var lip := centre - 2 * columns
+	check_eq(m._v[lip], m._v[lip + count], "moustache stays against the lip")
+
+
+func test_full_beard_normals_follow_both_cheeks() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for cut: int in [-2, -1]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(Capture.RESIDENTS[4])
+		m.p.seed = cut
+		m.p.beard = true
+		m.j = HumanSkeleton.joints(m.p)
+		var normals: PackedVector3Array = m._build()[Mesh.ARRAY_NORMAL]
+		var first := 0
+		while first < normals.size() and m._c0[first * 4] != HumanMesh.PART_BEARD:
+			first += 1
+		if not check(first < normals.size(), "full beard present"):
+			return
+		# Compare the nearest skin ring (0.286) to the beard at 0.280
+		# head heights. The old rim tipped up to 15 degrees away.
+		var skin := m._jaw_start + 15 * m._jaw_columns + m._jaw_columns / 2
+		var hair := first + 14 * HumanMesh.BEARD_COLUMNS + HumanMesh.BEARD_COLUMNS / 2
+		for side: int in [-1, 1]:
+			for col: int in range(7, 12):
+				var cheek := skin + side * roundi(float(col * m._jaw_columns) / HumanMesh.BEARD_COLUMNS)
+				var n := normals[hair + side * col]
+				check(n.is_normalized(), "unit beard normal")
+				check(n.angle_to(normals[cheek]) < deg_to_rad(6.0), "keep the cheek plane through the rim")
+
+
 func test_full_silver_beard_turns_under_the_cheek() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var m := HumanMesh.new()
@@ -338,6 +424,26 @@ func test_recessed_ear_light() -> void:
 			var canal := m._c0[4 * (ear + 60) + 3]
 			check(canal > 0.0 and canal < bowl and bowl < 0.25, "canal and inner bowl in shade")
 			check(ridge > 1.5 * bowl and ridge < rim and rim == 1.0, "light reaches the raised folds")
+
+
+func test_upper_ear_turns_in_toward_the_temple() -> void:
+	for kind: String in ["child", "female", "male", "elder"]:
+		var p := BodyParams.from_identity(BodyParams.canonical(kind))
+		for side: float in [-1.0, 1.0]:
+			var m := HumanMesh.new()
+			m.p = p
+			m._ear(side)
+			# Compare the upper and rear arc of the rolled outer rim,
+			# scaled to a 230 mm head. Its widest part is below the tip.
+			var rim := 24
+			var top := side * m._v[rim + 3].x
+			var upper := side * m._v[rim + 4].x
+			var middle := side * m._v[rim + 5].x
+			var back := side * m._v[rim + 6].x
+			var mm := 230.0 / p.head_h
+			check_near((maxf(middle, back) - top) * mm, 5.5, 2.0, "tip rolls toward the temple")
+			check((middle - upper) * mm > 2.0, "upper rim curves inward")
+			check(absf(middle - back) * mm < 1.0, "two samples form the broad rear arc")
 
 
 func test_ear_bowl_and_tragus() -> void:
@@ -671,6 +777,39 @@ func test_silver_beard_retains_colour_separation() -> void:
 	check_eq(Capture.silver_edge(image, patch), Vector2(10, 40), "taper to lighter hair")
 	image.fill_rect(Rect2i(1, 6, 3, 2), Color8(50, 50, 50))
 	check_eq(Capture.silver_edge(image, patch), Vector2(10, 40), "shadow under the cheek")
+
+
+func test_profile_corner_fades_into_the_cheek() -> void:
+	const Profile = preload("res://devtools/people_hair_profile.gd")
+	var image := Image.create(12, 12, false, Image.FORMAT_RGB8)
+	var at := Vector2i(4, 3)
+	image.fill(Color.BLACK)
+	check(not Profile.corner_passes(Profile.profile_corner(image, at)), "missing cheek")
+	for level: int in [60, 120]:
+		image.fill(Color8(level, level, level))
+		image.set_pixelv(at, Color.BLACK)
+		check(not Profile.corner_passes(Profile.profile_corner(image, at)), "one dark pixel")
+		image.fill_rect(Rect2i(at, Vector2i(3, 2)), Color.BLACK)
+		check(not Profile.corner_passes(Profile.profile_corner(image, at)), "blocked corner")
+		var shade := level * 3 / 4
+		image.fill_rect(Rect2i(at, Vector2i(3, 2)), Color8(shade, shade, shade))
+		var contrast := Profile.profile_corner(image, at)
+		check_near(contrast, 0.25, 0.001, "same shade across exposure")
+		check(Profile.corner_passes(contrast), "visible corner")
+
+
+func test_profile_beard_needs_a_gradual_drop_and_density() -> void:
+	const Profile = preload("res://devtools/people_hair_profile.gd")
+	var image := Image.create(30, 24, false, Image.FORMAT_RGB8)
+	var eye := Vector2i(2, 1)
+	for width: int in [1, 4]:
+		for x: int in 10:
+			var v := 90 + mini(x, width) * 40 / width
+			image.fill_rect(Rect2i(17 + x, 16, 1, 6), Color8(v, v, v))
+		var edge := Profile.profile_beard(image, eye)
+		check_eq(edge, Vector2(40 / width, 40), "scan from the bright right cheek")
+		check_eq(Profile.beard_passes(edge), width == 4, "reject a single step")
+	check(not Profile.beard_passes(Vector2(3, 12)), "reject washed-out hair")
 
 
 func test_beard_edge_distinguishes_a_taper_from_missing_hair() -> void:
@@ -1188,6 +1327,25 @@ func test_crown_taper_above_the_temples() -> void:
 			check_near(_vault_width(far, 0.992), width, 0.0008, "matching crown at crowd detail")
 		if kind != "child":
 			check(high - low > 0.018, "adult crowns vary with the resident's head proportions")
+
+
+func test_forehead_rounds_out_of_the_brow() -> void:
+	# Compare the skull before adding the bridge and eyebrow relief.
+	# Scale all depths to the same 230 mm head as the hm08 sections.
+	var shallow := 0.0
+	for depth: float in [0.97, 1.03]:
+		var p := BodyParams.from_identity(BodyParams.canonical("female"))
+		p.head_d = p.head_h * 0.85 * depth
+		var m := _profile_mesh(p, false)
+		var scale := 230.0 / p.head_h
+		var brow := m._head_r(0.0, 1.0, 0.60, false)
+		var setback := (brow - m._head_r(0.0, 1.0, 0.65, false)) * scale
+		check_near(setback, 0.95, 0.50, "forehead recedes gently above the brow")
+		check_near((brow - m._head_r(0.0, 1.0, 0.70, false)) * scale, 4.13, 0.65, "forehead turns back into the crown")
+		if shallow == 0.0:
+			shallow = setback
+		else:
+			check(shallow > setback + 0.35, "the deeper vault stays fuller above the brow")
 
 
 func test_forward_cheek_normals() -> void:

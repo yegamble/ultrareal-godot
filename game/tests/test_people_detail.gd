@@ -2267,6 +2267,37 @@ func test_jacket_release() -> void:
 	rig.free()
 
 
+func test_vest_sleeve_contact() -> void:
+	for side: float in [-1.0, 1.0]:
+		for mode: int in 3:
+			var m := HumanMesh.new()
+			m.p = BodyParams.from_identity(BodyParams.canonical("male"))
+			m.p.top = BodyParams.Top.KNIT if mode == 1 else BodyParams.Top.VEST
+			m.p.sleeve = 1.0
+			m.j = HumanSkeleton.joints(m.p)
+			m.crowd = mode == 2
+			m.detail = HumanMesh.DETAIL_CROWD if m.crowd else HumanMesh.DETAIL_NEAR
+			var n := 6 if m.crowd else HumanMesh.ARM_SIDES
+			m._arm(side, n)
+			check_eq(m._v.size(), 50 if m.crowd else 19 * n + 1, "same sleeve and cap budget")
+			if mode != 0:
+				for i: int in m._v.size():
+					check_eq(m._c0[4 * i + 3], 1.0, "plain sleeves and shared rigs have no vest contact")
+				continue
+			var shoulder := HumanSkeleton.L_SHOULDER if side > 0.0 else HumanSkeleton.R_SHOULDER
+			var cap_height := (m._v[-1].y - m.j[shoulder + 1].y) * 1.75 / m.p.height
+			check(cap_height > 0.030 and cap_height < 0.040, "cap stays inside the quilted shoulder")
+			# At the biceps, front and back still meet the vest
+			# while the outer sleeve is already clear of the armhole.
+			for col: int in [0, 7]:
+				var rim := m._c0[4 * (3 * n + col) + 3]
+				var outer := m._c0[4 * (3 * n + col + 3) + 3]
+				check(rim > 0.50 and rim < 0.80 and outer > 0.95, "round opening with a lit sleeve face")
+				check(m._c0[4 * (col + 3) + 3] < 0.80, "top of cap stays under the edge")
+			for i: int in range(8 * n, 19 * n):
+				check_eq(m._c0[4 * i + 3], 1.0, "shadow ends above the elbow")
+
+
 func test_overshirt_sleeve_grain() -> void:
 	var identity := BodyParams.canonical("male")
 	identity.appearance_seed = 11
