@@ -3083,9 +3083,9 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		var upper_side := 0.0
 		var upper_reach := 0.0
 		if temple_arc > 0.0 and ri > 3:
-			# On a younger receding cut the upper rows climb farther
-			# over the skull and round forward above the sideburn.
-			upper_side = 0.11 * temple_arc * smoothstep(3.0, 6.0, ri)
+			# Keep the dense row against the ear. On a younger receding
+			# cut, spread the thinning rows higher over the skull.
+			upper_side = (0.11 if ri == 4 else 0.15) * temple_arc * smoothstep(3.0, 6.0, ri)
 			upper_reach = temple_reach * smoothstep(7.0, 5.0, ri)
 		if dark_cut and temple_arc > 0.0:
 			short_arc = temple_arc * smoothstep(1.0, 3.0, ri) * smoothstep(6.0, 4.5, ri)
@@ -3154,7 +3154,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 					# Keep the base against the helix. Stretch the tufts
 					# with the cut and follow the skull at their new height.
 					var rear := smoothstep(-0.15, -0.56, sz)
-					v += upper_side * (rear if ri == 4 else 0.55 + 0.45 * rear)
+					v += upper_side * (rear if ri == 4 else 0.63 + 0.37 * rear)
 				# Show more scalp through the last two visible rows.
 				var thinning := 0.0
 				if not crowd and ri < 3 and sz < NAPE_START:

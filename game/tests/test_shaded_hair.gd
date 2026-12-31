@@ -202,3 +202,19 @@ func test_shaded_side_step_finds_a_hard_upper_edge() -> void:
 	check_near(Street.upper_step(crop, 140, 149), 0.04, 0.001, "smooth taper through shade")
 	crop.fill_rect(Rect2i(150, 85, 3, 1), Color8(60, 60, 60))
 	check_near(Street.upper_step(crop, 140, 149), 0.16, 0.001, "abrupt rise two pixels behind the centre")
+
+
+func test_sparse_tips_clear_the_band_above_both_ears() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	for age: int in [35, 65]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(Cast.RESIDENTS[4])
+		m.p.age = age
+		m._hair_shell(20, BodyParams.HAIR_BALD, HumanMesh.PART_HAIR)
+		for col: int in [23, 43]:
+			var k := 4 * 44 + col
+			var dark := (m._v[k + 44].y - m._v[k].y) / m.p.head_h
+			var tip := (m._v[k + 88].y - m._v[k].y) / m.p.head_h
+			check_eq(dark > 0.085, age == 35, "last dense row lifts on younger cuts")
+			check_eq(tip > 0.130, age == 35, "sparse fibres spread above the dark side")
+			check(m._c0[4 * (k + 44) + 3] > 0.5 and m._c0[4 * (k + 88) + 3] < 0.5, "coverage thins out")
