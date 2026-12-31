@@ -51,7 +51,7 @@ var watch_next: float = 0.0
 var sight_check: float = 0.0
 var watch_id: int = 0
 var watch_car: VehicleTraffic.Car
-var last_seen: float = 0.0
+var last_batch: int = 0  # PeopleSystem batch number, independent of sample time
 
 # assigned resources
 var tier: int = 0                # 0 hidden, 1 crowd, 2 near
@@ -99,8 +99,11 @@ func set_identity(d: Dictionary) -> void:
 	look = CrowdRenderer.pack_look(params, clampf(float(d.get("skin", 100)) / 255.0, 0.0, 1.0))
 
 
-## Appends a batch sample; [param entered] clears the history (no interpolation).
-func push(time: float, p: Vector3, heading_rad: float, speed_ms: float, activity_id: int, flags: int) -> void:
+## Appends a sample. The entered bit of [param flags] clears interpolation history.
+## Returns the previous activity, including on re-entry, or -1 without history.
+func push(time: float, p: Vector3, heading_rad: float, speed_ms: float, activity_id: int, flags: int) -> int:
+	var prev := _last
+	var previous_activity := act[prev] if n > 0 else -1
 	if (flags & 2) != 0:
 		n = 0
 		head = 0
@@ -118,13 +121,13 @@ func push(time: float, p: Vector3, heading_rad: float, speed_ms: float, activity
 	sp[i] = speed_ms
 	act[i] = activity_id
 	fl[i] = flags
-	var prev: int = (i + RING - 1) % RING
 	if n > 1 and sp[i] == 0.0 and sp[prev] == 0.0 and px[i] == px[prev] and hd[i] == hd[prev] and act[i] == act[prev] and fl[i] == fl[prev]:
 		_steady_from = maxf(t[head], minf(_steady_from, t[prev]))
 	else:
 		_steady_from = INF
 		_steady_sampled = false
 		_steady_driven = false
+	return previous_activity
 
 
 func newest() -> int:

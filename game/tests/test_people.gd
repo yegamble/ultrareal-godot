@@ -2311,6 +2311,32 @@ func test_visible_stationary_suffix_obeys_delay_and_oldest_tie() -> void:
 	check(p.pos == Vector3.RIGHT and p.activity == HumanPose.ACT_TALK, "resampled after rewind")
 
 
+func test_batch_duplicates_do_not_mask_departures() -> void:
+	var sys := _system()
+	sys.set_process(false)
+	sys.set_physics_process(false)
+	var positions: Array[Vector3] = [Vector3.RIGHT, Vector3.LEFT]
+	sys._on_batch(_batch([5, 6] as Array[int], positions, HumanPose.ACT_WALK, 2))
+	var staying := sys.person(5)
+	# The number of entries still matches the active count, but one ID left.
+	sys._on_batch(_batch([5, 5] as Array[int], positions, HumanPose.ACT_IDLE))
+	check_eq(sys._residents, [staying], "count each distinct ID only once")
+	check(not sys.people.has(6), "drop missing ID even when batch size is unchanged")
+	check_eq(staying.n, 3, "keep both samples in arrival order")
+	check_eq(staying.px[staying.newest()], Vector3.LEFT, "second occurrence is latest")
+
+
+func test_push_reports_activity_before_wrap_and_reentry() -> void:
+	var p := Person.new()
+	for k: int in Person.RING + 3:
+		var previous := p.push(1.0, Vector3.ZERO, 0.0, 0.0, k % 7, 0)
+		check_eq(previous, (k - 1) % 7 if k > 0 else -1, "previous activity at sample %d" % k)
+	var before := p.push(1.0, Vector3.LEFT, 0.0, 0.0, HumanPose.ACT_IDLE, 2)
+	check_eq(before, (Person.RING + 2) % 7, "re-entry reports the activity before resetting history")
+	check_eq(p.n, 1, "reset the history on re-entry")
+	check_eq(p.push(1.0, Vector3.LEFT, 0.0, 0.0, HumanPose.ACT_WORK, 0), HumanPose.ACT_IDLE, "new history wins")
+
+
 func test_resident_scans_follow_membership() -> void:
 	var sys := _system()
 	sys.set_process(false)
