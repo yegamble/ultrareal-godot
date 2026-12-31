@@ -1447,7 +1447,18 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 				# Briefly glance aside when finding the next phrase.
 				glance = smoothstep(0.13, 0.19, turn) * (1.0 - smoothstep(0.25, 0.31, turn))
 				head_p += 0.08 * glance
-				head_p -= clampf(atan2(look_at_dir.y, Vector2(look_at_dir.x, look_at_dir.z).length()), -0.45, 0.45)
+				# Start with the crowd's eye share. Limit it to keep deep
+				# bows and leave upward travel for the listening nod.
+				var elevation := atan2(look_at_dir.y, Vector2(look_at_dir.x, look_at_dir.z).length())
+				var reserve := clampf(elevation * (0.40 - 0.25 * _seed_f), -0.045, 0.022)
+				# During the first gesture the chin lifts just as the
+				# eyes break contact down and sideways. For a shorter
+				# partner, let the neck take the tilt and soften that
+				# lift until the eyes are on their way back.
+				if reserve < 0.0:
+					var accent := smoothstep(0.0, 0.08, turn) * (1.0 - smoothstep(0.14, 0.24, turn))
+					reserve = lerpf(reserve, minf(-reserve, 0.015) * _gest, accent)
+				head_p -= clampf(elevation - reserve, -0.45, 0.45)
 		ACT_DISTRESS:
 			# Hands to the head, then arms crossed, alternating.
 			var cyc: float = sin(TAU * t / 9.0 + _seed_f * 4.0)
