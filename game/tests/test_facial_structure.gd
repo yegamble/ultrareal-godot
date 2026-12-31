@@ -1,6 +1,29 @@
 extends TestCase
 
 
+# The scalp, beard and skin can request unrelated heights in any order.
+# Compare against the original cubic at knots and between sampled rings.
+func test_skull_sections_keep_the_resident_profile() -> void:
+	for kind: String in ["male", "child"]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+		m.j = HumanSkeleton.joints(m.p)
+		m._trunk(52)
+		var adult := clampf((m.p.age - 10.0) / 8.0, 0.0, 1.0)
+		for v: float in [0.6, 0.173, 0.513, 0.0, 0.4, 0.087, 0.388, 0.242, 0.474, -0.05]:
+			m._head_section(v)
+			var t := v / 0.6
+			var width := HumanMesh._cr(m._jaw_width, t) * (1.0 + m._jaw * (1.0 - smoothstep(0.09, 0.42, v)))
+			width *= 1.0 - m._jaw_taper * (1.0 - smoothstep(0.08, 0.34, v))
+			var shape := HumanMesh._cr(m._face_exp, t) + m._jaw_angle * (1.0 - smoothstep(0.18, 0.45, v))
+			var front := HumanMesh._cr(m._face_depth, t)
+			var rear := HumanMesh._cr(m._back_depth, t)
+			check_eq(m._axis_x, width * m.p.head_w * 0.5, "jaw width")
+			check_eq(m._front_exp, shape, "jaw curvature")
+			check_eq(m._front_z, front * m.p.head_d * 0.5 * lerpf(0.91, 1.0, adult), "forehead depth")
+			check_eq(m._rear_z, rear * m.p.head_d * 0.5, "individual nape depth")
+
+
 # Measure where a shader landmark falls between two actual mesh vertices.
 # Normalize to a 230 mm head to separate placement from overall stature.
 func _span(m: HumanMesh, level: float, u: float) -> float:
@@ -375,6 +398,26 @@ func test_recessed_ear_light() -> void:
 			var canal := m._c0[4 * (ear + 60) + 3]
 			check(canal > 0.0 and canal < bowl and bowl < 0.25, "canal and inner bowl in shade")
 			check(ridge > 1.5 * bowl and ridge < rim and rim == 1.0, "light reaches the raised folds")
+
+
+func test_upper_ear_turns_in_toward_the_temple() -> void:
+	for kind: String in ["child", "female", "male", "elder"]:
+		var p := BodyParams.from_identity(BodyParams.canonical(kind))
+		for side: float in [-1.0, 1.0]:
+			var m := HumanMesh.new()
+			m.p = p
+			m._ear(side)
+			# Compare the upper and rear arc of the rolled outer rim,
+			# scaled to a 230 mm head. Its widest part is below the tip.
+			var rim := 24
+			var top := side * m._v[rim + 3].x
+			var upper := side * m._v[rim + 4].x
+			var middle := side * m._v[rim + 5].x
+			var back := side * m._v[rim + 6].x
+			var mm := 230.0 / p.head_h
+			check_near((maxf(middle, back) - top) * mm, 5.5, 2.0, "tip rolls toward the temple")
+			check((middle - upper) * mm > 2.0, "upper rim curves inward")
+			check(absf(middle - back) * mm < 1.0, "two samples form the broad rear arc")
 
 
 func test_ear_bowl_and_tragus() -> void:
