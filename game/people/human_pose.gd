@@ -1746,6 +1746,7 @@ func _rest_on_lap(weight: float) -> void:
 	var chest: Quaternion = spine * rot[HumanSkeleton.CHEST]
 	var origin: Vector3 = off[HumanSkeleton.SPINE] + spine * off[HumanSkeleton.CHEST]
 	var scale_m: float = p.height / 1.75
+	var height: float = 0.023 + 0.074 * p.limb_girth * (1.07 if p.sex == BodyParams.SEX_FEMALE else 1.0)
 	for side: int in 2:
 		var sg: float = 1.0 if side == 0 else -1.0
 		var leg: int = HumanSkeleton.L_UPPER_LEG if side == 0 else HumanSkeleton.R_UPPER_LEG
@@ -1753,24 +1754,24 @@ func _rest_on_lap(weight: float) -> void:
 		var parent: Quaternion = chest * rot[arm - 1]
 		var shoulder: Vector3 = origin + chest * off[arm - 1] + parent * off[arm]
 		var thigh: Vector3 = rot[leg] * off[leg + 1]
-		var up: Vector3 = Vector3.UP.slide(thigh.normalized())
+		var direction := thigh.normalized()
+		var up: Vector3 = Vector3.UP.slide(direction)
 		if up.length_squared() < 0.01:
 			continue
 		up = up.normalized()
 		var outside := Vector3(sg, 0.0, 0.0)
-		var height: float = 0.023 + 0.074 * p.limb_girth * (1.07 if p.sex == BodyParams.SEX_FEMALE else 1.0)
 		var upper: float = off[arm + 1].length()
 		var lower: float = off[arm + 2].length()
 		# On a high seat shorter arms may only reach the upper thigh.
 		# Intersect the wrist track with the sphere of reachable points.
+		var thigh_length := thigh.length()
 		var track: Vector3 = off[leg] + (up * height + outside * 0.035) * scale_m - shoulder
-		var direction := thigh.normalized()
 		var projection := track.dot(direction)
 		var radius := upper + lower - 0.003
 		var limit := sqrt(maxf(0.0, radius * radius - track.length_squared() + projection * projection)) - projection
 		# The upper thigh is thicker toward the hip.
-		track += up * (0.016 * scale_m * (1.0 - smoothstep(0.29, 0.54, limit / thigh.length())))
-		var reach := track + direction * clampf(limit, 0.0, thigh.length() * (0.56 + 0.045 * sg * _bias))
+		track += up * (0.016 * scale_m * (1.0 - smoothstep(0.29, 0.54, limit / thigh_length)))
+		var reach := track + direction * clampf(limit, 0.0, thigh_length * (0.56 + 0.045 * sg * _bias))
 		var flare := 0.55
 		if outdoors and p.bag == BodyParams.Bag.SATCHEL:
 			flare = 1.65 if side == 0 else 0.95
