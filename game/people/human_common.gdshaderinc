@@ -1007,10 +1007,15 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// bridge. The finer outer hairs thin out over the arch.
 						float bx = (q.x - 0.144) / 0.1;
 						float medial = small * (1.0 - smoothstep(-0.76, -0.06, bx));
+						// Vary the inner slope independently of the resting height.
+						// Ease the dip on a glance, leaving room for the listener's
+						// brow lift. Use stable traits so the brow stays off the
+						// syllable rhythm of the jaw.
+						float ease = medial * (0.20 + 0.80 * hh_hash(rest.xz)) * (1.0 - 0.45 * L.attention.z);
 						float brow_y = 0.068 + trait * 0.019 - (0.010 + 0.019 * trait) * bx * bx + 0.005 * bx + uv.x * 0.018;
 						brow_y += 0.016 + 0.006 * small + (0.014 * rest.y + 0.009 * side) * (1.0 - 0.44 * bx);
 						brow_y += 0.017 * L.attention.z * (0.9 - 0.27 * bx + uv.x);
-						brow_y -= (0.010 - 0.006 * trait) * medial;
+						brow_y += 0.010 * ease - (0.010 - 0.006 * trait) * medial;
 						float dy = q.y - brow_y;
 						float tail = smoothstep(0.0, 1.0, bx);
 						// Spread the unresolved hairs up from the moving root.
@@ -1033,7 +1038,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						albedo = mix(albedo, root, brow * density);
 						// Carry the penumbra below the moving arch. Let it
 						// narrow into the tail and stop above the lash.
-						float shelter = 0.30 * medial + 0.145 * arch;
+						float shelter = 0.30 * medial - 0.11 * ease + 0.145 * arch;
 						occl *= 1.0 - shelter * taper * (1.0 - smoothstep(0.0, 0.047 + 0.019 * arch, abs(dy + 0.017)));
 					}
 					// At a grazing angle the canthus and the lash merge into
