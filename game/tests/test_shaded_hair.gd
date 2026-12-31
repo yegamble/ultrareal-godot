@@ -52,6 +52,11 @@ func test_dark_stubble_rounds_into_the_band_above_each_ear() -> void:
 			var low := m._c0[4 * (tip - 44) + 3]
 			var high := m._c0[4 * (tip + 44) + 3]
 			check_near(m._c0[4 * tip + 3], 0.5 * (low + high), 0.07, "even advance above the sideburn")
+			for row: int in [4, 5]:
+				var end := row * 44 + 11 + side * 9
+				var tip_skin := -m._uv[end].y
+				var next_skin := -m._uv[end + side].y
+				check(tip_skin > 0.84 and tip_skin > next_skin, "scalp shows through the leading tuft")
 			var ear := 4 * 44 + 11 + side * 11
 			var core := m._c0[4 * ear + 3]
 			var upper := m._c0[4 * (ear + 44) + 3]

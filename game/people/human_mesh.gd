@@ -3325,6 +3325,8 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 					# Fill the upper side, tapering off before the nape and forehead.
 					var fill := smoothstep(-0.66, -0.30, sz) * smoothstep(0.27, 0.14, sz)
 					mask = lerpf(mask, coverage, 0.37 * short_arc * fill)
+					# Let more scalp show through the forward tips without cutting off the tufts.
+					hair_uv = lerpf(hair_uv, -0.91, 0.78 * short_arc * smoothstep(0.0, 0.28, sz))
 			# Blend the lower roots toward skin. Keep dense fibres
 			# above the material's discard threshold even at minimum noise.
 			_head_vert(start + i, pos, Vector2(th / TAU, hair_uv), part, v, flow / TAU, minf(mask, 1.0 - fade) * density)
