@@ -74,6 +74,10 @@ void vertex() {
 		// At the upper corner the forward tufts are already sparse.
 		// Continue their fade even after the dense band has ended.
 		UV.y = mix(UV.y, -scalp, max(side, tip * thinning));
+		// Let scalp show through the last short fibres before coverage
+		// falls below the cutout. Keep the dense band against the ear.
+		float sparse = smoothstep(0.61, 0.79, CUSTOM0.y) * (1.0 - smoothstep(0.46, 0.89, CUSTOM0.w));
+		UV.y = mix(UV.y, -1.0, sparse);
 		// Flow uses CUSTOM0.z. Carry the gap fraction in the spare
 		// angular coordinate. Overlapping roots expose less skin than
 		// the thinner temple hairs, even when the tufts share a pixel.

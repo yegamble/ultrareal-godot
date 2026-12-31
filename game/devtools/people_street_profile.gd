@@ -123,15 +123,27 @@ func _capture_profile(p: Person, hold_lid: bool) -> bool:
 		if i == 1 or i == 2:
 			var bends := PackedFloat32Array()
 			var steps := PackedFloat32Array()
+			var tips := PackedFloat32Array()
+			var rear := PackedFloat32Array()
 			var continuous := 0
 			for image: Image in samples:
 				var edge := temple_edge(image, i == 2)
 				bends.append(edge.x)
 				steps.append(edge.y)
+				if i == 2:
+					tips.append(upper_step(image, 140, 149))
+					rear.append(upper_step(image, 140, 160))
+				else:
+					tips.append(upper_step(image, 163, 171))
 				if temple_edge_passes(edge):
 					continuous += 1
 			bends.sort()
 			steps.sort()
+			tips.sort()
+			print("Upper side step ", tips[SAMPLES / 2])
+			if not rear.is_empty():
+				rear.sort()
+				print("Upper rear step ", rear[SAMPLES / 2])
 			print("Temple at ", ANGLES[i], " rad, bend px ", bends[SAMPLES / 2],
 					" step fraction ", steps[SAMPLES / 2], " passing ", continuous)
 			if continuous <= SAMPLES / 2:
@@ -199,6 +211,26 @@ static func temple_edge_passes(edge: Vector3) -> bool:
 	return edge.x <= 1.0 and edge.y <= 0.75 and edge.z >= 0.15
 
 
+# Above the ear the cropped side can meet skin in a horizontal line
+# even when its leading edge is soft. Measure the largest increase in
+# contrast over one row. Try five adjacent strips so the edge cannot
+# escape by shifting one pixel. Follow the skin brightness on each row.
+static func upper_step(image: Image, temple_x: int, hair_x: int) -> float:
+	var peak := 0.0
+	for x: int in range(hair_x - 2, hair_x + 3):
+		var last := 0.0
+		for y: int in range(78, 86):
+			var skin := _patch_light(image, temple_x - 1, y, 3, 1)
+			var hair := _patch_light(image, x - 1, y, 3, 1)
+			if skin <= 0.0:
+				return INF
+			var contrast := 1.0 - hair / skin
+			if y > 78:
+				peak = maxf(peak, contrast - last)
+			last = contrast
+	return peak
+
+
 # Compare equal patches in the 90° crop. The bare temple, upper
 # tufts and side behind the ear share the same shade. Check both
 # heights so a dark nape cannot hide a missing upper band.
@@ -213,10 +245,10 @@ static func clipped_side_passes(image: Image) -> bool:
 	return true
 
 
-static func _patch_light(image: Image, x: int, y: int) -> float:
+static func _patch_light(image: Image, x: int, y: int, width: int = 5, height: int = 4) -> float:
 	var total := 0.0
-	for row: int in range(y, y + 4):
-		for col: int in range(x, x + 5):
+	for row: int in range(y, y + height):
+		for col: int in range(x, x + width):
 			total += image.get_pixel(col, row).get_luminance()
 	return total
 
@@ -260,6 +292,7 @@ static func _check_lid(samples: Array[Image], at: Vector2i, include_outer: bool 
 		return false
 	var drops := PackedFloat32Array()
 	var contrast := PackedFloat32Array()
+	var warmth := PackedFloat32Array()
 	var good := 0
 	for frame: Image in samples:
 		var pair := Cast.lower_lid_falloff(frame, at)
@@ -269,10 +302,35 @@ static func _check_lid(samples: Array[Image], at: Vector2i, include_outer: bool 
 			pair.x = maxf(pair.x, Cast.lower_lid_falloff(frame, at + Vector2i.RIGHT).x)
 		drops.append(pair.x)
 		contrast.append(pair.y)
-		if pair.x <= 0.05 and pair.y >= 0.35:
+		var lash := Vector2i(maxi(0, at.x - 2), at.y + 2)
+		var tint := eye_warmth(frame, lash)
+		warmth.append(tint)
+		# In this shaded replay the old red lash exceeded the cheek
+		# by roughly 0.13 to 0.16 even when the lid was continuous.
+		if pair.x <= 0.05 and pair.y >= 0.35 and tint <= 0.13:
 			good += 1
 	drops.sort()
 	contrast.sort()
+	warmth.sort()
 	var mid := samples.size() / 2
+	print("Eye minus cheek warmth ", warmth[mid])
 	print("Eye ", at, " median drop ", drops[mid], " median contrast ", contrast[mid], " passing ", good)
 	return good > mid
+
+
+# At five metres the lash, iris and adjacent skin share pixels. Compare
+# the 3×2 patch with the same area on the cheek. Summing before division
+# reduces the influence of dark individual samples.
+static func eye_warmth(frame: Image, corner: Vector2i) -> float:
+	var delta := 0.0
+	for offset: int in [0, 5]:
+		var rgb := Color(0, 0, 0)
+		for y: int in 2:
+			for x: int in 3:
+				rgb += frame.get_pixelv(corner + Vector2i(x, y + offset))
+		var total := rgb.r + rgb.g + rgb.b
+		if total <= 0.0:
+			return INF
+		var red := (rgb.r - rgb.g) / total
+		delta += red if offset == 0 else -red
+	return delta

@@ -1315,7 +1315,11 @@ func _trunk(n: int) -> void:
 				var rad: Vector2 = Vector2(x, z)
 				var rl: float = rad.length()
 				var dir: Vector2 = rad / rl if rl > 1e-6 else Vector2(cx, sz)
-				rl += _trunk_bumps(x, yy, sz, s) * (0.65 if fit > 0.0 else 1.0)
+				# Chest, neck and back profiles are even in x. Reuse the
+				# head's half-ring buffer before applying asymmetric folds.
+				if i <= n / 2:
+					radii[i] = _trunk_bumps(x, yy, sz, s) * (0.65 if fit > 0.0 else 1.0)
+				rl += radii[mini(i, n - i)]
 				rl += fit * s
 				if folds > 0.0:
 					rl += s * folds * (0.0035 * sin(9.0 * th + rise * 3.0) + 0.005 * sin(33.0 * rise + 3.0 * cx + 1.5 * sz))
@@ -3079,9 +3083,9 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 		var upper_side := 0.0
 		var upper_reach := 0.0
 		if temple_arc > 0.0 and ri > 3:
-			# On a younger receding cut the upper rows climb farther
-			# over the skull and round forward above the sideburn.
-			upper_side = 0.11 * temple_arc * smoothstep(3.0, 6.0, ri)
+			# Keep the dense row against the ear. On a younger receding
+			# cut, spread the thinning rows higher over the skull.
+			upper_side = (0.11 if ri == 4 else 0.15) * temple_arc * smoothstep(3.0, 6.0, ri)
 			upper_reach = temple_reach * smoothstep(7.0, 5.0, ri)
 		if dark_cut and temple_arc > 0.0:
 			short_arc = temple_arc * smoothstep(1.0, 3.0, ri) * smoothstep(6.0, 4.5, ri)
@@ -3150,7 +3154,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 					# Keep the base against the helix. Stretch the tufts
 					# with the cut and follow the skull at their new height.
 					var rear := smoothstep(-0.15, -0.56, sz)
-					v += upper_side * (rear if ri == 4 else 0.55 + 0.45 * rear)
+					v += upper_side * (rear if ri == 4 else 0.63 + 0.37 * rear)
 				# Show more scalp through the last two visible rows.
 				var thinning := 0.0
 				if not crowd and ri < 3 and sz < NAPE_START:
