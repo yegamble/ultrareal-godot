@@ -113,7 +113,7 @@ func _capture_profile(p: Person) -> bool:
 		# Sample both front eyes and the unobstructed eye at 43 degrees.
 		if i <= 1:
 			for x: int in ([800, 816] if i == 0 else [792]):
-				if not _check_lid(samples, Vector2i(x, 457) - CROP.position):
+				if not _check_lid(samples, Vector2i(x, 457) - CROP.position, i == 1):
 					passed = false
 		elif i == 2:
 			var seams := PackedFloat32Array()
@@ -146,7 +146,7 @@ static func temple_seam(image: Image) -> float:
 
 # A single subpixel phase can hide a bright rim. Measure a sequence after
 # the history has settled and require the eye itself to remain distinct.
-static func _check_lid(samples: Array[Image], at: Vector2i) -> bool:
+static func _check_lid(samples: Array[Image], at: Vector2i, include_outer: bool = false) -> bool:
 	if samples.size() != SAMPLES:
 		return false
 	var drops := PackedFloat32Array()
@@ -154,6 +154,10 @@ static func _check_lid(samples: Array[Image], at: Vector2i) -> bool:
 	var good := 0
 	for frame: Image in samples:
 		var pair := Cast.lower_lid_falloff(frame, at)
+		# At 43 degrees a line can survive just outside the iris. Check
+		# both strips on the same draw, keeping contrast at the iris.
+		if include_outer:
+			pair.x = maxf(pair.x, Cast.lower_lid_falloff(frame, at + Vector2i.RIGHT).x)
 		drops.append(pair.x)
 		contrast.append(pair.y)
 		if pair.x <= 0.05 and pair.y >= 0.35:

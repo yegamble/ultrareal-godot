@@ -2862,6 +2862,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 	# A short arc reaches the sideburn before it recedes with age.
 	var temple_arc := smoothstep(62.0, 33.0, p.age) if bald and not crowd else 0.0
 	var sideburn := 0.098 * temple_arc
+	var temple_reach := 0.135 * temple_arc
 	for i: int in n:
 		var th: float = TAU * float(i) / float(n)
 		if short_cut and i <= 22:
@@ -3081,7 +3082,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			# On a younger receding cut the upper rows climb farther
 			# over the skull and round forward above the sideburn.
 			upper_side = 0.11 * temple_arc * smoothstep(3.0, 6.0, ri)
-			upper_reach = 0.135 * temple_arc * smoothstep(7.0, 5.0, ri)
+			upper_reach = temple_reach * smoothstep(7.0, 5.0, ri)
 		if dark_cut and temple_arc > 0.0:
 			short_arc = temple_arc * smoothstep(1.0, 3.0, ri) * smoothstep(6.0, 4.5, ri)
 			# Above the ear the tip curves back to meet the higher
@@ -3314,6 +3315,18 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				var crest := sweep_height * _g(cross, 0.64) * smoothstep(0.0, 0.7, sz) * 0.73
 				crest *= smoothstep(0.7, 0.88, v) * (1.0 - smoothstep(0.936, 0.994, v)) * mask
 				pos += sweep_lift * crest
+			# Dark stubble rounds forward over two rows. Change coverage
+			# after positioning the fibres so they still lie against the ear.
+			if short_arc > 0.0 and ri >= 3 and sz > -0.66 and sz < 0.40:
+				if ri == 3 and sz > 0.0:
+					var tip := sz - sideburn - 0.5 * temple_reach
+					mask = coverage * taper[i].z * smoothstep(cut_end, -0.04, tip)
+				elif ri > 3:
+					# Fill the upper side, tapering off before the nape and forehead.
+					var fill := smoothstep(-0.66, -0.30, sz) * smoothstep(0.27, 0.14, sz)
+					mask = lerpf(mask, coverage, 0.37 * short_arc * fill)
+					# Let more scalp show through the forward tips without cutting off the tufts.
+					hair_uv = lerpf(hair_uv, -0.91, 0.78 * short_arc * smoothstep(0.0, 0.28, sz))
 			# Blend the lower roots toward skin. Keep dense fibres
 			# above the material's discard threshold even at minimum noise.
 			_head_vert(start + i, pos, Vector2(th / TAU, hair_uv), part, v, flow / TAU, minf(mask, 1.0 - fade) * density)

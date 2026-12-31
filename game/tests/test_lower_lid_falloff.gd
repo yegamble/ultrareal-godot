@@ -84,3 +84,17 @@ func test_street_lid_uses_the_settled_sequence_and_preserves_the_iris() -> void:
 	phases.fill(smooth)
 	phases.pop_back()
 	check(not Street._check_lid(phases, Vector2i.ZERO), "incomplete replay")
+
+
+func test_outer_lid_can_darken_while_the_centre_passes() -> void:
+	var patch := Image.create(5, 9, false, Image.FORMAT_RGB8)
+	var clear := _frame(90, 180)
+	patch.blit_rect(clear, Rect2i(0, 0, 4, 9), Vector2i.ZERO)
+	patch.blit_rect(clear, Rect2i(3, 0, 1, 9), Vector2i(4, 0))
+	var phases: Array[Image] = []
+	phases.resize(13)
+	phases.fill(patch)
+	check(Street._check_lid(phases, Vector2i.ZERO, true), "smooth outer corner")
+	patch.set_pixel(4, 5, Color8(130, 130, 130))
+	check(Street._check_lid(phases, Vector2i.ZERO), "centre alone misses the line")
+	check(not Street._check_lid(phases, Vector2i.ZERO, true), "outer dip over five percent")
