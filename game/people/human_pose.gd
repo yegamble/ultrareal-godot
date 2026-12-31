@@ -815,8 +815,9 @@ func _update(dt: float, trace_near: bool = false) -> void:
 		_hair_motion(dt)
 		if trace_near:
 			FrameProbe.end(&"people.upper_hair", hair_start)
+	var sub_start := 0
 	if trace_near:
-		FrameProbe.end(&"people.pose_upper", phase_start)
+		sub_start = FrameProbe.end(&"people.pose_upper", phase_start)
 		phase_start = Time.get_ticks_usec()
 	# --- legs ---
 	var inv: Transform3D = root.affine_inverse() if w_lie > 0.001 else inv_root
@@ -855,12 +856,15 @@ func _update(dt: float, trace_near: bool = false) -> void:
 			_resting_leg(side, ank_s, sk_yaw, fpitch)
 		else:
 			_solve_leg(side, ank_s, sk_yaw, fpitch, release)
-	var adjust_start := 0
 	if trace_near:
 		var solve_us := Time.get_ticks_usec() - phase_start
+		# Record the gap between the two phase clocks after timing IK.
+		# A pause in probe bookkeeping belongs to neither solver.
+		FrameProbe.record_peak(&"people.upper_leg_gap", sub_start, phase_start - sub_start,
+				&"upper_leg_gap_start_us", &"upper_leg_gap_max_us")
 		FrameProbe.count(&"leg_pair_us", solve_us)
 		FrameProbe.counts[&"slowest_leg_pair_us"] = maxi(solve_us, int(FrameProbe.counts.get(&"slowest_leg_pair_us", 0)))
-		adjust_start = Time.get_ticks_usec()
+		sub_start = Time.get_ticks_usec()
 	if p.bag == BodyParams.Bag.SATCHEL:
 		# Clear the rising thigh before bringing the bag across the lap.
 		var lift := 0.142 * s - clampf(seat_h - 0.44 * s, 0.0, 0.018 * s)
@@ -880,8 +884,8 @@ func _update(dt: float, trace_near: bool = false) -> void:
 				rot[HumanSkeleton.WEBBING] = tilt
 				off[HumanSkeleton.WEBBING] += _satchel_pivot - tilt * _satchel_pivot + Vector3.UP * (0.036 * s * rise)
 	if trace_near:
-		FrameProbe.end(&"people.pose_webbing", adjust_start)
-		adjust_start = Time.get_ticks_usec()
+		FrameProbe.end(&"people.pose_webbing", sub_start)
+		sub_start = Time.get_ticks_usec()
 	# Follow the solved thigh rather than guessing a seated arm angle.
 	var lap: bool = (activity == ACT_SIT or activity == ACT_IDLE) and sitting > 0.35 and reaction == REACT_NONE and not airborne
 	if lap or _s[S.LAP] > 0.0:
@@ -892,15 +896,15 @@ func _update(dt: float, trace_near: bool = false) -> void:
 		else:
 			_rest_on_lap(_s[S.LAP])
 	if trace_near:
-		FrameProbe.end(&"people.pose_lap", adjust_start)
-		adjust_start = Time.get_ticks_usec()
+		FrameProbe.end(&"people.pose_lap", sub_start)
+		sub_start = Time.get_ticks_usec()
 	var guiding := guide and sitting < 0.96
 	if guiding:
 		var reach := smoothstep(0.0, SATCHEL_REACH_TIME, _s[S.SATCHEL_REACH]) if w_sit < 0.01 else 1.0
 		_guide_satchel(reach * (1.0 - smoothstep(0.83, 0.96, sitting)))
 	if trace_near:
 		# Even a skipped reach can include a scheduling delay.
-		if FrameProbe.record_peak(&"people.pose_guide", adjust_start, Time.get_ticks_usec() - adjust_start,
+		if FrameProbe.record_peak(&"people.pose_guide", sub_start, Time.get_ticks_usec() - sub_start,
 				&"guide_start_us", &"guide_max_us"):
 			FrameProbe.counts[&"guide_peak_called"] = int(guiding)
 		if guiding:

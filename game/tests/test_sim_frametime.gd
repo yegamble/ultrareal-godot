@@ -443,6 +443,9 @@ static func _pose_windows(parts: Dictionary, counts: Dictionary, frame_start: in
 		parts["aim"] = {"start_us": gaze - frame_start, "duration_us": spine - gaze}
 		parts["spine"] = {"start_us": spine - frame_start, "duration_us": eyes - spine}
 		parts["eyes"] = {"start_us": eyes - frame_start, "duration_us": gaze + int(counts.gaze_max_us) - eyes}
+	var gap := int(counts.get(&"upper_leg_gap_start_us", -1))
+	if gap >= frame_start:
+		parts["upper_leg_gap"] = {"start_us": gap - frame_start, "duration_us": int(counts.upper_leg_gap_max_us)}
 	parts["guide_calls"] = int(counts.get(&"guide_calls", 0))
 	var guide := int(counts.get(&"guide_start_us", -1))
 	if guide >= frame_start:
@@ -458,8 +461,12 @@ static func _pose_windows(parts: Dictionary, counts: Dictionary, frame_start: in
 func test_individual_pose_windows() -> void:
 	var probing := FrameProbe.enabled
 	FrameProbe.set_enabled(true)
+	var start := FrameProbe.begin()
+	var finish := FrameProbe.end(&"people.pose_upper", start)
 	for offset: int in [12, 80, 156]:
 		var elapsed := 60 if offset == 80 else 5
+		FrameProbe.record_peak(&"people.upper_leg_gap", 3000 + offset - 10, 8 if offset == 156 else 1,
+				&"upper_leg_gap_start_us", &"upper_leg_gap_max_us")
 		if FrameProbe.record_peak(&"people.pose_guide", 3000 + offset, elapsed, &"guide_start_us", &"guide_max_us"):
 			FrameProbe.counts[&"guide_peak_called"] = int(offset != 80)
 	FrameProbe.count(&"guide_calls", 2)
@@ -469,6 +476,9 @@ func test_individual_pose_windows() -> void:
 	FrameProbe.set_enabled(probing)
 	var parts := {}
 	_pose_windows(parts, counts, 3000)
+	check_eq(totals[&"people.pose_upper"], finish - start, "upper phase and gap share an exact boundary")
+	check_eq(totals[&"people.upper_leg_gap"], 10, "sum includes each probe gap")
+	check_eq(parts.upper_leg_gap, {"start_us": 146, "duration_us": 8}, "longest gap independent of reach")
 	check_eq(totals[&"people.pose_guide"], 70, "sum includes all three intervals")
 	check_eq(parts.guide_calls, 2, "two real reaches")
 	check_eq(parts.guide, {"start_us": 80, "duration_us": 60, "called": false}, "slowest reach check skipped")
@@ -480,6 +490,7 @@ func test_individual_pose_windows() -> void:
 	check_eq(parts.eyes, {"start_us": 260, "duration_us": 2}, "attention and cheek")
 	parts.clear()
 	_pose_windows(parts, counts, 3400)
+	check(not parts.has("upper_leg_gap"), "reject stale gap")
 	check(not parts.has("spine"), "reject a previous step")
 	check(not parts.has("guide") and not parts.has("rig_transform"), "reject stale windows")
 
@@ -833,6 +844,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 				measured += us
 			var pose_us: int = int(fr.get(&"people.near_pose", 0))
 			parts["other_ms"] = (pose_us - measured) * 0.001
+			# Already in other_ms. Keep this separate from the solver totals.
+			parts["upper_leg_gap_ms"] = int(fr.get(&"people.upper_leg_gap", 0)) * 0.001
 			parts["total_ms"] = pose_us * 0.001
 			# These overlap pose_upper and must stay out of the total.
 			for key: StringName in [&"people.upper_targets", &"people.upper_gaze_spine", &"people.upper_arms", &"people.upper_hair"]:
@@ -1017,6 +1030,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 		check(people_peak.pose.leg_probe_gap_ms >= -0.001, "all leg adjustments fit inside leg phase")
 		check(people_peak.pose.near_breakdown.other_ms >= -0.001, "all near timings fit inside near update")
 		check(people_peak.pose.other_ms >= 0.0 and people_peak.pose.steps >= people_peak.near, "solver substeps fit inside near poses")
+		check(people_peak.pose.upper_leg_gap_ms <= people_peak.pose.other_ms, "probe gaps fit inside unassigned time")
 		check(people_peak.near_pose_ms + people_peak.near_rig_ms + people_peak.to_near_ms <= people_peak.near_ms + 0.001, "near phases fit inside the measured update")
 	check(not receive_peak.is_empty() and int(receive_peak.client_us.client_receive_us) == peak_receive_us, "preserve peak receive timing")
 	check(not longest.is_empty(), "longest frame has phase timings")

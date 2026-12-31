@@ -24,10 +24,15 @@ static func begin() -> int:
 	return Time.get_ticks_usec() if enabled else 0
 
 
-static func end(label: StringName, t0: int) -> void:
+## Return the same tick used for the duration so adjoining probes can
+## measure the time between them without another clock read.
+static func end(label: StringName, t0: int) -> int:
 	if not enabled or t0 == 0:
-		return
-	frame[label] = int(frame.get(label, 0)) + (Time.get_ticks_usec() - t0)
+		return 0
+	var previous := int(frame.get(label, 0))
+	var finish := Time.get_ticks_usec()
+	frame[label] = previous + (finish - t0)
+	return finish
 
 
 ## A frame sum can combine disjoint calls. Keep one matched start and
