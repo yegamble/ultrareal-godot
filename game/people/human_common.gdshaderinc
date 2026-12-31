@@ -1168,7 +1168,8 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						lash *= 1.0 - 0.42 * plane;
 						// The brow blocks more skylight near the corners. Keep a
 						// narrow lit plane above the lash in direct sun.
-						float corner = (1.0 - arc) * (1.0 - smoothstep(0.017, 0.052, abs(q.y - upper)));
+						float lid_falloff = 1.0 - smoothstep(0.017, 0.052, abs(q.y - upper));
+						float corner = (1.0 - arc) * lid_falloff;
 						float cover = small * edge * (0.16 * lid + 0.14 * corner);
 						occl *= 1.0 - cover;
 						albedo *= 1.0 + (0.24 + 0.14 * small) * edge * lid;
@@ -1244,6 +1245,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						occl = mix(occl, 1.0, return_light);
 						return_light += 0.40 * wet_edge * (1.0 - lash);
 						albedo += return_light * (vec3(0.072, 0.033, 0.006) + 0.27 * L.skin);
+						// During a turn, shade the narrowing opening and nearby
+						// skin under the upper lid. Keep spontaneous blinks alone
+						// unchanged and fade out when either blink shuts the eye.
+						albedo *= 1.0 - 2.1 * (arc * turn) * open_lid * lid_falloff;
 						// At street scale the pupil shares a pixel with the lid.
 						// Keep a little reflected light in the deepest shadows
 						// so temporal reconstruction does not retain black flecks.

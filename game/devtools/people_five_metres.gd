@@ -8,7 +8,7 @@ extends "res://devtools/people_preview.gd"
 ## Append "check-mouth" to "curls Medium side" or "curls Laptop side" to pan across a profile.
 ## Run residents with Medium (sun) or Laptop (shade) and blink-open, blink-shut
 ## or blink-pulse in separate processes with --fixed-fps 60 --disable-render-loop.
-## Blink-pulse checks for isolated dark and bright pixels as the lids meet and lift.
+## Blink-pulse checks for isolated dark and bright pixels during closure and reopening.
 ## Use "residents Medium check-lid" for the lower eyelid and open iris contrast.
 ## Append "check-tied" to "residents Medium check-lid" for the gathered hair.
 ## Append "check-rest" to "residents Medium check-lid" for two resting mouths.
@@ -627,7 +627,10 @@ func _blink_strip(variant: String) -> bool:
 		if strip.save_png(out_dir.path_join("blink%d.png" % frame)) != OK:
 			push_error("Could not write eye strip")
 			return false
-		if variant == "blink-pulse" and frame in [14, 15, 16, 18, 20]:
+		# At frame 12 the narrowing gap can leave a single isolated pupil
+		# before either lid reaches its closed position. Also check the
+		# open eye while temporal reconstruction retains the blink.
+		if variant == "blink-pulse" and frame in [12, 14, 15, 16, 18, 20, 23, 29]:
 			var peak := blink_isolation(strip)
 			print("Blink frame %d isolated dark %.1f, bright %.1f" % [frame, peak.x, peak.y])
 			if maxf(peak.x, peak.y) > 25.0:
