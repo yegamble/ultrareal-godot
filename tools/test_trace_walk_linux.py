@@ -368,6 +368,15 @@ class WalkTraceTest(TestCase):
         self.assertAlmostEqual(gap["max_sample_gap_overlap_ms"], 40)
         self.assertNotIn("wait_sites", gap)
 
+    def test_keep_stats_check_and_request_even_outside_world_peak(self):
+        peak = dict(frame=211, unix_ms=300)
+        check = dict(frame=212, unix_ms=320, stats_request_us=None)
+        request = dict(frame=213, unix_ms=340, stats_request_us=0)
+        walk = dict(sim_world_peak=peak, stats_check_peak=check, stats_request_peak=request)
+        self.assertEqual(list(trace.walk_frames(walk)), [peak, check, request])
+        walk["stats_check_peak"] = request
+        self.assertEqual(list(trace.walk_frames(walk)), [peak, request])
+
     def test_world_peak_retained_once_with_its_own_gap(self):
         sample = dict(sim_world_start_us=60000, world_systems_us={"sim_world.proc": 12000})
         peak = dict(frame=211, unix_ms=300, **sample)
@@ -385,6 +394,28 @@ class WalkTraceTest(TestCase):
         self.assertNotIn("wait_sites", world)
         self.assertNotIn("minor_faults", world)
         self.assertNotIn("sim_world_window", self.report(rows, **dict(sample, sim_world_start_us=-1)))
+
+    def test_world_stats_window_uses_only_contiguous_world_phases(self):
+        rows = [(t, 1, 0, "S", wait, 0, 0, None) for t, wait in
+                [(40, ""), (99, "interior"), (106, "stats"), (114, "tail"), (301, "")]]
+        phases = dict(world_rebase_us=2000, world_viewer_us=1000, world_pending_us=2000,
+                      world_horizon_us=2000, world_interior_us=3000, world_stats_us=12000, other=3000)
+        sample = dict(sim_world_start_us=45672, world_systems_us={"sim_world.proc": 25000}, sim_world_us=phases)
+        window = self.report(rows, **sample)["world_stats_window"]
+        self.assertEqual(window["wait_sites"], {"stats": 1})
+        for changes in (dict(other=0), dict(world_viewer_us=None), dict(world_stats_us=-1)):
+            invalid = dict(sample, sim_world_us=dict(phases, **changes))
+            self.assertNotIn("world_stats_window", self.report(rows, **invalid))
+
+    def test_batch_setup_window_excludes_later_residents(self):
+        rows = [(40, 1, 0, "R", "", 0, 0, None), (95, 1, 1, "R", "", 3, 0, None),
+                (110, 1, 2, "S", "setup", 4, 0, None), (140, 1, 2, "S", "pose", 5, 0, None),
+                (301, 1, 7, "R", "", 9, 0, None)]
+        data = self.report(rows, batch_setup=dict(start_us=55672, duration_us=13451))
+        self.assertEqual(data["batch_setup_window"]["wait_sites"], {"setup": 1})
+        self.assertNotIn("batch_setup_window", self.report(rows, batch_us={"setup": 13451}))
+        stale = dict(start_us=-1, duration_us=13451)
+        self.assertNotIn("batch_setup_window", self.report(rows, batch_setup=stale))
 
     def test_visibility_window_excludes_the_rest_of_the_frame(self):
         # The [100, 140) scan is on one CPU. A later migration makes
@@ -437,6 +468,29 @@ class WalkTraceTest(TestCase):
         self.assertEqual(data["near_drive_window"]["wait_sites"], {"drive": 1})
         self.assertEqual(data["near_rig_window"]["wait_sites"], {"rig": 1})
         self.assertNotIn("near_drive_window", self.report(rows, near_rig=rig, steps_us={"people.near_drive": 30000}))
+
+    def test_skipped_guide_and_rig_transform_are_separate_intervals(self):
+        rows = [(40, 1, 0, "R", "", 0, 0, None), (110, 1, 2, "S", "guide", 4, 0, None),
+                (130, 1, 2, "S", "rig", 5, 0, None), (301, 2, 7, "R", "", 9, 0, None)]
+        pose = dict(guide_calls=2, guide=dict(start_us=55672, duration_us=20000, called=False),
+                    rig_transform=dict(start_us=85672, duration_us=10000))
+        data = self.report(rows, pose=pose)
+        self.assertFalse(data["pose"]["guide"]["called"])
+        self.assertEqual(data["guide_window"]["wait_sites"], {"guide": 1})
+        self.assertEqual(data["rig_transform_window"]["wait_sites"], {"rig": 1})
+        legacy = self.report(rows, pose={"people.pose_guide": 20, "rig_transform_ms": 10})
+        self.assertNotIn("guide_window", legacy)
+        self.assertNotIn("rig_transform_window", legacy)
+
+    def test_gaze_step_boundaries_exclude_neighbours(self):
+        rows = [(40, 1, 0, "R", "", 0, 0, None), (110, 1, 2, "S", "aim", 4, 0, None),
+                (130, 1, 2, "S", "spine", 5, 0, None), (150, 1, 2, "S", "eyes", 6, 0, None),
+                (301, 2, 7, "R", "", 9, 0, None)]
+        parts = ("aim", "spine", "eyes")
+        pose = {key: dict(start_us=55672 + 20000 * i, duration_us=20000) for i, key in enumerate(parts)}
+        data = self.report(rows, pose=pose)
+        for key in parts:
+            self.assertEqual(data[key + "_window"]["wait_sites"], {key: 1})
 
     def test_unsampled_or_invalid_near_drive_has_no_scheduler_deltas(self):
         rows = [(40, 1, 0, "R", "", 0, 0, None), (301, 1, 1, "S", "later", 3, 0, None)]

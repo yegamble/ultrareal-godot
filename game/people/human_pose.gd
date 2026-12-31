@@ -89,6 +89,9 @@ var l_shin: float
 var leg_len: float
 var _leg_diff_sq: float
 var _stride_speed: float
+var _stature_scale: float
+var _hip_height: float
+var _heel_pivot_distance: float
 var ankle_h: float
 var ball_vec := Vector3.ZERO      # ankle -> ball (rest, left foot frame)
 var rest_thigh_dir: Array[Vector3] = [Vector3.DOWN, Vector3.DOWN]
@@ -242,6 +245,10 @@ func _init(params: BodyParams) -> void:
 	leg_len = l_thigh + l_shin
 	_leg_diff_sq = l_thigh * l_thigh - l_shin * l_shin
 	_stride_speed = sqrt(G * leg_len)
+	# As with the joint offsets these dimensions are fixed per resident.
+	_stature_scale = p.height / 1.75
+	_hip_height = p.hip_y
+	_heel_pivot_distance = _heel_back()
 	ankle_h = joints[HumanSkeleton.L_FOOT].y
 	ball_vec = joints[HumanSkeleton.L_TOES] - joints[HumanSkeleton.L_FOOT]
 	for side: int in 2:
@@ -560,10 +567,14 @@ func _update(dt: float, trace_near: bool = false) -> void:
 	w_lie = lerpf(w_lie, 1.0 if activity == ACT_SLEEP else 0.0, 1.0 - exp(-dt * 2.0))
 	var moving: bool = speed > 0.12 and ds > 0.0
 	w_walk = lerpf(w_walk, 1.0 if moving else 0.0, 1.0 - exp(-dt * 6.0))
-	w_run = lerpf(w_run, smoothstep(WALK_MAX, RUN_MIN, speed), 1.0 - exp(-dt * 4.0))
+	var run := smoothstep(WALK_MAX, RUN_MIN, speed)
+	w_run = lerpf(w_run, run, 1.0 - exp(-dt * 4.0))
 	var target_stride: float = stride_for(maxf(speed, 0.3))
 	stride = lerpf(stride, target_stride, 1.0 - exp(-dt * 3.0))
-	var beta: float = duty_for(speed)
+	var beta := lerpf(WALK_DUTY, RUN_DUTY, run)
+	# A shortened step can move the foot target without changing the
+	# unadjusted strike distance used for pelvis motion.
+	var landing := _landing_offset(beta) if moving or w_walk > 0.01 else 0.0
 	var fwd: Vector3 = move_dir_override if move_dir_override.length_squared() > 0.01 else Vector3(sin(_heading_s), 0.0, cos(_heading_s))
 	if ds > 1e-5:
 		fwd = fwd.lerp(d / ds, 0.5).normalized()
@@ -573,14 +584,14 @@ func _update(dt: float, trace_near: bool = false) -> void:
 	if recover:
 		_feet_stale = false
 		_crowd_settled = false
-		w_run = smoothstep(WALK_MAX, RUN_MIN, speed)
+		w_run = run
 		_settling = not moving
 		_still_t = 0.0
 		_was_airborne = false
 		# Keep the crowd walk's recovery through promotion. Contacts alone
 		# go stale as the camera moves across the detail boundary.
 		if not moving or speed > WALK_MAX or airborne:
-			_pelvis_h = p.hip_y
+			_pelvis_h = _hip_height
 		if not moving or w_lie >= 0.5:
 			for f: Foot in feet:
 				_place_foot(f, pos + body_b * Vector3(f.side * p.hip_x * 1.05, 0.0, -0.01), _heading_s)
@@ -612,7 +623,7 @@ func _update(dt: float, trace_near: bool = false) -> void:
 			phase = beta if behind_l < behind_r else beta - 0.5
 		_still_t = 0.0
 		var prev_phase: float = phase
-		var hip_ahead: float = _landing_offset(beta)
+		var hip_ahead: float = landing
 		# Take shorter, quicker steps around a corner. A planted shoe can
 		# still point down the previous street even after the torso turns.
 		var pace := 1.0
@@ -652,7 +663,7 @@ func _update(dt: float, trace_near: bool = false) -> void:
 					# long way from toe-off. Reconstruct the heel roll at
 					# that instant before starting the swing.
 					var toe_off: Vector3 = pos + lat - fwd * ((psi - beta) * stride)
-					var height: float = p.hip_y * 0.985 - _walk_dip(hip_ahead) * pow(cos(TAU * beta), 2)
+					var height: float = _hip_height * 0.985 - _walk_dip(hip_ahead) * pow(cos(TAU * beta), 2)
 					toe_off.y = floor_y + height
 					_stance_pose(f, toe_off, dt)
 					_lift(f)
@@ -697,11 +708,11 @@ func _update(dt: float, trace_near: bool = false) -> void:
 		FrameProbe.end(&"people.pose_gait", phase_start)
 		phase_start = Time.get_ticks_usec()
 	# --- pelvis and root ---
-	var s: float = p.height / 1.75
-	var stand_h: float = p.hip_y - 0.004 * s
-	var walk_h: float = p.hip_y * lerpf(0.985, 0.965, w_run)
+	var s: float = _stature_scale
+	var stand_h: float = _hip_height - 0.004 * s
+	var walk_h: float = _hip_height * lerpf(0.985, 0.965, w_run)
 	var h_des: float = lerpf(stand_h, walk_h, w_walk)
-	h_des = lerpf(h_des, p.hip_y * 0.62, crouch)
+	h_des = lerpf(h_des, _hip_height * 0.62, crouch)
 	var support_y: float = floor_y
 	var stand_root := Transform3D(body_b, Vector3(pos.x, support_y, pos.z))
 	# Pelvis offset (skeleton space) before reach limits.
@@ -711,16 +722,17 @@ func _update(dt: float, trace_near: bool = false) -> void:
 	var bob: float = 0.0
 	if w_walk > 0.01:
 		var c: float = cos(TAU * phase)
+		var transfer := cos(TAU * (phase - beta * 0.5))
 		pelvis_yaw = -0.07 * c * w_walk * (1.0 - w_run * 0.5)
-		pelvis_roll = 0.035 * cos(TAU * (phase - beta * 0.5) ) * w_walk * (1.0 - w_run)
-		sway = 0.018 * s * cos(TAU * (phase - beta * 0.5)) * w_walk * (1.0 - w_run)
+		pelvis_roll = 0.035 * transfer * w_walk * (1.0 - w_run)
+		sway = 0.018 * s * transfer * w_walk * (1.0 - w_run)
 		# Lower the hip in anticipation of heel strike. Letting the IK
 		# reach limit do all the work caused a sudden dip on landing.
-		bob = -_strike_dip(_landing_offset(beta), 1.0 - w_run)
+		bob = -_strike_dip(landing, 1.0 - w_run)
 		if w_run > 0.01:
 			# At a run, the hips are lowest under load, highest in flight.
 			# Anticipate contact height to avoid a hard IK correction.
-			var dip: float = maxf(0.0, _walk_dip(_landing_offset(beta)) - 0.02 * p.hip_y)
+			var dip: float = maxf(0.0, _walk_dip(landing) - 0.02 * _hip_height)
 			bob -= (dip + 0.048 * s * cos(TAU * 2.0 * (phase - 0.125))) * w_run * w_walk
 	var idle: float = (1.0 - w_walk) * (1.0 - w_sit) * (1.0 - w_lie)
 	var shift: float = 0.0
@@ -788,7 +800,7 @@ func _update(dt: float, trace_near: bool = false) -> void:
 		var lie_origin: Vector3 = Vector3(pos.x, pos.y + back_d, pos.z) - head_dir * (p.height * 0.48)
 		var lr := Transform3D(lie_b, lie_origin)
 		root = Transform3D(Basis(stand_root.basis.get_rotation_quaternion().slerp(lr.basis.get_rotation_quaternion(), w_lie)), stand_root.origin.lerp(lr.origin, w_lie))
-		hips_pos = hips_pos.lerp(Vector3(0.0, p.hip_y, 0.0), w_lie)
+		hips_pos = hips_pos.lerp(Vector3(0.0, _hip_height, 0.0), w_lie)
 		q_hips = q_hips.slerp(Quaternion.IDENTITY, w_lie)
 	else:
 		root = stand_root
@@ -882,11 +894,17 @@ func _update(dt: float, trace_near: bool = false) -> void:
 	if trace_near:
 		FrameProbe.end(&"people.pose_lap", adjust_start)
 		adjust_start = Time.get_ticks_usec()
-	if guide and sitting < 0.96:
+	var guiding := guide and sitting < 0.96
+	if guiding:
 		var reach := smoothstep(0.0, SATCHEL_REACH_TIME, _s[S.SATCHEL_REACH]) if w_sit < 0.01 else 1.0
 		_guide_satchel(reach * (1.0 - smoothstep(0.83, 0.96, sitting)))
 	if trace_near:
-		FrameProbe.end(&"people.pose_guide", adjust_start)
+		# Even a skipped reach can include a scheduling delay.
+		if FrameProbe.record_peak(&"people.pose_guide", adjust_start, Time.get_ticks_usec() - adjust_start,
+				&"guide_start_us", &"guide_max_us"):
+			FrameProbe.counts[&"guide_peak_called"] = int(guiding)
+		if guiding:
+			FrameProbe.count(&"guide_calls")
 		FrameProbe.end(&"people.pose_legs", phase_start)
 		FrameProbe.count(&"near_steps")
 
@@ -905,7 +923,7 @@ func _strike_dip(ahead: float, walk: float) -> float:
 
 func _walk_dip(lead: float) -> float:
 	var reach: float = leg_len * 0.997
-	return maxf(0.0, p.hip_y * 0.985 - ankle_h - sqrt(maxf(0.0, reach * reach - lead * lead)))
+	return maxf(0.0, _hip_height * 0.985 - ankle_h - sqrt(maxf(0.0, reach * reach - lead * lead)))
 
 
 func _land(f: Foot) -> void:
@@ -936,11 +954,13 @@ func _lift(f: Foot) -> void:
 func _stance_pose(f: Foot, hip_world: Vector3, dt: float = 0.0) -> void:
 	var b := Basis(Vector3.UP, f.yaw)
 	var bv := Vector3(ball_vec.x * f.side, ball_vec.y, ball_vec.z)
-	var ball: Vector3 = f.anchor + b * bv
+	var offset := b * bv
+	var ball: Vector3 = f.anchor + offset
 	# After weight transfers to the other foot on a tight turn, the
 	# raised heel can pivot about the planted ball. Keep both coordinates
 	# fixed for flat feet and preserve ordinary toe-out on shallow turns.
-	if f.pitch > 0.10 and feet[0].planted and feet[1].planted and activity == ACT_WALK:
+	var pitch := f.pitch
+	if pitch > 0.10 and feet[0].planted and feet[1].planted and activity == ACT_WALK:
 		var diff: float = angle_difference(f.yaw, _heading_s + f.side * 0.06)
 		var turn: float = diff - clampf(diff, -0.44, 0.44)
 		if absf(turn) > 0.001:
@@ -949,6 +969,12 @@ func _stance_pose(f: Foot, hip_world: Vector3, dt: float = 0.0) -> void:
 			f.anchor = ball - b * bv
 	var lr: float = leg_len * 0.996
 	var w: Vector3 = b.transposed() * (hip_world - ball)
+	# Only a trailing foot can rise. A flat foot cannot have pivoted
+	# above, so its original ball offset is still valid. Keep the
+	# round trip through the ball for the same float32 rounding.
+	if pitch == 0.0 and w.z + bv.z <= 0.08 * leg_len:
+		f.ankle = ball - offset
+		return
 	var ux: float = -bv.x
 	var h: float = -bv.y
 	var fz: float = bv.z
@@ -966,9 +992,10 @@ func _stance_pose(f: Foot, hip_world: Vector3, dt: float = 0.0) -> void:
 			a = 0.9
 		elif cos(-phi) < k:
 			a = clampf(phi - acos(k), 0.0, 0.9)
-	f.pitch = lerpf(f.pitch, a, 0.5) if a < f.pitch else a
-	var cp: float = cos(f.pitch)
-	var sp: float = sin(f.pitch)
+	pitch = lerpf(pitch, a, 0.5) if a < pitch else a
+	f.pitch = pitch
+	var cp: float = cos(pitch)
+	var sp: float = sin(pitch)
 	f.ankle = ball + b * Vector3(ux, h * cp + fz * sp, h * sp - fz * cp)
 
 
@@ -982,7 +1009,7 @@ func _swing_pose(f: Foot, beta: float) -> void:
 		return
 	var prior_yaw := f.yaw
 	var hs: float = smoothstep(0.0, 1.0, u)
-	var s: float = p.height / 1.75
+	var s: float = _stature_scale
 	var clear: float = lerpf(0.075, 0.3, w_run) * s
 	# Running: the heel kicks up early in the swing.
 	var ue: float = lerpf(u, pow(u, 0.7), w_run)
@@ -1017,7 +1044,7 @@ func _heel_back() -> float:
 
 
 func _heel_pivot(target: Vector3, yaw: float, angle: float) -> Vector3:
-	var back := _heel_back()
+	var back := _heel_pivot_distance
 	var sn := sin(angle)
 	var dc := cos(angle) - 1.0
 	var dz := back * dc + ankle_h * sn
@@ -1539,6 +1566,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 			elif turn_blink < 1.0 or blink_phase > 0.55:
 				# Stay closed if the next frame arrives early.
 				turn_blink = minf(1.0, blink_phase / 0.46) * (1.0 - smoothstep(0.55, 1.0, blink_phase))
+	var spine_start := Time.get_ticks_usec() if trace_near else 0
 	# Pelvis yaw is in HIPS; the spine counter-rotates it with the gait.
 	var q_hips: Quaternion = rot[HumanSkeleton.HIPS]
 	var angles: Vector3 = q_hips.get_euler()
@@ -1565,6 +1593,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	# Settle closer to level at speed and as a glance becomes a full turn.
 	var incline := _head_incline * upright * (1.0 - 0.65 * w_run) * (1.0 - 0.42 * absf(_look_yaw))
 	rot[HumanSkeleton.HEAD] *= Quaternion(Vector3.BACK, incline)
+	var eyes_start := Time.get_ticks_usec() if trace_near else 0
 	var walking_glance := activity == ACT_WALK and reaction == REACT_NONE and look_at_dir.length_squared() <= 0.01
 	if previous_timer <= dt or _release_strength != 0.0:
 		if walking_glance and speech == Vector2.ZERO and not airborne and walk > 0.5:
@@ -1587,7 +1616,12 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	else:
 		attention = Vector4.ZERO
 	if trace_near:
-		FrameProbe.end(&"people.upper_gaze_spine", upper_start)
+		# Keep contiguous boundaries from the same step, never three
+		# independent maxima that might describe different people.
+		if FrameProbe.record_peak(&"people.upper_gaze_spine", upper_start, Time.get_ticks_usec() - upper_start,
+				&"gaze_start_us", &"gaze_max_us"):
+			FrameProbe.counts[&"spine_start_us"] = spine_start
+			FrameProbe.counts[&"eyes_start_us"] = eyes_start
 		upper_start = Time.get_ticks_usec()
 	# Arms: flexion about X (forward = -X rotation of the down-pointing arm
 	# moves the hand to +Z), abduction about Z.
@@ -2176,8 +2210,8 @@ func update_crowd(dt: float, paired_turn: float = -1.0) -> void:
 	_crowd_settled = not moving and absf(w_sit - sit_t) < 0.003 and absf(w_lie - lie_t) < 0.003 and w_walk < 0.005
 	stride = lerpf(stride, stride_for(maxf(speed, 0.3)), 1.0 - exp(-dt * 3.0))
 	phase += ds / maxf(stride, 0.2)
-	var s: float = p.height / 1.75
-	var h_des: float = lerpf(p.hip_y, p.hip_y * 0.985, w_walk)
+	var s: float = _stature_scale
+	var h_des: float = lerpf(_hip_height, _hip_height * 0.985, w_walk)
 	var lr: float = leg_len * 0.997
 	var z_l: float = 0.0
 	var y_l: float = ankle_h
@@ -2251,7 +2285,7 @@ func update_crowd(dt: float, paired_turn: float = -1.0) -> void:
 					a = pitch + (a * (1.0 - roll) if psi < beta else 0.0)
 				# The ankle traces an arc about the ball on push-off, then
 				# about the back of the sole as the toes lift before contact.
-				var pivot := ball_vec.z if a > 0.0 else -_heel_back()
+				var pivot := ball_vec.z if a > 0.0 else -_heel_pivot_distance
 				var dc := cos(a) - 1.0
 				var sa := sin(a)
 				y += ankle_h * dc + pivot * sa
@@ -2275,13 +2309,14 @@ func update_crowd(dt: float, paired_turn: float = -1.0) -> void:
 		_pelvis_h = lerpf(_pelvis_h, h, 1.0 - exp(-dt * 25.0))
 		h = minf(_pelvis_h, h)
 	else:
-		_pelvis_h = p.hip_y
+		_pelvis_h = _hip_height
 	var left: Vector2 = _sagittal_angles(z_l, h - y_l)
-	var right: Vector2 = _sagittal_angles(z_r, h - y_r)
+	# Both ankles have the same rest target below the gait threshold.
+	var right := left if w_walk <= 0.01 else _sagittal_angles(z_r, h - y_r)
 	var sitting: float = w_sit * (1.0 - w_lie)
 	crowd_arm = _crowd_arms(sitting, turn)
 	var body_b := Basis(Vector3.UP, _heading_s)
-	var y0: float = floor_y + (h - p.hip_y)
+	var y0: float = floor_y + (h - _hip_height)
 	if sitting == 0.0 and w_lie <= 0.001:
 		# Upright walkers need neither chair offsets nor joint blending.
 		crowd_hip_l = left.x
@@ -2295,7 +2330,7 @@ func update_crowd(dt: float, paired_turn: float = -1.0) -> void:
 	crowd_knee_l = lerpf(left.y, PI * 0.5, sitting)
 	crowd_hip_r = lerpf(right.x, PI * 0.5, sitting)
 	crowd_knee_r = lerpf(right.y, PI * 0.5, sitting)
-	var sit_y: float = pos.y + 0.095 * s - p.hip_y
+	var sit_y: float = pos.y + 0.095 * s - _hip_height
 	var stand := Transform3D(body_b, Vector3(pos.x, lerpf(y0, sit_y, sitting), pos.z) + body_b * Vector3(0.0, 0.0, -0.04 * s * sitting))
 	if w_lie > 0.001:
 		var lie_b := Basis(Vector3.UP, lie_yaw) * Basis(Vector3.RIGHT, -PI * 0.5)

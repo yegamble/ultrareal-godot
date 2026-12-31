@@ -213,20 +213,31 @@ func _on_batch(m: Dictionary) -> void:
 	var act: PackedByteArray = m.get("activity", PackedByteArray())
 	var fl: PackedByteArray = m.get("flags", PackedByteArray())
 	var now: float = float(Time.get_ticks_usec()) * 1e-6
-	var seen: Dictionary = {}
+	# A batch shares one floating origin. Subtract in float64 before
+	# converting to a local Vector3, as in SimWorld.world_to_local().
+	var origin := world.origin if world != null else Vector3.ZERO
+	var ox := origin.x
+	var oy := origin.y
+	var oz := origin.z
+	var seen := 0
 	for i: int in ids.size():
 		var id: int = ids[i]
-		seen[id] = true
 		var p: Person = people.get(id)
 		if p == null:
 			p = _add_resident(id)
 		if p.params == null:
 			p.set_identity({"id": id, "appearance_seed": id})
-		var lp: Vector3 = world.world_to_local(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]) if world != null else Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2])
-		var prev_act: int = p.act[p.newest()] if p.n > 0 else -1
-		p.push(now, lp, hd[i], spd[i], act[i], fl[i])
-		p.last_seen = now
-		if (fl[i] & 2) != 0 or p.n == 1:
+		var off := i * 3
+		var lp := Vector3(pos[off] - ox, pos[off + 1] - oy, pos[off + 2] - oz)
+		var flags := fl[i]
+		var activity := act[i]
+		var prev_act := p.push(now, lp, hd[i], spd[i], activity, flags)
+		# More than one batch can arrive at the same clock tick. Stamp
+		# each resident once even when an ID occurs twice in this batch.
+		if p.last_batch != stat_batches:
+			p.last_batch = stat_batches
+			seen += 1
+		if (flags & 2) != 0 or p.n == 1:
 			p.extra_delay = 0.0
 			p.hold = 0.0
 			p.sample(now)
@@ -234,16 +245,16 @@ func _on_batch(m: Dictionary) -> void:
 			p.pose.activity = p.activity
 			p.pose.snap(p.pos, p.heading)
 			p.lie_resolved = false
-		if prev_act != act[i]:
+		if prev_act != activity:
 			_mark_occ(int(p.place.get("building", 0)))
-			if act[i] == HumanPose.ACT_SLEEP:
+			if activity == HumanPose.ACT_SLEEP:
 				p.lie_resolved = false
 	# Each seen ID is now in people, even if the batch repeated an ID.
-	if seen.size() == people.size():
+	if seen == people.size():
 		return
 	var kept := 0
 	for p: Person in _residents:
-		if seen.has(p.id):
+		if p.last_batch == stat_batches:
 			_residents[kept] = p
 			kept += 1
 		else:
@@ -356,12 +367,13 @@ func _process_body(delta: float) -> void:
 		if p.wants_rig:
 			if probe:
 				_record_drive(tp, Time.get_ticks_usec() - tp, stat_near + 1, was_hidden, queried)
-			p.pose.look_at_dir = Vector3.ZERO
-			p.pose.talk_phase = -1.0
+			var pose: HumanPose = p.pose
+			pose.look_at_dir = Vector3.ZERO
+			pose.talk_phase = -1.0
 			if p.activity == HumanPose.ACT_TALK:
 				p.watch_until = 0.0
 				var face_start: int = FrameProbe.begin()
-				p.pose.talk_phase = _partner_turn(p)
+				pose.talk_phase = _partner_turn(p)
 				FrameProbe.end(&"people.near_partner", face_start)
 			elif p.activity == HumanPose.ACT_IDLE:
 				var watch_start: int = FrameProbe.begin()
@@ -375,25 +387,27 @@ func _process_body(delta: float) -> void:
 			# A distant crowd update may have been decimated. Account for
 			# unprocessed travel once, including its elapsed time.
 			var solver_start: int = FrameProbe.begin()
-			p.pose.update(delta + p.crowd_dt, probe)
+			pose.update(delta + p.crowd_dt, probe)
 			FrameProbe.end(&"people.near_pose", solver_start)
 			var rig_start: int = FrameProbe.begin()
 			p.crowd_dt = 0.0
-			p.rig.global_transform = p.pose.root
+			var rig: HumanRig = p.rig
+			rig.global_transform = pose.root
 			if probe:
-				FrameProbe.end(&"people.rig_transform", rig_start)
-			p.rig.apply_pose(p.pose)
+				FrameProbe.record_peak(&"people.rig_transform", rig_start, Time.get_ticks_usec() - rig_start,
+						&"rig_transform_start_us", &"rig_transform_max_us")
+			rig.apply_pose(pose)
 			var outdoors_start := Time.get_ticks_usec() if probe else 0
-			p.rig.set_outdoors(not p.indoors)
+			rig.set_outdoors(not p.indoors)
 			if probe:
 				FrameProbe.end(&"people.rig_outdoors", outdoors_start)
 				_record_rig(rig_start, Time.get_ticks_usec() - rig_start, stat_near + 1)
 			if _use_contacts:
 				var contact_start: int = FrameProbe.begin()
-				contacts.add(p.pose, p.dist)
+				contacts.add(pose, p.dist)
 				FrameProbe.end(&"people.near_contacts", contact_start)
-			if p.pose.steps != p.heard_steps:
-				p.heard_steps = p.pose.steps
+			if pose.steps != p.heard_steps:
+				p.heard_steps = pose.steps
 				var step_start: int = FrameProbe.begin()
 				_footstep(p)
 				FrameProbe.end(&"people.near_audio", step_start)
@@ -490,7 +504,8 @@ func _process_body(delta: float) -> void:
 		# loop remainder includes iteration and per-resident accounting.
 		var batch_end := Time.get_ticks_usec()
 		var between := loop_end - loop_start - near_us - crowd_us
-		fr[&"people.batch_setup"] = int(fr.get(&"people.batch_setup", 0)) + loop_start - batch_start
+		FrameProbe.record_peak(&"people.batch_setup", batch_start, loop_start - batch_start,
+				&"batch_setup_start_us", &"batch_setup_max_us")
 		fr[&"people.batch_between"] = int(fr.get(&"people.batch_between", 0)) + between
 		fr[&"people.batch_tail"] = int(fr.get(&"people.batch_tail", 0)) + batch_end - loop_end
 		FrameProbe.count(&"people_batch_overhead_us", batch_end - batch_start - near_us - crowd_us)
@@ -520,6 +535,16 @@ static func visibility_timing(probes: Dictionary, counts: Dictionary, frame_star
 	if start < frame_start_us or not probes.has(&"people.visibility"):
 		return {}
 	return {"start_us": start - frame_start_us, "duration_us": int(probes[&"people.visibility"])}
+
+
+# Only setup has one contiguous interval before the first resident.
+# The intervening gaps must not be treated as one scheduler sample.
+static func batch_setup_timing(counts: Dictionary, frame_start_us: int) -> Dictionary:
+	var start := int(counts.get(&"batch_setup_start_us", -1))
+	var duration := int(counts.get(&"batch_setup_max_us", 0))
+	if start < frame_start_us or duration <= 0:
+		return {}
+	return {"start_us": start - frame_start_us, "duration_us": duration}
 
 
 # Include a returning resident's snap in the same interval as before.
@@ -552,13 +577,8 @@ static func drive_timing(counts: Dictionary, frame_start_us: int) -> Dictionary:
 # Keep the frame sum and the longest individual interval on one clock
 # read. A sum across several rigs has no single scheduler window.
 static func _record_rig(start: int, elapsed: int, ordinal: int) -> void:
-	var fr := FrameProbe.frame
-	fr[&"people.near_rig"] = int(fr.get(&"people.near_rig", 0)) + elapsed
-	var counts := FrameProbe.counts
-	if elapsed > int(counts.get(&"near_rig_max_us", -1)):
-		counts[&"near_rig_start_us"] = start
-		counts[&"near_rig_max_us"] = elapsed
-		counts[&"near_rig_ordinal"] = ordinal
+	if FrameProbe.record_peak(&"people.near_rig", start, elapsed, &"near_rig_start_us", &"near_rig_max_us"):
+		FrameProbe.counts[&"near_rig_ordinal"] = ordinal
 
 
 static func rig_timing(counts: Dictionary, frame_start_us: int) -> Dictionary:

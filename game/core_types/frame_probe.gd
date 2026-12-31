@@ -30,6 +30,20 @@ static func end(label: StringName, t0: int) -> void:
 	frame[label] = int(frame.get(label, 0)) + (Time.get_ticks_usec() - t0)
 
 
+## A frame sum can combine disjoint calls. Keep one matched start and
+## duration for scheduler sampling. Return true to attach that call's context.
+static func record_peak(label: StringName, start: int, elapsed: int,
+		start_key: StringName, duration_key: StringName) -> bool:
+	if not enabled or start == 0:
+		return false
+	frame[label] = int(frame.get(label, 0)) + elapsed
+	if elapsed <= int(counts.get(duration_key, -1)):
+		return false
+	counts[start_key] = start
+	counts[duration_key] = elapsed
+	return true
+
+
 static func count(label: StringName, n: int = 1) -> void:
 	if enabled:
 		counts[label] = int(counts.get(label, 0)) + n

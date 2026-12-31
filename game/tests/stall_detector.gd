@@ -2,7 +2,7 @@ class_name StallDetector
 extends RefCounted
 ## Tells a main-thread stall from the process not being scheduled at all (a
 ## shared, overloaded machine). A heartbeat thread sleeps 2 ms in a loop and
-## records how late it woke whenever that is > 20 ms. During a long frame:
+## records gaps between wakes over 20 ms late. During a long frame:
 ## - the heartbeat kept ticking -> the main thread was busy: a real stall;
 ## - the heartbeat was late by about as much -> nothing of the process ran.
 ## Used by test_sim_frametime; checked by test_stall_detector.
@@ -14,16 +14,29 @@ const FRAME_MS: float = 16.7
 
 var _thread := Thread.new()
 var _mutex := Mutex.new()
+var _ready := Semaphore.new()
 var _running: bool = false
+var _previous_us: int
 var _late := PackedInt64Array()   # pairs: wake time us, lateness us
 
 
-func start() -> void:
+func start() -> Error:
+	if _thread.is_started():
+		return ERR_ALREADY_IN_USE
+	_late.clear()
 	_running = true
-	_thread.start(_run)
+	var err := _thread.start(_run)
+	if err == OK:
+		# Thread.start can return before the worker reads its first clock.
+		_ready.wait()
+	else:
+		_running = false
+	return err
 
 
 func stop() -> void:
+	if not _thread.is_started():
+		return
 	_mutex.lock()
 	_running = false
 	_mutex.unlock()
@@ -31,29 +44,40 @@ func stop() -> void:
 
 
 func _run() -> void:
+	_previous_us = Time.get_ticks_usec()
+	_ready.post()
 	while true:
+		OS.delay_usec(2000)
+		# Read the clock and stop flag under the same lock. A suspension
+		# between them cannot pair an old timestamp with a later stop.
 		_mutex.lock()
-		var go: bool = _running
+		var go := _record_wake(Time.get_ticks_usec())
 		_mutex.unlock()
 		if not go:
 			return
-		var t: int = Time.get_ticks_usec()
-		OS.delay_usec(2000)
-		var now: int = Time.get_ticks_usec()
-		var l: int = now - t - 2000
-		if l > 20000:
-			_mutex.lock()
-			_late.append(now)
-			_late.append(l)
-			_mutex.unlock()
 
 
-## Longest heartbeat lateness (ms) of a sleep overlapping [t0_us, t1_us].
-func max_late_ms(t0_us: int, t1_us: int) -> float:
+# A suspension can start during bookkeeping, before the next delay.
+# Close the interval even if the main thread has already called stop().
+func _record_wake(now: int) -> bool:
+	var late := now - _previous_us - 2000
+	_previous_us = now
+	if late > 20000:
+		_late.append(now)
+		_late.append(late)
+	return _running
+
+
+## Diagnostics keep the full late wake. Stall checks count only the part
+## of that delay inside the frame, so it cannot excuse a neighbouring stall.
+func max_late_ms(t0_us: int, t1_us: int, clip_to_frame: bool = false) -> float:
 	var m: int = 0
 	_mutex.lock()
 	for i: int in range(0, _late.size(), 2):
-		if _late[i] >= t0_us and _late[i] - _late[i + 1] <= t1_us:
+		var begin := _late[i] - _late[i + 1]
+		if clip_to_frame:
+			m = maxi(m, mini(_late[i], t1_us) - maxi(begin, t0_us))
+		elif _late[i] >= t0_us and begin <= t1_us:
 			m = maxi(m, _late[i + 1])
 	_mutex.unlock()
 	return m * 0.001
