@@ -1104,9 +1104,11 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// Smooth, exposed lower rims return light mainly at the
 						// corners. As a fold forms, keep the softer lid response.
 						float clear_rim = 1.0 - smoothstep(0.0, 0.17, age);
-						float limbus = pixel + 0.005 * small * centred;
-						// Spread the unresolved limbal ring across the outer
-						// samples instead of concentrating darkness at the pupil.
+						// A sideways glance leaves a narrow crescent of white.
+						// Filter its boundary as it crosses a pixel, keeping
+						// the darker centre of a forward-looking eye distinct.
+						float aside = smoothstep(0.0, 0.6, 1.0 - centred);
+						float limbus = pixel + small * mix(0.005, 0.019, aside);
 						float ring = 0.026 + 0.0038 * small * clear_rim;
 						float rim = smoothstep(ring - limbus, ring + limbus, radius);
 						color = mix(iris * mix(0.83, 0.38, smoothstep(0.015, 0.025, radius)), color, rim);
@@ -1162,7 +1164,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// A closed lash shares a pixel with that exposed skin.
 						float seal = small * blink * blink;
 						float plane = max(arch, 0.80 * seal) * lid;
-						lash *= 1.0 - 0.34 * seal;
+						lash *= 1.0 - 0.46 * seal;
 						lash *= 1.0 - 0.42 * plane;
 						// The brow blocks more skylight near the corners. Keep a
 						// narrow lit plane above the lash in direct sun.
@@ -1234,7 +1236,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// exposed corners. The sky contribution is less red.
 						// Keep the pupil dark as the iris moves under the lid.
 						float return_light = edge * open_lid * (0.32 + 0.68 * rim);
-						return_light *= (1.0 - eye * (1.0 - rim)) * (1.0 - 0.68 * lash_tip);
+						// The light strip along the lid is narrower than
+						// the exposed white. Soften their combined highlight.
+						float visible_rim = (1.0 - 0.47 * aside * rim) * rim;
+						return_light *= (1.0 - eye * (1.0 - visible_rim)) * (1.0 - 0.68 * lash_tip);
 						return_light *= 0.26 * lash + (0.65 + 0.12 * x) * (bounce * eye + margin);
 						occl = mix(occl, 1.0, return_light);
 						return_light += 0.40 * wet_edge * (1.0 - lash);
