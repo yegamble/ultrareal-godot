@@ -588,8 +588,11 @@ func _process_body(_delta: float, start: int = 0) -> void:
 		_t_interior = now
 		_update_interior_light()
 	var interior := Time.get_ticks_usec() if trace else 0
+	var request_start := 0
 	if now - _t_stats >= stats_interval_ms and client.is_ready():
 		_t_stats = now
+		if trace:
+			request_start = Time.get_ticks_usec()
 		client.get_stats()
 	if trace:
 		# Counts are nested inside sim_world.proc, never more frame time.
@@ -601,6 +604,10 @@ func _process_body(_delta: float, start: int = 0) -> void:
 		FrameProbe.count(&"world_horizon_us", horizon - applied)
 		FrameProbe.count(&"world_interior_us", interior - horizon)
 		FrameProbe.count(&"world_stats_us", done - interior)
+		# The check runs every frame. Only time a real get_stats call,
+		# including one that finishes in the same microsecond.
+		if request_start > 0:
+			FrameProbe.count(&"world_stats_request_us", done - request_start)
 		FrameProbe.count(&"world_viewer_sent", int(sent))
 		FrameProbe.count(&"world_queue_before", queued)
 		FrameProbe.count(&"world_queue_after", _queue.size())

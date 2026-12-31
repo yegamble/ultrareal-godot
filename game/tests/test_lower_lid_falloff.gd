@@ -1,0 +1,100 @@
+extends TestCase
+
+const Capture = preload("res://devtools/people_five_metres.gd")
+const Street = preload("res://devtools/people_street_profile.gd")
+
+
+func test_blink_isolation_distinguishes_flecks_from_a_continuous_lash() -> void:
+	var strip := Image.create(560, 110, false, Image.FORMAT_RGB8)
+	strip.fill(Color8(100, 100, 100))
+	strip.fill_rect(Rect2i(62, 42, 9, 1), Color.BLACK)
+	strip.fill_rect(Rect2i(504, 38, 1, 6), Color.WHITE)
+	check_eq(Capture.blink_isolation(strip), Vector2.ZERO, "connected dark and bright edges")
+	# The two diagonal black pixels in the shaded blink share a neighbour,
+	# but neither is connected to a lash. Use that neighbour's unrounded luma.
+	strip.set_pixel(287, 40, Color.BLACK)
+	strip.set_pixel(286, 41, Color.BLACK)
+	strip.set_pixel(286, 40, Color8(100, 0, 0))
+	# The brightest neighbour of this fleck lies outside the 9×6 patch.
+	strip.set_pixel(161, 38, Color.WHITE)
+	strip.set_pixel(161, 37, Color8(200, 200, 200))
+	var peak := Capture.blink_isolation(strip)
+	check_near(peak.x, 29.9, 0.0001, "gap to the darkest direct neighbour")
+	check_near(peak.y, 55.0, 0.0001, "gap to the brightest direct neighbour")
+
+
+func test_lower_lid_reversal_tracks_the_band_below_the_open_eye() -> void:
+	var image := Image.create(8, 13, false, Image.FORMAT_RGB8)
+	var start := Vector2i(2, 1)
+	for level: int in [100, 200]:
+		# The drop from the brow into the lash is intentional.
+		var rows: Array[float] = [0.7, 0.6, 0.4, 0.5, 0.9, 0.8, 0.7, 0.95, 1.05]
+		for y: int in rows.size():
+			var v := roundi(level * rows[y])
+			image.fill_rect(Rect2i(start + Vector2i(0, y), Vector2i(4, 1)), Color8(v, v, v))
+		var result := Capture.lower_lid_falloff(image, start)
+		check_near(result.x, 0.20, 0.0001, "two-row line relative to local cheek")
+		check_near(result.y, 0.60, 0.0001, "dark iris kept separate from lid")
+		# A narrow fleck must be averaged over the four-column patch.
+		var skin := Color8(level, level, level)
+		image.fill_rect(Rect2i(start + Vector2i(0, 5), Vector2i(4, 2)), skin)
+		check_eq(Capture.lower_lid_falloff(image, start).x, 0.0, "continuous return to skin")
+		image.set_pixelv(start + Vector2i(3, 6), Color.BLACK)
+		check_near(Capture.lower_lid_falloff(image, start).x, 0.25, 0.0001, "single-column dip")
+
+
+func test_lower_lid_falloff_reports_no_contrast_for_a_missing_eye() -> void:
+	var image := Image.create(4, 9, false, Image.FORMAT_RGB8)
+	for colour: Color in [Color.BLACK, Color.WHITE]:
+		image.fill(colour)
+		check_eq(Capture.lower_lid_falloff(image, Vector2i.ZERO), Vector2.ZERO, "empty eye patch")
+
+
+func _frame(core: int, trough: int) -> Image:
+	var image := Image.create(4, 9, false, Image.FORMAT_RGB8)
+	var levels: Array[int] = [180, 160, core, 150, 180, trough, 190, 200, 200]
+	for y: int in levels.size():
+		var v := levels[y]
+		image.fill_rect(Rect2i(0, y, 4, 1), Color8(v, v, v))
+	return image
+
+
+func test_street_lid_uses_the_settled_sequence_and_preserves_the_iris() -> void:
+	var smooth := _frame(100, 180)
+	var lined := _frame(100, 130)
+	var faint := _frame(146, 180)
+	# Both sequences have the same middle frame. Only one has a visible
+	# line for the majority of the thirteen subpixel phases.
+	var phases: Array[Image] = []
+	for i: int in 13:
+		phases.append(smooth if i % 2 == 0 else lined)
+	check(Street._check_lid(phases, Vector2i.ZERO), "isolated phases do not dominate")
+	phases[0] = lined
+	check(not Street._check_lid(phases, Vector2i.ZERO), "one clear middle frame cannot hide a line")
+	# Separate medians can look good when only one phase has both
+	# a clear iris and an uninterrupted return to the cheek.
+	for i: int in range(6):
+		phases[i] = faint
+		phases[i + 7] = lined
+	check(not Street._check_lid(phases, Vector2i.ZERO), "contrast and falloff must pass together")
+	phases.fill(smooth)
+	for i: int in range(0, 13, 2):
+		phases[i] = faint
+	check(not Street._check_lid(phases, Vector2i.ZERO), "fading the iris cannot remove a line")
+	phases.fill(smooth)
+	phases.pop_back()
+	check(not Street._check_lid(phases, Vector2i.ZERO), "incomplete replay")
+
+
+func test_outer_lid_can_darken_while_the_centre_passes() -> void:
+	var patch := Image.create(5, 9, false, Image.FORMAT_RGB8)
+	var clear := _frame(90, 180)
+	patch.blit_rect(clear, Rect2i(0, 0, 4, 9), Vector2i.ZERO)
+	patch.blit_rect(clear, Rect2i(3, 0, 1, 9), Vector2i(4, 0))
+	var phases: Array[Image] = []
+	phases.resize(13)
+	phases.fill(patch)
+	check(Street._check_lid(phases, Vector2i.ZERO, true), "smooth outer corner")
+	patch.set_pixel(4, 5, Color8(130, 130, 130))
+	check(Street._check_lid(phases, Vector2i.ZERO), "centre alone misses the line")
+	check(not Street._check_lid(phases, Vector2i.ZERO, true), "outer dip over five percent")
