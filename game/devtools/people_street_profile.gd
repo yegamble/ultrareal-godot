@@ -117,13 +117,41 @@ func _capture_profile(p: Person) -> bool:
 					passed = false
 		elif i == 2:
 			var seams := PackedFloat32Array()
+			var good := 0
 			for image: Image in samples:
 				seams.append(absf(temple_seam(image)))
+				if seams[-1] <= 0.05 and clipped_side_passes(image):
+					good += 1
+			print("Frames with continuous clipped hair at both heights ", good, "/", SAMPLES)
+			if good <= SAMPLES / 2:
+				passed = false
 			seams.sort()
 			print("Profile temple seam ", seams[SAMPLES / 2])
 			if seams[SAMPLES / 2] > 0.05:
 				passed = false
 	return passed
+
+
+# Compare equal patches in the 90° crop. The bare temple, upper
+# tufts and side behind the ear share the same shade. Check both
+# heights so a dark nape cannot hide a missing upper band.
+static func clipped_side_passes(image: Image) -> bool:
+	var temple := _patch_light(image, 137, 82)
+	if temple <= 0.0:
+		return false
+	for y: int in [83, 93]:
+		var contrast := 1.0 - _patch_light(image, 161, y) / temple
+		if contrast < 0.20 or contrast > 0.60:
+			return false
+	return true
+
+
+static func _patch_light(image: Image, x: int, y: int) -> float:
+	var total := 0.0
+	for row: int in range(y, y + 4):
+		for col: int in range(x, x + 5):
+			total += image.get_pixel(col, row).get_luminance()
+	return total
 
 
 # In the fixed 90° crop, compare the three columns above the ear to the

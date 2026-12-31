@@ -57,12 +57,23 @@ void vertex() {
 		// On dark receding cuts the temple and upper fades overlap
 		// behind the ear. Follow the local coverage across that bend,
 		// leaving more skin at the tip than under the denser tufts.
-		float side = smoothstep(0.065, 0.12, abs(UV.x - 0.75));
-		side *= smoothstep(0.49, 0.57, CUSTOM0.y) * (1.0 - smoothstep(0.73, 0.79, CUSTOM0.y));
-		// Preserve dense roots and the exposed scalp on older cuts.
-		side *= smoothstep(0.56, 0.73, -UV.y) * smoothstep(-0.84, -0.78, UV.y);
-		float scalp = mix(0.92, 0.56, smoothstep(0.50, 0.86, CUSTOM0.w));
+		float radial = abs(fract(UV.x - 0.25) - 0.5);
+		float side = smoothstep(0.05, 0.11, radial);
+		side *= smoothstep(0.45, 0.55, CUSTOM0.y) * (1.0 - smoothstep(0.73, 0.79, CUSTOM0.y));
+		// Leave the darkest roots and the exposed crown alone.
+		side *= smoothstep(0.33, 0.59, -UV.y) * smoothstep(-0.84, -0.78, UV.y);
+		// Both ears lie a quarter turn from the nape. Fade the dense
+		// tufts toward the forehead without shortening the sideburn.
+		float core = smoothstep(0.46, 0.83, CUSTOM0.w) * (1.0 - smoothstep(0.235, 0.31, radial));
+		float thinning = smoothstep(0.56, 0.69, CUSTOM0.y);
+		float rear = 1.0 - smoothstep(0.15, 0.21, radial);
+		float dense = mix(0.37 - 0.15 * rear, 0.53 - 0.025 * rear, thinning);
+		float scalp = mix(0.98, dense, core);
 		UV.y = mix(UV.y, -scalp, side);
+		// Flow uses CUSTOM0.z. Carry the gap fraction in the spare
+		// angular coordinate. Overlapping roots expose less skin than
+		// the thinner temple hairs, even when the tufts share a pixel.
+		UV.x = 0.56 - mix(0.35, 0.21, thinning) * core * side * rear;
 	}
 	// The jaw opens independently. Push the lip pad along the head
 	// axis for rounded sounds and draw it back slightly when spread.
@@ -198,7 +209,7 @@ void fragment() {
 		// Keep the scalp's transmitted light without blending bright
 		// sky into the hair through screen-space diffusion.
 		float skin = -UV.y;
-		float gaps = 0.56 * (1.0 - skin);
+		float gaps = UV.x * (1.0 - skin);
 		// A cutout at the temple used to end the sky reflection in
 		// one row. Let exposed scalp reflect like the adjacent skin
 		// while dense areas retain the variation along each lock.

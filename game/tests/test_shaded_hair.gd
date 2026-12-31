@@ -16,6 +16,23 @@ func test_profile_seam_measures_the_gap_above_the_ear() -> void:
 		check_near(Street.temple_seam(crop), level / 80.0 - 1.0, 0.0001, "compare to both sides, ignoring ear")
 
 
+func test_clipped_sides_keep_both_bands_distinct_from_skin_in_shade() -> void:
+	const Street = preload("res://devtools/people_street_profile.gd")
+	var crop := Image.create(320, 224, false, Image.FORMAT_RGB8)
+	crop.fill(Color.BLACK)
+	check(not Street.clipped_side_passes(crop), "missing temple reference")
+	for level: int in [80, 160]:
+		crop.fill(Color8(level, level, level))
+		var shade := roundi(0.75 * level)
+		var hair := Color8(shade, shade, shade)
+		crop.fill_rect(Rect2i(161, 93, 5, 4), hair)
+		check(not Street.clipped_side_passes(crop), "dark nape alone")
+		crop.fill_rect(Rect2i(161, 83, 5, 4), hair)
+		check(Street.clipped_side_passes(crop), "both patches follow exposure")
+		crop.fill_rect(Rect2i(161, 93, 5, 4), Color.BLACK)
+		check(not Street.clipped_side_passes(crop), "blocked shadow")
+
+
 func test_clipped_sides_rise_and_round_forward_above_the_ear() -> void:
 	const Cast = preload("res://devtools/people_five_metres.gd")
 	for identity: Dictionary in [Cast.RESIDENTS[4], Cast.AGE_CAST[3]]:
