@@ -125,7 +125,13 @@ func _run(preset: String) -> void:
 		if not shade:
 			var band := profile_levels(image, Vector2i(eyes[1]))
 			print("Near-black pixels, median hair, ear, ear separation ", band)
-			quit(0 if profile_passes(band) else 1)
+			var low := profile_corner(image, Vector2i(eyes[1]) + Vector2i(32, 10))
+			var high := profile_corner(image, Vector2i(eyes[2]) + Vector2i(16, -5))
+			print("Eye corner contrast, downward and upward ", Vector2(low, high))
+			var edge := profile_beard(image, Vector2i(eyes[1]))
+			print("Beard step and contrast ", edge)
+			var ok_profile := profile_passes(band) and corner_passes(low) and corner_passes(high)
+			quit(0 if ok_profile and beard_passes(edge) else 1)
 			return
 		for i: int in 2:
 			peaks[i].append(hair_ridge(image, Vector2i(eyes[1 + 2 * i])))
@@ -157,6 +163,19 @@ static func _patch(image: Image, start: Vector2i, size: Vector2i) -> PackedFloat
 		for x: int in size.x:
 			values.append(_y(image.get_pixel(start.x + x, start.y + y)))
 	return values
+
+
+# In this profile the cheek lies to the right of the beard. Mirror
+# only the sample so the shared measure starts on the lit skin.
+static func profile_beard(image: Image, eye: Vector2i) -> Vector2:
+	var patch := image.get_region(Rect2i(eye + Vector2i(15, 15), Vector2i(10, 6)))
+	patch.flip_x()
+	return Cast.beard_edge(patch, Rect2i(Vector2i.ZERO, patch.get_size()))
+
+
+static func beard_passes(edge: Vector2) -> bool:
+	# Original sunlit profile lost 45% of the local contrast in one pixel.
+	return edge.y >= 26.0 and edge.x <= 0.36 * edge.y
 
 
 static func profile_levels(image: Image, eye: Vector2i) -> Vector4:
@@ -246,6 +265,19 @@ static func eye_contrast_passes(ratios: Vector3) -> bool:
 	return (ratios.x >= 0.22 and ratios.x <= 0.44
 		and ratios.y >= 0.15 and ratios.y <= 0.40
 		and ratios.z >= 0.14 and ratios.z <= 0.36)
+
+
+# The corner sits next to the sky. Keep the sample inside the face
+# so the search cannot pick up a dark background.
+static func profile_corner(image: Image, start: Vector2i) -> float:
+	var cheek := _mean_eye_patch(image, start + Vector2i(0, 4))
+	return 1.0 - _mean_eye_patch(image, start) / cheek if cheek > 0.0 else -INF
+
+
+static func corner_passes(contrast: float) -> bool:
+	# On this Laptop profile the unshadowed corners measured 0.16
+	# and 0.12. Reject a fully black mark and a single black pixel.
+	return contrast >= 0.18 and contrast <= 0.50
 
 
 # Mean luma in the darkest 3 × 2 patch within two pixels of the

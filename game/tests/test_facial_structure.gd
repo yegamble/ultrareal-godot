@@ -300,6 +300,32 @@ func test_dark_beard_cheek_cuts_share_the_same_lip_and_jaw() -> void:
 	check_eq(m._v[lip], m._v[lip + count], "moustache stays against the lip")
 
 
+func test_full_beard_normals_follow_both_cheeks() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for cut: int in [-2, -1]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(Capture.RESIDENTS[4])
+		m.p.seed = cut
+		m.p.beard = true
+		m.j = HumanSkeleton.joints(m.p)
+		var normals: PackedVector3Array = m._build()[Mesh.ARRAY_NORMAL]
+		var first := 0
+		while first < normals.size() and m._c0[first * 4] != HumanMesh.PART_BEARD:
+			first += 1
+		if not check(first < normals.size(), "full beard present"):
+			return
+		# Compare the nearest skin ring (0.286) to the beard at 0.280
+		# head heights. The old rim tipped up to 15 degrees away.
+		var skin := m._jaw_start + 15 * m._jaw_columns + m._jaw_columns / 2
+		var hair := first + 14 * HumanMesh.BEARD_COLUMNS + HumanMesh.BEARD_COLUMNS / 2
+		for side: int in [-1, 1]:
+			for col: int in range(7, 12):
+				var cheek := skin + side * roundi(float(col * m._jaw_columns) / HumanMesh.BEARD_COLUMNS)
+				var n := normals[hair + side * col]
+				check(n.is_normalized(), "unit beard normal")
+				check(n.angle_to(normals[cheek]) < deg_to_rad(6.0), "keep the cheek plane through the rim")
+
+
 func test_full_silver_beard_turns_under_the_cheek() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var m := HumanMesh.new()
@@ -751,6 +777,39 @@ func test_silver_beard_retains_colour_separation() -> void:
 	check_eq(Capture.silver_edge(image, patch), Vector2(10, 40), "taper to lighter hair")
 	image.fill_rect(Rect2i(1, 6, 3, 2), Color8(50, 50, 50))
 	check_eq(Capture.silver_edge(image, patch), Vector2(10, 40), "shadow under the cheek")
+
+
+func test_profile_corner_fades_into_the_cheek() -> void:
+	const Profile = preload("res://devtools/people_hair_profile.gd")
+	var image := Image.create(12, 12, false, Image.FORMAT_RGB8)
+	var at := Vector2i(4, 3)
+	image.fill(Color.BLACK)
+	check(not Profile.corner_passes(Profile.profile_corner(image, at)), "missing cheek")
+	for level: int in [60, 120]:
+		image.fill(Color8(level, level, level))
+		image.set_pixelv(at, Color.BLACK)
+		check(not Profile.corner_passes(Profile.profile_corner(image, at)), "one dark pixel")
+		image.fill_rect(Rect2i(at, Vector2i(3, 2)), Color.BLACK)
+		check(not Profile.corner_passes(Profile.profile_corner(image, at)), "blocked corner")
+		var shade := level * 3 / 4
+		image.fill_rect(Rect2i(at, Vector2i(3, 2)), Color8(shade, shade, shade))
+		var contrast := Profile.profile_corner(image, at)
+		check_near(contrast, 0.25, 0.001, "same shade across exposure")
+		check(Profile.corner_passes(contrast), "visible corner")
+
+
+func test_profile_beard_needs_a_gradual_drop_and_density() -> void:
+	const Profile = preload("res://devtools/people_hair_profile.gd")
+	var image := Image.create(30, 24, false, Image.FORMAT_RGB8)
+	var eye := Vector2i(2, 1)
+	for width: int in [1, 4]:
+		for x: int in 10:
+			var v := 90 + mini(x, width) * 40 / width
+			image.fill_rect(Rect2i(17 + x, 16, 1, 6), Color8(v, v, v))
+		var edge := Profile.profile_beard(image, eye)
+		check_eq(edge, Vector2(40 / width, 40), "scan from the bright right cheek")
+		check_eq(Profile.beard_passes(edge), width == 4, "reject a single step")
+	check(not Profile.beard_passes(Vector2(3, 12)), "reject washed-out hair")
 
 
 func test_beard_edge_distinguishes_a_taper_from_missing_hair() -> void:

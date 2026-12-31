@@ -1043,7 +1043,9 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float slant = smoothstep(0.80 * face_pixel.y, 1.28 * face_pixel.y + 0.001, face_pixel.x);
 						float line = 0.002 + 0.09 * (q.x - 0.232) + 0.006 * smile;
 						float canthus = hh_ellipse(q, vec2(0.232, line), vec2(0.034, 0.016), 0.78);
-						albedo *= 1.0 - 0.68 * mature * slant * canthus;
+						// A lash still shades the outer corner on smooth skin.
+						// A deeper crease adds shadow as the face ages.
+						albedo *= 1.0 - (0.56 * small + 0.12 * mature) * slant * canthus;
 					}
 					if (abs(q.y) < 0.08 && abs(q.x - socket.x) < 0.073) {
 						// Partners share a turn clock but still blink independently.
