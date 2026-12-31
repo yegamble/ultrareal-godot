@@ -1615,6 +1615,83 @@ func test_partner_glance_leads_head() -> void:
 		check(pose.attention == Vector4.ZERO, "reaction takes priority over tracking")
 
 
+# Hold a quiet moment without the aside or listener nod. Compare to a
+# level target on the same beat to cancel posture and head roll.
+func test_near_conversation_shares_partner_height_with_the_eyes() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	const Street = preload("res://devtools/people_street_profile.gd")
+	const DT := 1.0 / 60.0
+	const HEIGHT := 0.33
+	const DISTANCE := 1.25
+	var elevation := atan2(HEIGHT, DISTANCE)
+	for resident: Dictionary in Cast.RESIDENTS:
+		var body := BodyParams.from_identity(resident)
+		for yaw: float in [0.0, Street.HEADING]:
+			var poses: Array[HumanPose] = []
+			for dy: float in [0.0, -HEIGHT, HEIGHT]:
+				var pose := HumanPose.new(body)
+				pose.activity = HumanPose.ACT_TALK
+				pose.outdoors = true
+				pose.snap(Vector3.ZERO, yaw)
+				pose.talk_phase = 0.45
+				pose.look_at_dir = Vector3(0.0, dy, DISTANCE)
+				poses.append(pose)
+			var least := INF
+			var most := -INF
+			var worst := 0.0
+			var weight := 1.0
+			for tick: int in range(-90, 30):
+				var level := 0.0
+				for pose: HumanPose in poses:
+					pose.update(DT)
+					if tick < 0:
+						continue
+					var head := (pose.root * pose.fk()[HumanSkeleton.HEAD]).basis
+					var sight := _eye_axis(head, pose.attention)
+					worst = maxf(worst, sight.angle_to(pose.look_at_dir))
+					weight = minf(weight, pose.attention.w)
+					var pitch := asin(pose.attention.y / HumanPose.EYE_RADIUS_UV)
+					if pose.look_at_dir.y == 0.0:
+						level = pitch
+					else:
+						var change := signf(pose.look_at_dir.y) * (pitch - level)
+						least = minf(least, change)
+						most = maxf(most, change)
+			var label := "resident %d yaw %.2f" % [body.id, yaw]
+			check(weight > 0.99 and worst < deg_to_rad(1.0), "%s eye aim error %.2f deg" % [label, rad_to_deg(worst)])
+			check(least > deg_to_rad(1.0) and most < 0.5 * elevation,
+				"%s eye contribution %.2f to %.2f deg" % [label, rad_to_deg(least), rad_to_deg(most)])
+
+
+# During the first hand accent the chin rises and the speaker glances
+# down and aside. Both the break and return must stay within reach.
+func test_glance_below_a_shorter_partner_stays_in_reach() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	const Street = preload("res://devtools/people_street_profile.gd")
+	for resident: Dictionary in Cast.RESIDENTS:
+		for hz: int in [30, 60]:
+			var pose := HumanPose.new(BodyParams.from_identity(resident))
+			pose.activity = HumanPose.ACT_TALK
+			pose.outdoors = true
+			pose.snap(Vector3.ZERO, Street.HEADING)
+			pose.look_at_dir = Vector3(0.0, -0.48, 1.25)
+			var aside := pose.look_at_dir.rotated(Vector3.UP, 0.44 if pose._bias > 0.0 else -0.44)
+			aside.y -= 0.11 * aside.length()
+			var max_error := 0.0
+			var weight := 1.0
+			for tick: int in range(-3 * hz / 2, 3 * hz):
+				pose.talk_phase = maxf(0.0, float(tick) / (8 * hz))
+				pose.update(1.0 / hz)
+				if pose.talk_phase < 0.135 or (pose.talk_phase > 0.239 and pose.talk_phase < 0.26):
+					continue
+				var aim := aside if pose.talk_phase <= 0.239 else pose.look_at_dir
+				var head := (pose.root * pose.fk()[HumanSkeleton.HEAD]).basis
+				weight = minf(weight, pose.attention.w)
+				max_error = maxf(max_error, _eye_axis(head, pose.attention).angle_to(aim))
+			check(weight > 0.99 and max_error < deg_to_rad(1.0),
+				"resident %d at %d Hz misses glance by %.2f degrees" % [resident.id, hz, rad_to_deg(max_error)])
+
+
 func test_talkers_turn_to_each_other() -> void:
 	var sys: PeopleSystem = _system()
 	sys.set_process(false)
