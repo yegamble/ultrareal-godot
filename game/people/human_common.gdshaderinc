@@ -1124,7 +1124,12 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						arch *= 0.70 + 0.20 * rest.y + 0.10 * side;
 						float fold_y = upper + 0.012 + 0.012 * trait + 0.021 * closing + 0.0053 * arch;
 						float crease = (1.0 - 0.78 * blink) * (1.0 - smoothstep(0.001, 0.009, abs(q.y - fold_y)));
-						float bag = 1.0 - smoothstep(0.0, 0.018, abs(q.y - lower + 0.023));
+						// On smooth skin the wet rim and its shadow are less than
+						// a pixel apart at street scale. Let their footprints overlap
+						// instead of drawing a second lash below the opening.
+						float overlap = open_lid * clear_rim;
+						float bag = 1.0 - smoothstep(0.0, 0.018 + 0.008 * overlap,
+								abs(q.y - lower + 0.023 - 0.004 * overlap));
 						// A mature lower lid rolls into the tear trough farther
 						// below the lash. Broaden the lit arc as it descends.
 						// Follow the cheek up and ease back during a blink.
@@ -1138,7 +1143,9 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// The rounded margin of a younger lid catches sky closer
 						// to the opening. Fade before the trough and as it shuts.
 						float margin = open_lid * (1.0 - age) * (1.0 - above_lower);
-						margin *= (0.85 + 0.12 * x) * (1.0 - smoothstep(0.0, 0.026, lower - q.y));
+						// Spread the same highlight over the roll of the lid.
+						margin *= (0.85 + 0.12 * x) * (1.0 - 0.38 * overlap)
+								* (1.0 - smoothstep(0.0, 0.026 + 0.016 * overlap, lower - q.y));
 						float lid = 1.0 - smoothstep(0.008, 0.032, abs(q.y - upper - 0.026));
 						lid *= 1.0 - smoothstep(0.07, 0.08, q.y);
 						// Keep the lash dark at its root.
@@ -1161,7 +1168,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// Ease the dark fold in proportion to its depth. Use
 						// ambient light for the rest so sunlit skin stays soft.
 						albedo *= 1.0 - edge * ((0.87 - 0.16 * small - 0.14 * outer) * lash
-								+ (0.34 - 0.27 * small) * crease + (0.09 + 0.23 * age + 0.20 * open_lid) * bag
+								+ (0.34 - 0.27 * small) * crease + (0.09 + 0.23 * age + 0.20 * open_lid - 0.10 * overlap) * bag
 								- (0.012 + 0.288 * age + 0.11 * shelf) * lower_roll);
 						albedo *= 1.0 + 0.30 * edge * margin;
 						// Resolve the reflected lid at subpixel apertures.
