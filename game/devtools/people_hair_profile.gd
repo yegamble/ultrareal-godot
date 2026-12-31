@@ -83,6 +83,8 @@ func _run(preset: String) -> void:
 		anchors.append(Transform3D(Basis(Vector3.UP, heading), at))
 
 	var peaks: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array()]
+	var steps := PackedFloat32Array()
+	var drops := PackedFloat32Array()
 	for tick: int in (169 if shade else 133):
 		for i: int in poses.size():
 			var pose := poses[i]
@@ -127,12 +129,17 @@ func _run(preset: String) -> void:
 			return
 		for i: int in 2:
 			peaks[i].append(hair_ridge(image, Vector2i(eyes[1 + 2 * i])))
+		var temple := temple_fade(image, Vector2i(eyes[1]))
+		steps.append(temple.x)
+		drops.append(temple.y)
 	var ok := true
 	for series: PackedFloat32Array in peaks:
 		series.sort()
 		print("Nape ridge median %.2f, max %.2f" % [series[18], series[36]])
 		ok = ok and series[18] <= 1.5 and series[36] <= 4.0
-	quit(0 if ok else 1)
+	var fade := Vector2(_median(steps), _median(drops))
+	print("Temple median step %.2f, total drop %.2f" % [fade.x, fade.y])
+	quit(0 if ok and temple_passes(fade) else 1)
 
 
 static func _y(pixel: Color) -> float:
@@ -171,14 +178,47 @@ static func profile_passes(band: Vector4) -> bool:
 		and band.z >= 48.0 and band.z <= 62.0 and band.w >= 16.0)
 
 
+static func _crown(image: Image, eye: Vector2i) -> int:
+	var top := eye.y - 42
+	while top < eye.y and _y(image.get_pixel(eye.x - 2, top)) >= 70.0:
+		top += 1
+	return -1 if top == eye.y or top == eye.y - 42 else top
+
+
+# On the second walker, follow the short cut above the ear as the
+# head bobs. A painted edge loses most of the light in one row.
+# Measure the full change too, so erasing the hair cannot pass.
+static func temple_fade(image: Image, eye: Vector2i) -> Vector2:
+	var top := _crown(image, eye)
+	if top < 0:
+		return Vector2(INF, 0.0)
+	var steps := PackedFloat32Array()
+	var drops := PackedFloat32Array()
+	for x: int in range(eye.x + 8, eye.x + 15):
+		var first := _y(image.get_pixel(x, top + 8))
+		var last := first
+		var peak := 0.0
+		for y: int in range(top + 9, top + 23):
+			var level := _y(image.get_pixel(x, y))
+			peak = maxf(peak, last - level)
+			last = level
+		steps.append(peak)
+		drops.append(first - last)
+	return Vector2(_median(steps), _median(drops))
+
+
+static func temple_passes(band: Vector2) -> bool:
+	# The old line dropped 3.79 levels in one row on this shaded walk.
+	# Keep a visible darkening from the exposed scalp to the short hair.
+	return band.x <= 2.7 and band.y >= 1.0
+
+
 # Follow the visible edge through the head bob. A line runs parallel
 # to the silhouette for several rows, unlike individual short fibres.
 static func hair_ridge(image: Image, eye: Vector2i) -> float:
 	var x := eye.x - 2
-	var top := eye.y - 42
-	while top < eye.y and _y(image.get_pixel(x, top)) >= 70.0:
-		top += 1
-	if top == eye.y or top == eye.y - 42:
+	var top := _crown(image, eye)
+	if top < 0:
 		return INF
 	var edges := PackedInt32Array()
 	for y: int in range(top + 18, top + 28):
