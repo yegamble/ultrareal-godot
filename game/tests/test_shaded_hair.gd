@@ -3,6 +3,29 @@ extends TestCase
 const Profile = preload("res://devtools/people_hair_profile.gd")
 
 
+func test_clipped_sides_rise_and_round_forward_above_the_ear() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	for identity: Dictionary in [Cast.RESIDENTS[4], Cast.AGE_CAST[3]]:
+		for age: int in [35, 65]:
+			var m := HumanMesh.new()
+			m.p = BodyParams.from_identity(identity)
+			m.p.age = age
+			m._hair_shell(20, BodyParams.HAIR_BALD, HumanMesh.PART_HAIR)
+			# The last opaque row used to end at 60% of head height.
+			# Only the translucent tips reached the upper side of the skull.
+			for col: int in [27, 28, 38, 39]:
+				var upper := 5 * 44 + col
+				var level := (m._v[upper].y - m.p.chin_y) / m.p.head_h
+				check_eq(level > 0.64, age == 35, "upper fibres recede with age")
+				check(level < 0.79 and m._c0[4 * upper + 3] > 0.5, "visible band below the crown")
+			for side: int in [-1, 1]:
+				var arc := 4 * 44 + 11 + side * 9
+				check_eq(m._c0[4 * arc + 3] > 0.5, age == 35, "upper arc reaches past the sideburn")
+				check(m._c0[4 * (arc + 44) + 3] < 0.5, "the next row retreats from the temple")
+				check(m._c0[4 * (arc - 44) + 3] < 0.5, "lower sideburn stays near the ear")
+				check(m._c0[4 * (arc - side) + 3] < 0.5, "no fringe over the forehead")
+
+
 func test_dark_hair_tapers_toward_the_exposed_crown() -> void:
 	const Cast = preload("res://devtools/people_five_metres.gd")
 	for identity: Dictionary in [Cast.RESIDENTS[4], Cast.AGE_CAST[3]]:
