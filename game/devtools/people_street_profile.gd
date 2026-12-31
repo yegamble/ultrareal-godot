@@ -115,7 +115,33 @@ func _capture_profile(p: Person) -> bool:
 			for x: int in ([800, 816] if i == 0 else [792]):
 				if not _check_lid(samples, Vector2i(x, 457) - CROP.position):
 					passed = false
+		elif i == 2:
+			var seams := PackedFloat32Array()
+			for image: Image in samples:
+				seams.append(absf(temple_seam(image)))
+			seams.sort()
+			print("Profile temple seam ", seams[SAMPLES / 2])
+			if seams[SAMPLES / 2] > 0.05:
+				passed = false
 	return passed
+
+
+# In the fixed 90° crop, compare the three columns above the ear to the
+# short hair on either side. Skip the highlight on the upper ear rim.
+static func temple_seam(image: Image) -> float:
+	var band := 0.0
+	var sides := 0.0
+	for y: int in range(86, 89):
+		for x: int in range(149, 167):
+			if x >= 157 and x < 162:
+				continue
+			var c := image.get_pixel(x, y)
+			var value := 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+			if x >= 154 and x < 157:
+				band += value
+			else:
+				sides += value
+	return (band / 9.0) / (sides / 30.0) - 1.0 if sides > 0.0 else INF
 
 
 # A single subpixel phase can hide a bright rim. Measure a sequence after

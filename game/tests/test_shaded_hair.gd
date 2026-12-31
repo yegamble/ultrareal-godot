@@ -3,6 +3,19 @@ extends TestCase
 const Profile = preload("res://devtools/people_hair_profile.gd")
 
 
+func test_profile_seam_measures_the_gap_above_the_ear() -> void:
+	const Street = preload("res://devtools/people_street_profile.gd")
+	var crop := Image.create(320, 224, false, Image.FORMAT_RGB8)
+	crop.fill(Color.BLACK)
+	check(is_inf(Street.temple_seam(crop)), "blank hair cannot pass as seamless")
+	crop.fill_rect(Rect2i(149, 86, 5, 3), Color8(70, 70, 70))
+	crop.fill_rect(Rect2i(162, 86, 5, 3), Color8(90, 90, 90))
+	crop.fill_rect(Rect2i(157, 86, 5, 3), Color.WHITE)
+	for level: int in [72, 80, 88]:
+		crop.fill_rect(Rect2i(154, 86, 3, 3), Color8(level, level, level))
+		check_near(Street.temple_seam(crop), level / 80.0 - 1.0, 0.0001, "compare to both sides, ignoring ear")
+
+
 func test_clipped_sides_rise_and_round_forward_above_the_ear() -> void:
 	const Cast = preload("res://devtools/people_five_metres.gd")
 	for identity: Dictionary in [Cast.RESIDENTS[4], Cast.AGE_CAST[3]]:
