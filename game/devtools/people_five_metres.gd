@@ -8,6 +8,7 @@ extends "res://devtools/people_preview.gd"
 ## Append "check-mouth" to "curls Medium side" or "curls Laptop side" to pan across a profile.
 ## Run residents with Medium (sun) or Laptop (shade) and blink-open, blink-shut
 ## or blink-pulse in separate processes with --fixed-fps 60 --disable-render-loop.
+## Blink-pulse checks for isolated dark and bright pixels as the lids meet and lift.
 ## Use "residents Medium check-lid" for the lower eyelid and open iris contrast.
 ## Append "check-tied" to "residents Medium check-lid" for the gathered hair.
 ## Append "check-rest" to "residents Medium check-lid" for two resting mouths.
@@ -601,6 +602,7 @@ func _blink_strip(variant: String) -> bool:
 	const CENTRES := [Vector2i(346, 327), Vector2i(579, 333), Vector2i(800, 298),
 		Vector2i(1023, 338), Vector2i(1240, 308)]
 	const SIZE := Vector2i(112, 110)
+	var passed := true
 	for frame: int in 30:
 		var phase := clampf((frame - 10.0) / 4.0, 0.0, 1.0) - smoothstep(16.0, 23.0, float(frame))
 		if variant != "blink-pulse":
@@ -625,7 +627,37 @@ func _blink_strip(variant: String) -> bool:
 		if strip.save_png(out_dir.path_join("blink%d.png" % frame)) != OK:
 			push_error("Could not write eye strip")
 			return false
-	return true
+		if variant == "blink-pulse" and frame in [14, 15, 16, 18, 20]:
+			var peak := blink_isolation(strip)
+			print("Blink frame %d isolated dark %.1f, bright %.1f" % [frame, peak.x, peak.y])
+			if maxf(peak.x, peak.y) > 25.0:
+				push_error("Isolated pixel in a moving lid at frame %d" % frame)
+				passed = false
+	return passed
+
+
+# Six 9×6 eye patches in the five-resident strip. A lash can be much
+# darker than the skin but continues into at least one adjacent pixel.
+# Count a fleck only by how far it falls outside all four neighbours.
+static func blink_isolation(strip: Image) -> Vector2:
+	const OFFSETS := [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
+	if strip.get_size() != Vector2i(560, 110):
+		return Vector2(INF, INF)
+	var peak := Vector2.ZERO
+	for centre: int in [66, 161, 272, 287, 400, 500]:
+		for y: int in range(38, 44):
+			for x: int in range(centre - 4, centre + 5):
+				var at := Vector2i(x, y)
+				var value := _display_luma(strip.get_pixelv(at))
+				var low := INF
+				var high := -INF
+				for offset: Vector2i in OFFSETS:
+					var level := _display_luma(strip.get_pixelv(at + offset))
+					low = minf(low, level)
+					high = maxf(high, level)
+				peak.x = maxf(peak.x, low - value)
+				peak.y = maxf(peak.y, value - high)
+	return peak
 
 
 # Replay the street walker's glance with the short cut, holding the head
@@ -1874,8 +1906,12 @@ func _speech(moustache: bool) -> bool:
 	return ratios[0] > 0.22 and ratios[2] > 0.30 and ratios[2] < 0.65 and ratios[4] < 0.82
 
 
+static func _display_luma(c: Color) -> float:
+	return 0.299 * c.r8 + 0.587 * c.g8 + 0.114 * c.b8
+
+
 static func _luma(c: Color) -> float:
-	return roundf(0.299 * c.r8 + 0.587 * c.g8 + 0.114 * c.b8)
+	return roundf(_display_luma(c))
 
 
 # The hard edge of the face mask can show in brightness or skin tone.

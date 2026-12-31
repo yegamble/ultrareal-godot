@@ -4,6 +4,25 @@ const Capture = preload("res://devtools/people_five_metres.gd")
 const Street = preload("res://devtools/people_street_profile.gd")
 
 
+func test_blink_isolation_distinguishes_flecks_from_a_continuous_lash() -> void:
+	var strip := Image.create(560, 110, false, Image.FORMAT_RGB8)
+	strip.fill(Color8(100, 100, 100))
+	strip.fill_rect(Rect2i(62, 42, 9, 1), Color.BLACK)
+	strip.fill_rect(Rect2i(504, 38, 1, 6), Color.WHITE)
+	check_eq(Capture.blink_isolation(strip), Vector2.ZERO, "connected dark and bright edges")
+	# The two diagonal black pixels in the shaded blink share a neighbour,
+	# but neither is connected to a lash. Use that neighbour's unrounded luma.
+	strip.set_pixel(287, 40, Color.BLACK)
+	strip.set_pixel(286, 41, Color.BLACK)
+	strip.set_pixel(286, 40, Color8(100, 0, 0))
+	# The brightest neighbour of this fleck lies outside the 9×6 patch.
+	strip.set_pixel(161, 38, Color.WHITE)
+	strip.set_pixel(161, 37, Color8(200, 200, 200))
+	var peak := Capture.blink_isolation(strip)
+	check_near(peak.x, 29.9, 0.0001, "gap to the darkest direct neighbour")
+	check_near(peak.y, 55.0, 0.0001, "gap to the brightest direct neighbour")
+
+
 func test_lower_lid_reversal_tracks_the_band_below_the_open_eye() -> void:
 	var image := Image.create(8, 13, false, Image.FORMAT_RGB8)
 	var start := Vector2i(2, 1)
