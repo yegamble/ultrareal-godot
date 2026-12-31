@@ -2643,6 +2643,25 @@ func test_strip_matches_individual_triangles() -> void:
 	check_eq(strip._normal_sum, separate._normal_sum, "same order and area weighting")
 
 
+func test_trunk_relief_can_be_shared_before_draping() -> void:
+	# The same profile sample serves opposite sides of a ring. Check
+	# both angular grids at the hips, chest and neck before fabric folds.
+	for kind: String in ["male", "female", "child"]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+		var scale := m.p.height / 1.75
+		for y: float in [m.p.hip_y, m.p.chest_y, m.p.neck_y]:
+			var profile := m._trunk_profile(m._trunk_keys(), y)
+			for n: int in [14, 52]:
+				for i: int in range(1, n / 2):
+					var a := HumanMesh._theta(i, n)
+					var b := HumanMesh._theta(n - i, n)
+					var x := HumanMesh._se(cos(a), profile[5]) * profile[1]
+					var other := HumanMesh._se(cos(b), profile[5]) * profile[1]
+					var relief := m._trunk_bumps(x, y, sin(a), scale)
+					check_near(relief, m._trunk_bumps(other, y, sin(b), scale), 1e-10, "paired body rays")
+
+
 func test_trunk_rings_match_individual_skin_weights() -> void:
 	for kind: String in ["male", "child"]:
 		for crowd: bool in [false, true]:
