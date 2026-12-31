@@ -45,6 +45,8 @@ const PART_COLLAR: float = 12.0
 
 const ARM_SIDES := 14
 const HAND_SIDES := 12
+const BEARD_ROWS := 23
+const BEARD_COLUMNS := 40
 const DETAIL_NEAR: int = 0
 const DETAIL_CROWD: int = 1
 
@@ -107,6 +109,7 @@ static func to_mesh(arrays: Array, for_crowd: bool = false) -> ArrayMesh:
 
 func _build() -> Array:
 	var near: bool = detail == DETAIL_NEAR
+	var beard_start := -1
 	_trunk(52 if near else 14)
 	if near and p.top >= BodyParams.Top.SHIRT and p.top != BodyParams.Top.KNIT:
 		_collar()
@@ -140,10 +143,13 @@ func _build() -> Array:
 			_:
 				_hair_shell(20, p.hair_style, PART_HAIR)
 		if p.beard:
-			_beard(23)
+			beard_start = _v.size()
+			_beard(BEARD_ROWS)
 		if p.glasses:
 			_glasses()
 	var n: PackedVector3Array = _normals()
+	if beard_start >= 0 and posmod(p.seed, 3) != 0 and p.hair_color.b <= 0.11:
+		_beard_cheeks(n, beard_start)
 	var arr: Array = []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = _v
@@ -3950,10 +3956,38 @@ func _tail_locks(first: int, hs: float, phase: float) -> void:
 			last = start
 
 
+# In side light the slope of the raised shell casts a sharp diagonal
+# across a dark full beard. Short fibres follow the broader cheek plane.
+# Both meshes use _theta, but the skin has more columns and uneven rows.
+func _beard_cheeks(normals: PackedVector3Array, first: int) -> void:
+	for row: int in BEARD_ROWS:
+		var start := first + row * BEARD_COLUMNS
+		var h := _c0[start * 4 + 1]
+		if h <= 0.09:
+			continue
+		var rise := 0.78 * smoothstep(0.09, 0.186, h)
+		var lo := HEAD_LEVELS.bsearch(h) - 1
+		var t := inverse_lerp(HEAD_LEVELS[lo], HEAD_LEVELS[lo + 1], h)
+		for col: int in BEARD_COLUMNS:
+			var i := start + col
+			var arc := absf(_c0[i * 4 + 2] - 0.25)
+			# Leave the moustache, lip corners and hidden back alone.
+			if arc <= 0.065 or arc > 0.25:
+				continue
+			var x := float(col * _jaw_columns) / BEARD_COLUMNS
+			var left := floori(x)
+			var j0 := _jaw_start + lo * _jaw_columns + left
+			var j1 := j0 + _jaw_columns
+			var lower := normals[j0].lerp(normals[j0 + 1], x - left)
+			var upper := normals[j1].lerp(normals[j1 + 1], x - left)
+			var weight := rise * smoothstep(0.065, 0.124, arc)
+			normals[i] = normals[i].lerp(lower.lerp(upper, t), weight).normalized()
+
+
 func _beard(rings: int) -> void:
 	var s: float = p.height / 1.75
 	var hs: float = p.head_h / 0.23
-	var n: int = 40
+	var n: int = BEARD_COLUMNS
 	var cut := posmod(p.seed, 3)
 	var full: bool = cut != 0
 	# Of the two full cuts, one dips beneath the cheekbone before

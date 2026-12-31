@@ -213,19 +213,21 @@ func _on_batch(m: Dictionary) -> void:
 	var act: PackedByteArray = m.get("activity", PackedByteArray())
 	var fl: PackedByteArray = m.get("flags", PackedByteArray())
 	var now: float = float(Time.get_ticks_usec()) * 1e-6
-	var seen: Dictionary = {}
+	var seen := 0
 	for i: int in ids.size():
 		var id: int = ids[i]
-		seen[id] = true
 		var p: Person = people.get(id)
 		if p == null:
 			p = _add_resident(id)
 		if p.params == null:
 			p.set_identity({"id": id, "appearance_seed": id})
 		var lp: Vector3 = world.world_to_local(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]) if world != null else Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2])
-		var prev_act: int = p.act[p.newest()] if p.n > 0 else -1
-		p.push(now, lp, hd[i], spd[i], act[i], fl[i])
-		p.last_seen = now
+		var prev_act := p.push(now, lp, hd[i], spd[i], act[i], fl[i])
+		# More than one batch can arrive at the same clock tick. Stamp
+		# each resident once even when an ID occurs twice in this batch.
+		if p.last_batch != stat_batches:
+			p.last_batch = stat_batches
+			seen += 1
 		if (fl[i] & 2) != 0 or p.n == 1:
 			p.extra_delay = 0.0
 			p.hold = 0.0
@@ -239,11 +241,11 @@ func _on_batch(m: Dictionary) -> void:
 			if act[i] == HumanPose.ACT_SLEEP:
 				p.lie_resolved = false
 	# Each seen ID is now in people, even if the batch repeated an ID.
-	if seen.size() == people.size():
+	if seen == people.size():
 		return
 	var kept := 0
 	for p: Person in _residents:
-		if seen.has(p.id):
+		if p.last_batch == stat_batches:
 			_residents[kept] = p
 			kept += 1
 		else:
