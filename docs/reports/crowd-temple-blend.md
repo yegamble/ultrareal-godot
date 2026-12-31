@@ -38,3 +38,11 @@ Linux EPYC VM, four-CPU quota, Vulkan llvmpipe. Both versions rendered 5 near an
 | Medium shade | 15 | 324,995 | 1280 → 1451 | 1153 → 1065 |
 
 Alternating both versions in one Laptop process reversed the slowdown. After warming each, we sampled four draws after four settling draws in each of eight blocks, old/new/new/old then new/old/old/new. The medians were 1200 → 1061 ms over 16 samples per version. The specialization counter stayed at 18. With results changing direction, no frame rate gain is established.
+
+### Timing investigation
+
+The local suite on 2df5787 failed the 60 ms people limit despite green CI. Laptop frame 436 took 124.74 ms, including 77.85 ms in people, 13.45 ms in batch setup and 15.13 ms in detailed poses. There were no pending mesh jobs. The aggregate did not identify one cause.
+
+The trace now pairs the longest setup with its own start using existing clock reads. A separate 60 s walk captured a 189.48 ms frame. People took 0.34 ms and the statistics check took 183.25 ms. The heartbeat was 167.92 ms late. A 177.78 ms gap in the external samples and 250 ms of virtual CPU steal over a wider bracket suggest host interference. They cannot identify the cost of the request itself. The sampler now brackets the statistics check separately. No test limits changed. Neither this trace nor the earlier 87.20 ms maximum proves the historical 255.7 ms stall fixed.
+
+The instrumented 60 s Laptop run exposed 14 setup windows and two statistics windows. Frame 4038 took 104.93 ms, with 14.14 ms in people, zero in the statistics check and a 73.84 ms gap in sampling. Both this run and the 189.48 ms run failed the extra 100 ms wall-time diagnostic despite passing the underlying Godot test.

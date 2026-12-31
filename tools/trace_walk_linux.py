@@ -224,6 +224,23 @@ def counter_intervals(window, start):
     return intervals
 
 
+def world_stats_interval(frame):
+    """Locate the stats check, including a request if one was due."""
+    start = frame.get("sim_world_start_us")
+    total = frame.get("world_systems_us", {}).get("sim_world.proc")
+    phases = frame.get("sim_world_us", {})
+    # SimWorld measures adjacent phases from the same start. The residual
+    # 'other' is after stats and cannot be charged to the request.
+    preceding = [phases.get(f"world_{k}_us") for k in ("rebase", "viewer", "pending", "horizon", "interior")]
+    duration = phases.get("world_stats_us")
+    tail = phases.get("other")
+    if any(type(v) is not int or v < 0 for v in (start, total, *preceding, duration, tail)):
+        return None, None
+    if sum(preceding) + duration + tail != total or start + total > round(frame["frame_ms"] * 1000):
+        return None, None
+    return start + sum(preceding), duration
+
+
 def report(frame, samples, times):
     end = frame["unix_ms"]
     start = end - frame["frame_ms"]
@@ -270,6 +287,8 @@ def report(frame, samples, times):
             result["resident_gap"] = dict(gap, duration_us=duration_us, coverage=coverage)
         result["resident_window"] = stats
     visibility = frame.get("visibility", {})
+    setup = frame.get("batch_setup", {})
+    stats_start, stats_duration = world_stats_interval(frame)
     write = frame.get("crowd_write", {})
     drive = frame.get("near_drive", {})
     rig = frame.get("near_rig", {})
@@ -296,6 +315,8 @@ def report(frame, samples, times):
         ("eyes_window", eyes.get("start_us"), eyes.get("duration_us")),
         ("crowd_write_window", write.get("start_us"), write.get("duration_us")),
         ("visibility_window", visibility.get("start_us"), visibility.get("duration_us")),
+        ("batch_setup_window", setup.get("start_us"), setup.get("duration_us")),
+        ("world_stats_window", stats_start, stats_duration),
         ("physics_step_window", step_start, step_us),
         ("sim_world_window", frame.get("sim_world_start_us"), frame.get("world_systems_us", {}).get("sim_world.proc")),
     ):

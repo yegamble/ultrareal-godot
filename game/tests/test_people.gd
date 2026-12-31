@@ -2205,6 +2205,21 @@ func test_recycle_talking_rig_before_promoting_a_neighbour() -> void:
 	check(a.rig._attention == Vector4.ZERO and a.rig._speech == Vector2.ZERO, "new occupant has a neutral face")
 
 
+func test_batch_setup_keeps_one_interval_and_the_frame_sum() -> void:
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	for pair: Vector2i in [Vector2i(1040, 20), Vector2i(1130, 70), Vector2i(1280, 30)]:
+		FrameProbe.record_peak(&"people.batch_setup", pair.x, pair.y, &"batch_setup_start_us", &"batch_setup_max_us")
+	var probes := FrameProbe.take()
+	var counts := FrameProbe.take_counts()
+	FrameProbe.set_enabled(probing)
+	check_eq(probes[&"people.batch_setup"], 120, "frame total includes every setup")
+	check_eq(PeopleSystem.batch_setup_timing(counts, 1000), {"start_us": 130, "duration_us": 70},
+			"one setup interval excludes unrelated work")
+	check(PeopleSystem.batch_setup_timing(counts, 1200).is_empty(), "reject stale setup")
+	check(PeopleSystem.batch_setup_timing({}, 1000).is_empty(), "no setup")
+
+
 func test_visibility_timing_requires_one_scan() -> void:
 	var sys := _system()
 	sys.set_process(false)

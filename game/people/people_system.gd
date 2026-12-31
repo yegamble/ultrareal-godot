@@ -493,7 +493,8 @@ func _process_body(delta: float) -> void:
 		# loop remainder includes iteration and per-resident accounting.
 		var batch_end := Time.get_ticks_usec()
 		var between := loop_end - loop_start - near_us - crowd_us
-		fr[&"people.batch_setup"] = int(fr.get(&"people.batch_setup", 0)) + loop_start - batch_start
+		FrameProbe.record_peak(&"people.batch_setup", batch_start, loop_start - batch_start,
+				&"batch_setup_start_us", &"batch_setup_max_us")
 		fr[&"people.batch_between"] = int(fr.get(&"people.batch_between", 0)) + between
 		fr[&"people.batch_tail"] = int(fr.get(&"people.batch_tail", 0)) + batch_end - loop_end
 		FrameProbe.count(&"people_batch_overhead_us", batch_end - batch_start - near_us - crowd_us)
@@ -523,6 +524,16 @@ static func visibility_timing(probes: Dictionary, counts: Dictionary, frame_star
 	if start < frame_start_us or not probes.has(&"people.visibility"):
 		return {}
 	return {"start_us": start - frame_start_us, "duration_us": int(probes[&"people.visibility"])}
+
+
+# Only setup has one contiguous interval before the first resident.
+# The intervening gaps must not be treated as one scheduler sample.
+static func batch_setup_timing(counts: Dictionary, frame_start_us: int) -> Dictionary:
+	var start := int(counts.get(&"batch_setup_start_us", -1))
+	var duration := int(counts.get(&"batch_setup_max_us", 0))
+	if start < frame_start_us or duration <= 0:
+		return {}
+	return {"start_us": start - frame_start_us, "duration_us": duration}
 
 
 # Include a returning resident's snap in the same interval as before.
