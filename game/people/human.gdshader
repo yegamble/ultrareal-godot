@@ -53,6 +53,16 @@ void vertex() {
 			float taper = 1.0 - smoothstep(0.106, 0.164, radial);
 			UV.x -= 0.94 * silver * taper * (1.0 - smoothstep(0.765, 1.0, CUSTOM0.w));
 		}
+	} else if (v_part == 5.0 && hair_col.a == 0.5) {
+		// On dark receding cuts the temple and upper fades overlap
+		// behind the ear. Follow the local coverage across that bend,
+		// leaving more skin at the tip than under the denser tufts.
+		float side = smoothstep(0.065, 0.12, abs(UV.x - 0.75));
+		side *= smoothstep(0.49, 0.57, CUSTOM0.y) * (1.0 - smoothstep(0.73, 0.79, CUSTOM0.y));
+		// Preserve dense roots and the exposed scalp on older cuts.
+		side *= smoothstep(0.56, 0.73, -UV.y) * smoothstep(-0.84, -0.78, UV.y);
+		float scalp = mix(0.92, 0.56, smoothstep(0.50, 0.86, CUSTOM0.w));
+		UV.y = mix(UV.y, -scalp, side);
 	}
 	// The jaw opens independently. Push the lip pad along the head
 	// axis for rounded sounds and draw it back slightly when spread.

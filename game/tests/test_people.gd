@@ -3,6 +3,8 @@ extends TestCase
 ## cadence), pose selection per activity, snapshot interpolation, pooling,
 ## occupancy, inspect readout, collision reactions, CPU cost.
 
+const FrameTime = preload("res://tests/test_sim_frametime.gd")
+
 
 static func _ident(id: int, sex: int, age: int, height: float, build: int = 128, hair: int = 0, flags: int = 0) -> Dictionary:
 	return {"id": id, "sex": sex, "age_years": age, "occupation": 2, "build": build, "skin": 100, "hair_color": 1, "hair_style": hair,
@@ -926,6 +928,30 @@ func _crowd_resident(probes: Dictionary, counts: Dictionary, start: int, end: in
 	return resident
 
 
+# Compare the tail's independent callbacks with the PeopleSystem timers
+# after capture, including frames with no fixed ticks.
+func _check_crowd_phases(phases: Dictionary, probes: Dictionary, counts: Dictionary, frame_us: int) -> void:
+	var steps := int(counts.get(&"people_physics_steps", 0))
+	check_eq(phases.physics_steps, steps, "tail and people count the same physics ticks")
+	check_eq(phases.physics_callbacks_us.size(), steps, "one callback span per tick")
+	check_eq(phases.physics_gaps_us.size(), maxi(0, steps - 1), "gaps only between ticks")
+	var callbacks := 0
+	for span: int in phases.physics_callbacks_us:
+		check(span >= 0, "ordered physics callbacks")
+		callbacks += span
+	check(callbacks >= int(probes.get(&"people_system.phys", 0)), "people physics fits within callbacks")
+	var fixed := callbacks
+	for gap: int in phases.physics_gaps_us:
+		check(gap >= 0, "ordered catch-up ticks")
+		fixed += gap
+	check_eq(fixed, roundi(phases.physics_ms * 1000.0), "callbacks and gaps cover physics")
+	var process_us := roundi(phases.process_ms * 1000.0)
+	check(process_us >= int(probes.get(&"people_system.proc", 0)), "people processing fits within process")
+	check(phases.between_ms >= 0 and phases.after_physics_ms >= 0, "ordered frame boundaries")
+	check_eq(process_us + fixed + roundi((phases.between_ms + phases.after_physics_ms) * 1000.0),
+			frame_us, "phases cover the retained crowd frame")
+
+
 func test_cpu_cost_50_and_128_people() -> void:
 	var costs: Array[float] = []
 	for n: int in [50, 128]:
@@ -961,6 +987,16 @@ func test_cpu_cost_50_and_128_people() -> void:
 		# complete frames after warm-up and turn back before leaving the grid.
 		var trace := OS.get_environment("ULTRAREAL_WALK_TRACE") == "1"
 		var duration_us := roundi(float(OS.get_environment("ULTRAREAL_WALK_S")) * 1e6) if trace and n == 128 else 0
+		var tail: FrameTime.FrameTail
+		var frame_phases: Dictionary = {}
+		var peak_phases: Dictionary = {}
+		var previous_us := 0
+		if trace:
+			tail = FrameTime.FrameTail.new()
+			tail.process_priority = 100000
+			tail.process_physics_priority = 100000
+			tree.root.add_child(tail)
+			tree.physics_frame.connect(tail.physics_begin)
 		var frame_peak_us := 0
 		var frame_peak_end := 0
 		var frame_people_ms := 0.0
@@ -986,6 +1022,21 @@ func test_cpu_cost_50_and_128_people() -> void:
 			if f == 60:
 				start = now
 			if f > 60:
+				if trace:
+					# A burst can follow a slow update. Keep the adjacent
+					# durations without taking more clocks or extending the run.
+					if frame_phases.get("frame", -1) == count:
+						frame_phases.next_frame_us = now - last
+					if peak_phases.get("frame", -1) == count:
+						peak_phases.next_frame_us = now - last
+					if now - last > frame_peak_us or sys.stat_update_ms > worst:
+						var phases := tail.boundaries(last, now)
+						phases.frame = count + 1
+						phases.previous_frame_us = previous_us
+						if now - last > frame_peak_us:
+							frame_phases = phases
+						if sys.stat_update_ms > worst:
+							peak_phases = phases
 				if now - last > frame_peak_us:
 					frame_peak_us = now - last
 					frame_peak_end = now
@@ -1006,10 +1057,18 @@ func test_cpu_cost_50_and_128_people() -> void:
 					peak_start = last
 					peak_end = now
 				count += 1
+			if trace:
+				tail.steps = 0
+				previous_us = now - last
 			last = now
 			f += 1
 		FrameProbe.set_enabled(probing)
 		hb.stop()
+		if trace:
+			tree.physics_frame.disconnect(tail.physics_begin)
+			tail.free()
+			_check_crowd_phases(frame_phases, frame_probes, frame_counts, frame_peak_us)
+			_check_crowd_phases(peak_phases, peak_probes, peak_counters, peak_end - peak_start)
 		check(last - start >= duration_us, "include the final crowd frame")
 		check(frame_peak_us >= peak_end - peak_start, "cover the frame containing the peak people update")
 		var frame_resident := _crowd_resident(frame_probes, frame_counts, frame_peak_end - frame_peak_us, frame_peak_end, n)
@@ -1043,7 +1102,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 				"longest_physics_reused": frame_counts.get(&"people_physics_reused", 0),
 				"body_targets": frame_counts.get(&"people_body_targets", 0),
 				"body_reused": frame_counts.get(&"people_body_reused", 0),
-			}))
+			}.merged(frame_phases)))
 			print("CROWD_PEAK ", JSON.stringify({
 				"population": n, "unix_ms": unix_ms - (now - peak_end) / 1000.0, "people_ms": worst,
 				"frame_ms": (peak_end - peak_start) / 1000.0, "steps_us": peak_probes,
@@ -1052,7 +1111,7 @@ func test_cpu_cost_50_and_128_people() -> void:
 				"near_drive": PeopleSystem.drive_timing(peak_counters, peak_start),
 				"near_rig": PeopleSystem.rig_timing(peak_counters, peak_start),
 				"crowd_write": PeopleSystem.crowd_write_timing(peak_probes, peak_counters, peak_start),
-			}))
+			}.merged(peak_phases)))
 		check_eq(submitted, n, "every measured frame includes every walker")
 		var parts: int = int(peak_probes.get(&"people.crowd_drive", 0)) + int(peak_probes.get(&"people.crowd_pose", 0)) + int(peak_probes.get(&"people.crowd_pack", 0))
 		var slowest: int = int(peak_probes.get(&"people.crowd_slowest", 0))

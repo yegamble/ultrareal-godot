@@ -1168,9 +1168,11 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float outer = (softening - lash_tip) * rim;
 						// Ease the dark fold in proportion to its depth. Use
 						// ambient light for the rest so sunlit skin stays soft.
+						// When the rim covers the trough in a sideways glance,
+						// carry its light onto the cheek-facing side of the roll.
 						albedo *= 1.0 - edge * ((0.87 - 0.16 * small - 0.14 * outer) * lash
-								+ (0.34 - 0.27 * small) * crease + (0.09 + 0.23 * age + 0.20 * open_lid - 0.24 * overlap) * bag
-								- (0.012 + 0.288 * age + 0.11 * shelf + 0.14 * overlap * (1.0 - centred)) * lower_roll);
+								+ (0.34 - 0.27 * small) * crease + (0.09 + 0.23 * age + 0.20 * open_lid - 0.29 * overlap) * bag
+								- (0.012 + 0.288 * age + 0.11 * shelf + 0.21 * overlap * (1.0 - centred)) * lower_roll);
 						albedo *= 1.0 + 0.30 * edge * margin;
 						// Resolve the reflected lid at subpixel apertures.
 						// Keep the iris darker than the exposed corners during a turn.
@@ -1221,6 +1223,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						occl = mix(occl, 1.0, return_light);
 						return_light += 0.40 * wet_edge * (1.0 - lash);
 						albedo += return_light * (vec3(0.101, 0.025, 0.006) + 0.27 * L.skin);
+						// At street scale the pupil shares a pixel with the lid.
+						// Keep a little reflected light in the deepest shadows
+						// so temporal reconstruction does not retain black flecks.
+						albedo += 0.72 * core * eye * max(0.080 * L.skin - albedo, vec3(0.0));
 						spec = mix(spec * (1.0 - 0.64 * lash_shadow), 0.162 + 0.70 * small - 0.84 * core, eye);
 					}
 				}

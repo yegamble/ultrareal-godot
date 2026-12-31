@@ -3075,11 +3075,18 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 					side_fade = 0.38 * smoothstep(0.27, 0.49, u)
 		var short_arc := 0.0
 		var sweep_back := 0.0
+		var upper_side := 0.0
+		var upper_reach := 0.0
+		if temple_arc > 0.0 and ri > 3:
+			# On a younger receding cut the upper rows climb farther
+			# over the skull and round forward above the sideburn.
+			upper_side = 0.11 * temple_arc * smoothstep(3.0, 6.0, ri)
+			upper_reach = 0.135 * temple_arc * smoothstep(7.0, 5.0, ri)
 		if dark_cut and temple_arc > 0.0:
-			short_arc = temple_arc * smoothstep(1.0, 3.0, ri) * smoothstep(6.0, 4.0, ri)
+			short_arc = temple_arc * smoothstep(1.0, 3.0, ri) * smoothstep(6.0, 4.5, ri)
 			# Above the ear the tip curves back to meet the higher
 			# band behind it. Avoid a bright break between the two.
-			sweep_back = 0.16 * temple_arc * smoothstep(4.0, 5.0, ri)
+			sweep_back = 0.23 * temple_arc * smoothstep(3.75, 5.0, ri)
 		var cut_end := 0.24 - 0.10 * recession + 0.10 * u
 		var start: int = _v.size()
 		_reserve_head_ring(n)
@@ -3130,7 +3137,7 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			if bald:
 				var band := taper[i]
 				v = lerpf(root, band.x, u)
-				mask = coverage * band.z * smoothstep(cut_end, -0.04, sz - sideburn)
+				mask = coverage * band.z * smoothstep(cut_end, -0.04, sz - sideburn - upper_reach)
 				# Comb smaller tufts back around the ear. Put the wrap on
 				# the bare forehead so the fibres continue across the temple.
 				var angle := th + 0.5 * PI if th < 0.5 * PI else th - 1.5 * PI
@@ -3138,6 +3145,11 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				# Turn the short tufts as they sweep towards the nape.
 				# A straight dark groove can span the whole thinning band.
 				flow = 2.57 * (angle - 1.76 * cx * (v - 0.5) + bend)
+				if upper_side > 0.0:
+					# Keep the base against the helix. Stretch the tufts
+					# with the cut and follow the skull at their new height.
+					var rear := smoothstep(-0.15, -0.56, sz)
+					v += upper_side * (rear if ri == 4 else 0.55 + 0.45 * rear)
 				# Show more scalp through the last two visible rows.
 				var thinning := 0.0
 				if not crowd and ri < 3 and sz < NAPE_START:
@@ -3156,12 +3168,12 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 						var flank := smoothstep(0.26, 0.78, -sz) * smoothstep(0.95, 0.76, -sz)
 						skin += side_fade * flank
 					hair_uv = -minf(0.84 + 0.12 * thinning, skin)
-				if short_arc > 0.0 and sz > -0.66 and sz < 0.27:
+				if short_arc > 0.0 and sz > -0.66 and sz < 0.27 + upper_reach:
 					# Fade back into the nape before the side stubble ends.
 					# Keep the wispy tip lighter than the hair behind the ear.
-					var blend := smoothstep(-0.66, -0.30, sz) * smoothstep(0.27, 0.14, sz)
+					var blend := smoothstep(-0.66, -0.30, sz) * smoothstep(0.27, 0.14, sz - upper_reach)
 					var exposed := 0.68 + 0.09 * smoothstep(-0.23, -0.48, sz)
-					exposed += 0.04 * smoothstep(0.0, 0.14, sz)
+					exposed += (0.04 + 0.66 * upper_reach) * smoothstep(0.0, 0.14 + upper_reach, sz)
 					hair_uv = lerpf(hair_uv, maxf(hair_uv, -exposed), blend * short_arc)
 				lift = mask if crowd else mask * (1.0 - clip * smoothstep(-0.76, -0.48, sz))
 			elif not crowd:
