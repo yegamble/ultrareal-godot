@@ -110,6 +110,22 @@ func _capture_profile(p: Person) -> bool:
 			if image.save_png(out_dir.path_join("street%d-%02d.png" % [i, j])) != OK:
 				return false
 			samples.append(image)
+		if i == 1 or i == 2:
+			var bends := PackedFloat32Array()
+			var steps := PackedFloat32Array()
+			var continuous := 0
+			for image: Image in samples:
+				var edge := temple_edge(image, i == 2)
+				bends.append(edge.x)
+				steps.append(edge.y)
+				if temple_edge_passes(edge):
+					continuous += 1
+			bends.sort()
+			steps.sort()
+			print("Temple at ", ANGLES[i], " rad, bend px ", bends[SAMPLES / 2],
+					" step fraction ", steps[SAMPLES / 2], " passing ", continuous)
+			if continuous <= SAMPLES / 2:
+				passed = false
 		# Sample both front eyes and the unobstructed eye at 43 degrees.
 		if i <= 1:
 			for x: int in ([800, 816] if i == 0 else [792]):
@@ -130,6 +146,47 @@ func _capture_profile(p: Person) -> bool:
 			if seams[SAMPLES / 2] > 0.05:
 				passed = false
 	return passed
+
+
+# Seven rows just above the ear in the 43° and profile crops. The two
+# samples at each end give local skin and clipped hair brightness.
+# Sum fractional coverage across the row so a single lock crossing
+# half brightness cannot move the measured edge by several pixels.
+static func temple_edge(image: Image, profile: bool) -> Vector3:
+	var left := 138 if profile else 163
+	var right := 150 if profile else 173
+	var skin_sum := 0.0
+	var drop_sum := 0.0
+	var steps := PackedFloat32Array()
+	var widths := PackedFloat32Array()
+	var bend := 0.0
+	for y: int in range(82, 89):
+		var skin := 0.5 * (image.get_pixel(left, y).get_luminance() + image.get_pixel(left + 1, y).get_luminance())
+		var hair := 0.5 * (image.get_pixel(right - 2, y).get_luminance() + image.get_pixel(right - 1, y).get_luminance())
+		var drop := skin - hair
+		if drop <= 0.0:
+			return Vector3(INF, INF, 0.0)
+		skin_sum += skin
+		drop_sum += drop
+		var width := 0.0
+		var peak := 0.0
+		var last := 1.0
+		for x: int in range(left, right):
+			var fraction := clampf((skin - image.get_pixel(x, y).get_luminance()) / drop, 0.0, 1.0)
+			width += fraction
+			peak = maxf(peak, fraction - last)
+			last = fraction
+		steps.append(peak)
+		widths.append(width)
+		if widths.size() >= 3:
+			bend = maxf(bend, absf(widths[-2] - 0.5 * (widths[-1] + widths[-3])))
+	steps.sort()
+	return Vector3(bend, steps[steps.size() / 2], drop_sum / skin_sum)
+
+
+static func temple_edge_passes(edge: Vector3) -> bool:
+	# Reject a full-pixel hook, a hard cut or a disappearing side.
+	return edge.x <= 1.0 and edge.y <= 0.75 and edge.z >= 0.15
 
 
 # Compare equal patches in the 90° crop. The bare temple, upper
