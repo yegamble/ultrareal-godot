@@ -186,3 +186,19 @@ func test_a_receding_sideburn_shelters_the_ear_fold_but_leaves_the_rim_lit() -> 
 		check(values[0].x > 0.0 and values[0].x < values[1].x, "short hair shelters the fold")
 		check_eq(values[0].y, values[1].y, "the rim still catches sky")
 		check_eq(values[0].z, values[1].z, "the lobe falls clear of the cut")
+
+
+func test_shaded_side_step_finds_a_hard_upper_edge() -> void:
+	const Street = preload("res://devtools/people_street_profile.gd")
+	var crop := Image.create(320, 224, false, Image.FORMAT_RGB8)
+	crop.fill(Color.BLACK)
+	check(is_inf(Street.upper_step(crop, 140, 149)), "missing exposure reference")
+	for y: int in range(78, 86):
+		# Darken the skin and hair together halfway through the strip.
+		var value := 200 if y < 82 else 100
+		crop.fill_rect(Rect2i(136, y, 17, 1), Color8(value, value, value))
+		var level := value - (y - 78) * (8 if y < 82 else 4)
+		crop.fill_rect(Rect2i(146, y, 7, 1), Color8(level, level, level))
+	check_near(Street.upper_step(crop, 140, 149), 0.04, 0.001, "smooth taper through shade")
+	crop.fill_rect(Rect2i(150, 85, 3, 1), Color8(60, 60, 60))
+	check_near(Street.upper_step(crop, 140, 149), 0.16, 0.001, "abrupt rise two pixels behind the centre")

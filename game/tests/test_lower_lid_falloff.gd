@@ -119,3 +119,15 @@ func test_late_lid_line_cannot_hide_behind_two_clear_blocks() -> void:
 	hold.fill(smooth)
 	hold.pop_back()
 	check(not Street._check_lid_hold(hold, Vector2i.ZERO), "incomplete final block")
+
+
+func test_eye_warmth_is_relative_to_cheek_and_exposure() -> void:
+	var patch := Image.create(3, 7, false, Image.FORMAT_RGB8)
+	patch.fill(Color.BLACK)
+	check(is_inf(Street.eye_warmth(patch, Vector2i.ZERO)), "clipped shadows")
+	for v: int in [20, 40]:
+		patch.fill_rect(Rect2i(0, 5, 3, 2), Color8(3 * v, 2 * v, v))
+		patch.fill_rect(Rect2i(0, 0, 3, 2), Color8(3 * v / 2, v, v / 2))
+		check_near(Street.eye_warmth(patch, Vector2i.ZERO), 0.0, 0.001, "same tint in shadow")
+		patch.fill_rect(Rect2i(0, 0, 3, 2), Color8(4 * v, v, v))
+		check_near(Street.eye_warmth(patch, Vector2i.ZERO), 1.0 / 3.0, 0.001, "red lash over warm skin")
