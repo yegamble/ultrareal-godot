@@ -3,6 +3,31 @@ extends TestCase
 const Profile = preload("res://devtools/people_hair_profile.gd")
 
 
+func test_temple_edge_distinguishes_wisps_from_a_hook_or_a_cutout() -> void:
+	const Street = preload("res://devtools/people_street_profile.gd")
+	var crop := Image.create(320, 224, false, Image.FORMAT_RGB8)
+	for profile: bool in [false, true]:
+		var x := 143 if profile else 168
+		for level: int in [80, 160]:
+			var skin := Color8(level, level, level)
+			var hair := skin * Color(0.5, 0.5, 0.5)
+			crop.fill(skin)
+			check(not Street.temple_edge_passes(Street.temple_edge(crop, profile)), "bare skin")
+			crop.fill_rect(Rect2i(x, 82, 7, 7), hair)
+			check(not Street.temple_edge_passes(Street.temple_edge(crop, profile)), "sharp vertical cut")
+			crop.fill_rect(Rect2i(x, 82, 1, 7), skin.lerp(hair, 0.5))
+			var edge := Street.temple_edge(crop, profile)
+			check(Street.temple_edge_passes(edge), "gradual edge")
+			check_near(edge.y, 0.5, 0.001, "half the transition in one pixel")
+			crop.fill_rect(Rect2i(x - 1, 85, 2, 1), hair)
+			edge = Street.temple_edge(crop, profile)
+			check_near(edge.x, 1.5, 0.001, "one protruding row")
+			check(not Street.temple_edge_passes(edge), "a soft average cannot hide a corner")
+			crop.fill_rect(Rect2i(x, 82, 7, 7), skin.lerp(hair, 0.2))
+			crop.fill_rect(Rect2i(x - 1, 82, 1, 7), skin.lerp(hair, 0.1))
+			check(not Street.temple_edge_passes(Street.temple_edge(crop, profile)), "lost contrast")
+
+
 func test_profile_seam_measures_the_gap_above_the_ear() -> void:
 	const Street = preload("res://devtools/people_street_profile.gd")
 	var crop := Image.create(320, 224, false, Image.FORMAT_RGB8)

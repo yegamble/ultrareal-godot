@@ -64,12 +64,16 @@ void vertex() {
 		side *= smoothstep(0.33, 0.59, -UV.y) * smoothstep(-0.84, -0.78, UV.y);
 		// Both ears lie a quarter turn from the nape. Fade the dense
 		// tufts toward the forehead without shortening the sideburn.
-		float core = smoothstep(0.46, 0.83, CUSTOM0.w) * (1.0 - smoothstep(0.235, 0.31, radial));
+		float tip = smoothstep(0.245, 0.302, radial);
+		float core = smoothstep(0.46, 0.83, CUSTOM0.w) * (1.0 - tip);
 		float thinning = smoothstep(0.56, 0.69, CUSTOM0.y);
-		float rear = 1.0 - smoothstep(0.15, 0.21, radial);
+		// Let the overlapping roots thin before they reach the ear.
+		float rear = 1.0 - smoothstep(0.15, 0.193, radial);
 		float dense = mix(0.37 - 0.15 * rear, 0.53 - 0.025 * rear, thinning);
 		float scalp = mix(0.98, dense, core);
-		UV.y = mix(UV.y, -scalp, side);
+		// At the upper corner the forward tufts are already sparse.
+		// Continue their fade even after the dense band has ended.
+		UV.y = mix(UV.y, -scalp, max(side, tip * thinning));
 		// Flow uses CUSTOM0.z. Carry the gap fraction in the spare
 		// angular coordinate. Overlapping roots expose less skin than
 		// the thinner temple hairs, even when the tufts share a pixel.
