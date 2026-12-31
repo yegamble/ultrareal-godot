@@ -85,6 +85,7 @@ func _run(preset: String) -> void:
 	var peaks: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array()]
 	var steps := PackedFloat32Array()
 	var drops := PackedFloat32Array()
+	var shading := PackedFloat32Array()
 	for tick: int in (169 if shade else 133):
 		for i: int in poses.size():
 			var pose := poses[i]
@@ -140,6 +141,7 @@ func _run(preset: String) -> void:
 		var temple := temple_fade(image, Vector2i(eyes[1]))
 		steps.append(temple.x)
 		drops.append(temple.y)
+		shading.append(shaded_hair_contrast(image, Vector2i(eyes[1])))
 	var ok := true
 	for series: PackedFloat32Array in peaks:
 		series.sort()
@@ -147,7 +149,9 @@ func _run(preset: String) -> void:
 		ok = ok and series[18] <= 1.5 and series[36] <= 4.0
 	var fade := Vector2(_median(steps), _median(drops))
 	print("Temple median step %.2f, total drop %.2f" % [fade.x, fade.y])
-	quit(0 if ok and temple_passes(fade) else 1)
+	var contrast := _median(shading)
+	print("Shaded hair contrast %.2f%%" % (100.0 * contrast))
+	quit(0 if ok and temple_passes(fade) and shaded_hair_passes(contrast) else 1)
 
 
 static func _y(pixel: Color) -> float:
@@ -254,6 +258,26 @@ static func temple_passes(band: Vector2) -> bool:
 	# The old line dropped 3.79 levels in one row on this shaded walk.
 	# Keep a visible darkening from the exposed scalp to the short hair.
 	return band.x <= 2.7 and band.y >= 1.0
+
+
+# Compare exposed scalp and clipped hair behind the second walker's ear.
+# Follow the head bob to sample the upper fibres above the darker nape.
+# The broad shadow lower down remains visible even if these fibres vanish.
+static func shaded_hair_contrast(image: Image, eye: Vector2i) -> float:
+	var top := _crown(image, eye)
+	if top < 0:
+		return 0.0
+	var scalp := 0.0
+	var hair := 0.0
+	for y: int in range(top + 12, top + 16):
+		for x: int in range(eye.x + 7, eye.x + 14):
+			scalp += _y(image.get_pixel(x, y))
+			hair += _y(image.get_pixel(x, y + 8))
+	return 1.0 - hair / scalp if scalp > 0.0 else 0.0
+
+
+static func shaded_hair_passes(contrast: float) -> bool:
+	return contrast >= 0.15 and contrast <= 0.35
 
 
 # Follow the visible edge through the head bob. A line runs parallel
