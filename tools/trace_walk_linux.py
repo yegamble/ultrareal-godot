@@ -369,7 +369,7 @@ def walk_frames(walk):
     # A shared frame's full walk record carries physics timestamps that
     # the shorter people update omits. Prefer it when peaks coincide.
     for key in ("longest", "vegetation_peak", "client_peak", "receive_peak", "sim_world_peak",
-                "dispatch_peak", "collision_peak", "debris_peak", "people_peak"):
+                "stats_check_peak", "stats_request_peak", "dispatch_peak", "collision_peak", "debris_peak", "people_peak"):
         peak = walk.get(key, {})
         if "unix_ms" in peak:
             frames.setdefault(peak["frame"], peak)
