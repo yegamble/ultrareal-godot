@@ -815,8 +815,9 @@ func _update(dt: float, trace_near: bool = false) -> void:
 		_hair_motion(dt)
 		if trace_near:
 			FrameProbe.end(&"people.upper_hair", hair_start)
+	var sub_start := 0
 	if trace_near:
-		FrameProbe.end(&"people.pose_upper", phase_start)
+		sub_start = FrameProbe.end(&"people.pose_upper", phase_start)
 		phase_start = Time.get_ticks_usec()
 	# --- legs ---
 	var inv: Transform3D = root.affine_inverse() if w_lie > 0.001 else inv_root
@@ -855,12 +856,15 @@ func _update(dt: float, trace_near: bool = false) -> void:
 			_resting_leg(side, ank_s, sk_yaw, fpitch)
 		else:
 			_solve_leg(side, ank_s, sk_yaw, fpitch, release)
-	var adjust_start := 0
 	if trace_near:
 		var solve_us := Time.get_ticks_usec() - phase_start
+		# Record the gap between the two phase clocks after timing IK.
+		# A pause in probe bookkeeping belongs to neither solver.
+		FrameProbe.record_peak(&"people.upper_leg_gap", sub_start, phase_start - sub_start,
+				&"upper_leg_gap_start_us", &"upper_leg_gap_max_us")
 		FrameProbe.count(&"leg_pair_us", solve_us)
 		FrameProbe.counts[&"slowest_leg_pair_us"] = maxi(solve_us, int(FrameProbe.counts.get(&"slowest_leg_pair_us", 0)))
-		adjust_start = Time.get_ticks_usec()
+		sub_start = Time.get_ticks_usec()
 	if p.bag == BodyParams.Bag.SATCHEL:
 		# Clear the rising thigh before bringing the bag across the lap.
 		var lift := 0.142 * s - clampf(seat_h - 0.44 * s, 0.0, 0.018 * s)
@@ -880,8 +884,8 @@ func _update(dt: float, trace_near: bool = false) -> void:
 				rot[HumanSkeleton.WEBBING] = tilt
 				off[HumanSkeleton.WEBBING] += _satchel_pivot - tilt * _satchel_pivot + Vector3.UP * (0.036 * s * rise)
 	if trace_near:
-		FrameProbe.end(&"people.pose_webbing", adjust_start)
-		adjust_start = Time.get_ticks_usec()
+		FrameProbe.end(&"people.pose_webbing", sub_start)
+		sub_start = Time.get_ticks_usec()
 	# Follow the solved thigh rather than guessing a seated arm angle.
 	var lap: bool = (activity == ACT_SIT or activity == ACT_IDLE) and sitting > 0.35 and reaction == REACT_NONE and not airborne
 	if lap or _s[S.LAP] > 0.0:
@@ -892,15 +896,15 @@ func _update(dt: float, trace_near: bool = false) -> void:
 		else:
 			_rest_on_lap(_s[S.LAP])
 	if trace_near:
-		FrameProbe.end(&"people.pose_lap", adjust_start)
-		adjust_start = Time.get_ticks_usec()
+		FrameProbe.end(&"people.pose_lap", sub_start)
+		sub_start = Time.get_ticks_usec()
 	var guiding := guide and sitting < 0.96
 	if guiding:
 		var reach := smoothstep(0.0, SATCHEL_REACH_TIME, _s[S.SATCHEL_REACH]) if w_sit < 0.01 else 1.0
 		_guide_satchel(reach * (1.0 - smoothstep(0.83, 0.96, sitting)))
 	if trace_near:
 		# Even a skipped reach can include a scheduling delay.
-		if FrameProbe.record_peak(&"people.pose_guide", adjust_start, Time.get_ticks_usec() - adjust_start,
+		if FrameProbe.record_peak(&"people.pose_guide", sub_start, Time.get_ticks_usec() - sub_start,
 				&"guide_start_us", &"guide_max_us"):
 			FrameProbe.counts[&"guide_peak_called"] = int(guiding)
 		if guiding:
@@ -1742,6 +1746,7 @@ func _rest_on_lap(weight: float) -> void:
 	var chest: Quaternion = spine * rot[HumanSkeleton.CHEST]
 	var origin: Vector3 = off[HumanSkeleton.SPINE] + spine * off[HumanSkeleton.CHEST]
 	var scale_m: float = p.height / 1.75
+	var height: float = 0.023 + 0.074 * p.limb_girth * (1.07 if p.sex == BodyParams.SEX_FEMALE else 1.0)
 	for side: int in 2:
 		var sg: float = 1.0 if side == 0 else -1.0
 		var leg: int = HumanSkeleton.L_UPPER_LEG if side == 0 else HumanSkeleton.R_UPPER_LEG
@@ -1749,24 +1754,24 @@ func _rest_on_lap(weight: float) -> void:
 		var parent: Quaternion = chest * rot[arm - 1]
 		var shoulder: Vector3 = origin + chest * off[arm - 1] + parent * off[arm]
 		var thigh: Vector3 = rot[leg] * off[leg + 1]
-		var up: Vector3 = Vector3.UP.slide(thigh.normalized())
+		var direction := thigh.normalized()
+		var up: Vector3 = Vector3.UP.slide(direction)
 		if up.length_squared() < 0.01:
 			continue
 		up = up.normalized()
 		var outside := Vector3(sg, 0.0, 0.0)
-		var height: float = 0.023 + 0.074 * p.limb_girth * (1.07 if p.sex == BodyParams.SEX_FEMALE else 1.0)
 		var upper: float = off[arm + 1].length()
 		var lower: float = off[arm + 2].length()
 		# On a high seat shorter arms may only reach the upper thigh.
 		# Intersect the wrist track with the sphere of reachable points.
+		var thigh_length := thigh.length()
 		var track: Vector3 = off[leg] + (up * height + outside * 0.035) * scale_m - shoulder
-		var direction := thigh.normalized()
 		var projection := track.dot(direction)
 		var radius := upper + lower - 0.003
 		var limit := sqrt(maxf(0.0, radius * radius - track.length_squared() + projection * projection)) - projection
 		# The upper thigh is thicker toward the hip.
-		track += up * (0.016 * scale_m * (1.0 - smoothstep(0.29, 0.54, limit / thigh.length())))
-		var reach := track + direction * clampf(limit, 0.0, thigh.length() * (0.56 + 0.045 * sg * _bias))
+		track += up * (0.016 * scale_m * (1.0 - smoothstep(0.29, 0.54, limit / thigh_length)))
+		var reach := track + direction * clampf(limit, 0.0, thigh_length * (0.56 + 0.045 * sg * _bias))
 		var flare := 0.55
 		if outdoors and p.bag == BodyParams.Bag.SATCHEL:
 			flare = 1.65 if side == 0 else 0.95

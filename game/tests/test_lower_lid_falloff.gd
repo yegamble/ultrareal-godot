@@ -98,3 +98,24 @@ func test_outer_lid_can_darken_while_the_centre_passes() -> void:
 	patch.set_pixel(4, 5, Color8(130, 130, 130))
 	check(Street._check_lid(phases, Vector2i.ZERO), "centre alone misses the line")
 	check(not Street._check_lid(phases, Vector2i.ZERO, true), "outer dip over five percent")
+
+
+func test_late_lid_line_cannot_hide_behind_two_clear_blocks() -> void:
+	var smooth := Image.create(5, 9, false, Image.FORMAT_RGB8)
+	smooth.fill(Color8(200, 200, 200))
+	smooth.blit_rect(_frame(100, 180), Rect2i(0, 0, 4, 9), Vector2i.ZERO)
+	var lined := Image.create_from_data(5, 9, false, Image.FORMAT_RGB8, smooth.get_data())
+	# The fifth column is only visible to the outer strip. Losing 44
+	# levels at row 102 drops the mean by 11 against a cheek of 200.
+	lined.set_pixel(4, 5, Color8(156, 156, 156))
+	var hold: Array[Image] = []
+	hold.resize(39)
+	hold.fill(smooth)
+	for i: int in range(33, 39):
+		hold[i] = lined
+	check(Street._check_lid_hold(hold, Vector2i.ZERO), "seven clean draws in the last block")
+	hold[32] = lined
+	check(not Street._check_lid_hold(hold, Vector2i.ZERO), "only six clean late draws despite 32 clean overall")
+	hold.fill(smooth)
+	hold.pop_back()
+	check(not Street._check_lid_hold(hold, Vector2i.ZERO), "incomplete final block")

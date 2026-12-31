@@ -492,6 +492,16 @@ class WalkTraceTest(TestCase):
         for key in parts:
             self.assertEqual(data[key + "_window"]["wait_sites"], {key: 1})
 
+    def test_upper_leg_gap_excludes_adjacent_solver_samples(self):
+        rows = [(40, 1, 0, "R", "", 0, 0, None), (99, 1, 2, "S", "upper", 4, 0, None),
+                (110, 1, 2, "S", "gap", 5, 0, None), (121, 1, 2, "S", "legs", 6, 0, None),
+                (301, 2, 7, "R", "", 9, 0, None)]
+        pose = dict(other_ms=80, upper_leg_gap_ms=50)
+        self.assertNotIn("upper_leg_gap_window", self.report(rows, pose=pose))
+        pose["upper_leg_gap"] = dict(start_us=55672, duration_us=20000)
+        window = self.report(rows, pose=pose)["upper_leg_gap_window"]
+        self.assertEqual(window["wait_sites"], {"gap": 1})
+
     def test_unsampled_or_invalid_near_drive_has_no_scheduler_deltas(self):
         rows = [(40, 1, 0, "R", "", 0, 0, None), (301, 1, 1, "S", "later", 3, 0, None)]
         drive = dict(start_us=55672, duration_us=32386)

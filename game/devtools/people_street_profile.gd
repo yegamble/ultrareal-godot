@@ -2,6 +2,8 @@ extends "res://devtools/people_world_preview.gd"
 ## Replay the same talking pose in shade. Use --fixed-fps 60 --disable-render-loop
 ## -s res://devtools/people_street_profile.gd -- <directory> suburb:7 Laptop
 ## Keep the scene, traffic, population and temporal upscaling in the capture.
+## Append hold-lid to hold 43° for 48 more draws without resetting history.
+## Check street1-11..23, 35..47 and 59..71 independently in a fresh directory.
 
 const Cast = preload("res://devtools/people_five_metres.gd")
 const POSITION := Vector3(-3.130907, 12.94445, -19.25928)
@@ -11,6 +13,8 @@ const CROP := Rect2i(640, 360, 320, 224)
 const DT := 1.0 / 60.0
 const SETTLE := 11
 const SAMPLES := 13
+const BLOCK_DRAWS := SETTLE + SAMPLES
+const HOLD_BLOCKS := 3
 
 
 func _run(preset: String) -> void:
@@ -47,7 +51,7 @@ func _run(preset: String) -> void:
 	else:
 		paused = true
 		RenderingServer.viewport_set_update_mode(root.get_viewport_rid(), RenderingServer.VIEWPORT_UPDATE_ALWAYS)
-		passed = await _capture_profile(resident)
+		passed = await _capture_profile(resident, args.size() > 3 and args[3] == "hold-lid")
 		paused = false
 	await game._shutdown()
 	quit(0 if passed else 1)
@@ -74,7 +78,7 @@ func _outdoor_rig() -> Person:
 	return null
 
 
-func _capture_profile(p: Person) -> bool:
+func _capture_profile(p: Person, hold_lid: bool) -> bool:
 	var subject: Dictionary = Cast.RESIDENTS[4].duplicate()
 	subject.skin = 190
 	var bp := BodyParams.from_identity(subject)
@@ -98,10 +102,11 @@ func _capture_profile(p: Person) -> bool:
 		cam.global_position = pivot + Vector3(0, 0, 5).rotated(Vector3.UP, HEADING + pose._look_yaw + ANGLES[i])
 		cam.look_at(pivot)
 		var samples: Array[Image] = []
-		for j: int in SETTLE + SAMPLES:
+		var blocks := HOLD_BLOCKS if hold_lid and i == 1 else 1
+		for j: int in BLOCK_DRAWS * blocks:
 			await process_frame
 			RenderingServer.force_draw(false, DT)
-			if j < SETTLE:
+			if j % BLOCK_DRAWS < SETTLE:
 				continue
 			var frame := root.get_texture().get_image()
 			if frame == null or frame.get_size() != Vector2i(1600, 900):
@@ -110,6 +115,11 @@ func _capture_profile(p: Person) -> bool:
 			if image.save_png(out_dir.path_join("street%d-%02d.png" % [i, j])) != OK:
 				return false
 			samples.append(image)
+		if blocks > 1:
+			if not _check_lid_hold(samples, Vector2i(792, 457) - CROP.position):
+				passed = false
+			# Keep the original temple check on its first 13 samples.
+			samples.resize(SAMPLES)
 		if i == 1 or i == 2:
 			var bends := PackedFloat32Array()
 			var steps := PackedFloat32Array()
@@ -127,7 +137,7 @@ func _capture_profile(p: Person) -> bool:
 			if continuous <= SAMPLES / 2:
 				passed = false
 		# Sample both front eyes and the unobstructed eye at 43 degrees.
-		if i <= 1:
+		if i <= 1 and blocks == 1:
 			for x: int in ([800, 816] if i == 0 else [792]):
 				if not _check_lid(samples, Vector2i(x, 457) - CROP.position, i == 1):
 					passed = false
@@ -227,6 +237,20 @@ static func temple_seam(image: Image) -> float:
 			else:
 				sides += value
 	return (band / 9.0) / (sides / 30.0) - 1.0 if sides > 0.0 else INF
+
+
+# The late dip from crop row 101 to 102 can disappear in a pooled median.
+# Keep both strips and the same iris and falloff limits in every block.
+static func _check_lid_hold(samples: Array[Image], at: Vector2i) -> bool:
+	if samples.size() != HOLD_BLOCKS * SAMPLES:
+		return false
+	var passed := true
+	for block: int in HOLD_BLOCKS:
+		var start := block * SAMPLES
+		print("43° lid draws ", block * BLOCK_DRAWS + SETTLE, "–", (block + 1) * BLOCK_DRAWS - 1)
+		if not _check_lid(samples.slice(start, start + SAMPLES), at, true):
+			passed = false
+	return passed
 
 
 # A single subpixel phase can hide a bright rim. Measure a sequence after
