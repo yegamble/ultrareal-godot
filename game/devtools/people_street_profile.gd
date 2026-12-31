@@ -303,8 +303,11 @@ static func _check_lid(samples: Array[Image], at: Vector2i, include_outer: bool 
 		drops.append(pair.x)
 		contrast.append(pair.y)
 		var lash := Vector2i(maxi(0, at.x - 2), at.y + 2)
-		warmth.append(eye_warmth(frame, lash))
-		if pair.x <= 0.05 and pair.y >= 0.35:
+		var tint := eye_warmth(frame, lash)
+		warmth.append(tint)
+		# In this shaded replay the old red lash exceeded the cheek
+		# by roughly 0.13 to 0.16 even when the lid was continuous.
+		if pair.x <= 0.05 and pair.y >= 0.35 and tint <= 0.13:
 			good += 1
 	drops.sort()
 	contrast.sort()

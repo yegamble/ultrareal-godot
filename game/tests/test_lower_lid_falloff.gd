@@ -131,3 +131,16 @@ func test_eye_warmth_is_relative_to_cheek_and_exposure() -> void:
 		check_near(Street.eye_warmth(patch, Vector2i.ZERO), 0.0, 0.001, "same tint in shadow")
 		patch.fill_rect(Rect2i(0, 0, 3, 2), Color8(4 * v, v, v))
 		check_near(Street.eye_warmth(patch, Vector2i.ZERO), 1.0 / 3.0, 0.001, "red lash over warm skin")
+
+
+func test_unbroken_lower_lid_still_rejects_a_red_shadow() -> void:
+	var frame := _frame(100, 180)
+	var samples: Array[Image] = []
+	samples.resize(13)
+	samples.fill(frame)
+	check(Street._check_lid(samples, Vector2i.ZERO), "neutral shadow")
+	frame.fill_rect(Rect2i(0, 2, 4, 1), Color8(172, 70, 64))
+	frame.fill_rect(Rect2i(0, 3, 4, 1), Color8(222, 120, 114))
+	var pair := Capture.lower_lid_falloff(frame, Vector2i.ZERO)
+	check(pair.x <= 0.05 and pair.y >= 0.35, "the brightness profile alone passes")
+	check(not Street._check_lid(samples, Vector2i.ZERO), "red cast relative to the cheek")

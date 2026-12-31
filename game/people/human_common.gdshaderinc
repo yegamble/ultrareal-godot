@@ -1193,10 +1193,10 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float cheek_roll = 1.0 - smoothstep(0.0, 0.018, abs(orbit_edge - 0.022));
 						albedo *= 1.0 + 0.63 * arc * clear_rim * open_lid * (1.0 - centred) * cheek_roll;
 						// Seen from the street, the upper lashes share a pixel
-						// with the exposed iris. Keep some warm lid light
-						// in that shadow when cool skylight dominates.
+						// with the exposed iris. Even at the outer corner the
+						// shadow should attenuate all three colour channels.
 						float lash_shadow = small * edge * lash;
-						albedo *= 1.0 - lash_shadow * (vec3(0.09, 0.34, 0.42) + 0.39 * eye - 0.24 * outer);
+						albedo *= 1.0 - lash_shadow * (vec3(0.25, 0.34, 0.42) + 0.39 * eye - 0.24 * outer);
 						// An open eye exposes a taper of sclera. At a distance
 						// the lashes merge into it before they reach the corners.
 						float taper = open_lid * edge * rim;
@@ -1205,8 +1205,9 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float wet_edge = taper * clear_rim * (1.0 - arc);
 						wet_edge *= mix(margin, 1.0, eye);
 						albedo *= 1.0 - (0.55 * small - 0.22 * softening) * edge * corner * (1.0 - 0.56 * taper);
-						// Keep a short arc of upper lash connected to the iris.
-						albedo *= 1.0 + (0.56 - 0.30 * arc * centred - 0.28 * lash_tip) * taper * lash;
+						// Keep the upper lash dark along its arc even when the
+						// iris slides aside and exposes brighter sclera.
+						albedo *= 1.0 + (0.56 - 0.30 * arc - 0.28 * lash_tip) * taper * lash;
 						rough = mix(rough, 0.23 + 0.61 * small, eye);
 						sss *= (1.0 - eye) * (1.0 - edge * lash);
 						// The unresolved lid shares the eye's skylight. Reduce
@@ -1222,21 +1223,22 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float bounce = smoothstep(0.0, 0.034, upper - q.y);
 						float reflected = (0.85 + centred * (0.60 + 0.64 * mature + 2.80 * bounce)) * core * eye;
 						reflected *= 1.0 - 0.46 * clear_rim * core;
-						albedo += vec3(0.028, 0.005, 0.001) * reflected;
+						albedo += vec3(0.021, 0.007, 0.001) * reflected;
 #ifdef HH_RESTING_FACE
 						// When the brow shades the eye, the lower lid still reflects
 						// some light onto the cornea. Keep the sunlit iris dark.
 						float shelter = smoothstep(0.0, 0.24, -L.eye_up);
 						albedo += L.skin * (0.39 * clear_rim * shelter * reflected);
 #endif
-						// Light from the lower lid and exposed corners.
+						// Let the skin tint the light from the lower lid and
+						// exposed corners. The sky contribution is less red.
 						// Keep the pupil dark as the iris moves under the lid.
 						float return_light = edge * open_lid * (0.32 + 0.68 * rim);
 						return_light *= (1.0 - eye * (1.0 - rim)) * (1.0 - 0.68 * lash_tip);
 						return_light *= 0.26 * lash + (0.65 + 0.12 * x) * (bounce * eye + margin);
 						occl = mix(occl, 1.0, return_light);
 						return_light += 0.40 * wet_edge * (1.0 - lash);
-						albedo += return_light * (vec3(0.101, 0.025, 0.006) + 0.27 * L.skin);
+						albedo += return_light * (vec3(0.072, 0.033, 0.006) + 0.27 * L.skin);
 						// At street scale the pupil shares a pixel with the lid.
 						// Keep a little reflected light in the deepest shadows
 						// so temporal reconstruction does not retain black flecks.
