@@ -368,16 +368,21 @@ class WalkTraceTest(TestCase):
         self.assertAlmostEqual(gap["max_sample_gap_overlap_ms"], 40)
         self.assertNotIn("wait_sites", gap)
 
+    def test_keep_stats_check_and_request_even_outside_world_peak(self):
+        peak = dict(frame=211, unix_ms=300)
+        check = dict(frame=212, unix_ms=320, stats_request_us=None)
+        request = dict(frame=213, unix_ms=340, stats_request_us=0)
+        walk = dict(sim_world_peak=peak, stats_check_peak=check, stats_request_peak=request)
+        self.assertEqual(list(trace.walk_frames(walk)), [peak, check, request])
+        walk["stats_check_peak"] = request
+        self.assertEqual(list(trace.walk_frames(walk)), [peak, request])
+
     def test_world_peak_retained_once_with_its_own_gap(self):
         sample = dict(sim_world_start_us=60000, world_systems_us={"sim_world.proc": 12000})
         peak = dict(frame=211, unix_ms=300, **sample)
         slow = [dict(frame=i, unix_ms=i) for i in range(128)]
         self.assertEqual(list(trace.walk_frames(dict(slow_frames=slow, sim_world_peak=peak,
                                                      client_peak=slow[0]))), slow + [peak])
-        # The slowest check and the slowest call can be different frames.
-        request = dict(frame=212, unix_ms=320, stats_request_us=20)
-        walk = dict(sim_world_peak=peak, stats_check_peak=peak, stats_request_peak=request)
-        self.assertEqual(list(trace.walk_frames(walk)), [peak, request])
         # The callback fits in one 90–140 ms gap. Neither the later
         # sleeping state nor the frame-wide counters describe the callback.
         rows = [(t, 1, 0, "S", "wait", 0, 0, None) for t in (40, 90, 140, 301)]
