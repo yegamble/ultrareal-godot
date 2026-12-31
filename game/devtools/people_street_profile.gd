@@ -115,6 +115,13 @@ func _capture_profile(p: Person, hold_lid: bool) -> bool:
 			if image.save_png(out_dir.path_join("street%d-%02d.png" % [i, j])) != OK:
 				return false
 			samples.append(image)
+		# Check each hold separately before trimming to the first block.
+		if i <= 1:
+			for x: int in ([159, 175] if i == 0 else [151]):
+				for block: int in blocks:
+					var start := block * SAMPLES
+					if not _check_iris(samples.slice(start, start + SAMPLES), Vector2i(x, 99)):
+						passed = false
 		if blocks > 1:
 			if not _check_lid_hold(samples, Vector2i(792, 457) - CROP.position):
 				passed = false
@@ -334,3 +341,32 @@ static func eye_warmth(frame: Image, corner: Vector2i) -> float:
 		var red := (rgb.r - rgb.g) / total
 		delta += red if offset == 0 else -red
 	return delta
+
+
+# A boxy iris can pass the vertical checks. Average three rows through
+# the iris and compare adjacent columns relative to the cheek below.
+static func iris_edge_step(image: Image, centre: Vector2i) -> float:
+	var cheek := _patch_light(image, centre.x - 3, centre.y + 4, 7, 2) / 14.0
+	if cheek <= 0.0:
+		return INF
+	var peak := 0.0
+	var previous := _patch_light(image, centre.x - 3, centre.y - 1, 1, 3)
+	for x: int in range(centre.x - 2, centre.x + 4):
+		var value := _patch_light(image, x, centre.y - 1, 1, 3)
+		peak = maxf(peak, absf(value - previous))
+		previous = value
+	return peak / (3.0 * cheek)
+
+
+static func _check_iris(samples: Array[Image], centre: Vector2i) -> bool:
+	if samples.size() != SAMPLES:
+		return false
+	var steps := PackedFloat32Array()
+	for frame: Image in samples:
+		steps.append(iris_edge_step(frame, centre))
+	steps.sort()
+	var median := steps[SAMPLES / 2]
+	print("Iris at ", centre, " median step ", median)
+	# In this replay the square edge reached 27–29% of cheek brightness.
+	# Keep the vertical contrast and colour checks independent.
+	return median <= 0.25
