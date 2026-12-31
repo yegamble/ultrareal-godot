@@ -386,6 +386,28 @@ class WalkTraceTest(TestCase):
         self.assertNotIn("minor_faults", world)
         self.assertNotIn("sim_world_window", self.report(rows, **dict(sample, sim_world_start_us=-1)))
 
+    def test_world_stats_window_uses_only_contiguous_world_phases(self):
+        rows = [(t, 1, 0, "S", wait, 0, 0, None) for t, wait in
+                [(40, ""), (99, "interior"), (106, "stats"), (114, "tail"), (301, "")]]
+        phases = dict(world_rebase_us=2000, world_viewer_us=1000, world_pending_us=2000,
+                      world_horizon_us=2000, world_interior_us=3000, world_stats_us=12000, other=3000)
+        sample = dict(sim_world_start_us=45672, world_systems_us={"sim_world.proc": 25000}, sim_world_us=phases)
+        window = self.report(rows, **sample)["world_stats_window"]
+        self.assertEqual(window["wait_sites"], {"stats": 1})
+        for changes in (dict(other=0), dict(world_viewer_us=None), dict(world_stats_us=-1)):
+            invalid = dict(sample, sim_world_us=dict(phases, **changes))
+            self.assertNotIn("world_stats_window", self.report(rows, **invalid))
+
+    def test_batch_setup_window_excludes_later_residents(self):
+        rows = [(40, 1, 0, "R", "", 0, 0, None), (95, 1, 1, "R", "", 3, 0, None),
+                (110, 1, 2, "S", "setup", 4, 0, None), (140, 1, 2, "S", "pose", 5, 0, None),
+                (301, 1, 7, "R", "", 9, 0, None)]
+        data = self.report(rows, batch_setup=dict(start_us=55672, duration_us=13451))
+        self.assertEqual(data["batch_setup_window"]["wait_sites"], {"setup": 1})
+        self.assertNotIn("batch_setup_window", self.report(rows, batch_us={"setup": 13451}))
+        stale = dict(start_us=-1, duration_us=13451)
+        self.assertNotIn("batch_setup_window", self.report(rows, batch_setup=stale))
+
     def test_visibility_window_excludes_the_rest_of_the_frame(self):
         # The [100, 140) scan is on one CPU. A later migration makes
         # a frame-wide steal delta unavailable.

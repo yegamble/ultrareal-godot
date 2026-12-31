@@ -77,6 +77,30 @@ func test_dark_hair_profile_distinguishes_blocked_and_missing_hair() -> void:
 		check_eq(Profile.profile_passes(band), shade == 11, "hair level %d" % shade)
 
 
+func test_temple_fade_separates_a_crease_from_a_gradient() -> void:
+	const Profile = preload("res://devtools/people_hair_profile.gd")
+	var image := Image.create(96, 96, false, Image.FORMAT_RGB8)
+	var eye := Vector2i(48, 48)
+	image.fill(Color.WHITE)
+	check(is_inf(Profile.temple_fade(image, eye).x), "missing head")
+	for top: int in [18, 26]:
+		image.fill(Color.WHITE)
+		image.fill_rect(Rect2i(24, top, 48, 50), Color8(24, 24, 24))
+		var bare := Profile.temple_fade(image, eye)
+		check_near(bare.y, 0.0, 0.001, "missing hair")
+		for y: int in 23:
+			var shade := 24 - clampi(y - 12, 0, 4)
+			image.fill_rect(Rect2i(24, top + y, 48, 1), Color8(shade, shade, shade))
+		var fade := Profile.temple_fade(image, eye)
+		image.fill_rect(Rect2i(24, top + 13, 48, 10), Color8(20, 20, 20))
+		var line := Profile.temple_fade(image, eye)
+		check_near(line.x, 4.0, 0.001, "one abrupt step")
+		check_near(fade.x, 1.0, 0.001, "gradual darkening")
+		check_near(fade.y, line.y, 0.001, "same total change")
+		check(Profile.temple_passes(fade), "visible gradient")
+		check(not Profile.temple_passes(bare) and not Profile.temple_passes(line), "erased or painted hair")
+
+
 func test_dark_hair_ridge_tracks_the_moving_edge() -> void:
 	const Profile = preload("res://devtools/people_hair_profile.gd")
 	var image := Image.create(112, 96, false, Image.FORMAT_RGB8)

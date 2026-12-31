@@ -713,6 +713,10 @@ var _mouth_pad: float
 
 # Cache one cross section per builder. Hair, beard and frame samples
 # can arrive in any order. A builder is local to one mesh worker.
+var _section_terms := PackedFloat64Array()
+var _skull_width: float
+var _skull_depth: float
+var _front_growth: float
 var _level: float = -INF
 var _axis_x: float
 var _front_z: float
@@ -742,22 +746,57 @@ var _lip_profile: float
 var _pad_weight: float
 
 
+# Hair samples hundreds of distinct heights between the same seven
+# skull rings. Store the four Catmull-Rom cubics together per interval
+# once the resident's profile is known. Preserve _cr's evaluation order
+# and precision so the hair and skin still meet at identical positions.
+func _prepare_section_terms() -> void:
+	_skull_width = p.head_w
+	_skull_depth = p.head_d
+	_front_growth = lerpf(0.91, 1.0, clampf((p.age - 10.0) / 8.0, 0.0, 1.0))
+	var profiles: Array[PackedFloat32Array] = [_jaw_width, _face_depth, _back_depth, _face_exp]
+	var intervals := _jaw_width.size() - 1
+	_section_terms.resize(intervals * 16)
+	var k := 0
+	for i: int in intervals:
+		for values: PackedFloat32Array in profiles:
+			var p0 := values[maxi(i - 1, 0)]
+			var p1 := values[i]
+			var p2 := values[i + 1]
+			var p3 := values[mini(i + 2, intervals)]
+			_section_terms[k] = 2.0 * p1
+			_section_terms[k + 1] = -p0 + p2
+			_section_terms[k + 2] = 2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3
+			_section_terms[k + 3] = -p0 + 3.0 * p1 - 3.0 * p2 + p3
+			k += 4
+
+
+func _section_at(k: int, f: float) -> float:
+	return 0.5 * (_section_terms[k] + _section_terms[k + 1] * f + _section_terms[k + 2] * f * f + _section_terms[k + 3] * f * f * f)
+
+
 func _head_section(v: float) -> void:
+	if _section_terms.is_empty():
+		_prepare_section_terms()
 	_level = v
 	var width: float
 	var front: float
 	var rear: float
 	if v <= 0.6:
-		var t: float = v / 0.6
-		width = _cr(_jaw_width, t) * (1.0 + _jaw * (1.0 - smoothstep(0.09, 0.42, v)))
+		var intervals := _jaw_width.size() - 1
+		var x := clampf(v / 0.6, 0.0, 1.0) * float(intervals)
+		var interval := mini(int(x), intervals - 1)
+		var f := x - float(interval)
+		var k := interval * 16
+		width = _section_at(k, f) * (1.0 + _jaw * (1.0 - smoothstep(0.09, 0.42, v)))
 		# Narrow the mandible below the cheekbone while keeping the
 		# zygomatic arch and the ear attachment in place.
 		width *= 1.0 - _jaw_taper * (1.0 - smoothstep(0.08, 0.34, v))
-		front = _cr(_face_depth, t)
-		rear = _cr(_back_depth, t)
+		front = _section_at(k + 4, f)
+		rear = _section_at(k + 8, f)
 		# The plane from chin to jaw can be rounded or more angular,
 		# independently of the mandible's overall width.
-		_front_exp = _cr(_face_exp, t) + _jaw_angle * (1.0 - smoothstep(0.18, 0.45, v))
+		_front_exp = _section_at(k + 12, f) + _jaw_angle * (1.0 - smoothstep(0.18, 0.45, v))
 		_rear_exp = 2.12
 	else:
 		var q: float = clampf((v - 0.6) / 0.4, 0.0, 1.0)
@@ -780,10 +819,9 @@ func _head_section(v: float) -> void:
 			width *= 1.0 + _vault_breadth * rise * rise
 		_front_exp = lerpf(2.42, 2.0, q)
 		_rear_exp = lerpf(2.12, 2.0, q)
-	var adult: float = clampf((p.age - 10.0) / 8.0, 0.0, 1.0)
-	_axis_x = maxf(0.0001, width * p.head_w * 0.5)
-	_front_z = maxf(0.0001, front * p.head_d * 0.5 * lerpf(0.91, 1.0, adult))
-	_rear_z = maxf(0.0001, rear * p.head_d * 0.5)
+	_axis_x = maxf(0.0001, width * _skull_width * 0.5)
+	_front_z = maxf(0.0001, front * _skull_depth * 0.5 * _front_growth)
+	_rear_z = maxf(0.0001, rear * _skull_depth * 0.5)
 
 
 ## Intersect a ray from the neck axis with each cranial cross-section.
@@ -1471,6 +1509,10 @@ func _ear(sg: float) -> void:
 				y -= 0.0025 * smoothstep(0.72, 1.0, front)
 			var z: float = front * width * profile.x * (1.0 + y * 9.0) - rake * y
 			var x: float = profile.y - roll * z + 0.12 * y
+			# The upper helix turns back toward the temple. The neutral
+			# hm08 section narrows about 5.5 mm per side near the tip.
+			# Carry the folds together and leave the canal and lobe fixed.
+			x -= 0.006 * smoothstep(0.003, 0.026, y)
 			# Let the front edge meet the temple, with the tragus still
 			# projecting above it. Keep the rear edge free of the skull.
 			if k == 1 or k == 2:

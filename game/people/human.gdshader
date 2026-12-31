@@ -189,6 +189,11 @@ void fragment() {
 		// sky into the hair through screen-space diffusion.
 		float skin = -UV.y;
 		float gaps = 0.56 * (1.0 - skin);
+		// A cutout at the temple used to end the sky reflection in
+		// one row. Let exposed scalp reflect like the adjacent skin
+		// while dense areas retain the variation along each lock.
+		ROUGHNESS = mix(rough, 0.50, skin);
+		SPECULAR = mix(spec, 0.30, skin);
 		ALBEDO = mix(alb, L.skin, gaps);
 		BACKLIGHT = (0.35 * 0.25 * mix(skin, 1.0, gaps)) * L.skin;
 	}

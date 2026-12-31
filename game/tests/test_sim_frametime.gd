@@ -854,6 +854,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 				people_peak["near_rig"] = peak_rig
 			if trace_slow:
 				people_peak["visibility"] = PeopleSystem.visibility_timing(fr, cnt, frame_start)
+				people_peak["batch_setup"] = PeopleSystem.batch_setup_timing(cnt, frame_start)
 				if not resident.is_empty():
 					people_peak["crowd_resident"] = resident
 				if not peak_write.is_empty():
@@ -919,6 +920,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 			sample["world_ms"] = o
 			if trace_slow:
 				sample["visibility"] = PeopleSystem.visibility_timing(fr, cnt, frame_start)
+				sample["batch_setup"] = PeopleSystem.batch_setup_timing(cnt, frame_start)
 			sample["people_ms"] = people_us * 0.001
 			sample["traffic_ms"] = int(fr.get(&"traffic.proc", 0)) * 0.001
 		dropped_busy += int(cnt.get(&"building_dropped_busy", 0))
