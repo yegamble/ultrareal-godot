@@ -144,3 +144,35 @@ func test_unbroken_lower_lid_still_rejects_a_red_shadow() -> void:
 	var pair := Capture.lower_lid_falloff(frame, Vector2i.ZERO)
 	check(pair.x <= 0.05 and pair.y >= 0.35, "the brightness profile alone passes")
 	check(not Street._check_lid(samples, Vector2i.ZERO), "red cast relative to the cheek")
+
+
+func test_iris_step_uses_both_edges_and_scales_with_exposure() -> void:
+	var patch := Image.create(7, 7, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(3, 1)
+	patch.fill(Color.BLACK)
+	check(is_inf(Street.iris_edge_step(patch, centre)), "clipped cheek")
+	for value: int in [100, 200]:
+		patch.fill(Color8(value, value, value))
+		for x: int in 7:
+			var shade := value - (3 - absi(x - 3)) * value / 10
+			patch.fill_rect(Rect2i(x, 0, 1, 3), Color8(shade, shade, shade))
+		check_near(Street.iris_edge_step(patch, centre), 0.10, 0.001, "gradual roll into the corners")
+		for x: int in [0, 6]:
+			patch.set_pixel(x, 1, Color.BLACK)
+			check_near(Street.iris_edge_step(patch, centre), 1.0 / 3.0 - 0.10, 0.001, "single-row change averaged over the iris")
+			patch.set_pixel(x, 1, Color8(value, value, value))
+
+
+func test_iris_step_needs_a_majority_of_soft_edges() -> void:
+	var sharp := Image.create(7, 7, false, Image.FORMAT_RGB8)
+	sharp.fill(Color8(100, 100, 100))
+	sharp.fill_rect(Rect2i(2, 0, 3, 3), Color8(60, 60, 60))
+	var soft := sharp.duplicate() as Image
+	for x: int in [1, 5]:
+		soft.fill_rect(Rect2i(x, 0, 1, 3), Color8(80, 80, 80))
+	var samples: Array[Image] = []
+	for i: int in Street.SAMPLES:
+		samples.append(soft if i % 2 == 0 else sharp)
+	check(Street._check_iris(samples, Vector2i(3, 1)), "seven frames retain a soft edge")
+	samples[0] = sharp
+	check(not Street._check_iris(samples, Vector2i(3, 1)), "a square edge in seven frames")

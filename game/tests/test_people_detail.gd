@@ -2564,6 +2564,26 @@ func test_neck_and_jaw_match_individual_vertex_weights() -> void:
 		check(m._w.slice(first, end) == reference._w, "same jaw and neck blends across each row")
 
 
+func test_beard_rings_match_individual_face_weights() -> void:
+	var m := HumanMesh.new()
+	m.p = BodyParams.from_identity(BodyParams.canonical("elder"))
+	m.j = HumanSkeleton.joints(m.p)
+	m._trunk(52)
+	var first := m._v.size()
+	m._beard(HumanMesh.BEARD_ROWS)
+	var reference := HumanMesh.new()
+	reference.p = m.p
+	for row: int in HumanMesh.BEARD_ROWS:
+		var v := lerpf(-0.036, 0.46, float(row) / (HumanMesh.BEARD_ROWS - 1))
+		for col: int in HumanMesh.BEARD_COLUMNS:
+			var point := m._v[first + row * HumanMesh.BEARD_COLUMNS + col]
+			var depth := sin(HumanMesh._theta(col, HumanMesh.BEARD_COLUMNS))
+			reference._face_weights(point, v, depth)
+			reference._vert(point, Vector2.ZERO, HumanMesh.PART_BEARD, 0.0, 0.0)
+	check(m._bones.slice(4 * first) == reference._bones, "same joints through the sideburns")
+	check(m._w.slice(4 * first) == reference._w, "same jaw motion and neck blend")
+
+
 # Reference path for the same loft and shell. Emit one vertex at a
 # time, including the usual normalization and crowd segment selection.
 class IndividualHead extends HumanMesh:

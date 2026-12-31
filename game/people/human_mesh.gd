@@ -4075,6 +4075,7 @@ func _beard(rings: int) -> void:
 	var neck_radii := PackedFloat64Array()
 	var chin_end := PackedFloat64Array()
 	var edge := PackedFloat64Array()
+	var coverage := PackedFloat64Array()
 	for column: int in n:
 		var th := _theta(column, n)
 		cosines.append(cos(th))
@@ -4089,6 +4090,7 @@ func _beard(rings: int) -> void:
 		if full and p.hair_color.b > 0.40:
 			rim -= 0.035 * (1.0 - smoothstep(0.0, 0.27, absf(side - 0.76)))
 		edge.append(rim)
+		coverage.append(smoothstep(-0.01, 0.26, sines[column]))
 	var prev: int = -1
 	var prev_c: Vector3
 	for ri: int in rings:
@@ -4096,21 +4098,32 @@ func _beard(rings: int) -> void:
 		var yy: float = p.chin_y + v * p.head_h
 		var c := Vector3(head_c.x, yy, head_c.z)
 		var start: int = _v.size()
+		# Above the jaw hinge even the shortest cut clears the
+		# neck blend. Attach these rows like the underlying face.
+		var rigid := v >= 0.27
+		if rigid:
+			_reserve_head_ring(n)
+		var lip_gap := _g(v - 0.193, 0.056)
+		var fade := smoothstep(0.46, 0.39, v)
 		for i: int in n:
 			var cx := cosines[i]
 			var sz := sines[i]
 			var r := _face_r(cx, sz, v, neck_radii[i])
-			# The beard tapers into the sideburns and grows denser
-			# below the mouth, with a separate arch on the upper lip.
 			var x: float = absf(cx * r) / hs
-			var chin := smoothstep(-0.04, chin_end[i], v)
-			var m := chin * smoothstep(edge[i] + 0.04, edge[i] - 0.041, v)
-			m *= 1.0 - _g(x, 0.026) * _g(v - 0.193, 0.056)
-			if not full:
-				m *= smoothstep(0.055, 0.033, x)
-			var upper: float = 0.262 - 0.052 * smoothstep(0.01, 0.031, x)
-			var moustache: float = _g(v - upper, 0.047) * smoothstep(0.036, 0.021, x)
-			m = maxf(m, moustache) * smoothstep(-0.01, 0.26, sz) * smoothstep(0.46, 0.39, v)
+			# Behind the sideburn the shell is transparent. Its vertices
+			# still contribute to neighbouring normals and skin weights.
+			var m := 0.0
+			if coverage[i] > 0.0 and fade > 0.0:
+				# The beard tapers into the sideburns and grows denser
+				# below the mouth, with a separate arch on the upper lip.
+				var chin := smoothstep(-0.04, chin_end[i], v)
+				m = chin * smoothstep(edge[i] + 0.04, edge[i] - 0.041, v)
+				m *= 1.0 - _g(x, 0.026) * lip_gap
+				if not full:
+					m *= smoothstep(0.055, 0.033, x)
+				var upper: float = 0.262 - 0.052 * smoothstep(0.01, 0.031, x)
+				var moustache: float = _g(v - upper, 0.047) * smoothstep(0.036, 0.021, x)
+				m = maxf(m, moustache) * coverage[i] * fade
 			# Bury the sparsely covered edge in the cheek. Leaving even a
 			# millimetre of air at the alpha cut shows sky through the beard.
 			var depth: float = lerpf(thick * m * m + 0.00045 * hs,
@@ -4122,8 +4135,12 @@ func _beard(rings: int) -> void:
 				# Sample the same lip pad for rounded vowels as before the bend.
 				rest_y = pos.y
 				pos.y += _corner_shift(v, cx * r)
-			_face_weights(pos, v, sz)
-			_vert(pos, Vector2(pos.x / p.head_h, (rest_y - p.eye_y) / p.head_h), PART_BEARD, v, around[i], m)
+			var uv := Vector2(pos.x / p.head_h, (rest_y - p.eye_y) / p.head_h)
+			if rigid:
+				_head_vert(start + i, pos, uv, PART_BEARD, v, around[i], m)
+			else:
+				_face_weights(pos, v, sz)
+				_vert(pos, uv, PART_BEARD, v, around[i], m)
 		if prev >= 0:
 			_strip(prev, start, n, prev_c, c)
 		prev = start
