@@ -517,9 +517,44 @@ static func _world_sample(sample: Dictionary, cnt: Dictionary, frame_start: int,
 	sample["sim_world_us"] = phases
 	sample["apply_us"] = sections
 	sample["sim_world_start_us"] = int(cnt.get(&"world_start_us", 0)) - frame_start
+	# A missing request is distinct from one that took zero microseconds.
+	# This duration is already inside world_stats_us.
+	sample["stats_request_us"] = cnt.get(&"world_stats_request_us")
 	sample["viewer_sent"] = bool(cnt.get(&"world_viewer_sent", 0))
 	sample["chunk_queue"] = {"before": cnt.get(&"world_queue_before", 0), "after": cnt.get(&"world_queue_after", 0),
 		"applied": cnt.get(&"world_applied", 0)}
+
+
+func test_world_stats_trace_distinguishes_a_skipped_request() -> void:
+	var w := SimWorld.new()
+	add(w)
+	w.client = SimClient.new()
+	add(w.client)
+	w.client.state = SimClient.State.READY
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	var before := w.client._next_req
+	w.stats_interval_ms = 0
+	w._process(0.0)
+	var sent := FrameProbe.take_counts()
+	check_eq(w.client._next_req, before + 1, "request due")
+	check(sent.has(&"world_stats_request_us") and sent.world_stats_request_us <= sent.world_stats_us, "call inside check")
+	w.stats_interval_ms = 60000
+	w._process(0.0)
+	check(not FrameProbe.take_counts().has(&"world_stats_request_us"), "no stale duration between requests")
+	w.stats_interval_ms = 0
+	w.client.state = SimClient.State.IDLE
+	w._process(0.0)
+	check(not FrameProbe.take_counts().has(&"world_stats_request_us"), "client not ready")
+	check_eq(w.client._next_req, before + 1, "skipped checks keep the sequence")
+	FrameProbe.set_enabled(probing)
+	var sample := {}
+	var counts := {&"world_stats_us": 183245}
+	_world_sample(sample, counts, 0, 183245)
+	check_eq(sample.stats_request_us, null, "a slow check need not make a call")
+	counts[&"world_stats_request_us"] = 0
+	_world_sample(sample, counts, 0, 183245)
+	check_eq(sample.stats_request_us, 0, "retain sub-microsecond calls")
 
 
 func test_world_viewer_and_pending_trace() -> void:
@@ -614,6 +649,10 @@ func _walk(transport: String, preset: String = "High") -> void:
 	var peak_dispatch_us := -1
 	var sim_world_peak: Dictionary = {}
 	var peak_sim_world_us := -1
+	var stats_check_peak: Dictionary = {}
+	var stats_request_peak: Dictionary = {}
+	var peak_check_us := -1
+	var peak_request_us := -1
 	var debris_peak: Dictionary = {}
 	var peak_debris_us := -1
 	var vegetation_peak: Dictionary = {}
@@ -650,6 +689,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 		var is_dispatch_peak := dispatch_time > peak_dispatch_us
 		var sim_world_time := int(fr.get(&"sim_world.proc", 0))
 		var is_sim_world_peak := sim_world_time > peak_sim_world_us
+		var check_us := int(cnt.get(&"world_stats_us", -1))
+		var request_us := int(cnt.get(&"world_stats_request_us", -1))
 		var vegetation_time := int(fr.get(&"vegetation_system.proc", 0))
 		var is_vegetation_peak := vegetation_time > peak_vegetation_us
 		var debris_time := int(fr.get(&"debris_system.phys", -1))
@@ -660,6 +701,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 		var slow: bool = trace_slow and fms >= 30.0
 		var sample: Dictionary = {}
 		if (is_peak or slow or is_receive_peak or is_client_peak or is_vegetation_peak or is_sim_world_peak
+				or check_us > peak_check_us or request_us > peak_request_us
 				or is_debris_peak or is_dispatch_peak or tick_time > peak_tick_us or people_us > peak_people_us) and tail.process_end >= last:
 			peak_us = maxi(peak_us, now - last)
 			sample = tail.boundaries(last, now)
@@ -701,6 +743,12 @@ func _walk(transport: String, preset: String = "High") -> void:
 			if is_sim_world_peak:
 				peak_sim_world_us = sim_world_time
 				sim_world_peak = sample
+			if check_us > peak_check_us:
+				peak_check_us = check_us
+				stats_check_peak = sample
+			if request_us > peak_request_us:
+				peak_request_us = request_us
+				stats_request_peak = sample
 			if is_receive_peak:
 				peak_receive_us = received
 				receive_peak = sample
@@ -933,7 +981,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 	FrameProbe.set_enabled(false)
 	hb.stop()
 	var stalls := _resolve_stalls(pending_stalls, hb)
-	var recorded := _walk_samples(slow_frames, [longest, client_peak, dispatch_peak, collision_peak, vegetation_peak, receive_peak, sim_world_peak, debris_peak], hb)
+	var recorded := _walk_samples(slow_frames, [longest, client_peak, dispatch_peak, collision_peak, vegetation_peak,
+		receive_peak, sim_world_peak, stats_check_peak, stats_request_peak, debris_peak], hb)
 	if not people_peak.is_empty():
 		people_peak["heartbeat_late_ms"] = hb.max_late_ms(peak_start_us, peak_end_us)
 	var sys: Dictionary = {}
@@ -947,6 +996,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 		"building_dropped_busy": dropped_busy,
 		"slow_count": slow_count, "slow_frames": slow_frames, "longest": longest,
 		"sim_world_peak": sim_world_peak, "debris_peak": debris_peak, "dispatch_peak": dispatch_peak,
+		"stats_check_peak": stats_check_peak, "stats_request_peak": stats_request_peak,
 		"collision_peak": collision_peak,
 		"vegetation_peak": vegetation_peak, "client_peak": client_peak, "receive_peak": receive_peak, "people_peak": people_peak, "people_visible_max": visible_max, "props_max": props_max, "group_uploads_max_per_frame": uploads_max,
 		"stalls": stalls, "load_avg": _load_avg(), "world": w.summary(),
@@ -976,6 +1026,9 @@ func _walk(transport: String, preset: String = "High") -> void:
 	check(not client_peak.is_empty() and int(client_peak.world_systems_us.get(&"sim_client.proc", 0)) == peak_client_us, "preserve peak client timing")
 	check(not sim_world_peak.is_empty() and int(sim_world_peak.world_systems_us.get(&"sim_world.proc", 0)) == peak_sim_world_us, "preserve peak world callback")
 	check(not vegetation_peak.is_empty() and int(vegetation_peak.world_systems_us.get(&"vegetation_system.proc", 0)) == peak_vegetation_us, "preserve peak vegetation timing")
+	check(not stats_check_peak.is_empty() and stats_check_peak.sim_world_us.world_stats_us == peak_check_us, "preserve longest statistics check")
+	if peak_request_us >= 0:
+		check_eq(stats_request_peak.stats_request_us, peak_request_us, "preserve slowest get_stats call")
 	if peak_debris_us >= 0:
 		check_eq(debris_peak.world_systems_us.get(&"debris_system.phys", -1), peak_debris_us, "preserve peak debris time")
 	for sample: Dictionary in recorded:
@@ -986,6 +1039,8 @@ func _walk(transport: String, preset: String = "High") -> void:
 		for duration: int in sample.world_systems_us.values():
 			total_us += duration
 		check_eq(total_us, roundi(sample.world_ms * 1000.0), "same-frame system timings cover the world total")
+		if sample.stats_request_us != null:
+			check(sample.stats_request_us >= 0 and sample.stats_request_us <= sample.sim_world_us.world_stats_us, "request fits in check")
 		var sim_us := 0
 		for duration: int in sample.sim_world_us.values():
 			check(duration >= 0, "world callback phases do not overlap")

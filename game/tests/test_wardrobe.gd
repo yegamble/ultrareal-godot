@@ -77,6 +77,27 @@ func test_dark_hair_profile_distinguishes_blocked_and_missing_hair() -> void:
 		check_eq(Profile.profile_passes(band), shade == 11, "hair level %d" % shade)
 
 
+func test_nape_rise_tracks_the_projected_eye() -> void:
+	const Profile = preload("res://devtools/people_hair_profile.gd")
+	var image := Image.create(64, 40, false, Image.FORMAT_RGB8)
+	for eye: Vector2i in [Vector2i(12, 8), Vector2i(42, 20)]:
+		image.fill(Color.BLACK)
+		check(not Profile.nape_passes(Profile.profile_nape(image, eye)), "missing profile")
+		for x: int in 16:
+			var level := 10 + 2 * x
+			image.fill_rect(Rect2i(eye.x - 5 + x, eye.y + 1, 1, 9), Color8(level, level, level))
+		var ramp := Profile.profile_nape(image, eye)
+		check_near(ramp.x, 0.5, 0.001, "halfway through a linear rise")
+		check_near(ramp.y, 28.0, 0.001, "mean contrast between pairs")
+		check(Profile.nape_passes(ramp), "visible fade toward ear")
+		image.fill_rect(Rect2i(eye.x - 3, eye.y + 1, 7, 9), Color8(12, 12, 12))
+		var wedge := Profile.profile_nape(image, eye)
+		check_near(wedge.y, ramp.y, 0.001, "same endpoints")
+		check(not Profile.nape_passes(wedge), "dark wedge")
+	check(not Profile.nape_passes(Vector2(0.5, 3.0)), "washed out")
+	check(not Profile.nape_passes(Vector2(0.95, 28.0)), "rise ends too early")
+
+
 func test_temple_fade_separates_a_crease_from_a_gradient() -> void:
 	const Profile = preload("res://devtools/people_hair_profile.gd")
 	var image := Image.create(96, 96, false, Image.FORMAT_RGB8)
