@@ -3282,6 +3282,12 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			# At the bottom the hair lies against the neck. A radial
 			# normal here points down and leaves a dark horizontal line.
 			var nape_contact := smoothstep(NAPE_START, NAPE_FULL, sines[col])
+			# The cropped dark cuts expose scalp between the fibres.
+			# Ease out of the rear shadow before reaching the ear.
+			var flank := 0.0
+			if p.hair_color.r < 0.25:
+				var back := -sines[col]
+				flank = 0.55 * smoothstep(0.35, 0.70, back) * smoothstep(0.99, 0.84, back)
 			for row: int in range(1, 7):
 				var index := scalp_start + row * n + col
 				var radial := (_v[index] - head_c).normalized()
@@ -3294,6 +3300,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 					var weight := smoothstep(-0.80, -0.28, sines[col]) * smoothstep(3.0, 5.5, row)
 					var target := Vector3(radial.x, radial.y * 0.36, radial.z).normalized()
 					comb = comb.lerp(target, weight)
+				if flank > 0.0 and row >= 2 and row <= 5:
+					# Keep the neck contact and blend back into the crown.
+					var side_plane := Vector3(radial.x, radial.y * 0.5, radial.z * 0.40).normalized()
+					comb = comb.lerp(side_plane, flank * (0.35 if row == 5 else 1.0))
 				_normal_sum[index] = comb
 	if not bald:
 		var crown := Vector3(0.0, p.height + thick + 0.0018 * hs, head_c.z)

@@ -131,7 +131,9 @@ func _run(preset: String) -> void:
 			var edge := profile_beard(image, Vector2i(eyes[1]))
 			print("Beard step and contrast ", edge)
 			var ok_profile := profile_passes(band) and corner_passes(low) and corner_passes(high)
-			quit(0 if ok_profile and beard_passes(edge) else 1)
+			var nape := profile_nape(image, Vector2i(eyes[1]))
+			print("Nape midpoint rise and contrast ", nape)
+			quit(0 if ok_profile and beard_passes(edge) and nape_passes(nape) else 1)
 			return
 		for i: int in 2:
 			peaks[i].append(hair_ridge(image, Vector2i(eyes[1 + 2 * i])))
@@ -195,6 +197,28 @@ static func profile_passes(band: Vector4) -> bool:
 	# measures ~22 in the hair patch and ~10 across the ear boundary.
 	return (band.x <= 22 and band.y >= 8.0 and band.y <= 16.0
 		and band.z >= 48.0 and band.z <= 62.0 and band.w >= 16.0)
+
+
+# The sunlit profile used to stay nearly black until just behind the ear.
+# Compare the middle two columns with the ends of a 16 × 9 strip.
+static func profile_nape(image: Image, eye: Vector2i) -> Vector2:
+	var start := eye + Vector2i(-5, 1)
+	var levels := Vector3.ZERO
+	for y: int in 9:
+		for x: int in 2:
+			var at := start + Vector2i(x, y)
+			levels.x += _y(image.get_pixelv(at))
+			levels.y += _y(image.get_pixelv(at + Vector2i(7, 0)))
+			levels.z += _y(image.get_pixelv(at + Vector2i(14, 0)))
+	var span := levels.z - levels.x
+	var rise := (levels.y - levels.x) / span if span > 0.0 else 0.0
+	return Vector2(rise, span / 18.0)
+
+
+static func nape_passes(band: Vector2) -> bool:
+	# Keep visible shading on both sides of the midpoint. The old
+	# wedge rose by only 11% at halfway despite 29 levels of contrast.
+	return band.y >= 20.0 and band.x >= 0.20 and band.x <= 0.80
 
 
 static func _crown(image: Image, eye: Vector2i) -> int:

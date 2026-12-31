@@ -1628,6 +1628,31 @@ func test_receding_cut_follows_the_nape() -> void:
 			check(skin > core + 0.42 and core < 0.5, "show more skin at the roots and keep the darker band above")
 
 
+func test_dark_receding_hair_turns_toward_both_ears() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for identity: Dictionary in [Capture.RESIDENTS[4], Capture.AGE_CAST[3]]:
+		var dark := HumanMesh.new()
+		dark.p = BodyParams.from_identity(identity)
+		dark._hair_shell(20, dark.p.hair_style, HumanMesh.PART_HAIR)
+		var silver := HumanMesh.new()
+		silver.p = BodyParams.from_identity(identity)
+		silver.p.hair_color = BodyParams.HAIR_COLORS[6]
+		silver._hair_shell(20, silver.p.hair_style, HumanMesh.PART_HAIR)
+		check_eq(dark._v, silver._v, "shading preserves the haircut")
+		for col: int in [27, 39]:
+			for row: int in range(2, 5):
+				var i := row * 44 + col
+				var a := dark._normal_sum[i].normalized()
+				var b := silver._normal_sum[i].normalized()
+				check(a.z < 0.0 and absf(a.x) > absf(b.x) + 0.05, "turn outwards while facing back")
+			for row: int in [1, 6]:
+				var i := row * 44 + col
+				check_eq(dark._normal_sum[i], silver._normal_sum[i], "preserve contact and crown")
+		for col: int in [24, 33, 42]:
+			var i := 4 * 44 + col
+			check_eq(dark._normal_sum[i], silver._normal_sum[i], "preserve temples and central nape")
+
+
 func test_receding_temple_follows_the_flatter_side_of_the_skull() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	# Silver and dark cuts from the five-metre profile.
