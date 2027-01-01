@@ -444,6 +444,7 @@ func _run(mode: String) -> void:
 				var tints: Array[float] = []
 				var remaining := 0.0
 				var deepest := 0.0
+				var trough := 0.0
 				var weakest := 1.0
 				for centre: Vector2i in EYES:
 					dark.append(dark_eye_pixels(image, centre))
@@ -453,6 +454,7 @@ func _run(mode: String) -> void:
 					remaining += lid.x
 					weakest = minf(weakest, lid.y)
 					deepest = maxf(deepest, lid.x)
+					trough = maxf(trough, lower_lid_shadow(image, centre, 3).x)
 					var shadow := eye_shadow(image, centre)
 					var band := eye_band(image, centre)
 					print("Eye at %s: centre/skin %.1f%%, ends/centre %.1f%%" % [
@@ -462,6 +464,13 @@ func _run(mode: String) -> void:
 				print("Lower lid shadow %.1f%%, weakest eye contrast %.1f%%" % [100.0 * remaining, 100.0 * weakest])
 				# The mean can hide a pooled shadow on just one eye.
 				print("Deepest lower lid shadow %.1f%%" % (100.0 * deepest))
+				# By the next row the rim should blend into the cheek.
+				# Check each eye so brightening the rest cannot hide a line.
+				print("Deepest cheek-side shadow %.1f%%" % (100.0 * trough))
+				if verify_socket and trough > 1.0 / 3.0:
+					push_error("Lower lid shadow spreads onto the cheek")
+					quit(1)
+					return
 				if verify_socket and deepest > 0.62:
 					push_error("A lower lid still merges into the socket in shade")
 					quit(1)

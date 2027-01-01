@@ -124,6 +124,13 @@ func set_outdoors(outdoors: bool) -> void:
 	if o == _outdoors or params == null:
 		return
 	_outdoors = o
+	# Tied hair can use the spare chest-relative loose-hair joint.
+	# Release the ends only when the pack disappears at the door.
+	if params.bag == BodyParams.Bag.PACK and params.hair_style == BodyParams.HAIR_PONYTAIL:
+		var offset := get_bone_rest(HumanSkeleton.LOOSE_HAIR).origin
+		if not outdoors:
+			offset += HumanMesh.ponytail_release(params)
+		set_bone_pose_position(HumanSkeleton.LOOSE_HAIR, offset)
 	var stubble: float = 1.0 if (params.sex == BodyParams.SEX_MALE and params.age >= 18.0 and not params.beard) else 0.0
 	mesh_instance.set_instance_shader_parameter(&"misc", Vector4(stubble * (0.35 + 0.65 * float(posmod(params.seed, 5)) / 4.0), o, params.top, params.bag))
 

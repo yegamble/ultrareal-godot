@@ -1293,12 +1293,55 @@ func test_ponytail_bow_and_recover() -> void:
 			check(speed < 0.55 and rest < 0.003, "smooth return and subpixel settling")
 
 
+func test_ponytail_releases_hidden_pack() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.hair_style = BodyParams.HAIR_PONYTAIL
+	p.seed = 0 # longest drop
+	p.bag = BodyParams.Bag.NONE
+	var loose := HumanMesh.new()
+	loose.p = p
+	loose._ponytail()
+	p.bag = BodyParams.Bag.PACK
+	var mesh := HumanMesh.build(p)
+	var joints := HumanSkeleton.joints(p)
+	var rig := HumanRig.new()
+	var skin := HumanSkeleton.make_skin(joints)
+	var body := HumanMesh.to_mesh(mesh)
+	rig.assign(1, p, body, skin, joints)
+	rig.set_outdoors(false)
+	var indoor: Array[Transform3D] = []
+	for bone: int in joints.size():
+		indoor.append(rig.get_bone_global_pose(bone))
+	var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+	var vertices: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+	var count := 0
+	var bend := 0.0
+	var error := 0.0
+	for i: int in vertices.size():
+		if tags[4 * i] != HumanMesh.PART_PONYTAIL:
+			continue
+		var target: Vector3 = loose._v[count]
+		bend = maxf(bend, vertices[i].distance_to(target))
+		error = maxf(error, _skin_point(mesh, i, joints, indoor).distance_to(target))
+		count += 1
+	check(count == loose._v.size() and bend > 0.035, "long ends rest over pack")
+	check(error < 0.006, "indoor hair within 6 mm of unpacked shape, error %f" % error)
+	var rest := rig.get_bone_rest(HumanSkeleton.LOOSE_HAIR).origin
+	rig.set_outdoors(true)
+	check(rig.get_bone_pose_position(HumanSkeleton.LOOSE_HAIR).is_equal_approx(rest), "pack returns")
+	rig.set_outdoors(false)
+	rig.assign(2, p, body, skin, joints)
+	check(rig.get_bone_pose_position(HumanSkeleton.LOOSE_HAIR).is_equal_approx(rest), "pool resets release")
+	rig.free()
+
+
 # At an upward glance the back of the head dips towards the hood.
 # Cast from behind to the skinned hair. Cloth should never be first.
 func test_ponytail_clears_clothing_during_glances() -> void:
 	const Cast = preload("res://devtools/people_five_metres.gd")
 	# Samples from an eight-second conversation. Each row gives the
 	# cast index, clothing, target height difference in metres and tick.
+	# A fifth field forces a pack and selects a long hair phase.
 	const CASES := [
 		[0, BodyParams.Top.HOODIE, 0.23, 69],
 		[1, BodyParams.Top.HOODIE, -0.33, 153],
@@ -1306,12 +1349,18 @@ func test_ponytail_clears_clothing_during_glances() -> void:
 		[4, BodyParams.Top.HOODIE, 0.0, 66],
 		[0, BodyParams.Top.TEE, 0.13, 103],
 		[0, BodyParams.Top.JACKET, 0.70, 69],
+		[0, BodyParams.Top.HOODIE, 0.42, 83, 0],
+		[0, BodyParams.Top.JACKET, 0.13, 103, 1],
 	]
 	for sample: Array in CASES:
 		var who: int = sample[0]
 		var p := BodyParams.from_identity(Cast.AGE_CAST[who])
 		p.hair_style = BodyParams.HAIR_PONYTAIL
 		p.top = sample[1]
+		var pack := sample.size() == 5
+		if pack:
+			p.bag = BodyParams.Bag.PACK
+			p.seed = sample[4]
 		var dy: float = sample[2]
 		var steps: int = sample[3]
 		var pose := HumanPose.new(p)
@@ -1332,6 +1381,8 @@ func test_ponytail_clears_clothing_during_glances() -> void:
 				tail.append(_skin_point(mesh, i, pose.joints, g))
 		var faces := 0
 		var cloth := HumanMesh.PART_TRUNK if p.top == BodyParams.Top.TEE else HumanMesh.PART_COLLAR
+		if pack:
+			cloth = HumanMesh.PART_BAG
 		if not check(not tail.is_empty(), "skinned ponytail"):
 			return
 		var bounds := AABB(tail[0], Vector3.ZERO)

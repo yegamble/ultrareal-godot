@@ -50,6 +50,17 @@ func test_lower_lid_falloff_reports_no_contrast_for_a_missing_eye() -> void:
 		check_eq(Capture.lower_lid_falloff(image, Vector2i.ZERO), Vector2.ZERO, "empty eye patch")
 
 
+func test_lower_lid_shadow_distinguishes_the_cheek_from_the_rim() -> void:
+	var image := Image.create(7, 8, false, Image.FORMAT_RGB8)
+	var eye := Vector2i(3, 1)
+	image.fill(Color8(200, 200, 200))
+	image.fill_rect(Rect2i(0, 2, 7, 1), Color8(50, 50, 50))
+	image.fill_rect(Rect2i(0, 3, 7, 1), Color8(125, 125, 125))
+	image.fill_rect(Rect2i(0, 4, 7, 1), Color8(155, 155, 155))
+	check_near(Capture.lower_lid_shadow(image, eye).x, 0.50, 0.001, "rim below the iris")
+	check_near(Capture.lower_lid_shadow(image, eye, 3).x, 0.30, 0.001, "lighter skin below the rim")
+
+
 func _frame(core: int, trough: int) -> Image:
 	var image := Image.create(4, 9, false, Image.FORMAT_RGB8)
 	var levels: Array[int] = [180, 160, core, 150, 180, trough, 190, 200, 200]
