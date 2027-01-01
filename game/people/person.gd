@@ -6,6 +6,7 @@ extends RefCounted
 ## render / physics resources currently assigned. Owned by PeopleSystem.
 
 const RING: int = 16
+enum CapsuleFit { UNSET, STANDING, SEATED }
 
 var id: int = 0
 var identity: Dictionary = {}
@@ -58,6 +59,7 @@ var tier: int = 0                # 0 hidden, 1 crowd, 2 near
 var wants_rig: bool = false      # selected for this frame, before reassigning rigs
 var rig: HumanRig
 var body: RID
+var body_fit := CapsuleFit.UNSET
 var capsule_offset := Vector3.ZERO
 var seated_capsule_offset := Vector3.ZERO
 var body_target := Vector3.ZERO  # Last kinematic target, valid only while body is assigned.
@@ -86,6 +88,7 @@ func _init() -> void:
 func set_identity(d: Dictionary) -> void:
 	identity = d
 	params = BodyParams.from_identity(d)
+	body_fit = CapsuleFit.UNSET
 	capsule_offset = Vector3(0.0, params.height * 0.5, 0.0)
 	seated_capsule_offset = Vector3(0.0, 0.25 * params.height / 1.75, 0.0)
 	pose = HumanPose.new(params)

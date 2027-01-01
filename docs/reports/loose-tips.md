@@ -38,3 +38,9 @@ At 6ba4b20, two of 748 local Godot tests exceeded the 60 ms people limit. High I
 Native Laptop frame 2226 took 251.81 ms, including 72.85 ms between process and physics, 82.20 ms in eight physics ticks and 68.58 ms on people during process. The slowest capsule scan reused all eight targets. Frame 2233 spent 75.95 ms checking visibility. Neither peak identifies the cause of the earlier 255.7 ms hitch.
 
 Caching the seated height offset preserves live hip, turn and range checks. In 40 alternating pairs of 2,200 scans of 128 residents, median µs per scan changed from 129.6 to 103.0 seated, 105.8 to 94.5 one-third seated and 90.3 to 93.5 standing. With eight targets the change was 27.5 to 27.2. These savings are small beside the stalls. All timing limits stand.
+
+At 2f87531 the sampled Laptop walk peaked at 105.69 ms on people, including one shared pose at 101.40 ms. A 114.85 ms sampling window saw 110 ms of vCPU steal and one throttle. Accounting can lag. Without the sampler, Laptop passed but both High walks failed. Neither run passed the full local suite.
+
+Review also found that a standing 1.75 m capsule stayed that tall after sitting. Resizing in place gave the intended 1.085 m even at an unchanged centre. Checking three heights at five sit weights against the physics server gave correct height and radius in 3/15 cases before and 15/15 after. Repeated poses issue no shape write.
+
+Repeating the scan comparison against the original with resizing enabled gave 123.1 → 117.6 µs seated, 94.9 → 103.4 mixed, 104.6 → 115.4 standing and 28.0 → 28.6 with eight targets. Kept the explicit body validity check. Inferring it from the fit did not reliably improve the common cases.

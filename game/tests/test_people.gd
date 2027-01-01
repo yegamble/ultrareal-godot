@@ -2653,6 +2653,40 @@ func test_capsule_boundaries_between_render_updates() -> void:
 		sys._physics_process_body(0.016)
 		var centre := p.pose.hips_pos + Vector3(0, 0.25 * p.params.height / 1.75, 0)
 		check_eq(p.body_target, p.pose.root * centre, "seated offset follows height %.2f" % height)
+		var shape := PhysicsServer3D.body_get_shape(p.body, 0)
+		var size: Dictionary = PhysicsServer3D.shape_get_data(shape)
+		check_near(size.height, height * 0.62, 0.00001, "new seated height")
+		check_near(size.radius, sys._capsule_radius(p), 0.00001, "new shoulder width")
+
+
+func test_capsule_resize_at_unchanged_centre() -> void:
+	var sys := _system()
+	sys.set_process(false)
+	sys.set_physics_process(false)
+	sys._on_identity([_ident(1, 1, 30, 1.75)])
+	var p := sys.person(1)
+	p.visible = true
+	sys._physics_process_body(0.016)
+	var body := p.body
+	var shape := PhysicsServer3D.body_get_shape(body, 0)
+	var standing := p.body_target
+	p.pose.hips_pos = p.capsule_offset - p.seated_capsule_offset
+	var before := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	p.pose.w_sit = 0.51
+	sys._physics_process_body(0.016)
+	check_eq(p.body_target, standing, "centre stays fixed at the transition")
+	var seated: Dictionary = PhysicsServer3D.shape_get_data(shape)
+	check_near(seated.height, 1.085, 0.00001, "standing shape shrinks in place")
+	check(FrameProbe.take().has(&"people.body_write"), "shape change is timed")
+	sys._physics_process_body(0.016)
+	check(not FrameProbe.take().has(&"people.body_write"), "unchanged seat needs no writes")
+	FrameProbe.set_enabled(before)
+	p.pose.w_sit = 0.5
+	sys._physics_process_body(0.016)
+	var upright: Dictionary = PhysicsServer3D.shape_get_data(shape)
+	check_eq(p.body, body, "keep the active body")
+	check_near(upright.height, 1.75, 0.00001, "restore standing height at the boundary")
 
 
 func test_recycled_capsule_starts_at_new_owner() -> void:
