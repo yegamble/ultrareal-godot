@@ -2731,6 +2731,33 @@ func test_satchel_trace_counts_actual_reaches() -> void:
 	FrameProbe.set_enabled(probing)
 	check_eq(counts.get(&"guide_calls", 0), 1, "one outdoor satchel reach")
 	check_eq(counts.get(&"guide_peak_called", -1), 1, "the recorded step reached for the bag")
+	check_eq(counts.get(&"webbing_calls", 0), 1, "the bag moved with its wearer")
+	check_eq(counts.get(&"webbing_peak_called", -1), 1, "the measured step included a satchel")
+
+
+func test_standing_satchel_clears_previous_offset() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.bag = BodyParams.Bag.SATCHEL
+	var pose := HumanPose.new(p)
+	pose.activity = HumanPose.ACT_IDLE
+	pose.snap(Vector3.ZERO, 0.0)
+	pose.off[HumanSkeleton.WEBBING] = Vector3(-0.02, 0.14, 0.01)
+	pose.update(1.0 / 60.0)
+	check_eq(pose.off[HumanSkeleton.WEBBING], Vector3.ZERO, "a stationary bag has no leftover lift")
+
+
+func test_webbing_trace_distinguishes_a_skipped_satchel() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.bag = BodyParams.Bag.NONE
+	var pose := HumanPose.new(p)
+	pose.snap(Vector3.ZERO, 0.0)
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	pose.update(1.0 / 60.0, true)
+	var counts := FrameProbe.take_counts()
+	FrameProbe.set_enabled(probing)
+	check_eq(counts.get(&"webbing_calls", 0), 0, "no satchel work")
+	check_eq(counts.get(&"webbing_peak_called", -1), 0, "retain an interval even for the skipped update")
 
 
 func test_passing_glances() -> void:

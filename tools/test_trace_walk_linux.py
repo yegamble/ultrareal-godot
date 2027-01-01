@@ -469,6 +469,15 @@ class WalkTraceTest(TestCase):
         self.assertEqual(data["near_rig_window"]["wait_sites"], {"rig": 1})
         self.assertNotIn("near_drive_window", self.report(rows, near_rig=rig, steps_us={"people.near_drive": 30000}))
 
+    def test_webbing_peak_can_be_a_skipped_bag_check(self):
+        rows = [(40, 1, 0, "R", "", 0, 0, None), (110, 1, 2, "S", "check", 4, 0, None),
+                (130, 1, 2, "S", "later", 5, 0, None), (301, 2, 7, "R", "", 9, 0, None)]
+        pose = dict(webbing_calls=1, webbing=dict(start_us=55672, duration_us=20000, called=False))
+        data = self.report(rows, pose=pose)
+        self.assertFalse(data["pose"]["webbing"]["called"])
+        self.assertEqual(data["webbing_window"]["wait_sites"], {"check": 1})
+        self.assertNotIn("webbing_window", self.report(rows, pose={"people.pose_webbing": 20.0}))
+
     def test_skipped_guide_and_rig_transform_are_separate_intervals(self):
         rows = [(40, 1, 0, "R", "", 0, 0, None), (110, 1, 2, "S", "guide", 4, 0, None),
                 (130, 1, 2, "S", "rig", 5, 0, None), (301, 2, 7, "R", "", 9, 0, None)]

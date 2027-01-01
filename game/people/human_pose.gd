@@ -868,13 +868,19 @@ func _update(dt: float, trace_near: bool = false) -> void:
 		FrameProbe.count(&"leg_pair_us", solve_us)
 		FrameProbe.counts[&"slowest_leg_pair_us"] = maxi(solve_us, int(FrameProbe.counts.get(&"slowest_leg_pair_us", 0)))
 		sub_start = Time.get_ticks_usec()
-	if p.bag == BodyParams.Bag.SATCHEL:
-		# Clear the rising thigh before bringing the bag across the lap.
-		var lift := 0.142 * s - clampf(seat_h - 0.44 * s, 0.0, 0.018 * s)
-		var travel := 1.0 - sitting
-		travel = 1.0 - travel * travel * travel
-		var across := lerpf(travel, smoothstep(0.22, 0.85, sitting), 0.55)
-		off[HumanSkeleton.WEBBING] = Vector3(-SATCHEL_SHIFT * p.hip_half_w * across, lift * (2.0 - travel) * travel, (0.021 - BodyParams.SATCHEL_STANDOFF * p.stoop) * s * travel)
+	var has_satchel := p.bag == BodyParams.Bag.SATCHEL
+	if has_satchel:
+		var travel := 0.0
+		if sitting == 0.0:
+			# Clear the previous offset before adding this stride's swing.
+			off[HumanSkeleton.WEBBING] = Vector3.ZERO
+		else:
+			# Clear the rising thigh before bringing the bag across the lap.
+			var lift := 0.142 * s - clampf(seat_h - 0.44 * s, 0.0, 0.018 * s)
+			travel = 1.0 - sitting
+			travel = 1.0 - travel * travel * travel
+			var across := lerpf(travel, smoothstep(0.22, 0.85, sitting), 0.55)
+			off[HumanSkeleton.WEBBING] = Vector3(-SATCHEL_SHIFT * p.hip_half_w * across, lift * (2.0 - travel) * travel, (0.021 - BodyParams.SATCHEL_STANDOFF * p.stoop) * s * travel)
 		# Swing the lower edge around the strap attachment as the thigh
 		# comes forward. Measure in the bag's frame after leg IK.
 		rot[HumanSkeleton.WEBBING] = Quaternion.IDENTITY
@@ -887,7 +893,12 @@ func _update(dt: float, trace_near: bool = false) -> void:
 				rot[HumanSkeleton.WEBBING] = tilt
 				off[HumanSkeleton.WEBBING] += _satchel_pivot - tilt * _satchel_pivot + Vector3.UP * (0.036 * s * rise)
 	if trace_near:
-		FrameProbe.end(&"people.pose_webbing", sub_start)
+		# This interval also includes the bag check on residents without one.
+		if FrameProbe.record_peak(&"people.pose_webbing", sub_start, Time.get_ticks_usec() - sub_start,
+				&"webbing_start_us", &"webbing_max_us"):
+			FrameProbe.counts[&"webbing_peak_called"] = int(has_satchel)
+		if has_satchel:
+			FrameProbe.count(&"webbing_calls")
 		sub_start = Time.get_ticks_usec()
 	# Follow the solved thigh rather than guessing a seated arm angle.
 	var lap: bool = (activity == ACT_SIT or activity == ACT_IDLE) and sitting > 0.35 and reaction == REACT_NONE and not airborne

@@ -44,3 +44,5 @@ At 6007547 the local suite passed 742 of 744 Godot tests. Native High frame 2077
 Laptop frame 2662 took 241.57 ms, including 1.15 ms on people, 74.03 ms in the client, 73.98 ms in the viewer block and 57.62 ms in the environment. The standard log lacked heartbeat timing on this peak. It now retains the frame end for the existing post-walk check. No time is deducted.
 
 The viewer block sent nothing. Checking the send interval first avoids measuring distance on blocked calls. Eight warmed batches of 100,000 calls per version gave median times of 0.451 → 0.325 µs when blocked and 0.579 → 0.552 µs when stationary and due. That saving cannot explain the spike.
+
+At 41f270a the Laptop walk reached 87.39 ms on people (p99 8.26 ms). The 49.86 ms webbing interval included checks on people with no bag, so the trace now distinguishes skipped checks from real satchel updates. Skipping the seated lift calculation while upright preserved all 4,200 sampled poses across ten wearers, including long-frame recovery. The separate 128-person stress run averaged 8.71 ms with a 40.96 ms peak.

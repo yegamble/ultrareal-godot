@@ -449,6 +449,11 @@ static func _pose_windows(parts: Dictionary, counts: Dictionary, frame_start: in
 	var gap := int(counts.get(&"upper_leg_gap_start_us", -1))
 	if gap >= frame_start:
 		parts["upper_leg_gap"] = {"start_us": gap - frame_start, "duration_us": int(counts.upper_leg_gap_max_us)}
+	parts["webbing_calls"] = int(counts.get(&"webbing_calls", 0))
+	var webbing := int(counts.get(&"webbing_start_us", -1))
+	if webbing >= frame_start:
+		parts["webbing"] = {"start_us": webbing - frame_start, "duration_us": int(counts.webbing_max_us),
+				"called": bool(counts.webbing_peak_called)}
 	parts["guide_calls"] = int(counts.get(&"guide_calls", 0))
 	var guide := int(counts.get(&"guide_start_us", -1))
 	if guide >= frame_start:
@@ -473,6 +478,7 @@ func test_individual_pose_windows() -> void:
 		if FrameProbe.record_peak(&"people.pose_guide", 3000 + offset, elapsed, &"guide_start_us", &"guide_max_us"):
 			FrameProbe.counts[&"guide_peak_called"] = int(offset != 80)
 	FrameProbe.count(&"guide_calls", 2)
+	FrameProbe.counts.merge({&"webbing_calls": 1, &"webbing_peak_called": 0, &"webbing_start_us": 3032, &"webbing_max_us": 41})
 	FrameProbe.record_peak(&"people.rig_transform", 3200, 21, &"rig_transform_start_us", &"rig_transform_max_us")
 	var totals := FrameProbe.take()
 	var counts := FrameProbe.take_counts()
@@ -485,6 +491,8 @@ func test_individual_pose_windows() -> void:
 	check_eq(totals[&"people.pose_guide"], 70, "sum includes all three intervals")
 	check_eq(parts.guide_calls, 2, "two real reaches")
 	check_eq(parts.guide, {"start_us": 80, "duration_us": 60, "called": false}, "slowest reach check skipped")
+	check_eq(parts.webbing, {"start_us": 32, "duration_us": 41, "called": false}, "slowest bag check skipped")
+	check_eq(parts.webbing_calls, 1, "a different step had a bag")
 	check_eq(parts.rig_transform, {"start_us": 200, "duration_us": 21}, "independent transform timing")
 	counts.merge({&"gaze_start_us": 3222, &"spine_start_us": 3230, &"eyes_start_us": 3260, &"gaze_max_us": 40})
 	_pose_windows(parts, counts, 3000)
@@ -494,6 +502,7 @@ func test_individual_pose_windows() -> void:
 	parts.clear()
 	_pose_windows(parts, counts, 3400)
 	check(not parts.has("upper_leg_gap"), "reject stale gap")
+	check(not parts.has("webbing"), "reject stale bag interval")
 	check(not parts.has("spine"), "reject a previous step")
 	check(not parts.has("guide") and not parts.has("rig_transform"), "reject stale windows")
 
