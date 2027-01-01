@@ -691,7 +691,7 @@ func _physics_process_body(_delta: float) -> void:
 				if sit == 0.0:
 					c = pose.root.origin + p.capsule_offset
 				elif sit > 0.5:
-					c = pose.root * (pose.hips_pos + Vector3(0.0, 0.25 * p.params.height / 1.75, 0.0))
+					c = pose.root * (pose.hips_pos + p.seated_capsule_offset)
 				else:
 					c = pose.root.origin + Vector3(0.0, p.params.height * 0.5 * (1.0 - 0.3 * sit), 0.0)
 				# Multiple physics ticks can see the same pose. Only a valid

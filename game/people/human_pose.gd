@@ -820,7 +820,11 @@ func _update(dt: float, trace_near: bool = false) -> void:
 			FrameProbe.end(&"people.upper_hair", hair_start)
 	var sub_start := 0
 	if trace_near:
-		sub_start = FrameProbe.end(&"people.pose_upper", phase_start)
+		# The slowest whole update can stall between its nested timers.
+		# Preserve its true span, including pauses outside the gaze window.
+		sub_start = Time.get_ticks_usec()
+		FrameProbe.record_peak(&"people.pose_upper", phase_start, sub_start - phase_start,
+				&"upper_start_us", &"upper_max_us")
 		phase_start = Time.get_ticks_usec()
 	# --- legs ---
 	var inv: Transform3D = root.affine_inverse() if w_lie > 0.001 else inv_root

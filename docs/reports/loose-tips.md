@@ -30,3 +30,11 @@ Linux, four CPU quota, Godot 4.5.2 Vulkan llvmpipe, FSR2 at 1600×900. Five deta
 | Medium shade 80% | 15 | 325,356 | 1,433 → 1,594 | 1,671 → 1,526 | 1,560 → 1,536 |
 
 The median change over 16 adjacent pairs of three-draw blocks was +28.5 ms on Laptop and −88.9 ms on Medium. Order effects obscure any hardware cost. M2 and MacBook Neo remain untested.
+
+## Walk follow-up
+
+At 6ba4b20, two of 748 local Godot tests exceeded the 60 ms people limit. High IPC frame 833 took 108.33 ms on people. Of 88.40 ms inside upper-body poses, 88.24 ms fell between nested timers. The Linux trace now preserves the longest whole upper-body step separately from the sum of those gaps.
+
+Native Laptop frame 2226 took 251.81 ms, including 72.85 ms between process and physics, 82.20 ms in eight physics ticks and 68.58 ms on people during process. The slowest capsule scan reused all eight targets. Frame 2233 spent 75.95 ms checking visibility. Neither peak identifies the cause of the earlier 255.7 ms hitch.
+
+Caching the seated height offset preserves live hip, turn and range checks. In 40 alternating pairs of 2,200 scans of 128 residents, median µs per scan changed from 129.6 to 103.0 seated, 105.8 to 94.5 one-third seated and 90.3 to 93.5 standing. With eight targets the change was 27.5 to 27.2. These savings are small beside the stalls. All timing limits stand.

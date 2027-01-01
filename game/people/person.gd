@@ -59,6 +59,7 @@ var wants_rig: bool = false      # selected for this frame, before reassigning r
 var rig: HumanRig
 var body: RID
 var capsule_offset := Vector3.ZERO
+var seated_capsule_offset := Vector3.ZERO
 var body_target := Vector3.ZERO  # Last kinematic target, valid only while body is assigned.
 var mesh_state: int = 0          # 0 none, 1 building, 2 ready
 var lie_resolved: bool = false
@@ -86,6 +87,7 @@ func set_identity(d: Dictionary) -> void:
 	identity = d
 	params = BodyParams.from_identity(d)
 	capsule_offset = Vector3(0.0, params.height * 0.5, 0.0)
+	seated_capsule_offset = Vector3(0.0, 0.25 * params.height / 1.75, 0.0)
 	pose = HumanPose.new(params)
 	lie_resolved = false
 	_steady_driven = false

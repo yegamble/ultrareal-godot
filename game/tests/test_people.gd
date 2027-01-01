@@ -2643,6 +2643,16 @@ func test_capsule_boundaries_between_render_updates() -> void:
 	sys.rebase(Vector3.RIGHT)
 	sys._physics_process_body(0.016)
 	check_eq(p.body_target, p.pose.root * local_center, "a rebase moves an otherwise unchanged capsule")
+	# The body can survive a new identity. Derive the offset from the new
+	# height but keep sampling the current hips and orientation each tick.
+	for height: float in [1.55, 1.89]:
+		sys._on_identity([_ident(1, 1, 30, height)])
+		p.pose.w_sit = 1.0
+		p.pose.hips_pos = Vector3(0.1, 0.23, -0.15)
+		p.pose.root = Transform3D(Basis(Vector3.RIGHT, 0.1), p.pos)
+		sys._physics_process_body(0.016)
+		var centre := p.pose.hips_pos + Vector3(0, 0.25 * p.params.height / 1.75, 0)
+		check_eq(p.body_target, p.pose.root * centre, "seated offset follows height %.2f" % height)
 
 
 func test_recycled_capsule_starts_at_new_owner() -> void:
@@ -2717,6 +2727,10 @@ func test_near_pose_trace_covers_recovery() -> void:
 		check(times.has(key), "timed %s" % key)
 		upper_us += int(times.get(key, 0))
 	check(upper_us <= int(times.get(&"people.pose_upper", 0)), "upper timings nested within pose")
+	var upper_start := int(counts.get(&"upper_start_us", -1))
+	var upper_peak := int(counts.get(&"upper_max_us", -1))
+	check(upper_peak > 0 and upper_peak <= int(times[&"people.pose_upper"]), "single upper step within recovery sum")
+	check(upper_start >= start and upper_start + upper_peak <= start + elapsed, "upper window within recovery")
 	var gaze := int(counts.get(&"gaze_start_us", -1))
 	var spine := int(counts.get(&"spine_start_us", -1))
 	var eyes := int(counts.get(&"eyes_start_us", -1))
