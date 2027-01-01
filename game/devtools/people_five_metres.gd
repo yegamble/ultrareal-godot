@@ -383,6 +383,16 @@ func _run(mode: String) -> void:
 			push_error("Lower lid step too steep or eye too faint in the Medium walk")
 			quit(1)
 			return
+		# The black jacket's near eye had a bright strip between brow
+		# and lash. Measure both against the same forehead patch so a
+		# faded brow alone cannot fix the gap.
+		var brow := brow_profile(image, EYES[1])
+		var upper_shadow := brow.x - brow.y
+		print("Upper lid shade %.1f%%, lift from brow %.1f%%" % [100.0 * upper_shadow, 100.0 * brow.y])
+		if upper_shadow < 0.10 or upper_shadow > 0.25 or absf(brow.y) > 0.10:
+			push_error("Upper lid too bright or lost in shadow in the Medium walk")
+			quit(1)
+			return
 		var contrasts: Array[float] = []
 		for at: Vector2i in EYES:
 			contrasts.append(iris_patch(image, at).x)
@@ -461,6 +471,14 @@ func _run(mode: String) -> void:
 					quit(1)
 					return
 				if verify_socket:
+					# In shade either frontal eye can already be darker than
+					# the brow. Protect that side from pooling as well.
+					for i: int in [1, 2, 3]:
+						var profile := brow_profile(image, EYES[i])
+						if profile.y > 0.10 or profile.x - profile.y > 0.50:
+							push_error("Uneven upper lid shadow at %s in shade" % EYES[i])
+							quit(1)
+							return
 					var shifts: Array[float] = []
 					for at: Vector2i in EYES:
 						shifts.append(eye_blue_shift(image, at))
