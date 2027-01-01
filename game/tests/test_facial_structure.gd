@@ -579,6 +579,14 @@ func test_profile_crease_rejects_a_shadow_slope() -> void:
 	check_near(dip.y, 0.25, 0.001, "crease below both flanks")
 
 
+func test_profile_mouth_needs_a_crease_inside_the_silhouette() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	check(not Capture.profile_mouth_passes(0.076, 0.032), "faded closed mouth in the shaded walk")
+	check(not Capture.profile_mouth_passes(0.16, 0.0), "background showing along the silhouette")
+	check(Capture.profile_mouth_passes(0.14, 0.09), "short visible crease")
+	check(not Capture.profile_mouth_passes(0.24, 0.24), "heavy stripe into the cheek")
+
+
 func test_lip_crease_tracks_each_corner() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var patch := Image.create(11, 9, false, Image.FORMAT_RGB8)

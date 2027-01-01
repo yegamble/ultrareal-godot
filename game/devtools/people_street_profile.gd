@@ -4,6 +4,7 @@ extends "res://devtools/people_world_preview.gd"
 ## Keep the scene, traffic, population and temporal upscaling in the capture.
 ## Append hold-lid to hold 43° for 48 more draws without resetting history.
 ## Check street1-11..23, 35..47 and 59..71 independently in a fresh directory.
+## Append walker instead for the closed mouth and tied hair at walking tick 65.
 
 const Cast = preload("res://devtools/people_five_metres.gd")
 const POSITION := Vector3(-3.130907, 12.94445, -19.25928)
@@ -51,7 +52,7 @@ func _run(preset: String) -> void:
 	else:
 		paused = true
 		RenderingServer.viewport_set_update_mode(root.get_viewport_rid(), RenderingServer.VIEWPORT_UPDATE_ALWAYS)
-		passed = await _capture_profile(resident, args.size() > 3 and args[3] == "hold-lid")
+		passed = await _capture_profile(resident, args[3] if args.size() > 3 else "")
 		paused = false
 	await game._shutdown()
 	quit(0 if passed else 1)
@@ -78,21 +79,31 @@ func _outdoor_rig() -> Person:
 	return null
 
 
-func _capture_profile(p: Person, hold_lid: bool) -> bool:
-	var subject: Dictionary = Cast.RESIDENTS[4].duplicate()
-	subject.skin = 190
+func _capture_profile(p: Person, mode: String) -> bool:
+	var walker := mode == "walker"
+	var subject: Dictionary = Cast.RESIDENTS[1 if walker else 4].duplicate()
+	if not walker:
+		subject.skin = 190
 	var bp := BodyParams.from_identity(subject)
 	var joints := HumanSkeleton.joints(bp)
 	p.rig.assign(p.id, bp, HumanMesh.to_mesh(HumanMesh.build(bp)), HumanSkeleton.make_skin(joints), joints)
 	var pose := HumanPose.new(bp)
-	pose.activity = HumanPose.ACT_TALK
 	pose.outdoors = true
 	pose.floor_y = POSITION.y
-	pose.snap(POSITION, HEADING)
-	for tick: int in 132:
-		pose.talk_phase = float(tick) / 480.0
-		pose.look_at_dir = Vector3(0.0, -0.33, 1.25)
-		pose.update(DT)
+	if walker:
+		pose.activity = HumanPose.ACT_WALK
+		var step := Vector3(sin(HEADING), 0, cos(HEADING)) * 1.28 * DT
+		pose.snap(POSITION - 65 * step, HEADING)
+		for tick: int in 65:
+			pose.pos += step
+			pose.update(DT)
+	else:
+		pose.activity = HumanPose.ACT_TALK
+		pose.snap(POSITION, HEADING)
+		for tick: int in 132:
+			pose.talk_phase = float(tick) / 480.0
+			pose.look_at_dir = Vector3(0.0, -0.33, 1.25)
+			pose.update(DT)
 	p.rig.global_transform = pose.root
 	p.rig.apply_pose(pose)
 	var pivot := POSITION + Vector3.UP * bp.eye_y
@@ -102,7 +113,7 @@ func _capture_profile(p: Person, hold_lid: bool) -> bool:
 		cam.global_position = pivot + Vector3(0, 0, 5).rotated(Vector3.UP, HEADING + pose._look_yaw + ANGLES[i])
 		cam.look_at(pivot)
 		var samples: Array[Image] = []
-		var blocks := HOLD_BLOCKS if hold_lid and i == 1 else 1
+		var blocks := HOLD_BLOCKS if mode == "hold-lid" and i == 1 else 1
 		for j: int in BLOCK_DRAWS * blocks:
 			await process_frame
 			RenderingServer.force_draw(false, DT)
@@ -115,6 +126,10 @@ func _capture_profile(p: Person, hold_lid: bool) -> bool:
 			if image.save_png(out_dir.path_join("street%d-%02d.png" % [i, j])) != OK:
 				return false
 			samples.append(image)
+		if walker:
+			if i == 2:
+				return _check_walker_mouth(samples)
+			continue
 		# Check each hold separately before trimming to the first block.
 		if i <= 1:
 			for x: int in ([159, 175] if i == 0 else [151]):
@@ -188,6 +203,20 @@ func _capture_profile(p: Person, hold_lid: bool) -> bool:
 			if seams[SAMPLES / 2] > 0.05:
 				passed = false
 	return passed
+
+
+# The walker's lips sit next to the silhouette. A dark background can
+# mimic a crease, so also check one column farther into the cheek.
+static func _check_walker_mouth(samples: Array[Image]) -> bool:
+	var visible := 0
+	var lip := Vector2i(140, 124)
+	for frame: Image in samples:
+		var edge := Cast.profile_crease(frame, lip).x
+		var inner := Cast.profile_crease(frame, lip + Vector2i.RIGHT).y
+		if Cast.profile_mouth_passes(edge, inner):
+			visible += 1
+	print("Visible closed mouth in profile ", visible, "/", samples.size())
+	return visible > samples.size() / 2
 
 
 # Seven rows just above the ear in the 43° and profile crops. The two
