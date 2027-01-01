@@ -45,7 +45,7 @@ const PART_COLLAR: float = 12.0
 
 const BAG_BOTTOM := 0.054
 const BAG_HEIGHT := 0.404
-const TAIL_CONTACT := 0.78
+const TAIL_CONTACT := 0.89
 const ARM_SIDES := 14
 const HAND_SIDES := 12
 const BEARD_ROWS := 23
@@ -3916,9 +3916,10 @@ static func _tail_length(phase: float, scale: float) -> float:
 	return (0.235 + 0.064 * cos(phase)) * scale
 
 
-# Bend the lower half through 45 degrees without stretching the drop.
+# Ease over the rim through 38 degrees. The last two rings turn
+# together so the penultimate ring clears the pack during a nod.
 static func _pack_bend(length: float, lower: float) -> Vector3:
-	const BEND := 0.78
+	const BEND := 0.66
 	var angle := BEND * lower
 	return Vector3(0.0, angle - sin(angle), cos(angle) - 1.0) * (length * 0.5 / BEND)
 
@@ -3937,7 +3938,7 @@ func _tail_weights(u: float, lift: float) -> void:
 	_wadd(HumanSkeleton.NECK, neck * (1.0 - free))
 	# Friction with a pack damps the tips during a nod. Keep the tie
 	# free of the chest influence and let the ends keep some swing.
-	var lower := maxf(2.0 * u - 1.0, 0.0)
+	var lower := smoothstep(0.50, 1.0, u)
 	var contact := TAIL_CONTACT * lift * lower * lower
 	_wadd(HumanSkeleton.TAIL, free * (1.0 - contact))
 	if contact > 0.0:
@@ -3962,7 +3963,8 @@ func _ponytail() -> void:
 	var lift := 0.0
 	if not crowd and p.bag == BodyParams.Bag.PACK:
 		var pack_top := p.hip_y + (BAG_BOTTOM + BAG_HEIGHT) * s
-		lift = 1.0 - smoothstep(0.012 * s, 0.105 * s, root.y - length - pack_top)
+		# A raised chin also swings shorter ends down toward the rim.
+		lift = 1.0 - smoothstep(0.012 * s, 0.132 * s, root.y - length - pack_top)
 	var prev: int = -1
 	var prev_c: Vector3
 	var first: int = -1
@@ -3996,7 +3998,7 @@ func _ponytail() -> void:
 			sway = 0.019 * hs * u * sin(phase + 5.0 * u)
 		var c: Vector3 = root + Vector3(sway, -length * u, -sweep)
 		if lift > 0.0 and u > 0.50:
-			c += lift * _pack_bend(length, 2.0 * u - 1.0)
+			c += lift * _pack_bend(length, smoothstep(0.50, 1.0, u))
 		var r: float = (0.016 * (1.0 - u) + 0.009 + 0.014 * sin(u * PI) - 0.007 * _g(u - 0.11, 0.09)) * hs
 		# Below the round tie, three broad locks spread across the back.
 		# Shed depth toward the tip without moving the hair into the hood.

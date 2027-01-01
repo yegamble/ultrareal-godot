@@ -1341,7 +1341,7 @@ func test_ponytail_clears_clothing_during_glances() -> void:
 	const Cast = preload("res://devtools/people_five_metres.gd")
 	# Samples from an eight-second conversation. Each row gives the
 	# cast index, clothing, target height difference in metres and tick.
-	# A fifth field forces a pack and selects a long hair phase.
+	# A fifth field forces a pack and selects the length and sweep.
 	const CASES := [
 		[0, BodyParams.Top.HOODIE, 0.23, 69],
 		[1, BodyParams.Top.HOODIE, -0.33, 153],
@@ -1351,6 +1351,8 @@ func test_ponytail_clears_clothing_during_glances() -> void:
 		[0, BodyParams.Top.JACKET, 0.70, 69],
 		[0, BodyParams.Top.HOODIE, 0.42, 83, 0],
 		[0, BodyParams.Top.JACKET, 0.13, 103, 1],
+		[4, BodyParams.Top.TEE, 0.42, 177, 0],
+		[4, BodyParams.Top.TEE, 0.42, 177, 12],
 	]
 	for sample: Array in CASES:
 		var who: int = sample[0]
