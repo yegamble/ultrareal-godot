@@ -161,6 +161,19 @@ func _capture_profile(p: Person, hold_lid: bool) -> bool:
 				if not _check_lid(samples, Vector2i(x, 457) - CROP.position, i == 1):
 					passed = false
 		elif i == 2:
+			# The 90° view faces left. The other camera angles put the
+			# temple and cheek at different offsets from the visible eye.
+			var folds := PackedFloat32Array()
+			var visible := 0
+			for frame: Image in samples:
+				var band := profile_fold(frame, Vector2i(132, 98))
+				folds.append(band.z)
+				if profile_fold_passes(band):
+					visible += 1
+			folds.sort()
+			print("Profile fold contrast ", folds[SAMPLES / 2], " passing ", visible, "/", SAMPLES)
+			if visible <= SAMPLES / 2:
+				passed = false
 			var seams := PackedFloat32Array()
 			var good := 0
 			for image: Image in samples:
@@ -370,3 +383,36 @@ static func _check_iris(samples: Array[Image], centre: Vector2i) -> bool:
 	# In this replay the square edge reached 27–29% of cheek brightness.
 	# Keep the vertical contrast and colour checks independent.
 	return median <= 0.25
+
+
+# Start on the visible eye, stepping towards the ear. Sampling in the
+# other direction can include the background at the bridge of the nose.
+# Compare each strip to the same columns on the cheek five rows lower.
+static func profile_fold(image: Image, eye: Vector2i, toward_ear: int = 1) -> Vector3:
+	var start := eye.x + mini(0, toward_ear)
+	var skin := _patch_light(image, start, eye.y + 4, 2, 3)
+	if skin <= 0.0:
+		return Vector3.ZERO
+	var iris := 1.0 - _patch_light(image, start, eye.y - 1, 2, 3) / skin
+	var corner := 0.0
+	var fold := PackedFloat32Array()
+	for step: int in range(2, 6):
+		var x := eye.x + step * toward_ear
+		skin = _patch_light(image, x, eye.y + 4, 1, 3)
+		if skin <= 0.0:
+			return Vector3.ZERO
+		var shade := 1.0 - _patch_light(image, x, eye.y - 1, 1, 3) / skin
+		if step == 2:
+			corner = shade
+		else:
+			fold.append(shade)
+	# An isolated dark column beyond the corner cannot carry the fold.
+	fold.sort()
+	return Vector3(iris, corner, fold[1])
+
+
+static func profile_fold_passes(band: Vector3) -> bool:
+	# Keep the iris distinct. The old fold at 90 degrees carried less
+	# than four percent of cheek brightness across three street replays.
+	return (band.x >= 0.18 and band.x <= 0.65 and band.y >= 0.05
+		and band.z >= 0.05 and band.z <= band.x - 0.05)

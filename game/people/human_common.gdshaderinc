@@ -56,6 +56,7 @@ struct HumanLook {
 	float crowd_eye_y;
 #ifdef HH_RESTING_FACE
 	float eye_up;
+	float eye_side;
 #endif
 	vec4 attention;   // near: gaze, brow, paired. Crowd: horizontal gaze, lip lift, bias, resting brow
 };
@@ -1053,6 +1054,13 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					// the temple and lift the outer end with the cheek.
 					if (q.x > 0.171 && q.x < 0.294 && abs(q.y) < 0.047) {
 						float slant = smoothstep(0.80 * face_pixel.y, 1.28 * face_pixel.y + 0.001, face_pixel.x);
+#ifdef HH_RESTING_FACE
+						// The near eye can turn into profile without a strong
+						// UV gradient. Recover its shadow inside the original
+						// fold so the upper tip still fades into the temple.
+						float side = -sign(uv.x) * L.eye_side;
+						slant = max(slant, smoothstep(0.12, 0.55, side));
+#endif
 						float line = 0.002 + 0.09 * (q.x - 0.232) + 0.006 * smile;
 						float canthus = hh_ellipse(q, vec2(0.232, line), vec2(0.034, 0.016), 0.78);
 						// A lash still shades the outer corner on smooth skin.
