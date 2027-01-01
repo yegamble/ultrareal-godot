@@ -1904,27 +1904,34 @@ func _speech(moustache: bool) -> bool:
 			print("Side ", side, " moustache and opening relative to upper lip ", hair, " ", gap)
 			passed = passed and hair > 0.55 and hair < 0.86 and gap > 0.30 and gap < 0.80
 		return passed
-	# Compare with skin four rows above and below. On the bearded
-	# profile that would sample the moustache and the hollow under the
-	# lip. Use the immediately adjacent lip rims for that face.
 	var ratios: Array[float] = []
 	const MOUTHS := [Vector2i(262, 479), Vector2i(544, 483), Vector2i(823, 435),
 			Vector2i(1073, 497), Vector2i(1372, 458)]
 	const RADII := [3, 3, 1, 3, 2]
 	for i: int in MOUTHS.size():
-		var radius: int = RADII[i]
-		var offset := Vector2i.DOWN * (1 if i == 2 else 4)
-		var centre := 0.0
-		var surround := 0.0
-		for dx: int in range(-radius, radius + 1):
-			var point: Vector2i = MOUTHS[i] + Vector2i(dx, 0)
-			centre += _luma(image.get_pixelv(point))
-			surround += _luma(image.get_pixelv(point - offset))
-			surround += _luma(image.get_pixelv(point + offset))
-		ratios.append(2.0 * centre / maxf(surround, 1.0))
+		ratios.append(speaking_lip_ratio(image, MOUTHS[i], RADII[i], i == 2))
 	print("Speaking lip luma relative to surround ", ratios)
 	ratios.sort()
 	return ratios[0] > 0.22 and ratios[2] > 0.30 and ratios[2] < 0.65 and ratios[4] < 0.82
+
+
+# Compare with skin four rows above and below. On the bearded profile
+# that would sample the moustache and the hollow under the lip. At tick
+# 132 the dark band spans rows 435 and 436, with rims on 434 and 437.
+static func speaking_lip_ratio(image: Image, centre: Vector2i, radius: int, bearded: bool) -> float:
+	var opening := 0.0
+	var surround := 0.0
+	for dx: int in range(-radius, radius + 1):
+		var point := centre + Vector2i(dx, 0)
+		opening += _luma(image.get_pixelv(point))
+		if bearded:
+			opening += _luma(image.get_pixelv(point + Vector2i.DOWN))
+			surround += _luma(image.get_pixelv(point + Vector2i.UP))
+			surround += _luma(image.get_pixelv(point + Vector2i.DOWN * 2))
+		else:
+			surround += _luma(image.get_pixelv(point + Vector2i.UP * 4))
+			surround += _luma(image.get_pixelv(point + Vector2i.DOWN * 4))
+	return (1.0 if bearded else 2.0) * opening / maxf(surround, 1.0)
 
 
 static func _display_luma(c: Color) -> float:

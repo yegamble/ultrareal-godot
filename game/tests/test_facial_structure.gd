@@ -1477,6 +1477,21 @@ func test_stubble_tracks_the_weaker_cheek_across_the_pan() -> void:
 			image.fill_rect(strip, Color8(shade, shade, shade))
 
 
+func test_speaking_profile_samples_both_lip_rims() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(3, 9, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(1, 4)
+	image.fill(Color8(50, 50, 50))
+	image.fill_rect(Rect2i(0, 3, 3, 1), Color8(41, 41, 41))
+	image.fill_rect(Rect2i(0, 4, 3, 1), Color8(29, 29, 29))
+	image.fill_rect(Rect2i(0, 5, 3, 1), Color8(27, 27, 27))
+	image.fill_rect(Rect2i(0, 6, 3, 1), Color8(45, 45, 45))
+	check_near(Capture.speaking_lip_ratio(image, centre, 1, true), 56.0 / 86.0, 0.001, "two dark rows between the rims")
+	check_near(Capture.speaking_lip_ratio(image, centre, 1, false), 29.0 / 50.0, 0.001, "clean skin outside the lips")
+	image.fill_rect(Rect2i(0, 4, 3, 2), Color8(40, 40, 40))
+	check(Capture.speaking_lip_ratio(image, centre, 1, true) > 0.82, "washed out opening still fails")
+
+
 func test_jaw_shadow_separates_shelter_from_light_gradient() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var image := Image.create(17, 17, false, Image.FORMAT_RGB8)
