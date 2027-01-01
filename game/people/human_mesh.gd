@@ -3230,10 +3230,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				if fade > 0.0 and i <= n / 2:
 					var tip := 1.0 - smoothstep(0.09, 0.21, absf(sz - 0.16))
 					hair_uv = -fade * tip * (0.95 if cropped else 3.0)
-					# Only the narrow tip ahead of each ear comes this far down.
-					# Show skin between its fibres without moving the cutout.
+					# Show skin between the last fibres ahead of each ear.
+					# Fade over the lower rings so the upper lock stays dense.
 					if style == BodyParams.HAIR_PONYTAIL and (i == 1 or i == n / 2 - 1):
-						hair_uv -= 0.58 * rim * rim
+						hair_uv -= 0.68 * rim * rim * rim * rim
 					# The close cut thins out into skin before the last fibre.
 					if trim > 0.0 and ri < 3:
 						hair_uv -= tip * trim * (0.57 - 0.16 * ri)
