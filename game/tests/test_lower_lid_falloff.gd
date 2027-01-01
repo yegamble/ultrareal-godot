@@ -187,3 +187,29 @@ func test_iris_step_needs_a_majority_of_soft_edges() -> void:
 	check(Street._check_iris(samples, Vector2i(3, 1)), "seven frames retain a soft edge")
 	samples[0] = sharp
 	check(not Street._check_iris(samples, Vector2i(3, 1)), "a square edge in seven frames")
+
+
+func test_profile_fold_needs_a_taper_beyond_the_eye() -> void:
+	var frame := Image.create(6, 8, false, Image.FORMAT_RGB8)
+	for level: int in [100, 200]:
+		var skin := Color8(level, level, level)
+		var core := skin * Color(0.6, 0.6, 0.6)
+		var eye := Vector2i(0, 1)
+		frame.fill(skin)
+		frame.fill_rect(Rect2i(0, 0, 3, 3), core)
+		frame.fill_rect(Rect2i(3, 0, 1, 3), Color.BLACK)
+		check(not Street.profile_fold_passes(Street.profile_fold(frame, eye)), "single dark column")
+		frame.fill_rect(Rect2i(3, 0, 3, 3), core)
+		check(not Street.profile_fold_passes(Street.profile_fold(frame, eye)), "uniform dark bar")
+		for x: int in range(2, 6):
+			var v := roundi(level * (14 + x) / 20.0)
+			frame.fill_rect(Rect2i(x, 0, 1, 3), Color8(v, v, v))
+		var band := Street.profile_fold(frame, eye)
+		check_near(band.x, 0.40, 0.001, "iris against cheek")
+		check_near(band.y, 0.20, 0.001, "corner next to iris")
+		check_near(band.z, 0.10, 0.001, "median of three outer columns")
+		check(Street.profile_fold_passes(band), "taper across multiple columns")
+		frame.flip_x()
+		check_eq(Street.profile_fold(frame, Vector2i(5, 1), -1), band, "opposite profile")
+		frame.fill_rect(Rect2i(3, 0, 1, 3), skin)
+		check(not Street.profile_fold_passes(Street.profile_fold(frame, Vector2i(5, 1), -1)), "gap before fold")

@@ -179,6 +179,8 @@ void fragment() {
 	L.speech = speech.xy;
 	L.crowd_eye_y = 0.0;
 	L.eye_up = dot(NORMAL, VIEW_MATRIX[1].xyz);
+	// Horizontal turn relative to the sightline, even off camera centre.
+	L.eye_side = NORMAL.x * VIEW.z - NORMAL.z * VIEW.x;
 	L.turn_blink = speech.z;
 	L.attention = vec4(attention.xyz, speech.w);
 	vec3 alb;

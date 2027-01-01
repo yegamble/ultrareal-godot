@@ -3272,6 +3272,11 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 						# thicker locks. Keep the part and temple tips attached.
 						var gap := smoothstep(0.30, 0.66, sz) * rim * (0.43 - 0.21 * ripple)
 						hair_uv = minf(hair_uv, -gap)
+					elif style == BodyParams.HAIR_PONYTAIL and rim > 0.0 and sz > 0.12:
+						# Fine roots in front of the ear thin out along the sweep.
+						# Keep the pulled-back crown and the exposed part dense.
+						var temple := smoothstep(0.12, 0.40, sz) * smoothstep(0.94, 0.62, sz)
+						hair_uv = minf(hair_uv, -temple * rim * rim * (0.32 - 0.14 * ripple))
 					if style == BodyParams.HAIR_SHORT:
 						crest -= 0.45 * smoothstep(0.78, 0.47, v)
 						# Let scalp show between the shortest tips. Follow the
