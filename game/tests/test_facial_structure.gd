@@ -167,6 +167,31 @@ func test_mouth_profile_ahead_of_the_chin() -> void:
 			check(lead.x < 1.0 and lead.y < 0.0, "a leading chin retains its shape")
 
 
+func _outline_mm(m: HumanMesh, level: float, across: Vector3) -> float:
+	var row := m._jaw_start + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(level)
+	var edge := -INF
+	for col: int in m._jaw_columns:
+		edge = maxf(edge, m._v[row + col].dot(across))
+	return 1000.0 * edge
+
+
+func test_lower_cheek_rounds_into_narrow_jaws_on_a_turn() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	# Check the exposed contour of the actual rings on both turns. A
+	# straight slope from cheekbone to jaw makes the chin look pointed.
+	var yaw := deg_to_rad(20.0)
+	for index: int in [0, 1, 3]:
+		var m := _profile_mesh(BodyParams.from_identity(Capture.RESIDENTS[index]), false)
+		for side: int in [-1, 1]:
+			var across := Vector3(side * cos(yaw), 0.0, sin(yaw))
+			var arch := _outline_mm(m, 0.380, across)
+			var cheek := _outline_mm(m, 0.260, across)
+			var jaw := _outline_mm(m, 0.139, across)
+			var bow := cheek - lerpf(jaw, arch, inverse_lerp(0.139, 0.380, 0.260))
+			check(bow > 0.8 and bow < 3.5, "lower cheek stays just outside the chord in mm")
+			check(arch > cheek and cheek > jaw, "keep the taper on both sides")
+
+
 func test_chin_pad_turns_forward_above_the_throat() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	# Sample the silver walker and a resident with a leading chin.
