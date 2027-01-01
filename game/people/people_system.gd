@@ -349,6 +349,10 @@ func _process_body(delta: float) -> void:
 	var slow_start := 0
 	var slow_ordinal := 0
 	var slow_hidden := false
+	var slow_query := false
+	var slow_indoor := false
+	var slow_snap := 0
+	var snap_us := 0
 	var slow_drive := 0
 	var slow_pose := 0
 	var slow_prep := 0
@@ -362,7 +366,10 @@ func _process_body(delta: float) -> void:
 		if was_hidden:
 			# No recent motion or contact sample. Start at today's floor
 			# and force a fresh crowd root even on a decimated frame.
+			var snap_start := Time.get_ticks_usec() if probe and not p.wants_rig else 0
 			p.pose.snap(p.pose.pos, p.pose.heading)
+			if snap_start != 0:
+				snap_us = Time.get_ticks_usec() - snap_start
 			p.crowd_dt = 0.0
 		if p.wants_rig:
 			if probe:
@@ -467,6 +474,9 @@ func _process_body(delta: float) -> void:
 					slow_start = tp
 					slow_ordinal = stat_crowd
 					slow_hidden = was_hidden
+					slow_query = queried
+					slow_indoor = p.indoors
+					slow_snap = snap_us if was_hidden else 0
 					slow_drive = gait_start - tp
 					slow_pose = pose_end - gait_start
 					slow_prep = write_start - pose_end
@@ -496,6 +506,9 @@ func _process_body(delta: float) -> void:
 			counts[&"crowd_slow_start_us"] = slow_start
 			counts[&"crowd_slow_ordinal"] = slow_ordinal
 			counts[&"crowd_slow_hidden"] = int(slow_hidden)
+			counts[&"crowd_slow_query"] = int(slow_query)
+			counts[&"crowd_slow_indoor"] = int(slow_indoor)
+			counts[&"crowd_slow_snap_us"] = slow_snap
 			counts[&"crowd_slow_drive_us"] = slow_drive
 			counts[&"crowd_slow_pose_us"] = slow_pose
 			counts[&"crowd_slow_prep_us"] = slow_prep
@@ -614,12 +627,18 @@ static func crowd_write_timing(probes: Dictionary, counts: Dictionary, frame_sta
 ## Project one captured interval into its containing frame. Only trace
 ## readers call this, after the crowd update has completed.
 static func crowd_timing(counts: Dictionary, frame_start_us: int) -> Dictionary:
-	if not counts.has(&"crowd_slow_start_us"):
+	var start := int(counts.get(&"crowd_slow_start_us", -1))
+	if start < frame_start_us:
 		return {}
 	return {
 		"ordinal": int(counts.crowd_slow_ordinal),
 		"was_hidden": bool(counts.crowd_slow_hidden),
-		"start_us": int(counts.crowd_slow_start_us) - frame_start_us,
+		# Only drive_pose reports a floor query. The snap on re-entry
+		# may ground feet separately and is already inside drive_us.
+		"floor_query": bool(counts.crowd_slow_query),
+		"indoors": bool(counts.crowd_slow_indoor),
+		"snap_us": int(counts.crowd_slow_snap_us),
+		"start_us": start - frame_start_us,
 		"drive_us": int(counts.crowd_slow_drive_us),
 		"pose_us": int(counts.crowd_slow_pose_us),
 		"prep_us": int(counts.crowd_slow_prep_us),

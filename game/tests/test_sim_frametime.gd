@@ -365,9 +365,12 @@ class WalkTimings:
 
 func test_crowd_timing_within_walk_frame() -> void:
 	var counts := {&"crowd_slow_ordinal": 8, &"crowd_slow_hidden": 1, &"crowd_slow_start_us": 3025,
+		&"crowd_slow_query": 1, &"crowd_slow_indoor": 0, &"crowd_slow_snap_us": 470,
 		&"crowd_slow_drive_us": 500, &"crowd_slow_pose_us": 72, &"crowd_slow_prep_us": 2, &"crowd_slow_write_us": 4}
 	check_eq(PeopleSystem.crowd_timing(counts, 3000), {"ordinal": 8, "was_hidden": true,
+		"floor_query": true, "indoors": false, "snap_us": 470,
 		"start_us": 25, "drive_us": 500, "pose_us": 72, "prep_us": 2, "write_us": 4}, "relative start and phase split")
+	check(PeopleSystem.crowd_timing(counts, 3030).is_empty(), "resident predates retained frame")
 	check(PeopleSystem.crowd_timing({}, 4000).is_empty(), "no stale interval")
 	var probes := {&"people.crowd_max_write": 40}
 	counts[&"crowd_write_ordinal"] = 3
@@ -817,9 +820,12 @@ func _walk(transport: String, preset: String = "High") -> void:
 			if not sample.is_empty():
 				sample["batch_us"] = batch
 			# Either record may survive frame de-duplication in the sampler.
-			if trace_slow and cnt.has(&"crowd_slow_start_us"):
+			# Keep the resident and independent buffer write for a new
+			# peak even when the full slow-frame trace is disabled.
+			var keep_crowd := trace_slow or people_us > peak_people_us
+			if keep_crowd and cnt.has(&"crowd_slow_start_us"):
 				resident = PeopleSystem.crowd_timing(cnt, frame_start)
-				if not sample.is_empty():
+				if not sample.is_empty() and not resident.is_empty():
 					sample["crowd_resident"] = resident
 			if cnt.has(&"near_drive_start_us"):
 				peak_drive = PeopleSystem.drive_timing(cnt, frame_start)
@@ -829,9 +835,9 @@ func _walk(transport: String, preset: String = "High") -> void:
 				peak_rig = PeopleSystem.rig_timing(cnt, frame_start)
 				if not sample.is_empty():
 					sample["near_rig"] = peak_rig
-			if trace_slow and cnt.has(&"crowd_write_start_us"):
+			if keep_crowd and cnt.has(&"crowd_write_start_us"):
 				peak_write = PeopleSystem.crowd_write_timing(fr, cnt, frame_start)
-				if not sample.is_empty():
+				if not sample.is_empty() and not peak_write.is_empty():
 					sample["crowd_write"] = peak_write
 			# Keep substeps tied to this frame, including when the slowest
 			# frame and the peak people update are different.
@@ -913,13 +919,16 @@ func _walk(transport: String, preset: String = "High") -> void:
 				people_peak["near_drive"] = peak_drive
 			if not peak_rig.is_empty():
 				people_peak["near_rig"] = peak_rig
+			if not resident.is_empty():
+				people_peak["crowd_resident"] = resident
+			if not peak_write.is_empty():
+				people_peak["crowd_write"] = peak_write
+			if sample.has("cpu_ms"):
+				people_peak["cpu_ms"] = sample.cpu_ms
+				people_peak["runnable_wait_ms"] = sample.runnable_wait_ms
 			if trace_slow:
 				people_peak["visibility"] = PeopleSystem.visibility_timing(fr, cnt, frame_start)
 				people_peak["batch_setup"] = PeopleSystem.batch_setup_timing(cnt, frame_start)
-				if not resident.is_empty():
-					people_peak["crowd_resident"] = resident
-				if not peak_write.is_empty():
-					people_peak["crowd_write"] = peak_write
 				people_peak["unix_ms"] = Time.get_unix_time_from_system() * 1000.0 - (Time.get_ticks_usec() - now) * 0.001
 		var o: float = timings.record(fr)
 		own.append(o)
@@ -1027,6 +1036,13 @@ func _walk(transport: String, preset: String = "High") -> void:
 		check(mini(batch.setup, mini(batch.between, batch.tail)) >= 0, "batch intervals cannot overlap")
 		check_eq(batch.setup + batch.between + batch.tail, roundi(people_peak.batch_overhead_ms * 1000.0), "batch overhead accounted for once")
 		check(people_peak.visibility_release_ms <= people_peak.visibility_ms + 0.001, "rig release fits within visibility")
+		if people_peak.crowd_slowest_ms > 0.0:
+			var slowest: Dictionary = people_peak.get("crowd_resident", {})
+			if check(not slowest.is_empty(), "retain the slowest shared resident on every walk"):
+				check(slowest.snap_us >= 0 and slowest.snap_us <= slowest.drive_us, "snap fits inside drive")
+				check(slowest.was_hidden or slowest.snap_us == 0, "no snap on a continuing walk")
+				check_eq(slowest.drive_us + slowest.pose_us + slowest.prep_us + slowest.write_us,
+					roundi(people_peak.crowd_slowest_ms * 1000.0), "count re-entry time once")
 		check(people_peak.pose.leg_probe_gap_ms >= -0.001, "all leg adjustments fit inside leg phase")
 		check(people_peak.pose.near_breakdown.other_ms >= -0.001, "all near timings fit inside near update")
 		check(people_peak.pose.other_ms >= 0.0 and people_peak.pose.steps >= people_peak.near, "solver substeps fit inside near poses")

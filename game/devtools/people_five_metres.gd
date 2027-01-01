@@ -1595,7 +1595,7 @@ func _pan(previous: Image, target: String = "residents") -> bool:
 		var inner := interiors[4]
 		print("Median lip contrast %.1f%%, interior against darker side %.1f%%, peak step %.0f" % [
 			100.0 * edge, 100.0 * inner, peak])
-		return edge >= 0.105 and edge <= 0.26 and inner >= 0.02 and inner <= 0.18 and peak <= 20.0
+		return profile_mouth_passes(edge, inner) and peak <= 20.0
 	var samples := 8 * TEMPLES.size() * PATCH_SIZE.x * PATCH_SIZE.y
 	print("Motion-compensated temple luma RMSE ", sqrt(temple_error / samples), " peak ", peak)
 	print("Motion-compensated hair luma RMSE ", sqrt(total / 8.0))
@@ -1669,6 +1669,10 @@ static func ear_relief(image: Image, centre: Vector2i) -> float:
 		if darker > 0.0:
 			relief = maxf(relief, 1.0 - (columns[i] + columns[i + 1]) / darker)
 	return relief
+
+
+static func profile_mouth_passes(edge: float, inner: float) -> bool:
+	return edge >= 0.105 and edge <= 0.26 and inner >= 0.02 and inner <= 0.18
 
 
 # A profile shows only a few pixels between the lip tip and corner.

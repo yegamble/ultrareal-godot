@@ -484,6 +484,17 @@ func test_tied_roots_rise_at_front_and_trail_on_heavy_side() -> void:
 		if not check(heights.size() == 3, "visible roots on both temples and forehead"):
 			continue
 		var heavy := 2 if seed_id & 1 else 0
+		# From just above the ear toward the forehead, the longer
+		# sweep used to jump up and flatten into a horizontal shelf.
+		for k: int in range(2, 6):
+			var col := k if heavy == 0 else 22 - k
+			var next_col := col + 1 if heavy == 0 else col - 1
+			var rise := (m._v[next_col].y - m._v[col].y) / p.head_h
+			check(rise > 0.01 and rise < 0.09, "gradual rise across the heavier temple")
+		for col: int in [2, 3, 18, 19]:
+			for row: int in 2:
+				var at := (row * 44 + col) * 6
+				check(m._idx[at + 2] == m._idx[at + 4], "tied roots do not fold back at either temple")
 		var front := heights[1]
 		print("    tied roots %d temple, front, temple " % seed_id, heights)
 		check(front > 0.79 and front < 0.88, "tied roots lift clear of a loose fringe")

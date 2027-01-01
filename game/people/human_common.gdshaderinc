@@ -937,9 +937,20 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// the centre and the opening during speech intact.
 						float compression = clamp(8.0 * lift, -0.15, 0.15);
 						float taper = still * smoothstep(0.16, 0.84, mx - compression);
+						float corner_width = 0.22;
+#ifdef HH_RESTING_FACE
+						// In profile the near corner shares a pixel with the
+						// crease. Spread its shadow slightly into the cheek.
+						// Stubble has its own grazing response below.
+						if (L.stubble == 0.0) {
+							float profile = smoothstep(0.22, 0.70, -sign(uv.x) * L.eye_side);
+							taper *= 1.0 - 0.82 * profile;
+							corner_width += 0.13 * still * profile;
+						}
+#endif
 						lips *= 1.0 - 0.42 * taper;
 						albedo = mix(albedo, tint, lips);
-						float corner = hh_ellipse(vec2(mx, dy), vec2(0.91, -0.003), vec2(0.22, 0.017), 0.73);
+						float corner = hh_ellipse(vec2(mx, dy), vec2(0.91, -0.003), vec2(corner_width, 0.017), 0.73);
 						// Light falls off into the corners as the lips part.
 						// Reuse the lip and crease masks to keep the centre roll lit.
 						float recess = (1.0 - small) * (1.0 - quiet) * max(lips, corner) * (1.0 - width);
