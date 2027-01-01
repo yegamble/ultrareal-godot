@@ -3986,8 +3986,12 @@ func _ponytail() -> void:
 	var length := 0.194 * s if crowd else _tail_length(phase, s)
 	# The upper back and extra cloth can fill the space below the tie.
 	# Preserve the full stand-off over broad shoulders and raised hoods.
-	var back := 0.5 * p.chest_d / s + p.ease
-	var room := 0.0 if crowd or p.top == BodyParams.Top.HOODIE else 1.0 - smoothstep(0.138, 0.154, back)
+	var room := 0.0 if crowd else p.ponytail_room()
+	# A longer tail hangs closer to the shirt between the nape and
+	# shoulder blades. Leave room for the collar and the pack rim.
+	const FALL := [0.0, 0.0, 0.0, 0.0, 0.004, 0.010, 0.014, 0.008, 0.0, 0.0]
+	var settle := room * s * smoothstep(0.205, 0.275, length / s) if room > 0.0 else 0.0
+	var extra_depth := 0.0 if crowd else s * maxf(0.0, p.clothed_back_depth() - 0.154)
 	# The top of a pack catches longer ends. Roll the last section
 	# out over it instead of letting the hanging strands cut through.
 	var lift := 0.0
@@ -4021,6 +4025,10 @@ func _ponytail() -> void:
 			# Let the hair fall closer to the nape and settle on the back.
 			var nape := smoothstep(0.0, 0.34, u) * smoothstep(0.74, 0.34, u)
 			sweep -= room * s * (0.013 * nape + 0.006 * smoothstep(0.67, 1.0, u))
+			sweep -= settle * FALL[ri]
+			# The chest pitches forward with a stoop, bringing the
+			# shoulders behind the tie even on a slender frame.
+			sweep += (length * u * p.stoop * 0.12 + extra_depth) * smoothstep(0.22, 0.80, u)
 			# Keep some depth until the last ring. Where space is tight,
 			# grow outwards so the forward edge still clears the fabric.
 			ends = hs * smoothstep(0.56, 0.86, u) * (0.006 - 0.002 * smoothstep(0.88, 1.0, u))
@@ -4125,7 +4133,12 @@ func _tail_locks(first: int, hs: float, phase: float, lift: float) -> void:
 					# The outer strand falls past the narrowing core.
 					c.z -= hs * 0.007
 			elif end == 8:
-				c.z += hs * 0.004 * peel
+				if row == end:
+					# Cross the gap in profile before the long lock ends.
+					c.z = minf(_v[base + 7].z, _v[base + 8].z) - 0.006 * hs
+					c.y -= 0.012 * hs
+				else:
+					c.z += hs * 0.004 * peel
 			_wreset()
 			_tail_weights(u, lift)
 			if row == end:

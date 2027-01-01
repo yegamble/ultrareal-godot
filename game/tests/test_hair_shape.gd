@@ -711,10 +711,15 @@ func test_ponytail_ends_separate_in_profile() -> void:
 		# Find the longer lock, whichever side carries it. The four
 		# vertices before its tip share the bundle's penultimate row.
 		var tip := -1
+		var short_tip := -1
 		for i: int in range(102, m._v.size()):
 			if m._uv[i].y == 1.0:
 				tip = i
+			elif i + 1 == m._v.size() or m._uv[i + 1].y < m._uv[i].y:
+				short_tip = i
 		if not check(tip >= 106, "loose lock reaches the last row"):
+			return
+		if not check(short_tip >= 106, "short lock ends on the other side"):
 			return
 		# Even when swept past the previous ring, the tip must have
 		# four outward faces. The last ring runs from +X toward +Z.
@@ -744,6 +749,13 @@ func test_ponytail_ends_separate_in_profile() -> void:
 		check(depth[3] > 0.75 * depth[0] and depth[3] < depth[0], "keep the fan open above the tips")
 		check(depth[4] > 0.54 * depth[0] and depth[4] < 0.76 * depth[0], "soft taper before the tips")
 		var gap := (edge - m._v[tip - 3].z) * mm
+		# Compare depths at the same height. The shorter tip crosses
+		# the opening without filling the entire gap in profile.
+		var short := m._v[short_tip]
+		var inner := m._v[tip - 3]
+		var t := inverse_lerp(inner.y, m._v[tip].y, short.y)
+		check(t > 0.15 and t < 0.55, "overlap near the top of the exposed lock")
+		check(absf(short.z - lerpf(inner.z, m._v[tip].z, t)) * mm < 4.3, "tips overlap within a pixel in profile")
 		var above := INF
 		for i: int in range(70, 80):
 			above = minf(above, m._v[i].z)

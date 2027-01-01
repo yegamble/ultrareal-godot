@@ -175,6 +175,7 @@ var last_step := Vector3.ZERO
 var _heading_s: float = 0.0
 var _hair_anchor := Vector3.ZERO
 var _hair_ready := false
+var _tail_settle := 0.0
 var _hair_angle := Vector2.ZERO
 var _hair_rate := Vector2.ZERO
 var _last_pos := Vector3.ZERO
@@ -247,6 +248,8 @@ func _init(params: BodyParams) -> void:
 	_stride_speed = sqrt(G * leg_len)
 	# As with the joint offsets these dimensions are fixed per resident.
 	_stature_scale = p.height / 1.75
+	if p.hair_style == BodyParams.HAIR_PONYTAIL and p.bag != BodyParams.Bag.PACK:
+		_tail_settle = 0.058 * p.ponytail_room()
 	_hip_height = p.hip_y
 	_heel_pivot_distance = _heel_back()
 	ankle_h = joints[HumanSkeleton.L_FOOT].y
@@ -1188,6 +1191,9 @@ func _hair_motion(dt: float) -> void:
 		var nod := _s[S.HEAD_P] + 0.1 * (_s[S.SPINE_P] + _s[S.CHEST_P])
 		var follow := clampf(nod, -0.024, 0.10)
 		pitch -= clampf(nod - follow, -0.42, 0.27) * (1.0 - w_lie)
+		# Let the free length settle against the moving shoulders at
+		# walking pace. Keep the outward lift as the gait opens into a run.
+		pitch -= _tail_settle * w_walk * (1.0 - w_run)
 	rot[HumanSkeleton.TAIL if tied else HumanSkeleton.LOOSE_HAIR] = Quaternion(Vector3.BACK, swing.x) * Quaternion(Vector3.RIGHT, pitch)
 
 
