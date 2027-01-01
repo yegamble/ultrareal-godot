@@ -4,6 +4,22 @@ extends TestCase
 ## crash detection for IPC.
 
 
+func test_viewer_interval_preserves_pending_movement_and_radius() -> void:
+	var c := SimClient.new()
+	add(c)
+	c.state = SimClient.State.READY
+	c.viewer_min_interval_ms = 60000
+	c.viewer_min_move_m = 2.0
+	check(c.set_viewer(0, 0, 0, 128, 48), "first send bypasses the interval")
+	check(not c.set_viewer(2, 0, 0, 192, 48), "throttle movement and a radius change")
+	c._viewer_t -= c.viewer_min_interval_ms
+	check(c.set_viewer(2, 0, 0, 128, 48), "movement still measured from the last send")
+	check(c.set_viewer(2, 0, 0, 192, 48, true), "force bypasses the interval")
+	c._viewer_t -= c.viewer_min_interval_ms
+	check(not c.set_viewer(2, 0, 0, 192, 48), "stationary viewer stays quiet after the interval")
+	check(c.set_viewer(2, 0, 0, 192, 64), "changed detail radius alone is enough")
+
+
 func _connect_open(transport: String) -> void:
 	var why: String = SimHarness.unavailable(transport)
 	if why != "" and skip(why):

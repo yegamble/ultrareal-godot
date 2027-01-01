@@ -218,9 +218,13 @@ func set_viewer(x: float, y: float, z: float, load_radius_m: float, detail_radiu
 		return false
 	var now: int = Time.get_ticks_msec()
 	if not force and _viewer_sent:
+		# The viewer is sampled every draw, but even a changed radius
+		# waits for the next send window.
+		if now - _viewer_t < viewer_min_interval_ms:
+			return false
 		var moved: float = Vector2(x - _viewer_last[0], z - _viewer_last[2]).length() + absf(y - _viewer_last[1])
 		var radius_changed: bool = load_radius_m != _viewer_last[3] or detail_radius_m != _viewer_last[4]
-		if now - _viewer_t < viewer_min_interval_ms or (moved < viewer_min_move_m and not radius_changed):
+		if moved < viewer_min_move_m and not radius_changed:
 			return false
 	_viewer_last[0] = x
 	_viewer_last[1] = y
