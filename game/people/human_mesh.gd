@@ -3142,6 +3142,16 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 			if bald:
 				var band := taper[i]
 				v = lerpf(root, band.x, u)
+				# On the 44-column shell, the rear centre is 33 and the
+				# roots behind the ears are seven columns to either side.
+				# Ease low corners toward this line without lifting short
+				# cuts or flattening the natural wave across the nape.
+				if not crowd and ri < 3 and i > 26 and i < 40:
+					var span := absf(i - 33.0)
+					var anchor := roots[26] if i < 33 else roots[40]
+					var chord := lerpf(roots[33], anchor, span / 7.0)
+					var dip := maxf(0.0, chord - root) * smoothstep(0.0, 5.0, span)
+					v += dip * (0.66 if ri < 2 else 0.28)
 				mask = coverage * band.z * smoothstep(cut_end, -0.04, sz - sideburn - upper_reach)
 				# Comb smaller tufts back around the ear. Put the wrap on
 				# the bare forehead so the fibres continue across the temple.
