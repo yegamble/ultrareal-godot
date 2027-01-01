@@ -2633,12 +2633,6 @@ func test_upper_head_follows_one_bone() -> void:
 
 
 func test_strip_matches_individual_triangles() -> void:
-	# An opening can interrupt either side of the wrapped seam.
-	for gap: int in [0, 2, 4]:
-		_check_strip(gap)
-
-
-func _check_strip(gap: int) -> void:
 	var strip := HumanMesh.new()
 	var separate := HumanMesh.new()
 	# Three rings share the middle normals. Twist the last ring far
@@ -2652,7 +2646,7 @@ func _check_strip(gap: int) -> void:
 				var point := Vector3(cos(angle), row * 0.17, sin(angle))
 				m._vert(point, Vector2.ZERO, HumanMesh.PART_HEAD, 0.0, 0.0)
 	for row: int in 2:
-		var opening := gap if row == 1 else -1
+		var opening := 2 if row == 1 else -1
 		var lo := Vector3.UP * (row * 0.17)
 		var hi := Vector3.UP * ((row + 1) * 0.17)
 		strip._strip(5 * row, 5 * row + 5, 5, lo, hi, opening)

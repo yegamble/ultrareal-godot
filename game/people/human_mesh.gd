@@ -318,29 +318,19 @@ func _strip(s0: int, s1: int, n: int, c0: Vector3, c1: Vector3, opening: int = -
 	_idx.resize(at + 6 * quads)
 	# The next quad starts at the end of the current one. Carry the
 	# positions even over an opening, preserving face and normal order.
-	var b := s0
-	var c := s1
 	var pb := _v[s0]
 	var pc := _v[s1]
-	# A shared edge receives contributions from the next quad too.
-	# Carry both sums until then, including the wrapped edge at s0/s1.
-	var na := _normal_sum[s0]
-	var nd := _normal_sum[s1]
 	for i: int in n:
-		var a := b
-		var d := c
-		var i2 := (i + 1) % n
-		b = s0 + i2
-		c = s1 + i2
+		var i2: int = (i + 1) % n
+		var a: int = s0 + i
+		var b: int = s0 + i2
+		var c: int = s1 + i2
+		var d: int = s1 + i
 		var pa := pb
 		var pd := pc
 		pb = _v[b]
 		pc = _v[c]
 		if i == opening:
-			_normal_sum[a] = na
-			_normal_sum[d] = nd
-			na = _normal_sum[b]
-			nd = _normal_sum[c]
 			continue
 		var outward := (pa + pb + pc + pd) * 0.25 - axis
 		# Both faces share the diagonal. Wind each independently, then
@@ -365,12 +355,10 @@ func _strip(s0: int, s1: int, n: int, c0: Vector3, c1: Vector3, opening: int = -
 			_idx[at + 4] = c
 			_idx[at + 5] = d
 		at += 6
-		_normal_sum[a] = na + first + second
-		_normal_sum[d] = nd + second
-		na = _normal_sum[b] + first
-		nd = _normal_sum[c] + first + second
-	_normal_sum[s0] = na
-	_normal_sum[s1] = nd
+		_normal_sum[a] = _normal_sum[a] + first + second
+		_normal_sum[b] += first
+		_normal_sum[c] = _normal_sum[c] + first + second
+		_normal_sum[d] += second
 
 
 ## Closes a ring with a fan to [param center_idx]; [param outward] is the cap normal.
