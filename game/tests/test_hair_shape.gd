@@ -519,6 +519,36 @@ func test_ponytail_spreads_below_the_tie() -> void:
 		check(spans[9].x < 0.55 * middle.x and spans[9].y < 0.55 * middle.y, "tips taper in both views")
 
 
+func test_ponytail_falls_toward_the_back_below_the_tie() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	# Use the same length and head on a thin layer and a raised hood.
+	# At angle zero the ring vertex is on the centre plane in depth.
+	var p := BodyParams.from_identity(Cast.RESIDENTS[1])
+	var mm := 1750.0 / p.height
+	p.top = BodyParams.Top.SHIRT
+	p.ease = 0.012
+	var shirt := HumanMesh.new()
+	shirt.p = p
+	shirt._ponytail()
+	p.top = BodyParams.Top.HOODIE
+	p.ease = 0.030
+	var hood := HumanMesh.new()
+	hood.p = p
+	hood._ponytail()
+	p.top = BodyParams.Top.SHIRT
+	p.chest_d = 0.29 * p.height / 1.75
+	p.ease = 0.012
+	var broad := HumanMesh.new()
+	broad.p = p
+	broad._ponytail()
+	var shoulder_lift := (shirt._v[80].z - broad._v[80].z) * mm
+	check(shoulder_lift > 8.0 and shoulder_lift < 14.0, "make room for a broader back")
+	var below_tie := (shirt._v[0].z - shirt._v[30].z) * mm
+	var hood_lift := (shirt._v[80].z - hood._v[80].z) * mm
+	check(below_tie > 35.0 and below_tie < 46.0, "narrow gap behind the nape")
+	check(hood_lift > 29.0 and hood_lift < 38.0, "give the hood extra clearance")
+
+
 func test_crowd_ponytail_length_flag() -> void:
 	var p := BodyParams.from_identity(BodyParams.canonical("female"))
 	p.hair_style = BodyParams.HAIR_PONYTAIL
@@ -649,10 +679,29 @@ func test_ponytail_ends_separate_in_profile() -> void:
 				tip = i
 		if not check(tip >= 106, "loose lock reaches the last row"):
 			return
+		# Even when swept past the previous ring, the tip must have
+		# four outward faces. The last ring runs from +X toward +Z.
+		var sides := 0
+		for at: int in range(0, m._idx.size(), 3):
+			if m._idx[at + 1] == tip:
+				sides += 1
+		check_eq(sides, 4, "consistent winding around the swept tip")
 		var edge := INF
 		for i: int in range(80, 90):
 			edge = minf(edge, m._v[i].z)
 		var mm := 230.0 / p.head_h
+		# Compare depth near the ends to the middle before the trailing
+		# lock projects over the bundle in profile.
+		var depth: Array[float] = []
+		for row: int in [4, 8]:
+			var front := -INF
+			var back := INF
+			for col: int in 10:
+				var z := m._v[row * 10 + col].z
+				front = maxf(front, z)
+				back = minf(back, z)
+			depth.append(front - back)
+		check(depth[1] > 0.54 * depth[0] and depth[1] < 0.76 * depth[0], "soft taper before the tips")
 		var gap := (edge - m._v[tip - 3].z) * mm
 		var above := INF
 		for i: int in range(70, 80):

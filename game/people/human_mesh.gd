@@ -43,6 +43,9 @@ const PART_PONYTAIL: float = 10.0
 const PART_BAG: float = 11.0
 const PART_COLLAR: float = 12.0
 
+const BAG_BOTTOM := 0.054
+const BAG_HEIGHT := 0.404
+const TAIL_CONTACT := 0.89
 const ARM_SIDES := 14
 const HAND_SIDES := 12
 const BEARD_ROWS := 23
@@ -1879,7 +1882,7 @@ func _bag(pack: bool) -> void:
 	for k in levels.size():
 		var start: int = _v.size()
 		var t: float = levels[k]
-		var c := Vector3(0, p.hip_y + (0.054 + t * 0.404) * s, -0.48 * p.chest_d - (0.077 - t * 0.022) * s)
+		var c := Vector3(0, p.hip_y + (BAG_BOTTOM + t * BAG_HEIGHT) * s, -0.48 * p.chest_d - (0.077 - t * 0.022) * s)
 		var half_w: float = 0.146 * s
 		var half_d: float = 0.097 * s
 		if not pack:
@@ -3909,12 +3912,37 @@ func _crescent_cap(s0: int, n: int, outward: Vector3) -> void:
 		_tri(s0 + k, s0 + n - 2 - k, s0 + n - 1 - k, outward)
 
 
-func _tail_weights(u: float) -> void:
+static func _tail_length(phase: float, scale: float) -> float:
+	return (0.235 + 0.064 * cos(phase)) * scale
+
+
+# Ease over the rim through 38 degrees. The last two rings turn
+# together so the penultimate ring clears the pack during a nod.
+static func _pack_bend(length: float, lower: float) -> Vector3:
+	const BEND := 0.66
+	var angle := BEND * lower
+	return Vector3(0.0, angle - sin(angle), cos(angle) - 1.0) * (length * 0.5 / BEND)
+
+
+# Undo the tip displacement when the pack is removed. The skin weights
+# already include how much of the bend was applied to this person.
+static func ponytail_release(params: BodyParams) -> Vector3:
+	var phase := TAU * float(posmod(params.seed, 43)) / 43.0
+	return -_pack_bend(_tail_length(phase, params.height / 1.75), 1.0) / TAIL_CONTACT
+
+
+func _tail_weights(u: float, lift: float) -> void:
 	var neck: float = u * 0.5
 	var free: float = 0.0 if crowd else smoothstep(0.12, 0.88, u)
 	_wadd(HumanSkeleton.HEAD, (1.0 - neck) * (1.0 - free))
 	_wadd(HumanSkeleton.NECK, neck * (1.0 - free))
-	_wadd(HumanSkeleton.TAIL, free)
+	# Friction with a pack damps the tips during a nod. Keep the tie
+	# free of the chest influence and let the ends keep some swing.
+	var lower := smoothstep(0.50, 1.0, u)
+	var contact := TAIL_CONTACT * lift * lower * lower
+	_wadd(HumanSkeleton.TAIL, free * (1.0 - contact))
+	if contact > 0.0:
+		_wadd(HumanSkeleton.LOOSE_HAIR, free * contact)
 
 
 func _ponytail() -> void:
@@ -3925,7 +3953,18 @@ func _ponytail() -> void:
 	var phase: float = TAU * float(posmod(p.seed, 43)) / 43.0
 	# Sample the narrow tie, the broad fan and the taper on five rings.
 	const TAIL_ROWS := [0.0, 0.12, 0.42, 0.72, 1.0]
-	var length: float = (0.194 if crowd else 0.235 + 0.064 * cos(phase)) * s
+	var length := 0.194 * s if crowd else _tail_length(phase, s)
+	# The upper back and extra cloth can fill the space below the tie.
+	# Preserve the full stand-off over broad shoulders and raised hoods.
+	var back := 0.5 * p.chest_d / s + p.ease
+	var room := 0.0 if crowd or p.top == BodyParams.Top.HOODIE else 1.0 - smoothstep(0.138, 0.154, back)
+	# The top of a pack catches longer ends. Roll the last section
+	# out over it instead of letting the hanging strands cut through.
+	var lift := 0.0
+	if not crowd and p.bag == BodyParams.Bag.PACK:
+		var pack_top := p.hip_y + (BAG_BOTTOM + BAG_HEIGHT) * s
+		# A raised chin also swings shorter ends down toward the rim.
+		lift = 1.0 - smoothstep(0.012 * s, 0.132 * s, root.y - length - pack_top)
 	var prev: int = -1
 	var prev_c: Vector3
 	var first: int = -1
@@ -3935,6 +3974,7 @@ func _ponytail() -> void:
 		var sweep: float
 		var sway: float
 		var adjust := Vector2.ZERO
+		var ends := 0.0
 		if crowd:
 			# The shared collar sits closer to the nape than the detailed
 			# hood. Let the ends curve towards the shoulder below the tie.
@@ -3948,8 +3988,17 @@ func _ponytail() -> void:
 			# the shirt. A folded hood holds the tail farther out.
 			var depth := 0.108 if p.top == BodyParams.Top.HOODIE else 0.086
 			sweep = depth * s * (1.0 - pow(1.0 - u, 2.4))
+			# Let the hair fall closer to the nape and settle on the back.
+			var nape := smoothstep(0.0, 0.34, u) * smoothstep(0.74, 0.34, u)
+			sweep -= room * s * (0.013 * nape + 0.006 * smoothstep(0.67, 1.0, u))
+			# Keep some depth until the last ring. Where space is tight,
+			# grow outwards so the forward edge still clears the fabric.
+			ends = hs * smoothstep(0.56, 0.86, u) * (0.006 - 0.002 * smoothstep(0.88, 1.0, u))
+			sweep += ends * (1.0 - room)
 			sway = 0.019 * hs * u * sin(phase + 5.0 * u)
 		var c: Vector3 = root + Vector3(sway, -length * u, -sweep)
+		if lift > 0.0 and u > 0.50:
+			c += lift * _pack_bend(length, smoothstep(0.50, 1.0, u))
 		var r: float = (0.016 * (1.0 - u) + 0.009 + 0.014 * sin(u * PI) - 0.007 * _g(u - 0.11, 0.09)) * hs
 		# Below the round tie, three broad locks spread across the back.
 		# Shed depth toward the tip without moving the hair into the hood.
@@ -3960,10 +4009,14 @@ func _ponytail() -> void:
 			# Preserve body near the shoulder before the last ring tapers.
 			r += 0.005 * hs * _g(u - 0.78, 0.22)
 			taper = 0.06 + 0.06 * u
+		elif ends > 0.0:
+			var flare := ends / r
+			spread += flare
+			taper -= flare
 		var start: int = _v.size()
 		# Every vertex on a ring shares its skin weights.
 		_wreset()
-		_tail_weights(u)
+		_tail_weights(u, lift)
 		for i: int in n:
 			var th: float = TAU * float(i) / float(n)
 			var offset := Vector3(cos(th) * r, 0.0, sin(th) * r)
@@ -3974,7 +4027,7 @@ func _ponytail() -> void:
 				offset.z *= 1.0 + free * (wave - taper)
 				if ri == n - 1:
 					# Scale the uneven edge with length on the near bundle.
-					offset.y = (0.012 * hs if crowd else 0.003 * s) * sin(th * 2.0 + phase)
+					offset.y = (0.012 * hs if crowd else 0.004 * s) * sin(th * 2.0 + phase)
 			_vert(c + offset, adjust if crowd else Vector2(float(i) / float(n), u), PART_PONYTAIL, u, float(i) / float(n))
 		if prev >= 0:
 			_strip(prev, start, n, prev_c, c)
@@ -3991,16 +4044,16 @@ func _ponytail() -> void:
 	if crowd:
 		_wadd(HumanSkeleton.NECK, 1.0)
 	else:
-		_tail_weights(1.0)
+		_tail_weights(1.0, lift)
 	var tip_uv := _uv[prev] if crowd else Vector2(0, 1)
 	var drop := 0.012 if crowd else 0.0055 * hs
 	var t1: int = _vert(prev_c + Vector3(0, -drop, 0), tip_uv, PART_PONYTAIL, 1.0, 0.0)
 	_cap(prev, n, t1, Vector3.DOWN)
 	if not crowd:
-		_tail_locks(first, hs, phase)
+		_tail_locks(first, hs, phase, lift)
 
 
-func _tail_locks(first: int, hs: float, phase: float) -> void:
+func _tail_locks(first: int, hs: float, phase: float, lift: float) -> void:
 	# Follow two back edges of the near loft. Each smaller lock starts
 	# inside the bundle and separates as the bundle narrows. Stagger
 	# the ends on opposite sides of the centreline.
@@ -4027,14 +4080,17 @@ func _tail_locks(first: int, hs: float, phase: float) -> void:
 				c.z = lerpf(c.z, back - reach, peel)
 				c.x -= side * hs * (offset + 0.005) * peel
 				if row == end:
-					c.y -= hs * (0.012 + 0.002 * cos(phase))
+					c.y -= hs * (0.0145 + 0.0015 * cos(phase))
+					c.z -= hs * 0.002
 			elif end == 8:
 				c.z += hs * 0.004 * peel
 			_wreset()
-			_tail_weights(u)
+			_tail_weights(u, lift)
 			if row == end:
 				var tip := _vert(c, Vector2(0.5, u), PART_PONYTAIL, u, 0.5)
-				_cap(last, 4, tip, Vector3.DOWN)
+				# A swept tip can land outside the last ring in plan view.
+				# Orient all four faces along the lock, even on a pack.
+				_cap(last, 4, tip, c - prev_c)
 				break
 			var r := hs * lerpf(0.0062, 0.0016, smoothstep(0.12, 1.0, t))
 			# Leave enough width to resolve the last section before it tapers.

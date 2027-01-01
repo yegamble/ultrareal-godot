@@ -1195,12 +1195,11 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// Keep the iris darker than the exposed corners during a turn.
 						color = mix(color, L.skin, 0.045 * small * arc);
 						albedo = mix(albedo, color * (1.0 - (0.32 + 0.24 * (1.0 - rim)) * small), eye);
-						// When looking sideways, the exposed rim and the upper
-						// cheek can land on adjacent samples. Carry a little
-						// light along the same curve as the tear trough. Fade
-						// with the aperture and leave the iris and fold distinct.
-						float cheek_roll = 1.0 - smoothstep(0.0, 0.018, abs(orbit_edge - 0.022));
-						albedo *= 1.0 + 0.63 * arc * clear_rim * open_lid * (1.0 - centred) * cheek_roll;
+						// A sideways glance exposes a narrow bright rim. A
+						// forward gaze leaves a weaker, broader reflection on
+						// the cheek. Both fade on closure.
+						float cheek_roll = 1.0 - smoothstep(0.0, 0.018 + 0.009 * centred, abs(orbit_edge - 0.022));
+						albedo *= 1.0 + (0.63 - 0.51 * centred) * arc * clear_rim * open_lid * cheek_roll;
 						// Seen from the street, the upper lashes share a pixel
 						// with the exposed iris. Even at the outer corner the
 						// shadow should attenuate all three colour channels.
