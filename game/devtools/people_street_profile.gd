@@ -127,6 +127,8 @@ func _capture_profile(p: Person, mode: String) -> bool:
 				return false
 			samples.append(image)
 		if walker:
+			if i == 0 and not _check_walker_rest(samples):
+				passed = false
 			if i == 2:
 				return _check_walker_mouth(samples) and passed
 			# Test both front eyes and the unobstructed eye at 43 degrees.
@@ -207,6 +209,21 @@ func _capture_profile(p: Person, mode: String) -> bool:
 			if seams[SAMPLES / 2] > 0.05:
 				passed = false
 	return passed
+
+
+# In this frontal crop the ends sit four pixels to either side of
+# the centre. A strong centre alone can be a pursed dot or a flat bar.
+static func walker_rest_passes(dip: Vector3) -> bool:
+	return dip.y >= 20.0 and dip.y <= 47.0 and minf(dip.x, dip.z) >= 0.50 * dip.y and maxf(dip.x, dip.z) <= 0.85 * dip.y
+
+
+static func _check_walker_rest(samples: Array[Image]) -> bool:
+	var shaped := 0
+	for frame: Image in samples:
+		if walker_rest_passes(Cast.lip_crease(frame, Vector2i(161, 125))):
+			shaped += 1
+	print("Walker resting mouth passing ", shaped, "/", samples.size())
+	return samples.size() == SAMPLES and shaped > SAMPLES / 2
 
 
 # A dark centre can pass the lid check while looking like a dot.

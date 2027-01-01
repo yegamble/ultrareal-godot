@@ -602,6 +602,19 @@ func test_lip_crease_tracks_each_corner() -> void:
 	check_eq(Capture.lip_crease(patch, centre), Vector3(40, 60, 10), "independent rows and partial coverage")
 
 
+func test_walking_lip_crease_keeps_both_tapered_corners() -> void:
+	const Street = preload("res://devtools/people_street_profile.gd")
+	for side: int in [0, 2]:
+		var dip := Vector3(16, 27, 16)
+		check(Street.walker_rest_passes(dip), "visible seam")
+		check(not Street.walker_rest_passes(dip * 0.5), "faded lips")
+		check(not Street.walker_rest_passes(dip * 2.0), "heavy seam")
+		dip[side] = 12.5
+		check(not Street.walker_rest_passes(dip), "pursed corner")
+		dip[side] = 25.0
+		check(not Street.walker_rest_passes(dip), "bar into cheek")
+
+
 func test_nape_shadow_uses_crown_as_local_reference() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var image := Image.create(32, 40, false, Image.FORMAT_RGB8)

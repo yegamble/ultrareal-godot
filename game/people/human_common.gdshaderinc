@@ -944,8 +944,11 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// Stubble has its own grazing response below.
 						if (L.stubble == 0.0) {
 							float profile = smoothstep(0.22, 0.70, -sign(uv.x) * L.eye_side);
-							taper *= 1.0 - 0.82 * profile;
-							corner_width += 0.13 * still * profile;
+							// At street scale the outer lip shares a pixel with
+							// skin. Preserve part of its shadow into each corner
+							// without thickening the seam in profile.
+							taper *= 0.50 - 0.32 * profile;
+							corner_width += still * (0.06 + 0.07 * profile);
 						}
 #endif
 						lips *= 1.0 - 0.42 * taper;
