@@ -384,7 +384,9 @@ func _process(delta: float) -> void:
 
 
 func _process_body(delta: float) -> void:
-	if transport == null:
+	# IPC can retain FAILED after delivering Bye and seeing EOF together.
+	# A scene waiting one more frame must not reopen a completed shutdown.
+	if transport == null or state == State.CLOSED:
 		return
 	var update_start := FrameProbe.begin()
 	transport.update()

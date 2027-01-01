@@ -185,6 +185,32 @@ func test_frames_before_failure_are_delivered() -> void:
 	check_eq(t.poll(out, 1 << 20), 1, "buffered frame delivered after the failure")
 
 
+# The last reply and EOF can arrive in the same frame. Keep the actual
+# IPC buffering and close paths, with a deterministic peer response.
+class ClosingPeer extends SimIpcTransport:
+	func send(frame: PackedByteArray) -> void:
+		if SimProto.frame_type(frame) == SimProto.SHUTDOWN:
+			_asm.feed(SimProto._simple(SimProto.BYE, SimProto.frame_req(frame)))
+			_fail("connection to the core closed")
+
+
+func test_ipc_buffered_bye_stays_closed_on_later_frames() -> void:
+	var c := SimClient.new()
+	add(c)
+	c.transport = ClosingPeer.new()
+	c.transport.status = SimTransport.Status.OPEN
+	c.state = SimClient.State.READY
+	var events: Array[String] = []
+	c.bye_received.connect(func() -> void: events.append("bye"))
+	c.connection_failed.connect(func(reason: String) -> void: events.append(reason))
+	check(await c.shutdown_and_close(), "delivered the buffered Bye")
+	check_eq(c.state, SimClient.State.CLOSED, "completed shutdown")
+	# GameWorld can yield once more for a pending overview request.
+	await frames(2)
+	check_eq(c.state, SimClient.State.CLOSED, "still closed after the extra frame")
+	check_eq(events, ["bye"], "no spurious connection failure")
+
+
 func test_ipc_socket_closed_between_update_and_poll() -> void:
 	var t := SimIpcTransport.new()
 	t._asm.feed(SimProto.encode_shutdown(9).slice(0, 12))
