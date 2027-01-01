@@ -32,3 +32,9 @@ Minimum moving iris contrast was 12.9%. The Medium turn blink peaked at 18.6 lev
 On Linux Godot 4.5.2 with a four CPU quota and Vulkan llvmpipe, five detailed and 123 shared people stayed present. With 24 warmed draws per version including readback, Laptop median changed from 1204 to 1162 ms and Medium from 1112 to 1158 ms. Paired blocks varied in both directions. Counts held at 35 draws and 974,985 primitives in Laptop sun, 15 and 324,995 in Medium shade. These results cannot predict M2 or Neo frame rates.
 
 Reusing adjacent vertex normals saved about 0.1 ms per 43 head strips. It cost 0.71 ms at the paired median over 400 complete builds with 10 identities and alternating order. Removed that experiment. All 45 controlled render files matched byte for byte after removal. The final shader adds one smoothstep in the near brow region. No mesh, simulation or crowd budget changes.
+
+## Native flight stall
+
+The first local full run failed on Low native flight frame 211 at 330.422 ms. The trace put 328.467 ms between callbacks, 0.893 ms in physics and 0.047 ms in people. The separate heartbeat was on time. In 130 of 131 Linux samples the main thread was in `hrtimer_nanosleep` on CPU 2. Its runtime and queue counters were flat from +3.0 to +328.3 ms. At +330.7 ms that CPU reported another 32 steal ticks (320 ms). No quota throttling appeared in this window.
+
+This is consistent with a late wake on a stalled virtual CPU even while another CPU serviced the heartbeat. Steal accounting can arrive late and belongs to the CPU. It cannot be subtracted from the frame or used to explain the historical 255.7 ms stall without a matching trace. Keep the 250 ms test unchanged.
