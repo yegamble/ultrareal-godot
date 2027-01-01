@@ -946,6 +946,29 @@ func test_eye_band_needs_adjacent_rows_and_columns() -> void:
 		check_eq(Capture.eye_band(patch, centre), Vector2(0.5, 3), "ignore the brow and a separate dot")
 
 
+func test_walker_brow_shades_only_the_inner_lid() -> void:
+	const Capture = preload("res://devtools/people_street_profile.gd")
+	var patch := Image.create(9, 9, false, Image.FORMAT_RGB8)
+	var eye := Vector2i(4, 3)
+	for side: int in [-1, 1]:
+		patch.fill(Color8(200, 200, 200))
+		patch.fill_rect(Rect2i(0, 0, 9, 2), Color8(180, 180, 180))
+		patch.fill_rect(Rect2i(3, 2, 3, 3), Color8(100, 100, 100))
+		check(not Capture.walker_eye_passes(patch, eye, side), "isolated dark pupil")
+		var inner := Rect2i(3 + side * 3, 0, 3, 2)
+		patch.fill_rect(inner, Color8(150, 150, 150))
+		check(Capture.walker_eye_passes(patch, eye, side), "shadow toward the nose")
+		check(not Capture.walker_eye_passes(patch, eye, -side), "wrong edge")
+		patch.fill_rect(Rect2i(0, 0, 9, 2), Color8(150, 150, 150))
+		check(not Capture.walker_eye_passes(patch, eye, side), "uniform dark band")
+		patch.fill_rect(Rect2i(0, 0, 9, 2), Color8(180, 180, 180))
+		patch.fill_rect(inner, Color8(150, 150, 150))
+		patch.fill_rect(Rect2i(3, 2, 3, 3), Color8(200, 200, 200))
+		check(not Capture.walker_eye_passes(patch, eye, side), "missing pupil")
+	patch.fill(Color.BLACK)
+	check(not Capture.walker_eye_passes(patch, eye, 1), "unlit cheek")
+
+
 func test_brow_shadow_uses_paired_rows_and_local_skin() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var patch := Image.create(3, 12, false, Image.FORMAT_RGB8)

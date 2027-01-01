@@ -1058,7 +1058,8 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// lit where it rolls forward. A deeper fold already casts
 						// this shadow through the occlusion term above.
 						float under_brow = smoothstep(0.018, 0.054, min(q.y, 0.016 - dy));
-						albedo *= 1.0 - 0.15 * (small - mature) * taper * hollow * under_brow;
+						// Shade the inner corner more deeply as it meets the bridge.
+						albedo *= 1.0 - (0.15 + 0.26 * medial) * (small - mature) * taper * hollow * under_brow;
 					}
 					// At a grazing angle the canthus and the lash merge into
 					// one sample. Carry the skin fold a little farther toward

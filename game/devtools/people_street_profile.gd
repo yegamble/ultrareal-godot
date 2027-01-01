@@ -4,7 +4,7 @@ extends "res://devtools/people_world_preview.gd"
 ## Keep the scene, traffic, population and temporal upscaling in the capture.
 ## Append hold-lid to hold 43° for 48 more draws without resetting history.
 ## Check street1-11..23, 35..47 and 59..71 independently in a fresh directory.
-## Append walker instead for the closed mouth and tied hair at walking tick 65.
+## Append walker instead for the eyes, closed mouth and tied hair at walking tick 65.
 
 const Cast = preload("res://devtools/people_five_metres.gd")
 const POSITION := Vector3(-3.130907, 12.94445, -19.25928)
@@ -128,7 +128,16 @@ func _capture_profile(p: Person, mode: String) -> bool:
 			samples.append(image)
 		if walker:
 			if i == 2:
-				return _check_walker_mouth(samples)
+				return _check_walker_mouth(samples) and passed
+			# Test both front eyes and the unobstructed eye at 43 degrees.
+			for x: int in ([154, 169] if i == 0 else [152]):
+				var lit := 0
+				for image: Image in samples:
+					if walker_eye_passes(image, Vector2i(x, 108), 1 if x == 154 else -1):
+						lit += 1
+				print("Walker brow and pupil at ", x, " passing ", lit, "/", samples.size())
+				if lit <= samples.size() / 2:
+					passed = false
 			continue
 		# Check each hold separately before trimming to the first block.
 		if i <= 1:
@@ -203,6 +212,27 @@ func _capture_profile(p: Person, mode: String) -> bool:
 			if seams[SAMPLES / 2] > 0.05:
 				passed = false
 	return passed
+
+
+# Compare the upper lid on either side of the pupil with the cheek in
+# the same three columns. A dark band across the whole eye should fail.
+static func walker_eye_passes(image: Image, eye: Vector2i, toward_nose: int) -> bool:
+	var inner := eye.x + 3 * toward_nose
+	var outer := eye.x - 3 * toward_nose
+	var inside := _walker_contrast(image, inner, eye.y, false)
+	var outside := _walker_contrast(image, outer, eye.y, false)
+	var pupil := _walker_contrast(image, eye.x, eye.y, true)
+	return (inside >= 0.20 and inside <= 0.35 and outside >= 0.03 and outside <= 0.15
+			and pupil >= 0.40 and pupil <= 0.65)
+
+
+static func _walker_contrast(image: Image, x: int, y: int, pupil: bool) -> float:
+	var cheek := _patch_light(image, x - 1, y + 4, 3, 2) / 6.0
+	if cheek <= 0.0:
+		return 0.0
+	if pupil:
+		return 1.0 - _patch_light(image, x - 1, y - 1, 3, 3) / (9.0 * cheek)
+	return 1.0 - _patch_light(image, x - 1, y - 3, 3, 2) / (6.0 * cheek)
 
 
 # The walker's lips sit next to the silhouette. A dark background can
