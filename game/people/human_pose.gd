@@ -1256,6 +1256,7 @@ func _walk_cheek(dt: float, previous_timer: float) -> void:
 
 func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> void:
 	var upper_start := Time.get_ticks_usec() if trace_near else 0
+	var has_target := look_at_dir.length_squared() > 0.01
 	var stoop := p.stoop
 	var bag := p.bag
 	var walk: float = w_walk * (1.0 - w_sit)
@@ -1468,7 +1469,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 			var nod: float = sin(PI * smoothstep(0.76, 0.85, turn))
 			head_p += 0.12 * nod - 0.045 * _gest
 			spine_p += 0.04 * _gest + 0.026 * nod
-			if look_at_dir.length_squared() > 0.01:
+			if has_target:
 				# Briefly glance aside when finding the next phrase.
 				glance = smoothstep(0.13, 0.19, turn) * (1.0 - smoothstep(0.25, 0.31, turn))
 				head_p += 0.08 * glance
@@ -1540,6 +1541,15 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 			react_lean = 0.1 * react_w
 			arm_l = lerpf(arm_l, 0.35, react_w * 0.6)
 			arm_r = lerpf(arm_r, 0.35, react_w * 0.6)
+	var waiting := activity == ACT_IDLE and outdoors and reaction == REACT_NONE and talk_phase < 0.0
+	var tracking := waiting and has_target
+	if tracking:
+		# A small height difference stays in the eyes. Ease the neck
+		# in before the eyes reach their vertical limit (~12 degrees)
+		# and stop short of a deep bow for a passing glance.
+		var elevation := atan2(look_at_dir.y, Vector2(look_at_dir.x, look_at_dir.z).length())
+		var pitch := clampf(elevation * (0.60 + 0.25 * _seed_f), -0.25, 0.25)
+		head_p = -pitch * smoothstep(0.16, 0.30, absf(elevation))
 	# Apply the same time constant to related joints. Reuse their
 	# exponential weights, computed once per update.
 	var blend: float = 1.0 - exp(-6.0 * dt)
@@ -1563,7 +1573,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	var look := _walking_look(dt, walk)
 	if activity == ACT_WORK:
 		look *= 0.18
-	if look_at_dir.length_squared() > 0.01:
+	if has_target:
 		look = clampf(wrapf(atan2(look_at_dir.x, look_at_dir.z) - _heading_s, -PI, PI), -1.1, 1.1)
 		if activity == ACT_TALK:
 			look = clampf(look + _look_target * 0.12 + glance * (0.34 if _bias > 0.0 else -0.34), -1.1, 1.1)
@@ -1571,8 +1581,6 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 		look = clampf(wrapf(atan2(-react_dir.x, -react_dir.z) - _heading_s, -PI, PI), -1.2, 1.2)
 	if w_lie > 0.5:
 		look = 0.25 * signf(_seed_f - 0.5)
-	var waiting: bool = activity == ACT_IDLE and outdoors and reaction == REACT_NONE and talk_phase < 0.0
-	var tracking: bool = waiting and look_at_dir.length_squared() > 0.01
 	var next_yaw: float = lerpf(_look_yaw, look, 1.0 - exp(-_head_dt(dt) * 6.5))
 	# Eyes reach an unexpected passer before the head can reverse course.
 	if tracking:
@@ -1634,7 +1642,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	var incline := _head_incline * upright * (1.0 - 0.65 * w_run) * (1.0 - 0.42 * absf(_look_yaw))
 	rot[HumanSkeleton.HEAD] *= Quaternion(Vector3.BACK, incline)
 	var eyes_start := Time.get_ticks_usec() if trace_near else 0
-	var walking_glance := activity == ACT_WALK and reaction == REACT_NONE and look_at_dir.length_squared() <= 0.01
+	var walking_glance := activity == ACT_WALK and reaction == REACT_NONE and not has_target
 	if previous_timer <= dt or _release_strength != 0.0:
 		if walking_glance and speech == Vector2.ZERO and not airborne and walk > 0.5:
 			_walk_cheek(dt, previous_timer)
@@ -1644,7 +1652,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	# it when walking resumes. Speech takes over the corner immediately.
 	if _release_strength == 0.0 and glance_release != 0.0:
 		glance_release = 0.0 if activity == ACT_TALK else move_toward(glance_release, 0.0, 7.0 * dt)
-	if turn >= 0.0 and reaction == REACT_NONE and look_at_dir.length_squared() > 0.01:
+	if turn >= 0.0 and reaction == REACT_NONE and has_target:
 		_follow_partner(turn, dt)
 	elif tracking:
 		_track_eyes(look_at_dir, 0.0, dt)

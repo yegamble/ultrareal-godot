@@ -3028,6 +3028,46 @@ func test_vehicle_glance_budget() -> void:
 	traffic.free()
 
 
+func test_passing_gaze_shares_height_and_returns_to_level() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	const HEADING := -0.78
+	var body := BodyParams.from_identity(Cast.RESIDENTS[1])
+	var facing := Basis(Vector3.UP, HEADING)
+	for hz: int in [30, 60, 120]:
+		for rise: float in [-0.48, 0.48, -0.15]:
+			var pose := HumanPose.new(body)
+			pose.outdoors = true
+			pose.snap(Vector3.ZERO, HEADING)
+			pose._look_timer = 3.0  # Return straight ahead, without a second glance.
+			var dt := 1.0 / hz
+			var label := "rise %.2f at %d Hz" % [rise, hz]
+			var worst := 0.0
+			# The passer approaches off centre, finishing 1.25 m away.
+			for tick: int in hz:
+				var distance := 0.8 * (1.0 - (tick + 1) * dt)
+				pose.look_at_dir = facing * Vector3(0.52, rise, 1.14 + distance)
+				pose.update(dt)
+				if tick >= 2 * hz / 3:
+					var head := (pose.root * pose.fk()[HumanSkeleton.HEAD]).basis
+					worst = maxf(worst, _eye_axis(head, pose.attention).angle_to(pose.look_at_dir))
+			check(pose.attention.w == 1.0 and worst < deg_to_rad(1.0),
+				"%s gaze misses by %.2f degrees" % [label, rad_to_deg(worst)])
+			if absf(rise) < 0.2:
+				check(absf((pose.head_rotation() * Vector3.BACK).y) < 0.02, label + " small glance stays in the eyes")
+				continue
+			check(signf(rise) * pose.attention.y > 0.0 and absf(pose.attention.y) < 0.009, label + " eyes retain travel")
+			pose.look_at_dir = Vector3.ZERO
+			for tick: int in hz / 10:
+				pose.update(dt)
+			var returning := (pose.root * pose.fk()[HumanSkeleton.HEAD]).basis
+			check(pose.attention.w == 1.0 and signf(rise) * returning.z.y > 0.08 and _eye_axis(returning, pose.attention).angle_to(facing.z) < deg_to_rad(1.0),
+				label + " gaze levels before the neck")
+			for tick: int in hz:
+				pose.update(dt)
+			check(pose.attention == Vector4.ZERO and absf((pose.head_rotation() * Vector3.BACK).y) < 0.02,
+				label + " undo the tilt before resuming idle")
+
+
 func test_passing_gaze_release() -> void:
 	var d := BodyParams.canonical("female")
 	d.appearance_seed = 442
