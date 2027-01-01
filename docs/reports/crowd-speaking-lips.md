@@ -8,7 +8,9 @@ In [MOT17-09](https://motchallenge.net/sequenceVideos/MOT17-09-DPM-raw.mp4#t=4.2
 
 The same five residents hold a speaking pose on Laptop. The rows show d7e29f4, the first trial and the revision, from top to bottom. In the original, the shader widened a contact shadow across the opening and then shaded the interior again. At this scale a single pixel can see both lip rims. The first trial counted only the fraction covered by the opening. That restored light on four faces but almost erased the narrow opening below the moustache. The revision keeps contact shading as the visible interior narrows. It leaves the closed pose alone.
 
-Run `res://devtools/people_five_metres.gd` with `-- <output> residents Laptop speech`, fixed 60 Hz and the automatic render loop disabled. The script holds tick 132 under skylight and checks the image after 12 draws. Median centre luma (0.299 R + 0.587 G + 0.114 B) relative to the surrounding strips went from 23% to 38% to 33%. On the third face the test uses the adjacent lip rims to avoid sampling facial hair. Its opening retained 64%, 85% and 73% of their brightness. The new check rejects both earlier images.
+Run `res://devtools/people_five_metres.gd` with `-- <output> residents Laptop speech`, fixed 60 Hz and the automatic render loop disabled. The script holds tick 132 under skylight and checks the image after 12 draws. Median centre luma (0.299 R + 0.587 G + 0.114 B) relative to the surrounding strips went from 23% to 38% to 33%. The original one-row measurement of the third face retained 64%, 85% and 73% of the adjacent lip rims' brightness.
+
+The dark band on this profile now spans two rows. Measuring both rows in the historical crops above at x = 307 and y = 53, 181 and 309 gives 66.9%, 95.4% and 76.1%. The washed-out trial still exceeds the 82% ceiling. Each dark row must also clear the 22% floor.
 
 ## Changing the light and angle
 

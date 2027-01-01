@@ -167,6 +167,31 @@ func test_mouth_profile_ahead_of_the_chin() -> void:
 			check(lead.x < 1.0 and lead.y < 0.0, "a leading chin retains its shape")
 
 
+func _outline_mm(m: HumanMesh, level: float, across: Vector3) -> float:
+	var row := m._jaw_start + m._jaw_columns * HumanMesh.HEAD_LEVELS.find(level)
+	var edge := -INF
+	for col: int in m._jaw_columns:
+		edge = maxf(edge, m._v[row + col].dot(across))
+	return 1000.0 * edge
+
+
+func test_lower_cheek_rounds_into_narrow_jaws_on_a_turn() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	# Check the exposed contour of the actual rings on both turns. A
+	# straight slope from cheekbone to jaw makes the chin look pointed.
+	var yaw := deg_to_rad(20.0)
+	for index: int in [0, 1, 3]:
+		var m := _profile_mesh(BodyParams.from_identity(Capture.RESIDENTS[index]), false)
+		for side: int in [-1, 1]:
+			var across := Vector3(side * cos(yaw), 0.0, sin(yaw))
+			var arch := _outline_mm(m, 0.380, across)
+			var cheek := _outline_mm(m, 0.260, across)
+			var jaw := _outline_mm(m, 0.139, across)
+			var bow := cheek - lerpf(jaw, arch, inverse_lerp(0.139, 0.380, 0.260))
+			check(bow > 0.8 and bow < 3.5, "lower cheek stays just outside the chord in mm")
+			check(arch > cheek and cheek > jaw, "keep the taper on both sides")
+
+
 func test_chin_pad_turns_forward_above_the_throat() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	# Sample the silver walker and a resident with a leading chin.
@@ -1450,6 +1475,24 @@ func test_stubble_tracks_the_weaker_cheek_across_the_pan() -> void:
 			image.fill_rect(strip, Color8(dark, dark, dark))
 			check_near(Capture.stubble_level(image, mouth), 0.80, 0.001, "a dark edge on either cheek")
 			image.fill_rect(strip, Color8(shade, shade, shade))
+
+
+func test_speaking_profile_samples_both_lip_rims() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(3, 9, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(1, 4)
+	image.fill(Color8(50, 50, 50))
+	image.fill_rect(Rect2i(0, 3, 3, 1), Color8(41, 41, 41))
+	image.fill_rect(Rect2i(0, 4, 3, 1), Color8(29, 29, 29))
+	image.fill_rect(Rect2i(0, 5, 3, 1), Color8(27, 27, 27))
+	image.fill_rect(Rect2i(0, 6, 3, 1), Color8(45, 45, 45))
+	check_near(Capture.speaking_lip_levels(image, centre, 1, true).x, 56.0 / 86.0, 0.001, "two dark rows between the rims")
+	check_near(Capture.speaking_lip_levels(image, centre, 1, false).x, 29.0 / 50.0, 0.001, "clean skin outside the lips")
+	image.fill_rect(Rect2i(0, 4, 3, 2), Color8(40, 40, 40))
+	check(Capture.speaking_lip_levels(image, centre, 1, true).x > 0.82, "washed out opening still fails")
+	image.fill_rect(Rect2i(0, 4, 3, 1), Color.BLACK)
+	var seam := Capture.speaking_lip_levels(image, centre, 1, true)
+	check(seam.x > 0.30 and seam.y < 0.22, "a black seam fails even with a plausible mean")
 
 
 func test_jaw_shadow_separates_shelter_from_light_gradient() -> void:

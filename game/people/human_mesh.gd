@@ -693,6 +693,7 @@ var _nose: float
 var _cheek: float
 var _fullness: float
 var _jaw_taper: float
+var _lower_cheek: float
 var _brow_depth: float
 var _alar_width: float
 var _orbit_depth: float
@@ -1008,6 +1009,12 @@ func _face_r(cx: float, sz: float, v: float, neck_radius: float = -1.0) -> float
 		r -= 0.0022 * (p.head_h / 0.23) * _under_arch(sz, v)
 	if v >= 0.42:
 		return r
+	# Round the exposed cheek on a turn. Spread the rise farther
+	# back towards the ear, fading sooner at the mouth and chin.
+	if _lower_cheek > 0.0 and v > 0.095 and v < 0.39 and sz > -0.24 and sz < 0.90:
+		var offset := (sz - 0.36) / (0.60 if sz < 0.36 else 0.54)
+		var side := 1.0 - offset * offset
+		r += _lower_cheek * side * side * smoothstep(0.095, 0.30, v) * smoothstep(0.39, 0.24, v)
 	var neck: float = neck_radius if neck_radius >= 0.0 else _neck_r(sz)
 	var taper: float = smoothstep(-0.095, 0.055, v) * smoothstep(-0.95, -0.05, sz)
 	neck *= (1.0 - 0.23 * taper) * smoothstep(0.42, 0.30, v)
@@ -1061,6 +1068,11 @@ func _trunk(n: int) -> void:
 	_orbit_depth = face_rng.randf_range(0.0018, 0.0035) * maturity
 	_alar_width = face_rng.randf_range(0.0125, 0.017)
 	_jaw_taper = maturity * (0.065 if p.sex == BodyParams.SEX_MALE else 0.12) * (1.3 - 0.65 * p.build)
+	# The width and taper traits can compound on narrower jaws.
+	# Limit the extra tissue to 1.8% of head height on detailed adults.
+	if not crowd and p.age > 18.0:
+		var jaw_width := (1.0 + _jaw) * (1.0 - _jaw_taper)
+		_lower_cheek = p.head_h * clampf(0.155 * (0.96 - jaw_width), 0.0, 0.018) * smoothstep(18.0, 22.0, p.age)
 	_eye_offset = face_rng.randf_range(-0.003, 0.0028)
 	_orbit_fit = 0.60 * smoothstep(18.0, 22.0, p.age)
 	_chin_width = face_rng.randf_range(0.019, 0.033)
