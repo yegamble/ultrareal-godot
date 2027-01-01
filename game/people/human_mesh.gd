@@ -3980,6 +3980,9 @@ func _ponytail() -> void:
 	var phase: float = TAU * float(posmod(p.seed, 43)) / 43.0
 	# Sample the narrow tie, the broad fan and the taper on five rings.
 	const TAIL_ROWS := [0.0, 0.12, 0.42, 0.72, 1.0]
+	# Extra depth in metres on the ten near rings. Let the hair open
+	# out below the tie and gather again at the staggered tips.
+	const LOWER_FAN := [0.0, 0.0, 0.0, 0.0, 0.0, 0.007, 0.008, 0.005, 0.002, 0.0]
 	var length := 0.194 * s if crowd else _tail_length(phase, s)
 	# The upper back and extra cloth can fill the space below the tie.
 	# Preserve the full stand-off over broad shoulders and raised hoods.
@@ -4052,6 +4055,10 @@ func _ponytail() -> void:
 				var wave := 0.0 if crowd else 0.16 * sin(3.0 * th + phase + 4.5 * u)
 				offset.x *= 1.0 + free * (spread + wave)
 				offset.z *= 1.0 + free * (wave - taper)
+				# Only the rear half moves, including both loose lock
+				# anchors. Keep the original clearance on the collar side.
+				if not crowd and i >= 6:
+					offset.z -= hs * LOWER_FAN[ri]
 				if ri == n - 1:
 					# Scale the uneven edge with length on the near bundle.
 					offset.y = (0.012 * hs if crowd else 0.004 * s) * sin(th * 2.0 + phase)

@@ -730,7 +730,7 @@ func test_ponytail_ends_separate_in_profile() -> void:
 		# Compare depth near the ends to the middle before the trailing
 		# lock projects over the bundle in profile.
 		var depth: Array[float] = []
-		for row: int in [4, 8]:
+		for row: int in range(4, 9):
 			var front := -INF
 			var back := INF
 			for col: int in 10:
@@ -738,7 +738,11 @@ func test_ponytail_ends_separate_in_profile() -> void:
 				front = maxf(front, z)
 				back = minf(back, z)
 			depth.append(front - back)
-		check(depth[1] > 0.54 * depth[0] and depth[1] < 0.76 * depth[0], "soft taper before the tips")
+		# Widening only the last two rows still leaves a thin strip in profile.
+		check(depth[1] > 0.95 * depth[0] and depth[1] < 1.15 * depth[0], "open gradually below the tie")
+		check(depth[2] > 0.85 * depth[0] and depth[2] < 1.15 * depth[0], "keep depth through the middle")
+		check(depth[3] > 0.75 * depth[0] and depth[3] < depth[0], "keep the fan open above the tips")
+		check(depth[4] > 0.54 * depth[0] and depth[4] < 0.76 * depth[0], "soft taper before the tips")
 		var gap := (edge - m._v[tip - 3].z) * mm
 		var above := INF
 		for i: int in range(70, 80):
