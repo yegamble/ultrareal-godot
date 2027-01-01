@@ -35,7 +35,21 @@ Godot 4.5.2 on Linux with four CPUs and Vulkan llvmpipe. The 1600×900 FSR2 fixt
 
 Pooled medians fell 3.4% and 5.1%. Across 16 adjacent pairs of three-draw blocks the median difference was +29 ms on Laptop and −68 ms on Medium. Timing noise precludes a speed claim. No M2-class GPU or Mac was available. The historical 255.7 ms hitch remains open.
 
-The tail still moves like one stiff strip with a uniform outline. Next compare the fan and separated ends in the first clip. The lower lip projects by less than a pixel at this scale and needs a clean side reference before changing its shape. The Tier 2 character task remains open.
+## Follow-up on the ponytail
+
+The tied hair still looked like a strip. In MOT17-09 the dark centre widened from 10 to 15 px at 7.80 s and from 10 to 14 px at 8.13 s. Use the median longest run below luma 100 on rows 174–180 and 190–196, starting at x 357 and 423 respectively with a 19 px window. The direction held at 90 and 110. MOT17-02 helped check the shaded hairline but did not give a comparable side view of the tail.
+
+![Five metres, front, 43 degrees and profile. Top to bottom show 5a4cf47, first trial and integrated change](../screenshots/realism/tied-fan-street.png)
+
+At the same game tick, measure x 183–206 on rows 126–132 and 144–150 below luma 24. The profile stayed 6 → 6 px in the original and when widening only near the ends. Moving the extra depth higher on the rear half gave 6 → 8 px in the trial and **6 → 7 px in the integrated capture**. All 13 integrated holds widened at thresholds 22, 24 and 26. These are repeated draws of one pose. Background and exposure affect the count.
+
+![Same order, draws 11, 17 and 23 at 4×](../screenshots/realism/tied-fan-detail.png)
+![Before and after pairs for Laptop sun, Medium sun and older residents in shade](../screenshots/realism/tied-fan-angles.png)
+![Medium turn, original above revision](../screenshots/realism/tied-fan-turn.png)
+
+The old profile narrowed too early at row 7 in 17 of 43 variations. The first trial passed that check, but 15 variations still lost depth at row 6. The regression now checks rows 5 through 8 against row 4. All 72 hair tests passed, as did the clothing checks. The ten shared meshes and eight other near meshes were byte-identical to 5a4cf47. Both tied heads retained vertex counts and triangle order. Independent review still saw a regular hook at the outer lock. The turn shows the ends swinging together. The Tier 2 character task remains open.
+
+Repeating the 128-person benchmark with this change held draws and primitives constant. Laptop readback medians were 1,354 → 1,494 ms and 1,360 → 1,267 ms in reverse order. Medium gave 1,422 → 1,513 and 1,394 → 1,385 ms. Pooled medians rose 2.2% and 3.4%, while the median paired differences were −32 and +1 ms. The change adds no per-frame work in the animation code. The rendering cost on laptop hardware remains unverified.
 
 ## Walk follow-up
 
@@ -48,3 +62,5 @@ The viewer block sent nothing. Checking the send interval first avoids measuring
 At 41f270a the Laptop walk reached 87.39 ms on people (p99 8.26 ms). The 49.86 ms webbing interval included checks on people with no bag, so the trace now distinguishes skipped checks from real satchel updates. Skipping the seated lift calculation while upright preserved all 4,200 sampled poses across ten wearers, including long-frame recovery. The separate 128-person stress run averaged 8.71 ms with a 40.96 ms peak.
 
 At 4c24174 the standard Laptop walk spent 117.01 of 118.49 ms checking visibility on frame 1824. A separate 128-resident replay gave median scans below 0.30 ms across moving, stationary, mixed, delayed and late arrivals. Four lookup and interpolation trials showed no consistent saving, so the original sampling code stays. The standard walk now retains the complete scan window and hidden population with each peak for comparison with Linux scheduler samples.
+
+At 5a4cf47 native High frame 657 spent 96.28 ms on people. Visibility took 0.13 ms for 34 residents including 11 hidden. One detailed rig took 45.83 ms. The external Linux sampler had a 54.20 ms gap and the surrounding window recorded 80 ms of vCPU steal. This does not establish the cause of the hitch. The local suite passed 746 of 747 Godot tests. All timing limits remain unchanged.
