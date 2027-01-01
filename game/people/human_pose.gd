@@ -547,8 +547,11 @@ func _update(dt: float, trace_near: bool = false) -> void:
 		snap(pos, heading)
 		ds = 0.0
 	var inst_v: float = ds / maxf(dt, 1e-4)
-	speed = lerpf(speed, inst_v, 1.0 - exp(-dt / 0.25)) if dt > 0.0 else speed
-	_heading_s = lerp_angle(_heading_s, heading, 1.0 - exp(-dt * (7.0 if speed > 0.3 else 4.0)))
+	# Speed, running and the slower standing adjustments share a
+	# quarter-second time constant. Recompute once per recovery step.
+	var speed_blend := 1.0 - exp(-dt * 4.0)
+	speed = lerpf(speed, inst_v, speed_blend) if dt > 0.0 else speed
+	_heading_s = lerp_angle(_heading_s, heading, 1.0 - exp(-dt * 7.0) if speed > 0.3 else speed_blend)
 	var sit_t: float = 1.0 if _wants_sit() else 0.0
 	if activity == ACT_WALK or activity == ACT_IDLE:
 		sit_t = clampf((pos.y - floor_y - 0.14) / 0.3, 0.0, 1.0) if not airborne else 0.0
@@ -568,7 +571,7 @@ func _update(dt: float, trace_near: bool = false) -> void:
 	var moving: bool = speed > 0.12 and ds > 0.0
 	w_walk = lerpf(w_walk, 1.0 if moving else 0.0, 1.0 - exp(-dt * 6.0))
 	var run := smoothstep(WALK_MAX, RUN_MIN, speed)
-	w_run = lerpf(w_run, run, 1.0 - exp(-dt * 4.0))
+	w_run = lerpf(w_run, run, speed_blend)
 	var target_stride: float = stride_for(maxf(speed, 0.3))
 	stride = lerpf(stride, target_stride, 1.0 - exp(-dt * 3.0))
 	var beta := lerpf(WALK_DUTY, RUN_DUTY, run)
@@ -741,7 +744,7 @@ func _update(dt: float, trace_near: bool = false) -> void:
 	if (waiting or activity == ACT_TALK) and not moving and not airborne and not _wants_sit() and reaction == REACT_NONE and feet[0].planted and feet[1].planted:
 		shift = _standing_load(waiting)
 	if shift != 0.0 or _s[S.LOAD] != 0.0:
-		_s[S.LOAD] = lerpf(_s[S.LOAD], shift, 1.0 - exp(-dt * (4.0 if waiting else 8.0)))
+		_s[S.LOAD] = lerpf(_s[S.LOAD], shift, speed_blend if waiting else 1.0 - exp(-dt * 8.0))
 		if shift == 0.0 and absf(_s[S.LOAD]) < 0.001:
 			_s[S.LOAD] = 0.0
 	if idle > 0.01:
@@ -1151,8 +1154,9 @@ func _hair_motion(dt: float) -> void:
 	var damp: float = exp(-decay * dt)
 	var c: float = cos(frequency * dt)
 	var sn: float = sin(frequency * dt) / frequency
-	var start: Vector2 = _hair_angle + change * 0.5
-	_hair_angle = damp * (start * (c + decay * sn) + _hair_rate * sn) + change * 0.5
+	var half_change := change * 0.5
+	var start: Vector2 = _hair_angle + half_change
+	_hair_angle = damp * (start * (c + decay * sn) + _hair_rate * sn) + half_change
 	_hair_rate = damp * (_hair_rate * (c - decay * sn) - start * ((frequency * frequency + decay * decay) * sn))
 	_hair_angle = _hair_angle.limit_length(0.28 if tied else 0.17)
 	var swing: Vector2 = _hair_angle * (1.0 - w_lie)
