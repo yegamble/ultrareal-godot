@@ -39,3 +39,11 @@ Godot 4.5.2, Vulkan llvmpipe, four CPUs, 1600×900 FSR2. All ten shared meshes m
 | Medium shade, 80% | 15 | 325,356 | 1,232 → 1,210 | 1,143 → 1,194 |
 
 Both comparisons changed direction when the order reversed. Across 16 adjacent pairs of three-frame blocks the median difference was +32 ms on Laptop and +53 ms on Medium. Pooled medians rose 5.5% and 2.1%. A slowdown is possible. Retest on a laptop GPU. No M2-class GPU or Mac was available. The historical 255.7 ms hitch remains unattributed and the Tier 2 character task stays open.
+
+## Headless walk
+
+After those captures the full run at 48cad7b failed High IPC at frame 2545. The frame took 203.59 ms, including 200.41 ms in people. One shared resident took 192.18 ms. At least 186.10 ms was movement setup, with zero mesh jobs. The ordinary log omitted the resident breakdown. It now retains the floor query flag, time to reset a returning pose, and the independent slowest buffer write. Reset time is part of setup.
+
+With those diagnostics, paired IPC runs on the same four CPUs peaked at 40.0 ms on main, 75.3 and 107.9 ms on the branch, then 59.1 ms on main. Both branch misses overlapped late heartbeats. The peaks shifted to hair and bone updates. A separate 114.3 ms frame overlapped 100 ms of CPU steal on the sampled vCPU. This does not settle the cause. No time was deducted.
+
+The final pose change reuses the same damping factor and half displacement. Across 4,200 updates on ten residents the joint transforms, hair state, gaze and speech matched the previous solver exactly. The 128-person CPU test averaged 6.94 ms, peaking at 29.44 ms. This is a different workload from the street walk.
