@@ -43,16 +43,21 @@ func _destroy_and_detach(w: SimWorld) -> Array:
 	if walls.size() < 2:
 		return [-1, false, -1]
 	var f0: int = w.debris.fragment_count()
-	w.buildings.destroy_component(b.id, walls[0])
+	# Present both changes as one structural update. Reporting the first
+	# wall to the core while detaching the second only here lets a chunk
+	# refresh restore that second wall before we inspect its body.
+	w.buildings.apply_structural(b.id, PackedInt32Array([walls[0], walls[1]]),
+			PackedByteArray([BuildingSystem.STATE_REMOVED, BuildingSystem.STATE_DETACHED]))
 	var frags: int = w.debris.fragment_count() - f0
-	var waited: int = w.buildings.stat_detach_waited
-	w.buildings.apply_structural(b.id, PackedInt32Array([walls[1]]), PackedByteArray([BuildingSystem.STATE_DETACHED]))
-	# Making the fragments can spend this frame's entire spawn budget.
-	# A queued wall stays solid until the next BuildingSystem process.
-	# process_frame fires before _process, so observe it on the next signal.
-	if w.buildings.stat_detach_waited > waited:
+	if w.buildings.debris_bodies:
+		# Check even an immediate spawn after a fresh spawn budget.
+		# process_frame fires before the building system drains its queue.
 		await frames(2)
-	return [frags, w.debris.has_debris(b.id, walls[1]), b.states[walls[1]]]
+	var live := w.buildings.get_building(b.id)
+	if not check(live != null, "building still loaded"):
+		return [frags, false, -1]
+	check_eq(live.states[walls[0]], BuildingSystem.STATE_REMOVED, "first wall remains removed")
+	return [frags, w.debris.has_debris(b.id, walls[1]), live.states[walls[1]]]
 
 
 func test_ipc_lowest_fidelity() -> void:
@@ -90,6 +95,7 @@ func test_ipc_highest_fidelity() -> void:
 	var r: Array = await _destroy_and_detach(w)
 	check(int(r[0]) >= 16, "destruction level 4: a destroyed wall breaks into >= 16 fragments (%d)" % int(r[0]))
 	check(r[1], "a detached wall becomes a debris body")
+	check_eq(r[2], BuildingSystem.STATE_DETACHED, "the live building still marks that wall detached")
 	await h.stop()
 	h.world.queue_free()
 	await frames(2)
