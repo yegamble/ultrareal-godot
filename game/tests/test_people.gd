@@ -2359,6 +2359,11 @@ func test_batch_setup_keeps_one_interval_and_the_frame_sum() -> void:
 func test_visibility_timing_requires_one_scan() -> void:
 	var sys := _system()
 	sys.set_process(false)
+	sys.near_count = 0
+	sys.far_range = 30.0
+	sys._on_identity([_ident(77, 1, 30, 1.75), _ident(78, 0, 45, 1.66)])
+	sys.people[77].push(0.0, Vector3.RIGHT, 0.0, 0.0, HumanPose.ACT_IDLE, 2)
+	sys.people[78].push(0.0, Vector3.RIGHT * 45.0, 0.0, 0.0, HumanPose.ACT_IDLE, 2)
 	var probing := FrameProbe.enabled
 	FrameProbe.set_enabled(true)
 	var start := Time.get_ticks_usec()
@@ -2367,6 +2372,7 @@ func test_visibility_timing_requires_one_scan() -> void:
 	var probes := FrameProbe.take()
 	var counts := FrameProbe.take_counts()
 	var scan := PeopleSystem.visibility_timing(probes, counts, start)
+	sys.far_range = 60.0
 	sys._process_body(0.016)
 	sys._process_body(0.016)
 	var combined := PeopleSystem.visibility_timing(FrameProbe.take(), FrameProbe.take_counts(), start)
@@ -2374,6 +2380,9 @@ func test_visibility_timing_requires_one_scan() -> void:
 	check(scan.has("start_us") and scan.start_us >= 0 and scan.start_us + scan.duration_us <= elapsed,
 			"visibility scan fits in its frame")
 	check_eq(scan.get("duration_us"), probes.get(&"people.visibility", -1), "same measured scan")
+	check_eq(scan.get("residents", -1), 2, "the scan visits hidden residents too")
+	check_eq(scan.get("hidden", -1), 1, "keep the original range decision when both later appear")
+	check_eq(sys.stat_crowd, 2, "both residents return at the longer range")
 	check(PeopleSystem.visibility_timing(probes, {}, start).is_empty(), "no stale start")
 	check(combined.is_empty(), "separate scans cannot be timed as one")
 
@@ -2731,6 +2740,33 @@ func test_satchel_trace_counts_actual_reaches() -> void:
 	FrameProbe.set_enabled(probing)
 	check_eq(counts.get(&"guide_calls", 0), 1, "one outdoor satchel reach")
 	check_eq(counts.get(&"guide_peak_called", -1), 1, "the recorded step reached for the bag")
+	check_eq(counts.get(&"webbing_calls", 0), 1, "the bag moved with its wearer")
+	check_eq(counts.get(&"webbing_peak_called", -1), 1, "the measured step included a satchel")
+
+
+func test_standing_satchel_clears_previous_offset() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.bag = BodyParams.Bag.SATCHEL
+	var pose := HumanPose.new(p)
+	pose.activity = HumanPose.ACT_IDLE
+	pose.snap(Vector3.ZERO, 0.0)
+	pose.off[HumanSkeleton.WEBBING] = Vector3(-0.02, 0.14, 0.01)
+	pose.update(1.0 / 60.0)
+	check_eq(pose.off[HumanSkeleton.WEBBING], Vector3.ZERO, "a stationary bag has no leftover lift")
+
+
+func test_webbing_trace_distinguishes_a_skipped_satchel() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.bag = BodyParams.Bag.NONE
+	var pose := HumanPose.new(p)
+	pose.snap(Vector3.ZERO, 0.0)
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	pose.update(1.0 / 60.0, true)
+	var counts := FrameProbe.take_counts()
+	FrameProbe.set_enabled(probing)
+	check_eq(counts.get(&"webbing_calls", 0), 0, "no satchel work")
+	check_eq(counts.get(&"webbing_peak_called", -1), 0, "retain an interval even for the skipped update")
 
 
 func test_passing_glances() -> void:

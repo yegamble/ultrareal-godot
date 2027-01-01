@@ -452,6 +452,24 @@ func test_lock_flow_across_part() -> void:
 		check(spread > 7.0 and spread < 35.0, "lock flow diverges gently on opposite sides")
 
 
+func test_tied_sideburn_tapers_without_thinning_the_temples() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	for id: Dictionary in [Capture.RESIDENTS[1], Capture.AGE_CAST[4]]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(id)
+		m._hair_shell(20, BodyParams.HAIR_PONYTAIL, HumanMesh.PART_HAIR)
+		# The two narrow tips extend below the neighbouring hairline.
+		# UV.y below zero blends skin into those fibres in the near shader.
+		for col: int in [1, 21]:
+			var tip := -m._uv[44 + col].y
+			var mid := -m._uv[88 + col].y
+			var top := -m._uv[132 + col].y
+			check(tip > 0.45 and tip < 0.90, "skin shows through the end of the lock")
+			check(tip > mid and mid > top and top < 0.30, "progressively denser toward the scalp")
+			for neighbour: int in [col - 1, col + 1]:
+				check(-m._uv[44 + neighbour].y < 0.30, "retain coverage above and beside the ear")
+
+
 func test_tied_roots_rise_at_front_and_trail_on_heavy_side() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var p := BodyParams.from_identity(Capture.RESIDENTS[1])
@@ -712,7 +730,7 @@ func test_ponytail_ends_separate_in_profile() -> void:
 		# Compare depth near the ends to the middle before the trailing
 		# lock projects over the bundle in profile.
 		var depth: Array[float] = []
-		for row: int in [4, 8]:
+		for row: int in range(4, 9):
 			var front := -INF
 			var back := INF
 			for col: int in 10:
@@ -720,7 +738,11 @@ func test_ponytail_ends_separate_in_profile() -> void:
 				front = maxf(front, z)
 				back = minf(back, z)
 			depth.append(front - back)
-		check(depth[1] > 0.54 * depth[0] and depth[1] < 0.76 * depth[0], "soft taper before the tips")
+		# Widening only the last two rows still leaves a thin strip in profile.
+		check(depth[1] > 0.95 * depth[0] and depth[1] < 1.15 * depth[0], "open gradually below the tie")
+		check(depth[2] > 0.85 * depth[0] and depth[2] < 1.15 * depth[0], "keep depth through the middle")
+		check(depth[3] > 0.75 * depth[0] and depth[3] < depth[0], "keep the fan open above the tips")
+		check(depth[4] > 0.54 * depth[0] and depth[4] < 0.76 * depth[0], "soft taper before the tips")
 		var gap := (edge - m._v[tip - 3].z) * mm
 		var above := INF
 		for i: int in range(70, 80):

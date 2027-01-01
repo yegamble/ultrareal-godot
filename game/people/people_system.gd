@@ -498,6 +498,8 @@ func _process_body(delta: float) -> void:
 		# combined duration, which cannot describe a single interval.
 		var counts := FrameProbe.counts
 		counts[&"visibility_start_us"] = -1 if counts.has(&"visibility_start_us") else ts
+		counts[&"visibility_residents"] = _residents.size()
+		counts[&"visibility_hidden"] = stat_hidden
 		if stat_crowd > 0 and (longest_write_us > previous_write or not counts.has(&"crowd_write_start_us")):
 			counts[&"crowd_write_start_us"] = peak_write_start
 			counts[&"crowd_write_ordinal"] = peak_write_ordinal
@@ -547,7 +549,8 @@ static func visibility_timing(probes: Dictionary, counts: Dictionary, frame_star
 	var start := int(counts.get(&"visibility_start_us", -1))
 	if start < frame_start_us or not probes.has(&"people.visibility"):
 		return {}
-	return {"start_us": start - frame_start_us, "duration_us": int(probes[&"people.visibility"])}
+	return {"start_us": start - frame_start_us, "duration_us": int(probes[&"people.visibility"]),
+			"residents": int(counts.visibility_residents), "hidden": int(counts.visibility_hidden)}
 
 
 # Only setup has one contiguous interval before the first resident.

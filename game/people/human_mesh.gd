@@ -3230,6 +3230,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				if fade > 0.0 and i <= n / 2:
 					var tip := 1.0 - smoothstep(0.09, 0.21, absf(sz - 0.16))
 					hair_uv = -fade * tip * (0.95 if cropped else 3.0)
+					# Show skin between the last fibres ahead of each ear.
+					# Fade over the lower rings so the upper lock stays dense.
+					if style == BodyParams.HAIR_PONYTAIL and (i == 1 or i == n / 2 - 1):
+						hair_uv -= 0.68 * rim * rim * rim * rim
 					# The close cut thins out into skin before the last fibre.
 					if trim > 0.0 and ri < 3:
 						hair_uv -= tip * trim * (0.57 - 0.16 * ri)
@@ -3976,6 +3980,9 @@ func _ponytail() -> void:
 	var phase: float = TAU * float(posmod(p.seed, 43)) / 43.0
 	# Sample the narrow tie, the broad fan and the taper on five rings.
 	const TAIL_ROWS := [0.0, 0.12, 0.42, 0.72, 1.0]
+	# Extra depth in metres on the ten near rings. Let the hair open
+	# out below the tie and gather again at the staggered tips.
+	const LOWER_FAN := [0.0, 0.0, 0.0, 0.0, 0.0, 0.007, 0.008, 0.005, 0.002, 0.0]
 	var length := 0.194 * s if crowd else _tail_length(phase, s)
 	# The upper back and extra cloth can fill the space below the tie.
 	# Preserve the full stand-off over broad shoulders and raised hoods.
@@ -4048,6 +4055,10 @@ func _ponytail() -> void:
 				var wave := 0.0 if crowd else 0.16 * sin(3.0 * th + phase + 4.5 * u)
 				offset.x *= 1.0 + free * (spread + wave)
 				offset.z *= 1.0 + free * (wave - taper)
+				# Only the rear half moves, including both loose lock
+				# anchors. Keep the original clearance on the collar side.
+				if not crowd and i >= 6:
+					offset.z -= hs * LOWER_FAN[ri]
 				if ri == n - 1:
 					# Scale the uneven edge with length on the near bundle.
 					offset.y = (0.012 * hs if crowd else 0.004 * s) * sin(th * 2.0 + phase)

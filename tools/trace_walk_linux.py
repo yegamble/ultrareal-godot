@@ -293,6 +293,7 @@ def report(frame, samples, times):
     drive = frame.get("near_drive", {})
     rig = frame.get("near_rig", {})
     pose = frame.get("pose", {})
+    webbing = pose.get("webbing", {})
     guide = pose.get("guide", {})
     transform = pose.get("rig_transform", {})
     aim = pose.get("aim", {})
@@ -309,6 +310,7 @@ def report(frame, samples, times):
     for name, offset, duration in (
         ("near_drive_window", drive.get("start_us"), drive.get("duration_us")),
         ("near_rig_window", rig.get("start_us"), rig.get("duration_us")),
+        ("webbing_window", webbing.get("start_us"), webbing.get("duration_us")),
         ("guide_window", guide.get("start_us"), guide.get("duration_us")),
         ("rig_transform_window", transform.get("start_us"), transform.get("duration_us")),
         ("aim_window", aim.get("start_us"), aim.get("duration_us")),
