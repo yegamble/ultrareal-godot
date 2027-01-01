@@ -580,6 +580,10 @@ func test_ponytail_falls_toward_the_back_below_the_tie() -> void:
 	broad._ponytail()
 	var shoulder_lift := (shirt._v[80].z - broad._v[80].z) * mm
 	check(shoulder_lift > 8.0 and shoulder_lift < 14.0, "make room for a broader back")
+	var middle := (shirt._v[0].z - shirt._v[60].z) * mm
+	var lower := (shirt._v[0].z - shirt._v[80].z) * mm
+	check(middle > 60.0 and middle < 64.0, "keep the fan near the shoulder")
+	check(lower > 73.0 and lower < 79.0, "bring the taper back toward the shirt")
 	var below_tie := (shirt._v[0].z - shirt._v[30].z) * mm
 	var hood_lift := (shirt._v[80].z - hood._v[80].z) * mm
 	check(below_tie > 35.0 and below_tie < 46.0, "narrow gap behind the nape")
