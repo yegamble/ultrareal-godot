@@ -1595,6 +1595,44 @@ func test_balding_hair_wraps_behind_both_ears() -> void:
 					check(younger[side] - edge > 0.02, "recession exposes more scalp with age")
 
 
+# Interpolate the first half-covered point on a clipped lock. The first
+# row is buried, and over the ear even row one can be below half coverage.
+func _clipped_lower_edge(m: HumanMesh, col: int) -> float:
+	var at := 44 + col
+	var a := m._c0[at * 4 + 3]
+	var other := at + 44 if a < 0.5 else at - 44
+	var b := m._c0[other * 4 + 3]
+	check(minf(a, b) <= 0.5 and maxf(a, b) >= 0.5, "a visible lower edge")
+	var y := lerpf(m._v[at].y, m._v[other].y, inverse_lerp(a, b, 0.5))
+	return (y - m.p.chin_y) / m.p.head_h
+
+
+func test_clipped_nape_tapers_without_points_or_notches() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	var least := INF
+	var most := -INF
+	for identity: Dictionary in [Cast.RESIDENTS[4], Cast.AGE_CAST[0], Cast.AGE_CAST[1], Cast.AGE_CAST[3]]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(identity)
+		m._hair_shell(20, BodyParams.HAIR_BALD, HumanMesh.PART_HAIR)
+		var centre := _clipped_lower_edge(m, 33)
+		for side: int in [-1, 1]:
+			var ear := _clipped_lower_edge(m, 33 + 7 * side)
+			check(ear > centre + 0.04, "the cut rises behind each ear")
+			# At five metres 0.05 head heights is roughly 2.6 pixels.
+			# Guard against a dangling point and the opposite fault,
+			# a high notch cut into the back of a flatter style.
+			var deepest := -INF
+			for span: int in range(3, 7):
+				var edge := _clipped_lower_edge(m, 33 + span * side)
+				var drop := lerpf(centre, ear, float(span) / 7.0) - edge
+				check(drop > -0.015 and drop < 0.05, "smooth taper toward the neck")
+				deepest = maxf(deepest, drop)
+			least = minf(least, deepest)
+			most = maxf(most, deepest)
+	check(most - least > 0.015, "preserve differences between flatter and rounder cuts")
+
+
 func test_receding_cut_follows_the_nape() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	for index: int in [0, 1, 3]:
