@@ -461,6 +461,14 @@ func test_tied_roots_rise_at_front_and_trail_on_heavy_side() -> void:
 		var m := HumanMesh.new()
 		m.p = p
 		m._hair_shell(20, BodyParams.HAIR_PONYTAIL, HumanMesh.PART_HAIR)
+		# Negative UV.y lets the skin show through the sparse roots.
+		# Both sides should fill in before reaching the crown.
+		for col: int in [4, 18]:
+			var edge := m._uv[44 * 2 + col].y
+			check(edge < -0.10 and edge > -0.35, "partial coverage just above the temple")
+			check(absf(m._uv[44 * 4 + col].y) < 0.025, "dense swept roots")
+			check(m._uv[44 * 5 + col].y > 0.0, "full coverage above the temple")
+		check_eq(m._uv[44 * 2 + 11].y, 0.0, "forehead remains dense")
 		# Follow the visible edge at mean strand noise across the two
 		# temples and forehead. Measure height relative to the chin.
 		var heights: Array[float] = []
