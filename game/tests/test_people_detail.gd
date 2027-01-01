@@ -1294,7 +1294,13 @@ func test_ponytail_bow_and_recover() -> void:
 
 
 func test_ponytail_releases_hidden_pack() -> void:
-	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	_check_ponytail_release(BodyParams.from_identity(BodyParams.canonical("female")))
+	var tall := BodyParams.canonical("male")
+	tall.height_m = 1.86
+	_check_ponytail_release(BodyParams.from_identity(tall))
+
+
+func _check_ponytail_release(p: BodyParams) -> void:
 	p.hair_style = BodyParams.HAIR_PONYTAIL
 	p.seed = 0 # longest drop
 	p.bag = BodyParams.Bag.NONE

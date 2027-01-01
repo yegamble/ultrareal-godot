@@ -755,6 +755,22 @@ func test_ponytail_ends_separate_in_profile() -> void:
 		check(gap > 5.0 and gap < 13.0, "visible break before the tip")
 		check(width > 6.0 and width < 10.0, "a tapered lock survives downsampling")
 		check(trail > 3.0 and trail < 15.0, "loose tip ends below the central cap")
+		# At 5 m the last ring should narrow to about two pixels.
+		# Check the strand separately so it cannot hook towards the neck
+		# as the solid part thins. A pack can push it farther out.
+		var end_min := INF
+		var end_max := -INF
+		for i: int in range(90, 100):
+			end_min = minf(end_min, m._v[i].z)
+			end_max = maxf(end_max, m._v[i].z)
+		var end_mm := (end_max - end_min) * mm
+		var centre := 0.5 * (m._v[tip - 3].z + m._v[tip - 1].z)
+		check(end_mm > 6.0 and end_mm < 11.0, "thin without losing the last ring")
+		check((m._v[tip].z - centre) * mm < 4.3, "less than one pixel of inward curl")
+		# In the descending strip both triangles must share the same
+		# diagonal in opposite directions, even at the uneven ends.
+		for at: int in range(8 * 60, 9 * 60, 6):
+			check_eq(m._idx[at + 1], m._idx[at + 5], "consistent winding at the taper")
 
 
 func test_short_front_and_curly_outline() -> void:

@@ -4026,6 +4026,10 @@ func _ponytail() -> void:
 			ends = hs * smoothstep(0.56, 0.86, u) * (0.006 - 0.002 * smoothstep(0.88, 1.0, u))
 			sweep += ends * (1.0 - room)
 			sway = 0.019 * hs * u * sin(phase + 5.0 * u)
+			# Let the back edge fall straight as the core thins. Apply
+			# the same offset with or without a pack so it survives release.
+			if ri == n - 1:
+				sweep += 0.006 * hs
 		var c: Vector3 = root + Vector3(sway, -length * u, -sweep)
 		if lift > 0.0 and u > 0.50:
 			c += lift * _pack_bend(length, smoothstep(0.50, 1.0, u))
@@ -4060,8 +4064,11 @@ func _ponytail() -> void:
 				if not crowd and i >= 6:
 					offset.z -= hs * LOWER_FAN[ri]
 				if ri == n - 1:
-					# Scale the uneven edge with length on the near bundle.
 					offset.y = (0.012 * hs if crowd else 0.004 * s) * sin(th * 2.0 + phase)
+					if not crowd:
+						# Leave about two pixels at five metres. Taper the
+						# vertical stagger too so the last quads cannot fold.
+						offset *= 0.4
 			_vert(c + offset, adjust if crowd else Vector2(float(i) / float(n), u), PART_PONYTAIL, u, float(i) / float(n))
 		if prev >= 0:
 			_strip(prev, start, n, prev_c, c)
@@ -4096,7 +4103,7 @@ func _tail_locks(first: int, hs: float, phase: float, lift: float) -> void:
 		var column := 6 if sign_i < 0 else 9
 		var end := 9 if side * cos(phase) > 0.0 else 8
 		var spread := 0.0035 + 0.003 * sin(phase + side)
-		var reach := hs * (0.0125 + 0.0015 * sin(phase))
+		var reach := hs * (0.01025 + 0.0005 * sin(phase))
 		var last := -1
 		var prev_c := Vector3.ZERO
 		for row: int in range(3, end + 1):
@@ -4115,7 +4122,8 @@ func _tail_locks(first: int, hs: float, phase: float, lift: float) -> void:
 				c.x -= side * hs * (offset + 0.005) * peel
 				if row == end:
 					c.y -= hs * (0.0145 + 0.0015 * cos(phase))
-					c.z -= hs * 0.002
+					# The outer strand falls past the narrowing core.
+					c.z -= hs * 0.007
 			elif end == 8:
 				c.z += hs * 0.004 * peel
 			_wreset()
