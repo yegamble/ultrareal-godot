@@ -1908,30 +1908,37 @@ func _speech(moustache: bool) -> bool:
 	const MOUTHS := [Vector2i(262, 479), Vector2i(544, 483), Vector2i(823, 435),
 			Vector2i(1073, 497), Vector2i(1372, 458)]
 	const RADII := [3, 3, 1, 3, 2]
+	var darkest := INF
 	for i: int in MOUTHS.size():
-		ratios.append(speaking_lip_ratio(image, MOUTHS[i], RADII[i], i == 2))
-	print("Speaking lip luma relative to surround ", ratios)
+		var levels := speaking_lip_levels(image, MOUTHS[i], RADII[i], i == 2)
+		ratios.append(levels.x)
+		darkest = minf(darkest, levels.y)
+	print("Speaking lip luma relative to surround ", ratios, ", darkest row ", darkest)
 	ratios.sort()
-	return ratios[0] > 0.22 and ratios[2] > 0.30 and ratios[2] < 0.65 and ratios[4] < 0.82
+	return darkest > 0.22 and ratios[2] > 0.30 and ratios[2] < 0.65 and ratios[4] < 0.82
 
 
 # Compare with skin four rows above and below. On the bearded profile
 # that would sample the moustache and the hollow under the lip. At tick
 # 132 the dark band spans rows 435 and 436, with rims on 434 and 437.
-static func speaking_lip_ratio(image: Image, centre: Vector2i, radius: int, bearded: bool) -> float:
-	var opening := 0.0
+# Return the mean and the darkest row so a bright row cannot hide a black seam.
+static func speaking_lip_levels(image: Image, centre: Vector2i, radius: int, bearded: bool) -> Vector2:
+	var upper := 0.0
+	var lower := 0.0
 	var surround := 0.0
 	for dx: int in range(-radius, radius + 1):
 		var point := centre + Vector2i(dx, 0)
-		opening += _luma(image.get_pixelv(point))
+		upper += _luma(image.get_pixelv(point))
 		if bearded:
-			opening += _luma(image.get_pixelv(point + Vector2i.DOWN))
+			lower += _luma(image.get_pixelv(point + Vector2i.DOWN))
 			surround += _luma(image.get_pixelv(point + Vector2i.UP))
 			surround += _luma(image.get_pixelv(point + Vector2i.DOWN * 2))
 		else:
 			surround += _luma(image.get_pixelv(point + Vector2i.UP * 4))
 			surround += _luma(image.get_pixelv(point + Vector2i.DOWN * 4))
-	return (1.0 if bearded else 2.0) * opening / maxf(surround, 1.0)
+	if not bearded:
+		lower = upper
+	return Vector2(upper + lower, 2.0 * minf(upper, lower)) / maxf(surround, 1.0)
 
 
 static func _display_luma(c: Color) -> float:

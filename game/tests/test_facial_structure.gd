@@ -1486,10 +1486,13 @@ func test_speaking_profile_samples_both_lip_rims() -> void:
 	image.fill_rect(Rect2i(0, 4, 3, 1), Color8(29, 29, 29))
 	image.fill_rect(Rect2i(0, 5, 3, 1), Color8(27, 27, 27))
 	image.fill_rect(Rect2i(0, 6, 3, 1), Color8(45, 45, 45))
-	check_near(Capture.speaking_lip_ratio(image, centre, 1, true), 56.0 / 86.0, 0.001, "two dark rows between the rims")
-	check_near(Capture.speaking_lip_ratio(image, centre, 1, false), 29.0 / 50.0, 0.001, "clean skin outside the lips")
+	check_near(Capture.speaking_lip_levels(image, centre, 1, true).x, 56.0 / 86.0, 0.001, "two dark rows between the rims")
+	check_near(Capture.speaking_lip_levels(image, centre, 1, false).x, 29.0 / 50.0, 0.001, "clean skin outside the lips")
 	image.fill_rect(Rect2i(0, 4, 3, 2), Color8(40, 40, 40))
-	check(Capture.speaking_lip_ratio(image, centre, 1, true) > 0.82, "washed out opening still fails")
+	check(Capture.speaking_lip_levels(image, centre, 1, true).x > 0.82, "washed out opening still fails")
+	image.fill_rect(Rect2i(0, 4, 3, 1), Color.BLACK)
+	var seam := Capture.speaking_lip_levels(image, centre, 1, true)
+	check(seam.x > 0.30 and seam.y < 0.22, "a black seam fails even with a plausible mean")
 
 
 func test_jaw_shadow_separates_shelter_from_light_gradient() -> void:
