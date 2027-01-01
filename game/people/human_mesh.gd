@@ -3006,6 +3006,10 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				# Curve forward at the tip and back into the temple.
 				if depth > 0.04:
 					cut.z = signf(cos(th)) * edge * (0.058 * tip - 0.084 * _g(depth - 0.41, 0.15))
+					# Tension from the tie straightens the tips. The full
+					# curl folds the first two strips back over each other.
+					if style == BodyParams.HAIR_PONYTAIL:
+						cut.z *= 0.30
 			if feather > 0.0 and depth < -0.62:
 				# The neck can hide the first two rows of hair. Estimate
 				# the rise to the visible edge from the skull slope here,
@@ -3033,6 +3037,20 @@ func _hair_shell(rings: int, style: int, part: float) -> void:
 				var rise := minf(trim_height, edge - high - 0.042)
 				roots[tip] += rise
 				roots[adjacent] += rise
+		elif style == BodyParams.HAIR_PONYTAIL:
+			# Draw the heavier side down in one arc. Keep the sideburn and
+			# forehead fixed and let the correction fade out over the rim.
+			var ear := 0 if side < 0.0 else n / 2
+			var step := -int(side)
+			var low := ear + 2 * step
+			var high := ear + 6 * step
+			var start_y := roots[low] + taper[low].x
+			var end_y := roots[high] + taper[high].x
+			for k: int in range(1, 4):
+				var col := low + k * step
+				var t := 0.25 * k
+				var level := lerpf(start_y, end_y, t + 0.23 * t * (1.0 - t))
+				taper[col].x = lerpf(taper[col].x, level - roots[col], 0.84)
 		elif curly:
 			# The short curls in front of the ear finish in a broad arc.
 			# Let the local curl decide how far its end hangs and turns.
