@@ -36,3 +36,11 @@ Godot 4.5.2 on Linux with four CPUs and Vulkan llvmpipe. The 1600×900 FSR2 fixt
 Pooled medians fell 3.4% and 5.1%. Across 16 adjacent pairs of three-draw blocks the median difference was +29 ms on Laptop and −68 ms on Medium. Timing noise precludes a speed claim. No M2-class GPU or Mac was available. The historical 255.7 ms hitch remains open.
 
 The tail still moves like one stiff strip with a uniform outline. Next compare the fan and separated ends in the first clip. The lower lip projects by less than a pixel at this scale and needs a clean side reference before changing its shape. The Tier 2 character task remains open.
+
+## Walk follow-up
+
+At 6007547 the local suite passed 742 of 744 Godot tests. Native High frame 2077 spent 63.68 ms on people, including 24.32 ms preparing one visible indoor resident with no floor query. Native Laptop frame 237 spent 61.33 ms on people. Of that, 59.61 ms fell outside the named near stages. Heartbeat lateness was 61.64 ms. Neither peak built a mesh. Both exceeded the 60 ms limit.
+
+Laptop frame 2662 took 241.57 ms, including 1.15 ms on people, 74.03 ms in the client, 73.98 ms in the viewer block and 57.62 ms in the environment. The standard log lacked heartbeat timing on this peak. It now retains the frame end for the existing post-walk check. No time is deducted.
+
+The viewer block sent nothing. Checking the send interval first avoids measuring distance on blocked calls. Eight warmed batches of 100,000 calls per version gave median times of 0.451 → 0.325 µs when blocked and 0.579 → 0.552 µs when stationary and due. That saving cannot explain the spike.

@@ -766,9 +766,11 @@ func _walk(transport: String, preset: String = "High") -> void:
 			if is_receive_peak:
 				peak_receive_us = received
 				receive_peak = sample
+			# Match the heartbeat to ordinary peaks too. This timestamp
+			# already marks the end of the frame, before any probe work.
+			sample["end_us"] = now
 			if trace_slow:
 				sample["unix_ms"] = Time.get_unix_time_from_system() * 1000.0 - (Time.get_ticks_usec() - now) * 0.001
-				sample["end_us"] = now
 			if slow:
 				slow_count += 1
 				if slow_frames.size() < 128:
@@ -1062,8 +1064,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 	if peak_debris_us >= 0:
 		check_eq(debris_peak.world_systems_us.get(&"debris_system.phys", -1), peak_debris_us, "preserve peak debris time")
 	for sample: Dictionary in recorded:
-		if trace_slow:
-			check(sample.has("heartbeat_late_ms"), "heartbeat covers all retained walk peaks")
+		check(sample.has("heartbeat_late_ms"), "heartbeat covers all retained walk peaks")
 		check(sample.walk_bookkeeping_us >= 0 and sample.walk_bookkeeping_us <= roundi(sample.process_ms * 1000.0), "walk bookkeeping fits inside process")
 		var total_us := 0
 		for duration: int in sample.world_systems_us.values():
