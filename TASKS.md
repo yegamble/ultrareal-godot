@@ -78,9 +78,9 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
   rigs stay as the far tier. [Procedural comparison](docs/reports/five-metres-posture.md)
   shows where side-lit hair and faces still need work at five metres. The
   [first authored patch](docs/reports/authored-orbit.md) covers adult brows and
-  cheeks. The [five-metre walker](docs/reports/drape.md) still has smooth,
-  pointed hair ends and a downcast eye on turns. The rest of the head, hair
-  and body still need authored surfaces.
+  cheeks. In the [five-metre glance](docs/reports/passing-height.md) the
+  shoulders stay rigid on large head turns. The crown still looks solid in
+  shade. The rest of the head, hair and body still need authored surfaces.
 - TODO Forest interior still light: moss and understory layer, darker lower crowns;
   bright patches visible from the forest floor (report C10).
 - TODO Far forest beyond the loaded terrain is a flat mottled plane: distant relief
