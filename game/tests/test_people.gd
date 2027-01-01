@@ -3056,9 +3056,13 @@ func test_passing_gaze_shares_height_and_returns_to_level() -> void:
 				check(absf((pose.head_rotation() * Vector3.BACK).y) < 0.02, label + " small glance stays in the eyes")
 				continue
 			check(signf(rise) * pose.attention.y > 0.0 and absf(pose.attention.y) < 0.009, label + " eyes retain travel")
+			var pitch := asin((pose.head_rotation() * Vector3.BACK).y)
 			pose.look_at_dir = Vector3.ZERO
 			for tick: int in hz / 10:
 				pose.update(dt)
+				if tick == 0:
+					var released := asin((pose.head_rotation() * Vector3.BACK).y)
+					check(absf(released - pitch) < deg_to_rad(24.0) * dt, label + " ease into the return")
 			var returning := (pose.root * pose.fk()[HumanSkeleton.HEAD]).basis
 			check(pose.attention.w == 1.0 and signf(rise) * returning.z.y > 0.08 and _eye_axis(returning, pose.attention).angle_to(facing.z) < deg_to_rad(1.0),
 				label + " gaze levels before the neck")

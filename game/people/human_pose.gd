@@ -1556,7 +1556,6 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	var arms: float = 1.0 - exp(-14.0 * dt) if walk > 0.5 else blend
 	_s[S.SPINE_P] = lerpf(_s[S.SPINE_P], spine_p, blend)
 	_s[S.CHEST_P] = lerpf(_s[S.CHEST_P], chest_p, blend)
-	_s[S.HEAD_P] = lerpf(_s[S.HEAD_P], head_p, blend)
 	_s[S.ARM_L_P] = lerpf(_s[S.ARM_L_P], arm_l, arms)
 	_s[S.ARM_R_P] = lerpf(_s[S.ARM_R_P], arm_r, arms)
 	_s[S.ARM_L_R] = lerpf(_s[S.ARM_L_R], roll_l, blend)
@@ -1581,6 +1580,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 		look = clampf(wrapf(atan2(-react_dir.x, -react_dir.z) - _heading_s, -PI, PI), -1.2, 1.2)
 	if w_lie > 0.5:
 		look = 0.25 * signf(_seed_f - 0.5)
+	var pitch_blend := blend
 	var next_yaw: float = lerpf(_look_yaw, look, 1.0 - exp(-_head_dt(dt) * 6.5))
 	# Eyes reach an unexpected passer before the head can reverse course.
 	if tracking:
@@ -1595,10 +1595,14 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 			_blink_elapsed = 0.0
 		_gaze_return = maxf(0.0, _gaze_return - dt)
 		var ramp := smoothstep(0.0, 0.10, GAZE_RETURN_S - _gaze_return)
+		# Give the eyes the same lead vertically. Otherwise the chin
+		# lifts fastest on the first tick while yaw is barely moving.
+		pitch_blend *= ramp
 		_look_yaw = move_toward(_look_yaw, next_yaw, 3.2 * dt * ramp)
 	else:
 		_gaze_return = 0.0
 		_look_yaw = next_yaw
+	_s[S.HEAD_P] = lerpf(_s[S.HEAD_P], head_p, pitch_blend)
 	if _blink_elapsed < 1.0 and dt > 0.0:
 		var prior := _blink_elapsed
 		_blink_elapsed += dt
