@@ -778,7 +778,9 @@ func _walk(transport: String, preset: String = "High") -> void:
 			# Match the heartbeat to ordinary peaks too. This timestamp
 			# already marks the end of the frame, before any probe work.
 			sample["end_us"] = now
-			if trace_slow:
+			# Let an external sampler bracket both peaks without enabling
+			# the slow-frame history. Keep one timestamp for a shared frame.
+			if trace_slow or is_peak or people_us > peak_people_us:
 				sample["unix_ms"] = Time.get_unix_time_from_system() * 1000.0 - (Time.get_ticks_usec() - now) * 0.001
 			if slow:
 				slow_count += 1
@@ -822,7 +824,9 @@ func _walk(transport: String, preset: String = "High") -> void:
 		var peak_drive: Dictionary
 		var peak_rig: Dictionary
 		var batch: Dictionary
+		var visibility: Dictionary
 		if not sample.is_empty() or people_us > peak_people_us:
+			visibility = PeopleSystem.visibility_timing(fr, cnt, frame_start)
 			batch = {
 				"setup": int(fr.get(&"people.batch_setup", 0)),
 				"between": int(fr.get(&"people.batch_between", 0)),
@@ -830,6 +834,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 			}
 			if not sample.is_empty():
 				sample["batch_us"] = batch
+				sample["visibility"] = visibility
 			# Either record may survive frame de-duplication in the sampler.
 			# Keep the resident and independent buffer write for a new
 			# peak even when the full slow-frame trace is disabled.
@@ -901,6 +906,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 				"physics_debris": sample.get("physics_debris", []),
 				"frame": frame_ms.size(), "elapsed_s": t, "frame_ms": fms, "total_ms": people_us * 0.001,
 				"near": w.people.stat_near, "crowd": w.people.stat_crowd,
+				"visibility": visibility,
 				"near_ms": w.people.stat_near_ms, "crowd_ms": w.people.stat_crowd_ms,
 				"crowd_drive_ms": int(fr.get(&"people.crowd_drive", 0)) * 0.001,
 				"crowd_pose_ms": int(fr.get(&"people.crowd_pose", 0)) * 0.001,
@@ -937,10 +943,13 @@ func _walk(transport: String, preset: String = "High") -> void:
 			if sample.has("cpu_ms"):
 				people_peak["cpu_ms"] = sample.cpu_ms
 				people_peak["runnable_wait_ms"] = sample.runnable_wait_ms
-			if trace_slow:
-				people_peak["visibility"] = PeopleSystem.visibility_timing(fr, cnt, frame_start)
-				people_peak["batch_setup"] = PeopleSystem.batch_setup_timing(cnt, frame_start)
+			if sample.has("unix_ms"):
+				people_peak["unix_ms"] = sample.unix_ms
+			else:
+				# A people step can precede the first complete frame boundary.
 				people_peak["unix_ms"] = Time.get_unix_time_from_system() * 1000.0 - (Time.get_ticks_usec() - now) * 0.001
+			if trace_slow:
+				people_peak["batch_setup"] = PeopleSystem.batch_setup_timing(cnt, frame_start)
 		var o: float = timings.record(fr)
 		own.append(o)
 		if not sample.is_empty():
@@ -1000,7 +1009,6 @@ func _walk(transport: String, preset: String = "High") -> void:
 			}
 			sample["world_ms"] = o
 			if trace_slow:
-				sample["visibility"] = PeopleSystem.visibility_timing(fr, cnt, frame_start)
 				sample["batch_setup"] = PeopleSystem.batch_setup_timing(cnt, frame_start)
 			sample["people_ms"] = people_us * 0.001
 			sample["traffic_ms"] = int(fr.get(&"traffic.proc", 0)) * 0.001
@@ -1037,8 +1045,10 @@ func _walk(transport: String, preset: String = "High") -> void:
 	print("WALK " + JSON.stringify(res))
 	check(last >= deadline, "include the final walk frame")
 	if not longest.is_empty():
+		check(longest.has("unix_ms"), "external samples can bracket the longest walk frame")
 		check_near(longest.frame_ms, res.frame_ms.max_ms, 0.001, "phase trace includes the actual maximum frame")
 	if not people_peak.is_empty():
+		check(people_peak.has("unix_ms"), "external samples can bracket the people peak")
 		var rig_ms: float = people_peak.pose.rig_bones_ms + people_peak.pose.rig_materials_ms
 		rig_ms += people_peak.pose.rig_transform_ms + people_peak.pose.rig_outdoors_ms
 		check(rig_ms <= people_peak.near_rig_ms + 0.001, "transform, bone, material and outdoor timings fit inside rig update")
@@ -1047,6 +1057,11 @@ func _walk(transport: String, preset: String = "High") -> void:
 		check(mini(batch.setup, mini(batch.between, batch.tail)) >= 0, "batch intervals cannot overlap")
 		check_eq(batch.setup + batch.between + batch.tail, roundi(people_peak.batch_overhead_ms * 1000.0), "batch overhead accounted for once")
 		check(people_peak.visibility_release_ms <= people_peak.visibility_ms + 0.001, "rig release fits within visibility")
+		var scan: Dictionary = people_peak.visibility
+		if check(not scan.is_empty(), "people peak retains its visibility scan"):
+			check_eq(scan.residents, scan.hidden + people_peak.near + people_peak.crowd, "every resident accounted for")
+			check_eq(scan.duration_us, roundi(people_peak.visibility_ms * 1000.0), "same scan as the people peak")
+			check(scan.start_us + scan.duration_us <= roundi(people_peak.frame_ms * 1000.0), "scan fits inside peak frame")
 		if people_peak.crowd_slowest_ms > 0.0:
 			var slowest: Dictionary = people_peak.get("crowd_resident", {})
 			if check(not slowest.is_empty(), "retain the slowest shared resident on every walk"):
