@@ -1041,6 +1041,12 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// narrow into the tail and stop above the lash.
 						float shelter = 0.30 * medial * (1.0 - 0.5 * ease) + 0.145 * arch;
 						occl *= 1.0 - shelter * taper * (1.0 - smoothstep(0.0, 0.047 + 0.019 * arch, abs(dy + 0.017)));
+						// On a smooth lid the brow ridge still shades the hollow
+						// above the lash. Follow the moving arch, leaving the margin
+						// lit where it rolls forward. A deeper fold already casts
+						// this shadow through the occlusion term above.
+						float under_brow = smoothstep(0.018, 0.054, min(q.y, 0.016 - dy));
+						albedo *= 1.0 - 0.15 * (small - mature) * taper * hollow * under_brow;
 					}
 					// At a grazing angle the canthus and the lash merge into
 					// one sample. Carry the skin fold a little farther toward
