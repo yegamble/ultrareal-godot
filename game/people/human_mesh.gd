@@ -3989,8 +3989,9 @@ func _ponytail() -> void:
 	var room := 0.0 if crowd else p.ponytail_room()
 	# A longer tail hangs closer to the shirt between the nape and
 	# shoulder blades. Leave room for the collar and the pack rim.
-	const FALL := [0.0, 0.0, 0.0, 0.0, 0.004, 0.010, 0.014, 0.008, 0.0, 0.0]
-	var settle := room * s * smoothstep(0.205, 0.275, length / s) if room > 0.0 else 0.0
+	const FALL := [0.0, 0.0, 0.0, 0.0, 0.004, 0.012, 0.016, 0.008, 0.0, 0.0]
+	var hang := 0.0 if crowd or p.top == BodyParams.Top.HOODIE else s * smoothstep(0.205, 0.275, length / s)
+	var settle := room * hang
 	var extra_depth := 0.0 if crowd else s * maxf(0.0, p.clothed_back_depth() - 0.154)
 	# The top of a pack catches longer ends. Roll the last section
 	# out over it instead of letting the hanging strands cut through.
@@ -4026,6 +4027,9 @@ func _ponytail() -> void:
 			var nape := smoothstep(0.0, 0.34, u) * smoothstep(0.74, 0.34, u)
 			sweep -= room * s * (0.013 * nape + 0.006 * smoothstep(0.67, 1.0, u))
 			sweep -= settle * FALL[ri]
+			# Once the fan narrows it can follow the shirt, even
+			# across a broad back. Retain the full lift over a hood.
+			sweep -= 0.005 * hang * smoothstep(0.64, 0.89, u)
 			# The chest pitches forward with a stoop, bringing the
 			# shoulders behind the tie even on a slender frame.
 			sweep += (length * u * p.stoop * 0.12 + extra_depth) * smoothstep(0.22, 0.80, u)
@@ -4067,10 +4071,14 @@ func _ponytail() -> void:
 				var wave := 0.0 if crowd else 0.16 * sin(3.0 * th + phase + 4.5 * u)
 				offset.x *= 1.0 + free * (spread + wave)
 				offset.z *= 1.0 + free * (wave - taper)
-				# Only the rear half moves, including both loose lock
-				# anchors. Keep the original clearance on the collar side.
+				# Open the fan away from the collar.
 				if not crowd and i >= 6:
 					offset.z -= hs * LOWER_FAN[ri]
+				elif not crowd and ri == n - 2 and i > 0 and i < 5:
+					# Shed the shirt side about a pixel earlier. Keep the
+					# rear edge and both loose lock anchors in place.
+					offset.y = length * 0.024 * sin(th)
+					offset.z *= 0.85
 				if ri == n - 1:
 					offset.y = (0.012 * hs if crowd else 0.004 * s) * sin(th * 2.0 + phase)
 					if not crowd:
@@ -4095,7 +4103,7 @@ func _ponytail() -> void:
 	else:
 		_tail_weights(1.0, lift)
 	var tip_uv := _uv[prev] if crowd else Vector2(0, 1)
-	var drop := 0.012 if crowd else 0.0055 * hs
+	var drop := 0.012 if crowd else 0.003 * hs
 	var t1: int = _vert(prev_c + Vector3(0, -drop, 0), tip_uv, PART_PONYTAIL, 1.0, 0.0)
 	_cap(prev, n, t1, Vector3.DOWN)
 	if not crowd:
@@ -4111,7 +4119,7 @@ func _tail_locks(first: int, hs: float, phase: float, lift: float) -> void:
 		var column := 6 if sign_i < 0 else 9
 		var end := 9 if side * cos(phase) > 0.0 else 8
 		var spread := 0.0035 + 0.003 * sin(phase + side)
-		var reach := hs * (0.01025 + 0.0005 * sin(phase))
+		var reach := hs * (0.01225 + 0.0005 * sin(phase))
 		var last := -1
 		var prev_c := Vector3.ZERO
 		for row: int in range(3, end + 1):
@@ -4135,7 +4143,7 @@ func _tail_locks(first: int, hs: float, phase: float, lift: float) -> void:
 			elif end == 8:
 				if row == end:
 					# Cross the gap in profile before the long lock ends.
-					c.z = minf(_v[base + 7].z, _v[base + 8].z) - 0.006 * hs
+					c.z = minf(_v[base + 7].z, _v[base + 8].z) - 0.008 * hs
 					c.y -= 0.012 * hs
 				else:
 					c.z += hs * 0.004 * peel
