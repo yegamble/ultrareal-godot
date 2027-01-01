@@ -131,12 +131,7 @@ func _capture_profile(p: Person, mode: String) -> bool:
 				return _check_walker_mouth(samples) and passed
 			# Test both front eyes and the unobstructed eye at 43 degrees.
 			for x: int in ([154, 169] if i == 0 else [152]):
-				var lit := 0
-				for image: Image in samples:
-					if walker_eye_passes(image, Vector2i(x, 108), 1 if x == 154 else -1):
-						lit += 1
-				print("Walker brow and pupil at ", x, " passing ", lit, "/", samples.size())
-				if lit <= samples.size() / 2:
+				if not _check_walker_eye(samples, Vector2i(x, 108), 1 if x == 154 else -1):
 					passed = false
 			continue
 		# Check each hold separately before trimming to the first block.
@@ -212,6 +207,25 @@ func _capture_profile(p: Person, mode: String) -> bool:
 			if seams[SAMPLES / 2] > 0.05:
 				passed = false
 	return passed
+
+
+# A dark centre can pass the lid check while looking like a dot.
+# Require a visible iris, a gentle edge and both upper lid shadows together.
+static func _check_walker_eye(samples: Array[Image], eye: Vector2i, toward_nose: int) -> bool:
+	if samples.size() != SAMPLES:
+		return false
+	var lit := 0
+	var shaped := 0
+	for image: Image in samples:
+		if not walker_eye_passes(image, eye, toward_nose):
+			continue
+		lit += 1
+		var contrast := Cast.iris_patch(image, eye).x
+		if contrast >= 0.08 and contrast <= 0.22 and iris_edge_step(image, eye) <= 0.25:
+			shaped += 1
+	print("Walker brow and pupil at ", eye.x, " passing ", lit, "/", samples.size())
+	print("Walker iris and lids at ", eye.x, " passing ", shaped, "/", samples.size())
+	return shaped > SAMPLES / 2
 
 
 # Compare the upper lid on either side of the pupil with the cheek in

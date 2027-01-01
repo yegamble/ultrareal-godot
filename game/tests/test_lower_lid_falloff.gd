@@ -174,6 +174,39 @@ func test_iris_step_uses_both_edges_and_scales_with_exposure() -> void:
 			patch.set_pixel(x, 1, Color8(value, value, value))
 
 
+func test_walker_iris_needs_lid_shade_and_a_soft_visible_centre_together() -> void:
+	var eye := Vector2i(4, 3)
+	var good := Image.create(9, 10, false, Image.FORMAT_RGB8)
+	good.fill(Color8(200, 200, 200))
+	good.fill_rect(Rect2i(0, 0, 9, 2), Color8(180, 180, 180))
+	good.fill_rect(Rect2i(6, 0, 3, 2), Color8(150, 150, 150))
+	good.fill_rect(Rect2i(1, 2, 7, 3), Color8(136, 136, 136))
+	good.fill_rect(Rect2i(3, 2, 3, 3), Color8(100, 100, 100))
+	var samples: Array[Image] = []
+	samples.resize(Street.SAMPLES)
+	samples.fill(good)
+	var bad := good.duplicate() as Image
+	for i: int in 6:
+		samples[i] = bad
+	# Inner then outer flank. Test excess isolation, lost iris and a sharp edge
+	# independently. The sharp pair has the same mean contrast as the good one.
+	for pair: Vector2i in [Vector2i(144, 160), Vector2i(108, 108), Vector2i(160, 112)]:
+		for x: int in [2, 6]:
+			bad.fill_rect(Rect2i(x, 2, 1, 3), Color8(pair.x, pair.x, pair.x))
+		for x: int in [1, 7]:
+			bad.fill_rect(Rect2i(x, 2, 1, 3), Color8(pair.y, pair.y, pair.y))
+		check(Street.walker_eye_passes(bad, eye, 1), "the brow and pupil alone still pass")
+		check(Street._check_walker_eye(samples, eye, 1), "seven matching draws")
+		var wrong_lid := good.duplicate() as Image
+		wrong_lid.fill_rect(Rect2i(6, 0, 3, 2), Color8(180, 180, 180))
+		samples[6] = wrong_lid
+		check(not Street._check_walker_eye(samples, eye, 1), "separate majorities cannot pass")
+		samples[6] = good
+	samples.fill(good)
+	samples.pop_back()
+	check(not Street._check_walker_eye(samples, eye, 1), "incomplete hold")
+
+
 func test_iris_step_needs_a_majority_of_soft_edges() -> void:
 	var sharp := Image.create(7, 7, false, Image.FORMAT_RGB8)
 	sharp.fill(Color8(100, 100, 100))
