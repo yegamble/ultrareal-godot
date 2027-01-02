@@ -27,6 +27,9 @@ extends Node3D
 signal occupancy_changed(building_id: int)
 
 const LAYER_PEOPLE: int = 16
+## Limit extra partner scans to the closest crowd speakers. Everyone
+## outside this budget keeps the individual turn clock used for gestures.
+const CROWD_PARTNER_SCANS: int = 16
 const PURPOSE_NAMES: PackedStringArray = ["at home", "sleeping", "commuting", "working", "school", "errand", "leisure", "visiting", "displaced", "away", "appointment"]
 const WORKPLACES: Dictionary = {"office": "office worker", "shop": "shop assistant", "clinic": "clinic staff", "cafe": "cafe staff", "school": "school staff"}
 const OCCUPATION_NAMES: PackedStringArray = ["young child", "pupil", "commuter", "works from home", "homemaker / carer", "retired", "not working", "student"]
@@ -192,10 +195,13 @@ func _on_place(list: Array) -> void:
 		if p == null:
 			p = _add_resident(id)
 		var old_b: int = int(p.place.get("building", 0))
+		var new_b: int = int((d as Dictionary).get("building", 0))
 		p.place = d
 		p.lie_resolved = false
+		if old_b != new_b:
+			p.floor_valid = false
 		_mark_occ(old_b)
-		_mark_occ(int((d as Dictionary).get("building", 0)))
+		_mark_occ(new_b)
 
 
 func _on_batch(m: Dictionary) -> void:
@@ -207,20 +213,31 @@ func _on_batch(m: Dictionary) -> void:
 	var act: PackedByteArray = m.get("activity", PackedByteArray())
 	var fl: PackedByteArray = m.get("flags", PackedByteArray())
 	var now: float = float(Time.get_ticks_usec()) * 1e-6
-	var seen: Dictionary = {}
+	# A batch shares one floating origin. Subtract in float64 before
+	# converting to a local Vector3, as in SimWorld.world_to_local().
+	var origin := world.origin if world != null else Vector3.ZERO
+	var ox := origin.x
+	var oy := origin.y
+	var oz := origin.z
+	var seen := 0
 	for i: int in ids.size():
 		var id: int = ids[i]
-		seen[id] = true
 		var p: Person = people.get(id)
 		if p == null:
 			p = _add_resident(id)
 		if p.params == null:
 			p.set_identity({"id": id, "appearance_seed": id})
-		var lp: Vector3 = world.world_to_local(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]) if world != null else Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2])
-		var prev_act: int = p.act[p.newest()] if p.n > 0 else -1
-		p.push(now, lp, hd[i], spd[i], act[i], fl[i])
-		p.last_seen = now
-		if (fl[i] & 2) != 0 or p.n == 1:
+		var off := i * 3
+		var lp := Vector3(pos[off] - ox, pos[off + 1] - oy, pos[off + 2] - oz)
+		var flags := fl[i]
+		var activity := act[i]
+		var prev_act := p.push(now, lp, hd[i], spd[i], activity, flags)
+		# More than one batch can arrive at the same clock tick. Stamp
+		# each resident once even when an ID occurs twice in this batch.
+		if p.last_batch != stat_batches:
+			p.last_batch = stat_batches
+			seen += 1
+		if (flags & 2) != 0 or p.n == 1:
 			p.extra_delay = 0.0
 			p.hold = 0.0
 			p.sample(now)
@@ -228,16 +245,16 @@ func _on_batch(m: Dictionary) -> void:
 			p.pose.activity = p.activity
 			p.pose.snap(p.pos, p.heading)
 			p.lie_resolved = false
-		if prev_act != act[i]:
+		if prev_act != activity:
 			_mark_occ(int(p.place.get("building", 0)))
-			if act[i] == HumanPose.ACT_SLEEP:
+			if activity == HumanPose.ACT_SLEEP:
 				p.lie_resolved = false
 	# Each seen ID is now in people, even if the batch repeated an ID.
-	if seen.size() == people.size():
+	if seen == people.size():
 		return
 	var kept := 0
 	for p: Person in _residents:
-		if seen.has(p.id):
+		if p.last_batch == stat_batches:
 			_residents[kept] = p
 			kept += 1
 		else:
@@ -294,11 +311,19 @@ func _process_body(delta: float) -> void:
 	if _cand.size() > 1:
 		_rank_candidates()
 	var slots: int = near_count
+	# Visibility already released rigs outside this list. After the
+	# last holder and the last free slot, the rest can only join the crowd.
+	var unvisited_rigs := _rig_count - _free_rigs.size()
 	for p: Person in _cand:
-		if slots > 0 and (p.tier == 2 or p.dist < near_range) and _ensure_mesh(p):
+		if slots <= 0 and unvisited_rigs == 0:
+			break
+		var held := p.tier == 2
+		if held:
+			unvisited_rigs -= 1
+		if slots > 0 and (held or p.dist < near_range) and _ensure_mesh(p):
 			p.wants_rig = true
 			slots -= 1
-		elif p.tier == 2:
+		elif held:
 			_rig_release(p)
 	_order.clear()
 	_order.append_array(_cand)
@@ -317,33 +342,45 @@ func _process_body(delta: float) -> void:
 	var longest_us: int = 0
 	var buffer_us := 0
 	var longest_write_us := 0
+	var peak_write_start := 0
+	var peak_write_ordinal := 0
+	var peak_write_flags := 0
 	var pose_end := 0
 	var slow_start := 0
 	var slow_ordinal := 0
 	var slow_hidden := false
+	var slow_query := false
+	var slow_indoor := false
+	var slow_snap := 0
+	var snap_us := 0
 	var slow_drive := 0
 	var slow_pose := 0
 	var slow_prep := 0
 	var slow_write := 0
+	var scans_left := CROWD_PARTNER_SCANS
 	var loop_start := Time.get_ticks_usec() if probe else 0
 	for p: Person in _order:
 		var tp: int = Time.get_ticks_usec()
-		p.drive_pose(self)
+		var queried := p.drive_pose(self)
 		var was_hidden: bool = p.tier == 0
 		if was_hidden:
 			# No recent motion or contact sample. Start at today's floor
 			# and force a fresh crowd root even on a decimated frame.
+			var snap_start := Time.get_ticks_usec() if probe and not p.wants_rig else 0
 			p.pose.snap(p.pose.pos, p.pose.heading)
+			if snap_start != 0:
+				snap_us = Time.get_ticks_usec() - snap_start
 			p.crowd_dt = 0.0
 		if p.wants_rig:
 			if probe:
-				FrameProbe.end(&"people.near_drive", tp)
-			p.pose.look_at_dir = Vector3.ZERO
-			p.pose.talk_phase = -1.0
+				_record_drive(tp, Time.get_ticks_usec() - tp, stat_near + 1, was_hidden, queried)
+			var pose: HumanPose = p.pose
+			pose.look_at_dir = Vector3.ZERO
+			pose.talk_phase = -1.0
 			if p.activity == HumanPose.ACT_TALK:
 				p.watch_until = 0.0
 				var face_start: int = FrameProbe.begin()
-				_face_partner(p)
+				pose.talk_phase = _partner_turn(p)
 				FrameProbe.end(&"people.near_partner", face_start)
 			elif p.activity == HumanPose.ACT_IDLE:
 				var watch_start: int = FrameProbe.begin()
@@ -357,55 +394,66 @@ func _process_body(delta: float) -> void:
 			# A distant crowd update may have been decimated. Account for
 			# unprocessed travel once, including its elapsed time.
 			var solver_start: int = FrameProbe.begin()
-			p.pose.update(delta + p.crowd_dt, probe)
+			pose.update(delta + p.crowd_dt, probe)
 			FrameProbe.end(&"people.near_pose", solver_start)
 			var rig_start: int = FrameProbe.begin()
 			p.crowd_dt = 0.0
-			p.rig.global_transform = p.pose.root
+			var rig: HumanRig = p.rig
+			rig.global_transform = pose.root
 			if probe:
-				FrameProbe.end(&"people.rig_transform", rig_start)
-			p.rig.apply_pose(p.pose)
+				FrameProbe.record_peak(&"people.rig_transform", rig_start, Time.get_ticks_usec() - rig_start,
+						&"rig_transform_start_us", &"rig_transform_max_us")
+			rig.apply_pose(pose)
 			var outdoors_start := Time.get_ticks_usec() if probe else 0
-			p.rig.set_outdoors(not p.indoors)
+			rig.set_outdoors(not p.indoors)
 			if probe:
 				FrameProbe.end(&"people.rig_outdoors", outdoors_start)
-			FrameProbe.end(&"people.near_rig", rig_start)
+				_record_rig(rig_start, Time.get_ticks_usec() - rig_start, stat_near + 1)
 			if _use_contacts:
 				var contact_start: int = FrameProbe.begin()
-				contacts.add(p.pose, p.dist)
+				contacts.add(pose, p.dist)
 				FrameProbe.end(&"people.near_contacts", contact_start)
-			if p.pose.steps != p.heard_steps:
-				p.heard_steps = p.pose.steps
+			if pose.steps != p.heard_steps:
+				p.heard_steps = pose.steps
 				var step_start: int = FrameProbe.begin()
 				_footstep(p)
 				FrameProbe.end(&"people.near_audio", step_start)
 			stat_near += 1
 			near_us += Time.get_ticks_usec() - tp
 		else:
-			p.tier = 1
 			var gait_start: int = Time.get_ticks_usec() if probe else 0
 			# Far crowd: gait at 1/2 or 1/3 rate (travel accumulates), root every frame.
 			var pose: HumanPose = p.pose
 			var distance: float = p.dist
+			if p.crowd_scale.y == 0.0:
+				var template: BodyParams = crowd.templates[p.template]
+				var sc: float = p.params.height / template.height
+				var g: float = clampf(sqrt(p.params.girth / template.girth), 0.9, 1.15)
+				p.crowd_scale = Vector3(sc * g, sc, sc * g)
+				# The template also scales forward by girth. Cancel that stretch
+				# on the foot path so planted toes stay in place.
+				pose.crowd_stride_scale = 1.0 / g
 			var dt: float = p.crowd_dt + delta
 			if was_hidden or distance < 40.0 or (_frame + p.id) % (2 if distance < 80.0 else 3) == 0:
-				pose.update_crowd(dt)
+				var turn := -1.0
+				if pose.activity == HumanPose.ACT_TALK and distance < lim and scans_left > 0:
+					scans_left -= 1
+					turn = _partner_turn(p)
+				pose.update_crowd(dt, turn)
+				if turn >= 0.0:
+					pose.look_at_dir = Vector3.ZERO
 				p.crowd_dt = 0.0
 			else:
 				p.crowd_dt = dt
 				var dp: Vector3 = p.pos - p.root_pos
 				pose.crowd_root.origin += Vector3(dp.x, pose.floor_y - p.root_floor, dp.z)
+			p.tier = 1
 			if probe:
 				drive_us += gait_start - tp
 				pose_end = Time.get_ticks_usec()
 				pose_us += pose_end - gait_start
 			p.root_pos = p.pos
 			p.root_floor = pose.floor_y
-			if p.crowd_scale.y == 0.0:
-				var template: BodyParams = crowd.templates[p.template]
-				var sc: float = p.params.height / template.height
-				var g: float = clampf(sqrt(p.params.girth / template.girth), 0.9, 1.15)
-				p.crowd_scale = Vector3(sc * g, sc, sc * g)
 			var write_start := Time.get_ticks_usec() if probe else 0
 			pose.add_to_crowd(crowd, p.template, p.look, p.crowd_scale)
 			stat_crowd += 1
@@ -415,13 +463,20 @@ func _process_body(delta: float) -> void:
 				# Subset of crowd_pack including cached basis scaling.
 				var write_us := tp + elapsed - write_start
 				buffer_us += write_us
-				longest_write_us = maxi(longest_write_us, write_us)
+				if stat_crowd == 1 or write_us > longest_write_us:
+					longest_write_us = write_us
+					peak_write_start = write_start
+					peak_write_ordinal = stat_crowd
+					peak_write_flags = crowd.last_write_flags
 				# Keep one resident's split. The largest write can be someone else's.
 				if elapsed > longest_us:
 					longest_us = elapsed
 					slow_start = tp
 					slow_ordinal = stat_crowd
 					slow_hidden = was_hidden
+					slow_query = queried
+					slow_indoor = p.indoors
+					slow_snap = snap_us if was_hidden else 0
 					slow_drive = gait_start - tp
 					slow_pose = pose_end - gait_start
 					slow_prep = write_start - pose_end
@@ -435,14 +490,27 @@ func _process_body(delta: float) -> void:
 		fr[&"people.crowd_pose"] = int(fr.get(&"people.crowd_pose", 0)) + pose_us
 		fr[&"people.crowd_pack"] = int(fr.get(&"people.crowd_pack", 0)) + crowd_us - drive_us - pose_us
 		fr[&"people.crowd_buffer"] = int(fr.get(&"people.crowd_buffer", 0)) + buffer_us
-		fr[&"people.crowd_max_write"] = maxi(int(fr.get(&"people.crowd_max_write", 0)), longest_write_us)
+		var previous_write := int(fr.get(&"people.crowd_max_write", 0))
+		fr[&"people.crowd_max_write"] = maxi(previous_write, longest_write_us)
 		var previous := int(fr.get(&"people.crowd_slowest", 0))
 		fr[&"people.crowd_slowest"] = maxi(previous, longest_us)
+		# Reuse the visibility start. Two scans in one frame contribute a
+		# combined duration, which cannot describe a single interval.
+		var counts := FrameProbe.counts
+		counts[&"visibility_start_us"] = -1 if counts.has(&"visibility_start_us") else ts
+		counts[&"visibility_residents"] = _residents.size()
+		counts[&"visibility_hidden"] = stat_hidden
+		if stat_crowd > 0 and (longest_write_us > previous_write or not counts.has(&"crowd_write_start_us")):
+			counts[&"crowd_write_start_us"] = peak_write_start
+			counts[&"crowd_write_ordinal"] = peak_write_ordinal
+			counts[&"crowd_write_flags"] = peak_write_flags
 		if longest_us > previous:
-			var counts := FrameProbe.counts
 			counts[&"crowd_slow_start_us"] = slow_start
 			counts[&"crowd_slow_ordinal"] = slow_ordinal
 			counts[&"crowd_slow_hidden"] = int(slow_hidden)
+			counts[&"crowd_slow_query"] = int(slow_query)
+			counts[&"crowd_slow_indoor"] = int(slow_indoor)
+			counts[&"crowd_slow_snap_us"] = slow_snap
 			counts[&"crowd_slow_drive_us"] = slow_drive
 			counts[&"crowd_slow_pose_us"] = slow_pose
 			counts[&"crowd_slow_prep_us"] = slow_prep
@@ -451,7 +519,8 @@ func _process_body(delta: float) -> void:
 		# loop remainder includes iteration and per-resident accounting.
 		var batch_end := Time.get_ticks_usec()
 		var between := loop_end - loop_start - near_us - crowd_us
-		fr[&"people.batch_setup"] = int(fr.get(&"people.batch_setup", 0)) + loop_start - batch_start
+		FrameProbe.record_peak(&"people.batch_setup", batch_start, loop_start - batch_start,
+				&"batch_setup_start_us", &"batch_setup_max_us")
 		fr[&"people.batch_between"] = int(fr.get(&"people.batch_between", 0)) + between
 		fr[&"people.batch_tail"] = int(fr.get(&"people.batch_tail", 0)) + batch_end - loop_end
 		FrameProbe.count(&"people_batch_overhead_us", batch_end - batch_start - near_us - crowd_us)
@@ -461,6 +530,8 @@ func _process_body(delta: float) -> void:
 	var tcc: int = FrameProbe.begin()
 	crowd.commit()
 	FrameProbe.end(&"people.crowd_commit", tcc)
+	if probe:
+		FrameProbe.count(&"crowd_uploads", crowd.stat_uploads)
 	stat_near_ms = float(near_us) * 0.001
 	stat_crowd_ms = float(crowd_us) * 0.001
 	_t_occ -= delta
@@ -473,15 +544,104 @@ func _process_body(delta: float) -> void:
 	stat_update_ms_max = maxf(stat_update_ms_max, stat_update_ms)
 
 
+## One scan, relative to the start of a retained trace frame.
+static func visibility_timing(probes: Dictionary, counts: Dictionary, frame_start_us: int) -> Dictionary:
+	var start := int(counts.get(&"visibility_start_us", -1))
+	if start < frame_start_us or not probes.has(&"people.visibility"):
+		return {}
+	return {"start_us": start - frame_start_us, "duration_us": int(probes[&"people.visibility"]),
+			"residents": int(counts.visibility_residents), "hidden": int(counts.visibility_hidden)}
+
+
+# Only setup has one contiguous interval before the first resident.
+# The intervening gaps must not be treated as one scheduler sample.
+static func batch_setup_timing(counts: Dictionary, frame_start_us: int) -> Dictionary:
+	var start := int(counts.get(&"batch_setup_start_us", -1))
+	var duration := int(counts.get(&"batch_setup_max_us", 0))
+	if start < frame_start_us or duration <= 0:
+		return {}
+	return {"start_us": start - frame_start_us, "duration_us": duration}
+
+
+# Include a returning resident's snap in the same interval as before.
+# A fresh support lookup and the snap's foot samples are distinct work.
+static func _record_drive(start: int, elapsed: int, ordinal: int, hidden: bool, queried: bool) -> void:
+	var fr := FrameProbe.frame
+	fr[&"people.near_drive"] = int(fr.get(&"people.near_drive", 0)) + elapsed
+	var counts := FrameProbe.counts
+	if elapsed > int(counts.get(&"near_drive_max_us", -1)):
+		counts[&"near_drive_start_us"] = start
+		counts[&"near_drive_max_us"] = elapsed
+		counts[&"near_drive_ordinal"] = ordinal
+		counts[&"near_drive_hidden"] = hidden
+		counts[&"near_drive_queried"] = queried
+
+
+static func drive_timing(counts: Dictionary, frame_start_us: int) -> Dictionary:
+	var start := int(counts.get(&"near_drive_start_us", -1))
+	if start < frame_start_us:
+		return {}
+	return {
+		"ordinal": int(counts.near_drive_ordinal),
+		"start_us": start - frame_start_us,
+		"duration_us": int(counts.near_drive_max_us),
+		"was_hidden": bool(counts.near_drive_hidden),
+		"floor_query": bool(counts.near_drive_queried),
+	}
+
+
+# Keep the frame sum and the longest individual interval on one clock
+# read. A sum across several rigs has no single scheduler window.
+static func _record_rig(start: int, elapsed: int, ordinal: int) -> void:
+	if FrameProbe.record_peak(&"people.near_rig", start, elapsed, &"near_rig_start_us", &"near_rig_max_us"):
+		FrameProbe.counts[&"near_rig_ordinal"] = ordinal
+
+
+static func rig_timing(counts: Dictionary, frame_start_us: int) -> Dictionary:
+	var start := int(counts.get(&"near_rig_start_us", -1))
+	if start < frame_start_us:
+		return {}
+	return {
+		"ordinal": int(counts.near_rig_ordinal),
+		"start_us": start - frame_start_us,
+		"duration_us": int(counts.near_rig_max_us),
+	}
+
+
+## The longest CPU buffer write may belong to a different resident than
+## the longest whole pose update. Preserve its own interval and cache path.
+static func crowd_write_timing(probes: Dictionary, counts: Dictionary, frame_start_us: int) -> Dictionary:
+	var start := int(counts.get(&"crowd_write_start_us", -1))
+	if start < frame_start_us or not probes.has(&"people.crowd_max_write"):
+		return {}
+	var flags := int(counts.crowd_write_flags)
+	return {
+		"ordinal": int(counts.crowd_write_ordinal),
+		"start_us": start - frame_start_us,
+		"duration_us": int(probes[&"people.crowd_max_write"]),
+		"basis": bool(flags & CrowdRenderer.WRITE_BASIS),
+		"look": bool(flags & CrowdRenderer.WRITE_LOOK),
+		"tilt": bool(flags & CrowdRenderer.WRITE_TILT),
+		"frame_uploads": int(counts.get(&"crowd_uploads", 0)),
+		"full": bool(flags & CrowdRenderer.WRITE_FULL),
+	}
+
+
 ## Project one captured interval into its containing frame. Only trace
 ## readers call this, after the crowd update has completed.
 static func crowd_timing(counts: Dictionary, frame_start_us: int) -> Dictionary:
-	if not counts.has(&"crowd_slow_start_us"):
+	var start := int(counts.get(&"crowd_slow_start_us", -1))
+	if start < frame_start_us:
 		return {}
 	return {
 		"ordinal": int(counts.crowd_slow_ordinal),
 		"was_hidden": bool(counts.crowd_slow_hidden),
-		"start_us": int(counts.crowd_slow_start_us) - frame_start_us,
+		# Only drive_pose reports a floor query. The snap on re-entry
+		# may ground feet separately and is already inside drive_us.
+		"floor_query": bool(counts.crowd_slow_query),
+		"indoors": bool(counts.crowd_slow_indoor),
+		"snap_us": int(counts.crowd_slow_snap_us),
+		"start_us": start - frame_start_us,
 		"drive_us": int(counts.crowd_slow_drive_us),
 		"pose_us": int(counts.crowd_slow_pose_us),
 		"prep_us": int(counts.crowd_slow_prep_us),
@@ -508,6 +668,7 @@ func _physics_process(delta: float) -> void:
 		counts[&"people_physics_write_us"] = int(FrameProbe.frame.get(&"people.body_write", 0)) - writes
 		counts[&"people_physics_reused"] = int(counts.get(&"people_body_reused", 0)) - reused
 		counts[&"people_physics_targets"] = stat_bodies
+		counts[&"people_physics_residents"] = _residents.size()
 	FrameProbe.end(&"people_system.phys", t0)
 
 
@@ -518,44 +679,53 @@ func _physics_process_body(_delta: float) -> void:
 	var cp: Vector3 = cam.global_position if cam != null else Vector3.ZERO
 	var n: int = 0
 	var reused := 0
+	# Only fetch a pose for residents in range. Everyone else can
+	# still have an old body to return, including after a camera cut.
 	for p: Person in _residents:
-		var pose: HumanPose = p.pose
-		var want: bool = p.visible and p.pos.distance_to(cp) < collision_range and pose != null and pose.w_lie < 0.5
-		if not want:
-			if p.body.is_valid():
-				var release_start := Time.get_ticks_usec() if probe else 0
-				_body_release(p)
-				if probe:
-					FrameProbe.end(&"people.body_release", release_start)
-			continue
-		n += 1
-		var c: Vector3
-		var sit: float = pose.w_sit
-		if sit == 0.0:
-			c = pose.root.origin + p.capsule_offset
-		elif sit > 0.5:
-			c = pose.root * (pose.hips_pos + Vector3(0.0, 0.25 * p.params.height / 1.75, 0.0))
-		else:
-			c = pose.root.origin + Vector3(0.0, p.params.height * 0.5 * (1.0 - 0.3 * sit), 0.0)
-		# Multiple physics ticks can see the same pose. Only a valid
-		# capsule with the exact same target can keep its previous move.
-		var active := p.body.is_valid()
-		if active and p.body_target == c:
-			reused += 1
-			continue
-		p.body_target = c
-		var target := Transform3D(Basis.IDENTITY, c)
-		var body_start := Time.get_ticks_usec() if probe else 0
-		if not active:
-			if not space.is_valid():
-				space = get_world_3d().space
-			p.body = _body_acquire(p, space, target)
+		if p.visible and p.pos.distance_to(cp) < collision_range:
+			var pose := p.pose
+			if pose != null and pose.w_lie < 0.5:
+				n += 1
+				var c: Vector3
+				var fit := Person.CapsuleFit.STANDING
+				var sit: float = pose.w_sit
+				if sit == 0.0:
+					c = pose.root.origin + p.capsule_offset
+				elif sit > 0.5:
+					fit = Person.CapsuleFit.SEATED
+					c = pose.root * (pose.hips_pos + p.seated_capsule_offset)
+				else:
+					c = pose.root.origin + Vector3(0.0, p.params.height * 0.5 * (1.0 - 0.3 * sit), 0.0)
+				var active := p.body.is_valid()
+				# A sitter can keep the same centre with a different height.
+				# Resize in place before reusing the last kinematic target.
+				if active and p.body_fit != fit:
+					var resize_start := Time.get_ticks_usec() if probe else 0
+					_fit_capsule(p, p.body, fit)
+					if probe:
+						FrameProbe.end(&"people.body_write", resize_start)
+				if active and p.body_target == c:
+					reused += 1
+					continue
+				p.body_target = c
+				var target := Transform3D(Basis.IDENTITY, c)
+				var body_start := Time.get_ticks_usec() if probe else 0
+				if not active:
+					if not space.is_valid():
+						space = get_world_3d().space
+					p.body = _body_acquire(p, space, target, fit)
+					if probe:
+						FrameProbe.end(&"people.body_acquire", body_start)
+				else:
+					PhysicsServer3D.body_set_state(p.body, PhysicsServer3D.BODY_STATE_TRANSFORM, target)
+					if probe:
+						FrameProbe.end(&"people.body_write", body_start)
+				continue
+		if p.body.is_valid():
+			var release_start := Time.get_ticks_usec() if probe else 0
+			_body_release(p)
 			if probe:
-				FrameProbe.end(&"people.body_acquire", body_start)
-		else:
-			PhysicsServer3D.body_set_state(p.body, PhysicsServer3D.BODY_STATE_TRANSFORM, target)
-			if probe:
-				FrameProbe.end(&"people.body_write", body_start)
+				FrameProbe.end(&"people.body_release", release_start)
 	if probe:
 		FrameProbe.count(&"people_body_reused", reused)
 		FrameProbe.count(&"people_body_targets", n)
@@ -632,11 +802,19 @@ func _floors_of(b: SimBuilding) -> BuildingFloors:
 
 # Match only visible nearby speakers, using the existing camera shortlist.
 # Neither the body heading nor the core activity is changed.
-func _face_partner(p: Person) -> void:
+func _partner_turn(p: Person) -> float:
 	var partner: Person
-	var best: float = 3.0 * 3.0
+	const RADIUS := 3.0
+	var best := RADIUS * RADIUS
 	var facing := Vector3(sin(p.heading), 0.0, cos(p.heading))
 	for other: Person in _cand:
+		# Camera distance difference bounds separation from below. Once
+		# past the best match, the sorted remainder cannot beat it.
+		var gap := other.dist - p.dist
+		if gap * gap > best + 0.0001:
+			if gap > 0.0:
+				break
+			continue
 		if other == p or other.activity != HumanPose.ACT_TALK or other.indoors != p.indoors:
 			continue
 		var d: Vector3 = other.pos - p.pos
@@ -650,13 +828,15 @@ func _face_partner(p: Person) -> void:
 		partner = other
 		best = dist
 	if partner == null:
-		return
-	var line: Vector3 = partner.pos - p.pos
-	line.y += _eye_offset(partner) - _eye_offset(p)
-	p.pose.look_at_dir = line
+		return -1.0
+	# Leave the first frame after demotion free of the old rig's target.
+	if p.wants_rig or p.tier != 2:
+		var line: Vector3 = partner.pos - p.pos
+		line.y += _eye_offset(partner) - _eye_offset(p)
+		p.pose.look_at_dir = line
 	# Shared clock avoids both participants gesturing after a tier change.
 	var offset: float = float(posmod(p.id ^ partner.id, 127)) / 127.0
-	p.pose.talk_phase = fposmod(_talk_clock / (6.5 + 3.0 * offset) + offset + (0.5 if p.id > partner.id else 0.0), 1.0)
+	return fposmod(_talk_clock / (6.5 + 3.0 * offset) + offset + (0.5 if p.id > partner.id else 0.0), 1.0)
 
 
 # Briefly follow one approaching passer. Search only on staggered ticks,
@@ -884,17 +1064,19 @@ func _to_near(p: Person) -> void:
 	rig.visible = true
 	var c: Array = _mesh_cache[p.id]
 	rig.assign(p.id, p.params, c[0], c[1], c[2])
+	p.pose.resume_near_face()
 	p.rig = rig
 	p.tier = 2
 
 
 func _rig_release(p: Person) -> void:
 	if p.rig != null:
-		# Leave the paired clock behind. The crowd animates from pose time.
+		# Keep the opening through the switch. Resolve the partner again
+		# from this frame's visible candidates, never from the old rig.
+		p.pose.rest_face(p.activity == HumanPose.ACT_TALK)
 		p.pose.talk_phase = -1.0
 		p.watch_until = 0.0
 		p.watch_car = null
-		p.pose.rest_face()
 		p.pose.rest_hands()
 		p.pose.look_at_dir = Vector3.ZERO
 		p.rig.visible = false
@@ -983,7 +1165,14 @@ func _capsule_radius(p: Person) -> float:
 	return clampf(p.params.shoulder_half * 0.95 * sqrt(p.params.girth), 0.12, 0.34)
 
 
-func _body_acquire(p: Person, space: RID, target: Transform3D) -> RID:
+func _fit_capsule(p: Person, body: RID, fit: Person.CapsuleFit) -> void:
+	var r := _capsule_radius(p)
+	var h := p.params.height * (0.62 if fit == Person.CapsuleFit.SEATED else 1.0)
+	PhysicsServer3D.shape_set_data(PhysicsServer3D.body_get_shape(body, 0), {"radius": r, "height": maxf(h, 2.0 * r + 0.01)})
+	p.body_fit = fit
+
+
+func _body_acquire(p: Person, space: RID, target: Transform3D, fit: Person.CapsuleFit) -> RID:
 	var b: RID
 	if not _free_bodies.is_empty():
 		b = _free_bodies.pop_back()
@@ -995,9 +1184,7 @@ func _body_acquire(p: Person, space: RID, target: Transform3D) -> RID:
 		PhysicsServer3D.body_set_collision_layer(b, collision_layer)
 		PhysicsServer3D.body_set_collision_mask(b, 0)
 		PhysicsServer3D.body_attach_object_instance_id(b, get_instance_id())
-	var r: float = _capsule_radius(p)
-	var h: float = p.params.height * (0.62 if p.pose.w_sit > 0.5 else 1.0)
-	PhysicsServer3D.shape_set_data(PhysicsServer3D.body_get_shape(b, 0), {"radius": r, "height": maxf(h, 2.0 * r + 0.01)})
+	_fit_capsule(p, b, fit)
 	# In space, Jolt treats a transform change as a kinematic move.
 	# Spawn at the new owner instead of moving from the pooled location.
 	PhysicsServer3D.body_set_state(b, PhysicsServer3D.BODY_STATE_TRANSFORM, target)

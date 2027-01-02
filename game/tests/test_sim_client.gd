@@ -4,6 +4,22 @@ extends TestCase
 ## crash detection for IPC.
 
 
+func test_viewer_interval_preserves_pending_movement_and_radius() -> void:
+	var c := SimClient.new()
+	add(c)
+	c.state = SimClient.State.READY
+	c.viewer_min_interval_ms = 60000
+	c.viewer_min_move_m = 2.0
+	check(c.set_viewer(0, 0, 0, 128, 48), "first send bypasses the interval")
+	check(not c.set_viewer(2, 0, 0, 192, 48), "throttle movement and a radius change")
+	c._viewer_t -= c.viewer_min_interval_ms
+	check(c.set_viewer(2, 0, 0, 128, 48), "movement still measured from the last send")
+	check(c.set_viewer(2, 0, 0, 192, 48, true), "force bypasses the interval")
+	c._viewer_t -= c.viewer_min_interval_ms
+	check(not c.set_viewer(2, 0, 0, 192, 48), "stationary viewer stays quiet after the interval")
+	check(c.set_viewer(2, 0, 0, 192, 64), "changed detail radius alone is enough")
+
+
 func _connect_open(transport: String) -> void:
 	var why: String = SimHarness.unavailable(transport)
 	if why != "" and skip(why):
@@ -167,6 +183,32 @@ func test_frames_before_failure_are_delivered() -> void:
 	t.status = SimTransport.Status.FAILED
 	var out: Array[PackedByteArray] = []
 	check_eq(t.poll(out, 1 << 20), 1, "buffered frame delivered after the failure")
+
+
+# The last reply and EOF can arrive in the same frame. Keep the actual
+# IPC buffering and close paths, with a deterministic peer response.
+class ClosingPeer extends SimIpcTransport:
+	func send(frame: PackedByteArray) -> void:
+		if SimProto.frame_type(frame) == SimProto.SHUTDOWN:
+			_asm.feed(SimProto._simple(SimProto.BYE, SimProto.frame_req(frame)))
+			_fail("connection to the core closed")
+
+
+func test_ipc_buffered_bye_stays_closed_on_later_frames() -> void:
+	var c := SimClient.new()
+	add(c)
+	c.transport = ClosingPeer.new()
+	c.transport.status = SimTransport.Status.OPEN
+	c.state = SimClient.State.READY
+	var events: Array[String] = []
+	c.bye_received.connect(func() -> void: events.append("bye"))
+	c.connection_failed.connect(func(reason: String) -> void: events.append(reason))
+	check(await c.shutdown_and_close(), "delivered the buffered Bye")
+	check_eq(c.state, SimClient.State.CLOSED, "completed shutdown")
+	# GameWorld can yield once more for a pending overview request.
+	await frames(2)
+	check_eq(c.state, SimClient.State.CLOSED, "still closed after the extra frame")
+	check_eq(events, ["bye"], "no spurious connection failure")
 
 
 func test_ipc_socket_closed_between_update_and_poll() -> void:

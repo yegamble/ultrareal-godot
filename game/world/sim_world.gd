@@ -558,28 +558,60 @@ func phys_material(id: int) -> PhysicsMaterial:
 
 func _process(delta: float) -> void:
 	var t0: int = FrameProbe.begin()
-	_process_body(delta)
+	_process_body(delta, t0)
 	FrameProbe.end(&"sim_world.proc", t0)
 
 
-func _process_body(_delta: float) -> void:
+func _process_body(_delta: float, start: int = 0) -> void:
 	if client == null:
 		return
 	_check_rebase()
+	var trace := start > 0
+	var rebased := Time.get_ticks_usec() if trace else 0
 	shelter.viewer = viewer
+	var sent := false
 	if viewer != null:
-		var w: PackedFloat64Array = local_to_world(viewer.global_position)
-		client.set_viewer(w[0], w[1], w[2], load_radius, detail_radius)
-		terrain.focus = viewer.global_position
-	_apply_pending(apply_budget_ms)
+		# Add as float64 scalars, as in local_to_world. Adding the Vector3s
+		# would lose sub-metre movement at a distant floating origin.
+		var p := viewer.global_position
+		sent = client.set_viewer(float(p.x) + origin.x, float(p.y) + origin.y, float(p.z) + origin.z, load_radius, detail_radius)
+		terrain.focus = p
+	var viewed := Time.get_ticks_usec() if trace else 0
+	var queued := _queue.size() if trace else 0
+	var chunks := stat_chunks_applied
+	_apply_pending(apply_budget_ms, trace)
+	var applied := Time.get_ticks_usec() if trace else 0
 	_update_horizon_ring()
+	var horizon := Time.get_ticks_usec() if trace else 0
 	var now: int = Time.get_ticks_msec()
 	if viewer != null and now - _t_interior > 200:
 		_t_interior = now
 		_update_interior_light()
+	var interior := Time.get_ticks_usec() if trace else 0
+	var request_start := 0
 	if now - _t_stats >= stats_interval_ms and client.is_ready():
 		_t_stats = now
+		if trace:
+			request_start = Time.get_ticks_usec()
 		client.get_stats()
+	if trace:
+		# Counts are nested inside sim_world.proc, never more frame time.
+		var done := Time.get_ticks_usec()
+		FrameProbe.count(&"world_start_us", start)
+		FrameProbe.count(&"world_rebase_us", rebased - start)
+		FrameProbe.count(&"world_viewer_us", viewed - rebased)
+		FrameProbe.count(&"world_pending_us", applied - viewed)
+		FrameProbe.count(&"world_horizon_us", horizon - applied)
+		FrameProbe.count(&"world_interior_us", interior - horizon)
+		FrameProbe.count(&"world_stats_us", done - interior)
+		# The check runs every frame. Only time a real get_stats call,
+		# including one that finishes in the same microsecond.
+		if request_start > 0:
+			FrameProbe.count(&"world_stats_request_us", done - request_start)
+		FrameProbe.count(&"world_viewer_sent", int(sent))
+		FrameProbe.count(&"world_queue_before", queued)
+		FrameProbe.count(&"world_queue_after", _queue.size())
+		FrameProbe.count(&"world_applied", stat_chunks_applied - chunks)
 
 
 func _on_chunk(ch: SimChunkData) -> void:
@@ -689,7 +721,7 @@ static func _merge_older(ch: SimChunkData, old: SimChunkData) -> void:
 		ch.point_yaw = old.point_yaw
 
 
-func _apply_pending(budget: float) -> void:
+func _apply_pending(budget: float, trace: bool = false) -> void:
 	if _queue.is_empty():
 		stat_apply_ms = 0.0
 		return
@@ -701,14 +733,22 @@ func _apply_pending(budget: float) -> void:
 	for key: Vector2i in keys:
 		var ch: SimChunkData = _queue[key]
 		_queue.erase(key)
-		_apply(ch)
+		_apply(ch, trace)
 		if float(Time.get_ticks_usec() - t0) * 0.001 >= budget:
 			break
 	stat_apply_ms = float(Time.get_ticks_usec() - t0) * 0.001
 	stat_apply_ms_max = maxf(stat_apply_ms_max, stat_apply_ms)
 
 
-func _apply(ch: SimChunkData) -> void:
+# Section times belong to the budgeted queue only when called from _process.
+# The ordering flush in _on_structural is part of client dispatch instead.
+const APPLY_COUNTERS := {
+	"vegetation": &"apply_vegetation_us", "meshes": &"apply_meshes_us", "buildings": &"apply_buildings_us",
+	"points": &"apply_points_us", "water": &"apply_water_us", "props": &"apply_props_us",
+}
+
+
+func _apply(ch: SimChunkData, trace: bool = false) -> void:
 	if not ThreadGuard.main("SimWorld._apply"):
 		return
 	var key: Vector2i = ch.key()
@@ -716,29 +756,31 @@ func _apply(ch: SimChunkData) -> void:
 	if ch.has_vegetation:
 		vegetation.set_chunk(key.x, key.y, ch.vegetation)
 		canopy.set_chunk(key.x, key.y, ch.vegetation)
-		t = _section_time("vegetation", t)
+		t = _section_time("vegetation", t, trace)
 	if ch.has_meshes:
 		roads.set_chunk(key, ch.meshes)
-		t = _section_time("meshes", t)
+		t = _section_time("meshes", t, trace)
 	if ch.has_buildings or ch.has_debris or ch.has_moving:
 		buildings.set_chunk(ch)
-		t = _section_time("buildings", t)
+		t = _section_time("buildings", t, trace)
 	if ch.has_points:
 		var ground: TerrainChunkData = ch.terrain if ch.has_terrain else terrain.get_chunk_data(key.x, key.y)
 		furniture.set_chunk(key, ch.point_kinds, ch.point_pos, ch.point_yaw, ground)
-		t = _section_time("points", t)
+		t = _section_time("points", t, trace)
 	if ch.has_water:
 		water.set_chunk(key, ch.water_n, ch.water_levels)
-		t = _section_time("water", t)
+		t = _section_time("water", t, trace)
 	if ch.has_props:
 		props.set_chunk(key, ch)
-		t = _section_time("props", t)
+		t = _section_time("props", t, trace)
 	stat_chunks_applied += 1
 	chunk_applied.emit(key)
 
 
-func _section_time(kind: String, t0: int) -> int:
+func _section_time(kind: String, t0: int, trace: bool) -> int:
 	var now: int = Time.get_ticks_usec()
+	if trace:
+		FrameProbe.count(APPLY_COUNTERS[kind], now - t0)
 	var ms: float = (now - t0) * 0.001
 	if ms > float(stat_apply_section_max_ms.get(kind, 0.0)):
 		stat_apply_section_max_ms[kind] = ms

@@ -3,6 +3,8 @@ extends TestCase
 ## cadence), pose selection per activity, snapshot interpolation, pooling,
 ## occupancy, inspect readout, collision reactions, CPU cost.
 
+const FrameTime = preload("res://tests/test_sim_frametime.gd")
+
 
 static func _ident(id: int, sex: int, age: int, height: float, build: int = 128, hair: int = 0, flags: int = 0) -> Dictionary:
 	return {"id": id, "sex": sex, "age_years": age, "occupation": 2, "build": build, "skin": 100, "hair_color": 1, "hair_style": hair,
@@ -209,6 +211,154 @@ func test_walk_after_crowd_at_slow_and_normal_rates() -> void:
 			check(hip_velocity < 0.8, "%s hip vertical velocity %.2f m/s" % [tag, hip_velocity])
 
 
+# Decode the submitted leg as in human_crowd.gdshader::seg_xf. The two
+# legs share YZ pivots on this straight walk. Track a fixed point at the
+# ball for slide, but use every shoe vertex for ground clearance.
+class CrowdFoot:
+	var points := PackedVector3Array()
+	var planted_z := INF
+	var slide := 0.0
+	var supported_roll := 0.0
+	var toe_up_frames := 0
+
+	func sample(data: PackedFloat32Array, start: int, side: int, j: PackedVector3Array, phase: float, floor_y: float) -> float:
+		var index := start + 16 + 2 * side
+		var steps := floorf(data[index] * 0.125 + 0.5)
+		var hip := data[index] - 8.0 * steps
+		var knee := fposmod(data[index + 1], 4.0)
+		var pitch := steps / 128.0
+		var h := j[HumanSkeleton.L_UPPER_LEG]
+		var k := j[HumanSkeleton.L_LOWER_LEG]
+		var a := j[HumanSkeleton.L_FOOT]
+		var ankle := h + (k - h).rotated(Vector3.RIGHT, -hip) + (a - k).rotated(Vector3.RIGHT, knee - hip)
+		var ball := Vector3(0.0, -a.y, 2.2 * a.y)
+		var spin := Basis(Vector3.RIGHT, pitch)
+		var pivot := spin * ball
+		var low := INF
+		for v: Vector3 in points:
+			low = minf(low, v.y + pivot.y - ball.y if pitch > 0.0 and v.z > ball.z else (spin * v).y)
+		var gap := data[start + 7] + data[start + 5] * (ankle.y + low) - floor_y
+		var cycle := fposmod(phase + side * 0.5, 1.0)
+		if cycle < HumanPose.WALK_DUTY:
+			var z := data[start + 11] + data[start + 10] * (ankle.z + pivot.z)
+			if is_inf(planted_z):
+				planted_z = z
+			slide = maxf(slide, absf(z - planted_z))
+			if absf(gap) < 0.015:
+				supported_roll = maxf(supported_roll, pitch)
+		else:
+			planted_z = INF
+			if cycle > (1.0 + HumanPose.WALK_DUTY) * 0.5 and pitch < -deg_to_rad(2.0):
+				toe_up_frames += 1
+		return gap
+
+
+func _check_walk_handoff(identity: Dictionary, pace: float) -> void:
+	const DT := 1.0 / 60.0
+	const ENTER := 122
+	const RETURN_NEAR := 272
+	var sys := _system()
+	sys.set_process(false)
+	sys._on_identity([identity])
+	var walker: Person = sys.people[identity.id]
+	var kind := walker.template
+	var template := sys.crowd.templates[kind]
+	var joints := HumanSkeleton.joints(template)
+	var mesh := HumanMesh.build(template, true)
+	var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+	var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+	var segments: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM1]
+	var feet: Array[CrowdFoot] = [CrowdFoot.new(), CrowdFoot.new()]
+	for i: int in points.size():
+		if tags[4 * i] == HumanMesh.PART_SHOE:
+			var side := 0 if segments[4 * i] == 3.0 else 1
+			feet[side].points.append(points[i] - joints[HumanSkeleton.L_FOOT])
+	var start := kind * sys.crowd.capacity * CrowdRenderer.STRIDE
+	# Prime the mesh so the two tier changes do not depend on a worker.
+	var rig := HumanSkeleton.joints(walker.params)
+	sys._mesh_cache[walker.id] = [HumanMesh.to_mesh(HumanMesh.build(walker.params)), HumanSkeleton.make_skin(rig), rig]
+	var step := Vector3.BACK * pace * DT
+	var control := HumanPose.new(walker.params)
+	control.activity = HumanPose.ACT_WALK
+	control.outdoors = true
+	control.reported_speed = pace
+	control.floor_y = 1.25
+	control.snap(Vector3.UP * control.floor_y - step * ENTER, 0.0)
+	var previous := 0.0
+	var peak := 0.0
+	var jump := 0.0
+	var contact_error := 0.0
+	var penetration := 0.0
+	for tick: int in RETURN_NEAR + 9:
+		var crowd := tick >= ENTER and tick < RETURN_NEAR
+		sys.near_count = 0 if crowd else 1
+		if tick > 0:
+			control.pos += step
+		control.update(DT)
+		walker.push(0.0, control.pos, 0.0, pace, HumanPose.ACT_WALK, 2)
+		sys._process_body(DT)
+		if not check_eq(walker.tier, 1 if crowd else 2, "tier at tick %d" % tick):
+			return
+		var height := walker.pose.root.origin.y + walker.pose.hips_pos.y
+		if crowd:
+			var data := sys.crowd._all
+			height = data[start + 7] + template.hip_y * data[start + 5]
+			var lower := INF
+			for side: int in 2:
+				var gap := feet[side].sample(data, start, side, joints, walker.pose.phase, control.floor_y)
+				lower = minf(lower, gap)
+			contact_error = maxf(contact_error, absf(lower))
+			penetration = maxf(penetration, -lower)
+		if tick >= ENTER:
+			peak = maxf(peak, absf(height - (control.root.origin.y + control.hips_pos.y)))
+			jump = maxf(jump, absf(height - previous))
+		previous = height
+	var tag := "%s %.2f m/s" % [CrowdRenderer.KINDS[kind], pace]
+	for foot: CrowdFoot in feet:
+		check(foot.toe_up_frames >= 2, "%s raises toes before landing" % tag)
+		check(foot.slide < 0.010, "%s planted ball travels %.1f mm" % [tag, 1000.0 * foot.slide])
+		check(foot.supported_roll > 0.5, "%s rolls while supported %.2f rad" % [tag, foot.supported_roll])
+	check(contact_error < 0.012, "%s lower sole deviates from ground by %.1f mm" % [tag, 1000.0 * contact_error])
+	check(penetration < 0.002, "%s sole penetration %.1f mm" % [tag, 1000.0 * penetration])
+	check(peak < 0.030, "%s peak hip difference from near %.1f mm" % [tag, 1000.0 * peak])
+	check(jump < 0.022, "%s largest one-frame hip step %.1f mm" % [tag, 1000.0 * jump])
+
+
+func test_crowd_walk_height_through_handoff() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	_check_walk_handoff(Capture.AGE_CAST[0], 1.49225807189941)
+	_check_walk_handoff(BodyParams.canonical("female"), 1.05)
+	_check_walk_handoff(BodyParams.canonical("child"), 1.15)
+
+
+func test_crowd_last_step_settles() -> void:
+	# Stop at toe-off, mid-swing or heel approach. The phase no longer
+	# advances, but the foot must lower before the idle pose is cached.
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	for phase: float in [0.62, 0.81, 0.94]:
+		var pose := HumanPose.new(p)
+		pose.activity = HumanPose.ACT_WALK
+		pose.snap(Vector3.ZERO, 0.0)
+		pose.speed = 1.4
+		pose.stride = pose.stride_for(pose.speed)
+		pose.w_walk = 1.0
+		pose.phase = phase
+		var previous := Vector3.ZERO
+		var peak := Vector3.ZERO
+		for tick: int in 65:
+			if tick == 1:
+				pose.activity = HumanPose.ACT_IDLE
+			pose.update_crowd(0.0 if tick == 0 else 1.0 / 60.0)
+			var hip := pose.crowd_root.origin.y + p.hip_y
+			var ankle := hip - pose.l_thigh * cos(pose.crowd_hip_l) - pose.l_shin * cos(pose.crowd_hip_l - pose.crowd_knee_l)
+			var current := Vector3(hip, ankle, pose._crowd_roll_l / 128.0)
+			if tick > 0:
+				peak = peak.max((current - previous).abs())
+			previous = current
+		check(peak.x < 0.015 and peak.y < 0.015 and peak.z < 0.10, "phase %.2f hip/ankle/pitch step %s" % [phase, peak])
+		check(absf(previous.y - p.ankle_y) < 0.002 and previous.z == 0.0, "phase %.2f foot rests flat" % phase)
+
+
 func test_stopped_crowd_promotion_is_silent_and_grounded() -> void:
 	var pose := HumanPose.new(BodyParams.from_identity(BodyParams.canonical("female")))
 	pose.snap(Vector3.ZERO, 0.0)
@@ -316,6 +466,29 @@ func test_delayed_activity_across_wrapped_history() -> void:
 	person.push(8.2, Vector3(33, 0, 0), 0.0, 1.2, HumanPose.ACT_WALK, 0)
 	person.sample(8.7)
 	check_near(person.pos.z, 0.3, 0.0001, "extrapolation still stops after a quarter second")
+
+
+func test_interpolation_uses_both_sides_of_a_tied_arrival() -> void:
+	var p := Person.new()
+	# The interval leading to the tied arrivals crosses the end of the ring.
+	for i: int in Person.RING + 1:
+		p.push(float(i), Vector3.RIGHT * i, 3.0, 1.0, HumanPose.ACT_WALK, 0)
+	var at := float(Person.RING)
+	p.push(at, Vector3.RIGHT * 20.0, -3.0, 3.0, HumanPose.ACT_TALK, 1)
+	p.push(at + 1.0, Vector3.RIGHT * 24.0, 3.0, 1.0, HumanPose.ACT_WALK, 0)
+	p.sample(at)
+	check(p.pos.x == 20.0 and p.indoors and p.speed == 3.0, "select the last tied arrival")
+	p.sample(at - 0.5)
+	check(p.pos.x == at - 0.5 and not p.indoors, "rewind across the wrap to the first tied arrival")
+	p.sample(at + 0.5)
+	check(p.pos.x == 22.0 and p.speed == 2.0 and not p.indoors, "midpoint chooses the later flags")
+	check_eq(p.activity, HumanPose.ACT_WALK, "later activity")
+	check_near(p.heading, lerp_angle(-3.0, 3.0, 0.5), 0.000001, "short turn across the angle seam")
+	# A sub-100 us interval keeps the same denominator floor.
+	p.push(at + 1.00005, Vector3.RIGHT * 28.0, 0.0, 0.0, HumanPose.ACT_IDLE, 1)
+	p.sample(at + 1.000025)
+	check_near(p.pos.x, 25.0, 0.0001, "do not amplify tiny arrival differences")
+	check(not p.indoors and p.activity == HumanPose.ACT_WALK, "tiny interval keeps the earlier state")
 
 
 func test_interpolation_continuity() -> void:
@@ -635,10 +808,19 @@ func test_crowd_slots_follow_the_current_pose_and_identity() -> void:
 		var pose: HumanPose = who.pose
 		var bs: Basis = pose.crowd_root.basis * Basis.from_scale(Vector3(width, h, width))
 		var pos: Vector3 = pose.crowd_root.origin
+		# Assemble the expected IEEE 754 bits independently of the upload arithmetic.
+		var raw := ~who.look.y if who.look.y < 0 else who.look.y
+		var green := PackedInt32Array([0x20000000 + raw]).to_byte_array().decode_float(0)
+		if who.look.y < 0:
+			green = -green
+		var blue := PackedInt32Array([0x20000000 + absi(who.look.z)]).to_byte_array().decode_float(0)
+		if who.look.z < 0:
+			blue = -blue
 		var expected := PackedFloat32Array([
 			bs.x.x, bs.y.x, bs.z.x, pos.x, bs.x.y, bs.y.y, bs.z.y, pos.y, bs.x.z, bs.y.z, bs.z.z, pos.z,
-			who.look.x | (0 if who.indoors else 16 << 16) | ((roundi(pose.attention.x * 128.0) & 7) << 21), who.look.y, who.look.z, pose.crowd_arm,
-			pose.crowd_hip_l, pose.crowd_knee_l + 4.0 * roundi(pose.crowd_yaw * 64.0), pose.crowd_hip_r, pose.crowd_knee_r + 4.0 * roundi(pose.crowd_load * 31.0)])
+			who.look.x | (0 if who.indoors else 16 << 16) | ((roundi(pose.attention.x * 128.0) & 7) << 21), green, blue, pose.crowd_arm,
+			pose.crowd_hip_l + 8.0 * pose._crowd_roll_l, pose.crowd_knee_l + 4.0 * roundi(pose.crowd_yaw * 64.0),
+			pose.crowd_hip_r + 8.0 * pose._crowd_roll_r, pose.crowd_knee_r + 4.0 * roundi(pose.crowd_load * 31.0)])
 		var start: int = who.template * renderer.capacity * CrowdRenderer.STRIDE
 		check(renderer._all.slice(start, start + CrowdRenderer.STRIDE) == expected, "all 20 floats match on tick %d" % tick)
 		check_eq(renderer.count(), 2 if tick < 3 else 1, "all visible people submitted")
@@ -646,13 +828,54 @@ func test_crowd_slots_follow_the_current_pose_and_identity() -> void:
 	var probing := FrameProbe.enabled
 	FrameProbe.set_enabled(true)
 	sys._process_body(1.0 / 60.0)
-	FrameProbe.take()
-	check_eq(FrameProbe.take_counts().get(&"crowd_slow_ordinal", 0), 1, "one visible walker")
+	var probes := FrameProbe.take()
+	var counts := FrameProbe.take_counts()
+	check_eq(counts.get(&"crowd_slow_ordinal", 0), 1, "one visible walker")
+	var write := PeopleSystem.crowd_write_timing(probes, counts, 0)
+	check_eq(write.get("ordinal", 0), 1, "one buffer write")
+	check_eq(write.get("duration_us", -1), counts.get(&"crowd_slow_write_us", -2), "same resident and write")
 	b.place["purpose"] = 9
 	sys._process_body(1.0 / 60.0)
 	check_eq(FrameProbe.take().get(&"people.crowd_slowest", -1), 0, "empty crowd")
-	check(not FrameProbe.take_counts().has(&"crowd_slow_start_us"), "empty frame clears resident trace")
+	counts = FrameProbe.take_counts()
+	check(not counts.has(&"crowd_slow_start_us"), "empty frame clears resident trace")
+	check(not counts.has(&"crowd_write_start_us"), "empty frame clears write trace")
 	FrameProbe.set_enabled(probing)
+
+
+func test_rank_releases_distant_rigs_after_slots_fill() -> void:
+	var sys := _system()
+	sys.set_process(false)
+	sys.near_count = 2
+	sys.near_range = 14.0
+	sys.max_mesh_jobs = 0
+	for i: int in 12:
+		sys._on_identity([_ident(500 + i, i % 2, 34, 1.7)])
+		var p: Person = sys.people[500 + i]
+		p.push(0.0, Vector3(i, 0, 0), 0.0, 0.0, HumanPose.ACT_IDLE, 2)
+		if i in [0, 1, 10, 11]:
+			var joints := HumanSkeleton.joints(p.params)
+			sys._mesh_cache[p.id] = [HumanMesh.to_mesh(HumanMesh.build(p.params)), HumanSkeleton.make_skin(joints), joints]
+	# Retain both rigs, move both holders to the far end of the list,
+	# then take all slots away. Finally the closest mesh is unavailable.
+	for tick: int in 5:
+		if tick == 2:
+			sys.camera.position.x = 11.0
+		elif tick == 3:
+			sys.near_count = 0
+		elif tick == 4:
+			sys.camera.position.x = 9.125
+			sys.near_count = 1
+		sys._process_body(1.0 / 60.0)
+		var expected: Array = [[500, 501], [500, 501], [511, 510], [], [510]][tick]
+		var reference := sys._residents.duplicate()
+		reference.sort_custom(PeopleSystem._closer)
+		check(sys._cand == reference and sys._order == reference, "keep the full candidate and draw order")
+		check_eq(sys.stat_near, expected.size(), "all available slots assigned")
+		check_eq(sys.crowd.count(), 12 - expected.size(), "submit all other walkers")
+		check_eq(sys.rig_nodes(), 2, "reuse the two original rigs")
+		for p: Person in sys._residents:
+			check((p.rig != null) == expected.has(p.id), "correct holder at tick %d" % tick)
 
 
 func test_candidate_ranking_matches_comparator() -> void:
@@ -705,6 +928,30 @@ func _crowd_resident(probes: Dictionary, counts: Dictionary, start: int, end: in
 	return resident
 
 
+# Compare the tail's independent callbacks with the PeopleSystem timers
+# after capture, including frames with no fixed ticks.
+func _check_crowd_phases(phases: Dictionary, probes: Dictionary, counts: Dictionary, frame_us: int) -> void:
+	var steps := int(counts.get(&"people_physics_steps", 0))
+	check_eq(phases.physics_steps, steps, "tail and people count the same physics ticks")
+	check_eq(phases.physics_callbacks_us.size(), steps, "one callback span per tick")
+	check_eq(phases.physics_gaps_us.size(), maxi(0, steps - 1), "gaps only between ticks")
+	var callbacks := 0
+	for span: int in phases.physics_callbacks_us:
+		check(span >= 0, "ordered physics callbacks")
+		callbacks += span
+	check(callbacks >= int(probes.get(&"people_system.phys", 0)), "people physics fits within callbacks")
+	var fixed := callbacks
+	for gap: int in phases.physics_gaps_us:
+		check(gap >= 0, "ordered catch-up ticks")
+		fixed += gap
+	check_eq(fixed, roundi(phases.physics_ms * 1000.0), "callbacks and gaps cover physics")
+	var process_us := roundi(phases.process_ms * 1000.0)
+	check(process_us >= int(probes.get(&"people_system.proc", 0)), "people processing fits within process")
+	check(phases.between_ms >= 0 and phases.after_physics_ms >= 0, "ordered frame boundaries")
+	check_eq(process_us + fixed + roundi((phases.between_ms + phases.after_physics_ms) * 1000.0),
+			frame_us, "phases cover the retained crowd frame")
+
+
 func test_cpu_cost_50_and_128_people() -> void:
 	var costs: Array[float] = []
 	for n: int in [50, 128]:
@@ -733,13 +980,23 @@ func test_cpu_cost_50_and_128_people() -> void:
 		var peak_start: int = 0
 		var peak_end: int = 0
 		var hb := StallDetector.new()
-		hb.start()
+		check_eq(hb.start(), OK, "heartbeat started")
 		var probing: bool = FrameProbe.enabled
 		FrameProbe.set_enabled(true)
 		# Only the opt-in 128-person trace extends the benchmark. Measure
 		# complete frames after warm-up and turn back before leaving the grid.
 		var trace := OS.get_environment("ULTRAREAL_WALK_TRACE") == "1"
 		var duration_us := roundi(float(OS.get_environment("ULTRAREAL_WALK_S")) * 1e6) if trace and n == 128 else 0
+		var tail: FrameTime.FrameTail
+		var frame_phases: Dictionary = {}
+		var peak_phases: Dictionary = {}
+		var previous_us := 0
+		if trace:
+			tail = FrameTime.FrameTail.new()
+			tail.process_priority = 100000
+			tail.process_physics_priority = 100000
+			tree.root.add_child(tail)
+			tree.physics_frame.connect(tail.physics_begin)
 		var frame_peak_us := 0
 		var frame_peak_end := 0
 		var frame_people_ms := 0.0
@@ -765,6 +1022,21 @@ func test_cpu_cost_50_and_128_people() -> void:
 			if f == 60:
 				start = now
 			if f > 60:
+				if trace:
+					# A burst can follow a slow update. Keep the adjacent
+					# durations without taking more clocks or extending the run.
+					if frame_phases.get("frame", -1) == count:
+						frame_phases.next_frame_us = now - last
+					if peak_phases.get("frame", -1) == count:
+						peak_phases.next_frame_us = now - last
+					if now - last > frame_peak_us or sys.stat_update_ms > worst:
+						var phases := tail.boundaries(last, now)
+						phases.frame = count + 1
+						phases.previous_frame_us = previous_us
+						if now - last > frame_peak_us:
+							frame_phases = phases
+						if sys.stat_update_ms > worst:
+							peak_phases = phases
 				if now - last > frame_peak_us:
 					frame_peak_us = now - last
 					frame_peak_end = now
@@ -785,10 +1057,18 @@ func test_cpu_cost_50_and_128_people() -> void:
 					peak_start = last
 					peak_end = now
 				count += 1
+			if trace:
+				tail.steps = 0
+				previous_us = now - last
 			last = now
 			f += 1
 		FrameProbe.set_enabled(probing)
 		hb.stop()
+		if trace:
+			tree.physics_frame.disconnect(tail.physics_begin)
+			tail.free()
+			_check_crowd_phases(frame_phases, frame_probes, frame_counts, frame_peak_us)
+			_check_crowd_phases(peak_phases, peak_probes, peak_counters, peak_end - peak_start)
 		check(last - start >= duration_us, "include the final crowd frame")
 		check(frame_peak_us >= peak_end - peak_start, "cover the frame containing the peak people update")
 		var frame_resident := _crowd_resident(frame_probes, frame_counts, frame_peak_end - frame_peak_us, frame_peak_end, n)
@@ -808,7 +1088,11 @@ func test_cpu_cost_50_and_128_people() -> void:
 				"population": n, "submitted_min": submitted, "frames": count, "measured_s": (last - start) / 1e6,
 				"unix_ms": unix_ms - (now - frame_peak_end) / 1000.0, "people_ms": frame_people_ms,
 				"frame_ms": frame_peak_us / 1000.0, "steps_us": frame_probes,
+				"visibility": PeopleSystem.visibility_timing(frame_probes, frame_counts, frame_peak_end - frame_peak_us),
 				"crowd_resident": frame_resident,
+				"near_drive": PeopleSystem.drive_timing(frame_counts, frame_peak_end - frame_peak_us),
+				"near_rig": PeopleSystem.rig_timing(frame_counts, frame_peak_end - frame_peak_us),
+				"crowd_write": PeopleSystem.crowd_write_timing(frame_probes, frame_counts, frame_peak_end - frame_peak_us),
 				"heartbeat_late_ms": hb.max_late_ms(frame_peak_end - frame_peak_us, frame_peak_end),
 				"physics_steps": frame_counts.get(&"people_physics_steps", 0),
 				"longest_physics_step_us": frame_counts.get(&"people_physics_max_us", 0),
@@ -818,12 +1102,16 @@ func test_cpu_cost_50_and_128_people() -> void:
 				"longest_physics_reused": frame_counts.get(&"people_physics_reused", 0),
 				"body_targets": frame_counts.get(&"people_body_targets", 0),
 				"body_reused": frame_counts.get(&"people_body_reused", 0),
-			}))
+			}.merged(frame_phases)))
 			print("CROWD_PEAK ", JSON.stringify({
 				"population": n, "unix_ms": unix_ms - (now - peak_end) / 1000.0, "people_ms": worst,
 				"frame_ms": (peak_end - peak_start) / 1000.0, "steps_us": peak_probes,
+				"visibility": PeopleSystem.visibility_timing(peak_probes, peak_counters, peak_start),
 				"crowd_resident": peak_resident, "heartbeat_late_ms": peak_late,
-			}))
+				"near_drive": PeopleSystem.drive_timing(peak_counters, peak_start),
+				"near_rig": PeopleSystem.rig_timing(peak_counters, peak_start),
+				"crowd_write": PeopleSystem.crowd_write_timing(peak_probes, peak_counters, peak_start),
+			}.merged(peak_phases)))
 		check_eq(submitted, n, "every measured frame includes every walker")
 		var parts: int = int(peak_probes.get(&"people.crowd_drive", 0)) + int(peak_probes.get(&"people.crowd_pose", 0)) + int(peak_probes.get(&"people.crowd_pack", 0))
 		var slowest: int = int(peak_probes.get(&"people.crowd_slowest", 0))
@@ -880,6 +1168,61 @@ func test_pose_support_preserves_the_sample_and_floor_cache() -> void:
 	sys.free()
 
 
+func test_stationary_drive_keeps_floor_and_delayed_inputs_current() -> void:
+	var sys := _system()
+	var identity := _ident(1, 0, 38, 1.65)
+	sys._on_identity([identity])
+	var p: Person = sys.people[1]
+	var seat := Vector3(2.0, 0.45, 0.0)
+	p.push(1.0, Vector3.ZERO, 0.0, 0.0, HumanPose.ACT_IDLE, 2)
+	for i: int in 2:
+		p.push(1.0, seat, 0.5, 0.0, HumanPose.ACT_TALK, 1)
+	check(not p.sample_visible(1.25, Vector3.ZERO, 0.0, 10.0, 0.5), "first sample hidden")
+	p.floor_valid = true
+	p.floor_indoor = true
+	p.floor_at_pos = seat
+	check(p.sample_visible(1.25, seat, 0.0, 10.0, 0.5), "now at the seat")
+	p.drive_pose(sys)
+	check(p._steady_driven and p.pose.seated_by_height and p.pose.pos == seat, "first visible frame supplies the pose")
+	check(not p.drive_pose(sys), "steady seat reuses support")
+	p.hold = 0.25
+	p.sample_visible(1.25, Vector3.ZERO, 0.25, 10.0, 0.5)
+	p.drive_pose(sys)
+	check(p.pose.pos == Vector3.ZERO and p.pose.activity == HumanPose.ACT_IDLE and p.pose.outdoors, "rewind to oldest tie")
+	p.sample_visible(1.5, seat, 0.25, 10.0, 0.5)
+	p.drive_pose(sys)
+	check(p.pose.pos == seat and not p.pose.outdoors, "release into the same indoor sample")
+	p.shift(Vector3.UP)
+	p.drive_pose(sys)
+	check_eq(p.pose.floor_y, p.pos.y, "vertical origin shift refreshes floor")
+	sys._on_identity([identity])
+	p.drive_pose(sys)
+	check(p.pose.heading == 0.5 and p.pose.activity == HumanPose.ACT_TALK, "replacement pose needs current inputs")
+	p.push(2.0, Vector3.LEFT, 0.25, 0.0, HumanPose.ACT_SLEEP, 3)
+	for i: int in 2:
+		p.push(2.0, Vector3.LEFT, 0.25, 0.0, HumanPose.ACT_SLEEP, 1)
+	p.sample(2.1)
+	p.drive_pose(sys)
+	check(p._steady_driven and p.lie_resolved and p.pose.pos == Vector3.LEFT, "fresh stationary suffix after re-entry")
+	sys._on_place([{"id": 1, "building": 77}])
+	p.drive_pose(sys)
+	check(p.lie_resolved and p.pose.lie_yaw == 0.25 + PI, "place change refreshes sleep direction")
+	sys._on_identity([identity])
+	p.drive_pose(sys)
+	check(p.pose.lie_yaw == 0.25 + PI, "replacement pose still faces along the bed")
+	p.floor_cache = -0.4
+	p.drive_pose(sys)
+	check(p.pose.seated_by_height and p.pose.floor_y == -0.4, "changed support reaches the same sample")
+	p.floor_valid = false
+	check(p.drive_pose(sys), "trace the invalidated support query")
+	check(p.floor_valid and p.pose.floor_y == p.pos.y, "floor invalidation survives a stationary sample")
+	for i: int in 2:
+		p.push(3.0, Vector3.LEFT, INF, 0.0, HumanPose.ACT_IDLE, 1)
+	p.sample(3.1)
+	p.drive_pose(sys)
+	check(not p._steady_driven, "never reuse inputs the solver may repair")
+
+
 func test_converted_workplace_and_stair_heights() -> void:
 	var sys: PeopleSystem = _system()
 	var w := SimWorld.new()
@@ -907,6 +1250,16 @@ func test_converted_workplace_and_stair_heights() -> void:
 	p.indoors = true
 	check_near(sys.floor_at(p, 1.1, 0.0, 0.0), 0.0, 0.001, "walking below the flight")
 	check_near(sys.floor_at(p, 1.1, 0.0, 2.3), 2.4, 0.001, "walking up the flight")
+	for i: int in 2:
+		p.push(float(i), Vector3(1.1, 2.3, 0.0), 0.0, 0.0, HumanPose.ACT_IDLE, 1)
+	p.sample(1.0)
+	p.drive_pose(sys)
+	check_near(p.pose.floor_y, 2.4, 0.001, "stationary support on a tread")
+	sys._on_place([{"id": 1, "building": 77, "room": 2}])
+	check(p.floor_valid, "changing rooms keeps the same building floor")
+	sys._on_place([{"id": 1, "building": 78}])
+	p.drive_pose(sys)
+	check_eq(p.pose.floor_y, p.pos.y, "the old building cannot support the same sample in a new one")
 	sys.world = null
 	bs.free()
 	w.free()
@@ -1262,6 +1615,83 @@ func test_partner_glance_leads_head() -> void:
 		check(pose.attention == Vector4.ZERO, "reaction takes priority over tracking")
 
 
+# Hold a quiet moment without the aside or listener nod. Compare to a
+# level target on the same beat to cancel posture and head roll.
+func test_near_conversation_shares_partner_height_with_the_eyes() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	const Street = preload("res://devtools/people_street_profile.gd")
+	const DT := 1.0 / 60.0
+	const HEIGHT := 0.33
+	const DISTANCE := 1.25
+	var elevation := atan2(HEIGHT, DISTANCE)
+	for resident: Dictionary in Cast.RESIDENTS:
+		var body := BodyParams.from_identity(resident)
+		for yaw: float in [0.0, Street.HEADING]:
+			var poses: Array[HumanPose] = []
+			for dy: float in [0.0, -HEIGHT, HEIGHT]:
+				var pose := HumanPose.new(body)
+				pose.activity = HumanPose.ACT_TALK
+				pose.outdoors = true
+				pose.snap(Vector3.ZERO, yaw)
+				pose.talk_phase = 0.45
+				pose.look_at_dir = Vector3(0.0, dy, DISTANCE)
+				poses.append(pose)
+			var least := INF
+			var most := -INF
+			var worst := 0.0
+			var weight := 1.0
+			for tick: int in range(-90, 30):
+				var level := 0.0
+				for pose: HumanPose in poses:
+					pose.update(DT)
+					if tick < 0:
+						continue
+					var head := (pose.root * pose.fk()[HumanSkeleton.HEAD]).basis
+					var sight := _eye_axis(head, pose.attention)
+					worst = maxf(worst, sight.angle_to(pose.look_at_dir))
+					weight = minf(weight, pose.attention.w)
+					var pitch := asin(pose.attention.y / HumanPose.EYE_RADIUS_UV)
+					if pose.look_at_dir.y == 0.0:
+						level = pitch
+					else:
+						var change := signf(pose.look_at_dir.y) * (pitch - level)
+						least = minf(least, change)
+						most = maxf(most, change)
+			var label := "resident %d yaw %.2f" % [body.id, yaw]
+			check(weight > 0.99 and worst < deg_to_rad(1.0), "%s eye aim error %.2f deg" % [label, rad_to_deg(worst)])
+			check(least > deg_to_rad(1.0) and most < 0.5 * elevation,
+				"%s eye contribution %.2f to %.2f deg" % [label, rad_to_deg(least), rad_to_deg(most)])
+
+
+# During the first hand accent the chin rises and the speaker glances
+# down and aside. Both the break and return must stay within reach.
+func test_glance_below_a_shorter_partner_stays_in_reach() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	const Street = preload("res://devtools/people_street_profile.gd")
+	for resident: Dictionary in Cast.RESIDENTS:
+		for hz: int in [30, 60]:
+			var pose := HumanPose.new(BodyParams.from_identity(resident))
+			pose.activity = HumanPose.ACT_TALK
+			pose.outdoors = true
+			pose.snap(Vector3.ZERO, Street.HEADING)
+			pose.look_at_dir = Vector3(0.0, -0.48, 1.25)
+			var aside := pose.look_at_dir.rotated(Vector3.UP, 0.44 if pose._bias > 0.0 else -0.44)
+			aside.y -= 0.11 * aside.length()
+			var max_error := 0.0
+			var weight := 1.0
+			for tick: int in range(-3 * hz / 2, 3 * hz):
+				pose.talk_phase = maxf(0.0, float(tick) / (8 * hz))
+				pose.update(1.0 / hz)
+				if pose.talk_phase < 0.135 or (pose.talk_phase > 0.239 and pose.talk_phase < 0.26):
+					continue
+				var aim := aside if pose.talk_phase <= 0.239 else pose.look_at_dir
+				var head := (pose.root * pose.fk()[HumanSkeleton.HEAD]).basis
+				weight = minf(weight, pose.attention.w)
+				max_error = maxf(max_error, _eye_axis(head, pose.attention).angle_to(aim))
+			check(weight > 0.99 and max_error < deg_to_rad(1.0),
+				"resident %d at %d Hz misses glance by %.2f degrees" % [resident.id, hz, rad_to_deg(max_error)])
+
+
 func test_talkers_turn_to_each_other() -> void:
 	var sys: PeopleSystem = _system()
 	sys.set_process(false)
@@ -1339,6 +1769,7 @@ func test_talkers_turn_to_each_other() -> void:
 	check(gaze > 210, "both faces aim within ten degrees for %d / 300 frames" % gaze)
 	sys.near_count = 0
 	sys._process_body(1.0 / 30.0)
+	check(a.pose.crowd_pitch < -0.08 and b.pose.crowd_pitch > 0.08, "keep neck inclination on demotion")
 	check(a.pose.talk_phase < 0.0 and b.pose.talk_phase < 0.0, "crowd tier has no stale paired phase")
 	check(a.pose.speech == Vector2.ZERO and b.pose.speech == Vector2.ZERO, "no stale mouth on demotion")
 	check(a.pose.attention == Vector4.ZERO and b.pose.attention == Vector4.ZERO, "clear paired gaze on demotion")
@@ -1347,6 +1778,190 @@ func test_talkers_turn_to_each_other() -> void:
 	sys._process_body(1.0 / 30.0)
 	check(a.pose.look_at_dir == Vector3.ZERO and b.pose.look_at_dir == Vector3.ZERO, "no staring through a wall")
 	check(a.rig._attention == Vector4.ZERO and b.rig._attention == Vector4.ZERO, "unpaired faces resume independent glances")
+
+
+func test_crowd_speech_matches_the_detailed_jaw() -> void:
+	const DT := 1.0 / 60.0
+	for seated: bool in [false, true]:
+		var body := BodyParams.from_identity(_ident(114 if seated else 113, 1, 34, 1.74))
+		var shared := HumanPose.new(body)
+		var detailed := HumanPose.new(body)
+		for pose: HumanPose in [shared, detailed]:
+			pose.activity = HumanPose.ACT_TALK
+			pose.seated_by_height = seated
+			pose.snap(Vector3.UP * (0.45 if seated else 0.0), 0.0)
+		var open_frames := 0
+		for tick: int in 480:
+			var turn := float(tick) / 480.0
+			detailed.talk_phase = turn
+			detailed.update(DT)
+			shared.update_crowd(DT, turn)
+			check_near(shared.crowd_jaw, detailed.speech.x, 0.00001, "same opening on both tiers")
+			if shared.crowd_jaw > 0.25:
+				open_frames += 1
+			if tick >= 240 or (tick >= 93 and tick < 102):
+				check(shared.crowd_jaw == 0.0, "rest during the breath and reply")
+		check(shared._crowd_settled and open_frames > 60, "the jaw keeps moving with cached legs")
+		for entering: bool in [false, true]:
+			shared.activity = HumanPose.ACT_TALK
+			for tick: int in 90:
+				shared.update_crowd(DT, 0.12)
+				if shared.crowd_jaw > 0.5:
+					break
+			check(shared.crowd_jaw > 0.5, "speaking before interruption")
+			if entering:
+				shared.snap(Vector3.ZERO, 0.0)
+			else:
+				shared.activity = HumanPose.ACT_IDLE
+				for tick: int in 6:
+					shared.update_crowd(DT)
+			check(shared.crowd_jaw == 0.0, "no stale opening on entry or after interruption")
+
+
+func test_crowd_speech_alternates_across_tiers() -> void:
+	var sys := _system()
+	sys.set_process(false)
+	sys.camera.position = Vector3(0.0, 1.6, -5.0)
+	sys._on_identity([_ident(101, 0, 38, 1.55), _ident(102, 1, 37, 1.9)])
+	var a: Person = sys.people[101]
+	var b: Person = sys.people[102]
+	var joints := HumanSkeleton.joints(a.params)
+	sys._mesh_cache[a.id] = [HumanMesh.to_mesh(HumanMesh.build(a.params)), HumanSkeleton.make_skin(joints), joints]
+	a.push(0.0, Vector3.ZERO, 0.0, 0.0, HumanPose.ACT_TALK, 2)
+	b.push(0.0, Vector3.BACK * 1.4, PI, 0.0, HumanPose.ACT_TALK, 2)
+	const DT := 1.0 / 30.0
+	var resting_arms := HumanPose._pack_arms(-0.08, 0.21, -0.08, 0.21)
+	var changes := 0
+	sys.near_count = 1
+	for pair: int in 2:
+		var speaking := Vector2i.ZERO
+		for frame: int in 240:
+			var last := a.pose.speech.x if a.tier == 2 else a.pose.crowd_jaw
+			# Switch the first resident mid-word in both directions.
+			if changes == pair and last > 0.5:
+				sys.near_count = pair
+				changes += 1
+			sys._process_body(DT)
+			var opening := a.pose.speech.x if a.tier == 2 else a.pose.crowd_jaw
+			check(absf(opening - last) <= 10.0 * DT + 0.00001, "no jaw pop on a tier change")
+			check(b.tier == 1 and a.tier == 1 + sys.near_count, "same pair visible")
+			check(minf(opening, b.pose.crowd_jaw) == 0.0, "only the speaker moves their jaw")
+			if opening > 0.25:
+				check(b.pose.crowd_arm == resting_arms, "the listening partner holds both arms still")
+			speaking.x += int(opening > 0.25)
+			speaking.y += int(b.pose.crowd_jaw > 0.25)
+		check(speaking.x > 20 and speaking.y > 20, "both members spoke %v" % speaking)
+	check(changes == 2, "both handoffs happened during speech")
+
+
+func test_crowd_speech_eyes_lead_the_head_and_release() -> void:
+	const DT := 1.0 / 60.0
+	for side: int in [-1, 1]:
+		var sys := _system()
+		sys.set_process(false)
+		sys.camera.position = Vector3(0.0, 1.6, -5.0)
+		sys.near_count = 0
+		sys._on_identity([_ident(101, 0, 38, 1.55), _ident(102, 1, 37, 1.9)])
+		var a: Person = sys.people[101]
+		var b: Person = sys.people[102]
+		for p: Person in [a, b]:
+			p.place = {"building": 4, "storey": 0, "room": 3}
+		a.push(0.0, Vector3.ZERO, 0.0, 0.0, HumanPose.ACT_TALK, 3)
+		b.push(0.0, Vector3(side, 0.0, 1.0), PI, 0.0, HumanPose.ACT_TALK, 3)
+		var elevation := atan2(b.params.eye_y - a.params.eye_y, sqrt(2.0))
+		for tick: int in 60:
+			var before := a.pose.crowd_yaw
+			var pitch := a.pose.crowd_pitch
+			sys._process_body(DT)
+			check(absf(a.pose.crowd_yaw - before) <= 3.2 * DT, "bounded neck turn")
+			check(absf(a.pose.crowd_pitch - pitch) <= 3.2 * DT, "bounded neck pitch")
+			if tick == 9:
+				check(absf(a.pose.crowd_yaw - b.pose.crowd_yaw) > 1.0 / 64.0, "two turn rates remain distinct at mesh precision")
+			for p: Person in [a, b]:
+				var up := 1.0 if p == a else -1.0
+				check(side * p.pose.attention.x > 0.0039, "both eyes turn towards the partner")
+				if tick < 3:
+					check(absf(p.pose.crowd_yaw) < 0.0001, "eyes move before the head")
+					check(up * p.pose.attention.y > 0.0039 and absf(p.pose.crowd_pitch) < 0.0001, "vertical saccade leads pitch")
+				if tick == 59:
+					check(side * p.pose.crowd_yaw > 0.4 and absf(p.pose.crowd_yaw) <= 0.45, "limited turn")
+					var share := -up * p.pose.crowd_pitch / elevation
+					check(share > 0.60 and share < 0.85 and up * p.pose.attention.y > 0.0, "neck and eyes share the vertical turn")
+				check(p.pose.look_at_dir == Vector3.ZERO, "no stored target for the next rig")
+		# The same line in space becomes invalid behind a room boundary.
+		b.place["room"] = 4
+		for tick: int in 60:
+			sys._process_body(DT)
+			check(a.pose.attention == Vector4.ZERO and b.pose.attention == Vector4.ZERO, "no gaze through the wall")
+		check(maxf(absf(a.pose.crowd_yaw), absf(b.pose.crowd_yaw)) < 0.005, "unpaired heads return to rest")
+		check(a.pose.crowd_pitch == 0.0 and b.pose.crowd_pitch == 0.0, "both inclinations release")
+
+
+func test_crowd_speech_seat_and_eye_height() -> void:
+	const DT := 1.0 / 60.0
+	for seated: bool in [false, true]:
+		var sys := _system()
+		sys.set_process(false)
+		sys.camera.position = Vector3(0.0, 1.6, -5.0)
+		sys.near_count = 0
+		sys._on_identity([_ident(101, 1, 38, 1.75), _ident(102, 1, 38, 1.75)])
+		var a: Person = sys.people[101]
+		var b: Person = sys.people[102]
+		var seat := Vector3.UP * (0.45 if seated else 0.0)
+		a.push(0.0, seat, 0.0, 0.0, HumanPose.ACT_TALK, 2)
+		b.push(0.0, Vector3.BACK * 1.4, PI, 0.0, HumanPose.ACT_TALK, 2)
+		# The simple test world has no terrain. Seed the same cached
+		# floor for the seat and the standing partner.
+		a.floor_valid = true
+		a.floor_at_pos = seat
+		for tick: int in 60:
+			sys._process_body(DT)
+		check(a.pose.seated_by_height == seated, "seat support resolved")
+		if not seated:
+			check(absf(a.pose.crowd_pitch) < 0.001 and absf(b.pose.crowd_pitch) < 0.001, "level conversation")
+			var nod := 0.0
+			for tick: int in 240:
+				sys._process_body(DT)
+				nod = maxf(nod, b.pose.crowd_pitch)
+			check(nod >= 0.025 and nod <= 0.04, "a small visible nod during the reply")
+			check(b.pose.crowd_pitch < 0.001, "listener recovers eye level")
+			continue
+		var elevation := atan2(a.params.hip_y - 0.095 - seat.y, 1.4)
+		for p: Person in [a, b]:
+			var share := p.pose.crowd_pitch / (-elevation if p == a else elevation)
+			check(share > 0.60 and share < 0.85, "seated eyes are lower despite the raised seat")
+		b.push(0.0, Vector3.BACK, PI, 0.0, HumanPose.ACT_TALK, 2)
+		for tick: int in 60:
+			sys._process_body(DT)
+		check_near(a.pose.crowd_pitch, -0.225, 0.002, "seated partner looks up to the neck limit")
+		check_near(b.pose.crowd_pitch, 0.225, 0.002, "standing partner looks down to the neck limit")
+		var slot := a.template * sys.crowd.capacity
+		var red := absf(sys.crowd._all[slot * CrowdRenderer.STRIDE + 12])
+		check(red > 0.0 and red < 1.0, "inclination reaches the shared mesh")
+		var joints := HumanSkeleton.joints(a.params)
+		sys._mesh_cache[a.id] = [HumanMesh.to_mesh(HumanMesh.build(a.params)), HumanSkeleton.make_skin(joints), joints]
+		sys.near_count = 1
+		sys._process_body(DT)
+		check(a.tier == 2 and (a.pose.head_rotation() * Vector3.BACK).y > 0.15, "upward look survives promotion")
+		b.pose.snap(b.pos, b.heading)
+		check(b.pose.crowd_pitch == 0.0 and b.pose.attention == Vector4.ZERO, "snap clears vertical tracking")
+
+
+func test_crowd_speech_partner_distance_bound() -> void:
+	var sys := _system()
+	sys.set_process(false)
+	sys.near_count = 0
+	var positions := [Vector3.BACK * 2.0, Vector3.BACK * 6.0, Vector3(1.5, 0.0, 6.0),
+		Vector3.BACK * 6.5, Vector3.BACK * 7.0, Vector3.BACK * 8.5]
+	for i: int in positions.size():
+		sys._on_identity([_ident(100 + i, 1, 38, 1.75)])
+		var p: Person = sys.people[100 + i]
+		p.place = {"building": 4, "storey": 0, "room": 2 if i == 3 else 3}
+		p.push(0.0, positions[i], 0.0, 0.0, HumanPose.ACT_TALK, 3)
+	sys._process_body(1.0 / 60.0)
+	var speaker: Person = sys.people[101]
+	sys._partner_turn(speaker)
+	check(speaker.pose.look_at_dir.is_equal_approx(Vector3.BACK), "closer match after a sideways candidate and a nearer person behind a wall")
 
 
 func test_crowd_walking_glance() -> void:
@@ -1597,6 +2212,28 @@ func test_late_walk_snapshots_rebuild_contacts() -> void:
 		check_eq(pose.stat_ik_clamped, clamps, "resumed walk keeps both legs within reach")
 
 
+func test_crowd_walk_correction_threshold() -> void:
+	const DT := 1.0 / 60.0
+	var pose := HumanPose.new(BodyParams.from_identity(BodyParams.canonical("male")))
+	pose.activity = HumanPose.ACT_WALK
+	pose.reported_speed = 1.4
+	for distance: float in [0.02, 0.119999, 0.120001, 1.685]:
+		pose.snap(Vector3.ZERO, 0.0)
+		var start := pose.phase
+		pose.pos = Vector3(0.6, 0.0, 0.8) * distance
+		pose.update_crowd(DT)
+		var travel := distance if distance < 0.12 else 1.4 * DT
+		check_near((pose.phase - start) * pose.stride, travel, 0.000001, "advance only the corrected step at %.6f m" % distance)
+		check_eq(pose.root.origin.z, pose.pos.z, "keep the authoritative destination")
+	# At 100 ms the speed-dependent limit is 60 cm. Reaching the
+	# minimum only warrants a check, not an unconditional correction.
+	pose.snap(Vector3.ZERO, 0.0)
+	var before := pose.phase
+	pose.pos = Vector3(0.0, 0.0, 0.2)
+	pose.update_crowd(0.1)
+	check_near((pose.phase - before) * pose.stride, 0.2, 0.000001, "preserve travel during a long frame")
+
+
 func test_walk_correction_preserves_continuous_motion() -> void:
 	var pose := HumanPose.new(BodyParams.from_identity(BodyParams.canonical("male")))
 	pose.activity = HumanPose.ACT_WALK
@@ -1685,13 +2322,69 @@ func test_recycle_talking_rig_before_promoting_a_neighbour() -> void:
 	a.push(1.0, Vector3.ZERO, 0.0, 0.0, HumanPose.ACT_IDLE, 2)
 	var was_enabled := FrameProbe.enabled
 	FrameProbe.set_enabled(true)
+	var start := Time.get_ticks_usec()
 	sys._process_body(0.016)
+	var elapsed := Time.get_ticks_usec() - start
 	var times := FrameProbe.take()
+	var counts := FrameProbe.take_counts()
+	var rig := PeopleSystem.rig_timing(counts, start)
+	var drive := PeopleSystem.drive_timing(counts, start)
+	check_eq(drive.get("duration_us"), times.get(&"people.near_drive", -1), "one resident covers all preparation")
+	check_eq(drive.get("was_hidden"), false, "visible promotion needs no snap")
+	check_eq(rig.get("ordinal"), 1, "reassigned rig has the sole near slot")
+	check_eq(rig.get("duration_us"), times.get(&"people.near_rig", -1), "one rig covers the entire sum")
+	check(not rig.is_empty() and rig.start_us + rig.duration_us <= elapsed, "rig belongs to measured update")
 	FrameProbe.set_enabled(was_enabled)
 	check(times.has(&"people.visibility_release") and times[&"people.visibility_release"] <= times[&"people.visibility"], "trace hidden rig release inside visibility")
 	check(sys.stat_hidden == 1 and b.tier == 0 and b.rig == null, "away speaker hidden")
 	check(a.rig == first and sys.rig_nodes() == 1, "reclaim hidden rig before assigning the slot")
 	check(a.rig._attention == Vector4.ZERO and a.rig._speech == Vector2.ZERO, "new occupant has a neutral face")
+
+
+func test_batch_setup_keeps_one_interval_and_the_frame_sum() -> void:
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	for pair: Vector2i in [Vector2i(1040, 20), Vector2i(1130, 70), Vector2i(1280, 30)]:
+		FrameProbe.record_peak(&"people.batch_setup", pair.x, pair.y, &"batch_setup_start_us", &"batch_setup_max_us")
+	var probes := FrameProbe.take()
+	var counts := FrameProbe.take_counts()
+	FrameProbe.set_enabled(probing)
+	check_eq(probes[&"people.batch_setup"], 120, "frame total includes every setup")
+	check_eq(PeopleSystem.batch_setup_timing(counts, 1000), {"start_us": 130, "duration_us": 70},
+			"one setup interval excludes unrelated work")
+	check(PeopleSystem.batch_setup_timing(counts, 1200).is_empty(), "reject stale setup")
+	check(PeopleSystem.batch_setup_timing({}, 1000).is_empty(), "no setup")
+
+
+func test_visibility_timing_requires_one_scan() -> void:
+	var sys := _system()
+	sys.set_process(false)
+	sys.near_count = 0
+	sys.far_range = 30.0
+	sys._on_identity([_ident(77, 1, 30, 1.75), _ident(78, 0, 45, 1.66)])
+	sys.people[77].push(0.0, Vector3.RIGHT, 0.0, 0.0, HumanPose.ACT_IDLE, 2)
+	sys.people[78].push(0.0, Vector3.RIGHT * 45.0, 0.0, 0.0, HumanPose.ACT_IDLE, 2)
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	var start := Time.get_ticks_usec()
+	sys._process_body(0.016)
+	var elapsed := Time.get_ticks_usec() - start
+	var probes := FrameProbe.take()
+	var counts := FrameProbe.take_counts()
+	var scan := PeopleSystem.visibility_timing(probes, counts, start)
+	sys.far_range = 60.0
+	sys._process_body(0.016)
+	sys._process_body(0.016)
+	var combined := PeopleSystem.visibility_timing(FrameProbe.take(), FrameProbe.take_counts(), start)
+	FrameProbe.set_enabled(probing)
+	check(scan.has("start_us") and scan.start_us >= 0 and scan.start_us + scan.duration_us <= elapsed,
+			"visibility scan fits in its frame")
+	check_eq(scan.get("duration_us"), probes.get(&"people.visibility", -1), "same measured scan")
+	check_eq(scan.get("residents", -1), 2, "the scan visits hidden residents too")
+	check_eq(scan.get("hidden", -1), 1, "keep the original range decision when both later appear")
+	check_eq(sys.stat_crowd, 2, "both residents return at the longer range")
+	check(PeopleSystem.visibility_timing(probes, {}, start).is_empty(), "no stale start")
+	check(combined.is_empty(), "separate scans cannot be timed as one")
 
 
 func test_visibility_preserves_reaction_time_and_camera_boundaries() -> void:
@@ -1748,6 +2441,68 @@ func test_stationary_history_rewind_and_release() -> void:
 	check_eq(person.pos, Vector3.RIGHT, "stationary suffix wins after tied arrivals")
 
 
+func test_visible_stationary_suffix_obeys_delay_and_oldest_tie() -> void:
+	var p := Person.new()
+	p.set_identity(_ident(12, 0, 32, 1.64))
+	p.push(5.0, Vector3.ZERO, 0.0, 0.0, HumanPose.ACT_IDLE, 2)
+	for i: int in 2:
+		p.push(5.0, Vector3.RIGHT, 1.0, 0.0, HumanPose.ACT_TALK, 1)
+	check(not p.sample_visible(5.25, Vector3.ZERO, 0.0, 10.0, 0.5), "stationary indoors")
+	check(p.sample_visible(5.25, Vector3.RIGHT, 0.0, 10.0, 0.5), "camera moves during stationary suffix")
+	p.hold = 0.25
+	check(p.sample_visible(5.25, Vector3.ZERO, 0.25, 10.0, 0.5), "delay rewinds to first tied outdoor sample")
+	check(p.pos == Vector3.ZERO and p.activity == HumanPose.ACT_IDLE, "oldest sample restored")
+	check(not p.sample_visible(5.5, Vector3.ZERO, 0.25, 10.0, 0.5), "release selects the indoor suffix again")
+	check(p.pos == Vector3.RIGHT and p.activity == HumanPose.ACT_TALK, "resampled after rewind")
+
+
+func test_batch_keeps_centimetres_across_origin_changes() -> void:
+	var world := SimWorld.new()
+	world.terrain = TerrainRenderer.new()
+	world.add_child(world.terrain)
+	var sys := PeopleSystem.new()
+	world.add_child(sys)
+	sys.world = world
+	var batch := _batch([41, 42], [Vector3.ZERO, Vector3.ZERO], HumanPose.ACT_WALK, 2)
+	batch.pos = PackedFloat64Array([28000000.01, 4096.125, -9000000.04, 27999999.88, 4096.75, -8999999.92])
+	for shift: int in [0, 4]:
+		world.origin = Vector3(28000000 + shift, 4096, -9000000 - shift)
+		sys._on_batch(batch)
+		for i: int in 2:
+			var j := 3 * i
+			var expected := world.world_to_local(batch.pos[j], batch.pos[j + 1], batch.pos[j + 2])
+			var person := sys.person(41 + i)
+			check(person.px[person.newest()] == expected, "subtract current origin before rounding local coordinates")
+	sys._on_batch({})
+	world.free()
+
+
+func test_batch_duplicates_do_not_mask_departures() -> void:
+	var sys := _system()
+	sys.set_process(false)
+	sys.set_physics_process(false)
+	var positions: Array[Vector3] = [Vector3.RIGHT, Vector3.LEFT]
+	sys._on_batch(_batch([5, 6] as Array[int], positions, HumanPose.ACT_WALK, 2))
+	var staying := sys.person(5)
+	# The number of entries still matches the active count, but one ID left.
+	sys._on_batch(_batch([5, 5] as Array[int], positions, HumanPose.ACT_IDLE))
+	check_eq(sys._residents, [staying], "count each distinct ID only once")
+	check(not sys.people.has(6), "drop missing ID even when batch size is unchanged")
+	check_eq(staying.n, 3, "keep both samples in arrival order")
+	check_eq(staying.px[staying.newest()], Vector3.LEFT, "second occurrence is latest")
+
+
+func test_push_reports_activity_before_wrap_and_reentry() -> void:
+	var p := Person.new()
+	for k: int in Person.RING + 3:
+		var previous := p.push(1.0, Vector3.ZERO, 0.0, 0.0, k % 7, 0)
+		check_eq(previous, (k - 1) % 7 if k > 0 else -1, "previous activity at sample %d" % k)
+	var before := p.push(1.0, Vector3.LEFT, 0.0, 0.0, HumanPose.ACT_IDLE, 2)
+	check_eq(before, (Person.RING + 2) % 7, "re-entry reports the activity before resetting history")
+	check_eq(p.n, 1, "reset the history on re-entry")
+	check_eq(p.push(1.0, Vector3.LEFT, 0.0, 0.0, HumanPose.ACT_WORK, 0), HumanPose.ACT_IDLE, "new history wins")
+
+
 func test_resident_scans_follow_membership() -> void:
 	var sys := _system()
 	sys.set_process(false)
@@ -1790,6 +2545,8 @@ func test_catch_up_capsules_follow_exact_targets() -> void:
 	sys._process_body(0.016)
 	var p: Person = sys.person(1)
 	sys._physics_process_body(0.016)
+	# Place can precede identity. Count the scan without adding a target.
+	sys._on_place([{"id": 2}])
 	var before := FrameProbe.enabled
 	FrameProbe.set_enabled(true)
 	var begin := Time.get_ticks_usec()
@@ -1804,6 +2561,7 @@ func test_catch_up_capsules_follow_exact_targets() -> void:
 	check(longest >= 0 and longest <= int(profile.get(&"people_system.phys", 0)), "largest step fits in the measured interval")
 	var start := int(steps.get(&"people_physics_start_us", -1))
 	check(start >= begin and start + longest <= Time.get_ticks_usec(), "peak lies within the measured ticks")
+	check_eq(steps.people_physics_residents, 2, "scan includes the resident awaiting a pose")
 	check_eq(steps.people_physics_targets, 1, "count only the slowest tick's targets")
 	check_eq(steps.people_physics_reused, 1, "slowest tick also reuses its target")
 	check_eq(steps.people_physics_write_us, 0, "no writes during the slowest tick")
@@ -1860,6 +2618,18 @@ func test_capsule_boundaries_between_render_updates() -> void:
 	sys._physics_process_body(0.016)
 	check(p.body.is_valid() and sys.stat_bodies == 1, "an unchanged target still needs a new body")
 
+	# A camera change can put the same resident exactly on a nonintegral
+	# boundary. Squaring this rounded distance can admit the capsule.
+	sys.camera.position = p.pos - Vector3(1, 1, 2)
+	sys.collision_range = p.pos.distance_to(sys.camera.global_position)
+	sys._physics_process_body(0.016)
+	check(not p.body.is_valid() and sys.stat_bodies == 0, "release at rounded camera distance")
+	sys.collision_range += 0.01
+	sys._physics_process_body(0.016)
+	check(p.body.is_valid(), "restore the capsule just inside the new range")
+	sys.camera.position = Vector3.ZERO
+	sys.collision_range = 5.125
+
 	p.pose.w_sit = 1.0
 	p.pose.hips_pos = Vector3(0.25, 0, 0)
 	sys._physics_process_body(0.016)
@@ -1873,6 +2643,50 @@ func test_capsule_boundaries_between_render_updates() -> void:
 	sys.rebase(Vector3.RIGHT)
 	sys._physics_process_body(0.016)
 	check_eq(p.body_target, p.pose.root * local_center, "a rebase moves an otherwise unchanged capsule")
+	# The body can survive a new identity. Derive the offset from the new
+	# height but keep sampling the current hips and orientation each tick.
+	for height: float in [1.55, 1.89]:
+		sys._on_identity([_ident(1, 1, 30, height)])
+		p.pose.w_sit = 1.0
+		p.pose.hips_pos = Vector3(0.1, 0.23, -0.15)
+		p.pose.root = Transform3D(Basis(Vector3.RIGHT, 0.1), p.pos)
+		sys._physics_process_body(0.016)
+		var centre := p.pose.hips_pos + Vector3(0, 0.25 * p.params.height / 1.75, 0)
+		check_eq(p.body_target, p.pose.root * centre, "seated offset follows height %.2f" % height)
+		var shape := PhysicsServer3D.body_get_shape(p.body, 0)
+		var size: Dictionary = PhysicsServer3D.shape_get_data(shape)
+		check_near(size.height, height * 0.62, 0.00001, "new seated height")
+		check_near(size.radius, sys._capsule_radius(p), 0.00001, "new shoulder width")
+
+
+func test_capsule_resize_at_unchanged_centre() -> void:
+	var sys := _system()
+	sys.set_process(false)
+	sys.set_physics_process(false)
+	sys._on_identity([_ident(1, 1, 30, 1.75)])
+	var p := sys.person(1)
+	p.visible = true
+	sys._physics_process_body(0.016)
+	var body := p.body
+	var shape := PhysicsServer3D.body_get_shape(body, 0)
+	var standing := p.body_target
+	p.pose.hips_pos = p.capsule_offset - p.seated_capsule_offset
+	var before := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	p.pose.w_sit = 0.51
+	sys._physics_process_body(0.016)
+	check_eq(p.body_target, standing, "centre stays fixed at the transition")
+	var seated: Dictionary = PhysicsServer3D.shape_get_data(shape)
+	check_near(seated.height, 1.085, 0.00001, "standing shape shrinks in place")
+	check(FrameProbe.take().has(&"people.body_write"), "shape change is timed")
+	sys._physics_process_body(0.016)
+	check(not FrameProbe.take().has(&"people.body_write"), "unchanged seat needs no writes")
+	FrameProbe.set_enabled(before)
+	p.pose.w_sit = 0.5
+	sys._physics_process_body(0.016)
+	var upright: Dictionary = PhysicsServer3D.shape_get_data(shape)
+	check_eq(p.body, body, "keep the active body")
+	check_near(upright.height, 1.75, 0.00001, "restore standing height at the boundary")
 
 
 func test_recycled_capsule_starts_at_new_owner() -> void:
@@ -1928,6 +2742,8 @@ func test_near_pose_trace_covers_recovery() -> void:
 	var counts: Dictionary = FrameProbe.take_counts()
 	FrameProbe.set_enabled(was_enabled)
 	check_eq(counts.get(&"near_steps", 0), 3, "three recovery steps")
+	check_eq(counts.get(&"guide_calls", 0), 0, "a walking step skips the seated reach")
+	check_eq(counts.get(&"guide_peak_called", -1), 0, "the measured interval still records the skip")
 	var slowest := int(counts.get(&"slowest_leg_pair_us", 0))
 	var total := int(counts.get(&"leg_pair_us", 0))
 	var measured := total
@@ -1945,7 +2761,60 @@ func test_near_pose_trace_covers_recovery() -> void:
 		check(times.has(key), "timed %s" % key)
 		upper_us += int(times.get(key, 0))
 	check(upper_us <= int(times.get(&"people.pose_upper", 0)), "upper timings nested within pose")
+	var upper_start := int(counts.get(&"upper_start_us", -1))
+	var upper_peak := int(counts.get(&"upper_max_us", -1))
+	check(upper_peak > 0 and upper_peak <= int(times[&"people.pose_upper"]), "single upper step within recovery sum")
+	check(upper_start >= start and upper_start + upper_peak <= start + elapsed, "upper window within recovery")
+	var gaze := int(counts.get(&"gaze_start_us", -1))
+	var spine := int(counts.get(&"spine_start_us", -1))
+	var eyes := int(counts.get(&"eyes_start_us", -1))
+	var peak := int(counts.get(&"gaze_max_us", -1))
+	check(gaze > 0 and gaze <= spine and spine <= eyes and eyes <= gaze + peak, "one complete gaze update")
+	check(peak <= int(times[&"people.upper_gaze_spine"]), "peak fits within recovery")
 	check(traced.rot == plain.rot and traced.root == plain.root and traced.hand_shape == plain.hand_shape, "identical pose with tracing enabled")
+
+
+func test_satchel_trace_counts_actual_reaches() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("male"))
+	p.bag = BodyParams.Bag.SATCHEL
+	var pose := HumanPose.new(p)
+	pose.snap(Vector3.ZERO, 0.0)
+	pose.activity = HumanPose.ACT_SIT
+	pose.outdoors = true
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	pose.update(1.0 / 60.0, true)
+	var counts := FrameProbe.take_counts()
+	FrameProbe.set_enabled(probing)
+	check_eq(counts.get(&"guide_calls", 0), 1, "one outdoor satchel reach")
+	check_eq(counts.get(&"guide_peak_called", -1), 1, "the recorded step reached for the bag")
+	check_eq(counts.get(&"webbing_calls", 0), 1, "the bag moved with its wearer")
+	check_eq(counts.get(&"webbing_peak_called", -1), 1, "the measured step included a satchel")
+
+
+func test_standing_satchel_clears_previous_offset() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.bag = BodyParams.Bag.SATCHEL
+	var pose := HumanPose.new(p)
+	pose.activity = HumanPose.ACT_IDLE
+	pose.snap(Vector3.ZERO, 0.0)
+	pose.off[HumanSkeleton.WEBBING] = Vector3(-0.02, 0.14, 0.01)
+	pose.update(1.0 / 60.0)
+	check_eq(pose.off[HumanSkeleton.WEBBING], Vector3.ZERO, "a stationary bag has no leftover lift")
+
+
+func test_webbing_trace_distinguishes_a_skipped_satchel() -> void:
+	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	p.bag = BodyParams.Bag.NONE
+	var pose := HumanPose.new(p)
+	pose.snap(Vector3.ZERO, 0.0)
+	var probing := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	pose.update(1.0 / 60.0, true)
+	var counts := FrameProbe.take_counts()
+	FrameProbe.set_enabled(probing)
+	check_eq(counts.get(&"webbing_calls", 0), 0, "no satchel work")
+	check_eq(counts.get(&"webbing_peak_called", -1), 0, "retain an interval even for the skipped update")
 
 
 func test_passing_glances() -> void:
@@ -2159,6 +3028,50 @@ func test_vehicle_glance_budget() -> void:
 	traffic.free()
 
 
+func test_passing_gaze_shares_height_and_returns_to_level() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	const HEADING := -0.78
+	var body := BodyParams.from_identity(Cast.RESIDENTS[1])
+	var facing := Basis(Vector3.UP, HEADING)
+	for hz: int in [30, 60, 120]:
+		for rise: float in [-0.48, 0.48, -0.15]:
+			var pose := HumanPose.new(body)
+			pose.outdoors = true
+			pose.snap(Vector3.ZERO, HEADING)
+			pose._look_timer = 3.0  # Return straight ahead, without a second glance.
+			var dt := 1.0 / hz
+			var label := "rise %.2f at %d Hz" % [rise, hz]
+			var worst := 0.0
+			# The passer approaches off centre, finishing 1.25 m away.
+			for tick: int in hz:
+				var distance := 0.8 * (1.0 - (tick + 1) * dt)
+				pose.look_at_dir = facing * Vector3(0.52, rise, 1.14 + distance)
+				pose.update(dt)
+				if tick >= 2 * hz / 3:
+					var head := (pose.root * pose.fk()[HumanSkeleton.HEAD]).basis
+					worst = maxf(worst, _eye_axis(head, pose.attention).angle_to(pose.look_at_dir))
+			check(pose.attention.w == 1.0 and worst < deg_to_rad(1.0),
+				"%s gaze misses by %.2f degrees" % [label, rad_to_deg(worst)])
+			if absf(rise) < 0.2:
+				check(absf((pose.head_rotation() * Vector3.BACK).y) < 0.02, label + " small glance stays in the eyes")
+				continue
+			check(signf(rise) * pose.attention.y > 0.0 and absf(pose.attention.y) < 0.009, label + " eyes retain travel")
+			var pitch := asin((pose.head_rotation() * Vector3.BACK).y)
+			pose.look_at_dir = Vector3.ZERO
+			for tick: int in hz / 10:
+				pose.update(dt)
+				if tick == 0:
+					var released := asin((pose.head_rotation() * Vector3.BACK).y)
+					check(absf(released - pitch) < deg_to_rad(24.0) * dt, label + " ease into the return")
+			var returning := (pose.root * pose.fk()[HumanSkeleton.HEAD]).basis
+			check(pose.attention.w == 1.0 and signf(rise) * returning.z.y > 0.08 and _eye_axis(returning, pose.attention).angle_to(facing.z) < deg_to_rad(1.0),
+				label + " gaze levels before the neck")
+			for tick: int in hz:
+				pose.update(dt)
+			check(pose.attention == Vector4.ZERO and absf((pose.head_rotation() * Vector3.BACK).y) < 0.02,
+				label + " undo the tilt before resuming idle")
+
+
 func test_passing_gaze_release() -> void:
 	var d := BodyParams.canonical("female")
 	d.appearance_seed = 442
@@ -2192,6 +3105,47 @@ func test_passing_gaze_release() -> void:
 		check(pose.attention == Vector4.ZERO and pose._look_yaw > 0.2, "resume the independent gaze")
 
 
+func test_short_turn_blinks_at_low_rates() -> void:
+	# Fixed rates, a fast recovery, and two steps across the hold.
+	const INTERVALS := [
+		[0.25], [1.0 / 15], [1.0 / 24], [1.0 / 30], [1.0 / 60], [1.0 / 120],
+		[1.0 / 15, 1.0 / 120], [0.047, 0.069, 1.0 / 120],
+	]
+	for seed_id: int in [0, 637, 762, 999]:
+		var ident := BodyParams.canonical("female")
+		ident.appearance_seed = seed_id
+		for times: Array in INTERVALS:
+			var pose := HumanPose.new(BodyParams.from_identity(ident))
+			pose.outdoors = true
+			pose.snap(Vector3.ZERO, 0.0)
+			pose._look_target = 0.70
+			pose._look_timer = 2.0
+			pose.look_at_dir = Vector3(-2.8, -0.1, 1.2)
+			for tick: int in 30:
+				pose.update(1.0 / 60.0)
+			pose.look_at_dir = Vector3.ZERO
+			var peak := 0.0
+			var elapsed := 0.0
+			var step := 0
+			while elapsed < 0.22:
+				var prior := pose.turn_blink
+				var dt: float = times[mini(step, times.size() - 1)]
+				pose.update(dt)
+				elapsed += dt
+				step += 1
+				if peak == 1.0:
+					check(pose.turn_blink <= prior, "one closure after a slow frame")
+				var held := pose.turn_blink
+				pose.update(0.0)
+				check_eq(pose.turn_blink, held, "zero time preserves closure")
+				peak = maxf(peak, held)
+			if times[0] == 0.25:
+				check_eq(peak, 0.0, "a quarter second covers the complete blink")
+			else:
+				check(peak > 0.999, "seed %d with intervals %s reached %.3f closure" % [seed_id, times, peak])
+			check_eq(pose.turn_blink, 0.0, "eyes reopen on time")
+
+
 func test_small_glance_stays_open() -> void:
 	var pose := HumanPose.new(BodyParams.from_identity(BodyParams.canonical("female")))
 	pose.snap(Vector3.ZERO, 0.0)
@@ -2202,6 +3156,29 @@ func test_small_glance_stays_open() -> void:
 		pose.look_at_dir = Vector3(0.18, 0, 1) if tick < 16 else Vector3.ZERO
 		pose.update(1.0 / 60.0)
 		check(pose.turn_blink == 0.0, "small glance leaves natural blink clock alone")
+
+
+func test_eye_lead_survives_a_tier_change() -> void:
+	var pose := HumanPose.new(BodyParams.from_identity(_ident(1, 0, 38, 1.65)))
+	pose.snap(Vector3.ZERO, 0.0)
+	pose.activity = HumanPose.ACT_WALK
+	# Start a glance as the walker sets off, with no accumulated stride yet.
+	pose._look_timer = 0.0
+	pose.update(0.020)
+	check_near(pose._eye_lead, 0.030, 1e-8, "consume the first 20 ms of the hold")
+	check(pose._look_yaw == 0.0 and pose.attention.x != 0.0, "eyes move first")
+	var look := pose._look_target * 0.64
+	var target := clampf(look, -0.48, 0.48)
+	pose.update_crowd(0.040)
+	var expected := target * (1.0 - exp(-6.5 * 0.010))
+	check_near(pose._look_yaw, expected, 1e-8, "only the last 10 ms turn the head")
+	check_eq(pose._eye_lead, 0.0, "the hold ran out")
+	pose.update_crowd(0.040)
+	expected = lerpf(expected, target, 1.0 - exp(-6.5 * 0.040))
+	check_near(pose._look_yaw, expected, 1e-8, "full crowd time resumes")
+	pose.update(0.025)
+	expected = lerpf(expected, look, 1.0 - exp(-6.5 * 0.025))
+	check_near(pose._look_yaw, expected, 1e-8, "the near rig keeps the same glance")
 
 
 func test_walker_eye_lead() -> void:
@@ -2281,3 +3258,85 @@ func test_near_mesh_cache_reuses_full_person_ids() -> void:
 		check(sys._ensure_mesh(p), "touching a cached rig never starts a new job")
 	check_eq(sys._mesh_lru, PackedInt64Array([ids[2], ids[0], ids[1], ids[3]]), "touch each full ID once in least to most recent order")
 	sys.free()
+
+
+func test_crowd_load_shares_the_walk_run_transition() -> void:
+	var pose := HumanPose.new(BodyParams.from_identity(BodyParams.canonical("female")))
+	pose.snap(Vector3.ZERO, 0.0)
+	pose.activity = HumanPose.ACT_WALK
+	for speed: float in [1.4, 2.0 - 1e-9, 2.0, 2.0 + 1e-9, 2.4, 2.9, 3.2, 3.6]:
+		pose.speed = speed
+		pose.phase = 0.0
+		pose.w_walk = 1.0
+		pose.update_crowd(0.0)
+		var beta := HumanPose.duty_for(speed)
+		var load_target := cos(TAU * (pose.phase - beta * 0.5)) * (beta - 0.27) / 0.35
+		check_near(pose.crowd_load, load_target, 1e-8, "load follows near duty at %.10f m/s" % speed)
+		# At phase zero the left foot has just reached the ground.
+		var height := pose.crowd_root.origin.y + pose.p.hip_y - pose.ankle_h
+		var landing := pose._sagittal_angles(pose._landing_offset(beta), height)
+		check_near(pose.crowd_hip_l, landing.x, 1e-5, "hip reaches the near landing position")
+		check_near(pose.crowd_knee_l, landing.y, 1e-5, "knee reaches the near landing position")
+
+
+func test_crowd_ankle_targets_through_walk_threshold() -> void:
+	for kind: String in ["male", "female", "elder", "child", "toddler"]:
+		var pose := HumanPose.new(BodyParams.from_identity(BodyParams.canonical(kind)))
+		pose.activity = HumanPose.ACT_WALK
+		for weight: float in [0.0, 0.01, 0.010001]:
+			pose.snap(Vector3.ZERO, 0.0)
+			pose.phase = 0.0
+			pose.speed = 1.4
+			pose.w_walk = weight
+			pose.update_crowd(0.0)
+			# At phase zero both shoes are flat. Above the threshold one
+			# lands ahead of the pelvis while the other trails behind.
+			var left := pose.l_thigh * sin(pose.crowd_hip_l) + pose.l_shin * sin(pose.crowd_hip_l - pose.crowd_knee_l)
+			var right := pose.l_thigh * sin(pose.crowd_hip_r) + pose.l_shin * sin(pose.crowd_hip_r - pose.crowd_knee_r)
+			var step := weight * pose.stride if weight > 0.01 else 0.0
+			var ahead := HumanPose.WALK_DUTY * HumanPose.WALK_REACH * step
+			check_near(left, ahead, 1e-5, kind + " leading foot")
+			check_near(right, ahead - 0.5 * step, 1e-5, kind + " trailing foot")
+
+
+func test_quiet_crowd_pose_releases_and_wakes() -> void:
+	var pose := HumanPose.new(BodyParams.from_identity(BodyParams.canonical("female")))
+	pose.activity = HumanPose.ACT_WORK
+	pose.snap(0.44 * Vector3.UP, 0.0)
+	pose.update_crowd(0.05)
+	check(pose._crowd_settled, "supported office pose settles")
+	# Even with fixed legs, a reaction consumes the clamped elapsed time.
+	var seat := pose.crowd_root
+	pose.react(HumanPose.REACT_STOP, Vector3.RIGHT, 0.625)
+	var before := pose.t
+	pose.update_crowd(0.75)
+	check_eq(pose.t, before + 0.5, "retain the clock on long frames")
+	check_eq(pose.react_t, 0.125, "continue reaction timing")
+	pose.update_crowd(0.125)
+	check_eq(pose.reaction, HumanPose.REACT_NONE, "release the reaction while still seated")
+	check_eq(pose.crowd_root, seat, "keep the same support")
+	# Check the channels independently. A speech interruption can leave
+	# one of them active after the eyes and legs have settled.
+	pose._look_yaw = 0.005
+	pose.crowd_yaw = pose._look_yaw
+	pose.update_crowd(0.05)
+	check(pose.crowd_yaw > 0.0 and pose.crowd_yaw < 0.005, "ease the last neck turn at threshold")
+	pose.crowd_pitch = 0.10
+	pose.update_crowd(0.5)
+	check_eq(pose.crowd_pitch, 0.0, "finish releasing pitch")
+	pose.crowd_jaw = 0.75
+	pose.update_crowd(0.05)
+	check_eq(pose.crowd_jaw, 0.25, "keep jaw closing speed")
+	pose.update_crowd(0.1)
+	pose.attention = Vector4(0.01, 0.005, 0.0, 1.0)
+	pose._eye_lead = 0.05
+	pose.update_crowd(0.01)
+	check_eq(pose.attention, Vector4.ZERO, "release remaining gaze")
+	check_eq(pose._eye_lead, 0.0, "do not carry over saccade delay")
+	pose.heading = 0.3
+	pose.update_crowd(0.05)
+	check(pose.crowd_root.basis != seat.basis, "face the new heading")
+	pose.activity = HumanPose.ACT_WALK
+	pose.pos += Vector3.BACK * 0.07
+	pose.update_crowd(0.05)
+	check(pose.w_walk > 0.0, "respond to the first step")
