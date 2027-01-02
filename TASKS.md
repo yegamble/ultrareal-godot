@@ -81,9 +81,12 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
   cheeks. [Wider glances](docs/reports/shoulder-follow.md) now carry into the
   shoulders. [Satchel fingers](docs/reports/satchel-rest.md) now follow the
   diagonal, but the wrist bends sharply in profile. The [lifted ponytail](docs/reports/ponytail-arc.md)
-  bends now but looks narrow. The dark crown loses detail in shade and the
-  lower eyelid can read as a solid line. The rest of the head, hair and body
-  still need authored surfaces.
+  bends and [catches light](docs/reports/ponytail-light.md) but still looks
+  narrow and speckles in motion. [Hair above the ear and lower lids](docs/reports/shaded-sweep.md)
+  retain more light in shade. The sunlit redhead has a sharp lower lid.
+  The rest of the head, hair and body still need authored surfaces.
+- TODO Forest interior still light: moss and understory layer, darker lower crowns;
+  bright patches visible from the forest floor (report C10).
 - DONE People move within human joint limits, step 2: legs follow measured gait in
   walk, run and jump, with key-point tests ([report](docs/reports/people-joint-limits.md)).
 - TODO Arms within human joint limits: the elbow bends sideways when folded, also
@@ -93,8 +96,6 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
 - TODO Crowd tier legs: make `update_crowd` follow the measured gait of the near rig.
   A walker who drops to the crowd loses 4 to 7 cm of hip height in one frame, and
   `test_crowd_walk_height_through_handoff` fails ([report](docs/reports/people-joint-limits.md)).
-- TODO Forest interior still light: moss and understory layer, darker lower crowns;
-  bright patches visible from the forest floor (report C10).
 - TODO Far forest beyond the loaded terrain is a flat mottled plane: distant relief
   from Overview heights, canopy to the view distance.
 - TODO Leaf-cluster masses read as rounded "pom-poms" with flat lit tops up close.

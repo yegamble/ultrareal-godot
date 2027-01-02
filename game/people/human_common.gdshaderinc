@@ -510,11 +510,19 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 			// flow of a lock as individual fibres become unresolved.
 			float span = fwidth(around);
 			float lock_y = coord * (hanging ? 2.6 : 7.0);
-			float broad = 1.0 - smoothstep(0.74, 2.5, span * 48.0);
+			float lock_count = 48.0;
+#ifdef HH_RESTING_FACE
+			// A gathered crown has coarser locks. Filter at their actual
+			// spacing so the light above the ear survives a turn.
+			bool gathered = part < 5.5 && hair_col.a == 0.75;
+			if (gathered && L.hair.b <= 0.11) {
+				lock_count = 26.0;
+			}
+#endif
+			float broad = 1.0 - smoothstep(0.74, 2.5, span * lock_count);
 			float scalp = -uv.y;
 			float tapered = 0.0;
 			float separated = 0.0;
-			float lock_count = 48.0;
 			float shafts = 320.0;
 			float bend = 3.0;
 #ifdef HH_RESTING_FACE
@@ -551,18 +559,12 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					lock_y += (coord - 0.77) * 17.0;
 				}
 				broad *= 1.0 - max(max(crown, 0.34 * uv.x), 0.55 * tapered);
-			} else if (part < 5.5 && hair_col.a == 0.75) {
-				// Spread highlights over neighbouring fibres on pulled-back
-				// hair and pale flowing locks. Retain fine shafts up close.
-				if (L.hair.b <= 0.11) {
-					lock_count = 26.0;
-					// The upper sweep of dense black hair catches skylight.
-					// Keep the roots dark and fade the extra return where
-					// neighbouring locks merge near the silhouette.
-					separated = broad * smoothstep(0.70, 0.93, coord) * max(0.0, 1.0 - 30.0 * L.hair.r);
-					albedo += vec3(0.010 * separated);
-				}
-				broad *= 0.51;
+			} else if (gathered) {
+				// Return skylight down the side of a dark sweep, keeping
+				// the roots shaded and the valleys between locks distinct.
+				separated = broad * smoothstep(0.49, 0.88, coord) * max(0.0, 1.0 - 30.0 * L.hair.r);
+				albedo += vec3((0.034 - 0.029 * coord) * separated);
+				broad *= 0.51 + 0.24 * separated;
 			}
 #endif
 			float locks = hh_noise(vec2(around * lock_count, lock_y));
@@ -699,17 +701,20 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 		// Follow the tied length in the rest pose. The same broad locks
 		// catch the light and shelter the darker fibres between them.
 		float flow = around * 13.0 + coord * (2.8 - 1.9 * coord);
-		float locks = hh_noise(vec2(flow, coord * 2.0));
+		float locks = hh_noise(vec2(flow, coord * 3.25));
 		// Average at grazing angles and on the strip that wraps from
 		// column 9 to 0. Its angular coordinate runs nine times faster.
 		float limit = clamp(5.0 * fwidth(coord), 0.001, 0.056);
 		float resolved = 1.0 - smoothstep(0.5 * limit, limit, fwidth(around));
 		resolved *= smoothstep(0.0, 0.12, min(coord, 1.0 - coord));
 		float crest = mix(0.5, smoothstep(0.22, 0.78, locks), resolved);
-		float dark = 1.0 - smoothstep(0.018, 0.14, L.hair.r);
 		albedo = L.hair * mix(0.65, 1.37, crest);
+		// The dark tail scatters light between shafts like the crown.
+		// Follow the filtered locks so the loose tips share their mean.
+		float scatter = max(0.0, 0.0125 - 0.35 * L.hair.r);
+		albedo += vec3(1.0, 0.96, 0.89) * scatter * (0.52 + 1.20 * crest);
 		rough = mix(0.74, 0.61, crest);
-		spec = mix(0.08, 0.42, crest) + 0.19 * dark * crest * crest;
+		spec = mix(0.08, 0.42, crest);
 	} else {
 		float strands = hh_noise(vec2(around * 60.0, coord * 9.0));
 		albedo = L.hair * mix(0.68, 1.25, strands);
@@ -1183,6 +1188,12 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float overlap = open_lid * clear_rim * (1.0 - 0.70 * centred * centred);
 						float bag = 1.0 - smoothstep(0.0, 0.018 + 0.008 * overlap,
 								abs(q.y - lower + 0.023 - 0.008 * overlap));
+#ifdef HH_RESTING_FACE
+						// When the lid faces us the folded skin can share a pixel
+						// with the lash. Fade that shadow towards the cheek.
+						float front_lid = 1.0 - smoothstep(0.0, 0.34, abs(L.eye_side));
+						bag *= 1.0 - 0.46 * arc * open_lid * centred * front_lid;
+#endif
 						// A mature lower lid rolls into the tear trough farther
 						// below the lash. Broaden the lit arc as it descends.
 						// Follow the cheek up and ease back during a blink.
