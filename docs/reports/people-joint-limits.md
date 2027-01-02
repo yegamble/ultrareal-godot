@@ -2,7 +2,7 @@
 
 Step 1 of 3. [`HumanAnatomy`](../../game/people/human_anatomy.gd) measures the joint angles of a posed rig and compares them with what living joints can do. [`test_anatomy.gd`](../../game/tests/test_anatomy.gd) tests the validator on synthetic poses. [`test_pose_limits.gd`](../../game/tests/test_pose_limits.gd) runs today's animation through it. No animation changed here.
 
-**Result: the poses break limits in 57 combinations of activity, joint and axis.** The largest groups are the ankle in every gait, the elbow whenever it is folded, and the whole leg in a jump. The test lists them in `KNOWN`. A new error fails the test, and so does an entry that no longer occurs. Making an existing error worse does not fail it. Step 2 fixes the poses.
+**Result: the poses break limits in 56 combinations of activity, joint and axis.** The largest groups are the ankle in every gait, the elbow whenever it is folded, and the whole leg in a jump. The test lists them in `KNOWN`. A new error fails the test, and so does an entry that no longer occurs. Making an existing error worse does not fail it. Step 2 fixes the poses. The first sweep found 57: the crowd's hip passed its limit by 1.0 degree, and a later change to the crowd's gait on `main` brought it back inside.
 
 ## What is checked
 
@@ -142,7 +142,6 @@ Canonical male, female, child and elder at 60 Hz after a warm-up. Walks at 0.6, 
 | crouch walk | ankle | dorsiflexion | speed error | x1.44 cap (female) | 28 of 960 | all | 67 / -2 / 2 |
 | crouch | ankle | dorsiflexion | limit error | 4.4 deg (child) | 651 of 960 | all | 56 / -0 / -2 |
 | crouch | elbow | sideways bend | limit error | 8.8 deg (elder) | 32 of 960 | elder | 105 / -14 / 6 |
-| crowd walk | hip | swing | limit error | 1.0 deg (male) | 79 of 3840 | all | -31 / 0 / 0 |
 | distress | elbow | sideways bend | limit error | 31.7 deg (elder) | 2400 of 2400 | all | 131 / -37 / -10 |
 | distress | shoulder | swing | limit error | 52.4 deg (child) | 1107 of 2400 | all | 115 / -69 / -76 |
 | idle | elbow | sideways bend | limit error | 28.9 deg (child) | 1560 of 3840 | child, elder | 134 / -34 / -7 |
@@ -201,7 +200,7 @@ Line numbers refer to `game/people/human_pose.gd` at this revision. "Checked" me
 - **Elbow sideways bend** (checked). The forearm folds about the model's sideways axis (line 1501), but the upper arm hangs 8 degrees off that axis's perpendicular. The offset grows with the bend, so it shows in the strap hold and with hands to the head. On the lap the cause is different: the reach shares 60% of the palm's roll with the upper arm (line 1656), which turns the hinge away from the bend. The reported angle is the sideways part of the swing vector and grows with flexion. At 127 degrees of flexion the 31 reported degrees are a 10 degree sideways lean of the forearm, still twice the hard stop.
 - **Shoulder in distress** (checked, both elbows cross to the midline at head height). The outward roll is applied outside the pitch (line 1499), so once the arm is above shoulder height it swings the arm inward.
 - **Jump** (checked). The root stays at the floor height (line 666) while the feet follow the body up (line 556). The hips stay 0.90 m above the ground at every jump height, and at 0.6 m the knees are folded to 161 degrees. The player's body passes the ground below as the floor, so it should show in the game. Not looked at on screen.
-- **Hip extension at a run and in the crowd.** The trailing leg reaches 31 to 33 degrees behind an upright pelvis. A real pelvis tips forward and turns to share it. In the crowd only the thigh angle exists (line 2076).
+- **Hip extension at a run.** The trailing leg reaches 31 to 33 degrees behind an upright pelvis. A real pelvis tips forward and turns to share it. In the crowd only the thigh angle exists; its hip is now a warning only (7.0 degrees past the normal range).
 
 ## Warnings
 

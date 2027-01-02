@@ -22,7 +22,6 @@ const KNOWN: PackedStringArray = [
 	"crouch walk|ankle|dorsiflexion|speed",       # x1.44 of cap (female)
 	"crouch|ankle|dorsiflexion|limit",            # 4.4 deg (child)
 	"crouch|elbow|sideways bend|limit",           # 8.8 deg (elder)
-	"crowd walk|hip|swing|limit",                 # 1.0 deg (male)
 	"distress|elbow|sideways bend|limit",         # 31.7 deg (elder)
 	"distress|shoulder|swing|limit",              # 52.4 deg (child)
 	"idle|elbow|sideways bend|limit",             # 28.9 deg (child)
