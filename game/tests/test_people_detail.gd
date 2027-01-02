@@ -1484,6 +1484,43 @@ func test_ponytail_bends_over_the_turning_shoulder() -> void:
 		check(step < 0.0045, "under a pixel of bend per frame at five metres, step %f m" % step)
 
 
+# Once the shoulder has lifted the ends clear, looking down should
+# not swing the free length still farther away from the back.
+func test_ponytail_hangs_below_the_tie_during_a_downward_turn() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	var p := BodyParams.from_identity(Cast.RESIDENTS[1])
+	var mesh := HumanMesh.build(p)
+	var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+	var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+	var tip := -1
+	for i: int in points.size():
+		if tags[4 * i] == HumanMesh.PART_PONYTAIL and (tip < 0 or points[i].y < points[tip].y):
+			tip = i
+	if not check(tip >= 0, "free end of tied hair"):
+		return
+	for side: float in [-1.0, 1.0]:
+		var level := 0.0
+		for dy: float in [0.0, -0.35]:
+			var pose := HumanPose.new(p)
+			pose.outdoors = true
+			pose.snap(Vector3.ZERO, 0.0)
+			pose._look_timer = 3.0
+			for tick: int in range(1, 61):
+				pose.look_at_dir = Vector3(side * 1.22, dy, 0.43 + 1.35 * maxf(0.0, 0.78 - tick / 60.0))
+				pose.update(1.0 / 60.0)
+			var g := pose.fk()
+			# The tie stays with the skull even as the tail bone translates.
+			var tie := g[HumanSkeleton.HEAD] * (pose.joints[HumanSkeleton.TAIL] - pose.joints[HumanSkeleton.HEAD])
+			var fall := _skin_point(mesh, tip, pose.joints, g) - tie
+			var sweep := Vector2(fall.x, fall.z).length()
+			if dy == 0.0:
+				level = sweep
+			else:
+				check(absf(sweep - level) < 0.008, "nod changes horizontal sweep by %f m" % (sweep - level))
+				_check_tail_clearance(pose, mesh, HumanMesh.PART_TRUNK, 1, 60)
+				_check_tail_clearance(pose, mesh, HumanMesh.PART_COLLAR, 1, 60)
+
+
 func test_ponytail_clears_shoulder_during_a_wide_turn() -> void:
 	const Cast = preload("res://devtools/people_five_metres.gd")
 	for packed: bool in [false, true]:
