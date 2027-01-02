@@ -145,7 +145,7 @@ Only verified facts go here, newest first.
 
 ## 2026-12-26
 
-- [Joint limits of people](docs/reports/people-joint-limits.md). A validator now checks poses against measured human joint ranges and speeds. The sweep records 56 kinds of error in today's poses, mainly ankles in every gait, folded elbows and the legs in a jump. The animation is unchanged.
+- [Joint limits of people](docs/reports/people-joint-limits.md). A validator now checks poses against measured human joint ranges and speeds. The sweep records 46 kinds of error in today's poses, mainly ankles in every gait, folded elbows and the legs in a jump. The animation is unchanged.
 
 - [Looking aside on a walk](docs/reports/glance-cheeks.md). Some walkers briefly relax one cheek. Closed lips have less red contrast, and a new five-metre replay checks the seam on Laptop and Medium.
 
