@@ -229,13 +229,14 @@ var inner_shape := Vector4.ZERO
 var _walk_curl := Vector2.ZERO
 var _satchel_pivot := Vector3.ZERO
 var _satchel_room := 0.0
+var _satchel_wrist := Vector3.ZERO
 # A hand without a strap to support sits beside the front pocket.
 const POCKET_PITCH := -0.235
 const POCKET_BEND := 0.72
 const PACK_INWARD: float = 0.34
 const SATCHEL_REACH_TIME: float = 0.25
 const SATCHEL_SHIFT: float = 0.77
-enum S { SPINE_P, CHEST_P, HEAD_P, ARM_L_P, ARM_R_P, ARM_L_R, ARM_R_R, ELB_L, ELB_R, LEAN, IN_L, IN_R, LOAD, PALM, WRIST, STRAP, TRAIL_L, TRAIL_R, LAP, SATCHEL_REACH, PASS_TURN, COUNT }
+enum S { SPINE_P, CHEST_P, HEAD_P, ARM_L_P, ARM_R_P, ARM_L_R, ARM_R_R, ELB_L, ELB_R, LEAN, IN_L, IN_R, LOAD, PALM, WRIST, STRAP, TRAIL_L, TRAIL_R, LAP, SATCHEL_REACH, PASS_TURN, SATCHEL_HOLD, COUNT }
 
 
 func _init(params: BodyParams) -> void:
@@ -302,6 +303,19 @@ func _init(params: BodyParams) -> void:
 		_satchel_pivot.z += BodyParams.SATCHEL_STANDOFF * p.stoop * p.height / 1.75
 		_satchel_room = clampf(0.10 + (p.hip_half_w - p.shoulder_half) / p.elbow_drop, 0.045, 0.16)
 		_street_carriage = Carriage.RIGHT if steady else Carriage.FREE
+		if steady:
+			# The diagonal strap is shaded on the cloth. Allow for the
+			# inset between open panels and the resting curl in HumanMesh.
+			# Leave the thumb room over the thicker fabric at the side.
+			var panel := p.top == BodyParams.Top.JACKET or p.top == BodyParams.Top.OVERSHIRT
+			var extension := 0.0012 * (10 - posmod(p.seed, 11))
+			var finger_depth := (0.071 - extension - (p.ease * 0.67 if panel else 0.0)) * _stature_scale + p.bust * 0.10
+			var thumb_depth := 0.044 * _stature_scale + p.bust * 0.49
+			_satchel_wrist = Vector3(-0.126, -0.044, p.ease) * _stature_scale
+			# Smaller rigs have proportionally longer hands. Keep the
+			# fingertips on the diagonal as that extra length grows.
+			_satchel_wrist.x -= p.hand_len - 0.108 * p.height
+			_satchel_wrist.z += p.chest_d * 0.52 + maxf(finger_depth, thumb_depth) - joints[HumanSkeleton.CHEST].z
 	elif p.bag == BodyParams.Bag.PACK and steady:
 		_street_carriage = Carriage.LEFT if _bias > 0.0 else Carriage.RIGHT
 	_pelvis_h = p.hip_y
@@ -1304,6 +1318,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	var palm: float = 0.0
 	var wrist: float = 0.0
 	var strap: float = 0.0
+	var satchel_hold := 0.0
 	var inward_l: float = 0.0
 	var inward_r: float = 0.0
 	var carriage: int = _street_carriage if outdoors else _carriage
@@ -1363,6 +1378,8 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 				elb_r = lerpf(elb_r, fold, hold)
 				roll_r += outward * hold
 				inward_r = across * hold
+				if outdoors and _satchel_wrist != Vector3.ZERO and reaction == REACT_NONE:
+					satchel_hold = hold
 	# As weight settles, relax one forearm forward. Let the elbow
 	# clear the hip first. Existing arm smoothing trails the pelvis.
 	if activity == ACT_IDLE and outdoors and not sitting and not airborne and reaction == REACT_NONE and carriage != Carriage.LOW:
@@ -1762,6 +1779,13 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	_s[S.TRAIL_R] = lerpf(_s[S.TRAIL_R], lag_r, arms)
 	rot[HumanSkeleton.L_HAND] = Quaternion(Vector3.RIGHT, -0.1 + clampf((_s[S.ELB_L] - 0.22) * 0.55, -0.12, 0.42) - _s[S.IN_L] * 0.87 + _s[S.TRAIL_L])
 	rot[HumanSkeleton.R_HAND] = Quaternion(Vector3.RIGHT, -0.1 + clampf((_s[S.ELB_R] - 0.22) * 0.55, -0.12, 0.42) - _s[S.IN_R] * 0.87 + _s[S.TRAIL_R])
+	if satchel_hold != 0.0 or _s[S.SATCHEL_HOLD] > 0.0:
+		var weight := lerpf(_s[S.SATCHEL_HOLD], satchel_hold, arms)
+		if satchel_hold == 0.0 and weight < 0.001:
+			weight = 0.0
+		_s[S.SATCHEL_HOLD] = weight
+		if weight > 0.16:
+			_steady_satchel(smoothstep(0.16, 0.90, weight))
 	# Ease the fingers open on the forward swing. Use the arm's actual
 	# bend so a short step doesn't produce a full grasp. The hand follows
 	# the elbow with a delay and the smaller fingers curl further.
@@ -1909,7 +1933,21 @@ func _reach_arm(arm: int, parent: Quaternion, reach: Vector3, bend: Vector3, for
 	rot[arm + 2] = rot[arm + 2].slerp(lower_q.inverse() * hand_q, weight)
 
 
+# Rest the right fingertips across the diagonal on the shirt. Work in
+# chest space so the wrist follows a turn with the cloth. Allow room for
+# the sleeve under the bent arm and for the depth of the fabric.
+func _steady_satchel(weight: float) -> void:
+	var arm := HumanSkeleton.R_UPPER_ARM
+	var parent := rot[HumanSkeleton.R_SHOULDER]
+	var shoulder := off[HumanSkeleton.R_SHOULDER] + parent * off[arm]
+	var fingers := Vector3(0.65, 0.77, -0.14).normalized()
+	var palm := Vector3.FORWARD.slide(fingers).normalized()
+	var bend := Vector3(-0.64 - 0.20 * smoothstep(0.65, 1.0, p.build), -1.0, 0.0)
+	_reach_arm(arm, parent, _satchel_wrist - shoulder, bend, fingers, palm, off[arm + 1].length(), off[arm + 2].length(), weight)
+
+
 func rest_hands() -> void:
+	_s[S.SATCHEL_HOLD] = 0.0
 	_s[S.SATCHEL_REACH] = 0.0
 	_s[S.LAP] = 0.0
 	_walk_curl = Vector2.ZERO

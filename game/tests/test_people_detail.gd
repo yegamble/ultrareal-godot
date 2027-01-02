@@ -2995,3 +2995,98 @@ func test_surface_winding_and_weights() -> void:
 	check_vec_near(normals[0], Vector3(0, 2, 1).normalized(), 0.00001, "shared vertex preserves area weighting")
 	check_vec_near(normals[2], Vector3.BACK, 0.00001, "normal follows the reversed indices")
 	check_vec_near(normals[3], Vector3.UP, 0.00001, "normal follows the explicit indices")
+
+
+# The satchel strap is a painted stripe. A wrist at chest height can
+# still leave every finger several centimetres from the fabric.
+func test_satchel_fingers_reach_the_diagonal_strap() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	var wide := BodyParams.canonical("female")
+	wide.merge({"appearance_seed": 86, "build": 185, "hair_style": 4, "skin": 120}, true)
+	var small := BodyParams.canonical("child")
+	small.merge({"appearance_seed": 68, "build": 170, "occupation": 2}, true)
+	for who: Dictionary in [Cast.RESIDENTS[3], wide, BodyParams.canonical("male"), small]:
+		var p := BodyParams.from_identity(who)
+		if p.sex == BodyParams.SEX_MALE and p.age >= 18.0:
+			p.seed = 98
+		p.bag = BodyParams.Bag.SATCHEL
+		var mesh := HumanMesh.build(p)
+		var pose := HumanPose.new(p)
+		pose.outdoors = true
+		pose.snap(Vector3.ZERO, 0.0)
+		for tick: int in range(1, 166):
+			if tick <= 60:
+				pose.look_at_dir = Vector3(-1.22, 0.1, 0.43)
+			else:
+				pose.look_at_dir = Vector3.ZERO
+				pose.activity = HumanPose.ACT_WALK
+				pose.pos.z += 1.16 / 60.0
+			pose.update(1.0 / 60.0)
+			if tick in [60, 120, 135, 150, 165]:
+				var gap := _satchel_finger_gaps(mesh, pose)
+				var label := "seed %d tick %d" % [p.seed, tick]
+				check(gap.x >= 0.0, "%s hand clear of shirt, %.1f mm" % [label, gap.x * 1000.0])
+				check(gap.y < 0.012 and gap.z < 0.018,
+					"%s two fingers over strap, %.1f / %.1f mm" % [label, gap.y * 1000.0, gap.z * 1000.0])
+
+
+# Minimum signed hand depth, then the two closest distinct fingers
+# projected onto the visible band. Cast from the front in chest space.
+static func _satchel_finger_gaps(mesh: Array, pose: HumanPose) -> Vector3:
+	var g := pose.fk()
+	var chest := g[HumanSkeleton.CHEST].affine_inverse()
+	var cloth := HumanRig.look_cloth(pose.p)
+	var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+	var uv: PackedVector2Array = mesh[Mesh.ARRAY_TEX_UV]
+	var v: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = mesh[Mesh.ARRAY_INDEX]
+	var points := PackedVector3Array()
+	var stripe := PackedFloat32Array()
+	var hand := PackedInt32Array()
+	points.resize(v.size())
+	stripe.resize(v.size())
+	for i: int in v.size():
+		if tags[4 * i] == HumanMesh.PART_TRUNK:
+			# Match human_common.gdshaderinc. The shader interpolates
+			# both UV.x and normalized shirt height across each triangle.
+			var h := (tags[4 * i + 1] - cloth.w) / (cloth.z - cloth.w)
+			stripe[i] = uv[i].x - (0.163 - 0.29 * h)
+		elif tags[4 * i] == HumanMesh.PART_HAND and v[i].x < 0.0:
+			hand.append(i)
+		else:
+			continue
+		points[i] = chest * _skin_point(mesh, i, pose.joints, g)
+	var hand_box := AABB(chest * g[HumanSkeleton.R_HAND].origin, Vector3.ZERO)
+	for i: int in hand:
+		hand_box = hand_box.expand(points[i])
+	hand_box.position.z -= 1.0
+	hand_box.size.z += 2.0
+	var clearance := INF
+	var fingers := PackedFloat32Array([INF, INF, INF, INF])
+	for j: int in range(0, idx.size(), 3):
+		var a := idx[j]
+		var b := idx[j + 1]
+		var c := idx[j + 2]
+		if tags[4 * a] != HumanMesh.PART_TRUNK or v[a].y < pose.p.shirt_y or minf(uv[a].y, minf(uv[b].y, uv[c].y)) <= 0.0:
+			continue
+		var bounds := AABB(points[a], Vector3.ZERO).expand(points[b]).expand(points[c])
+		if not bounds.intersects(hand_box):
+			continue
+		for i: int in hand:
+			var q := points[i]
+			if q.y < bounds.position.y or q.y > bounds.end.y or q.x < bounds.position.x or q.x > bounds.end.x:
+				continue
+			var hit: Variant = Geometry3D.ray_intersects_triangle(q + Vector3.BACK, Vector3.FORWARD, points[a], points[b], points[c])
+			if not hit is Vector3:
+				continue
+			var depth: float = q.z - hit.z
+			clearance = minf(clearance, depth)
+			# Finger UV.y gives the digit index. The thumb uses a separate cap.
+			if tags[4 * i + 1] < 0.65 or mesh[Mesh.ARRAY_BONES][4 * i] == HumanSkeleton.R_DIGITS + 4:
+				continue
+			var bary := Geometry3D.get_triangle_barycentric_coords(hit, points[a], points[b], points[c])
+			if absf(bary.dot(Vector3(stripe[a], stripe[b], stripe[c]))) <= 0.014:
+				var digit := int(uv[i].y)
+				fingers[digit] = minf(fingers[digit], depth)
+	fingers.sort()
+	return Vector3(clearance, fingers[0], fingers[1])
