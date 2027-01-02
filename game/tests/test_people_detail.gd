@@ -1413,6 +1413,77 @@ func test_ponytail_clears_shirt_in_motion() -> void:
 			_check_tail_clearance(pose, mesh, HumanMesh.PART_COLLAR, who, steps)
 
 
+# With the tip at the same bearing, a rigid sweep around the tie
+# should leave the middle closer to the neck than the skinned bend.
+func test_ponytail_bends_over_the_turning_shoulder() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	const TAIL := HumanSkeleton.TAIL
+	var p := BodyParams.from_identity(Cast.RESIDENTS[1])
+	p.bag = BodyParams.Bag.NONE
+	var mesh := HumanMesh.build(p)
+	var points: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+	var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+	var middle := -1
+	var tip := -1
+	for i: int in points.size():
+		if tags[4 * i] != HumanMesh.PART_PONYTAIL:
+			continue
+		var u := tags[4 * i + 1]
+		if u > 0.5 and u < 0.6 and (middle < 0 or points[i].z < points[middle].z):
+			middle = i
+		if u == 1.0 and (tip < 0 or points[i].y < points[tip].y):
+			tip = i
+	if not check(middle >= 0 and tip >= 0, "rear edge and free end of ponytail"):
+		return
+	var joints := HumanSkeleton.joints(p)
+	var body := HumanMesh.to_mesh(mesh)
+	var skin := HumanSkeleton.make_skin(joints)
+	var rig := HumanRig.new()
+	add(rig)
+	rig.assign(1, p, body, skin, joints)
+	var rest := rig.get_bone_rest(TAIL).origin
+	var end := points[tip] - joints[TAIL]
+	for side: float in [-1.0, 1.0]:
+		var pose := HumanPose.new(p)
+		pose.outdoors = true
+		pose.snap(Vector3.ZERO, 0.0)
+		pose._look_timer = 3.0
+		pose.look_at_dir = Vector3(side * sin(1.1), 0.0, cos(1.1))
+		var previous := 0.0
+		var step := 0.0
+		for tick: int in range(1, 79):
+			if tick == 61:
+				pose.look_at_dir = Vector3.ZERO
+			pose.update(1.0 / 60.0)
+			rig.apply_pose(pose)
+			var g: Array[Transform3D] = []
+			for bone: int in joints.size():
+				g.append(rig.get_bone_global_pose(bone))
+			var head := g[HumanSkeleton.HEAD]
+			var actual := _skin_point(mesh, middle, joints, g)
+			var direction := head.inverse() * _skin_point(mesh, tip, joints, g) - rest
+			# Match the observed tip angle, keeping head and neck skin weights.
+			var turn := Quaternion(end.normalized(), direction.normalized())
+			g[TAIL] = head * Transform3D(Basis(turn), rest)
+			var rigid := _skin_point(mesh, middle, joints, g)
+			var bend := (rigid - actual).dot(head.basis.z)
+			step = maxf(step, absf(bend - previous))
+			previous = bend
+			if tick == 60:
+				check(bend > 0.004 and bend < 0.016, "middle curves out over the shoulder, bend %f m" % bend)
+				var sweep := end.z - direction.z
+				check(sweep > 0.024 and sweep < 0.052, "retain the tip clearance, sweep %f m" % sweep)
+				if side > 0.0:
+					pose.update_crowd(1.0 / 60.0)
+					check(pose.off[TAIL].is_equal_approx(rest), "demotion clears the bend")
+					rig.assign(2, p, body, skin, joints)
+					check(rig.get_bone_pose_position(TAIL).is_equal_approx(rest), "no bend on the next resident")
+					break
+			if tick == 78:
+				check(absf(bend) < 0.002 and rig.get_bone_pose_position(TAIL).is_equal_approx(rest), "bend released as the gaze returns")
+		check(step < 0.0045, "under a pixel of bend per frame at five metres, step %f m" % step)
+
+
 func test_ponytail_clears_shoulder_during_a_wide_turn() -> void:
 	const Cast = preload("res://devtools/people_five_metres.gd")
 	for packed: bool in [false, true]:

@@ -21,6 +21,7 @@ var _hem_load := Vector2.ZERO
 var _hem_hold := Vector2.ZERO
 var _attention := Vector4.ZERO
 var _pull := Vector3.ZERO
+var _tail_position := Vector3.ZERO
 var _hand_shape := Vector2.ZERO
 var _inner := Vector4.ZERO
 
@@ -51,6 +52,7 @@ func assign(id: int, p: BodyParams, mesh: ArrayMesh, skin: Skin, joints: PackedV
 	person_id = id
 	params = p
 	HumanSkeleton.apply_rest(self, joints)
+	_tail_position = joints[HumanSkeleton.TAIL] - joints[HumanSkeleton.HEAD]
 	_hem_time = -1.0
 	_hem_load = Vector2.ZERO
 	if _hem_hold != Vector2.ZERO:
@@ -167,6 +169,9 @@ func apply_pose(pose: HumanPose) -> void:
 		set_bone_pose_rotation(HumanSkeleton.LOOSE_HAIR, rotations[HumanSkeleton.LOOSE_HAIR])
 	elif params.hair_style == BodyParams.HAIR_PONYTAIL:
 		set_bone_pose_rotation(HumanSkeleton.TAIL, rotations[HumanSkeleton.TAIL])
+		if _tail_position != pose.off[HumanSkeleton.TAIL]:
+			_tail_position = pose.off[HumanSkeleton.TAIL]
+			set_bone_pose_position(HumanSkeleton.TAIL, _tail_position)
 	# Only lateral travel across the lap changes the painted strap.
 	var across_changed := false
 	if _pull != pose.off[HumanSkeleton.WEBBING]:
