@@ -78,9 +78,10 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
   rigs stay as the far tier. [Procedural comparison](docs/reports/five-metres-posture.md)
   shows where side-lit hair and faces still need work at five metres. The
   [first authored patch](docs/reports/authored-orbit.md) covers adult brows and
-  cheeks. In the [five-metre glance](docs/reports/passing-height.md) the
-  shoulders stay rigid on large head turns. The crown still looks solid in
-  shade. The rest of the head, hair and body still need authored surfaces.
+  cheeks. [Wider glances](docs/reports/shoulder-follow.md) now carry into the
+  shoulders. The lifted ponytail looks stiff, the shaded crown still looks
+  solid and the satchel hand misses the diagonal strap. The rest of the head,
+  hair and body still need authored surfaces.
 - DONE People move within human joint limits, step 2: legs follow measured gait in
   walk, run and jump, with key-point tests ([report](docs/reports/people-joint-limits.md)).
 - TODO Arms within human joint limits: the elbow bends sideways when folded, also

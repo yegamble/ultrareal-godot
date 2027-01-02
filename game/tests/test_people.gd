@@ -3344,3 +3344,96 @@ func test_quiet_crowd_pose_releases_and_wakes() -> void:
 	pose.pos += Vector3.BACK * 0.07
 	pose.update_crowd(0.05)
 	check(pose.w_walk > 0.0, "respond to the first step")
+
+
+# Measure the shoulder line in pelvis space. The chest already takes
+# one fifth of an ordinary glance. Only measure the additional turn.
+static func _passing_shoulder_turn(pose: HumanPose) -> float:
+	var across := pose.rot[HumanSkeleton.SPINE] * pose.rot[HumanSkeleton.CHEST] * Vector3.RIGHT
+	return atan2(-across.z, across.x) - 0.2 * pose._look_yaw
+
+
+func test_shoulders_follow_a_wide_passing_glance() -> void:
+	const HEADING := 2.70  # One side crosses the world yaw seam.
+	var body := BodyParams.from_identity(BodyParams.canonical("female"))
+	body.bag = BodyParams.Bag.NONE
+	for yaw: float in [-1.08, -0.24, 0.24, 1.08]:
+		var reference := Vector3.ZERO
+		for hz: int in [30, 60, 120]:
+			var pose := HumanPose.new(body)
+			pose.outdoors = true
+			pose.snap(Vector3.ZERO, HEADING)
+			pose._look_timer = 3.0  # Keep spontaneous turns out of the release.
+			pose.look_at_dir = Basis(Vector3.UP, HEADING + yaw).z
+			var dt := 1.0 / hz
+			var label := "passing %.2f rad at %d Hz" % [yaw, hz]
+			var early := 0.0
+			var rising := 0.0
+			var held := 0.0
+			var peak := 0.0
+			var miss := 0.0
+			for tick: int in range(1, hz + 1):
+				pose.update(dt)
+				held = signf(yaw) * _passing_shoulder_turn(pose)
+				peak = maxf(peak, absf(held))
+				var face := pose.head_rotation() * Vector3.BACK
+				miss = maxf(miss, absf(angle_difference(pose._look_yaw, atan2(face.x, face.z))))
+				if tick == hz / 10:
+					early = held
+				if tick == 3 * hz / 10:
+					rising = held
+			var head := (pose.root * pose.fk()[HumanSkeleton.HEAD]).basis
+			check(miss < deg_to_rad(1.0) and head.z.angle_to(pose.look_at_dir) < deg_to_rad(2.0),
+				label + " head keeps its aim as the shoulders turn")
+			check(pose.attention.w == 1.0 and _eye_axis(head, pose.attention).angle_to(pose.look_at_dir) < deg_to_rad(1.0),
+				label + " eyes reach the passer")
+			if absf(yaw) < 0.3:
+				check(peak < deg_to_rad(0.1), label + " small glance keeps the ordinary chest turn")
+				continue
+			check(absf(early) < deg_to_rad(0.8) and rising > deg_to_rad(0.5) and rising < held - deg_to_rad(0.5),
+				"%s delayed follow at 100 and 300 ms, %.2f and %.2f degrees" % [label, rad_to_deg(early), rad_to_deg(rising)])
+			check(held > deg_to_rad(5.0) and peak < deg_to_rad(9.0),
+				"%s extra shoulder turn %.2f degrees" % [label, rad_to_deg(held)])
+			# The sightline breaks. The shoulders must unwind without
+			# snapping back to the ordinary chest turn on that frame.
+			pose.look_at_dir = Vector3.ZERO
+			var prior := held
+			var releasing := 0.0
+			var fastest := 0.0
+			for tick: int in range(1, hz + 1):
+				pose.update(dt)
+				var turn := signf(yaw) * _passing_shoulder_turn(pose)
+				fastest = maxf(fastest, absf(turn - prior) * hz)
+				prior = turn
+				if tick == hz / 5:
+					releasing = turn
+			check(fastest < deg_to_rad(85.0) and releasing > 0.0 and releasing < 0.8 * held,
+				"%s peak return speed %.1f degrees/s" % [label, rad_to_deg(fastest)])
+			check(absf(prior) < deg_to_rad(0.25) and pose.steps == 0, label + " settles without stepping")
+			var samples := Vector3(rising, held, releasing)
+			if hz == 30:
+				reference = samples
+			else:
+				check(samples.distance_to(reference) < deg_to_rad(1.0),
+					label + " shoulder timing agrees with 30 Hz")
+
+
+func test_passing_shoulders_reset_when_the_rig_changes() -> void:
+	const DT := 1.0 / 60.0
+	var body := BodyParams.from_identity(BodyParams.canonical("male"))
+	for snap: bool in [false, true]:
+		var pose := HumanPose.new(body)
+		pose.outdoors = true
+		pose.snap(Vector3.ZERO, 0.0)
+		pose.look_at_dir = Vector3(1.5, 0.1, 0.7)
+		for tick: int in 60:
+			pose.update(DT)
+		check(_passing_shoulder_turn(pose) > 0.08, "start with a held turn")
+		pose.look_at_dir = Vector3.ZERO
+		if snap:
+			pose.snap(Vector3.ZERO, 0.0)
+		else:
+			pose.update_crowd(DT)
+			pose.resume_near_face()
+		pose.update(DT)
+		check(absf(_passing_shoulder_turn(pose)) < 0.002, "no stale torso turn on return")
