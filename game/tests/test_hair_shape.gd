@@ -40,6 +40,26 @@ func test_tied_crown_in_shade_separates_brightness_from_texture() -> void:
 		check(textured.y > 0.15 and textured.y < 0.23, "broad highlight remains visible")
 
 
+func test_tied_hair_above_the_ear_in_shade() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(596, 330, false, Image.FORMAT_RGB8)
+	for scale: int in [1, 2]:
+		image.fill(Color.WHITE)
+		image.fill_rect(Rect2i(566, 321, 4, 4), Color.BLACK)
+		check_eq(Capture.shaded_tied_side(image), 0.0, "missing forehead reference")
+		var skin := Color8(100 * scale, 100 * scale, 100 * scale)
+		var hair := Color8(16 * scale, 16 * scale, 16 * scale)
+		var dark := Color8(10 * scale, 10 * scale, 10 * scale)
+		image.fill_rect(Rect2i(566, 321, 4, 4), skin)
+		image.fill_rect(Rect2i(582, 318, 8, 4), hair)
+		check_near(Capture.shaded_tied_side(image), 0.16, 0.001, "exclude the bright edges")
+		for x: int in [582, 586]:
+			var patch := Rect2i(x, 318, 4, 4)
+			image.fill_rect(patch, dark)
+			check_near(Capture.shaded_tied_side(image), 0.10, 0.001, "each half must retain light")
+			image.fill_rect(patch, hair)
+
+
 func test_lock_contrast_removes_skull_lighting() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var image := Image.create(4, 4, false, Image.FORMAT_RGB8)
