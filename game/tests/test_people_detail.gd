@@ -1427,11 +1427,11 @@ func test_ponytail_clears_shoulder_during_a_wide_turn() -> void:
 			pose.outdoors = true
 			pose.snap(Vector3.ZERO, 0.0)
 			pose.look_at_dir = Vector3(side * 1.25 * sin(1.1), 0.528 if packed else -0.528, 1.25 * cos(1.1))
-			for tick: int in range(1, 67):
+			for tick: int in range(1, 70):
 				if tick == 61:
 					pose.look_at_dir = Vector3.ZERO
 				pose.update(1.0 / 60.0)
-				if tick == 36 or tick == 60 or tick == 63:
+				if tick == 36 or tick == 60 or tick == 63 or tick >= 66:
 					_check_tail_clearance(pose, mesh, HumanMesh.PART_BAG if packed else HumanMesh.PART_TRUNK, 4, tick)
 
 

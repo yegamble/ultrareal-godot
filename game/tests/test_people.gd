@@ -3412,3 +3412,24 @@ func test_shoulders_follow_a_wide_passing_glance() -> void:
 			else:
 				check(samples.distance_to(reference) < deg_to_rad(1.0),
 					label + " shoulder timing agrees with 30 Hz")
+
+
+func test_passing_shoulders_reset_when_the_rig_changes() -> void:
+	const DT := 1.0 / 60.0
+	var body := BodyParams.from_identity(BodyParams.canonical("male"))
+	for snap: bool in [false, true]:
+		var pose := HumanPose.new(body)
+		pose.outdoors = true
+		pose.snap(Vector3.ZERO, 0.0)
+		pose.look_at_dir = Vector3(1.5, 0.1, 0.7)
+		for tick: int in 60:
+			pose.update(DT)
+		check(_passing_shoulder_turn(pose) > 0.08, "start with a held turn")
+		pose.look_at_dir = Vector3.ZERO
+		if snap:
+			pose.snap(Vector3.ZERO, 0.0)
+		else:
+			pose.update_crowd(DT)
+			pose.resume_near_face()
+		pose.update(DT)
+		check(absf(_passing_shoulder_turn(pose)) < 0.002, "no stale torso turn on return")
