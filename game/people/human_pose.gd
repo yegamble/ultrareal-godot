@@ -1232,7 +1232,7 @@ func _hair_motion(dt: float) -> void:
 			lift *= smoothstep(0.82, 1.07, absf(_look_yaw))
 			pitch += lift
 			if p.bag != BodyParams.Bag.PACK:
-				bend = 0.90 * lift
+				bend = 1.25 * lift
 	var hair := Quaternion(Vector3.BACK, swing.x) * Quaternion(Vector3.RIGHT, pitch)
 	if bend > 0.0:
 		# Let the free end fall more vertically around its lifted tip.
