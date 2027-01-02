@@ -1073,7 +1073,7 @@ func _rig_release(p: Person) -> void:
 	if p.rig != null:
 		# Keep the opening through the switch. Resolve the partner again
 		# from this frame's visible candidates, never from the old rig.
-		p.pose.rest_face(p.activity == HumanPose.ACT_TALK)
+		p.pose.rest_face(p.activity)
 		p.pose.talk_phase = -1.0
 		p.watch_until = 0.0
 		p.watch_car = null
