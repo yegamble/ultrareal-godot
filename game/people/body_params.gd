@@ -274,6 +274,18 @@ static func skin_tone(v: float, undertone: float) -> Color:
 	return Color(clampf(c.r + undertone * 0.015, 0.0, 1.0), clampf(c.g - absf(undertone) * 0.01, 0.0, 1.0), clampf(c.b - undertone * 0.015, 0.0, 1.0))
 
 
+## Depth behind the chest centre at the standard height of 1.75 m.
+func clothed_back_depth() -> float:
+	return 0.5 * chest_d / (height / 1.75) + ease
+
+
+## Space behind the neck, allowing for both the body and the fabric.
+func ponytail_room() -> float:
+	if top == Top.HOODIE:
+		return 0.0
+	return 1.0 - smoothstep(0.138, 0.154, clothed_back_depth())
+
+
 ## Mean leg length hip joint -> ankle (used by the gait).
 func leg_length() -> float:
 	return hip_y - ankle_y

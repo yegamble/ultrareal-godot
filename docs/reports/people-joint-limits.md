@@ -2,7 +2,7 @@
 
 Steps 1 and 2 of 3. [`HumanAnatomy`](../../game/people/human_anatomy.gd) measures the joint angles of a posed rig and compares them with what living joints can do. [`test_anatomy.gd`](../../game/tests/test_anatomy.gd) tests the validator on synthetic poses. [`test_pose_limits.gd`](../../game/tests/test_pose_limits.gd) runs today's animation through it. [`test_gait.gd`](../../game/tests/test_gait.gd) compares the walk with measured human gait. Step 1 added the validator. Step 2 replaced the leg motion.
 
-**Result: the poses break limits in 18 combinations of activity, joint and axis, down from 57.** No near-tier leg error is left in the sweep. The rest are 16 elbow entries, the shoulder in distress and the crowd's hip. The test lists them in `KNOWN`. A new error fails the test, and so does an entry that no longer occurs. Making an existing error worse does not fail it.
+**Result: the poses break limits in 17 combinations of activity, joint and axis, down from 56.** No near-tier leg error is left in the sweep. The rest are 16 elbow entries and the shoulder in distress. The test lists them in `KNOWN`. A new error fails the test, and so does an entry that no longer occurs. Making an existing error worse does not fail it. The first sweep found 57: the crowd's hip passed its limit by 1.0 degree, and a later change to the crowd's gait on `main` brought it back inside.
 
 ## What is checked
 
@@ -135,7 +135,6 @@ Canonical male, female, child and elder at 60 Hz after a warm-up. Walks at 0.6, 
 | bumped: stop | elbow | sideways bend | limit error | 26.1 deg (elder) | 450 of 1800 | elder | 127 / -31 / -6 |
 | bumped: stumble | elbow | sideways bend | limit error | 26.1 deg (elder) | 270 of 1800 | elder | 127 / -31 / -6 |
 | crouch | elbow | sideways bend | limit error | 8.8 deg (elder) | 32 of 960 | elder | 105 / -14 / 6 |
-| crowd walk | hip | swing | limit error | 1.0 deg (male) | 79 of 3840 | all | -31 / 0 / 0 |
 | distress | elbow | sideways bend | limit error | 31.7 deg (elder) | 2400 of 2400 | all | 131 / -37 / -10 |
 | distress | shoulder | swing | limit error | 52.4 deg (child) | 1107 of 2400 | all | 115 / -69 / -76 |
 | idle | elbow | sideways bend | limit error | 28.9 deg (child) | 1560 of 3840 | child, elder | 134 / -34 / -7 |
@@ -151,7 +150,7 @@ Canonical male, female, child and elder at 60 Hz after a warm-up. Walks at 0.6, 
 | walk start/stop | elbow | sideways bend | limit error | 26.1 deg (elder) | 360 of 1440 | elder | 127 / -31 / -6 |
 | walk | elbow | sideways bend | limit error | 26.1 deg (elder) | 960 of 3840 | elder | 127 / -31 / -6 |
 
-No errors: crouch walk, work, standing talk, sleep.
+No errors: crouch walk, crowd walk, work, standing talk, sleep.
 
 ### Causes
 
@@ -159,7 +158,7 @@ No errors: crouch walk, work, standing talk, sleep.
 
 - **Elbow sideways bend** (checked). The forearm folds about the model's sideways axis (`_upper_body`), but the upper arm hangs 8 degrees off that axis's perpendicular. The offset grows with the bend, so it shows in the strap hold and with hands to the head. On the lap the cause is different: the reach (`_reach_arm`) shares 60% of the palm's roll with the upper arm, which turns the hinge away from the bend. The reported angle is the sideways part of the swing vector and grows with flexion. At 127 degrees of flexion the 31 reported degrees are a 10 degree sideways lean of the forearm, still twice the hard stop.
 - **Shoulder in distress** (checked, both elbows cross to the midline at head height). The outward roll is applied outside the pitch, so once the arm is above shoulder height it swings the arm inward.
-- **Hip extension in the crowd.** The trailing leg reaches 31 degrees behind an upright pelvis. Only the thigh angle exists there, so the pelvis cannot share it.
+- **Hip extension in the crowd** is a warning only, 7.0 degrees past the normal range. The trailing leg reaches back from an upright pelvis. Only the thigh angle exists there, so the pelvis cannot share it.
 
 ## Step 2: legs that walk like the measured ones
 
@@ -192,11 +191,27 @@ Not solved, or not measured:
 
 - The two fastest runs leave the ground 1.0 and 4.6 % of a stride earlier than the data. A leg that ends the stance straight would unbend its ankle faster than the cap.
 - The controller gives no notice of a jump, so the crouch happens while the capsule already rises.
-- The crowd tier keeps its older cycle. At 1.3 m/s the largest difference in the same phase between near and crowd legs grew from 20 to 31 degrees at the hip and from 42 to 58 at the knee, near mid-swing. The mean stayed at 9 and 15 to 16. Someone changing tier in mid-swing may show it.
+- The crowd tier keeps its older cycle, and the switch between tiers shows it. See below.
 - Sprinting from rest still breaks speed caps, and the sweep does not cover it. The player controller reaches full speed in about 0.07 s. In a separate run with that acceleration, starting to and stopping from 5.5 m/s gave 13 bad frames, with the hip up to 2.2 times its cap (old legs: 177 to 186 frames, ankle also up to 89 degrees past its limit). 3.5 m/s gave 2 or 3 frames and the 1.6 m/s walk none.
 - Outside the sweep, a child running or jumping at 5 m/s or more passes hip and ankle speed caps by up to about 1.35 times.
 - No child or elder gait data are used. They only have to pass the validator.
 - The result has not been looked at on screen.
+
+### The switch between near and crowd
+
+[The crowd's walk](crowd-step.md) was matched to the old near walk. At the same phase it now differs from the measured one. Worst case over a stride, near minus crowd:
+
+| Walker | Hip height | Ankle height | Ankle fore-aft | Foot pitch |
+|---|---:|---:|---:|---:|
+| Male at 1.30 m/s | 56 mm | 66 mm | 46 mm | 42 deg |
+| Male at 1.49 m/s | 64 mm | 71 mm | 62 mm | 41 deg |
+| Female at 1.05 m/s | 42 mm | 55 mm | 39 mm | 39 deg |
+| Child at 1.15 m/s | 40 mm | 43 mm | 37 mm | 41 deg |
+
+The hips differ most at heel strike, where the crowd bends its knees and the measured walk lands on a nearly straight leg. A walker who becomes near starts at the height the crowd showed and rises to the measured path, at most 20 mm in one frame. One who joins the crowd drops 42 to 68 mm in one frame. `test_crowd_walk_height_through_handoff` allows 22 mm between frames and 30 mm between the tiers, so it fails.
+
+In a trial the crowd used the same curves, in `update_crowd` only, without a change to the shader or its packing. The hips then agreed within 6 mm and the foot pitch within 0.3 degrees, and a crowd update took 7.8 instead of 5.6 microseconds. It is not part of this change. It still needs work on sole contact (up to 6 mm into the ground, 19 mm of slide at the ball) and new expected values in five other crowd tests.
+
 
 ## Warnings
 
@@ -208,8 +223,8 @@ The test prints all of them. Summed over groups:
 | clavicle | backward roll | limit | 2.8 deg in jump | 790 | 12 groups |
 | clavicle | swing | limit | 3.1 deg in jump | 135 | jump, run, talk standing |
 | elbow | sideways bend | limit | 5.5 deg in bumped: stumble | 25796 | 18 groups |
-| head | swing | limit | 5.6 deg in crouch walk | 5690 | 16 groups |
-| hip | swing | limit | 15.5 deg in crowd walk | 2447 | 9 groups |
+| head | swing | limit | 3.2 deg in distress | 70 | distress |
+| hip | swing | limit | 13.1 deg in walk start/stop | 1785 | 9 groups |
 | shoulder | external rotation | limit | 11.3 deg in distress | 970 | distress |
 | shoulder | rotation when raised | limit | 50.6 deg in distress | 134 | distress |
 | shoulder | swing | limit | 33.7 deg in distress | 48 | distress |
@@ -225,6 +240,6 @@ The test prints all of them. Summed over groups:
 - Four fixed bodies cover some of the bag and arm carriage styles. Transitions such as sitting down, standing up and lying down are not swept, nor is swimming.
 - A foot flagged as planted counts as loaded, seated feet included. Lying down counts as unloaded.
 - The child and the elder also jump and run at 5 m/s. In the game only the player, an adult, jumps.
-- The sweep takes about 45 s on an idle M2.
+- The sweep takes about 22 s on an idle M2.
 
 Run with `tools/test_godot.sh test_anatomy`, `tools/test_godot.sh test_pose_limits` and `tools/test_godot.sh test_gait`.

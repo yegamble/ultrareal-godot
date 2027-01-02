@@ -4,11 +4,25 @@ extends TestCase
 ## the game and robust on a loaded machine.
 
 
+func test_pause_between_wakes_before_stop() -> void:
+	var hb := StallDetector.new()
+	hb._running = true
+	hb._previous_us = 1000
+	check(hb._record_wake(23000), "keep sampling after a 20 ms delay")
+	check(hb._late.is_empty(), "threshold is strict")
+	check(hb._record_wake(45001), "continue after a late wake")
+	hb._running = false
+	check(not hb._record_wake(445001), "final wake observes the stop")
+	check_eq(hb._late, PackedInt64Array([45001, 20001, 445001, 398000]), "consecutive gaps, counted once")
+	check_near(hb.max_late_ms(50000, 440000), 398.0, 0.001, "stop cannot lose a suspension")
+	check_eq(hb.max_late_ms(446000, 460000), 0.0, "no delay in a later frame")
+
+
 ## A main-thread stall (the game's code busy for 300 ms) is a game stall:
 ## the heartbeat thread kept ticking.
 func test_busy_main_thread_is_a_game_stall() -> void:
 	var hb := StallDetector.new()
-	hb.start()
+	check_eq(hb.start(), OK, "heartbeat started")
 	await tree.process_frame
 	var t0: int = Time.get_ticks_usec()
 	OS.delay_msec(300)   # the main thread is busy (stands in for slow game code)
@@ -28,7 +42,7 @@ func test_descheduled_process_is_not_a_game_stall() -> void:
 	if OS.get_name() == "Windows" and skip("needs kill -STOP / -CONT"):
 		return
 	var hb := StallDetector.new()
-	hb.start()
+	check_eq(hb.start(), OK, "heartbeat started")
 	await tree.process_frame
 	var pid: int = OS.get_process_id()
 	var t0: int = Time.get_ticks_usec()
@@ -36,7 +50,8 @@ func test_descheduled_process_is_not_a_game_stall() -> void:
 	# Wait (main thread idle) until the stop has happened and ended.
 	var deadline: int = Time.get_ticks_msec() + 5000
 	var longest: float = 0.0
-	var last: int = Time.get_ticks_usec()
+	# The child can stop this process before create_process returns.
+	var last: int = t0
 	while Time.get_ticks_msec() < deadline:
 		OS.delay_msec(5)
 		var now: int = Time.get_ticks_usec()

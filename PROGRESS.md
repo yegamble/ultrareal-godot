@@ -2,7 +2,124 @@
 
 Only verified facts go here, newest first.
 
+## 2026-12-30
+
+- [When a conversation ends](docs/reports/crowd-eye-bounce.md#when-a-conversation-ends). Idle and working crowds reuse settled poses after releasing a glance. Both 128-person Linux captures matched the previous revision exactly. The flight test records the slowest frame's process and physics intervals. The Laptop walk still missed its p99 target in a separate trace.
+
+- [Downward gaze outside a café](docs/reports/crowd-eye-bounce.md). The lowered eyes of the person in blue are easier to distinguish under the brow. The street effect is small in front and clearer at an angle. The mouth still disappears into the moustache during speech.
+
+- [Hair behind the ear](docs/reports/crowd-nape-shadow.md). In the five-metre Laptop profile, 1 of 90 pixels stayed nearly black, down from 81. Seated poses skip the ankle reach calculation while the seat supports the pelvis. The V behind the ear and dark eyes in oblique views still stand out.
+
+- [Scalp lighting in shade](docs/reports/crowd-crown-ripple.md). Over 37 walking frames the median bright ridge fell from 2.86 to 0.75 luma levels at five metres. The dark patch behind the ear and heavy eye sockets still need work. The Linux walk trace now isolates the longest pedestrian physics callback.
+- [Silver beards at five metres](docs/reports/crowd-silver-beard.md). Shaping the shell brought the light and colour edges within half a pixel on the held profile. The same ridge still repeats across three scalps in shade. Mixed-distance collider scans cost less, with no confirmed fix for the 255.7 ms hitch.
+- [Light under the chin](docs/reports/crowd-throat-contour.md). The throat changes angle more gradually on ten heads. Seeing skin between short beard fibres shrank a dark patch from 57 to 37 of 195 pixels at five metres. The silver beard still cuts sharply across the cheek. Walk traces now name the slowest message callback. The 255.7 ms hitch remains open.
+- [Blinks on a turn](docs/reports/crowd-closing-lids.md). The 32 timing cases now pass, including 11 turns that missed full closure. At five metres the filtered iris fades earlier, though brief blinks in shade still look like squints. The jaw and neck meet abruptly in profile.
+- [Tied hair and clothing](docs/reports/crowd-tail-motion.md). The tip rises 13–15 mm during a nod, down from 55 mm. The sampled T-shirts, jackets and hoods stay clear through conversation poses. A rigid arc is still visible while walking. The Linux walk now retains debris counts on the slowest ticks.
+- [Tied and silver hair](docs/reports/crowd-combed-hair.md). At five metres the dark sweep kept a broad highlight through a nine-frame Laptop pan. The grey street replay needed finer locks. A separate render check protects the adjacent blond cut. The ends still look stiff in profile.
+
+- [Brows and moving eyes](docs/reports/crowd-orbital-light.md). A softer shadow follows the older walker’s brow. On a younger walker the weakest iris contrast in a turn rose from 6.8% to 13.3%. [Linux traces](BENCHMARKS.md#brows-and-moving-eyes--2026-12-30) kept all 128 people in the stress case. Both optional minute tests exceeded 100 ms.
+
+- [Gaze and nape at five metres](docs/reports/crowd-neck-profile.md). The 80-year-old walking replay went from +6.78° to −1.18° of head elevation. Thinning hair lies closer to the neck. A dark wedge remains behind the ear. [Both minute traces passed](BENCHMARKS.md#head-pitch-and-nape--2026-12-30) with 128 submitted throughout the crowd run. Earlier stalls remain unexplained.
+
+- [Standing foot placement](BENCHMARKS.md#standing-foot-placement--2026-12-30). Idle residents no longer sample floor heights to rank possible steps. The mixed pose comparison matched on all 50,400 updates. Four stills and 37 turn frames were byte-identical. Both High walks can now run under one Linux trace.
+
+## 2026-12-29
+
+- [Sparse roots above the temple](docs/reports/crowd-crown-shade.md). The receding cut now darkens gradually towards the remaining hair in shade. The forehead and crown stay clear. [Linux timings](BENCHMARKS.md#sparse-roots--2026-12-29) keep 128 figures.
+
+- [Grey hair and eyebrows](docs/reports/crowd-grey-fringe.md). A finer sweep removed the grooves but failed both side-light checks. The revised cut keeps short tufts behind the ear and the brow leaves a strip of skin above the lid. The smooth crown and wedge at the nape still stand out. [Linux measurements](BENCHMARKS.md#short-grey-hair--2026-12-29) include all 128 residents.
+
+- [Speaking faces at five metres](docs/reports/crowd-speaking-lips.md). A first trial nearly erased the lip opening under a moustache. The revision keeps it visible and reduces the largest jump in the Laptop profile pan from 23 to 13 luma levels. [Linux timing](BENCHMARKS.md#speaking-at-five-metres--2026-12-29) shows savings for seated and reclining people. The heavy eye shadows, pointed grey fringe and historical hitch remain open.
+
+- [Hair over the hood](docs/reports/crowd-shoulder-light.md). The sharpest two-pixel drop in the blond lock fell from 22–24 to 11–15 luma levels through a turn. Both eyelid trials lost contrast in shade. The existing eye shader stays in place. [Linux costs](BENCHMARKS.md#light-over-the-hood--2026-12-29). The lower locks still bunch together.
+
+- [Nape and upper lids](docs/reports/crowd-nape-and-lids.md). The pale spot behind the ear disappeared in 13 turn samples. A second cut removed the spike left by the first. Both walking eye checks passed after narrowing the lid curve. A [second pass](docs/reports/crowd-nape-and-lids.md#how-hair-falls-over-a-hood) cleared the hood in 26 sampled poses. The blond tips still shade abruptly and one eye socket stays dark. [Direct interpolation](BENCHMARKS.md#hood-contact-and-snapshot-interpolation--2026-12-29) matched 983,040 more samples and reduced typical moving scans by about 13 µs. [Linux replay and IPC timing](BENCHMARKS.md#hair-roots-and-pose-preparation--2026-12-29) matched 414,720 pose input pairs. The isolated IPC High walk exceeded 60 ms for people. The historical hitch remains open.
+
+- [Hair at the jaw](docs/reports/crowd-jaw-locks.md). The copper tip cleared the chin in all 13 turn samples. A second pass rounded a straight ledge below the ear. [Linux replays](BENCHMARKS.md#hair-at-the-cheek-and-rig-updates--2026-12-29) matched 15,120 rig poses with fewer writes during hand release. Deep eye shadows, blunt tips and the long hitch remain open.
+
+- [Long hair over the shoulders](docs/reports/crowd-shoulder-locks.md). The silver profile went from 20 background pixels between coat and tips to zero. The rear view caught a hard bend in the blond cut. Staggering the locks helped, but the shaded ends still merge. Both new tests failed on the previous version. All 181 focused tests and three resident preview modes passed. [Linux timings](BENCHMARKS.md#long-hair-at-the-shoulders--2026-12-29) include five detailed and 123 shared figures. Tier 2 Characters remains open.
+
+- [Temple shadows and eyelids at five metres](docs/reports/crowd-temple-shadows.md). The swept blond roots lost the black diagonal. In sun, two of five detailed faces still had six and eight dark rows. Tied and short cuts separate at both temples. All 18 shared and six detailed preview configurations passed on software Vulkan. The [Linux measurements](BENCHMARKS.md#temple-and-eyelid-shadows--2026-12-29) include 128 speakers and separate walk traces. One staged street capture warned of leaked objects at exit. Tier 2 Characters remains open.
+
+- [Silver hair in a paused conversation](docs/reports/crowd-conversation-height.md#silver-hair-and-facial-depth-in-the-shared-model). The crown reads less like stamped waves and the bridge picks up shadow in diffuse light. The forehead edge is still solid. The shared renderer now skips unchanged template uploads and traces the longest CPU write separately.
+- [Eye height during a conversation](docs/reports/crowd-conversation-height.md). Shared heads follow a taller or shorter partner. A cheek lock now tapers, but the forehead edge stays sharp and the pair hold their gaze too long.
+- [Speaking turns at five metres](docs/reports/crowd-speaking-jaw.md). Shared faces open at the chin as the hands gesture. Partners look toward one another but still miss each other’s eye height.
+- [Eyes, mouth and hair part at five metres](docs/reports/crowd-gaze-and-part.md). The crown now follows the fringe. Brows carry more of the resting expression into the shared model. The jaw hardly responds to the mouth.
+- [Crowd jaw, ears and temples](docs/reports/crowd-temples-jaw.md). The light follows the curve below each cheek. Hair above the ear follows the part and pulls back when tied. The jaw still looks angular in profile.
+- [Hair roots, shoulders and lip profiles](docs/reports/crowd-hairline-shoulders.md). The sleeve meets the shirt on a slope, the hairline reveals some scalp and the upper lip projects in profile. The temple curve and ears still repeat.
+- [Crowd posture, long hair and fingers](docs/reports/crowd-temple-edge.md). Shoulders follow the forward bend into the neck. Long hair spreads over the back and the raised hand has separate fingertips. A dotted line at the temple persists briefly when the model changes.
+- [Forehead sweep and lip shadow](docs/reports/crowd-lip-shadow.md). Short hair follows a wider arc across the forehead. A short shadow now separates the lower lip and chin. The curl still forms a sharp peak on one side.
+- [Fringe direction and chin lighting](docs/reports/crowd-parting.md). The hair now falls to the same side as on the detailed resident. Tied cuts pull back further. The chin catches more light in front, though the hollow below the lip still disappears.
+- [Resting mouths at five metres](docs/reports/crowd-expression.md). The shared head now uses each resident's resting lip lift and left–right bias. The lower lid responds to smiles. The corners still seal on every expression.
+- [Ponytails and nose lighting](docs/reports/crowd-ponytail.md). The shared heads retain more of the tied length and clear a raised hood. The nose tip catches more light during a glance. The hair still comes to one angular end.
+
+## 2026-12-28
+
+- [Fringe contact at five metres](docs/reports/crowd-hair-roots.md). Six close profiles now show continuous hair against the forehead. Two sunlit cheeks turn more gradually towards the light. The tied ends still bend into the jacket.
+
+- [Hair above the ears](docs/reports/crowd-temple.md). The sideburns now turn down in front of a broader ear rim on the shared heads. A hard edge between hair and skin remains visible in sunlight.
+
+- [Eyelids and cheeks in motion and shade](docs/reports/crowd-orbit.md). Shared faces use the authored brow and cheek surface directions. The hard lower lid softens. Hair still catches the light as a solid cap on more distant walkers.
+
+- [Facial hair across detail levels](docs/reports/crowd-facial-hair.md). The crowd keeps the same stubble level or beard cut. Dark beards still lose definition in shade and the shared jaw lacks beard volume.
+
+- [Long hair at the ear](docs/reports/crowd-hair-at-ear.md). Both partings clear the outer ear during a glance. The loose ends still taper too abruptly on some shoulders.
+
+- [Cheeks in backlight](docs/reports/crowd-cheek-light.md). The side of the face now responds to low rear sun. The line across the jaw is still too straight and the ear loses its lower fold.
+
+- [Crowd necklines](docs/reports/crowd-collars.md). Shirts, knits and outer layers now follow the base of the neck on all four templates. The open jackets still lack separate flaps and facial hair disappears at the change of detail.
+
+- [Crowd nose and lips](docs/reports/crowd-relief.md). The nose tip now lines up across both levels on all four templates. The lip corners taper, but the chin and facial hair still change at the transition.
+
+- [Crowd eyes and glances](docs/reports/crowd-lids.md). Tapered lids separate the moving iris from the brow. Fewer shaded eye pixels collapse to black, but the face still flattens across the nose.
+
+- [Curls on shared crowd heads](docs/reports/crowd-hairline.md). Hair now keeps its width above the temples and extends past the brow on the profile replay. The edge of the fringe is still angular and the eyes stay soft.
+
+- [Rounder crowd heads](docs/reports/crowd-crown.md). Moving two existing rows softened the sharp corners on exposed crowns. The fourth head still looks narrow in shade and several short cuts look solid.
+
+- [Glasses through a change of detail](docs/reports/crowd-eyewear.md). Round and rectangular frames keep their finish and track the face during a glance. In profile the crowd frame still sits flush against the cheek.
+
+- [Shadow beneath the chin](docs/reports/crowd-jaw.md). The throat now darkens just below the jaw and catches light again near the collar. In profile the chin still changes shape, and the second walker loses his glasses.
+
+- [Heads at five metres](docs/reports/crowd-head.md). The crowd keeps ears and receding hair through a change of detail. Silver hair breaks into shorter locks, and the near eyelids turn up at the outer corners. The eyes, jaw and hoodie still change at the switch.
+
+- [Crowd heel strike](docs/reports/crowd-step.md). Walkers roll over the toes and lift them before heel contact. The head stays closer to the near rig through the change of detail. The face and hair still change abruptly.
+
 ## 2026-12-27
+
+- [Crown proportions](docs/reports/crown-proportions.md). Adult heads now vary in breadth above the temples. The difference is clearer in the controlled views than on the street. The shaded scalp still has a pale band.
+
+- [Nape and temples](docs/reports/nape-taper.md). Curved the lower neck, raised the rear binding of hoodies and softened short dark roots on older residents. The upper nape still looks straight and the sideburn ends in a point.
+
+- [Short dark hair](docs/reports/short-dark-locks.md). Reduced repeated highlights and checked the temple separately from the crown. The fringe still has a triangular edge and the neck looks straight from the side.
+
+- [Eye shadow and cheek colour](docs/reports/cheek-colour.md). Shaded eyes retain more lid colour, cheek flush varies by resident and rigid head rows share their skinning data. At five metres several eyes still look round and the white-haired profile loses contrast.
+
+- [Facial hair beside the mouth](docs/reports/curved-stubble.md). Curving the stubble line restored light to both cheeks under diffuse light. In profile the upper lip still looks drawn. Skin tone across the cheek remains too uniform.
+
+- [Black hair at five metres](docs/reports/dark-hair-reflections.md). Dark cuts retain visible locks without the blue sheen seen in trials. The angled fringe, shaded ponytail and iris still need work.
+
+- [Forehead and temple](docs/reports/forehead-and-temple-transition.md). The centre of a receding fringe now thins across several rows. Reusing torso weights saved 1.36–1.61 ms per detailed build. Dark eyes and smooth cheeks remain visible at five metres.
+
+- [Silver hair and glances](docs/reports/silver-hair-and-glances.md). Shorter highlights interrupt the parallel streaks above the ear. The five-person capture keeps the tracked jaw clear for two seconds. The stiff front hairline and uniform cheek still stand out.
+
+- [Mouth corners at five metres](docs/reports/mouth-and-limb-weights.md). The relaxed side of the mouth fades towards the cheek, and the open mouth retains more shadow in profile. Arm and leg rings share skinning weights during construction. The staged two-second glance still brings another walker through the jaw.
+
+- [Cheek and lower lid](docs/reports/cheek-and-lower-lid.md). The mature cheek now recedes towards the ear. The lower lid recovers more light in the controlled pan. The street result varies with render order. Linux reports now show individual intervals between CPU counter readings.
+
+- [Hair behind the ear](docs/reports/ear-and-sideburn.md). The short locks follow the ear more closely. The profile diagonal fell from about 4 to 2.2 px on both presets. The cheek still reads as a smooth plane. Rig assignment can finish earlier after the last incumbent is checked.
+
+- [Hood, temple and nape](docs/reports/temple-and-shoulder.md). At five metres the hood follows the shoulder and the overhang in profile fell to 1 px on both Linux presets. The temple change is small and the nape still looks straight. The crowd update skips an expired eye hold. Linux slow frame traces now isolate the visibility interval.
+
+- [Short crown at five metres](docs/reports/short-crown-profile.md). The level profile span fell from 21 to 11 px in both presets and the rear span fell from 20 to 12 px. Both street replay orders support the change. The nape still ends in a dark straight edge.
+
+- [Receding fringe and profile eye](docs/reports/fringe-and-profile.md). The lowest tip fell 4.92 px below its flanks, down from 6.00 on Laptop and 5.96 on Medium. The profile eye widened slightly. Silver hair still shows parallel tracks on the street. Crowd walking reused an existing distance calculation and preserved pose outputs in paired tests.
+
+- [Silver temples and eye corners](docs/reports/temple-and-lash.md). Peak eye isolation fell from 46.4% to 40.4% in the Medium frontal pan. The temple groove weakened on both controlled pans. In the street a repeated comparison favoured the revision but the line remained visible. Walk traces now separate viewer, queued work, horizon, interior lighting and stats.
+
+- [Chin and brow light](docs/reports/chin-and-brow.md). The steepest two rows of the frontal chin shadow carried 100% of the change on both presets. They now carry 66.7% on Laptop and 82.0% on Medium. The brighter outer lid varies with the brow. The silver resident’s eyes still look round and small.
+
+- [Silver hair and shaded eyes](docs/reports/silver-iris.md). A nine-pixel horizontal groove disappeared on both presets. The weakest moving iris contrast rose from 12.1% to 13.0%. Two of six supplemental minute traces missed the 100 ms target, including the control.
 
 - [Short hair at the neck](docs/reports/nape-and-throat.md). The hair-to-skin transition widened from 0.90 to 1.29 px on Laptop and 0.83 to 1.59 px on Medium. The strongest bend beneath the chin dropped from a median 86.8° to 45.8° across ten heads.
 
@@ -26,11 +143,11 @@ Only verified facts go here, newest first.
 
 - [Eye centres and grey hair](docs/reports/shaded-eyes.md). Shaded eyes have a softer edge and keep their side glances. Short grey hair follows the curve behind the ear.
 
-- [Legs that follow measured human gait](docs/reports/people-joint-limits.md#step-2-legs-that-walk-like-the-measured-ones). Near people and the player land on the heel, roll over the foot and push off the toes as healthy adults do, and jump with the whole body. The sweep now records 18 kinds of error, down from 57: elbows, the shoulder in distress and the crowd's hip. Checked by headless tests only, not on screen.
+- [Legs that follow measured human gait](docs/reports/people-joint-limits.md#step-2-legs-that-walk-like-the-measured-ones). Near people and the player land on the heel, roll over the foot and push off the toes as healthy adults do, and jump with the whole body. The sweep now records 17 kinds of error, down from 56: elbows and the shoulder in distress. The crowd keeps its older walk, so the hips drop 4 to 7 cm in one frame as a walker joins it, and the handoff test fails. Checked by headless tests only, not on screen.
 
 ## 2026-12-26
 
-- [Joint limits of people](docs/reports/people-joint-limits.md). A validator now checks poses against measured human joint ranges and speeds. The sweep recorded 57 kinds of error in today's poses, mainly ankles in every gait, folded elbows and the legs in a jump. The animation is unchanged.
+- [Joint limits of people](docs/reports/people-joint-limits.md). A validator now checks poses against measured human joint ranges and speeds. The sweep records 56 kinds of error in today's poses, mainly ankles in every gait, folded elbows and the legs in a jump. The animation is unchanged.
 
 - [Looking aside on a walk](docs/reports/glance-cheeks.md). Some walkers briefly relax one cheek. Closed lips have less red contrast, and a new five-metre replay checks the seam on Laptop and Medium.
 

@@ -94,8 +94,19 @@ static func resting_expression(seed_id: int) -> Vector3:
 func apply_look(p: BodyParams, outdoors: bool) -> void:
 	var mi: MeshInstance3D = mesh_instance
 	mi.set_instance_shader_parameter(&"skin_col", p.skin_color)
-	var lock_length := 0.0 if p.hair_style == BodyParams.HAIR_SHORT else 1.0
-	mi.set_instance_shader_parameter(&"hair_col", Color(p.hair_color, lock_length))
+	# The palette leaves a gap in blue between blond and silver
+	# even after tinting. Keep the warm cuts on the finer pattern.
+	var tied := p.hair_style == BodyParams.HAIR_PONYTAIL
+	var silver := p.hair_color.b > 0.40 and (tied or p.hair_style == BodyParams.HAIR_LONG)
+	var lock_pattern := 1.0
+	if p.hair_style == BodyParams.HAIR_SHORT:
+		lock_pattern = 0.0
+	elif p.hair_style == BodyParams.HAIR_BALD and p.hair_color.r < 0.25:
+		# The three darkest palette entries stay below this sRGB red even after tinting.
+		lock_pattern = 0.5
+	elif silver or (tied and p.hair_color.r < 0.30):
+		lock_pattern = 0.75
+	mi.set_instance_shader_parameter(&"hair_col", Color(p.hair_color, lock_pattern))
 	mi.set_instance_shader_parameter(&"top_col", p.top_color)
 	mi.set_instance_shader_parameter(&"bottom_col", p.bottom_color)
 	mi.set_instance_shader_parameter(&"shoe_col", p.shoe_color)
@@ -113,6 +124,13 @@ func set_outdoors(outdoors: bool) -> void:
 	if o == _outdoors or params == null:
 		return
 	_outdoors = o
+	# Tied hair can use the spare chest-relative loose-hair joint.
+	# Release the ends only when the pack disappears at the door.
+	if params.bag == BodyParams.Bag.PACK and params.hair_style == BodyParams.HAIR_PONYTAIL:
+		var offset := get_bone_rest(HumanSkeleton.LOOSE_HAIR).origin
+		if not outdoors:
+			offset += HumanMesh.ponytail_release(params)
+		set_bone_pose_position(HumanSkeleton.LOOSE_HAIR, offset)
 	var stubble: float = 1.0 if (params.sex == BodyParams.SEX_MALE and params.age >= 18.0 and not params.beard) else 0.0
 	mesh_instance.set_instance_shader_parameter(&"misc", Vector4(stubble * (0.35 + 0.65 * float(posmod(params.seed, 5)) / 4.0), o, params.top, params.bag))
 
@@ -141,12 +159,14 @@ func apply_pose(pose: HumanPose) -> void:
 	var trace := FrameProbe.enabled
 	var start := Time.get_ticks_usec() if trace else 0
 	set_bone_pose_position(HumanSkeleton.HIPS, pose.hips_pos)
+	# Share the pose's typed array just for this update, including the hands.
+	var rotations := pose.rot
 	for i: int in HumanSkeleton.JAW:
-		set_bone_pose_rotation(i, pose.rot[i])
+		set_bone_pose_rotation(i, rotations[i])
 	if params.hair_style == BodyParams.HAIR_LONG:
-		set_bone_pose_rotation(HumanSkeleton.LOOSE_HAIR, pose.rot[HumanSkeleton.LOOSE_HAIR])
+		set_bone_pose_rotation(HumanSkeleton.LOOSE_HAIR, rotations[HumanSkeleton.LOOSE_HAIR])
 	elif params.hair_style == BodyParams.HAIR_PONYTAIL:
-		set_bone_pose_rotation(HumanSkeleton.TAIL, pose.rot[HumanSkeleton.TAIL])
+		set_bone_pose_rotation(HumanSkeleton.TAIL, rotations[HumanSkeleton.TAIL])
 	# Only lateral travel across the lap changes the painted strap.
 	var across_changed := false
 	if _pull != pose.off[HumanSkeleton.WEBBING]:
@@ -154,20 +174,28 @@ func apply_pose(pose: HumanPose) -> void:
 		_pull = pose.off[HumanSkeleton.WEBBING]
 		set_bone_pose_position(HumanSkeleton.WEBBING, _pull)
 		if params.bag == BodyParams.Bag.SATCHEL:
-			set_bone_pose_rotation(HumanSkeleton.WEBBING, pose.rot[HumanSkeleton.WEBBING])
-	# Only write the chains that moved. Most hands stay in the rest mesh.
+			set_bone_pose_rotation(HumanSkeleton.WEBBING, rotations[HumanSkeleton.WEBBING])
+	# Middle and ring fingers can keep moving after the rest of the hand
+	# has settled. In that case only write the last four rotations.
+	var hands: Vector2 = pose.hand_shape
 	var fingers: Vector4 = pose.inner_shape
-	if _hand_shape != pose.hand_shape or _inner != fingers:
-		if _hand_shape.x != pose.hand_shape.x or _inner.x != fingers.x or _inner.y != fingers.y:
-			_apply_fingers(pose, HumanSkeleton.L_DIGITS)
-		if _hand_shape.y != pose.hand_shape.y or _inner.z != fingers.z or _inner.w != fingers.w:
-			_apply_fingers(pose, HumanSkeleton.R_DIGITS)
-		_hand_shape = pose.hand_shape
+	if _hand_shape != hands or _inner != fingers:
+		var left := _hand_shape.x != hands.x
+		var right := _hand_shape.y != hands.y
+		if left or _inner.x != fingers.x or _inner.y != fingers.y:
+			var begin := HumanSkeleton.L_DIGITS if left else HumanSkeleton.L_DIGITS + HumanSkeleton.MIDDLE
+			for bone: int in range(begin, HumanSkeleton.L_DIGITS + HumanSkeleton.DIGITS_PER_HAND):
+				set_bone_pose_rotation(bone, rotations[bone])
+		if right or _inner.z != fingers.z or _inner.w != fingers.w:
+			var begin := HumanSkeleton.R_DIGITS if right else HumanSkeleton.R_DIGITS + HumanSkeleton.MIDDLE
+			for bone: int in range(begin, HumanSkeleton.R_DIGITS + HumanSkeleton.DIGITS_PER_HAND):
+				set_bone_pose_rotation(bone, rotations[bone])
+		_hand_shape = hands
 		_inner = fingers
 	var speech_changed := _speech != pose.speech
 	if speech_changed:
 		_speech = pose.speech
-		set_bone_pose_rotation(HumanSkeleton.JAW, pose.rot[HumanSkeleton.JAW])
+		set_bone_pose_rotation(HumanSkeleton.JAW, rotations[HumanSkeleton.JAW])
 	if trace:
 		FrameProbe.end(&"people.rig_bones", start)
 		start = Time.get_ticks_usec()
@@ -188,8 +216,11 @@ func apply_pose(pose: HumanPose) -> void:
 		mesh_instance.set_instance_shader_parameter(&"lip_travel", Vector3.ZERO)
 	# Keep the steady gaze weight with speech. The cheek usually changes
 	# alongside the pupils, so send both with one material update.
-	if speech_changed or _blink != pose.turn_blink or _attention.w != pose.attention.w:
-		_blink = pose.turn_blink
+	var previous_blink := absf(_blink)
+	if speech_changed or previous_blink != pose.turn_blink or _attention.w != pose.attention.w:
+		# Carry the direction through identical samples and speech updates.
+		if previous_blink != pose.turn_blink:
+			_blink = -pose.turn_blink if pose.turn_blink < previous_blink else pose.turn_blink
 		mesh_instance.set_instance_shader_parameter(&"speech", Vector4(_speech.x, _speech.y, _blink, pose.attention.w))
 	if _attention != pose.attention or _glance_release != pose.glance_release:
 		_attention = pose.attention
@@ -220,8 +251,3 @@ func _settle_hem(now: float) -> void:
 	if hold != _hem_hold:
 		_hem_hold = hold
 		mesh_instance.set_instance_shader_parameter(&"hem_hold", hold)
-
-
-func _apply_fingers(pose: HumanPose, first: int) -> void:
-	for i: int in HumanSkeleton.DIGITS_PER_HAND:
-		set_bone_pose_rotation(first + i, pose.rot[first + i])

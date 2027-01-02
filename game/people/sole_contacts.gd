@@ -41,22 +41,29 @@ func begin() -> void:
 func add(pose: HumanPose, distance: float) -> void:
 	if distance >= RANGE or used >= spots.size() or pose.airborne or pose.w_lie > 0.1 or pose.w_sit > 0.1:
 		return
-	var size: float = pose.p.foot_len / 0.26
-	var fade: float = 1.0 - smoothstep(8.0, RANGE, distance)
+	var body := pose.p
+	var length := body.foot_len
+	var size := length / 0.26
+	var flat_centre := length * 0.29
+	var ball := body.ball_fwd
+	var ankle_y := -pose.ankle_h
+	var lift := 0.014 * size
+	var tint := Color(1, 1, 1, 1.0 - smoothstep(8.0, RANGE, distance))
 	for f: HumanPose.Foot in pose.feet:
 		# During push-off transfer the contact towards the ball of the
 		# foot, then let projection depth fade the lifted sole.
-		var roll: float = smoothstep(0.0, 0.45, f.pitch)
+		var pitch := f.pitch
+		var roll: float = smoothstep(0.0, 0.45, pitch)
 		var yaw := Basis(Vector3.UP, f.yaw)
-		var along: float = lerpf(pose.p.foot_len * 0.29, pose.p.ball_fwd, roll)
-		if f.pitch < 0.0:   # heel strike: under the heel until the sole is flat
-			along = lerpf(along, -pose.p.heel_back, smoothstep(0.0, 0.25, -f.pitch))
-		var base := Vector3(0.0, -pose.ankle_h, along)
-		var at: Vector3 = f.ankle + yaw * (Basis(Vector3.RIGHT, f.pitch) * base)
-		at.y += 0.014 * size
+		var along: float = lerpf(flat_centre, ball, roll)
+		if pitch < 0.0:   # heel strike: under the heel until the sole is flat
+			along = lerpf(along, -body.heel_back, smoothstep(0.0, 0.25, -pitch))
+		var base := Vector3(0.0, ankle_y, along)
+		var at: Vector3 = f.ankle + yaw * (Basis(Vector3.RIGHT, pitch) * base)
+		at.y += lift
 		var spot: Decal = spots[used]
 		spot.global_transform = Transform3D(yaw.scaled_local(Vector3(size, size, size * (1.0 - 0.37 * roll))), at)
-		spot.modulate = Color(1, 1, 1, fade)
+		spot.modulate = tint
 		if used >= _last:
 			spot.visible = true
 		used += 1

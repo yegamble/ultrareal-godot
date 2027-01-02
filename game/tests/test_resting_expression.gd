@@ -21,6 +21,43 @@ func test_iris_and_socket_use_the_local_cheek() -> void:
 	check_eq(Capture.dark_eye_pixels(patch, centre), 21, "pooled shadow fills the patch")
 
 
+func test_iris_tint_tracks_colour_across_exposures() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(5, 5, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(2, 2)
+	patch.fill(Color.BLACK)
+	check_eq(Capture.iris_tint(patch, centre), 0.0, "unlit iris")
+	for scale: int in [1, 2]:
+		patch.fill_rect(Rect2i(1, 1, 3, 3), Color8(20 * scale, 20 * scale, 25 * scale))
+		patch.set_pixelv(centre, Color.BLACK)
+		check_near(Capture.iris_tint(patch, centre), 1.0 / 9.0, 0.0001, "same cast in a darker iris")
+
+
+func test_eye_blue_shift_compares_the_core_with_its_surround() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(13, 11, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(6, 5)
+	var eye := Rect2i(4, 4, 5, 3)
+	patch.fill(Color.BLACK)
+	check_eq(Capture.eye_blue_shift(patch, centre), 0.0, "no light")
+	check_eq(Capture.red_share(patch, centre), 0.0, "unlit cheek")
+	var warm := Color8(80, 80, 40)
+	var cool := Color8(20, 20, 60)
+	patch.fill(warm)
+	patch.fill_rect(eye, Color8(20, 20, 10))
+	check_near(Capture.eye_blue_shift(patch, centre), 0.0, 0.0001, "darker eye with the same hue")
+	# Median overlap is 10 of 15 eye pixels. The remaining five join
+	# 79 skin pixels in the surround. Sum each region before dividing.
+	patch.fill_rect(eye, cool)
+	check_near(Capture.red_share(patch, centre), 0.2, 0.0001, "red share in central 3×3")
+	var blue := 800.0 / 2000.0 - 3460.0 / 16300.0
+	check_near(Capture.eye_blue_shift(patch, centre), blue, 0.0001, "blue core in warmer skin")
+	patch.fill(cool)
+	patch.fill_rect(eye, warm)
+	var amber := 700.0 / 2500.0 - 4940.0 / 8900.0
+	check_near(Capture.eye_blue_shift(patch, centre), amber, 0.0001, "warm core in cooler skin")
+
+
 func test_pooled_resting_expression() -> void:
 	var rig := HumanRig.new()
 	add(rig)
@@ -110,6 +147,17 @@ func test_reused_rig_releases_cheek_and_preserves_blink() -> void:
 		var gaze: Vector4 = rig.mesh_instance.get_instance_shader_parameter(&"attention")
 		check_eq(controls, Vector4(0, 0, 0.625, 1), "blink and gaze weight persist")
 		check_eq(gaze, Vector4(0.01, -0.02, 0.125, amount), "cheek can move with pupils held")
+	pose.turn_blink = 1.0
+	rig.apply_pose(pose)
+	check_eq(rig.mesh_instance.get_instance_shader_parameter(&"speech"), Vector4(0, 0, 1, 1), "fully closed")
+	pose.turn_blink = 0.375
+	rig.apply_pose(pose)
+	check_eq(rig.mesh_instance.get_instance_shader_parameter(&"speech"), Vector4(0, 0, -0.375, 1), "reopening")
+	pose.speech = Vector2(0.25, 0.125)
+	pose.attention.w = 0.5
+	rig.apply_pose(pose)
+	check_eq(rig.mesh_instance.get_instance_shader_parameter(&"speech"), Vector4(0.25, 0.125, -0.375, 0.5), "speech preserves reopening")
+	pose.speech = Vector2.ZERO
 	pose.turn_blink = 0.0
 	pose.glance_release = -0.5
 	rig.apply_pose(pose)
@@ -119,3 +167,70 @@ func test_reused_rig_releases_cheek_and_preserves_blink() -> void:
 	rig.assign(6, p, mesh, skin, joints)
 	check_eq(rig.mesh_instance.get_instance_shader_parameter(&"speech"), Vector4.ZERO, "new owner has neutral gaze")
 	check_eq(rig.mesh_instance.get_instance_shader_parameter(&"attention"), Vector4.ZERO, "new owner has neutral cheeks")
+
+
+func test_moving_iris_follows_the_pupil() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(15, 13, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(7, 4)
+	patch.fill(Color.BLACK)
+	check_eq(Capture.moving_iris(patch, centre), 0.0, "unlit cheek")
+	for offset: int in [-2, 0, 1]:
+		patch.fill(Color8(100, 100, 100))
+		patch.fill_rect(Rect2i(0, 2, 15, 4), Color8(60, 60, 60))
+		check_eq(Capture.moving_iris(patch, centre), 0.0, "lash without a pupil")
+		patch.fill_rect(Rect2i(7 + offset, 3, 2, 2), Color8(35, 35, 35))
+		check_near(Capture.moving_iris(patch, centre), 0.25, 0.001, "core against two flanks")
+
+
+func test_outer_lid_light_follows_lash_and_side() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(7, 13, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(3, 4)
+	patch.fill(Color.BLACK)
+	check_eq(Capture.outer_lid_light(patch, centre, 1), 0.0, "unlit cheek")
+	patch.fill(Color8(100, 100, 100))
+	patch.fill_rect(Rect2i(0, 5, 7, 1), Color8(25, 25, 25))
+	patch.fill_rect(Rect2i(0, 3, 2, 1), Color8(80, 80, 80))
+	check_near(Capture.outer_lid_light(patch, centre, 1), 0.2, 0.001, "shifted lash")
+	check_near(Capture.outer_lid_light(patch, centre, -1), -0.2, 0.001, "other temple")
+
+
+func test_lower_lid_recovery_follows_the_moving_lash() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(7, 13, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(3, 4)
+	for y: int in [3, 5]:
+		patch.fill(Color8(100, 100, 100))
+		patch.fill_rect(Rect2i(0, y, 7, 1), Color8(20, 20, 20))
+		patch.fill_rect(Rect2i(0, y + 2, 7, 1), Color8(60, 60, 60))
+		patch.fill_rect(Rect2i(0, y + 3, 7, 1), Color8(80, 80, 80))
+		var eye := Capture._eye_row(patch, centre)
+		check_near(Capture.lower_lid_shadow(patch, eye).x, 0.50, 0.001, "upper margin")
+		check_near(Capture.lower_lid_shadow(patch, eye, 3).x, 0.25, 0.001, "recovery before cheek")
+
+
+func test_eye_spread_tracks_lash_beyond_a_shifted_iris() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(7, 13, false, Image.FORMAT_RGB8)
+	var centre := Vector2i(3, 4)
+	patch.fill(Color8(100, 100, 100))
+	check_eq(Capture.eye_spread(patch, centre), 0.0, "flat skin")
+	patch.fill_rect(Rect2i(0, 4, 7, 3), Color8(80, 80, 80))
+	patch.set_pixel(4, 5, Color.BLACK)
+	check_eq(Capture.eye_spread(patch, centre), 0.0, "pin against broad shadow")
+	patch.set_pixel(2, 5, Color.BLACK)
+	check_near(Capture.eye_spread(patch, centre), 1.0, 0.001, "two dark columns")
+
+
+func test_diagonal_temple_seam_follows_the_darker_flank() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var patch := Image.create(17, 9, false, Image.FORMAT_RGB8)
+	var start := Vector2i(11, 0)
+	patch.fill(Color8(140, 140, 140))
+	for row: int in 9:
+		var x := start.x - roundi(0.6 * row)
+		patch.fill_rect(Rect2i(0, row, x, 1), Color8(100, 100, 100))
+		if row >= 4:
+			patch.fill_rect(Rect2i(x, row, 2, 1), Color8(75, 75, 75))
+	check_near(Capture.temple_seam(patch, start), 0.25, 0.001, "five coherent rows")

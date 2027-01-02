@@ -218,9 +218,13 @@ func set_viewer(x: float, y: float, z: float, load_radius_m: float, detail_radiu
 		return false
 	var now: int = Time.get_ticks_msec()
 	if not force and _viewer_sent:
+		# The viewer is sampled every draw, but even a changed radius
+		# waits for the next send window.
+		if now - _viewer_t < viewer_min_interval_ms:
+			return false
 		var moved: float = Vector2(x - _viewer_last[0], z - _viewer_last[2]).length() + absf(y - _viewer_last[1])
 		var radius_changed: bool = load_radius_m != _viewer_last[3] or detail_radius_m != _viewer_last[4]
-		if now - _viewer_t < viewer_min_interval_ms or (moved < viewer_min_move_m and not radius_changed):
+		if moved < viewer_min_move_m and not radius_changed:
 			return false
 	_viewer_last[0] = x
 	_viewer_last[1] = y
@@ -380,7 +384,9 @@ func _process(delta: float) -> void:
 
 
 func _process_body(delta: float) -> void:
-	if transport == null:
+	# IPC can retain FAILED after delivering Bye and seeing EOF together.
+	# A scene waiting one more frame must not reopen a completed shutdown.
+	if transport == null or state == State.CLOSED:
 		return
 	var update_start := FrameProbe.begin()
 	transport.update()
@@ -486,10 +492,16 @@ func _pump(budget_ms: float, trace: bool = false) -> int:
 		var td: int = Time.get_ticks_usec()
 		_dispatch(it.msg)
 		var duration := Time.get_ticks_usec() - td
+		var kind := int(it.msg.get("type", -1))
 		if trace:
 			dispatch_us += duration
+			# A worker may have decoded this reply several frames ago.
+			# Keep the type with the slowest callback, even across pumps.
+			if duration > int(FrameProbe.counts.get(&"client_slowest_us", -1)):
+				FrameProbe.counts[&"client_slowest_us"] = duration
+				FrameProbe.counts[&"client_slowest_type"] = kind
 		var dms: float = float(duration) * 0.001
-		var tn: String = SimProto.type_name(int(it.msg.get("type", -1)))
+		var tn: String = SimProto.type_name(kind)
 		if dms > float(stat_dispatch_max_ms.get(tn, 0.0)):
 			stat_dispatch_max_ms[tn] = dms
 		n += 1
@@ -500,6 +512,7 @@ func _pump(budget_ms: float, trace: bool = false) -> int:
 	if trace:
 		FrameProbe.count(&"client_receive_us", received_at - t0)
 		FrameProbe.count(&"client_dispatch_us", dispatch_us)
+		FrameProbe.count(&"client_dispatched", n)
 		FrameProbe.count(&"client_inbox_us", roundi(stat_pump_ms * 1000.0) - (received_at - t0) - dispatch_us)
 	stat_pump_ms_max = maxf(stat_pump_ms_max, stat_pump_ms)
 	return n

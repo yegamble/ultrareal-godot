@@ -15,7 +15,6 @@ const KNOWN: PackedStringArray = [
 	"bumped: stop|elbow|sideways bend|limit",     # 26.1 deg (elder)
 	"bumped: stumble|elbow|sideways bend|limit",  # 26.1 deg (elder)
 	"crouch|elbow|sideways bend|limit",           # 8.8 deg (elder)
-	"crowd walk|hip|swing|limit",                 # 1.0 deg (male)
 	"distress|elbow|sideways bend|limit",         # 31.7 deg (elder)
 	"distress|shoulder|swing|limit",              # 52.4 deg (child)
 	"idle|elbow|sideways bend|limit",             # 28.9 deg (child)

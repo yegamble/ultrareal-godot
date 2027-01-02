@@ -70,6 +70,59 @@ func test_jacket_collar_separation() -> void:
 		check(opening > 0.055 and opening < 0.090, "collar points frame the exposed tee")
 
 
+func test_hood_seam_wraps_the_nape() -> void:
+	const STRIDE := 52
+	for kind: String in ["male", "female", "child"]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(BodyParams.canonical(kind))
+		m.p.top = BodyParams.Top.HOODIE
+		m.j = HumanSkeleton.joints(m.p)
+		var s := m.p.height / 1.75
+		m.p.neckline = 0.025 * s
+		m._trunk(STRIDE)
+		var back := m._jaw_start - STRIDE
+		var front := back + STRIDE / 2
+		var lift := m._v[back].y - m._c0[4 * back + 1] * m.p.height
+		check(lift > 0.012 * s and lift < 0.042 * s, "rear fabric coordinate rises under the hood")
+		check_near(m._c0[4 * front + 1] * m.p.height, m._v[front].y, 0.00001, "zip stays open")
+		for i: int in range(back, 0, -STRIDE):
+			if m._v[i].y < m.p.neck_y - 0.10 * s:
+				break
+			check(m._c0[4 * i + 1] > m._c0[4 * (i - STRIDE) + 1], "no reversal below the hood")
+
+
+func test_hood_roll_follows_shoulders() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	const N := 21
+	for identity: Dictionary in [Capture.AGE_CAST[0], BodyParams.canonical("female"), BodyParams.canonical("child")]:
+		var m := HumanMesh.new()
+		m.p = BodyParams.from_identity(identity)
+		m.p.top = BodyParams.Top.HOODIE
+		m._collar()
+		if not check_eq(m._v.size(), 4 * N, "reuse the four collar rows"):
+			return
+		check_eq(m._idx.size(), 124 * 3, "keep the closed ends and collar budget")
+		var s := m.p.height / 1.75
+		var lower := m._v[N + 10]
+		var rim := m._v[2 * N + 10]
+		var inset := (rim.z - lower.z) / s
+		var fall := (rim.y - lower.y) / s
+		var rise := -INF
+		for i: int in N:
+			rise = maxf(rise, (m._v[2 * N + i].y - m.p.neck_y) / s)
+		print("    hood inset %.1f mm, rear fall %.1f mm, crest %.1f mm at adult scale" % [
+			1000.0 * inset, 1000.0 * fall, 1000.0 * rise])
+		check(inset > 0.012 and inset < 0.032, "rim turns in above the back")
+		check(fall > 0.038 and fall < 0.063, "retain a hanging roll")
+		check(rise > -0.005 and rise < 0.007, "no raised points at the shoulder")
+		check_near(m._v[3 * N + 10].y, m.p.neck_y - 0.054 * s, 0.00001, "nape seam stays anchored")
+		for end: int in [0, N - 1]:
+			var tip := m._v[2 * N + end]
+			var base := m._v[N + end]
+			check(tip.z < 0.30 * m.p.chest_d + 0.020 * s and base.z > tip.z, "hood ends lie against the chest")
+			check(absf(tip.x) > 0.015 * s, "tips leave room for the zip")
+
+
 func test_fabric_tone_survives_crowd_packing() -> void:
 	var d := BodyParams.canonical("male")
 	d.top_rgb = Color8(60, 120, 190)
