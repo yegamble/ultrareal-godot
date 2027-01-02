@@ -172,6 +172,10 @@ jobs:
       # Tests that need the core must run on both transports here: a missing
       # binary or library is a failure, not a skip.
       ULTRAREAL_NO_SKIP: "1"
+      # Runaway guard of tools/test_godot.sh (default 900 s). The suite takes
+      # 720 to 880 s on these runners, so a slow runner was killed just before
+      # the end. 1200 s leaves the later steps 5 minutes inside the job's 30.
+      GODOT_TEST_TIMEOUT: "1200"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

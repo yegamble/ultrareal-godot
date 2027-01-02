@@ -87,6 +87,8 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
   The rest of the head, hair and body still need authored surfaces.
 - TODO Forest interior still light: moss and understory layer, darker lower crowns;
   bright patches visible from the forest floor (report C10).
+- TODO People move within human joint limits, step 2: fix the violations listed in
+  docs/reports/people-joint-limits.md and add measured gait key-point tests.
 - TODO Far forest beyond the loaded terrain is a flat mottled plane: distant relief
   from Overview heights, canopy to the view distance.
 - TODO Leaf-cluster masses read as rounded "pom-poms" with flat lit tops up close.
