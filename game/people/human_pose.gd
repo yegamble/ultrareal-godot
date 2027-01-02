@@ -1195,6 +1195,12 @@ func _hair_motion(dt: float) -> void:
 		# Let the free length settle against the moving shoulders at
 		# walking pace. Keep the outward lift as the gait opens into a run.
 		pitch -= _tail_settle * w_walk * (1.0 - w_run)
+		# At the end of a wide glance the tie swings over the shoulder.
+		# Let the ends ride over the fabric and the higher edge of a pack.
+		var shoulder := absf(_s[S.PASS_TURN])
+		if shoulder > 0.0:
+			var lift := shoulder * (1.25 if p.bag == BodyParams.Bag.PACK else 1.0)
+			pitch += lift * smoothstep(0.82, 1.07, absf(_look_yaw))
 	rot[HumanSkeleton.TAIL if tied else HumanSkeleton.LOOSE_HAIR] = Quaternion(Vector3.BACK, swing.x) * Quaternion(Vector3.RIGHT, pitch)
 
 

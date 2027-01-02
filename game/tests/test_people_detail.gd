@@ -1413,6 +1413,28 @@ func test_ponytail_clears_shirt_in_motion() -> void:
 			_check_tail_clearance(pose, mesh, HumanMesh.PART_COLLAR, who, steps)
 
 
+func test_ponytail_clears_shoulder_during_a_wide_turn() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	for packed: bool in [false, true]:
+		var p := BodyParams.from_identity(Cast.AGE_CAST[4])
+		p.hair_style = BodyParams.HAIR_PONYTAIL
+		p.top = BodyParams.Top.SHIRT
+		p.bag = BodyParams.Bag.PACK if packed else BodyParams.Bag.NONE
+		p.seed = 0
+		var mesh := HumanMesh.build(p)
+		for side: float in [-1.0, 1.0]:
+			var pose := HumanPose.new(p)
+			pose.outdoors = true
+			pose.snap(Vector3.ZERO, 0.0)
+			pose.look_at_dir = Vector3(side * 1.25 * sin(1.1), 0.528 if packed else -0.528, 1.25 * cos(1.1))
+			for tick: int in range(1, 67):
+				if tick == 61:
+					pose.look_at_dir = Vector3.ZERO
+				pose.update(1.0 / 60.0)
+				if tick == 36 or tick == 60 or tick == 63:
+					_check_tail_clearance(pose, mesh, HumanMesh.PART_BAG if packed else HumanMesh.PART_TRUNK, 4, tick)
+
+
 func _check_tail_clearance(pose: HumanPose, mesh: Array, cloth: float, who: int, steps: int) -> void:
 	var g := pose.fk()
 	var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
