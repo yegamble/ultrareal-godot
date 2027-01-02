@@ -1626,21 +1626,29 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	# Balance over the planted side. Carrying the entire pelvis roll up the
 	# spine used to cancel the head's lateral transfer at each step.
 	var balance: float = -angles.z * 1.18
-	var lean_axis := Vector3.RIGHT
+	var spine := Quaternion(Vector3.BACK, balance) * Quaternion(Vector3.UP, -pelvis_yaw * 0.8) * Quaternion(Vector3.RIGHT, _s[S.SPINE_P])
+	var chest := Quaternion(Vector3.UP, -pelvis_yaw * 0.9 + _look_yaw * 0.2) * Quaternion(Vector3.RIGHT, _s[S.CHEST_P])
+	# Spine and chest share the same reaction, including the easing
+	# after impact. Outside that motion both rotations are complete.
 	var lean_amt: float = _s[S.LEAN]
-	if react_dir.length_squared() > 0.01 and lean_amt > 0.001:
-		# Lean away from the hit (in body space).
-		var away: Vector3 = Basis(Vector3.UP, -_heading_s) * (-react_dir)
-		lean_axis = Vector3(away.z, 0.0, -away.x).normalized() if away.length_squared() > 0.01 else Vector3.RIGHT
-		lean_amt = -lean_amt
-	rot[HumanSkeleton.SPINE] = Quaternion(Vector3.BACK, balance) * Quaternion(Vector3.UP, -pelvis_yaw * 0.8) * Quaternion(Vector3.RIGHT, _s[S.SPINE_P]) * Quaternion(lean_axis, lean_amt * 0.5)
-	rot[HumanSkeleton.CHEST] = Quaternion(Vector3.UP, -pelvis_yaw * 0.9 + _look_yaw * 0.2) * Quaternion(Vector3.RIGHT, _s[S.CHEST_P]) * Quaternion(lean_axis, lean_amt * 0.5)
+	if lean_amt != 0.0:
+		var lean_axis := Vector3.RIGHT
+		if lean_amt > 0.001 and react_dir.length_squared() > 0.01:
+			var away: Vector3 = Basis(Vector3.UP, -_heading_s) * (-react_dir)
+			lean_axis = Vector3(away.z, 0.0, -away.x).normalized() if away.length_squared() > 0.01 else Vector3.RIGHT
+			lean_amt = -lean_amt
+		var lean := Quaternion(lean_axis, lean_amt * 0.5)
+		spine *= lean
+		chest *= lean
+	rot[HumanSkeleton.SPINE] = spine
+	rot[HumanSkeleton.CHEST] = chest
 	# A slight lower-neck flexion carries the chin forward. Counter at the
 	# skull before applying its yaw so a glance stays on the same target.
 	var upright := (1.0 - w_sit) * (1.0 - w_lie) * (1.0 - react_w) * (1.0 - crouch)
 	var neck := _neck_flex * upright
-	rot[HumanSkeleton.NECK] = Quaternion(Vector3.UP, _look_yaw * 0.3) * Quaternion(Vector3.RIGHT, -(_s[S.SPINE_P] + _s[S.CHEST_P]) * 0.4 + _s[S.HEAD_P] * 0.4 + neck)
-	rot[HumanSkeleton.HEAD] = Quaternion(Vector3.RIGHT, -neck) * Quaternion(Vector3.UP, _look_yaw * 0.5) * Quaternion(Vector3.RIGHT, -(_s[S.SPINE_P] + _s[S.CHEST_P]) * 0.5 + _s[S.HEAD_P] * 0.6)
+	var torso_pitch := _s[S.SPINE_P] + _s[S.CHEST_P]
+	rot[HumanSkeleton.NECK] = Quaternion(Vector3.UP, _look_yaw * 0.3) * Quaternion(Vector3.RIGHT, -torso_pitch * 0.4 + _s[S.HEAD_P] * 0.4 + neck)
+	rot[HumanSkeleton.HEAD] = Quaternion(Vector3.RIGHT, -neck) * Quaternion(Vector3.UP, _look_yaw * 0.5) * Quaternion(Vector3.RIGHT, -torso_pitch * 0.5 + _s[S.HEAD_P] * 0.6)
 	# Roll about the final line of sight, leaving its direction unchanged.
 	# Settle closer to level at speed and as a glance becomes a full turn.
 	var incline := _head_incline * upright * (1.0 - 0.65 * w_run) * (1.0 - 0.42 * absf(_look_yaw))
