@@ -176,6 +176,8 @@ var _heading_s: float = 0.0
 var _hair_anchor := Vector3.ZERO
 var _hair_ready := false
 var _tail_settle := 0.0
+var _tail_pivot := Vector3.ZERO
+var _tail_bent := false
 var _hair_angle := Vector2.ZERO
 var _hair_rate := Vector2.ZERO
 var _last_pos := Vector3.ZERO
@@ -255,6 +257,7 @@ func _init(params: BodyParams) -> void:
 	_stature_scale = p.height / 1.75
 	if p.hair_style == BodyParams.HAIR_PONYTAIL and p.bag != BodyParams.Bag.PACK:
 		_tail_settle = 0.058 * p.ponytail_room()
+		_tail_pivot = HumanMesh.ponytail_pivot(p)
 	_hip_height = p.hip_y
 	_heel_pivot_distance = _heel_back()
 	ankle_h = joints[HumanSkeleton.L_FOOT].y
@@ -495,7 +498,8 @@ func _sanitize_inputs() -> bool:
 
 ## True when every output and all state carried to the next frame is finite.
 func is_finite_pose() -> bool:
-	if _hair_ready and not (_hair_anchor.is_finite() and _hair_angle.is_finite() and _hair_rate.is_finite()):
+	if _hair_ready and not (_hair_anchor.is_finite() and _hair_angle.is_finite()
+			and _hair_rate.is_finite() and off[HumanSkeleton.TAIL].is_finite()):
 		return false
 	if not (hips_pos.is_finite() and root.is_finite() and _last_pos.is_finite()):
 		return false
@@ -1170,6 +1174,13 @@ func _reset_hair() -> void:
 	_hair_rate = Vector2.ZERO
 	rot[HumanSkeleton.LOOSE_HAIR] = Quaternion.IDENTITY
 	rot[HumanSkeleton.TAIL] = Quaternion.IDENTITY
+	if _tail_bent:
+		_release_tail()
+
+
+func _release_tail() -> void:
+	_tail_bent = false
+	off[HumanSkeleton.TAIL] = joints[HumanSkeleton.TAIL] - joints[HumanSkeleton.HEAD]
 
 
 # Follow the movement of the attachment, independent of world origin.
@@ -1208,6 +1219,7 @@ func _hair_motion(dt: float) -> void:
 			swing *= 0.72
 	# Limit inward travel at the back and lift slightly at a lateral extreme.
 	var pitch: float = maxf(swing.y, -0.024) + 0.4 * swing.x * swing.x
+	var bend := 0.0
 	if tied:
 		# Let the ends hang below the tie as the head tips. The neck
 		# and head cancel 90% of the torso pitch. Reuse those smoothed
@@ -1223,8 +1235,23 @@ func _hair_motion(dt: float) -> void:
 		var shoulder := absf(_s[S.PASS_TURN])
 		if shoulder > 0.0:
 			var lift := shoulder * (1.25 if p.bag == BodyParams.Bag.PACK else 1.0)
-			pitch += lift * smoothstep(0.82, 1.07, absf(_look_yaw))
-	rot[HumanSkeleton.TAIL if tied else HumanSkeleton.LOOSE_HAIR] = Quaternion(Vector3.BACK, swing.x) * Quaternion(Vector3.RIGHT, pitch)
+			lift *= smoothstep(0.82, 1.07, absf(_look_yaw))
+			pitch += lift
+			if p.bag != BodyParams.Bag.PACK:
+				bend = 1.25 * lift
+	var hair := Quaternion(Vector3.BACK, swing.x) * Quaternion(Vector3.RIGHT, pitch)
+	if bend > 0.0:
+		# Let the free end fall more vertically around its lifted tip.
+		# The tie has no tail weight. The rising weights below it bow
+		# the middle out while the tip keeps its shoulder clearance.
+		var fall := Quaternion(Vector3.RIGHT, -bend)
+		_tail_bent = true
+		var rest := joints[HumanSkeleton.TAIL] - joints[HumanSkeleton.HEAD]
+		off[HumanSkeleton.TAIL] = rest + hair * (_tail_pivot - fall * _tail_pivot)
+		hair *= fall
+	elif _tail_bent:
+		_release_tail()
+	rot[HumanSkeleton.TAIL if tied else HumanSkeleton.LOOSE_HAIR] = hair
 
 
 func _walking_look(dt: float, walk: float) -> float:
