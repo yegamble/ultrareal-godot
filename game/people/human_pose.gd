@@ -111,6 +111,7 @@ var glance_release: float = 0.0
 ## Pupil offset in face UV, brow response and paired flag. The head mesh
 ## measures UV in head heights, with +X to the character's left.
 var attention := Vector4.ZERO
+const WALK_NECK_SHARE := 0.60
 const EYE_RADIUS_UV: float = 0.012 / 0.23
 ## Crowd outputs: thigh angle from vertical (forward +) and knee flexion per
 ## side, packed shoulder and elbow angles (see _crowd_arms).
@@ -189,6 +190,13 @@ var _gaze_return: float = 0.0
 var turn_blink: float = 0.0
 var _blink_elapsed: float = 1.0
 var _look_target: float = 0.0
+var _walk_pitch := 0.0
+var _walk_elevation := 0.0:
+	set(height):
+		_walk_elevation = height
+		# The neck leaves up to 0.026 rad of torso pitch and sway
+		# uncompensated. Limit the chin and let the iris take the rest.
+		_walk_pitch = clampf(-height * WALK_NECK_SHARE, -0.045, 0.045 - 0.026 * p.stoop)
 var _look_timer: float = 0.0
 var _eye_lead := 0.0
 var _look_index: int = 0
@@ -1273,9 +1281,18 @@ func _walking_look(dt: float, walk: float) -> float:
 		if _look_index % 2 == 1:
 			_look_timer += 0.55 + 1.15 * r
 			_look_target = 2.0 * r - 1.0
+			if activity == ACT_WALK:
+				# A glance can land above or below eye level on either side.
+				# Choose once per event. At walking speed keep corrections
+				# under six degrees level, reaching full height by eleven.
+				var rise := lerpf(-0.16, 0.12, fposmod(7.0 * r + _bias, 1.0))
+				_walk_elevation = rise * smoothstep(0.30, 0.53, absf(_look_target))
 		else:
 			_look_timer += 1.8 + 4.0 * r
 			_look_target = 0.0
+			_walk_elevation = 0.0
+	if _walk_elevation != 0.0 and (activity != ACT_WALK or airborne or reaction != REACT_NONE or look_at_dir.length_squared() > 0.01):
+		_walk_elevation = 0.0
 	var look: float = _look_target * lerpf(0.64, 0.37, walk)
 	# Look into a turn before the trailing body catches up.
 	look += clampf(angle_difference(_heading_s, heading), -0.75, 0.75) * walk
@@ -1292,9 +1309,16 @@ func _head_dt(dt: float) -> float:
 	return dt - held
 
 
-func _walk_eyes(target: float, dt: float) -> void:
+func _walk_eyes(target: float, dt: float, eye_y: float = 0.0) -> void:
 	var offset := clampf((target - _look_yaw) * EYE_RADIUS_UV, -0.025, 0.025)
-	attention = Vector4(move_toward(attention.x, offset, 0.36 * dt), 0, 0, 1)
+	attention = Vector4(move_toward(attention.x, offset, 0.36 * dt), eye_y, 0, 1)
+
+
+func _eye_height(elevation: float, pitch: float, step: float) -> float:
+	# Positive pitch lowers the chin. Leave only the remaining angle
+	# in the eyes, including while the head is returning to level.
+	var rise := clampf((elevation + pitch) * EYE_RADIUS_UV, -0.011, 0.011)
+	return move_toward(attention.y, rise, step)
 
 
 func _walk_cheek(dt: float, previous_timer: float) -> void:
@@ -1651,7 +1675,12 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	if w_lie > 0.5:
 		look = 0.25 * signf(_seed_f - 0.5)
 	var pitch_blend := blend
-	var next_yaw: float = lerpf(_look_yaw, look, 1.0 - exp(-_head_dt(dt) * 6.5))
+	var neck_blend := 1.0 - exp(-_head_dt(dt) * 6.5)
+	var next_yaw: float = lerpf(_look_yaw, look, neck_blend)
+	var walking_glance := activity == ACT_WALK and reaction == REACT_NONE and not has_target
+	if walking_glance and not airborne:
+		head_p += _walk_pitch
+		pitch_blend = neck_blend
 	# Eyes reach an unexpected passer before the head can reverse course.
 	if tracking:
 		_gaze_return = GAZE_RETURN_S
@@ -1744,7 +1773,6 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	var incline := _head_incline * upright * (1.0 - 0.65 * w_run) * (1.0 - 0.42 * absf(_look_yaw))
 	rot[HumanSkeleton.HEAD] *= Quaternion(Vector3.BACK, incline)
 	var eyes_start := Time.get_ticks_usec() if trace_near else 0
-	var walking_glance := activity == ACT_WALK and reaction == REACT_NONE and not has_target
 	if previous_timer <= dt or _release_strength != 0.0:
 		if walking_glance and speech == Vector2.ZERO and not airborne and walk > 0.5:
 			_walk_cheek(dt, previous_timer)
@@ -1762,7 +1790,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 		_track_eyes(root.basis * Vector3(sin(look), 0.0, cos(look)), 0.0, dt)
 		attention.w = smoothstep(0.0, 0.12, _gaze_return)
 	elif walking_glance:
-		_walk_eyes(look, dt)
+		_walk_eyes(look, dt, _eye_height(_walk_elevation, _s[S.HEAD_P], 0.12 * dt))
 	else:
 		attention = Vector4.ZERO
 	if trace_near:
@@ -2110,18 +2138,24 @@ const JAW_OPEN_RAD: float = 0.081
 const JAW_RATE: float = 10.0
 
 
-## Transfer the current opening and neck inclination, never the target.
+## Transfer jaw and neck motion, leaving conversation targeting to the new rig.
 func resume_near_face() -> void:
 	if activity == ACT_TALK:
 		speech.x = crowd_jaw
+	if activity == ACT_TALK or activity == ACT_WALK:
 		_s[S.HEAD_P] = crowd_pitch
 	crowd_jaw = 0.0
 	crowd_pitch = 0.0
 
 
-func rest_face(keep_conversation: bool = false) -> void:
+func rest_face(next_activity: int = -1) -> void:
+	# The latest sample can change activity on the same tick as demotion.
+	# Carry a glance only if both samples describe a walking resident.
+	var keep_walk := next_activity == ACT_WALK and activity == ACT_WALK
+	var keep_conversation := next_activity == ACT_TALK
 	crowd_jaw = speech.x if keep_conversation else 0.0
-	crowd_pitch = clampf(_s[S.HEAD_P], -CROWD_PITCH_LIMIT, CROWD_PITCH_LIMIT) if keep_conversation and talk_phase >= 0.0 else 0.0
+	var keep_pitch := keep_walk or (keep_conversation and talk_phase >= 0.0)
+	crowd_pitch = clampf(_s[S.HEAD_P], -CROWD_PITCH_LIMIT, CROWD_PITCH_LIMIT) if keep_pitch else 0.0
 	_s[S.HEAD_P] = 0.0
 	_release_strength = 0.0
 	glance_release = 0.0
@@ -2129,7 +2163,9 @@ func rest_face(keep_conversation: bool = false) -> void:
 	_blink_elapsed = 1.0
 	_gaze_return = 0.0
 	_s[S.PASS_TURN] = 0.0
-	attention = Vector4.ZERO
+	if not keep_walk:
+		_walk_elevation = 0.0
+		attention = Vector4.ZERO
 	speech = Vector2.ZERO
 	rot[HumanSkeleton.JAW] = Quaternion.IDENTITY
 
@@ -2261,6 +2297,8 @@ static func _bone_basis(rest_inv: Basis, dir: Vector3, front: Vector3) -> Basis:
 
 ## Cheap analytic update for the crowd shader (no world planting).
 func update_crowd(dt: float, paired_turn: float = -1.0) -> void:
+	if activity != ACT_WALK and _walk_elevation != 0.0:
+		_walk_elevation = 0.0
 	if _release_strength != 0.0 or glance_release != 0.0:
 		_release_strength = 0.0
 		glance_release = 0.0
@@ -2326,9 +2364,7 @@ func update_crowd(dt: float, paired_turn: float = -1.0) -> void:
 			nod = 0.04 * sin(PI * smoothstep(0.76, 0.85, paired_turn))
 		var pitch := clampf(nod - elevation * (0.60 + 0.25 * _seed_f), -CROWD_PITCH_LIMIT, CROWD_PITCH_LIMIT)
 		crowd_pitch = lerpf(crowd_pitch, pitch, follow)
-		var eye_y := move_toward(attention.y, clampf((elevation + crowd_pitch) * EYE_RADIUS_UV, -0.011, 0.011), 0.36 * dt)
-		_walk_eyes(aim, dt)
-		attention.y = eye_y
+		_walk_eyes(aim, dt, _eye_height(elevation, crowd_pitch, 0.36 * dt))
 	# Keep the same glance schedule and smoothed yaw across tier changes.
 	# Once stopped, release the last turn even if the legs are cached.
 	elif activity == ACT_WALK or absf(_look_yaw) >= 0.005:
@@ -2336,16 +2372,23 @@ func update_crowd(dt: float, paired_turn: float = -1.0) -> void:
 		if activity == ACT_WALK:
 			target = clampf(_walking_look(dt, w_walk), -0.48, 0.48)
 		var neck_dt := dt if _eye_lead == 0.0 else _head_dt(dt)
-		_look_yaw = lerpf(_look_yaw, target, 1.0 - exp(-6.5 * neck_dt))
+		var follow := 1.0 - exp(-6.5 * neck_dt)
+		_look_yaw = lerpf(_look_yaw, target, follow)
 		if activity == ACT_WALK:
-			_walk_eyes(target, dt)
+			var eye_y := 0.0
+			if _walk_elevation != 0.0 or crowd_pitch != 0.0 or attention.y != 0.0:
+				crowd_pitch = lerpf(crowd_pitch, _walk_pitch, follow)
+				if _walk_elevation == 0.0 and absf(crowd_pitch) < 0.0005:
+					crowd_pitch = 0.0
+				eye_y = _eye_height(_walk_elevation, crowd_pitch, 0.12 * dt)
+			_walk_eyes(target, dt, eye_y)
 	if activity != ACT_WALK and not paired:
 		attention = Vector4.ZERO
 		_eye_lead = 0.0
-	if not paired and crowd_pitch != 0.0:
-		crowd_pitch *= exp(-6.5 * dt)
-		if absf(crowd_pitch) < 0.005:
-			crowd_pitch = 0.0
+		if crowd_pitch != 0.0:
+			crowd_pitch *= exp(-6.5 * dt)
+			if absf(crowd_pitch) < 0.005:
+				crowd_pitch = 0.0
 	crowd_yaw = clampf(_look_yaw, -0.48, 0.48)
 	# The hands and jaw follow one turn even when the legs are cached.
 	# Keep the near rig's rate limit through interruptions and breaths.

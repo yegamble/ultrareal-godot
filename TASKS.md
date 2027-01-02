@@ -85,7 +85,9 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
   [hangs closer to the shoulder](docs/reports/downward-glance.md) but the
   upper length looks stiff and speckles on release. [Hair above the ear and
   lower lids](docs/reports/shaded-sweep.md) retain more light in shade.
-  Walkers still share a lowered gaze and heavy lids.
+  [Walking glances](docs/reports/walker-elevation.md) now vary in height.
+  The ponytail still projects stiffly away from the back in walking profile,
+  and shaded brows still obscure the eyes.
   The rest of the head, hair and body still need authored surfaces.
 - TODO Forest interior still light: moss and understory layer, darker lower crowns;
   bright patches visible from the forest floor (report C10).
