@@ -81,9 +81,11 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
   cheeks. [Wider glances](docs/reports/shoulder-follow.md) now carry into the
   shoulders. [Satchel fingers](docs/reports/satchel-rest.md) now follow the
   diagonal, but the wrist bends sharply in profile. The [lifted ponytail](docs/reports/ponytail-arc.md)
-  bends and [catches light](docs/reports/ponytail-light.md) but still looks
-  narrow and speckles in motion. [Hair above the ear and lower lids](docs/reports/shaded-sweep.md)
-  retain more light in shade. The sunlit redhead has a sharp lower lid.
+  bends and [catches light](docs/reports/ponytail-light.md). It now
+  [hangs closer to the shoulder](docs/reports/downward-glance.md) but the
+  upper length looks stiff and speckles on release. [Hair above the ear and
+  lower lids](docs/reports/shaded-sweep.md) retain more light in shade.
+  Walkers still share a lowered gaze and heavy lids.
   The rest of the head, hair and body still need authored surfaces.
 - TODO Forest interior still light: moss and understory layer, darker lower crowns;
   bright patches visible from the forest floor (report C10).

@@ -175,7 +175,7 @@ var last_step := Vector3.ZERO
 var _heading_s: float = 0.0
 var _hair_anchor := Vector3.ZERO
 var _hair_ready := false
-var _tail_settle := 0.0
+var _tail_room := 0.0
 var _tail_pivot := Vector3.ZERO
 var _tail_bent := false
 var _hair_angle := Vector2.ZERO
@@ -238,6 +238,7 @@ const POCKET_BEND := 0.72
 const PACK_INWARD: float = 0.34
 const SATCHEL_REACH_TIME: float = 0.25
 const SATCHEL_SHIFT: float = 0.77
+const FREE_SHOULDER_TURN := 0.135
 enum S { SPINE_P, CHEST_P, HEAD_P, ARM_L_P, ARM_R_P, ARM_L_R, ARM_R_R, ELB_L, ELB_R, LEAN, IN_L, IN_R, LOAD, PALM, WRIST, STRAP, TRAIL_L, TRAIL_R, LAP, SATCHEL_REACH, PASS_TURN, SATCHEL_HOLD, COUNT }
 
 
@@ -256,7 +257,7 @@ func _init(params: BodyParams) -> void:
 	# As with the joint offsets these dimensions are fixed per resident.
 	_stature_scale = p.height / 1.75
 	if p.hair_style == BodyParams.HAIR_PONYTAIL and p.bag != BodyParams.Bag.PACK:
-		_tail_settle = 0.058 * p.ponytail_room()
+		_tail_room = p.ponytail_room()
 		_tail_pivot = HumanMesh.ponytail_pivot(p)
 	_hip_height = p.hip_y
 	_heel_pivot_distance = _heel_back()
@@ -1225,11 +1226,12 @@ func _hair_motion(dt: float) -> void:
 		# and head cancel 90% of the torso pitch. Reuse those smoothed
 		# angles and keep small nods so the hair can ride over a hood.
 		var nod := _s[S.HEAD_P] + 0.1 * (_s[S.SPINE_P] + _s[S.CHEST_P])
-		var follow := clampf(nod, -0.024, 0.10)
+		const NOD_LIMIT := 0.10
+		var follow := clampf(nod, -0.024, NOD_LIMIT)
 		pitch -= clampf(nod - follow, -0.42, 0.27) * (1.0 - w_lie)
 		# Let the free length settle against the moving shoulders at
 		# walking pace. Keep the outward lift as the gait opens into a run.
-		pitch -= _tail_settle * w_walk * (1.0 - w_run)
+		pitch -= 0.058 * _tail_room * w_walk * (1.0 - w_run)
 		# At the end of a wide glance the tie swings over the shoulder.
 		# Let the ends ride over the fabric and the higher edge of a pack.
 		var shoulder := absf(_s[S.PASS_TURN])
@@ -1239,6 +1241,11 @@ func _hair_motion(dt: float) -> void:
 			pitch += lift
 			if p.bag != BodyParams.Bag.PACK:
 				bend = 1.25 * lift
+				# Once the shoulder lifts the ends clear, a downward nod
+				# needn't lift them again. Keep the curve over the shoulder
+				# and let the free length hang where the clothing permits.
+				var down := clampf(_s[S.HEAD_P], 0.0, NOD_LIMIT)
+				pitch -= down * _tail_room * (lift / FREE_SHOULDER_TURN)
 	var hair := Quaternion(Vector3.BACK, swing.x) * Quaternion(Vector3.RIGHT, pitch)
 	if bend > 0.0:
 		# Let the free end fall more vertically around its lifted tip.
@@ -1712,7 +1719,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 				and speed <= 0.12 and w_walk + w_sit + w_lie < 0.02):
 			var side := signf(look)
 			var shared_yaw := minf(absf(look), side * _look_yaw)
-			var limit := 0.135 if bag == BodyParams.Bag.NONE else 0.108
+			var limit := FREE_SHOULDER_TURN if bag == BodyParams.Bag.NONE else 0.108
 			follow_yaw = side * limit * smoothstep(0.32, 0.98, shared_yaw)
 		# Share the neck's release ramp, then settle even on interruption.
 		pass_turn = lerpf(pass_turn, follow_yaw, pitch_blend)
