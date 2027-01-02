@@ -196,6 +196,7 @@ var _swing: float = 0.0
 var _swing_scale: float
 var _breath_period: float
 var _strap_reach: float
+var _pocket_roll: float = 0.07
 var _bias: float = 0.0
 var _shoulder_rise: float
 var _shoulder_slant: float
@@ -228,6 +229,9 @@ var inner_shape := Vector4.ZERO
 var _walk_curl := Vector2.ZERO
 var _satchel_pivot := Vector3.ZERO
 var _satchel_room := 0.0
+# A hand without a strap to support sits beside the front pocket.
+const POCKET_PITCH := -0.235
+const POCKET_BEND := 0.72
 const PACK_INWARD: float = 0.34
 const SATCHEL_REACH_TIME: float = 0.25
 const SATCHEL_SHIFT: float = 0.77
@@ -284,6 +288,11 @@ func _init(params: BodyParams) -> void:
 	var style: int = posmod(p.seed, 13)
 	if p.age >= 13.0 and style <= Carriage.RIGHT:
 		_carriage = style
+	if _carriage == Carriage.LEFT or _carriage == Carriage.RIGHT:
+		# Keep the palm outside the hip as shoulder width and the
+		# preferred shoulder slope vary between residents.
+		var room := (p.hip_half_w - p.shoulder_half) / p.elbow_drop
+		_pocket_roll = maxf(0.03, 0.10 + 0.55 * room) + (0.042 if _carriage == Carriage.RIGHT else -0.042) * _bias
 	_street_carriage = _carriage
 	# A satchel crosses from right shoulder to left hip. Occasionally
 	# steady the strap with the right hand. Packs have a strap each side.
@@ -1327,10 +1336,13 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	if carriage != Carriage.FREE and not sitting and not airborne and (activity == ACT_IDLE or activity == ACT_WALK):
 		var hold: float = (1.0 - w_run) * (1.0 - crouch)
 		var pack: bool = outdoors and bag == BodyParams.Bag.PACK
+		var empty := not outdoors or bag == BodyParams.Bag.NONE
 		# Direct the elbow around the clothed torso. Open the hinge by
 		# the same amount so the palm continues to face the strap.
-		var fold: float = (2.68 if pack else 2.61) - _strap_reach
-		var across: float = 0.63 if pack else 0.78
+		var reach := POCKET_PITCH if empty else _strap_reach
+		var fold := POCKET_BEND if empty else (2.68 if pack else 2.61) - reach
+		var across := 0.15 if empty else (0.63 if pack else 0.78)
+		var outward := _pocket_roll if empty else 0.105
 		match carriage:
 			Carriage.LOW:
 				arm_l = lerpf(arm_l, -0.36 - 0.12 * swing, hold)
@@ -1342,14 +1354,14 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 				inward_l = 0.055 * hold
 				inward_r = 0.055 * hold
 			Carriage.LEFT:
-				arm_l = lerpf(arm_l, _strap_reach - 0.07 * swing, hold)
+				arm_l = lerpf(arm_l, reach - 0.07 * swing, hold)
 				elb_l = lerpf(elb_l, fold, hold)
-				roll_l += 0.105 * hold
+				roll_l += outward * hold
 				inward_l = across * hold
 			Carriage.RIGHT:
-				arm_r = lerpf(arm_r, _strap_reach + 0.07 * swing, hold)
+				arm_r = lerpf(arm_r, reach + 0.07 * swing, hold)
 				elb_r = lerpf(elb_r, fold, hold)
-				roll_r += 0.105 * hold
+				roll_r += outward * hold
 				inward_r = across * hold
 	# As weight settles, relax one forearm forward. Let the elbow
 	# clear the hip first. Existing arm smoothing trails the pelvis.
@@ -2476,8 +2488,12 @@ func _crowd_arms(sitting: float, turn: float = -1.0) -> float:
 			Carriage.LOW:
 				return _pack_arms(-0.36, 1.17, -0.36, 1.17)
 			Carriage.LEFT:
+				if not outdoors or p.bag == BodyParams.Bag.NONE:
+					return _pack_arms(POCKET_PITCH, POCKET_BEND, r, flex + swing * 0.4)
 				return _pack_arms(0.08, 2.37, r, flex + swing * 0.4)
 			Carriage.RIGHT:
+				if not outdoors or p.bag == BodyParams.Bag.NONE:
+					return _pack_arms(l, flex - swing * 0.4, POCKET_PITCH, POCKET_BEND)
 				return _pack_arms(l, flex - swing * 0.4, 0.08, 2.37)
 			Carriage.FREE:
 				if activity == ACT_WALK and (not outdoors or p.bag == BodyParams.Bag.NONE):
