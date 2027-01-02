@@ -1302,6 +1302,11 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						return_light *= 0.26 * lash + (0.65 + 0.12 * x) * (bounce * eye + margin);
 						occl = mix(occl, 1.0, return_light);
 						return_light += 0.40 * wet_edge * (1.0 - lash);
+#ifdef HH_RESTING_FACE
+						// When the iris is centred, let the exposed corners
+						// catch the lower rim without lighting the pupil.
+						return_light += 2.3 * wet_edge * bounce * steady * eye;
+#endif
 						albedo += return_light * (vec3(0.072, 0.033, 0.006) + 0.27 * L.skin);
 						// During a turn, shade the narrowing opening and nearby
 						// skin under the upper lid. Keep spontaneous blinks alone

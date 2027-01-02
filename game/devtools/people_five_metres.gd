@@ -492,7 +492,9 @@ func _run(mode: String) -> void:
 					push_error("Lower lid shadow spreads onto the cheek")
 					quit(1)
 					return
-				if verify_socket and deepest > 0.62:
+				# With light reaching the corners, even the darkest lower
+				# rim should lose at least half the contrast of the lash.
+				if verify_socket and deepest > 0.50:
 					push_error("A lower lid still merges into the socket in shade")
 					quit(1)
 					return
