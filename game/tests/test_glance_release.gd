@@ -169,3 +169,12 @@ func test_walking_glance_handoff_and_interruption() -> void:
 	check(pose.attention.y > 0.0 and pose._s[HumanPose.S.HEAD_P] < -0.1, "tracking before switch")
 	pose.rest_face(HumanPose.ACT_WALK)
 	check(pose.attention == Vector4.ZERO and pose.crowd_pitch == 0.0, "leave passer behind when starting to walk")
+
+
+func test_small_walking_correction_stays_level() -> void:
+	var pose := HumanPose.new(BodyParams.from_identity(Capture.RESIDENTS[4]))
+	pose.activity = HumanPose.ACT_WALK
+	pose.snap(Vector3.ZERO, 0.0)
+	_advance(pose, 92)
+	check(pose._look_yaw > 0.08 and pose._look_yaw < 0.1, "small lateral correction")
+	check(absf(pose._s[HumanPose.S.HEAD_P]) < 0.0001 and is_zero_approx(pose.attention.y), "no vertical twitch")

@@ -1277,9 +1277,10 @@ func _walking_look(dt: float, walk: float) -> float:
 			_look_target = 2.0 * r - 1.0
 			if activity == ACT_WALK:
 				# A glance can land above or below eye level on either side.
-				# Choose once per event and keep small corrections level.
+				# Choose once per event. At walking speed keep corrections
+				# under six degrees level, reaching full height by eleven.
 				var rise := lerpf(-0.16, 0.12, fposmod(7.0 * r + _bias, 1.0))
-				_walk_elevation = rise * smoothstep(0.18, 0.53, absf(_look_target))
+				_walk_elevation = rise * smoothstep(0.30, 0.53, absf(_look_target))
 		else:
 			_look_timer += 1.8 + 4.0 * r
 			_look_target = 0.0
