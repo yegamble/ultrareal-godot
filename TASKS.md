@@ -81,8 +81,9 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
   cheeks. [Wider glances](docs/reports/shoulder-follow.md) now carry into the
   shoulders. [Satchel fingers](docs/reports/satchel-rest.md) now follow the
   diagonal, but the wrist bends sharply in profile. The [lifted ponytail](docs/reports/ponytail-arc.md)
-  bends now but looks narrow. The dark crown loses detail in shade and the
-  lower eyelid can read as a solid line. The rest of the head, hair and body
+  bends now but looks narrow. [Hair above the ear and lower lids](docs/reports/shaded-sweep.md)
+  retain more light in shade. The profile still looks nearly black and the
+  sunlit redhead has a sharp lower lid. The rest of the head, hair and body
   still need authored surfaces.
 - TODO Forest interior still light: moss and understory layer, darker lower crowns;
   bright patches visible from the forest floor (report C10).

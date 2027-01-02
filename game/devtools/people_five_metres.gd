@@ -11,7 +11,7 @@ extends "res://devtools/people_preview.gd"
 ## Blink-pulse checks for isolated dark and bright pixels during closure and reopening.
 ## Use "residents Medium check-lid" for the lower eyelid and open iris contrast.
 ## Append "check-tied" to "residents Medium check-lid" for the gathered hair
-## or to "residents Laptop shade" for the dark crown against the forehead.
+## or to "residents Laptop shade" for the dark crown and hair above the ear.
 ## Append "check-rest" to "residents Medium check-lid" for two resting mouths.
 ## Use "residents Laptop speech" to check five open mouths in shade.
 ## Use "residents Laptop moustache" to check the dark tips above a speaking lip.
@@ -310,6 +310,12 @@ func _run(mode: String) -> void:
 			push_error("Dark tied hair lost its shade or lock contrast")
 			quit(1)
 			return
+		var side_level := shaded_tied_side(image)
+		print("Hair above the ear to forehead %.3f" % side_level)
+		if side_level < 0.13 or side_level > 0.34:
+			push_error("Dark tied hair above the ear is crushed or washed out")
+			quit(1)
+			return
 	# Only the centre walker is frontal. Report contrast on normal captures.
 	# The optional regression needs the calibrated cast, light and preset.
 	var verify_temple := args.has("check-temple")
@@ -476,7 +482,7 @@ func _run(mode: String) -> void:
 				# By the next row the rim should blend into the cheek.
 				# Check each eye so brightening the rest cannot hide a line.
 				print("Deepest cheek-side shadow %.1f%%" % (100.0 * trough))
-				if verify_socket and trough > 1.0 / 3.0:
+				if verify_socket and trough > 0.31:
 					push_error("Lower lid shadow spreads onto the cheek")
 					quit(1)
 					return
@@ -1235,6 +1241,18 @@ static func shaded_tied_crown(image: Image) -> Vector2:
 	for x: int in [568, 572, 576]:
 		total += _lock_luma(image, Vector2i(x, 313))
 	return Vector2(total / (3.0 * forehead), crown_contrast(image, Rect2i(566, 311, 12, 4)))
+
+
+# The upper sweep can show bright locks while the side above the
+# ear goes black. Check two interior 4×4 patches against the same
+# forehead. A single lit lock must not hide the darker patch.
+static func shaded_tied_side(image: Image) -> float:
+	var forehead := _lock_luma(image, Vector2i(568, 323))
+	if forehead <= 0.0:
+		return 0.0
+	var front := _lock_luma(image, Vector2i(584, 320))
+	var rear := _lock_luma(image, Vector2i(588, 320))
+	return minf(front, rear) / forehead
 
 
 # Coarse variation over a nearly evenly lit part of the crown.

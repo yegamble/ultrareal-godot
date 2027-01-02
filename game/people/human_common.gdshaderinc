@@ -510,11 +510,19 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 			// flow of a lock as individual fibres become unresolved.
 			float span = fwidth(around);
 			float lock_y = coord * (hanging ? 2.6 : 7.0);
-			float broad = 1.0 - smoothstep(0.74, 2.5, span * 48.0);
+			float lock_count = 48.0;
+#ifdef HH_RESTING_FACE
+			// A gathered crown has coarser locks. Filter at their actual
+			// spacing so the light above the ear survives a turn.
+			bool gathered = part < 5.5 && hair_col.a == 0.75;
+			if (gathered && L.hair.b <= 0.11) {
+				lock_count = 26.0;
+			}
+#endif
+			float broad = 1.0 - smoothstep(0.74, 2.5, span * lock_count);
 			float scalp = -uv.y;
 			float tapered = 0.0;
 			float separated = 0.0;
-			float lock_count = 48.0;
 			float shafts = 320.0;
 			float bend = 3.0;
 #ifdef HH_RESTING_FACE
@@ -551,18 +559,12 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 					lock_y += (coord - 0.77) * 17.0;
 				}
 				broad *= 1.0 - max(max(crown, 0.34 * uv.x), 0.55 * tapered);
-			} else if (part < 5.5 && hair_col.a == 0.75) {
-				// Spread highlights over neighbouring fibres on pulled-back
-				// hair and pale flowing locks. Retain fine shafts up close.
-				if (L.hair.b <= 0.11) {
-					lock_count = 26.0;
-					// The upper sweep of dense black hair catches skylight.
-					// Keep the roots dark and fade the extra return where
-					// neighbouring locks merge near the silhouette.
-					separated = broad * smoothstep(0.70, 0.93, coord) * max(0.0, 1.0 - 30.0 * L.hair.r);
-					albedo += vec3(0.010 * separated);
-				}
-				broad *= 0.51;
+			} else if (gathered) {
+				// Return skylight down the side of a dark sweep, keeping
+				// the roots shaded and the valleys between locks distinct.
+				separated = broad * smoothstep(0.49, 0.88, coord) * max(0.0, 1.0 - 30.0 * L.hair.r);
+				albedo += vec3((0.034 - 0.029 * coord) * separated);
+				broad *= 0.51 + 0.24 * separated;
 			}
 #endif
 			float locks = hh_noise(vec2(around * lock_count, lock_y));
@@ -1183,6 +1185,12 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float overlap = open_lid * clear_rim * (1.0 - 0.70 * centred * centred);
 						float bag = 1.0 - smoothstep(0.0, 0.018 + 0.008 * overlap,
 								abs(q.y - lower + 0.023 - 0.008 * overlap));
+#ifdef HH_RESTING_FACE
+						// When the lid faces us the folded skin can share a pixel
+						// with the lash. Fade that shadow towards the cheek.
+						float front_lid = 1.0 - smoothstep(0.0, 0.34, abs(L.eye_side));
+						bag *= 1.0 - 0.46 * arc * open_lid * centred * front_lid;
+#endif
 						// A mature lower lid rolls into the tear trough farther
 						// below the lash. Broaden the lit arc as it descends.
 						// Follow the cheek up and ease back during a blink.
