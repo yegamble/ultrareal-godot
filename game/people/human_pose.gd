@@ -231,7 +231,7 @@ var _satchel_room := 0.0
 const PACK_INWARD: float = 0.34
 const SATCHEL_REACH_TIME: float = 0.25
 const SATCHEL_SHIFT: float = 0.77
-enum S { SPINE_P, CHEST_P, HEAD_P, ARM_L_P, ARM_R_P, ARM_L_R, ARM_R_R, ELB_L, ELB_R, LEAN, IN_L, IN_R, LOAD, PALM, WRIST, STRAP, TRAIL_L, TRAIL_R, LAP, SATCHEL_REACH, COUNT }
+enum S { SPINE_P, CHEST_P, HEAD_P, ARM_L_P, ARM_R_P, ARM_L_R, ARM_R_R, ELB_L, ELB_R, LEAN, IN_L, IN_R, LOAD, PALM, WRIST, STRAP, TRAIL_L, TRAIL_R, LAP, SATCHEL_REACH, PASS_TURN, COUNT }
 
 
 func _init(params: BodyParams) -> void:
@@ -588,6 +588,7 @@ func _update(dt: float, trace_near: bool = false) -> void:
 	# --- feet ---
 	var recover: bool = _feet_stale
 	if recover:
+		_s[S.PASS_TURN] = 0.0
 		_feet_stale = false
 		_crowd_settled = false
 		w_run = run
@@ -1194,6 +1195,12 @@ func _hair_motion(dt: float) -> void:
 		# Let the free length settle against the moving shoulders at
 		# walking pace. Keep the outward lift as the gait opens into a run.
 		pitch -= _tail_settle * w_walk * (1.0 - w_run)
+		# At the end of a wide glance the tie swings over the shoulder.
+		# Let the ends ride over the fabric and the higher edge of a pack.
+		var shoulder := absf(_s[S.PASS_TURN])
+		if shoulder > 0.0:
+			var lift := shoulder * (1.25 if p.bag == BodyParams.Bag.PACK else 1.0)
+			pitch += lift * smoothstep(0.82, 1.07, absf(_look_yaw))
 	rot[HumanSkeleton.TAIL if tied else HumanSkeleton.LOOSE_HAIR] = Quaternion(Vector3.BACK, swing.x) * Quaternion(Vector3.RIGHT, pitch)
 
 
@@ -1640,6 +1647,26 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 		var lean := Quaternion(lean_axis, lean_amt * 0.5)
 		spine *= lean
 		chest *= lean
+	# Let the shoulders follow a wide glance once the head has turned.
+	# A new subject across the street can reverse the aim before the head.
+	var pass_turn := _s[S.PASS_TURN]
+	if tracking or pass_turn != 0.0:
+		var follow_yaw := 0.0
+		if (tracking and not seated_by_height and not airborne and crouch < 0.01
+				and speed <= 0.12 and w_walk + w_sit + w_lie < 0.02):
+			var side := signf(look)
+			var shared_yaw := minf(absf(look), side * _look_yaw)
+			var limit := 0.135 if bag == BodyParams.Bag.NONE else 0.108
+			follow_yaw = side * limit * smoothstep(0.32, 0.98, shared_yaw)
+		# Share the neck's release ramp, then settle even on interruption.
+		pass_turn = lerpf(pass_turn, follow_yaw, pitch_blend)
+		if follow_yaw == 0.0 and absf(pass_turn) < 0.0005 and dt > 0.0:
+			pass_turn = 0.0
+		_s[S.PASS_TURN] = pass_turn
+		if pass_turn != 0.0:
+			# Turn the arms and straps together. Cancel this local yaw
+			# at the neck before any flexion to preserve the gaze.
+			chest *= Quaternion(Vector3.UP, pass_turn)
 	rot[HumanSkeleton.SPINE] = spine
 	rot[HumanSkeleton.CHEST] = chest
 	# A slight lower-neck flexion carries the chin forward. Counter at the
@@ -1647,7 +1674,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	var upright := (1.0 - w_sit) * (1.0 - w_lie) * (1.0 - react_w) * (1.0 - crouch)
 	var neck := _neck_flex * upright
 	var torso_pitch := _s[S.SPINE_P] + _s[S.CHEST_P]
-	rot[HumanSkeleton.NECK] = Quaternion(Vector3.UP, _look_yaw * 0.3) * Quaternion(Vector3.RIGHT, -torso_pitch * 0.4 + _s[S.HEAD_P] * 0.4 + neck)
+	rot[HumanSkeleton.NECK] = Quaternion(Vector3.UP, _look_yaw * 0.3 - pass_turn) * Quaternion(Vector3.RIGHT, -torso_pitch * 0.4 + _s[S.HEAD_P] * 0.4 + neck)
 	rot[HumanSkeleton.HEAD] = Quaternion(Vector3.RIGHT, -neck) * Quaternion(Vector3.UP, _look_yaw * 0.5) * Quaternion(Vector3.RIGHT, -torso_pitch * 0.5 + _s[S.HEAD_P] * 0.6)
 	# Roll about the final line of sight, leaving its direction unchanged.
 	# Settle closer to level at speed and as a glance becomes a full turn.
@@ -2017,6 +2044,7 @@ func rest_face(keep_conversation: bool = false) -> void:
 	turn_blink = 0.0
 	_blink_elapsed = 1.0
 	_gaze_return = 0.0
+	_s[S.PASS_TURN] = 0.0
 	attention = Vector4.ZERO
 	speech = Vector2.ZERO
 	rot[HumanSkeleton.JAW] = Quaternion.IDENTITY
