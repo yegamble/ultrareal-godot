@@ -4,7 +4,7 @@ extends "res://devtools/people_world_preview.gd"
 ## Keep the scene, traffic, population and temporal upscaling in the capture.
 ## Append hold-lid to hold 43° for 48 more draws without resetting history.
 ## Check street1-11..23, 35..47 and 59..71 independently in a fresh directory.
-## Append walker instead for the closed mouth and tied hair at walking tick 65.
+## Append walker instead for the eyes, closed mouth and tied hair at walking tick 65.
 
 const Cast = preload("res://devtools/people_five_metres.gd")
 const POSITION := Vector3(-3.130907, 12.94445, -19.25928)
@@ -127,8 +127,14 @@ func _capture_profile(p: Person, mode: String) -> bool:
 				return false
 			samples.append(image)
 		if walker:
+			if i == 0 and not _check_walker_rest(samples):
+				passed = false
 			if i == 2:
-				return _check_walker_mouth(samples)
+				return _check_walker_mouth(samples) and passed
+			# Test both front eyes and the unobstructed eye at 43 degrees.
+			for x: int in ([154, 169] if i == 0 else [152]):
+				if not _check_walker_eye(samples, Vector2i(x, 108), 1 if x == 154 else -1):
+					passed = false
 			continue
 		# Check each hold separately before trimming to the first block.
 		if i <= 1:
@@ -203,6 +209,61 @@ func _capture_profile(p: Person, mode: String) -> bool:
 			if seams[SAMPLES / 2] > 0.05:
 				passed = false
 	return passed
+
+
+# In this frontal crop the ends sit four pixels to either side of
+# the centre. A strong centre alone can be a pursed dot or a flat bar.
+static func walker_rest_passes(dip: Vector3) -> bool:
+	return dip.y >= 20.0 and dip.y <= 47.0 and minf(dip.x, dip.z) >= 0.50 * dip.y and maxf(dip.x, dip.z) <= 0.85 * dip.y
+
+
+static func _check_walker_rest(samples: Array[Image]) -> bool:
+	var shaped := 0
+	for frame: Image in samples:
+		if walker_rest_passes(Cast.lip_crease(frame, Vector2i(161, 125))):
+			shaped += 1
+	print("Walker resting mouth passing ", shaped, "/", samples.size())
+	return samples.size() == SAMPLES and shaped > SAMPLES / 2
+
+
+# A dark centre can pass the lid check while looking like a dot.
+# Require a visible iris, a gentle edge and both upper lid shadows together.
+static func _check_walker_eye(samples: Array[Image], eye: Vector2i, toward_nose: int) -> bool:
+	if samples.size() != SAMPLES:
+		return false
+	var lit := 0
+	var shaped := 0
+	for image: Image in samples:
+		if not walker_eye_passes(image, eye, toward_nose):
+			continue
+		lit += 1
+		var contrast := Cast.iris_patch(image, eye).x
+		if contrast >= 0.08 and contrast <= 0.22 and iris_edge_step(image, eye) <= 0.25:
+			shaped += 1
+	print("Walker brow and pupil at ", eye.x, " passing ", lit, "/", samples.size())
+	print("Walker iris and lids at ", eye.x, " passing ", shaped, "/", samples.size())
+	return shaped > SAMPLES / 2
+
+
+# Compare the upper lid on either side of the pupil with the cheek in
+# the same three columns. A dark band across the whole eye should fail.
+static func walker_eye_passes(image: Image, eye: Vector2i, toward_nose: int) -> bool:
+	var inner := eye.x + 3 * toward_nose
+	var outer := eye.x - 3 * toward_nose
+	var inside := _walker_contrast(image, inner, eye.y, false)
+	var outside := _walker_contrast(image, outer, eye.y, false)
+	var pupil := _walker_contrast(image, eye.x, eye.y, true)
+	return (inside >= 0.20 and inside <= 0.35 and outside >= 0.03 and outside <= 0.15
+			and pupil >= 0.40 and pupil <= 0.65)
+
+
+static func _walker_contrast(image: Image, x: int, y: int, pupil: bool) -> float:
+	var cheek := _patch_light(image, x - 1, y + 4, 3, 2) / 6.0
+	if cheek <= 0.0:
+		return 0.0
+	if pupil:
+		return 1.0 - _patch_light(image, x - 1, y - 1, 3, 3) / (9.0 * cheek)
+	return 1.0 - _patch_light(image, x - 1, y - 3, 3, 2) / (6.0 * cheek)
 
 
 # The walker's lips sit next to the silhouette. A dark background can

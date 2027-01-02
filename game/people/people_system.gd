@@ -687,16 +687,23 @@ func _physics_process_body(_delta: float) -> void:
 			if pose != null and pose.w_lie < 0.5:
 				n += 1
 				var c: Vector3
+				var fit := Person.CapsuleFit.STANDING
 				var sit: float = pose.w_sit
 				if sit == 0.0:
 					c = pose.root.origin + p.capsule_offset
 				elif sit > 0.5:
-					c = pose.root * (pose.hips_pos + Vector3(0.0, 0.25 * p.params.height / 1.75, 0.0))
+					fit = Person.CapsuleFit.SEATED
+					c = pose.root * (pose.hips_pos + p.seated_capsule_offset)
 				else:
 					c = pose.root.origin + Vector3(0.0, p.params.height * 0.5 * (1.0 - 0.3 * sit), 0.0)
-				# Multiple physics ticks can see the same pose. Only a valid
-				# capsule with the exact same target can keep its previous move.
 				var active := p.body.is_valid()
+				# A sitter can keep the same centre with a different height.
+				# Resize in place before reusing the last kinematic target.
+				if active and p.body_fit != fit:
+					var resize_start := Time.get_ticks_usec() if probe else 0
+					_fit_capsule(p, p.body, fit)
+					if probe:
+						FrameProbe.end(&"people.body_write", resize_start)
 				if active and p.body_target == c:
 					reused += 1
 					continue
@@ -706,7 +713,7 @@ func _physics_process_body(_delta: float) -> void:
 				if not active:
 					if not space.is_valid():
 						space = get_world_3d().space
-					p.body = _body_acquire(p, space, target)
+					p.body = _body_acquire(p, space, target, fit)
 					if probe:
 						FrameProbe.end(&"people.body_acquire", body_start)
 				else:
@@ -1158,7 +1165,14 @@ func _capsule_radius(p: Person) -> float:
 	return clampf(p.params.shoulder_half * 0.95 * sqrt(p.params.girth), 0.12, 0.34)
 
 
-func _body_acquire(p: Person, space: RID, target: Transform3D) -> RID:
+func _fit_capsule(p: Person, body: RID, fit: Person.CapsuleFit) -> void:
+	var r := _capsule_radius(p)
+	var h := p.params.height * (0.62 if fit == Person.CapsuleFit.SEATED else 1.0)
+	PhysicsServer3D.shape_set_data(PhysicsServer3D.body_get_shape(body, 0), {"radius": r, "height": maxf(h, 2.0 * r + 0.01)})
+	p.body_fit = fit
+
+
+func _body_acquire(p: Person, space: RID, target: Transform3D, fit: Person.CapsuleFit) -> RID:
 	var b: RID
 	if not _free_bodies.is_empty():
 		b = _free_bodies.pop_back()
@@ -1170,9 +1184,7 @@ func _body_acquire(p: Person, space: RID, target: Transform3D) -> RID:
 		PhysicsServer3D.body_set_collision_layer(b, collision_layer)
 		PhysicsServer3D.body_set_collision_mask(b, 0)
 		PhysicsServer3D.body_attach_object_instance_id(b, get_instance_id())
-	var r: float = _capsule_radius(p)
-	var h: float = p.params.height * (0.62 if p.pose.w_sit > 0.5 else 1.0)
-	PhysicsServer3D.shape_set_data(PhysicsServer3D.body_get_shape(b, 0), {"radius": r, "height": maxf(h, 2.0 * r + 0.01)})
+	_fit_capsule(p, b, fit)
 	# In space, Jolt treats a transform change as a kinematic move.
 	# Spawn at the new owner instead of moving from the pooled location.
 	PhysicsServer3D.body_set_state(b, PhysicsServer3D.BODY_STATE_TRANSFORM, target)

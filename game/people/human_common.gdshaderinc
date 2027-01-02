@@ -944,8 +944,11 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// Stubble has its own grazing response below.
 						if (L.stubble == 0.0) {
 							float profile = smoothstep(0.22, 0.70, -sign(uv.x) * L.eye_side);
-							taper *= 1.0 - 0.82 * profile;
-							corner_width += 0.13 * still * profile;
+							// At street scale the outer lip shares a pixel with
+							// skin. Preserve part of its shadow into each corner
+							// without thickening the seam in profile.
+							taper *= 0.50 - 0.32 * profile;
+							corner_width += still * (0.06 + 0.07 * profile);
 						}
 #endif
 						lips *= 1.0 - 0.42 * taper;
@@ -1058,7 +1061,8 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// lit where it rolls forward. A deeper fold already casts
 						// this shadow through the occlusion term above.
 						float under_brow = smoothstep(0.018, 0.054, min(q.y, 0.016 - dy));
-						albedo *= 1.0 - 0.15 * (small - mature) * taper * hollow * under_brow;
+						// Shade the inner corner more deeply as it meets the bridge.
+						albedo *= 1.0 - (0.15 + 0.26 * medial) * (small - mature) * taper * hollow * under_brow;
 					}
 					// At a grazing angle the canthus and the lash merge into
 					// one sample. Carry the skin fold a little farther toward
@@ -1134,9 +1138,18 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// the darker centre of a forward-looking eye distinct.
 						float aside = smoothstep(0.0, 0.6, 1.0 - centred);
 						float limbus = pixel + small * mix(0.005, 0.019, aside);
+						float pigment_width = limbus;
+#ifdef HH_RESTING_FACE
+						// Soften the bright flanks of a steady gaze. Back off
+						// with the gaze weight as the eyes return to drift.
+						// Keep the sharper footprint for the cornea and lids.
+						float steady = small * (1.0 - blink) * (1.0 - aside) * L.attention.w;
+						pigment_width += 0.026 * clear_rim * steady;
+#endif
 						float ring = 0.026 + 0.0038 * small * clear_rim;
 						float rim = smoothstep(ring - limbus, ring + limbus, radius);
-						color = mix(iris * mix(0.83, 0.38, smoothstep(0.015, 0.025, radius)), color, rim);
+						float pigment = smoothstep(ring - pigment_width, ring + pigment_width, radius);
+						color = mix(iris * mix(0.83, 0.38, smoothstep(0.015, 0.025, radius)), color, pigment);
 						color = mix(vec3(0.006 + (0.025 - 0.006 * clear_rim) * small), color, smoothstep(0.011 - pixel, 0.011 + pixel, radius));
 						color *= 0.52 + 0.48 * smoothstep(0.0, 0.022, upper - q.y);
 						// Preserve catchlight energy as its footprint shrinks
@@ -1189,7 +1202,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// A closed lash shares a pixel with that exposed skin.
 						float seal = small * blink * blink;
 						float plane = max(arch, 0.80 * seal) * lid;
-						lash *= 1.0 - 0.46 * seal;
+						lash *= 1.0 - 0.54 * seal;
 						lash *= 1.0 - 0.42 * plane;
 						// The brow blocks more skylight near the corners. Keep a
 						// narrow lit plane above the lash in direct sun.
@@ -1218,7 +1231,7 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						// forward gaze leaves a weaker, broader reflection on
 						// the cheek. Both fade on closure.
 						float cheek_roll = 1.0 - smoothstep(0.0, 0.018 + 0.009 * centred, abs(orbit_edge - 0.022));
-						albedo *= 1.0 + (0.63 - 0.51 * centred) * arc * clear_rim * open_lid * cheek_roll;
+						albedo *= 1.0 + (0.63 - 0.46 * centred) * arc * clear_rim * open_lid * cheek_roll;
 						// Seen from the street, the upper lashes share a pixel
 						// with the exposed iris. Even at the outer corner the
 						// shadow should attenuate all three colour channels.
@@ -1250,12 +1263,17 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float bounce = smoothstep(0.0, 0.034, upper - q.y);
 						float reflected = (0.85 + centred * (0.60 + 0.64 * mature + 2.80 * bounce)) * core * eye;
 						reflected *= 1.0 - 0.46 * clear_rim * core;
-						albedo += vec3(0.021, 0.007, 0.001) * reflected;
+						albedo += vec3(0.023, 0.008, 0.001) * reflected;
 #ifdef HH_RESTING_FACE
 						// When the brow shades the eye, the lower lid still reflects
 						// some light onto the cornea. Keep the sunlit iris dark.
 						float shelter = smoothstep(0.0, 0.24, -L.eye_up);
-						albedo += L.skin * (0.39 * clear_rim * shelter * reflected);
+						// The near eye also picks up the cheek in the outer
+						// curve of the cornea, especially at grazing angles.
+						float oblique = smoothstep(0.18, 0.64, -sign(uv.x) * L.eye_side);
+						// Both the incoming and outgoing light pass the opening.
+						float cheek_light = (0.024 + 0.065 * oblique) * steady * (1.0 - blink);
+						albedo += L.skin * (clear_rim * (0.39 * shelter + cheek_light) * reflected);
 #endif
 						// Let the skin tint the light from the lower lid and
 						// exposed corners. The sky contribution is less red.

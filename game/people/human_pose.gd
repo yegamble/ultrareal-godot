@@ -175,6 +175,7 @@ var last_step := Vector3.ZERO
 var _heading_s: float = 0.0
 var _hair_anchor := Vector3.ZERO
 var _hair_ready := false
+var _tail_settle := 0.0
 var _hair_angle := Vector2.ZERO
 var _hair_rate := Vector2.ZERO
 var _last_pos := Vector3.ZERO
@@ -247,6 +248,8 @@ func _init(params: BodyParams) -> void:
 	_stride_speed = sqrt(G * leg_len)
 	# As with the joint offsets these dimensions are fixed per resident.
 	_stature_scale = p.height / 1.75
+	if p.hair_style == BodyParams.HAIR_PONYTAIL and p.bag != BodyParams.Bag.PACK:
+		_tail_settle = 0.058 * p.ponytail_room()
 	_hip_height = p.hip_y
 	_heel_pivot_distance = _heel_back()
 	ankle_h = joints[HumanSkeleton.L_FOOT].y
@@ -820,7 +823,11 @@ func _update(dt: float, trace_near: bool = false) -> void:
 			FrameProbe.end(&"people.upper_hair", hair_start)
 	var sub_start := 0
 	if trace_near:
-		sub_start = FrameProbe.end(&"people.pose_upper", phase_start)
+		# The slowest whole update can stall between its nested timers.
+		# Preserve its true span, including pauses outside the gaze window.
+		sub_start = Time.get_ticks_usec()
+		FrameProbe.record_peak(&"people.pose_upper", phase_start, sub_start - phase_start,
+				&"upper_start_us", &"upper_max_us")
 		phase_start = Time.get_ticks_usec()
 	# --- legs ---
 	var inv: Transform3D = root.affine_inverse() if w_lie > 0.001 else inv_root
@@ -1184,6 +1191,9 @@ func _hair_motion(dt: float) -> void:
 		var nod := _s[S.HEAD_P] + 0.1 * (_s[S.SPINE_P] + _s[S.CHEST_P])
 		var follow := clampf(nod, -0.024, 0.10)
 		pitch -= clampf(nod - follow, -0.42, 0.27) * (1.0 - w_lie)
+		# Let the free length settle against the moving shoulders at
+		# walking pace. Keep the outward lift as the gait opens into a run.
+		pitch -= _tail_settle * w_walk * (1.0 - w_run)
 	rot[HumanSkeleton.TAIL if tied else HumanSkeleton.LOOSE_HAIR] = Quaternion(Vector3.BACK, swing.x) * Quaternion(Vector3.RIGHT, pitch)
 
 
@@ -1246,6 +1256,7 @@ func _walk_cheek(dt: float, previous_timer: float) -> void:
 
 func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> void:
 	var upper_start := Time.get_ticks_usec() if trace_near else 0
+	var has_target := look_at_dir.length_squared() > 0.01
 	var stoop := p.stoop
 	var bag := p.bag
 	var walk: float = w_walk * (1.0 - w_sit)
@@ -1458,7 +1469,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 			var nod: float = sin(PI * smoothstep(0.76, 0.85, turn))
 			head_p += 0.12 * nod - 0.045 * _gest
 			spine_p += 0.04 * _gest + 0.026 * nod
-			if look_at_dir.length_squared() > 0.01:
+			if has_target:
 				# Briefly glance aside when finding the next phrase.
 				glance = smoothstep(0.13, 0.19, turn) * (1.0 - smoothstep(0.25, 0.31, turn))
 				head_p += 0.08 * glance
@@ -1530,13 +1541,21 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 			react_lean = 0.1 * react_w
 			arm_l = lerpf(arm_l, 0.35, react_w * 0.6)
 			arm_r = lerpf(arm_r, 0.35, react_w * 0.6)
+	var waiting := activity == ACT_IDLE and outdoors and reaction == REACT_NONE and talk_phase < 0.0
+	var tracking := waiting and has_target
+	if tracking:
+		# A small height difference stays in the eyes. Ease the neck
+		# in before the eyes reach their vertical limit (~12 degrees)
+		# and stop short of a deep bow for a passing glance.
+		var elevation := atan2(look_at_dir.y, Vector2(look_at_dir.x, look_at_dir.z).length())
+		var pitch := clampf(elevation * (0.60 + 0.25 * _seed_f), -0.25, 0.25)
+		head_p = -pitch * smoothstep(0.16, 0.30, absf(elevation))
 	# Apply the same time constant to related joints. Reuse their
 	# exponential weights, computed once per update.
 	var blend: float = 1.0 - exp(-6.0 * dt)
 	var arms: float = 1.0 - exp(-14.0 * dt) if walk > 0.5 else blend
 	_s[S.SPINE_P] = lerpf(_s[S.SPINE_P], spine_p, blend)
 	_s[S.CHEST_P] = lerpf(_s[S.CHEST_P], chest_p, blend)
-	_s[S.HEAD_P] = lerpf(_s[S.HEAD_P], head_p, blend)
 	_s[S.ARM_L_P] = lerpf(_s[S.ARM_L_P], arm_l, arms)
 	_s[S.ARM_R_P] = lerpf(_s[S.ARM_R_P], arm_r, arms)
 	_s[S.ARM_L_R] = lerpf(_s[S.ARM_L_R], roll_l, blend)
@@ -1553,7 +1572,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	var look := _walking_look(dt, walk)
 	if activity == ACT_WORK:
 		look *= 0.18
-	if look_at_dir.length_squared() > 0.01:
+	if has_target:
 		look = clampf(wrapf(atan2(look_at_dir.x, look_at_dir.z) - _heading_s, -PI, PI), -1.1, 1.1)
 		if activity == ACT_TALK:
 			look = clampf(look + _look_target * 0.12 + glance * (0.34 if _bias > 0.0 else -0.34), -1.1, 1.1)
@@ -1561,8 +1580,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 		look = clampf(wrapf(atan2(-react_dir.x, -react_dir.z) - _heading_s, -PI, PI), -1.2, 1.2)
 	if w_lie > 0.5:
 		look = 0.25 * signf(_seed_f - 0.5)
-	var waiting: bool = activity == ACT_IDLE and outdoors and reaction == REACT_NONE and talk_phase < 0.0
-	var tracking: bool = waiting and look_at_dir.length_squared() > 0.01
+	var pitch_blend := blend
 	var next_yaw: float = lerpf(_look_yaw, look, 1.0 - exp(-_head_dt(dt) * 6.5))
 	# Eyes reach an unexpected passer before the head can reverse course.
 	if tracking:
@@ -1577,10 +1595,14 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 			_blink_elapsed = 0.0
 		_gaze_return = maxf(0.0, _gaze_return - dt)
 		var ramp := smoothstep(0.0, 0.10, GAZE_RETURN_S - _gaze_return)
+		# Give the eyes the same lead vertically. Otherwise the chin
+		# lifts fastest on the first tick while yaw is barely moving.
+		pitch_blend *= ramp
 		_look_yaw = move_toward(_look_yaw, next_yaw, 3.2 * dt * ramp)
 	else:
 		_gaze_return = 0.0
 		_look_yaw = next_yaw
+	_s[S.HEAD_P] = lerpf(_s[S.HEAD_P], head_p, pitch_blend)
 	if _blink_elapsed < 1.0 and dt > 0.0:
 		var prior := _blink_elapsed
 		_blink_elapsed += dt
@@ -1604,27 +1626,35 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	# Balance over the planted side. Carrying the entire pelvis roll up the
 	# spine used to cancel the head's lateral transfer at each step.
 	var balance: float = -angles.z * 1.18
-	var lean_axis := Vector3.RIGHT
+	var spine := Quaternion(Vector3.BACK, balance) * Quaternion(Vector3.UP, -pelvis_yaw * 0.8) * Quaternion(Vector3.RIGHT, _s[S.SPINE_P])
+	var chest := Quaternion(Vector3.UP, -pelvis_yaw * 0.9 + _look_yaw * 0.2) * Quaternion(Vector3.RIGHT, _s[S.CHEST_P])
+	# Spine and chest share the same reaction, including the easing
+	# after impact. Outside that motion both rotations are complete.
 	var lean_amt: float = _s[S.LEAN]
-	if react_dir.length_squared() > 0.01 and lean_amt > 0.001:
-		# Lean away from the hit (in body space).
-		var away: Vector3 = Basis(Vector3.UP, -_heading_s) * (-react_dir)
-		lean_axis = Vector3(away.z, 0.0, -away.x).normalized() if away.length_squared() > 0.01 else Vector3.RIGHT
-		lean_amt = -lean_amt
-	rot[HumanSkeleton.SPINE] = Quaternion(Vector3.BACK, balance) * Quaternion(Vector3.UP, -pelvis_yaw * 0.8) * Quaternion(Vector3.RIGHT, _s[S.SPINE_P]) * Quaternion(lean_axis, lean_amt * 0.5)
-	rot[HumanSkeleton.CHEST] = Quaternion(Vector3.UP, -pelvis_yaw * 0.9 + _look_yaw * 0.2) * Quaternion(Vector3.RIGHT, _s[S.CHEST_P]) * Quaternion(lean_axis, lean_amt * 0.5)
+	if lean_amt != 0.0:
+		var lean_axis := Vector3.RIGHT
+		if lean_amt > 0.001 and react_dir.length_squared() > 0.01:
+			var away: Vector3 = Basis(Vector3.UP, -_heading_s) * (-react_dir)
+			lean_axis = Vector3(away.z, 0.0, -away.x).normalized() if away.length_squared() > 0.01 else Vector3.RIGHT
+			lean_amt = -lean_amt
+		var lean := Quaternion(lean_axis, lean_amt * 0.5)
+		spine *= lean
+		chest *= lean
+	rot[HumanSkeleton.SPINE] = spine
+	rot[HumanSkeleton.CHEST] = chest
 	# A slight lower-neck flexion carries the chin forward. Counter at the
 	# skull before applying its yaw so a glance stays on the same target.
 	var upright := (1.0 - w_sit) * (1.0 - w_lie) * (1.0 - react_w) * (1.0 - crouch)
 	var neck := _neck_flex * upright
-	rot[HumanSkeleton.NECK] = Quaternion(Vector3.UP, _look_yaw * 0.3) * Quaternion(Vector3.RIGHT, -(_s[S.SPINE_P] + _s[S.CHEST_P]) * 0.4 + _s[S.HEAD_P] * 0.4 + neck)
-	rot[HumanSkeleton.HEAD] = Quaternion(Vector3.RIGHT, -neck) * Quaternion(Vector3.UP, _look_yaw * 0.5) * Quaternion(Vector3.RIGHT, -(_s[S.SPINE_P] + _s[S.CHEST_P]) * 0.5 + _s[S.HEAD_P] * 0.6)
+	var torso_pitch := _s[S.SPINE_P] + _s[S.CHEST_P]
+	rot[HumanSkeleton.NECK] = Quaternion(Vector3.UP, _look_yaw * 0.3) * Quaternion(Vector3.RIGHT, -torso_pitch * 0.4 + _s[S.HEAD_P] * 0.4 + neck)
+	rot[HumanSkeleton.HEAD] = Quaternion(Vector3.RIGHT, -neck) * Quaternion(Vector3.UP, _look_yaw * 0.5) * Quaternion(Vector3.RIGHT, -torso_pitch * 0.5 + _s[S.HEAD_P] * 0.6)
 	# Roll about the final line of sight, leaving its direction unchanged.
 	# Settle closer to level at speed and as a glance becomes a full turn.
 	var incline := _head_incline * upright * (1.0 - 0.65 * w_run) * (1.0 - 0.42 * absf(_look_yaw))
 	rot[HumanSkeleton.HEAD] *= Quaternion(Vector3.BACK, incline)
 	var eyes_start := Time.get_ticks_usec() if trace_near else 0
-	var walking_glance := activity == ACT_WALK and reaction == REACT_NONE and look_at_dir.length_squared() <= 0.01
+	var walking_glance := activity == ACT_WALK and reaction == REACT_NONE and not has_target
 	if previous_timer <= dt or _release_strength != 0.0:
 		if walking_glance and speech == Vector2.ZERO and not airborne and walk > 0.5:
 			_walk_cheek(dt, previous_timer)
@@ -1634,7 +1664,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	# it when walking resumes. Speech takes over the corner immediately.
 	if _release_strength == 0.0 and glance_release != 0.0:
 		glance_release = 0.0 if activity == ACT_TALK else move_toward(glance_release, 0.0, 7.0 * dt)
-	if turn >= 0.0 and reaction == REACT_NONE and look_at_dir.length_squared() > 0.01:
+	if turn >= 0.0 and reaction == REACT_NONE and has_target:
 		_follow_partner(turn, dt)
 	elif tracking:
 		_track_eyes(look_at_dir, 0.0, dt)

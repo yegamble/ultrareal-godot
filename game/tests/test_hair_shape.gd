@@ -580,6 +580,10 @@ func test_ponytail_falls_toward_the_back_below_the_tie() -> void:
 	broad._ponytail()
 	var shoulder_lift := (shirt._v[80].z - broad._v[80].z) * mm
 	check(shoulder_lift > 8.0 and shoulder_lift < 14.0, "make room for a broader back")
+	var middle := (shirt._v[0].z - shirt._v[60].z) * mm
+	var lower := (shirt._v[0].z - shirt._v[80].z) * mm
+	check(middle > 60.0 and middle < 64.0, "keep the fan near the shoulder")
+	check(lower > 73.0 and lower < 79.0, "bring the taper back toward the shirt")
 	var below_tie := (shirt._v[0].z - shirt._v[30].z) * mm
 	var hood_lift := (shirt._v[80].z - hood._v[80].z) * mm
 	check(below_tie > 35.0 and below_tie < 46.0, "narrow gap behind the nape")
@@ -711,10 +715,15 @@ func test_ponytail_ends_separate_in_profile() -> void:
 		# Find the longer lock, whichever side carries it. The four
 		# vertices before its tip share the bundle's penultimate row.
 		var tip := -1
+		var short_tip := -1
 		for i: int in range(102, m._v.size()):
 			if m._uv[i].y == 1.0:
 				tip = i
+			elif i + 1 == m._v.size() or m._uv[i + 1].y < m._uv[i].y:
+				short_tip = i
 		if not check(tip >= 106, "loose lock reaches the last row"):
+			return
+		if not check(short_tip >= 106, "short lock ends on the other side"):
 			return
 		# Even when swept past the previous ring, the tip must have
 		# four outward faces. The last ring runs from +X toward +Z.
@@ -744,6 +753,13 @@ func test_ponytail_ends_separate_in_profile() -> void:
 		check(depth[3] > 0.75 * depth[0] and depth[3] < depth[0], "keep the fan open above the tips")
 		check(depth[4] > 0.54 * depth[0] and depth[4] < 0.76 * depth[0], "soft taper before the tips")
 		var gap := (edge - m._v[tip - 3].z) * mm
+		# Compare depths at the same height. The shorter tip crosses
+		# the opening without filling the entire gap in profile.
+		var short := m._v[short_tip]
+		var inner := m._v[tip - 3]
+		var t := inverse_lerp(inner.y, m._v[tip].y, short.y)
+		check(t > 0.15 and t < 0.55, "overlap near the top of the exposed lock")
+		check(absf(short.z - lerpf(inner.z, m._v[tip].z, t)) * mm < 4.3, "tips overlap within a pixel in profile")
 		var above := INF
 		for i: int in range(70, 80):
 			above = minf(above, m._v[i].z)
@@ -752,9 +768,31 @@ func test_ponytail_ends_separate_in_profile() -> void:
 		var trail := (m._v[101].y - m._v[tip].y) * mm
 		# A 900p pixel spans 4.3 mm at 5 m and 42 degrees. Keep a
 		# small break in profile and avoid a second floating bundle.
-		check(gap > 5.0 and gap < 13.0, "visible break before the tip")
+		check(gap > 7.0 and gap < 13.0, "visible break before the tip")
 		check(width > 6.0 and width < 10.0, "a tapered lock survives downsampling")
 		check(trail > 3.0 and trail < 15.0, "loose tip ends below the central cap")
+		# At 5 m the last ring should narrow to about two pixels.
+		# Check the strand separately so it cannot hook towards the neck
+		# as the solid part thins. A pack can push it farther out.
+		var stagger := (m._v[82].y - m._v[87].y) * mm
+		check(stagger > 3.5 and stagger < 8.0, "shirt side tapers before the rear edge")
+		var end_min := INF
+		var end_max := -INF
+		var end_y := 0.0
+		for i: int in range(90, 100):
+			end_y += m._v[i].y
+			end_min = minf(end_min, m._v[i].z)
+			end_max = maxf(end_max, m._v[i].z)
+		var end_mm := (end_max - end_min) * mm
+		var drop := (end_y / 10.0 - m._v[101].y) * mm
+		check(drop > 2.0 and drop < 4.3, "round off the core within one pixel")
+		var centre := 0.5 * (m._v[tip - 3].z + m._v[tip - 1].z)
+		check(end_mm > 6.0 and end_mm < 11.0, "thin without losing the last ring")
+		check((m._v[tip].z - centre) * mm < 4.3, "less than one pixel of inward curl")
+		# In the descending strip both triangles must share the same
+		# diagonal in opposite directions, even at the uneven ends.
+		for at: int in range(7 * 60, 9 * 60, 6):
+			check_eq(m._idx[at + 1], m._idx[at + 5], "consistent winding at the taper")
 
 
 func test_short_front_and_curly_outline() -> void:

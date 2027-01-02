@@ -1294,7 +1294,13 @@ func test_ponytail_bow_and_recover() -> void:
 
 
 func test_ponytail_releases_hidden_pack() -> void:
-	var p := BodyParams.from_identity(BodyParams.canonical("female"))
+	_check_ponytail_release(BodyParams.from_identity(BodyParams.canonical("female")))
+	var tall := BodyParams.canonical("male")
+	tall.height_m = 1.86
+	_check_ponytail_release(BodyParams.from_identity(tall))
+
+
+func _check_ponytail_release(p: BodyParams) -> void:
 	p.hair_style = BodyParams.HAIR_PONYTAIL
 	p.seed = 0 # longest drop
 	p.bag = BodyParams.Bag.NONE
@@ -1373,37 +1379,90 @@ func test_ponytail_clears_clothing_during_glances() -> void:
 			pose.talk_phase = tick / 480.0
 			pose.look_at_dir = Vector3(0.0, dy, 1.25)
 			pose.update(1.0 / 60.0)
-		var g := pose.fk()
-		var mesh := HumanMesh.build(p)
-		var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
-		var indices: PackedInt32Array = mesh[Mesh.ARRAY_INDEX]
-		var tail := PackedVector3Array()
-		for i: int in mesh[Mesh.ARRAY_VERTEX].size():
-			if tags[4 * i] == HumanMesh.PART_PONYTAIL:
-				tail.append(_skin_point(mesh, i, pose.joints, g))
-		var faces := 0
 		var cloth := HumanMesh.PART_TRUNK if p.top == BodyParams.Top.TEE else HumanMesh.PART_COLLAR
 		if pack:
 			cloth = HumanMesh.PART_BAG
-		if not check(not tail.is_empty(), "skinned ponytail"):
-			return
-		var bounds := AABB(tail[0], Vector3.ZERO)
+		_check_tail_clearance(pose, HumanMesh.build(p), cloth, who, steps)
+
+
+# Long loose hair can clear the collar yet disappear through the shirt
+# on a broad or stooped back. Exercise both the turn and the gait.
+func test_ponytail_clears_shirt_in_motion() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	for who: int in [0, 1, 4]:
+		var p := BodyParams.from_identity(Cast.AGE_CAST[who])
+		p.top = BodyParams.Top.SHIRT
+		p.hair_style = BodyParams.HAIR_PONYTAIL
+		p.bag = BodyParams.Bag.NONE
+		p.seed = 0
+		var mesh := HumanMesh.build(p)
+		for walking: bool in [false, true]:
+			var pose := HumanPose.new(p)
+			pose.activity = HumanPose.ACT_WALK if walking else HumanPose.ACT_TALK
+			pose.outdoors = true
+			pose.snap(Vector3.ZERO, 0.0)
+			var steps := 65 if walking else 125
+			for tick: int in steps:
+				if walking:
+					pose.pos.z += 1.28 / 60.0
+				else:
+					pose.look_at_dir = Vector3(-0.7, -0.4, 1.25)
+					pose.talk_phase = tick / 480.0
+				pose.update(1.0 / 60.0)
+			_check_tail_clearance(pose, mesh, HumanMesh.PART_TRUNK, who, steps)
+			_check_tail_clearance(pose, mesh, HumanMesh.PART_COLLAR, who, steps)
+
+
+func _check_tail_clearance(pose: HumanPose, mesh: Array, cloth: float, who: int, steps: int) -> void:
+	var g := pose.fk()
+	var tags: PackedFloat32Array = mesh[Mesh.ARRAY_CUSTOM0]
+	var indices: PackedInt32Array = mesh[Mesh.ARRAY_INDEX]
+	var tail := PackedVector3Array()
+	for i: int in mesh[Mesh.ARRAY_VERTEX].size():
+		if tags[4 * i] == HumanMesh.PART_PONYTAIL:
+			tail.append(_skin_point(mesh, i, pose.joints, g))
+	var faces := 0
+	if not check(not tail.is_empty(), "skinned ponytail"):
+		return
+	var bounds := AABB(tail[0], Vector3.ZERO)
+	for point: Vector3 in tail:
+		bounds = bounds.expand(point)
+	for j: int in range(0, indices.size(), 3):
+		if tags[4 * indices[j]] != cloth:
+			continue
+		faces += 1
+		var a := _skin_point(mesh, indices[j], pose.joints, g)
+		var b := _skin_point(mesh, indices[j + 1], pose.joints, g)
+		var c := _skin_point(mesh, indices[j + 2], pose.joints, g)
+		if maxf(a.y, maxf(b.y, c.y)) < bounds.position.y or minf(a.z, minf(b.z, c.z)) > bounds.end.z:
+			continue
 		for point: Vector3 in tail:
-			bounds = bounds.expand(point)
-		for j: int in range(0, indices.size(), 3):
-			if tags[4 * indices[j]] != cloth:
-				continue
-			faces += 1
-			var a := _skin_point(mesh, indices[j], pose.joints, g)
-			var b := _skin_point(mesh, indices[j + 1], pose.joints, g)
-			var c := _skin_point(mesh, indices[j + 2], pose.joints, g)
-			if maxf(a.y, maxf(b.y, c.y)) < bounds.position.y or minf(a.z, minf(b.z, c.z)) > bounds.end.z:
-				continue
-			for point: Vector3 in tail:
-				if Geometry3D.segment_intersects_triangle(point + Vector3.FORWARD, point, a, b, c) != null:
-					check(false, "cloth covers hair on cast %d at tick %d" % [who, steps])
-					return
-		check(faces > 0, "skinned clothing")
+			if Geometry3D.segment_intersects_triangle(point + Vector3.FORWARD, point, a, b, c) != null:
+				check(false, "cloth covers hair on cast %d at tick %d" % [who, steps])
+				return
+	check(faces > 0, "skinned clothing")
+
+
+func test_ponytail_settles_only_when_free_to_move() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	for top: int in [BodyParams.Top.SHIRT, BodyParams.Top.HOODIE]:
+		for bag: int in [BodyParams.Bag.NONE, BodyParams.Bag.PACK]:
+			var p := BodyParams.from_identity(Cast.RESIDENTS[1])
+			p.top = top
+			p.bag = bag
+			var pose := HumanPose.new(p)
+			# Isolate walking speed from the oscillation of the tie.
+			pose._hair_motion(0.0)
+			var free := top == BodyParams.Top.SHIRT and bag == BodyParams.Bag.NONE
+			for gait: Vector2 in [Vector2.ZERO, Vector2(1, 0), Vector2.ONE]:
+				pose.w_walk = gait.x
+				pose.w_run = gait.y
+				pose._hair_motion(1.0 / 60.0)
+				var shift := (pose.rot[HumanSkeleton.TAIL] * (0.25 * Vector3.DOWN)).z
+				if free and gait == Vector2(1, 0):
+					check(shift > 0.010 and shift < 0.018, "walk brings the free end nearer the shirt")
+				else:
+					check_near(shift, 0.0, 0.0001, "respect the hood, pack and running lift")
 
 
 func test_hair_walk_turn_and_settle() -> void:

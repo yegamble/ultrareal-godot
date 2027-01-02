@@ -296,6 +296,7 @@ def report(frame, samples, times):
     webbing = pose.get("webbing", {})
     guide = pose.get("guide", {})
     transform = pose.get("rig_transform", {})
+    upper = pose.get("upper", {})
     aim = pose.get("aim", {})
     spine = pose.get("spine", {})
     eyes = pose.get("eyes", {})
@@ -313,6 +314,7 @@ def report(frame, samples, times):
         ("webbing_window", webbing.get("start_us"), webbing.get("duration_us")),
         ("guide_window", guide.get("start_us"), guide.get("duration_us")),
         ("rig_transform_window", transform.get("start_us"), transform.get("duration_us")),
+        ("upper_window", upper.get("start_us"), upper.get("duration_us")),
         ("aim_window", aim.get("start_us"), aim.get("duration_us")),
         ("spine_window", spine.get("start_us"), spine.get("duration_us")),
         ("eyes_window", eyes.get("start_us"), eyes.get("duration_us")),

@@ -439,6 +439,9 @@ func test_individual_rig_interval_excludes_neighbours() -> void:
 
 
 static func _pose_windows(parts: Dictionary, counts: Dictionary, frame_start: int) -> void:
+	var upper := int(counts.get(&"upper_start_us", -1))
+	if upper >= frame_start:
+		parts["upper"] = {"start_us": upper - frame_start, "duration_us": int(counts.upper_max_us)}
 	var gaze := int(counts.get(&"gaze_start_us", -1))
 	if gaze >= frame_start:
 		var spine := int(counts.spine_start_us)
@@ -470,9 +473,11 @@ func test_individual_pose_windows() -> void:
 	var probing := FrameProbe.enabled
 	FrameProbe.set_enabled(true)
 	var start := FrameProbe.begin()
-	var finish := FrameProbe.end(&"people.pose_upper", start)
+	var finish := FrameProbe.end(&"people.pose_balance", start)
 	for offset: int in [12, 80, 156]:
 		var elapsed := 60 if offset == 80 else 5
+		FrameProbe.record_peak(&"people.pose_upper", 3000 + offset, 64 if offset == 12 else 25,
+				&"upper_start_us", &"upper_max_us")
 		FrameProbe.record_peak(&"people.upper_leg_gap", 3000 + offset - 10, 8 if offset == 156 else 1,
 				&"upper_leg_gap_start_us", &"upper_leg_gap_max_us")
 		if FrameProbe.record_peak(&"people.pose_guide", 3000 + offset, elapsed, &"guide_start_us", &"guide_max_us"):
@@ -485,7 +490,9 @@ func test_individual_pose_windows() -> void:
 	FrameProbe.set_enabled(probing)
 	var parts := {}
 	_pose_windows(parts, counts, 3000)
-	check_eq(totals[&"people.pose_upper"], finish - start, "upper phase and gap share an exact boundary")
+	check_eq(totals[&"people.pose_balance"], finish - start, "phase ends at the returned tick")
+	check_eq(totals[&"people.pose_upper"], 114, "all upper steps contribute once")
+	check_eq(parts.upper, {"start_us": 12, "duration_us": 64}, "slowest upper step independent of gaze and gaps")
 	check_eq(totals[&"people.upper_leg_gap"], 10, "sum includes each probe gap")
 	check_eq(parts.upper_leg_gap, {"start_us": 146, "duration_us": 8}, "longest gap independent of reach")
 	check_eq(totals[&"people.pose_guide"], 70, "sum includes all three intervals")
@@ -501,6 +508,7 @@ func test_individual_pose_windows() -> void:
 	check_eq(parts.eyes, {"start_us": 260, "duration_us": 2}, "attention and cheek")
 	parts.clear()
 	_pose_windows(parts, counts, 3400)
+	check(not parts.has("upper"), "reject stale upper step")
 	check(not parts.has("upper_leg_gap"), "reject stale gap")
 	check(not parts.has("webbing"), "reject stale bag interval")
 	check(not parts.has("spine"), "reject a previous step")
@@ -870,8 +878,13 @@ func _walk(transport: String, preset: String = "High") -> void:
 			parts["upper_leg_gap_ms"] = int(fr.get(&"people.upper_leg_gap", 0)) * 0.001
 			parts["total_ms"] = pose_us * 0.001
 			# These overlap pose_upper and must stay out of the total.
+			var upper_gap := int(fr.get(&"people.pose_upper", 0))
 			for key: StringName in [&"people.upper_targets", &"people.upper_gaze_spine", &"people.upper_arms", &"people.upper_hair"]:
-				parts[key] = int(fr.get(key, 0)) * 0.001
+				var step_us := int(fr.get(key, 0))
+				parts[key] = step_us * 0.001
+				upper_gap -= step_us
+			# This is a sum of gaps. Only the timed step has a single window.
+			parts["upper_probe_gap_ms"] = upper_gap * 0.001
 			# Nested in pose_legs, excluding satchel and lap adjustments.
 			parts["leg_pairs_ms"] = int(cnt.get(&"leg_pair_us", 0)) * 0.001
 			parts["slowest_leg_pair_ms"] = int(cnt.get(&"slowest_leg_pair_us", 0)) * 0.001
@@ -1069,6 +1082,7 @@ func _walk(transport: String, preset: String = "High") -> void:
 				check(slowest.was_hidden or slowest.snap_us == 0, "no snap on a continuing walk")
 				check_eq(slowest.drive_us + slowest.pose_us + slowest.prep_us + slowest.write_us,
 					roundi(people_peak.crowd_slowest_ms * 1000.0), "count re-entry time once")
+		check(people_peak.pose.upper_probe_gap_ms >= 0.0, "upper stages fit inside the upper pose")
 		check(people_peak.pose.leg_probe_gap_ms >= -0.001, "all leg adjustments fit inside leg phase")
 		check(people_peak.pose.near_breakdown.other_ms >= -0.001, "all near timings fit inside near update")
 		check(people_peak.pose.other_ms >= 0.0 and people_peak.pose.steps >= people_peak.near, "solver substeps fit inside near poses")

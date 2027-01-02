@@ -501,6 +501,17 @@ class WalkTraceTest(TestCase):
         for key in parts:
             self.assertEqual(data[key + "_window"]["wait_sites"], {key: 1})
 
+    def test_upper_step_uses_one_call_even_if_the_longest_gaze_was_elsewhere(self):
+        rows = [(40, 1, 0, "R", "", 0, 0, None), (110, 1, 2, "S", "step", 5, 0, None),
+                (130, 1, 2, "S", "eyes", 6, 0, None), (301, 2, 7, "R", "", 9, 0, None)]
+        pose = {"people.pose_upper": 52, "upper_probe_gap_ms": 12,
+                "eyes": dict(start_us=75672, duration_us=15000)}
+        self.assertNotIn("upper_window", self.report(rows, pose=pose))
+        pose["upper"] = dict(start_us=55672, duration_us=20000)
+        data = self.report(rows, pose=pose)
+        self.assertEqual(data["upper_window"]["wait_sites"], {"step": 1})
+        self.assertEqual(data["eyes_window"]["wait_sites"], {"eyes": 1})
+
     def test_upper_leg_gap_excludes_adjacent_solver_samples(self):
         rows = [(40, 1, 0, "R", "", 0, 0, None), (99, 1, 2, "S", "upper", 4, 0, None),
                 (110, 1, 2, "S", "gap", 5, 0, None), (121, 1, 2, "S", "legs", 6, 0, None),

@@ -2643,6 +2643,50 @@ func test_capsule_boundaries_between_render_updates() -> void:
 	sys.rebase(Vector3.RIGHT)
 	sys._physics_process_body(0.016)
 	check_eq(p.body_target, p.pose.root * local_center, "a rebase moves an otherwise unchanged capsule")
+	# The body can survive a new identity. Derive the offset from the new
+	# height but keep sampling the current hips and orientation each tick.
+	for height: float in [1.55, 1.89]:
+		sys._on_identity([_ident(1, 1, 30, height)])
+		p.pose.w_sit = 1.0
+		p.pose.hips_pos = Vector3(0.1, 0.23, -0.15)
+		p.pose.root = Transform3D(Basis(Vector3.RIGHT, 0.1), p.pos)
+		sys._physics_process_body(0.016)
+		var centre := p.pose.hips_pos + Vector3(0, 0.25 * p.params.height / 1.75, 0)
+		check_eq(p.body_target, p.pose.root * centre, "seated offset follows height %.2f" % height)
+		var shape := PhysicsServer3D.body_get_shape(p.body, 0)
+		var size: Dictionary = PhysicsServer3D.shape_get_data(shape)
+		check_near(size.height, height * 0.62, 0.00001, "new seated height")
+		check_near(size.radius, sys._capsule_radius(p), 0.00001, "new shoulder width")
+
+
+func test_capsule_resize_at_unchanged_centre() -> void:
+	var sys := _system()
+	sys.set_process(false)
+	sys.set_physics_process(false)
+	sys._on_identity([_ident(1, 1, 30, 1.75)])
+	var p := sys.person(1)
+	p.visible = true
+	sys._physics_process_body(0.016)
+	var body := p.body
+	var shape := PhysicsServer3D.body_get_shape(body, 0)
+	var standing := p.body_target
+	p.pose.hips_pos = p.capsule_offset - p.seated_capsule_offset
+	var before := FrameProbe.enabled
+	FrameProbe.set_enabled(true)
+	p.pose.w_sit = 0.51
+	sys._physics_process_body(0.016)
+	check_eq(p.body_target, standing, "centre stays fixed at the transition")
+	var seated: Dictionary = PhysicsServer3D.shape_get_data(shape)
+	check_near(seated.height, 1.085, 0.00001, "standing shape shrinks in place")
+	check(FrameProbe.take().has(&"people.body_write"), "shape change is timed")
+	sys._physics_process_body(0.016)
+	check(not FrameProbe.take().has(&"people.body_write"), "unchanged seat needs no writes")
+	FrameProbe.set_enabled(before)
+	p.pose.w_sit = 0.5
+	sys._physics_process_body(0.016)
+	var upright: Dictionary = PhysicsServer3D.shape_get_data(shape)
+	check_eq(p.body, body, "keep the active body")
+	check_near(upright.height, 1.75, 0.00001, "restore standing height at the boundary")
 
 
 func test_recycled_capsule_starts_at_new_owner() -> void:
@@ -2717,6 +2761,10 @@ func test_near_pose_trace_covers_recovery() -> void:
 		check(times.has(key), "timed %s" % key)
 		upper_us += int(times.get(key, 0))
 	check(upper_us <= int(times.get(&"people.pose_upper", 0)), "upper timings nested within pose")
+	var upper_start := int(counts.get(&"upper_start_us", -1))
+	var upper_peak := int(counts.get(&"upper_max_us", -1))
+	check(upper_peak > 0 and upper_peak <= int(times[&"people.pose_upper"]), "single upper step within recovery sum")
+	check(upper_start >= start and upper_start + upper_peak <= start + elapsed, "upper window within recovery")
 	var gaze := int(counts.get(&"gaze_start_us", -1))
 	var spine := int(counts.get(&"spine_start_us", -1))
 	var eyes := int(counts.get(&"eyes_start_us", -1))
@@ -2978,6 +3026,50 @@ func test_vehicle_glance_budget() -> void:
 	ps._watch_passing(observer, traffic)
 	check(observer.pose.look_at_dir.x == 3.0, "second car visible past the wall")
 	traffic.free()
+
+
+func test_passing_gaze_shares_height_and_returns_to_level() -> void:
+	const Cast = preload("res://devtools/people_five_metres.gd")
+	const HEADING := -0.78
+	var body := BodyParams.from_identity(Cast.RESIDENTS[1])
+	var facing := Basis(Vector3.UP, HEADING)
+	for hz: int in [30, 60, 120]:
+		for rise: float in [-0.48, 0.48, -0.15]:
+			var pose := HumanPose.new(body)
+			pose.outdoors = true
+			pose.snap(Vector3.ZERO, HEADING)
+			pose._look_timer = 3.0  # Return straight ahead, without a second glance.
+			var dt := 1.0 / hz
+			var label := "rise %.2f at %d Hz" % [rise, hz]
+			var worst := 0.0
+			# The passer approaches off centre, finishing 1.25 m away.
+			for tick: int in hz:
+				var distance := 0.8 * (1.0 - (tick + 1) * dt)
+				pose.look_at_dir = facing * Vector3(0.52, rise, 1.14 + distance)
+				pose.update(dt)
+				if tick >= 2 * hz / 3:
+					var head := (pose.root * pose.fk()[HumanSkeleton.HEAD]).basis
+					worst = maxf(worst, _eye_axis(head, pose.attention).angle_to(pose.look_at_dir))
+			check(pose.attention.w == 1.0 and worst < deg_to_rad(1.0),
+				"%s gaze misses by %.2f degrees" % [label, rad_to_deg(worst)])
+			if absf(rise) < 0.2:
+				check(absf((pose.head_rotation() * Vector3.BACK).y) < 0.02, label + " small glance stays in the eyes")
+				continue
+			check(signf(rise) * pose.attention.y > 0.0 and absf(pose.attention.y) < 0.009, label + " eyes retain travel")
+			var pitch := asin((pose.head_rotation() * Vector3.BACK).y)
+			pose.look_at_dir = Vector3.ZERO
+			for tick: int in hz / 10:
+				pose.update(dt)
+				if tick == 0:
+					var released := asin((pose.head_rotation() * Vector3.BACK).y)
+					check(absf(released - pitch) < deg_to_rad(24.0) * dt, label + " ease into the return")
+			var returning := (pose.root * pose.fk()[HumanSkeleton.HEAD]).basis
+			check(pose.attention.w == 1.0 and signf(rise) * returning.z.y > 0.08 and _eye_axis(returning, pose.attention).angle_to(facing.z) < deg_to_rad(1.0),
+				label + " gaze levels before the neck")
+			for tick: int in hz:
+				pose.update(dt)
+			check(pose.attention == Vector4.ZERO and absf((pose.head_rotation() * Vector3.BACK).y) < 0.02,
+				label + " undo the tilt before resuming idle")
 
 
 func test_passing_gaze_release() -> void:
