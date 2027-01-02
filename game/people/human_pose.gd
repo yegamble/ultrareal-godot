@@ -176,6 +176,8 @@ var _heading_s: float = 0.0
 var _hair_anchor := Vector3.ZERO
 var _hair_ready := false
 var _tail_settle := 0.0
+var _tail_pivot := Vector3.ZERO
+var _tail_bent := false
 var _hair_angle := Vector2.ZERO
 var _hair_rate := Vector2.ZERO
 var _last_pos := Vector3.ZERO
@@ -196,6 +198,7 @@ var _swing: float = 0.0
 var _swing_scale: float
 var _breath_period: float
 var _strap_reach: float
+var _pocket_roll: float = 0.07
 var _bias: float = 0.0
 var _shoulder_rise: float
 var _shoulder_slant: float
@@ -228,10 +231,14 @@ var inner_shape := Vector4.ZERO
 var _walk_curl := Vector2.ZERO
 var _satchel_pivot := Vector3.ZERO
 var _satchel_room := 0.0
+var _satchel_wrist := Vector3.ZERO
+# A hand without a strap to support sits beside the front pocket.
+const POCKET_PITCH := -0.235
+const POCKET_BEND := 0.72
 const PACK_INWARD: float = 0.34
 const SATCHEL_REACH_TIME: float = 0.25
 const SATCHEL_SHIFT: float = 0.77
-enum S { SPINE_P, CHEST_P, HEAD_P, ARM_L_P, ARM_R_P, ARM_L_R, ARM_R_R, ELB_L, ELB_R, LEAN, IN_L, IN_R, LOAD, PALM, WRIST, STRAP, TRAIL_L, TRAIL_R, LAP, SATCHEL_REACH, PASS_TURN, COUNT }
+enum S { SPINE_P, CHEST_P, HEAD_P, ARM_L_P, ARM_R_P, ARM_L_R, ARM_R_R, ELB_L, ELB_R, LEAN, IN_L, IN_R, LOAD, PALM, WRIST, STRAP, TRAIL_L, TRAIL_R, LAP, SATCHEL_REACH, PASS_TURN, SATCHEL_HOLD, COUNT }
 
 
 func _init(params: BodyParams) -> void:
@@ -250,6 +257,7 @@ func _init(params: BodyParams) -> void:
 	_stature_scale = p.height / 1.75
 	if p.hair_style == BodyParams.HAIR_PONYTAIL and p.bag != BodyParams.Bag.PACK:
 		_tail_settle = 0.058 * p.ponytail_room()
+		_tail_pivot = HumanMesh.ponytail_pivot(p)
 	_hip_height = p.hip_y
 	_heel_pivot_distance = _heel_back()
 	ankle_h = joints[HumanSkeleton.L_FOOT].y
@@ -284,6 +292,11 @@ func _init(params: BodyParams) -> void:
 	var style: int = posmod(p.seed, 13)
 	if p.age >= 13.0 and style <= Carriage.RIGHT:
 		_carriage = style
+	if _carriage == Carriage.LEFT or _carriage == Carriage.RIGHT:
+		# Keep the palm outside the hip as shoulder width and the
+		# preferred shoulder slope vary between residents.
+		var room := (p.hip_half_w - p.shoulder_half) / p.elbow_drop
+		_pocket_roll = maxf(0.03, 0.10 + 0.55 * room) + (0.042 if _carriage == Carriage.RIGHT else -0.042) * _bias
 	_street_carriage = _carriage
 	# A satchel crosses from right shoulder to left hip. Occasionally
 	# steady the strap with the right hand. Packs have a strap each side.
@@ -293,6 +306,19 @@ func _init(params: BodyParams) -> void:
 		_satchel_pivot.z += BodyParams.SATCHEL_STANDOFF * p.stoop * p.height / 1.75
 		_satchel_room = clampf(0.10 + (p.hip_half_w - p.shoulder_half) / p.elbow_drop, 0.045, 0.16)
 		_street_carriage = Carriage.RIGHT if steady else Carriage.FREE
+		if steady:
+			# The diagonal strap is shaded on the cloth. Allow for the
+			# inset between open panels and the resting curl in HumanMesh.
+			# Leave the thumb room over the thicker fabric at the side.
+			var panel := p.top == BodyParams.Top.JACKET or p.top == BodyParams.Top.OVERSHIRT
+			var extension := 0.0012 * (10 - posmod(p.seed, 11))
+			var finger_depth := (0.071 - extension - (p.ease * 0.67 if panel else 0.0)) * _stature_scale + p.bust * 0.10
+			var thumb_depth := 0.044 * _stature_scale + p.bust * 0.49
+			_satchel_wrist = Vector3(-0.126, -0.044, p.ease) * _stature_scale
+			# Smaller rigs have proportionally longer hands. Keep the
+			# fingertips on the diagonal as that extra length grows.
+			_satchel_wrist.x -= p.hand_len - 0.108 * p.height
+			_satchel_wrist.z += p.chest_d * 0.52 + maxf(finger_depth, thumb_depth) - joints[HumanSkeleton.CHEST].z
 	elif p.bag == BodyParams.Bag.PACK and steady:
 		_street_carriage = Carriage.LEFT if _bias > 0.0 else Carriage.RIGHT
 	_pelvis_h = p.hip_y
@@ -472,7 +498,8 @@ func _sanitize_inputs() -> bool:
 
 ## True when every output and all state carried to the next frame is finite.
 func is_finite_pose() -> bool:
-	if _hair_ready and not (_hair_anchor.is_finite() and _hair_angle.is_finite() and _hair_rate.is_finite()):
+	if _hair_ready and not (_hair_anchor.is_finite() and _hair_angle.is_finite()
+			and _hair_rate.is_finite() and off[HumanSkeleton.TAIL].is_finite()):
 		return false
 	if not (hips_pos.is_finite() and root.is_finite() and _last_pos.is_finite()):
 		return false
@@ -1147,6 +1174,13 @@ func _reset_hair() -> void:
 	_hair_rate = Vector2.ZERO
 	rot[HumanSkeleton.LOOSE_HAIR] = Quaternion.IDENTITY
 	rot[HumanSkeleton.TAIL] = Quaternion.IDENTITY
+	if _tail_bent:
+		_release_tail()
+
+
+func _release_tail() -> void:
+	_tail_bent = false
+	off[HumanSkeleton.TAIL] = joints[HumanSkeleton.TAIL] - joints[HumanSkeleton.HEAD]
 
 
 # Follow the movement of the attachment, independent of world origin.
@@ -1185,6 +1219,7 @@ func _hair_motion(dt: float) -> void:
 			swing *= 0.72
 	# Limit inward travel at the back and lift slightly at a lateral extreme.
 	var pitch: float = maxf(swing.y, -0.024) + 0.4 * swing.x * swing.x
+	var bend := 0.0
 	if tied:
 		# Let the ends hang below the tie as the head tips. The neck
 		# and head cancel 90% of the torso pitch. Reuse those smoothed
@@ -1200,8 +1235,23 @@ func _hair_motion(dt: float) -> void:
 		var shoulder := absf(_s[S.PASS_TURN])
 		if shoulder > 0.0:
 			var lift := shoulder * (1.25 if p.bag == BodyParams.Bag.PACK else 1.0)
-			pitch += lift * smoothstep(0.82, 1.07, absf(_look_yaw))
-	rot[HumanSkeleton.TAIL if tied else HumanSkeleton.LOOSE_HAIR] = Quaternion(Vector3.BACK, swing.x) * Quaternion(Vector3.RIGHT, pitch)
+			lift *= smoothstep(0.82, 1.07, absf(_look_yaw))
+			pitch += lift
+			if p.bag != BodyParams.Bag.PACK:
+				bend = 1.25 * lift
+	var hair := Quaternion(Vector3.BACK, swing.x) * Quaternion(Vector3.RIGHT, pitch)
+	if bend > 0.0:
+		# Let the free end fall more vertically around its lifted tip.
+		# The tie has no tail weight. The rising weights below it bow
+		# the middle out while the tip keeps its shoulder clearance.
+		var fall := Quaternion(Vector3.RIGHT, -bend)
+		_tail_bent = true
+		var rest := joints[HumanSkeleton.TAIL] - joints[HumanSkeleton.HEAD]
+		off[HumanSkeleton.TAIL] = rest + hair * (_tail_pivot - fall * _tail_pivot)
+		hair *= fall
+	elif _tail_bent:
+		_release_tail()
+	rot[HumanSkeleton.TAIL if tied else HumanSkeleton.LOOSE_HAIR] = hair
 
 
 func _walking_look(dt: float, walk: float) -> float:
@@ -1295,6 +1345,7 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	var palm: float = 0.0
 	var wrist: float = 0.0
 	var strap: float = 0.0
+	var satchel_hold := 0.0
 	var inward_l: float = 0.0
 	var inward_r: float = 0.0
 	var carriage: int = _street_carriage if outdoors else _carriage
@@ -1327,10 +1378,13 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	if carriage != Carriage.FREE and not sitting and not airborne and (activity == ACT_IDLE or activity == ACT_WALK):
 		var hold: float = (1.0 - w_run) * (1.0 - crouch)
 		var pack: bool = outdoors and bag == BodyParams.Bag.PACK
+		var empty := not outdoors or bag == BodyParams.Bag.NONE
 		# Direct the elbow around the clothed torso. Open the hinge by
 		# the same amount so the palm continues to face the strap.
-		var fold: float = (2.68 if pack else 2.61) - _strap_reach
-		var across: float = 0.63 if pack else 0.78
+		var reach := POCKET_PITCH if empty else _strap_reach
+		var fold := POCKET_BEND if empty else (2.68 if pack else 2.61) - reach
+		var across := 0.15 if empty else (0.63 if pack else 0.78)
+		var outward := _pocket_roll if empty else 0.105
 		match carriage:
 			Carriage.LOW:
 				arm_l = lerpf(arm_l, -0.36 - 0.12 * swing, hold)
@@ -1342,15 +1396,17 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 				inward_l = 0.055 * hold
 				inward_r = 0.055 * hold
 			Carriage.LEFT:
-				arm_l = lerpf(arm_l, _strap_reach - 0.07 * swing, hold)
+				arm_l = lerpf(arm_l, reach - 0.07 * swing, hold)
 				elb_l = lerpf(elb_l, fold, hold)
-				roll_l += 0.105 * hold
+				roll_l += outward * hold
 				inward_l = across * hold
 			Carriage.RIGHT:
-				arm_r = lerpf(arm_r, _strap_reach + 0.07 * swing, hold)
+				arm_r = lerpf(arm_r, reach + 0.07 * swing, hold)
 				elb_r = lerpf(elb_r, fold, hold)
-				roll_r += 0.105 * hold
+				roll_r += outward * hold
 				inward_r = across * hold
+				if outdoors and _satchel_wrist != Vector3.ZERO and reaction == REACT_NONE:
+					satchel_hold = hold
 	# As weight settles, relax one forearm forward. Let the elbow
 	# clear the hip first. Existing arm smoothing trails the pelvis.
 	if activity == ACT_IDLE and outdoors and not sitting and not airborne and reaction == REACT_NONE and carriage != Carriage.LOW:
@@ -1750,6 +1806,13 @@ func _upper_body(dt: float, trace_near: bool = false, recover: bool = false) -> 
 	_s[S.TRAIL_R] = lerpf(_s[S.TRAIL_R], lag_r, arms)
 	rot[HumanSkeleton.L_HAND] = Quaternion(Vector3.RIGHT, -0.1 + clampf((_s[S.ELB_L] - 0.22) * 0.55, -0.12, 0.42) - _s[S.IN_L] * 0.87 + _s[S.TRAIL_L])
 	rot[HumanSkeleton.R_HAND] = Quaternion(Vector3.RIGHT, -0.1 + clampf((_s[S.ELB_R] - 0.22) * 0.55, -0.12, 0.42) - _s[S.IN_R] * 0.87 + _s[S.TRAIL_R])
+	if satchel_hold != 0.0 or _s[S.SATCHEL_HOLD] > 0.0:
+		var weight := lerpf(_s[S.SATCHEL_HOLD], satchel_hold, arms)
+		if satchel_hold == 0.0 and weight < 0.001:
+			weight = 0.0
+		_s[S.SATCHEL_HOLD] = weight
+		if weight > 0.16:
+			_steady_satchel(smoothstep(0.16, 0.90, weight))
 	# Ease the fingers open on the forward swing. Use the arm's actual
 	# bend so a short step doesn't produce a full grasp. The hand follows
 	# the elbow with a delay and the smaller fingers curl further.
@@ -1897,7 +1960,21 @@ func _reach_arm(arm: int, parent: Quaternion, reach: Vector3, bend: Vector3, for
 	rot[arm + 2] = rot[arm + 2].slerp(lower_q.inverse() * hand_q, weight)
 
 
+# Rest the right fingertips across the diagonal on the shirt. Work in
+# chest space so the wrist follows a turn with the cloth. Allow room for
+# the sleeve under the bent arm and for the depth of the fabric.
+func _steady_satchel(weight: float) -> void:
+	var arm := HumanSkeleton.R_UPPER_ARM
+	var parent := rot[HumanSkeleton.R_SHOULDER]
+	var shoulder := off[HumanSkeleton.R_SHOULDER] + parent * off[arm]
+	var fingers := Vector3(0.65, 0.77, -0.14).normalized()
+	var palm := Vector3.FORWARD.slide(fingers).normalized()
+	var bend := Vector3(-0.64 - 0.20 * smoothstep(0.65, 1.0, p.build), -1.0, 0.0)
+	_reach_arm(arm, parent, _satchel_wrist - shoulder, bend, fingers, palm, off[arm + 1].length(), off[arm + 2].length(), weight)
+
+
 func rest_hands() -> void:
+	_s[S.SATCHEL_HOLD] = 0.0
 	_s[S.SATCHEL_REACH] = 0.0
 	_s[S.LAP] = 0.0
 	_walk_curl = Vector2.ZERO
@@ -2476,8 +2553,12 @@ func _crowd_arms(sitting: float, turn: float = -1.0) -> float:
 			Carriage.LOW:
 				return _pack_arms(-0.36, 1.17, -0.36, 1.17)
 			Carriage.LEFT:
+				if not outdoors or p.bag == BodyParams.Bag.NONE:
+					return _pack_arms(POCKET_PITCH, POCKET_BEND, r, flex + swing * 0.4)
 				return _pack_arms(0.08, 2.37, r, flex + swing * 0.4)
 			Carriage.RIGHT:
+				if not outdoors or p.bag == BodyParams.Bag.NONE:
+					return _pack_arms(l, flex - swing * 0.4, POCKET_PITCH, POCKET_BEND)
 				return _pack_arms(l, flex - swing * 0.4, 0.08, 2.37)
 			Carriage.FREE:
 				if activity == ACT_WALK and (not outdoors or p.bag == BodyParams.Bag.NONE):

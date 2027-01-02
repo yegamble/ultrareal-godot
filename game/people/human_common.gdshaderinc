@@ -556,6 +556,11 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 				// hair and pale flowing locks. Retain fine shafts up close.
 				if (L.hair.b <= 0.11) {
 					lock_count = 26.0;
+					// The upper sweep of dense black hair catches skylight.
+					// Keep the roots dark and fade the extra return where
+					// neighbouring locks merge near the silhouette.
+					separated = broad * smoothstep(0.70, 0.93, coord) * max(0.0, 1.0 - 30.0 * L.hair.r);
+					albedo += vec3(0.010 * separated);
 				}
 				broad *= 0.51;
 			}
