@@ -3943,6 +3943,17 @@ static func _tail_length(phase: float, scale: float) -> float:
 	return (0.235 + 0.064 * cos(phase)) * scale
 
 
+# In tail space the outer lock ends about 16 mm below the main taper.
+# Use the length of this cut and allow for the depth of the back.
+static func ponytail_pivot(params: BodyParams) -> Vector3:
+	var scale := params.height / 1.75
+	var phase := TAU * float(posmod(params.seed, 43)) / 43.0
+	var length := _tail_length(phase, scale)
+	var depth := (0.122 if params.top == BodyParams.Top.HOODIE else 0.100) * scale
+	depth += length * params.stoop * 0.12 + scale * maxf(0.0, params.clothed_back_depth() - 0.154)
+	return Vector3(0.0, -length - 0.017 * params.head_h / 0.23, -depth)
+
+
 # Ease over the rim through 38 degrees. The last two rings turn
 # together so the penultimate ring clears the pack during a nod.
 static func _pack_bend(length: float, lower: float) -> Vector3:

@@ -2,7 +2,7 @@
 
 Steps 1 and 2 of 3. [`HumanAnatomy`](../../game/people/human_anatomy.gd) measures the joint angles of a posed rig and compares them with what living joints can do. [`test_anatomy.gd`](../../game/tests/test_anatomy.gd) tests the validator on synthetic poses. [`test_pose_limits.gd`](../../game/tests/test_pose_limits.gd) runs today's animation through it. [`test_gait.gd`](../../game/tests/test_gait.gd) compares the walk with measured human gait. Step 1 added the validator. Step 2 replaced the leg motion.
 
-**Result: the poses break limits in 17 combinations of activity, joint and axis, down from 56.** No near-tier leg error is left in the sweep. The rest are 16 elbow entries and the shoulder in distress. The test lists them in `KNOWN`. A new error fails the test, and so does an entry that no longer occurs. Making an existing error worse does not fail it. The first sweep found 57: the crowd's hip passed its limit by 1.0 degree, and a later change to the crowd's gait on `main` brought it back inside.
+**Result: the poses break limits in 7 combinations of activity, joint and axis, down from 46.** No near-tier leg error is left in the sweep. The rest are 6 elbow entries and the shoulder in distress. The test lists them in `KNOWN`. A new error fails the test, and so does an entry that no longer occurs. Making an existing error worse does not fail it. The first sweep found 57. Later changes on `main` removed eleven: the crowd's hip passed its limit by 1.0 degree until the crowd's gait changed, and the elder's hold on the satchel strap bent the elbow 26.1 degrees sideways in ten groups until the hold changed.
 
 ## What is checked
 
@@ -132,31 +132,21 @@ Canonical male, female, child and elder at 60 Hz after a warm-up. Walks at 0.6, 
 
 | Group | Joint | Axis | Level | Worst | Frames | Bodies | Worst case flex / abd / twist |
 |---|---|---|---|---|---|---|---|
-| bumped: stop | elbow | sideways bend | limit error | 26.1 deg (elder) | 450 of 1800 | elder | 127 / -31 / -6 |
-| bumped: stumble | elbow | sideways bend | limit error | 26.1 deg (elder) | 270 of 1800 | elder | 127 / -31 / -6 |
-| crouch | elbow | sideways bend | limit error | 8.8 deg (elder) | 32 of 960 | elder | 105 / -14 / 6 |
 | distress | elbow | sideways bend | limit error | 31.7 deg (elder) | 2400 of 2400 | all | 131 / -37 / -10 |
 | distress | shoulder | swing | limit error | 52.4 deg (child) | 1107 of 2400 | all | 115 / -69 / -76 |
-| idle | elbow | sideways bend | limit error | 28.9 deg (child) | 1560 of 3840 | child, elder | 134 / -34 / -7 |
-| jump | elbow | sideways bend | limit error | 26.1 deg (elder) | 439 of 1440 | all | 127 / -31 / -6 |
-| run | elbow | sideways bend | limit error | 6.8 deg (elder) | 1219 of 2160 | all | 101 / -12 / 7 |
+| idle | elbow | sideways bend | limit error | 28.9 deg (child) | 600 of 3840 | child | 134 / -34 / -7 |
+| jump | elbow | sideways bend | limit error | 4.0 deg (male) | 292 of 1440 | all | 95 / -9 / 9 |
+| run | elbow | sideways bend | limit error | 4.0 deg (male) | 1038 of 2160 | all | 95 / -9 / 9 |
 | sit | elbow | sideways bend | limit error | 23.4 deg (male) | 720 of 720 | all | 51 / -28 / 40 |
-| slope down | elbow | sideways bend | limit error | 26.1 deg (elder) | 240 of 960 | elder | 127 / -31 / -6 |
-| slope up | elbow | sideways bend | limit error | 26.1 deg (elder) | 240 of 960 | elder | 127 / -31 / -6 |
 | talk seated | elbow | sideways bend | limit error | 0.9 deg (elder) | 18 of 2400 | elder | 84 / -6 / -41 |
-| turn r=1.5 m | elbow | sideways bend | limit error | 26.1 deg (elder) | 300 of 1200 | elder | 127 / -31 / -6 |
-| turn r=5 m | elbow | sideways bend | limit error | 26.1 deg (elder) | 300 of 1200 | elder | 127 / -31 / -6 |
-| uneven ground | elbow | sideways bend | limit error | 26.1 deg (elder) | 300 of 1200 | elder | 127 / -31 / -6 |
-| walk start/stop | elbow | sideways bend | limit error | 26.1 deg (elder) | 360 of 1440 | elder | 127 / -31 / -6 |
-| walk | elbow | sideways bend | limit error | 26.1 deg (elder) | 960 of 3840 | elder | 127 / -31 / -6 |
 
-No errors: crouch walk, crowd walk, work, standing talk, sleep.
+No errors: walk, walk start/stop, turns, slopes, uneven ground, bumps, crouch, crouch walk, crowd walk, work, standing talk, sleep.
 
 ### Causes
 
 "Checked" means a separate calculation from raw joint positions agreed with the validator. The rest is read from the code.
 
-- **Elbow sideways bend** (checked). The forearm folds about the model's sideways axis (`_upper_body`), but the upper arm hangs 8 degrees off that axis's perpendicular. The offset grows with the bend, so it shows in the strap hold and with hands to the head. On the lap the cause is different: the reach (`_reach_arm`) shares 60% of the palm's roll with the upper arm, which turns the hinge away from the bend. The reported angle is the sideways part of the swing vector and grows with flexion. At 127 degrees of flexion the 31 reported degrees are a 10 degree sideways lean of the forearm, still twice the hard stop.
+- **Elbow sideways bend** (checked). The forearm folds about the model's sideways axis (`_upper_body`), but the upper arm hangs 8 degrees off that axis's perpendicular. The offset grows with the bend, so it shows with hands to the head, and it showed in the elder's strap hold until that hold changed on `main`. On the lap the cause is different: the reach (`_reach_arm`) shares 60% of the palm's roll with the upper arm, which turns the hinge away from the bend. The reported angle is the sideways part of the swing vector and grows with flexion. In that earlier strap hold, at 127 degrees of flexion, the 31 reported degrees were a 10 degree sideways lean of the forearm, still twice the hard stop.
 - **Shoulder in distress** (checked, both elbows cross to the midline at head height). The outward roll is applied outside the pitch, so once the arm is above shoulder height it swings the arm inward.
 - **Hip extension in the crowd** is a warning only, 7.0 degrees past the normal range. The trailing leg reaches back from an upright pelvis. Only the thigh angle exists there, so the pelvis cannot share it.
 
@@ -222,7 +212,7 @@ The test prints all of them. Summed over groups:
 | ankle | dorsiflexion | limit | 15.2 deg in crouch walk | 1058 | 7 groups |
 | clavicle | backward roll | limit | 2.8 deg in jump | 790 | 12 groups |
 | clavicle | swing | limit | 3.1 deg in jump | 135 | jump, run, talk standing |
-| elbow | sideways bend | limit | 5.5 deg in bumped: stumble | 25796 | 18 groups |
+| elbow | sideways bend | limit | 5.5 deg in jump | 25765 | 18 groups |
 | head | swing | limit | 3.2 deg in distress | 70 | distress |
 | hip | swing | limit | 13.1 deg in walk start/stop | 1785 | 9 groups |
 | shoulder | external rotation | limit | 11.3 deg in distress | 970 | distress |

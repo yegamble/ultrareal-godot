@@ -3437,3 +3437,31 @@ func test_passing_shoulders_reset_when_the_rig_changes() -> void:
 			pose.resume_near_face()
 		pose.update(DT)
 		check(absf(_passing_shoulder_turn(pose)) < 0.002, "no stale torso turn on return")
+
+
+func test_empty_hand_rests_beside_the_hip_in_both_tiers() -> void:
+	for left: bool in [true, false]:
+		var body := BodyParams.from_identity(BodyParams.canonical("female" if left else "male"))
+		body.seed = 13 * 193 + (HumanPose.Carriage.LEFT if left else HumanPose.Carriage.RIGHT)
+		body.bag = BodyParams.Bag.NONE
+		var pose := HumanPose.new(body)
+		pose.outdoors = true
+		pose.snap(Vector3.ZERO, 0.0)
+		var hand := HumanSkeleton.L_HAND if left else HumanSkeleton.R_HAND
+		var side := 1.0 if left else -1.0
+		for walking: bool in [false, true]:
+			pose.activity = HumanPose.ACT_WALK if walking else HumanPose.ACT_IDLE
+			for frame: int in 120:
+				if walking:
+					pose.pos.z += 1.4 / 60.0
+				pose.update(1.0 / 60.0)
+				if frame < 60 or frame % 10 != 0:
+					continue
+				var g := pose.fk()
+				var palm := g[hand] * (Vector3.DOWN * 0.08) - g[HumanSkeleton.HIPS].origin
+				check(palm.y < 0.0 and palm.y > -0.16, "unloaded palm stays near pocket height")
+				check(side * palm.x > body.hip_half_w + 0.015, "keep palm outside trousers")
+				var joint := 6 if left else 18
+				var bend := float((int(pose._crowd_arms(0.0)) >> joint) & 63) / 24.0
+				var elbow := pose._s[HumanPose.S.ELB_L if left else HumanPose.S.ELB_R]
+				check(bend < 1.0 and absf(bend - elbow) < 0.05, "shared elbow stays close to detailed bend")

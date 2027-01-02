@@ -79,9 +79,11 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
   shows where side-lit hair and faces still need work at five metres. The
   [first authored patch](docs/reports/authored-orbit.md) covers adult brows and
   cheeks. [Wider glances](docs/reports/shoulder-follow.md) now carry into the
-  shoulders. The lifted ponytail looks stiff, the shaded crown still looks
-  solid and the satchel hand misses the diagonal strap. The rest of the head,
-  hair and body still need authored surfaces.
+  shoulders. [Satchel fingers](docs/reports/satchel-rest.md) now follow the
+  diagonal, but the wrist bends sharply in profile. The [lifted ponytail](docs/reports/ponytail-arc.md)
+  bends now but looks narrow. The dark crown loses detail in shade and the
+  lower eyelid can read as a solid line. The rest of the head, hair and body
+  still need authored surfaces.
 - DONE People move within human joint limits, step 2: legs follow measured gait in
   walk, run and jump, with key-point tests ([report](docs/reports/people-joint-limits.md)).
 - TODO Arms within human joint limits: the elbow bends sideways when folded, also

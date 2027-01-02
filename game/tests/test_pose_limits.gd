@@ -12,23 +12,13 @@ const BODIES: PackedStringArray = ["male", "female", "child", "elder"]
 ## entry that no longer occurs. Worst excess: degrees past the hard stop, or
 ## the speed as a multiple of the measured cap.
 const KNOWN: PackedStringArray = [
-	"bumped: stop|elbow|sideways bend|limit",     # 26.1 deg (elder)
-	"bumped: stumble|elbow|sideways bend|limit",  # 26.1 deg (elder)
-	"crouch|elbow|sideways bend|limit",           # 8.8 deg (elder)
 	"distress|elbow|sideways bend|limit",         # 31.7 deg (elder)
 	"distress|shoulder|swing|limit",              # 52.4 deg (child)
 	"idle|elbow|sideways bend|limit",             # 28.9 deg (child)
-	"jump|elbow|sideways bend|limit",             # 26.1 deg (elder)
-	"run|elbow|sideways bend|limit",              # 6.8 deg (elder)
+	"jump|elbow|sideways bend|limit",             # 4.0 deg (male)
+	"run|elbow|sideways bend|limit",              # 4.0 deg (male)
 	"sit|elbow|sideways bend|limit",              # 23.4 deg (male)
-	"slope down|elbow|sideways bend|limit",       # 26.1 deg (elder)
-	"slope up|elbow|sideways bend|limit",         # 26.1 deg (elder)
 	"talk seated|elbow|sideways bend|limit",      # 0.9 deg (elder)
-	"turn r=1.5 m|elbow|sideways bend|limit",     # 26.1 deg (elder)
-	"turn r=5 m|elbow|sideways bend|limit",       # 26.1 deg (elder)
-	"uneven ground|elbow|sideways bend|limit",    # 26.1 deg (elder)
-	"walk start/stop|elbow|sideways bend|limit",  # 26.1 deg (elder)
-	"walk|elbow|sideways bend|limit",             # 26.1 deg (elder)
 ]
 
 

@@ -10,7 +10,8 @@ extends "res://devtools/people_preview.gd"
 ## or blink-pulse in separate processes with --fixed-fps 60 --disable-render-loop.
 ## Blink-pulse checks for isolated dark and bright pixels during closure and reopening.
 ## Use "residents Medium check-lid" for the lower eyelid and open iris contrast.
-## Append "check-tied" to "residents Medium check-lid" for the gathered hair.
+## Append "check-tied" to "residents Medium check-lid" for the gathered hair
+## or to "residents Laptop shade" for the dark crown against the forehead.
 ## Append "check-rest" to "residents Medium check-lid" for two resting mouths.
 ## Use "residents Laptop speech" to check five open mouths in shade.
 ## Use "residents Laptop moustache" to check the dark tips above a speaking lip.
@@ -110,9 +111,10 @@ func _run(mode: String) -> void:
 		push_error("Black hair check needs an age forelock or oblique pan")
 		quit(1)
 		return
+	var laptop_shade := mode == "residents" and variant == "shade" and args[2].capitalize() == "Laptop"
 	var verify_tied := args.has("check-tied")
-	if verify_tied and (variant != "check-lid" or not valid):
-		push_error("Tied hair needs residents Medium check-lid")
+	if verify_tied and not (laptop_shade or (variant == "check-lid" and valid)):
+		push_error("Tied hair needs residents Medium check-lid or residents Laptop shade")
 		quit(1)
 		return
 	var verify_rest := args.has("check-rest")
@@ -121,7 +123,7 @@ func _run(mode: String) -> void:
 		quit(1)
 		return
 	var verify_socket := args.has("check-socket")
-	if verify_socket and (mode != "residents" or variant != "shade" or args[2].capitalize() != "Laptop"):
+	if verify_socket and not laptop_shade:
 		push_error("Socket regression needs residents Laptop shade")
 		quit(1)
 		return
@@ -297,10 +299,17 @@ func _run(mode: String) -> void:
 			return
 		quit()
 		return
-	if verify_socket and image.get_size() != Vector2i(1600, 900):
-		push_error("Socket regression needs a 1600×900 capture")
+	if laptop_shade and (verify_tied or verify_socket) and image.get_size() != Vector2i(1600, 900):
+		push_error("Shade regression needs a 1600×900 capture")
 		quit(1)
 		return
+	if laptop_shade and verify_tied:
+		var crown := shaded_tied_crown(image)
+		print("Shaded crown to forehead %.3f, lock contrast %.1f%%" % [crown.x, 100.0 * crown.y])
+		if crown.x < 0.17 or crown.x > 0.34 or crown.y < 0.075 or crown.y > 0.24:
+			push_error("Dark tied hair lost its shade or lock contrast")
+			quit(1)
+			return
 	# Only the centre walker is frontal. Report contrast on normal captures.
 	# The optional regression needs the calibrated cast, light and preset.
 	var verify_temple := args.has("check-temple")
@@ -1213,6 +1222,19 @@ static func rear_detail(image: Image, patch: Rect2i) -> Vector2:
 	mean /= patch.get_area()
 	var rms := sqrt(squared / patch.grow(-1).get_area())
 	return Vector2(longest, rms / mean if mean > 0.0 else 0.0)
+
+
+# The second resident wears black hair tied back from the face. Stay
+# inside the sweep, clear of sky and exposed roots. A flat bright cap
+# can match the mean, so also check the variation across broad locks.
+static func shaded_tied_crown(image: Image) -> Vector2:
+	var forehead := _lock_luma(image, Vector2i(568, 323))
+	if forehead <= 0.0:
+		return Vector2.ZERO
+	var total := 0.0
+	for x: int in [568, 572, 576]:
+		total += _lock_luma(image, Vector2i(x, 313))
+	return Vector2(total / (3.0 * forehead), crown_contrast(image, Rect2i(566, 311, 12, 4)))
 
 
 # Coarse variation over a nearly evenly lit part of the crown.
