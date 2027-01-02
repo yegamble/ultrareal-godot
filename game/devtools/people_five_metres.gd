@@ -11,7 +11,7 @@ extends "res://devtools/people_preview.gd"
 ## Blink-pulse checks for isolated dark and bright pixels during closure and reopening.
 ## Use "residents Medium check-lid" for the lower eyelid and open iris contrast.
 ## Append "check-tied" to "residents Medium check-lid" for the gathered hair
-## or to "residents Laptop shade" for the dark crown and hair above the ear.
+## or to "residents Laptop shade" for the dark crown, side and ponytail.
 ## Append "check-rest" to "residents Medium check-lid" for two resting mouths.
 ## Use "residents Laptop speech" to check five open mouths in shade.
 ## Use "residents Laptop moustache" to check the dark tips above a speaking lip.
@@ -314,6 +314,12 @@ func _run(mode: String) -> void:
 		print("Hair above the ear to forehead %.3f" % side_level)
 		if side_level < 0.13 or side_level > 0.34:
 			push_error("Dark tied hair above the ear is crushed or washed out")
+			quit(1)
+			return
+		var tail := shaded_ponytail(image)
+		print("Ponytail to forehead, upper and middle ", tail)
+		if minf(tail.x, tail.y) < 0.13 or maxf(tail.x, tail.y) > 0.30:
+			push_error("Ponytail disappears into shadow or catches too much light")
 			quit(1)
 			return
 	# Only the centre walker is frontal. Report contrast on normal captures.
@@ -1253,6 +1259,16 @@ static func shaded_tied_side(image: Image) -> float:
 	var front := _lock_luma(image, Vector2i(584, 320))
 	var rear := _lock_luma(image, Vector2i(588, 320))
 	return minf(front, rear) / forehead
+
+
+# Follow the second walker's tail down the neck. Stay inside the
+# silhouette and stop above the jacket where both fabrics are dark.
+static func shaded_ponytail(image: Image) -> Vector2:
+	var forehead := _lock_luma(image, Vector2i(568, 323))
+	if forehead <= 0.0:
+		return Vector2.ZERO
+	return Vector2(_lock_luma(image, Vector2i(591, 350)),
+			_lock_luma(image, Vector2i(592, 354))) / forehead
 
 
 # Coarse variation over a nearly evenly lit part of the crown.

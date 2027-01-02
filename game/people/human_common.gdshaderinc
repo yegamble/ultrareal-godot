@@ -701,17 +701,20 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 		// Follow the tied length in the rest pose. The same broad locks
 		// catch the light and shelter the darker fibres between them.
 		float flow = around * 13.0 + coord * (2.8 - 1.9 * coord);
-		float locks = hh_noise(vec2(flow, coord * 2.0));
+		float locks = hh_noise(vec2(flow, coord * 3.25));
 		// Average at grazing angles and on the strip that wraps from
 		// column 9 to 0. Its angular coordinate runs nine times faster.
 		float limit = clamp(5.0 * fwidth(coord), 0.001, 0.056);
 		float resolved = 1.0 - smoothstep(0.5 * limit, limit, fwidth(around));
 		resolved *= smoothstep(0.0, 0.12, min(coord, 1.0 - coord));
 		float crest = mix(0.5, smoothstep(0.22, 0.78, locks), resolved);
-		float dark = 1.0 - smoothstep(0.018, 0.14, L.hair.r);
 		albedo = L.hair * mix(0.65, 1.37, crest);
+		// The dark tail scatters light between shafts like the crown.
+		// Follow the filtered locks so the loose tips share their mean.
+		float scatter = max(0.0, 0.0125 - 0.35 * L.hair.r);
+		albedo += vec3(1.0, 0.96, 0.89) * scatter * (0.52 + 1.20 * crest);
 		rough = mix(0.74, 0.61, crest);
-		spec = mix(0.08, 0.42, crest) + 0.19 * dark * crest * crest;
+		spec = mix(0.08, 0.42, crest);
 	} else {
 		float strands = hh_noise(vec2(around * 60.0, coord * 9.0));
 		albedo = L.hair * mix(0.68, 1.25, strands);
