@@ -177,6 +177,7 @@ var _hair_anchor := Vector3.ZERO
 var _hair_ready := false
 var _tail_settle := 0.0
 var _tail_pivot := Vector3.ZERO
+var _tail_bent := false
 var _hair_angle := Vector2.ZERO
 var _hair_rate := Vector2.ZERO
 var _last_pos := Vector3.ZERO
@@ -1173,6 +1174,12 @@ func _reset_hair() -> void:
 	_hair_rate = Vector2.ZERO
 	rot[HumanSkeleton.LOOSE_HAIR] = Quaternion.IDENTITY
 	rot[HumanSkeleton.TAIL] = Quaternion.IDENTITY
+	if _tail_bent:
+		_release_tail()
+
+
+func _release_tail() -> void:
+	_tail_bent = false
 	off[HumanSkeleton.TAIL] = joints[HumanSkeleton.TAIL] - joints[HumanSkeleton.HEAD]
 
 
@@ -1214,7 +1221,6 @@ func _hair_motion(dt: float) -> void:
 	var pitch: float = maxf(swing.y, -0.024) + 0.4 * swing.x * swing.x
 	var bend := 0.0
 	if tied:
-		off[HumanSkeleton.TAIL] = joints[HumanSkeleton.TAIL] - joints[HumanSkeleton.HEAD]
 		# Let the ends hang below the tie as the head tips. The neck
 		# and head cancel 90% of the torso pitch. Reuse those smoothed
 		# angles and keep small nods so the hair can ride over a hood.
@@ -1239,8 +1245,12 @@ func _hair_motion(dt: float) -> void:
 		# The tie has no tail weight. The rising weights below it bow
 		# the middle out while the tip keeps its shoulder clearance.
 		var fall := Quaternion(Vector3.RIGHT, -bend)
-		off[HumanSkeleton.TAIL] += hair * (_tail_pivot - fall * _tail_pivot)
+		_tail_bent = true
+		var rest := joints[HumanSkeleton.TAIL] - joints[HumanSkeleton.HEAD]
+		off[HumanSkeleton.TAIL] = rest + hair * (_tail_pivot - fall * _tail_pivot)
 		hair *= fall
+	elif _tail_bent:
+		_release_tail()
 	rot[HumanSkeleton.TAIL if tied else HumanSkeleton.LOOSE_HAIR] = hair
 
 
