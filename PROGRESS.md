@@ -143,6 +143,8 @@ Only verified facts go here, newest first.
 
 - [Eye centres and grey hair](docs/reports/shaded-eyes.md). Shaded eyes have a softer edge and keep their side glances. Short grey hair follows the curve behind the ear.
 
+- [Legs that follow measured human gait](docs/reports/people-joint-limits.md#step-2-legs-that-walk-like-the-measured-ones). Near people and the player land on the heel, roll over the foot and push off the toes as healthy adults do, and jump with the whole body. The sweep now records 7 kinds of error, down from 46: elbows and the shoulder in distress. The crowd keeps its older walk, so the hips drop 4 to 7 cm in one frame as a walker joins it, and the handoff test fails. Checked by headless tests only, not on screen.
+
 ## 2026-12-26
 
 - [Joint limits of people](docs/reports/people-joint-limits.md). A validator now checks poses against measured human joint ranges and speeds. The sweep records 46 kinds of error in today's poses, mainly ankles in every gait, folded elbows and the legs in a jump. The animation is unchanged.

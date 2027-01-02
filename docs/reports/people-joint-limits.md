@@ -1,8 +1,8 @@
 # Joint limits of people
 
-Step 1 of 3. [`HumanAnatomy`](../../game/people/human_anatomy.gd) measures the joint angles of a posed rig and compares them with what living joints can do. [`test_anatomy.gd`](../../game/tests/test_anatomy.gd) tests the validator on synthetic poses. [`test_pose_limits.gd`](../../game/tests/test_pose_limits.gd) runs today's animation through it. No animation changed here.
+Steps 1 and 2 of 3. [`HumanAnatomy`](../../game/people/human_anatomy.gd) measures the joint angles of a posed rig and compares them with what living joints can do. [`test_anatomy.gd`](../../game/tests/test_anatomy.gd) tests the validator on synthetic poses. [`test_pose_limits.gd`](../../game/tests/test_pose_limits.gd) runs today's animation through it. [`test_gait.gd`](../../game/tests/test_gait.gd) compares the walk with measured human gait. Step 1 added the validator. Step 2 replaced the leg motion.
 
-**Result: the poses break limits in 46 combinations of activity, joint and axis.** The largest groups are the ankle in every gait, the elbow whenever it is folded, and the whole leg in a jump. The test lists them in `KNOWN`. A new error fails the test, and so does an entry that no longer occurs. Making an existing error worse does not fail it. Step 2 fixes the poses. The first sweep found 57. Later changes on `main` removed eleven: the crowd's hip passed its limit by 1.0 degree until the crowd's gait changed, and the elder's hold on the satchel strap bent the elbow 26.1 degrees sideways in ten groups until the hold changed.
+**Result: the poses break limits in 7 combinations of activity, joint and axis, down from 46.** No near-tier leg error is left in the sweep. The rest are 6 elbow entries and the shoulder in distress. The test lists them in `KNOWN`. A new error fails the test, and so does an entry that no longer occurs. Making an existing error worse does not fail it. The first sweep found 57. Later changes on `main` removed eleven: the crowd's hip passed its limit by 1.0 degree until the crowd's gait changed, and the elder's hold on the satchel strap bent the elbow 26.1 degrees sideways in ten groups until the hold changed.
 
 ## What is checked
 
@@ -132,65 +132,76 @@ Canonical male, female, child and elder at 60 Hz after a warm-up. Walks at 0.6, 
 
 | Group | Joint | Axis | Level | Worst | Frames | Bodies | Worst case flex / abd / twist |
 |---|---|---|---|---|---|---|---|
-| bumped: stop | ankle | dorsiflexion | limit error | 12.4 deg (child) | 381 of 1800 | all | 47 / 2 / 3 |
-| bumped: stop | ankle | dorsiflexion | speed error | x1.28 cap (child) | 30 of 1800 | child | -1 / 4 / 0 |
-| bumped: stumble | ankle | dorsiflexion | limit error | 12.4 deg (child) | 381 of 1800 | all | 47 / 2 / 3 |
-| bumped: stumble | ankle | dorsiflexion | speed error | x1.28 cap (child) | 30 of 1800 | child | -1 / 4 / 0 |
-| crouch walk | ankle | dorsiflexion | limit error | 54.3 deg (child) | 960 of 960 | all | 89 / 2 / 5 |
-| crouch walk | ankle | dorsiflexion | speed error | x1.44 cap (female) | 28 of 960 | all | 67 / -2 / 2 |
-| crouch | ankle | dorsiflexion | limit error | 4.4 deg (child) | 651 of 960 | all | 56 / -0 / -2 |
 | distress | elbow | sideways bend | limit error | 31.7 deg (elder) | 2400 of 2400 | all | 131 / -37 / -10 |
 | distress | shoulder | swing | limit error | 52.4 deg (child) | 1107 of 2400 | all | 115 / -69 / -76 |
 | idle | elbow | sideways bend | limit error | 28.9 deg (child) | 600 of 3840 | child | 134 / -34 / -7 |
-| jump | ankle | abduction | limit error | 62.4 deg (child) | 9 of 1440 | female, child | 149 / -82 / -30 |
-| jump | ankle | dorsiflexion | limit error | 142.3 deg (child) | 775 of 1440 | all | 177 / 15 / -175 |
-| jump | ankle | dorsiflexion | speed error | x7.26 cap (child) | 86 of 1440 | all | -54 / 2 / -4 |
-| jump | ankle | inversion | limit error | 144.7 deg (elder) | 63 of 1440 | female, child, elder | -170 / -3 / -180 |
-| jump | elbow | sideways bend | limit error | 3.9 deg (male) | 324 of 1440 | all | 95 / -9 / 9 |
-| jump | hip | external rotation | limit error | 128.9 deg (child) | 70 of 1440 | female, child, elder | 125 / -1 / 180 |
-| jump | hip | external rotation | speed error | x8.92 cap (female) | 13 of 1440 | female, child, elder | 143 / 2 / 2 |
-| jump | hip | flexion | speed error | x3.65 cap (female) | 53 of 1440 | all | 50 / -0 / -0 |
-| jump | hip | swing | limit error | 146.1 deg (elder) | 41 of 1440 | all | -159 / 81 / 126 |
-| jump | knee | flexion | limit error | 13.2 deg (male) | 110 of 1440 | all | 173 / 0 / 0 |
-| jump | knee | flexion | speed error | x2.85 cap (child) | 38 of 1440 | all | 86 / 0 / 0 |
-| run | ankle | dorsiflexion | limit error | 67.1 deg (child) | 1590 of 2160 | all | 102 / 1 / 3 |
-| run | ankle | dorsiflexion | speed error | x2.27 cap (child) | 357 of 2160 | all | 49 / 1 / -1 |
-| run | elbow | sideways bend | limit error | 3.9 deg (male) | 1021 of 2160 | all | 95 / -9 / 9 |
-| run | hip | flexion | speed error | x1.98 cap (child) | 166 of 2160 | all | 68 / 1 / 1 |
-| run | hip | swing | limit error | 3.2 deg (child) | 7 of 2160 | all | -33 / 2 / 1 |
-| run | knee | flexion | speed error | x1.86 cap (child) | 78 of 2160 | all | 78 / 0 / 0 |
+| jump | elbow | sideways bend | limit error | 4.0 deg (male) | 292 of 1440 | all | 95 / -9 / 9 |
+| run | elbow | sideways bend | limit error | 4.0 deg (male) | 1038 of 2160 | all | 95 / -9 / 9 |
 | sit | elbow | sideways bend | limit error | 23.4 deg (male) | 720 of 720 | all | 51 / -28 / 40 |
-| slope down | ankle | dorsiflexion | limit error | 28.7 deg (child) | 797 of 960 | all | 64 / 1 / 4 |
-| slope down | ankle | dorsiflexion | speed error | x2.16 cap (child) | 46 of 960 | all | -9 / 3 / 0 |
-| slope down | knee | flexion | speed error | x1.60 cap (child) | 16 of 960 | all | 9 / 0 / 0 |
-| slope up | ankle | dorsiflexion | limit error | 6.1 deg (child) | 111 of 960 | all | 41 / 2 / 3 |
-| slope up | ankle | dorsiflexion | speed error | x1.20 cap (child) | 6 of 960 | child | 3 / -1 / 3 |
 | talk seated | elbow | sideways bend | limit error | 0.9 deg (elder) | 18 of 2400 | elder | 84 / -6 / -41 |
-| turn r=1.5 m | ankle | dorsiflexion | limit error | 12.4 deg (child) | 243 of 1200 | all | 47 / 10 / 8 |
-| turn r=1.5 m | ankle | dorsiflexion | speed error | x1.39 cap (child) | 19 of 1200 | child | -0 / 2 / -6 |
-| turn r=5 m | ankle | dorsiflexion | limit error | 12.6 deg (child) | 250 of 1200 | all | 48 / 5 / 4 |
-| turn r=5 m | ankle | dorsiflexion | speed error | x1.30 cap (child) | 22 of 1200 | child | 1 / 3 / -1 |
-| uneven ground | ankle | dorsiflexion | limit error | 19.5 deg (elder) | 306 of 1200 | all | 54 / 2 / 3 |
-| uneven ground | ankle | dorsiflexion | speed error | x1.83 cap (child) | 19 of 1200 | all | -12 / 4 / -0 |
-| uneven ground | knee | flexion | speed error | x1.37 cap (child) | 3 of 1200 | child | 9 / 0 / 0 |
-| walk start/stop | ankle | dorsiflexion | limit error | 16.2 deg (female) | 175 of 1440 | all | 51 / 1 / 3 |
-| walk start/stop | ankle | dorsiflexion | speed error | x1.27 cap (child) | 14 of 1440 | child | 3 / 3 / 1 |
-| walk | ankle | dorsiflexion | limit error | 12.4 deg (child) | 767 of 3840 | all | 47 / 2 / 3 |
-| walk | ankle | dorsiflexion | speed error | x1.65 cap (child) | 61 of 3840 | female, child, elder | -3 / 4 / 0 |
-| walk | knee | flexion | speed error | x1.22 cap (child) | 13 of 3840 | child | 19 / 0 / 0 |
 
-No errors: work, standing talk, sleep.
+No errors: walk, walk start/stop, turns, slopes, uneven ground, bumps, crouch, crouch walk, crowd walk, work, standing talk, sleep.
 
 ### Causes
 
-Line numbers refer to `game/people/human_pose.gd` at this revision. "Checked" means a separate calculation from raw joint positions agreed with the validator. The rest is read from the code.
+"Checked" means a separate calculation from raw joint positions agreed with the validator. The rest is read from the code.
 
-- **Ankle dorsiflexion in every gait** (checked, 47 degrees for the child at 1.3 m/s). The swing foot is levelled by 49% of the swing (line 942) while the shin still trails, so the ankle folds. A real foot stays pointed down until the shin comes through. In late stance the heel rises only when the leg cannot reach (line 909), so the knee bends to about 42 degrees over a flat foot. That part is only a warning. Running lifts the ankle higher (line 933) with the same level foot. Crouching lowers the pelvis to 62% (line 665) and leaves the heels down.
-- **Ankle, knee and hip speed.** Highest in the child, whose steps are quicker. Late in the swing the ankle is pulled onto the heel contact point (line 952) while the knee straightens in a few frames.
-- **Elbow sideways bend** (checked). The forearm folds about the model's sideways axis (line 1501), but the upper arm hangs 8 degrees off that axis's perpendicular. The offset grows with the bend, so it shows with hands to the head, and it showed in the elder's strap hold until that hold changed on `main`. On the lap the cause is different: the reach shares 60% of the palm's roll with the upper arm (line 1656), which turns the hinge away from the bend. The reported angle is the sideways part of the swing vector and grows with flexion. In that earlier strap hold, at 127 degrees of flexion, the 31 reported degrees were a 10 degree sideways lean of the forearm, still twice the hard stop.
-- **Shoulder in distress** (checked, both elbows cross to the midline at head height). The outward roll is applied outside the pitch (line 1499), so once the arm is above shoulder height it swings the arm inward.
-- **Jump** (checked). The root stays at the floor height (line 666) while the feet follow the body up (line 556). The hips stay 0.90 m above the ground at every jump height, and at 0.6 m the knees are folded to 161 degrees. The player's body passes the ground below as the floor, so it should show in the game. Not looked at on screen.
-- **Hip extension at a run.** The trailing leg reaches 31 to 33 degrees behind an upright pelvis. A real pelvis tips forward and turns to share it. In the crowd only the thigh angle exists; its hip is now a warning only (7.0 degrees past the normal range).
+- **Elbow sideways bend** (checked). The forearm folds about the model's sideways axis (`_upper_body`), but the upper arm hangs 8 degrees off that axis's perpendicular. The offset grows with the bend, so it shows with hands to the head, and it showed in the elder's strap hold until that hold changed on `main`. On the lap the cause is different: the reach (`_reach_arm`) shares 60% of the palm's roll with the upper arm, which turns the hinge away from the bend. The reported angle is the sideways part of the swing vector and grows with flexion. In that earlier strap hold, at 127 degrees of flexion, the 31 reported degrees were a 10 degree sideways lean of the forearm, still twice the hard stop.
+- **Shoulder in distress** (checked, both elbows cross to the midline at head height). The outward roll is applied outside the pitch, so once the arm is above shoulder height it swings the arm inward.
+- **Hip extension in the crowd** is a warning only, 7.0 degrees past the normal range. The trailing leg reaches back from an upright pelvis. Only the thigh angle exists there, so the pelvis cannot share it.
+
+## Step 2: legs that walk like the measured ones
+
+[`GaitData`](../../game/people/gait_data.gd) holds the joint curves of healthy adults: walking at 0.8, 1.3 and 1.8 m/s (Fukuchi, Fukuchi and Duarte 2018, 24 young adults) and running at 2.5, 3.5 and 4.5 m/s (2017, 39 runners). Other leg lengths use the speed with the same Froude number. The near tier in [`human_pose.gd`](../../game/people/human_pose.gd) now does this:
+
+- **Contact.** The foot lands on its heel with the toes up, rolls flat about the heel, and rises about the ball late in the stance. A planted foot never slides. The step event now comes at heel strike.
+- **Swing.** The foot follows the measured path under the moving body, so it points down until the shin comes through. It is led to the heel strike planned on the ground.
+- **Pelvis.** Its path is fitted so that a leg solved from hip to planted foot repeats the measured angles. It lowers ahead of a step onto lower ground. At a run it tilts 10 degrees forward to share the hip extension, and the lower spine turns back by the same amount.
+- **Ankle.** A loaded ankle that would fold past 33 degrees lifts the heel, which also covers slopes and crouching.
+- **Jump.** The whole body rises. From a stand the body dips about 9 cm, pushes off the toes and leaves the ground about 0.13 s after the player's capsule. The visible body catches up with the capsule 0.42 s after take-off. In the air each joint moves at a limited speed. The knees are bent on landing and give a little further. A jump on the move lands in a step.
+
+Key points at 1.3 m/s, in degrees, or per cent of the stride for "at" and toe-off. "Before" is the old walk.
+
+| Key point | Healthy range | Before, male / female | Now, male / female |
+|---|---|---|---|
+| Knee at heel strike | 0 to 6 | 20.7 / 21.1 | 4.6 / 5.2 |
+| Stance knee peak | 10 to 20 | 32.7 / 33.7 | 14.8 / 15.3 |
+| at | 10 to 18 | 8.1 / 8.2 | 14.1 / 14.0 |
+| Lowest knee in late stance | below 8 | 15.8 / 16.0 | 4.3 / 4.3 |
+| Swing knee peak | 55 to 68 | 72.9 / 73.9 | 62.3 / 62.5 |
+| at | 68 to 78 | 82.6 / 82.5 | 73.8 / 73.9 |
+| Ankle dorsiflexion peak | 9 to 17 | 38.6 / 39.7 | 16.8 / 16.7 |
+| at | 40 to 50 | 45.7 / 44.3 | 44.6 / 44.2 |
+| Toes up at heel strike | 15 to 25 | 0.0 / 0.0 | 21.2 / 21.6 |
+| Toe-off | 60 to 64 | 62.0 / 62.0 | 60.5 / 60.0 |
+
+At 0.8 and 1.8 m/s knee, foot pitch and ankle are compared with the data at 0, 16 and 60 % of the stride. The largest difference is 5.5 degrees (knee at heel strike, 0.8 m/s). The test allows 6. The knee is never straighter than 4.3 degrees, because the solver needs a bend to keep its direction, while the data reach -0.8.
+
+Not solved, or not measured:
+
+- The two fastest runs leave the ground 1.0 and 4.6 % of a stride earlier than the data. A leg that ends the stance straight would unbend its ankle faster than the cap.
+- The controller gives no notice of a jump, so the crouch happens while the capsule already rises.
+- The crowd tier keeps its older cycle, and the switch between tiers shows it. See below.
+- Sprinting from rest still breaks speed caps, and the sweep does not cover it. The player controller reaches full speed in about 0.07 s. In a separate run with that acceleration, starting to and stopping from 5.5 m/s gave 13 bad frames, with the hip up to 2.2 times its cap (old legs: 177 to 186 frames, ankle also up to 89 degrees past its limit). 3.5 m/s gave 2 or 3 frames and the 1.6 m/s walk none.
+- Outside the sweep, a child running or jumping at 5 m/s or more passes hip and ankle speed caps by up to about 1.35 times.
+- No child or elder gait data are used. They only have to pass the validator.
+- The result has not been looked at on screen.
+
+### The switch between near and crowd
+
+[The crowd's walk](crowd-step.md) was matched to the old near walk. At the same phase it now differs from the measured one. Worst case over a stride, near minus crowd:
+
+| Walker | Hip height | Ankle height | Ankle fore-aft | Foot pitch |
+|---|---:|---:|---:|---:|
+| Male at 1.30 m/s | 56 mm | 66 mm | 46 mm | 42 deg |
+| Male at 1.49 m/s | 64 mm | 71 mm | 62 mm | 41 deg |
+| Female at 1.05 m/s | 42 mm | 55 mm | 39 mm | 39 deg |
+| Child at 1.15 m/s | 40 mm | 43 mm | 37 mm | 41 deg |
+
+The hips differ most at heel strike, where the crowd bends its knees and the measured walk lands on a nearly straight leg. A walker who becomes near starts at the height the crowd showed and rises to the measured path, at most 20 mm in one frame. One who joins the crowd drops 42 to 68 mm in one frame. `test_crowd_walk_height_through_handoff` allows 22 mm between frames and 30 mm between the tiers, so it fails.
+
+In a trial the crowd used the same curves, in `update_crowd` only, without a change to the shader or its packing. The hips then agreed within 6 mm and the foot pitch within 0.3 degrees, and a crowd update took 7.8 instead of 5.6 microseconds. It is not part of this change. It still needs work on sole contact (up to 6 mm into the ground, 19 mm of slide at the ball) and new expected values in five other crowd tests.
+
 
 ## Warnings
 
@@ -198,22 +209,17 @@ The test prints all of them. Summed over groups:
 
 | Joint | Axis | Kind | Worst | Frames | Groups |
 |---|---|---|---|---|---|
-| ankle | dorsiflexion | limit | 15.5 deg in jump | 4400 | every gait, bumps, crouch, sleep |
-| ankle | abduction | limit | 9.3 deg in jump | 54 | jump, turn r=1.5 m |
-| ankle | inversion | limit | 18.7 deg in jump | 9 | jump |
-| ankle | inversion | speed | x23.74 cap in jump | 22 | jump |
-| clavicle | backward roll | limit | 2.8 deg in jump | 804 | every upright gait, bumps, jump, standing talk |
-| clavicle | swing | limit | 3.1 deg in jump | 137 | jump, run, standing talk |
-| elbow | sideways bend | limit | 5.5 deg in jump | 25731 | all but distress, sit and the crowd |
+| ankle | dorsiflexion | limit | 15.2 deg in crouch walk | 1058 | 7 groups |
+| clavicle | backward roll | limit | 2.8 deg in jump | 790 | 12 groups |
+| clavicle | swing | limit | 3.1 deg in jump | 135 | jump, run, talk standing |
+| elbow | sideways bend | limit | 5.5 deg in jump | 25765 | 18 groups |
 | head | swing | limit | 3.2 deg in distress | 70 | distress |
-| hip | swing | limit | 24.2 deg in jump | 3886 | every gait, bumps, jump, crowd |
-| hip | external rotation | limit | 17.1 deg in jump | 5 | jump |
-| hip | abduction | speed | x30.13 cap in jump | 24 | jump |
-| knee | flexion | limit | 20.4 deg in jump | 114 | jump |
-| shoulder | swing | limit | 33.7 deg in distress | 48 | distress |
+| hip | swing | limit | 13.1 deg in walk start/stop | 1785 | 9 groups |
 | shoulder | external rotation | limit | 11.3 deg in distress | 970 | distress |
-| shoulder | rotation when raised (C6) | limit | 50.6 deg in distress | 134 | distress |
-| wrist | twist | limit | 4.2 deg in talk seated | 506 | seated and standing talk |
+| shoulder | rotation when raised | limit | 50.6 deg in distress | 134 | distress |
+| shoulder | swing | limit | 33.7 deg in distress | 48 | distress |
+| toes | extension | limit | 6.4 deg in crouch walk | 21 | crouch walk |
+| wrist | twist | limit | 4.2 deg in talk seated | 506 | talk seated, talk standing |
 
 ## Limits of this check
 
@@ -224,6 +230,6 @@ The test prints all of them. Summed over groups:
 - Four fixed bodies cover some of the bag and arm carriage styles. Transitions such as sitting down, standing up and lying down are not swept, nor is swimming.
 - A foot flagged as planted counts as loaded, seated feet included. Lying down counts as unloaded.
 - The child and the elder also jump and run at 5 m/s. In the game only the player, an adult, jumps.
-- The sweep takes about 45 s on an M2.
+- The sweep takes about 22 s on an idle M2.
 
-Run with `tools/test_godot.sh test_anatomy` and `tools/test_godot.sh test_pose_limits`.
+Run with `tools/test_godot.sh test_anatomy`, `tools/test_godot.sh test_pose_limits` and `tools/test_godot.sh test_gait`.

@@ -87,8 +87,15 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
   The rest of the head, hair and body still need authored surfaces.
 - TODO Forest interior still light: moss and understory layer, darker lower crowns;
   bright patches visible from the forest floor (report C10).
-- TODO People move within human joint limits, step 2: fix the violations listed in
-  docs/reports/people-joint-limits.md and add measured gait key-point tests.
+- DONE People move within human joint limits, step 2: legs follow measured gait in
+  walk, run and jump, with key-point tests ([report](docs/reports/people-joint-limits.md)).
+- TODO Arms within human joint limits: the elbow bends sideways when folded, also
+  with the hands on the lap, and the shoulder passes its range in distress.
+- TODO Sprint from rest: the player reaches 5.5 m/s in about 0.07 s, which drives hip,
+  knee and ankle past their speed caps for a few frames. Add the case to the sweep.
+- TODO Crowd tier legs: make `update_crowd` follow the measured gait of the near rig.
+  A walker who drops to the crowd loses 4 to 7 cm of hip height in one frame, and
+  `test_crowd_walk_height_through_handoff` fails ([report](docs/reports/people-joint-limits.md)).
 - TODO Far forest beyond the loaded terrain is a flat mottled plane: distant relief
   from Overview heights, canopy to the view distance.
 - TODO Leaf-cluster masses read as rounded "pom-poms" with flat lit tops up close.

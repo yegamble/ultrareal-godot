@@ -144,11 +144,13 @@ func shift(d: Vector3) -> void:
 	pose.pos -= d
 	pose._last_pos -= d
 	pose.root.origin -= d
+	pose._air_y -= d.y
 	for f: HumanPose.Foot in pose.feet:
 		f.anchor -= d
 		f.ankle -= d
 		f.swing_from -= d
 		f.target -= d
+		f.floor_from -= d.y
 
 
 func snap() -> void:

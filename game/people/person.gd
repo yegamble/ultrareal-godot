@@ -231,6 +231,7 @@ func shift(d: Vector3) -> void:
 			f.ankle -= d
 			f.swing_from -= d
 			f.target -= d
+			f.floor_from -= d.y
 
 
 ## Read the current sample and its floor cache locally for both tiers.

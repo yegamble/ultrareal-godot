@@ -196,8 +196,12 @@ func test_walk_after_crowd_at_slow_and_normal_rates() -> void:
 					ankle_error = maxf(ankle_error, ankle.distance_to(f.ankle))
 					if f.planted:
 						var ball: Vector3 = pose.root * g[toes].origin
-						contact_error = maxf(contact_error, absf(ball.y - pose.floor_y - pose.joints[toes].y))
 						contact_error = maxf(contact_error, ball.distance_to(pose.ball_world(side)))
+						if f.pitch < 0.0:   # rolling down over the heel
+							var heel := Vector3(0.0, -pose.ankle_h, -pose.p.heel_back - 0.008 * pose.p.foot_len / 0.26)
+							contact_error = maxf(contact_error, absf((pose.root * g[foot] * heel).y - pose.floor_y))
+							continue
+						contact_error = maxf(contact_error, absf(ball.y - pose.floor_y - pose.joints[toes].y))
 						if ankle.z > hip.z:
 							contact_error = maxf(contact_error, absf(ankle.y - pose.floor_y - pose.ankle_h))
 			var tag: String = "%s at %d Hz" % [label, hz]
@@ -2274,7 +2278,7 @@ func test_heel_can_pivot_during_a_tight_turn() -> void:
 					pose.update(dt)
 					for k: int in 2:
 						var f := pose.feet[k]
-						if not f.planted:
+						if not f.planted or f.pitch < 0.0:   # the heel is the pivot until the sole is flat
 							pivot[k] = Vector3.INF
 							continue
 						var ball := pose.ball_world(k)

@@ -262,9 +262,9 @@ func test_standing_samples_the_floor_only_for_real_steps() -> void:
 class CountLegs extends HumanPose:
 	var solves := 0
 
-	func _solve_leg(side: int, ank: Vector3, foot_yaw: float, foot_pitch: float, release: float = 0.0) -> void:
+	func _solve_leg(side: int, ank: Vector3, foot_yaw: float, foot_pitch: float, release: float = 0.0) -> float:
 		solves += 1
-		super(side, ank, foot_yaw, foot_pitch, release)
+		return super(side, ank, foot_yaw, foot_pitch, release)
 
 
 func test_resting_leg_reuse() -> void:

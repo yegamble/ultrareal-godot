@@ -63,7 +63,7 @@ func test_player_body_animation() -> void:
 	check(body.pose.hips_pos.y < stand_h - 0.2, "crouch lowers hips %.2f -> %.2f" % [stand_h, body.pose.hips_pos.y])
 	Input.action_release("crouch")
 	await physics_frames(40)
-	# Jump: airborne pose, feet tucked above the ground.
+	# Jump: a short push off the toes, then feet tucked above the ground.
 	Input.action_press("jump")
 	await physics_frames(2)
 	Input.action_release("jump")
@@ -71,9 +71,9 @@ func test_player_body_animation() -> void:
 	for i: int in 40:
 		await tree.physics_frame
 		await tree.process_frame
-		if body.pose.airborne and player.global_position.y > 0.15:
+		if body.pose.airborne and player.global_position.y > 0.5:
 			air_seen = true
-			check(body.pose.feet[0].ankle.y > 0.15, "feet off the ground in the air")
+			check(body.pose.feet[0].ankle.y > 0.15 and body.pose.feet[1].ankle.y > 0.15, "feet off the ground in the air (%.2f, %.2f m)" % [body.pose.feet[0].ankle.y, body.pose.feet[1].ankle.y])
 			break
 	check(air_seen, "airborne pose while jumping")
 	await physics_frames(90)

@@ -1783,10 +1783,12 @@ func test_satchel_swing_clears_sleeve_and_thigh() -> void:
 	rig.assign(1, p, HumanMesh.to_mesh(mesh), HumanSkeleton.make_skin(pose.joints), pose.joints)
 	var low := INF
 	var high := 0.0
+	var forward := 0.0
 	for tick: int in range(1, 94):
 		pose.pos.z += SPEED * DT
 		pose.update(DT)
 		rig.apply_pose(pose)
+		forward = minf(forward, pose.rot[BAG].x)
 		var arm := pose.rot[HumanSkeleton.L_LOWER_ARM]
 		var neutral := Quaternion(Vector3.RIGHT, -pose._s[HumanPose.S.ELB_L]) * Quaternion(Vector3.UP, -0.4)
 		var wrist := pose.off[HumanSkeleton.L_HAND]
@@ -1802,7 +1804,7 @@ func test_satchel_swing_clears_sleeve_and_thigh() -> void:
 			check(pose.rot[BAG].is_equal_approx(Quaternion.IDENTITY), "bag hangs as leg trails")
 	print("    satchel free forearm twist %.1f to %.1f degrees" % [rad_to_deg(low), rad_to_deg(high)])
 	check(high - low > 0.05 and high < 0.3, "subtle change of palm angle through the stride")
-	check(pose.rot[BAG].x < -0.08, "rising thigh pushes lower edge forward")
+	check(forward < -0.08, "rising thigh pushes lower edge forward")
 	pose.snap(Vector3.ZERO, 0.0)
 	rig.apply_pose(pose)
 	check(rig.get_bone_pose_rotation(BAG) == Quaternion.IDENTITY, "release bag rotation on snap")
@@ -2036,6 +2038,9 @@ func test_shoe_release_after_toe_off() -> void:
 		if tags[i * 4] == HumanMesh.PART_SHOE and mesh[Mesh.ARRAY_VERTEX][i].x > 0.0 and tags[i * 4 + 2] == -0.25:
 			sole.append(i)
 	check_eq(sole.size(), 13, "sample each ring under the left shoe")
+	var measured := 0.0   # steepest point of the foot in healthy adults at this speed
+	for i: int in 100:
+		measured = maxf(measured, -GaitData.walk(GaitData.Walk.FOOT_PITCH, 1.25, i / 100.0))
 	for hz: int in [30, 60, 120]:
 		var pose := HumanPose.new(p)
 		pose.snap(Vector3.ZERO, 0.0)
@@ -2050,14 +2055,14 @@ func test_shoe_release_after_toe_off() -> void:
 			var f := pose.feet[0]
 			var g := pose.fk()
 			var down := -g[HumanSkeleton.L_TOES].basis.z.y
-			if f.planted:
+			if f.planted and f.pitch >= 0.0:   # toes are still up at heel strike
 				drift = maxf(drift, absf(down))
 			elif tick > hz and f.u < 0.45:
 				peak = maxf(peak, down)
 			for i: int in sole:
 				low = minf(low, (pose.root * _skin_point(mesh, i, pose.joints, g)).y)
 		print("    %d Hz forefoot down %.1f deg, sole minimum %.2f mm" % [hz, rad_to_deg(asin(peak)), low * 1000])
-		check(peak > 0.22 and peak < 0.8, "forefoot follows the heel after release")
+		check_near(rad_to_deg(asin(peak)), measured, 10.0, "forefoot follows the heel after release")
 		check(drift < 0.001, "planted forefoot stays level")
 		check(low > -0.003, "shoe clears the ground")
 
@@ -2087,7 +2092,7 @@ func test_walking_heel_contact() -> void:
 			pose.pos.z += 1.25 / hz
 			pose.update(1.0 / hz)
 			var f := pose.feet[0]
-			if f.planted or f.u < 0.89:
+			if not f.planted or f.pitch >= 0.0:   # from heel strike until the sole is flat
 				last = Vector3.INF
 				continue
 			var g := pose.fk()
@@ -2135,13 +2140,13 @@ func test_turning_heel_contact() -> void:
 					pose.update(1.0 / hz)
 					for k: int in 2:
 						var f := pose.feet[k]
-						if not f.planted and f.u >= 0.89 and contact[k] == Vector3.INF and t >= -0.05 and t < 0.35:
+						if f.planted and f.pitch < 0.0 and contact[k] == Vector3.INF and t >= -0.05 and t < 0.35:
 							contact[k] = pose.root * _skin_point(mesh, heels[k], pose.joints, pose.fk())
 							if prior[k].is_finite():
 								var delta: Vector3 = contact[k] - prior[k]
 								peak_speed = maxf(peak_speed, Vector2(delta.x, delta.z).length() * hz)
 								peak_turn = maxf(peak_turn, absf(angle_difference(yaw[k], f.yaw)) * hz)
-						if not f.planted and f.u >= 0.75 and f.u < 0.89:
+						if not f.planted and f.u >= 0.75:
 							prior[k] = pose.root * _skin_point(mesh, heels[k], pose.joints, pose.fk())
 							yaw[k] = f.yaw
 						else:
@@ -2149,7 +2154,7 @@ func test_turning_heel_contact() -> void:
 						if contact[k] != Vector3.INF:
 							var heel := pose.root * _skin_point(mesh, heels[k], pose.joints, pose.fk())
 							peak = maxf(peak, heel.distance_to(contact[k]))
-							if f.planted:
+							if f.pitch >= 0.0:
 								strikes += 1
 								contact[k] = Vector3.INF
 		print("    %d Hz %d turning strikes, peak heel travel %.3f mm" % [hz, strikes, peak * 1000])
