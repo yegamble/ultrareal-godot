@@ -1185,6 +1185,12 @@ void hh_shade(float part, float coord, float around, float ao, vec2 uv, HumanLoo
 						float overlap = open_lid * clear_rim * (1.0 - 0.70 * centred * centred);
 						float bag = 1.0 - smoothstep(0.0, 0.018 + 0.008 * overlap,
 								abs(q.y - lower + 0.023 - 0.008 * overlap));
+#ifdef HH_RESTING_FACE
+						// When the lid faces us the folded skin can share a pixel
+						// with the lash. Fade that shadow towards the cheek.
+						float front_lid = 1.0 - smoothstep(0.0, 0.34, abs(L.eye_side));
+						bag *= 1.0 - 0.46 * arc * open_lid * centred * front_lid;
+#endif
 						// A mature lower lid rolls into the tear trough farther
 						// below the lash. Broaden the lit arc as it descends.
 						// Follow the cheek up and ease back during a blink.

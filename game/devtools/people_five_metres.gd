@@ -11,7 +11,7 @@ extends "res://devtools/people_preview.gd"
 ## Blink-pulse checks for isolated dark and bright pixels during closure and reopening.
 ## Use "residents Medium check-lid" for the lower eyelid and open iris contrast.
 ## Append "check-tied" to "residents Medium check-lid" for the gathered hair
-## or to "residents Laptop shade" for the dark crown against the forehead.
+## or to "residents Laptop shade" for the dark crown and hair above the ear.
 ## Append "check-rest" to "residents Medium check-lid" for two resting mouths.
 ## Use "residents Laptop speech" to check five open mouths in shade.
 ## Use "residents Laptop moustache" to check the dark tips above a speaking lip.
@@ -482,7 +482,7 @@ func _run(mode: String) -> void:
 				# By the next row the rim should blend into the cheek.
 				# Check each eye so brightening the rest cannot hide a line.
 				print("Deepest cheek-side shadow %.1f%%" % (100.0 * trough))
-				if verify_socket and trough > 1.0 / 3.0:
+				if verify_socket and trough > 0.31:
 					push_error("Lower lid shadow spreads onto the cheek")
 					quit(1)
 					return
