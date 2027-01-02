@@ -18,6 +18,28 @@ func test_dark_hair_tracks_the_pan() -> void:
 	check_eq(Capture.dark_hair_patches(image, true, 0).x, 0.0, "a black frame has no usable detail")
 
 
+func test_tied_crown_in_shade_separates_brightness_from_texture() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(580, 330, false, Image.FORMAT_RGB8)
+	image.fill(Color.BLACK)
+	image.fill_rect(Rect2i(566, 311, 12, 4), Color8(20, 20, 20))
+	check_eq(Capture.shaded_tied_crown(image), Vector2.ZERO, "missing forehead reference")
+	for scale: int in [1, 2]:
+		var skin := Color8(100 * scale, 100 * scale, 100 * scale)
+		image.fill_rect(Rect2i(566, 321, 4, 4), skin)
+		var flat := Color8(20 * scale, 20 * scale, 20 * scale)
+		image.fill_rect(Rect2i(566, 311, 12, 4), flat)
+		var plain := Capture.shaded_tied_crown(image)
+		check_near(plain.x, 0.20, 0.001, "crown follows exposure")
+		check_eq(plain.y, 0.0, "a flat cap has no texture")
+		for i: int in 3:
+			var value := (26 if i == 1 else 17) * scale
+			image.fill_rect(Rect2i(566 + 4 * i, 311, 4, 4), Color8(value, value, value))
+		var textured := Capture.shaded_tied_crown(image)
+		check_near(textured.x, plain.x, 0.001, "same brightness across locks")
+		check(textured.y > 0.15 and textured.y < 0.23, "broad highlight remains visible")
+
+
 func test_lock_contrast_removes_skull_lighting() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var image := Image.create(4, 4, false, Image.FORMAT_RGB8)
