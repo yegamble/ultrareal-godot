@@ -90,7 +90,12 @@ class FrameTail extends Node:
 		}
 
 
-const STALL_MS: float = 250.0
+## Was 250 ms. CI (5 main runs, 2026-12-26, headless Linux runner): every
+## flight and walk frame p99 <= 7.4 ms, max <= 12.7 ms, the game's own work max
+## <= 5.1 ms. 100 ms keeps ~8x margin over the CI worst frame and stays above
+## the M2 verifier's loaded headless max (73.5 ms); descheduled frames are still
+## excused by [StallDetector].
+const STALL_MS: float = 100.0
 
 
 func _frame_tail(debris: DebrisSystem = null) -> FrameTail:
