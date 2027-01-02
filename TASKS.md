@@ -80,9 +80,10 @@ The flat history before this triage is in `docs/archive/tasks-2026-12.md`.
   [first authored patch](docs/reports/authored-orbit.md) covers adult brows and
   cheeks. [Wider glances](docs/reports/shoulder-follow.md) now carry into the
   shoulders. [Satchel fingers](docs/reports/satchel-rest.md) now follow the
-  diagonal, but the wrist bends sharply in profile. The lifted ponytail looks
-  stiff and the dark crown still loses detail in shade. The rest of the head,
-  hair and body still need authored surfaces.
+  diagonal, but the wrist bends sharply in profile. The [lifted ponytail](docs/reports/ponytail-arc.md)
+  bends now but looks narrow. The dark crown loses detail in shade and the
+  lower eyelid can read as a solid line. The rest of the head, hair and body
+  still need authored surfaces.
 - TODO Forest interior still light: moss and understory layer, darker lower crowns;
   bright patches visible from the forest floor (report C10).
 - TODO Far forest beyond the loaded terrain is a flat mottled plane: distant relief
