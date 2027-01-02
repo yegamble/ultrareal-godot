@@ -60,6 +60,20 @@ func test_tied_hair_above_the_ear_in_shade() -> void:
 			image.fill_rect(patch, hair)
 
 
+func test_ponytail_in_shade_follows_the_length_above_the_collar() -> void:
+	const Capture = preload("res://devtools/people_five_metres.gd")
+	var image := Image.create(596, 360, false, Image.FORMAT_RGB8)
+	image.fill(Color.WHITE)
+	image.fill_rect(Rect2i(566, 321, 4, 4), Color.BLACK)
+	check_eq(Capture.shaded_ponytail(image), Vector2.ZERO, "reject a missing forehead")
+	image.fill_rect(Rect2i(566, 321, 4, 4), Color8(100, 100, 100))
+	image.fill_rect(Rect2i(589, 348, 4, 4), Color8(10, 10, 10))
+	image.fill_rect(Rect2i(590, 352, 4, 4), Color8(18, 18, 18))
+	var levels := Capture.shaded_ponytail(image)
+	check_near(levels.x, 0.10, 0.001, "the lit middle cannot hide a black upper tail")
+	check_near(levels.y, 0.18, 0.001, "exclude the bright background as the tail curves")
+
+
 func test_lock_contrast_removes_skull_lighting() -> void:
 	const Capture = preload("res://devtools/people_five_metres.gd")
 	var image := Image.create(4, 4, false, Image.FORMAT_RGB8)
